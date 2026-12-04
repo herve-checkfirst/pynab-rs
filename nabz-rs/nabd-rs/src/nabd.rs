@@ -1,0 +1,2438 @@
+//! The daemon (pynab: nabd/nabd.py): services connect to 127.0.0.1:10543
+//! and exchange JSON packets, one per line.
+//!
+//! The idle worker plays the queued packets (commands, messages, sleep,
+//! interactive mode, tests, tag writes) one after the other while the
+//! rabbit is idle, and the info animations otherwise. A service in
+//! interactive mode has the rabbit to itself: its commands play without
+//! queuing, one after the other, and the events go to it only.
+//!
+//! Queuing never waits: the queue is under a short lock and the worker is
+//! woken up. The idle lock, held by the worker while it plays queued
+//! packets, serializes its state transitions with those asked by the
+//! services (wakeup, end of interactive mode), which come while it does not
+//! play. The network check of the transition to idle runs in a task of its
+//! own.
+//!
+//! Voice commands (voice.rs, when nabz-kws is installed): the button held
+//! while idle records until it is released (state "recording"), then the
+//! command understood goes to the services as an asr_event.
+//!
+//! Microphone check (micro.rs, for the "Micro" page of nabweb-rs): a
+//! mic_test packet records a take while idle (state "recording"), measures
+//! it and answers the levels; mic_apply and mic_restore keep a setting.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::hw::{Hardware, ears, leds};
+use crate::micro::{self, MicApply, MicTest, Micro};
+use crate::ndef::{self, TagData};
+use crate::nfc;
+use crate::perform;
+use crate::voice::{self, Kws};
+
+pub const ADDRESS: &str = "127.0.0.1:10543";
+const SLEEP_EAR_POSITION: u8 = 10;
+const INIT_EAR_POSITION: u8 = 0;
+/// Wait after an ear moved by hand, in case it keeps moving.
+const EAR_MOVEMENT_TIMEOUT: Duration = Duration::from_millis(500);
+const DEFAULT_RFID_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest packet line (the services send a few kilobytes at most).
+const MAX_LINE: usize = 1 << 20;
+/// Lines waiting to be written to a service, at most.
+const OUTGOING_CAPACITY: usize = 256;
+const CYAN: leds::Rgb = (0, 255, 255);
+const MAGENTA: leds::Rgb = (255, 0, 255);
+const WHITE: leds::Rgb = (255, 255, 255);
+const ORANGE: leds::Rgb = (255, 165, 0);
+const NETWORK_INTERFACE: &str = "wlan0";
+const DNS_SERVERS: [&str; 6] = [
+    "1.1.1.1",
+    "208.67.222.222",
+    "8.8.8.8",
+    "1.0.0.1",
+    "208.67.220.220",
+    "8.8.4.4",
+];
+
+/// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab).
+pub const TAG_APPLICATION_NONE: u8 = 255;
+const TAG_APPLICATIONS: [(u8, &str); 15] = [
+    (255, "none"),
+    (1, "nab8balld"),
+    (2, "nabairqualityd"),
+    (3, "nabblockly"),
+    (4, "nabbookd"),
+    (5, "nabclockd"),
+    (6, "nabmastodond"),
+    (7, "nabsurprised"),
+    (8, "nabtaichid"),
+    (9, "nabweatherd"),
+    (10, "nabiftttd"),
+    (11, "nabairqualityd"),
+    (12, "nabradio"),
+    (13, "nabwebhook"),
+    // New in nabz: a choreography saved in the web page (nabweb-rs).
+    (14, "nabchor"),
+];
+
+pub fn app_name(app: u8) -> String {
+    TAG_APPLICATIONS
+        .iter()
+        .find(|(id, _)| *id == app)
+        .map_or_else(|| app.to_string(), |(_, name)| (*name).to_owned())
+}
+
+/// Application of a rfid_write packet: a name, or a number.
+pub fn app_id(app: &Value) -> Option<u8> {
+    match app {
+        Value::String(name) => Some(
+            TAG_APPLICATIONS
+                .iter()
+                .find(|(_, known)| known == name)
+                .map(|(id, _)| *id)
+                .or_else(|| name.trim().parse().ok())
+                .unwrap_or(TAG_APPLICATION_NONE),
+        ),
+        Value::Number(number) => number.as_u64().and_then(|n| u8::try_from(n).ok()),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Idle,
+    Asleep,
+    Interactive,
+    Playing,
+    /// Listening to a voice command.
+    Recording,
+}
+
+impl State {
+    fn name(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Asleep => "asleep",
+            State::Interactive => "interactive",
+            State::Playing => "playing",
+            State::Recording => "recording",
+        }
+    }
+}
+
+type Packet = Map<String, Value>;
+type ConnectionId = u64;
+
+fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |elapsed| elapsed.as_secs_f64())
+}
+
+fn status(status: &str) -> Packet {
+    Map::from_iter([("status".to_owned(), json!(status))])
+}
+
+fn error(class: &str, message: &str) -> Packet {
+    Map::from_iter([
+        ("status".to_owned(), json!("error")),
+        ("class".to_owned(), json!(class)),
+        ("message".to_owned(), json!(message)),
+    ])
+}
+
+fn malformed(message: &str) -> Packet {
+    error("MalformedPacket", message)
+}
+
+/// The rabbit cannot do it now: a StateError with its state, and why if
+/// the state does not say it.
+fn busy(state: State, reason: Option<&str>) -> Packet {
+    let message = format!("Nabaztag is busy ({})", reason.unwrap_or(state.name()));
+    let mut answer = error("StateError", &message);
+    answer.insert("state".to_owned(), json!(state.name()));
+    answer
+}
+
+/// A failure of the microphone check, with its causes.
+fn mic_error(failure: &anyhow::Error) -> Packet {
+    error("MicrophoneError", &format!("{failure:#}"))
+}
+
+/// Does an event type match the events a service asked for ("asr/*"…)?
+pub fn event_matches(event_type: &str, events: &[String]) -> bool {
+    events.iter().any(|event| event == event_type)
+        || event_type.split_once('/').is_some_and(|(family, _)| {
+            events
+                .iter()
+                .any(|event| event.strip_suffix("/*") == Some(family))
+        })
+}
+
+/// Is an expiration date (ISO 8601) past? Unreadable dates are not.
+pub fn is_past(date: &str) -> bool {
+    if let Ok(timestamp) = date.parse::<jiff::Timestamp>() {
+        return timestamp < jiff::Timestamp::now();
+    }
+    let local = jiff::Zoned::now().datetime();
+    if let Ok(datetime) = date.parse::<jiff::civil::DateTime>() {
+        return datetime < local;
+    }
+    date.parse::<jiff::civil::Date>()
+        .is_ok_and(|day| day.to_datetime(jiff::civil::Time::midnight()) < local)
+}
+
+impl Shared {
+    fn interactive_connection(&self) -> Option<ConnectionId> {
+        self.interactive
+            .as_ref()
+            .map(|interactive| interactive.connection)
+    }
+}
+
+/// Events asked by a "mode interactive" packet (ears and button by default).
+fn interactive_events(packet: &Packet) -> Vec<String> {
+    string_list(packet.get("events"))
+        .unwrap_or_else(|| vec!["ears".to_owned(), "button".to_owned()])
+}
+
+fn is_sleep(packet: &Packet) -> bool {
+    packet.get("type").and_then(Value::as_str) == Some("sleep")
+}
+
+fn string_list(value: Option<&Value>) -> Option<Vec<String>> {
+    value.map(|value| {
+        value
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+struct Connection {
+    /// Lines to write (bounded: a service that does not read is dropped).
+    sender: mpsc::Sender<String>,
+    /// Events asked for in idle mode.
+    events: Vec<String>,
+    /// Closes the connection (its outgoing lines are not read).
+    closing: CancellationToken,
+}
+
+impl Connection {
+    fn new(sender: mpsc::Sender<String>) -> Connection {
+        Connection {
+            sender,
+            events: Vec::new(),
+            closing: CancellationToken::new(),
+        }
+    }
+
+    /// Sends a line to the service; closes the connection if it does not
+    /// read them.
+    fn send(&self, line: String) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.sender.try_send(line)
+            && !self.closing.is_cancelled()
+        {
+            tracing::warn!("service not reading its packets, connection closed");
+            self.closing.cancel();
+        }
+    }
+}
+
+/// A packet waiting for the idle worker.
+struct Queued {
+    packet: Packet,
+    connection: ConnectionId,
+    /// The parsed request of a rfid_write packet.
+    write: Option<RfidWrite>,
+}
+
+impl Queued {
+    fn new(packet: Packet, connection: ConnectionId) -> Queued {
+        Queued {
+            packet,
+            connection,
+            write: None,
+        }
+    }
+}
+
+/// A tag write asked by a rfid_write packet.
+#[derive(Debug, PartialEq)]
+struct RfidWrite {
+    kind: u8,
+    /// The UID as the service gave it (in the answer).
+    uid_text: String,
+    /// The UID as shown to the services (reversed for ST25TB).
+    uid: Vec<u8>,
+    picture: u8,
+    app: u8,
+    data: Option<Vec<u8>>,
+    timeout: Duration,
+}
+
+impl RfidWrite {
+    /// Parses the packet; Err is the answer to a bad one.
+    fn parse(packet: &Packet) -> Result<RfidWrite, Packet> {
+        let kind = packet
+            .get("tech")
+            .and_then(Value::as_str)
+            .and_then(nfc::technology_kind);
+        let complete = ["uid", "picture", "app"]
+            .iter()
+            .all(|slot| packet.contains_key(*slot));
+        let (Some(kind), true) = (kind, complete) else {
+            return Err(malformed("rfid_write packet with missing or invalid slots"));
+        };
+        let data = match packet.get("data") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(data)) if data.len() <= ndef::DATA_LENGTH => {
+                Some(data.as_bytes().to_vec())
+            }
+            Some(_) => {
+                return Err(malformed(
+                    "Invalid data slot, expected a string of 32 bytes at most",
+                ));
+            }
+        };
+        let uid_text = packet
+            .get("uid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let uid = hex_bytes(&uid_text.replace(':', ""))
+            .filter(|uid| nfc::valid_uid_length(kind, uid.len()));
+        let picture = packet
+            .get("picture")
+            .and_then(Value::as_u64)
+            .and_then(|p| u8::try_from(p).ok());
+        let app = packet.get("app").and_then(app_id);
+        let (Some(uid), Some(picture), Some(app)) = (uid, picture, app) else {
+            return Err(error(
+                "ValueError",
+                "Unknown exception while writing NFC tag",
+            ));
+        };
+        let timeout = packet
+            .get("timeout")
+            .and_then(Value::as_f64)
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .unwrap_or(DEFAULT_RFID_TIMEOUT);
+        Ok(RfidWrite {
+            kind,
+            uid_text,
+            uid,
+            picture,
+            app,
+            data,
+            timeout,
+        })
+    }
+}
+
+/// The command or message being played.
+struct Playing {
+    id: u64,
+    request_id: Option<Value>,
+    cancelable: bool,
+    cancel: CancellationToken,
+}
+
+/// The service in interactive mode.
+struct Interactive {
+    connection: ConnectionId,
+    /// Events it asked for.
+    events: Vec<String>,
+    /// Its commands and messages, played one after the other by a task.
+    commands: mpsc::UnboundedSender<Packet>,
+    /// Cancels its commands when the mode ends.
+    cancel: CancellationToken,
+}
+
+struct Shared {
+    state: State,
+    connections: BTreeMap<ConnectionId, Connection>,
+    interactive: Option<Interactive>,
+    queue: VecDeque<Queued>,
+    /// Info animations by id, in arrival order (kept across connections).
+    info: Vec<(String, Value)>,
+    /// Ear positions in idle mode.
+    ears: [Option<u8>; 2],
+    playing: Option<Playing>,
+    running: bool,
+    ears_moved: Option<JoinHandle<()>>,
+    /// A voice command is being listened to: cancelled when the button is
+    /// released (even before the recording starts).
+    listening: Option<CancellationToken>,
+}
+
+/// Hardware description of the gestalt packet.
+pub struct Model {
+    pub name: &'static str,
+    pub sound_card: String,
+}
+
+impl Model {
+    pub fn detect(nfc: bool) -> Model {
+        let cards = std::fs::read_to_string("/proc/asound/cards").unwrap_or_default();
+        if cards.contains("tagtagtagsound") {
+            let name = if nfc {
+                "2022_NFC"
+            } else if std::path::Path::new("/dev/rfid0").exists() {
+                "2019_TAGTAG"
+            } else {
+                "2019_TAG"
+            };
+            Model {
+                name,
+                sound_card: "tagtagtagsound".to_owned(),
+            }
+        } else if cards.contains("sndrpihifiberry") {
+            Model {
+                name: "2018",
+                sound_card: "sndrpihifiberry".to_owned(),
+            }
+        } else {
+            Model {
+                name: "",
+                sound_card: String::new(),
+            }
+        }
+    }
+}
+
+pub struct Nabd {
+    hw: Hardware,
+    nfc: Option<nfc::Reader>,
+    model: Model,
+    shared: Mutex<Shared>,
+    /// Held by the idle worker while it plays a queued packet, and by the
+    /// state transitions asked by the services.
+    idle_lock: AsyncMutex<()>,
+    /// Wakes the idle worker up (a permit is kept if it is busy).
+    wake: Notify,
+    started: std::time::Instant,
+    next_id: AtomicU64,
+    /// Interface checked on the transitions to idle (None: no check).
+    network_interface: Option<&'static str>,
+    /// A network check is running.
+    network_checking: AtomicBool,
+    /// Voice commands (None: nabz-kws or its model not installed).
+    kws: Option<Arc<Kws>>,
+    /// Microphone check.
+    micro: Micro,
+}
+
+impl Nabd {
+    pub fn new(
+        hw: Hardware,
+        nfc: Option<nfc::Reader>,
+        model: Model,
+        kws: Option<Kws>,
+        micro: Micro,
+    ) -> Arc<Nabd> {
+        Nabd::build(hw, nfc, model, Some(NETWORK_INTERFACE), kws, micro)
+    }
+
+    fn build(
+        hw: Hardware,
+        nfc: Option<nfc::Reader>,
+        model: Model,
+        network_interface: Option<&'static str>,
+        kws: Option<Kws>,
+        micro: Micro,
+    ) -> Arc<Nabd> {
+        Arc::new(Nabd {
+            hw,
+            nfc,
+            model,
+            shared: Mutex::new(Shared {
+                state: State::Idle,
+                connections: BTreeMap::new(),
+                interactive: None,
+                queue: VecDeque::new(),
+                info: Vec::new(),
+                ears: [Some(INIT_EAR_POSITION); 2],
+                playing: None,
+                running: true,
+                ears_moved: None,
+                listening: None,
+            }),
+            idle_lock: AsyncMutex::new(()),
+            wake: Notify::new(),
+            started: std::time::Instant::now(),
+            next_id: AtomicU64::new(1),
+            network_interface,
+            network_checking: AtomicBool::new(false),
+            kws: kws.map(Arc::new),
+            micro,
+        })
+    }
+
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn state(&self) -> State {
+        self.shared().state
+    }
+
+    // ---- Writing to the services.
+
+    fn write(&self, connection: ConnectionId, packet: &Value) {
+        if let Some(target) = self.shared().connections.get(&connection) {
+            target.send(format!("{packet}\r\n"));
+        }
+    }
+
+    /// Response to a packet: the template, its request_id, type "response".
+    fn respond(&self, original: Option<&Packet>, mut response: Packet, connection: ConnectionId) {
+        if let Some(request_id) = original.and_then(|packet| packet.get("request_id")) {
+            response.insert("request_id".to_owned(), request_id.clone());
+        }
+        response.insert("type".to_owned(), json!("response"));
+        self.write(connection, &Value::Object(response));
+    }
+
+    /// An event to the services that asked for it (only to the interactive
+    /// one in interactive mode).
+    fn broadcast(&self, event_type: &str, event: &Value) {
+        let shared = self.shared();
+        let line = format!("{event}\r\n");
+        match &shared.interactive {
+            None => {
+                for connection in shared
+                    .connections
+                    .values()
+                    .filter(|c| event_matches(event_type, &c.events))
+                {
+                    connection.send(line.clone());
+                }
+            }
+            Some(interactive) => {
+                if event_matches(event_type, &interactive.events)
+                    && let Some(connection) = shared.connections.get(&interactive.connection)
+                {
+                    connection.send(line);
+                }
+            }
+        }
+    }
+
+    fn broadcast_state(&self) {
+        let shared = self.shared();
+        let line = format!(
+            "{}\r\n",
+            json!({"type": "state", "state": shared.state.name()})
+        );
+        for connection in shared.connections.values() {
+            connection.send(line.clone());
+        }
+    }
+
+    // ---- States.
+
+    async fn do_transition_to_idle(self: &Arc<Self>) {
+        let [left, right] = self.shared().ears;
+        self.hw
+            .move_ears_with_leds(
+                CYAN,
+                left.unwrap_or(INIT_EAR_POSITION),
+                right.unwrap_or(INIT_EAR_POSITION),
+            )
+            .await;
+        self.hw.leds.pulse(leds::BOTTOM, CYAN);
+        self.check_network();
+    }
+
+    /// Checks the network in the background (up to 18 s without Internet);
+    /// a problem makes the bottom LED pulse red or orange if still idle.
+    fn check_network(self: &Arc<Self>) {
+        let Some(interface) = self.network_interface else {
+            return;
+        };
+        if self.network_checking.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            let problem = if !has_address(interface).await {
+                tracing::error!("no network connection");
+                Some(perform::RED)
+            } else if !internet_connection().await {
+                tracing::warn!("no Internet access");
+                Some(ORANGE)
+            } else {
+                None
+            };
+            nabd.network_checking.store(false, Ordering::SeqCst);
+            if let Some(colour) = problem
+                && nabd.state() == State::Idle
+            {
+                nabd.hw.leds.pulse(leds::BOTTOM, colour);
+            }
+        });
+    }
+
+    async fn sleep_setup(&self) {
+        self.hw.leds.off();
+        self.hw
+            .ears
+            .move_both(SLEEP_EAR_POSITION, SLEEP_EAR_POSITION)
+            .await;
+    }
+
+    /// New state, from the idle worker (idle lock held).
+    async fn set_state(self: &Arc<Self>, state: State) {
+        if self.state() == state {
+            return;
+        }
+        match state {
+            State::Idle => self.do_transition_to_idle().await,
+            State::Asleep => self.sleep_setup().await,
+            _ => {}
+        }
+        self.shared().state = state;
+        self.broadcast_state();
+    }
+
+    /// New state, from a service or the hardware.
+    async fn transition_to(self: &Arc<Self>, state: State) {
+        let _idle = self.idle_lock.lock().await;
+        if self.state() == state {
+            return;
+        }
+        self.shared().state = state;
+        if state == State::Idle {
+            self.do_transition_to_idle().await;
+            self.wake.notify_one();
+        }
+        self.broadcast_state();
+    }
+
+    /// Ends the interactive mode: its current and queued commands are
+    /// canceled.
+    async fn exit_interactive(self: &Arc<Self>) {
+        if let Some(interactive) = self.shared().interactive.take() {
+            interactive.cancel.cancel();
+        }
+        self.transition_to(State::Idle).await;
+    }
+
+    /// Enters interactive mode for a connection, if it is still open
+    /// (checked under the lock of the disconnection).
+    fn enter_interactive(self: &Arc<Self>, packet: &Packet, connection: ConnectionId) -> bool {
+        let (commands, mut queued) = mpsc::unbounded_channel::<Packet>();
+        let cancel = CancellationToken::new();
+        {
+            let mut shared = self.shared();
+            if !shared.connections.contains_key(&connection) {
+                return false;
+            }
+            shared.interactive = Some(Interactive {
+                connection,
+                events: interactive_events(packet),
+                commands,
+                cancel: cancel.clone(),
+            });
+        }
+        // Ends when the mode ends (sender dropped), after answering the
+        // queued commands ("canceled").
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            while let Some(packet) = queued.recv().await {
+                nabd.perform(&packet, connection, cancel.child_token())
+                    .await;
+            }
+        });
+        true
+    }
+
+    /// Queues a packet for the idle worker (never waits).
+    fn enqueue(&self, item: Queued) {
+        self.shared().queue.push_back(item);
+        self.wake.notify_one();
+    }
+
+    // ---- The idle worker.
+
+    pub async fn idle_worker(self: Arc<Self>) {
+        {
+            let _idle = self.idle_lock.lock().await;
+            self.do_transition_to_idle().await;
+        }
+        loop {
+            let idle = self.idle_lock.lock().await;
+            let (running, state, item, info) = {
+                let mut shared = self.shared();
+                let item = if shared.state == State::Idle {
+                    shared.queue.pop_front()
+                } else {
+                    None
+                };
+                (shared.running, shared.state, item, shared.info.clone())
+            };
+            if !running {
+                return;
+            }
+            if let Some(item) = item {
+                self.process_idle_item(item).await;
+                continue;
+            }
+            drop(idle);
+            if state == State::Idle && !info.is_empty() {
+                for (_, animation) in &info {
+                    if perform::play_info(&self.hw, animation, &self.wake).await {
+                        break;
+                    }
+                }
+            } else {
+                self.wake.notified().await;
+            }
+        }
+    }
+
+    /// Plays queued packets until the queue is empty or the state changes.
+    async fn process_idle_item(self: &Arc<Self>, mut item: Queued) {
+        loop {
+            let Queued {
+                packet,
+                connection,
+                write,
+            } = &item;
+            let expired = packet
+                .get("expiration")
+                .and_then(Value::as_str)
+                .is_some_and(is_past);
+            // The answer would be lost; a sleep still applies.
+            let orphan = !is_sleep(packet) && !self.shared().connections.contains_key(connection);
+            if orphan {
+                tracing::debug!(connection, "packet of a closed connection skipped");
+            } else if expired {
+                self.respond(Some(packet), status("expired"), *connection);
+            } else {
+                match packet
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                {
+                    "command" | "message" => {
+                        self.set_state(State::Playing).await;
+                        self.perform(packet, *connection, CancellationToken::new())
+                            .await;
+                    }
+                    "sleep" => {
+                        let others = self
+                            .shared()
+                            .queue
+                            .iter()
+                            .any(|queued| !is_sleep(&queued.packet));
+                        if others {
+                            // Sleep after the rest.
+                            self.shared().queue.push_back(item);
+                        } else {
+                            let sleeps: Vec<Queued> = self.shared().queue.drain(..).collect();
+                            for queued in std::iter::once(&item).chain(&sleeps) {
+                                self.respond(Some(&queued.packet), status("ok"), queued.connection);
+                            }
+                            self.set_state(State::Asleep).await;
+                            return;
+                        }
+                    }
+                    "mode" => {
+                        if self.enter_interactive(packet, *connection) {
+                            self.respond(Some(packet), status("ok"), *connection);
+                            self.set_state(State::Interactive).await;
+                            return;
+                        }
+                    }
+                    "test" => {
+                        self.set_state(State::Playing).await;
+                        self.do_test(packet, *connection).await;
+                    }
+                    "rfid_write" => match write {
+                        Some(write) => self.do_rfid_write(packet, write, *connection).await,
+                        None => tracing::error!("rfid_write queued without its request"),
+                    },
+                    other => tracing::error!(other, "unexpected packet in the queue"),
+                }
+            }
+            let next = self.shared().queue.pop_front();
+            match next {
+                Some(next) => item = next,
+                None => {
+                    self.set_state(State::Idle).await;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Plays a command or a message, then answers "ok" or "canceled".
+    async fn perform(&self, packet: &Packet, connection: ConnectionId, cancel: CancellationToken) {
+        if cancel.is_cancelled() {
+            self.respond(Some(packet), status("canceled"), connection);
+            return;
+        }
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.shared().playing = Some(Playing {
+            id,
+            request_id: packet.get("request_id").cloned(),
+            cancelable: packet
+                .get("cancelable")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            cancel: cancel.clone(),
+        });
+        if packet.get("type") == Some(&json!("command")) {
+            let sequence = packet
+                .get("sequence")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            perform::play_sequence(&self.hw, sequence, &cancel).await;
+        } else {
+            let signature = packet
+                .get("signature")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let body = packet
+                .get("body")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            perform::play_message(&self.hw, &signature, body, &cancel).await;
+        }
+        // Another command may have replaced this one (end of the
+        // interactive mode): only ours is cleared.
+        self.shared().playing.take_if(|playing| playing.id == id);
+        let canceled = cancel.is_cancelled();
+        self.respond(
+            Some(packet),
+            status(if canceled { "canceled" } else { "ok" }),
+            connection,
+        );
+    }
+
+    /// Cancels the current command (with the abort sound for the button).
+    fn cancel_playing(&self, feedback: bool) {
+        if let Some(playing) = &self.shared().playing {
+            playing.cancel.cancel();
+        }
+        if feedback {
+            let hw = self.hw.clone();
+            tokio::spawn(async move { hw.play_resources(&["nabd/abort.wav"], None).await });
+        }
+    }
+
+    async fn do_test(&self, packet: &Packet, connection: ConnectionId) {
+        let name = packet
+            .get("test")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let passed = perform::test(&self.hw, name).await;
+        self.respond(
+            Some(packet),
+            status(if passed { "ok" } else { "failure" }),
+            connection,
+        );
+    }
+
+    async fn do_rfid_write(&self, packet: &Packet, write: &RfidWrite, connection: ConnectionId) {
+        let Some(reader) = &self.nfc else {
+            self.respond(
+                Some(packet),
+                error("NFCException", "Unknown exception while writing NFC tag"),
+                connection,
+            );
+            return;
+        };
+        let uid_text = &write.uid_text;
+        self.hw.leds.set(leds::NOSE, perform::RED);
+        let (done, written) = oneshot::channel();
+        reader.write(nfc::WriteRequest {
+            kind: write.kind,
+            // The identifier as the reader gives it.
+            id: nfc::uid(write.kind, &write.uid),
+            data: TagData::encode(write.picture, write.app, write.data.as_deref()),
+            done,
+        });
+        let response = match tokio::time::timeout(write.timeout, written).await {
+            Ok(Ok(true)) => Map::from_iter([
+                ("status".to_owned(), json!("ok")),
+                ("uid".to_owned(), json!(uid_text)),
+            ]),
+            Ok(_) => error(
+                "NFCWriteError",
+                &format!("NFC write failed for tag (uid={uid_text})"),
+            ),
+            Err(_) => Map::from_iter([
+                ("status".to_owned(), json!("timeout")),
+                (
+                    "message".to_owned(),
+                    json!("NFC write timed out (NFC tag not found?)"),
+                ),
+            ]),
+        };
+        self.respond(Some(packet), response, connection);
+        self.hw.leds.off();
+    }
+
+    // ---- Packets.
+
+    async fn process_packet(self: &Arc<Self>, packet: Packet, connection: ConnectionId) {
+        tracing::debug!(?packet, "packet from service");
+        let kind = packet.get("type").cloned().unwrap_or_default();
+        match kind.as_str().unwrap_or_default() {
+            "info" => self.process_info(packet, connection),
+            "ears" => self.process_ears(packet, connection).await,
+            "command" => self.process_perform("sequence", packet, connection).await,
+            "message" => self.process_perform("body", packet, connection).await,
+            "cancel" => self.process_cancel(&packet, connection),
+            "wakeup" => {
+                self.respond(Some(&packet), status("ok"), connection);
+                if self.state() == State::Asleep {
+                    self.transition_to(State::Idle).await;
+                }
+            }
+            "sleep" => {
+                if self.state() == State::Asleep {
+                    self.respond(Some(&packet), status("ok"), connection);
+                } else {
+                    self.enqueue(Queued::new(packet, connection));
+                }
+            }
+            "mode" => self.process_mode(packet, connection).await,
+            "gestalt" => self.process_gestalt(&packet, connection).await,
+            "config-update" => self.process_config_update(&packet, connection).await,
+            "test" => {
+                if !packet.contains_key("test") {
+                    self.respond(
+                        Some(&packet),
+                        malformed("Test packet with missing test slot"),
+                        connection,
+                    );
+                } else if self.state() == State::Asleep {
+                    // In a task: the connection keeps being read.
+                    let nabd = Arc::clone(self);
+                    tokio::spawn(async move { nabd.do_test(&packet, connection).await });
+                } else {
+                    self.enqueue(Queued::new(packet, connection));
+                }
+            }
+            "rfid_write" => match RfidWrite::parse(&packet) {
+                Err(answer) => self.respond(Some(&packet), answer, connection),
+                Ok(write) if self.state() == State::Asleep => {
+                    // In a task: the connection keeps being read.
+                    let nabd = Arc::clone(self);
+                    tokio::spawn(async move {
+                        nabd.do_rfid_write(&packet, &write, connection).await;
+                    });
+                }
+                Ok(write) => self.enqueue(Queued {
+                    packet,
+                    connection,
+                    write: Some(write),
+                }),
+            },
+            "mic_test" => match MicTest::parse(&packet) {
+                Err(message) => self.respond(Some(&packet), malformed(&message), connection),
+                Ok(test) => {
+                    // In a task: the connection keeps being read.
+                    let nabd = Arc::clone(self);
+                    tokio::spawn(async move { nabd.do_mic_test(&packet, &test, connection).await });
+                }
+            },
+            "mic_apply" => match MicApply::parse(&packet) {
+                Err(message) => self.respond(Some(&packet), malformed(&message), connection),
+                Ok(_) if self.microphone_in_use() => {
+                    self.respond(Some(&packet), busy(self.state(), None), connection);
+                }
+                Ok(apply) => {
+                    let micro = self.micro.clone();
+                    self.answer_off_runtime(packet, connection, move || {
+                        micro.apply(&apply)?;
+                        let mut answer = status("ok");
+                        let fixed = micro.channel().fixed();
+                        answer.insert("channel_fixed".to_owned(), json!(fixed));
+                        Ok(answer)
+                    });
+                }
+            },
+            "mic_restore" => {
+                if self.microphone_in_use() {
+                    self.respond(Some(&packet), busy(self.state(), None), connection);
+                } else {
+                    let micro = self.micro.clone();
+                    self.answer_off_runtime(packet, connection, move || {
+                        let mut answer = status("ok");
+                        answer.insert("restored".to_owned(), json!(micro.restore()?));
+                        Ok(answer)
+                    });
+                }
+            }
+            "shutdown" => {
+                self.respond(Some(&packet), status("ok"), connection);
+                let reboot = packet.get("mode") == Some(&json!("reboot"));
+                let nabd = Arc::clone(self);
+                tokio::spawn(async move { nabd.shutdown(reboot).await });
+            }
+            _ => {
+                let shown = kind
+                    .as_str()
+                    .map_or_else(|| kind.to_string(), str::to_owned);
+                self.respond(
+                    Some(&packet),
+                    malformed(&format!("Packet of unknown type ({shown})")),
+                    connection,
+                );
+            }
+        }
+    }
+
+    fn process_info(&self, packet: Packet, connection: ConnectionId) {
+        let checked = (|| {
+            let id = match packet.get("info_id") {
+                None => return Err("Missing required info_id slot"),
+                Some(Value::String(id)) => id.clone(),
+                Some(_) => return Err("Invalid info_id slot, expected a string"),
+            };
+            let Some(animation) = packet.get("animation") else {
+                return Ok((id, None));
+            };
+            let Some(fields) = animation.as_object() else {
+                return Err("Invalid animation slot, expected a dict");
+            };
+            match fields.get("tempo") {
+                None => return Err("Missing required tempo slot in animation"),
+                Some(tempo) if !tempo.is_number() => {
+                    return Err("Invalid tempo slot in animation, expected a number");
+                }
+                Some(_) => {}
+            }
+            if !fields.contains_key("colors") {
+                return Err("Missing required colors slot in animation");
+            }
+            Ok((id, Some(animation.clone())))
+        })();
+        match checked {
+            Err(message) => self.respond(Some(&packet), malformed(message), connection),
+            Ok((id, animation)) => {
+                {
+                    let mut shared = self.shared();
+                    let position = shared.info.iter().position(|(known, _)| *known == id);
+                    match (animation, position) {
+                        (Some(animation), Some(index)) => shared.info[index].1 = animation,
+                        (Some(animation), None) => shared.info.push((id, animation)),
+                        (None, Some(index)) => {
+                            shared.info.remove(index);
+                        }
+                        (None, None) => {}
+                    }
+                }
+                self.respond(Some(&packet), status("ok"), connection);
+                self.wake.notify_one();
+            }
+        }
+    }
+
+    async fn process_ears(&self, packet: Packet, connection: ConnectionId) {
+        let position = |slot: &str| {
+            packet
+                .get(slot)
+                .map(|value| value.as_u64().and_then(|p| u8::try_from(p).ok()))
+        };
+        let (left, right) = (position("left"), position("right"));
+        let problem = if left == Some(None) {
+            Some("Invalid left slot, expected an int")
+        } else if right == Some(None) {
+            Some("Invalid right slot, expected an int")
+        } else if packet.get("request_id").is_some_and(|id| !id.is_string()) {
+            Some("Invalid request_id slot, expected a string")
+        } else if packet.get("event").is_some_and(|event| !event.is_boolean()) {
+            Some("Invalid event slot, expected a bool")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            self.respond(Some(&packet), malformed(problem), connection);
+            return;
+        }
+        let ears = {
+            let mut shared = self.shared();
+            if let Some(left) = left {
+                shared.ears[ears::LEFT] = left;
+            }
+            if let Some(right) = right {
+                shared.ears[ears::RIGHT] = right;
+            }
+            shared.ears
+        };
+        if self.state() == State::Idle {
+            if packet.get("event") == Some(&json!(true)) {
+                let event = json!({"type": "ears_event", "left": ears[ears::LEFT], "right": ears[ears::RIGHT], "time": now()});
+                self.broadcast("ears", &event);
+            }
+            if let [Some(left), Some(right)] = ears {
+                self.hw.ears.move_both(left, right).await;
+            }
+        }
+        self.respond(Some(&packet), status("ok"), connection);
+    }
+
+    async fn process_perform(
+        self: &Arc<Self>,
+        slot: &str,
+        packet: Packet,
+        connection: ConnectionId,
+    ) {
+        if !packet.contains_key(slot) {
+            self.respond(
+                Some(&packet),
+                malformed(&format!("Missing required {slot} slot")),
+                connection,
+            );
+        } else {
+            let interactive = self
+                .shared()
+                .interactive
+                .as_ref()
+                .filter(|interactive| interactive.connection == connection)
+                .map(|interactive| interactive.commands.clone());
+            match interactive {
+                // Played after its previous commands; the connection keeps
+                // being read (cancel).
+                Some(commands) => {
+                    if let Err(mpsc::error::SendError(packet)) = commands.send(packet) {
+                        self.respond(Some(&packet), status("canceled"), connection);
+                    }
+                }
+                None => self.enqueue(Queued::new(packet, connection)),
+            }
+        }
+    }
+
+    fn process_cancel(&self, packet: &Packet, connection: ConnectionId) {
+        let Some(request_id) = packet.get("request_id") else {
+            self.respond(
+                Some(packet),
+                malformed("Missing required request_id slot"),
+                connection,
+            );
+            return;
+        };
+        let playing = self
+            .shared()
+            .playing
+            .as_ref()
+            .map(|p| (p.request_id.clone(), p.cancelable));
+        match playing {
+            Some((Some(playing_id), cancelable)) if playing_id == *request_id => {
+                if cancelable {
+                    // The command itself answers "canceled".
+                    self.cancel_playing(false);
+                } else {
+                    self.respond(
+                        Some(packet),
+                        error("NotCancelable", "Playing command is not cancelable"),
+                        connection,
+                    );
+                }
+            }
+            _ => self.respond(
+                Some(packet),
+                error(
+                    "NotPlaying",
+                    "Cancel packet does not refer to running command",
+                ),
+                connection,
+            ),
+        }
+    }
+
+    async fn process_mode(self: &Arc<Self>, packet: Packet, connection: ConnectionId) {
+        let mode = match packet.get("mode") {
+            None => {
+                self.respond(Some(&packet), malformed("Missing mode slot"), connection);
+                return;
+            }
+            Some(mode) => mode.as_str().unwrap_or_default().to_owned(),
+        };
+        match mode.as_str() {
+            "interactive" => {
+                let interactive = {
+                    let mut shared = self.shared();
+                    match shared.interactive.as_mut() {
+                        Some(current) if current.connection == connection => {
+                            current.events = interactive_events(&packet);
+                            Some(true)
+                        }
+                        Some(_) => Some(false),
+                        None => None,
+                    }
+                };
+                if interactive == Some(true) {
+                    self.respond(Some(&packet), status("ok"), connection);
+                } else if interactive.is_some() {
+                    self.respond(
+                        Some(&packet),
+                        error(
+                            "AlreadyInInteractiveMode",
+                            "Nabd is already in interactive mode",
+                        ),
+                        connection,
+                    );
+                } else {
+                    self.enqueue(Queued::new(packet, connection));
+                }
+            }
+            "idle" => {
+                let was_interactive = {
+                    let mut shared = self.shared();
+                    if let Some(target) = shared.connections.get_mut(&connection) {
+                        target.events = string_list(packet.get("events")).unwrap_or_default();
+                    }
+                    shared.interactive_connection() == Some(connection)
+                };
+                if was_interactive {
+                    self.exit_interactive().await;
+                }
+                self.respond(Some(&packet), status("ok"), connection);
+            }
+            _ => self.respond(
+                Some(&packet),
+                malformed("Mode packet with unknown mode slot"),
+                connection,
+            ),
+        }
+    }
+
+    async fn process_gestalt(&self, packet: &Packet, connection: ConnectionId) {
+        let (left, right) = self.hw.ears.positions().await;
+        let hardware = json!({
+            "model": self.model.name,
+            "sound_card": self.model.sound_card,
+            "sound_input": !matches!(self.model.name, "" | "2018"),
+            "rfid": self.nfc.is_some(),
+            "left_ear_status": self.hw.ears.status(ears::LEFT, left),
+            "right_ear_status": self.hw.ears.status(ears::RIGHT, right),
+        });
+        let (state, connections) = {
+            let shared = self.shared();
+            (shared.state.name(), shared.connections.len())
+        };
+        let response = Map::from_iter([
+            ("state".to_owned(), json!(state)),
+            ("connections".to_owned(), json!(connections)),
+            ("hardware".to_owned(), hardware),
+            ("uptime".to_owned(), json!(self.started.elapsed().as_secs())),
+        ]);
+        self.respond(Some(packet), response, connection);
+    }
+
+    async fn process_config_update(&self, packet: &Packet, connection: ConnectionId) {
+        let Some(service) = packet.get("service") else {
+            self.respond(
+                Some(packet),
+                malformed("Config update packet with missing service slot"),
+                connection,
+            );
+            return;
+        };
+        // As pynab: only the locale of nabd is answered.
+        if service == "nabd" && packet.get("slot") == Some(&json!("locale")) {
+            match crate::config::locale().await {
+                Ok(locale) => {
+                    if let Ok(mut current) = self.hw.locale.write() {
+                        *current = locale;
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "reading the locale"),
+            }
+            self.hw.leds.pulse(leds::BOTTOM, CYAN);
+            self.respond(Some(packet), status("ok"), connection);
+        }
+    }
+
+    // ---- Hardware events.
+
+    pub fn button_event(self: &Arc<Self>, event: &str) {
+        if self.voice_button(event) {
+            return;
+        }
+        let (no_interactive_button, cancelable) = {
+            let shared = self.shared();
+            let interactive_button = shared
+                .interactive
+                .as_ref()
+                .is_some_and(|interactive| interactive.events.iter().any(|e| e == "button"));
+            (
+                !interactive_button,
+                shared
+                    .playing
+                    .as_ref()
+                    .is_some_and(|playing| playing.cancelable),
+            )
+        };
+        if event == "triple_click" {
+            let nabd = Arc::clone(self);
+            tokio::spawn(async move { nabd.shutdown(false).await });
+        } else if event == "click" && no_interactive_button && cancelable {
+            self.cancel_playing(true);
+        } else {
+            self.broadcast(
+                "button",
+                &json!({"type": "button_event", "event": event, "time": now()}),
+            );
+        }
+    }
+
+    /// Hold while idle starts listening, up ends it (pynab: start_asr,
+    /// stop_asr); true if the event was for the voice.
+    fn voice_button(self: &Arc<Self>, event: &str) -> bool {
+        let Some(kws) = &self.kws else {
+            return false;
+        };
+        let mut shared = self.shared();
+        match event {
+            "hold" if shared.state == State::Idle && shared.listening.is_none() => {
+                let stop = CancellationToken::new();
+                shared.listening = Some(stop.clone());
+                drop(shared);
+                let nabd = Arc::clone(self);
+                let kws = Arc::clone(kws);
+                tokio::spawn(async move { nabd.listen_voice(&kws, &stop).await });
+                true
+            }
+            "up" => match &shared.listening {
+                Some(stop) => {
+                    stop.cancel();
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Listens to a voice command: purple nose, listen.mp3, recording until
+    /// `stop` (or the limit), acquired.mp3 during the recognition; then the
+    /// command to the services, or failed/*.mp3. Back to idle.
+    async fn listen_voice(self: &Arc<Self>, kws: &Kws, stop: &CancellationToken) {
+        {
+            // Under the idle lock: the worker may have started a packet
+            // since the button was held.
+            let _idle = self.idle_lock.lock().await;
+            let mut shared = self.shared();
+            if shared.state != State::Idle {
+                shared.listening = None;
+                return;
+            }
+            shared.state = State::Recording;
+            drop(shared);
+            self.broadcast_state();
+        }
+        // Ends the info animations (the worker waits while recording).
+        self.wake.notify_one();
+        self.hw
+            .leds
+            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        self.hw.play_resources(&["asr/listen.mp3"], None).await;
+        let started = std::time::Instant::now();
+        let recognising = kws.record(stop).await;
+        let recorded = started.elapsed();
+        let time = now();
+        let heard = match recognising {
+            Ok(recognising) => {
+                let (heard, ()) = tokio::join!(
+                    recognising.answer(),
+                    self.hw.play_resources(&["asr/acquired.mp3"], None)
+                );
+                heard
+            }
+            Err(error) => Err(error),
+        };
+        let nlu = match heard {
+            Ok(heard) => {
+                tracing::info!(
+                    class = heard.class,
+                    probability = heard.probability,
+                    recorded_ms = recorded.as_millis(),
+                    total_ms = started.elapsed().as_millis(),
+                    "voice command heard"
+                );
+                voice::understood(&heard, kws.threshold, &jiff::Zoned::now())
+            }
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "voice command not recognised");
+                None
+            }
+        };
+        self.shared().listening = None;
+        match nlu {
+            Some(nlu) => {
+                self.transition_to(State::Idle).await;
+                let event_type = voice::event_type(&nlu);
+                self.broadcast(
+                    &event_type,
+                    &json!({"type": "asr_event", "nlu": nlu, "time": time}),
+                );
+            }
+            None => {
+                // Before idle: the queued packets do not cut it.
+                self.hw.play_resources(&["asr/failed/*.mp3"], None).await;
+                self.transition_to(State::Idle).await;
+            }
+        }
+    }
+
+    /// Answers a packet with blocking work (the writing of a setting, synced
+    /// to the disk), in a task, off the runtime: nabd-rs keeps running
+    /// meanwhile. A failure is a MicrophoneError.
+    fn answer_off_runtime(
+        self: &Arc<Self>,
+        packet: Packet,
+        connection: ConnectionId,
+        work: impl FnOnce() -> anyhow::Result<Packet> + Send + 'static,
+    ) {
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            let done = tokio::task::spawn_blocking(work).await;
+            let answer = match done.map_err(anyhow::Error::from).and_then(|done| done) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "microphone setting failed");
+                    mic_error(&error)
+                }
+            };
+            nabd.respond(Some(&packet), answer, connection);
+        });
+    }
+
+    /// A take or a voice command is recording: the setting of the
+    /// microphone must not change meanwhile.
+    fn microphone_in_use(&self) -> bool {
+        let shared = self.shared();
+        shared.state == State::Recording || shared.listening.is_some()
+    }
+
+    /// A take of the microphone check, only while idle (state "recording"
+    /// meanwhile, as for a voice command): purple nose, listen.mp3, the
+    /// take, its levels in the answer. Back to idle before the answer, so
+    /// that the next take finds the rabbit idle.
+    async fn do_mic_test(
+        self: &Arc<Self>,
+        packet: &Packet,
+        test: &MicTest,
+        connection: ConnectionId,
+    ) {
+        let refuse = |state: State, reason: Option<&str>| {
+            self.respond(Some(packet), busy(state, reason), connection);
+        };
+        // At once while the worker plays (it holds the idle lock).
+        let state = self.state();
+        if state != State::Idle {
+            return refuse(state, None);
+        }
+        {
+            // Under the idle lock: the worker may have started a packet.
+            let _idle = self.idle_lock.lock().await;
+            let mut shared = self.shared();
+            if shared.state != State::Idle || shared.listening.is_some() {
+                let state = shared.state;
+                drop(shared);
+                return refuse(state, None);
+            }
+            // Packets that came during the previous take (the clock, a
+            // sleep…) go first: the worker plays them once idle.
+            if !shared.queue.is_empty() {
+                drop(shared);
+                return refuse(State::Idle, Some("packets waiting"));
+            }
+            shared.state = State::Recording;
+            drop(shared);
+            self.broadcast_state();
+        }
+        // Ends the info animations (the worker waits while recording).
+        self.wake.notify_one();
+        self.hw
+            .leds
+            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        let signal = self.hw.play_resources(&["asr/listen.mp3"], None);
+        if tokio::time::timeout(micro::SIGNAL_LIMIT, signal)
+            .await
+            .is_err()
+        {
+            tracing::warn!("start sound of the take cut");
+            self.hw.sound.stop();
+        }
+        let measured = self.micro.test(test).await;
+        self.transition_to(State::Idle).await;
+        let answer = match measured {
+            Ok(fields) => {
+                tracing::info!(step = ?test.step, gains = ?test.gains, "microphone take");
+                let mut answer = status("ok");
+                answer.extend(fields);
+                answer
+            }
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "microphone take failed");
+                mic_error(&error)
+            }
+        };
+        self.respond(Some(packet), answer, connection);
+    }
+
+    pub fn ear_moved(self: &Arc<Self>, ear: usize) {
+        let mut shared = self.shared();
+        if let Some(previous) = shared.ears_moved.take() {
+            previous.abort();
+        }
+        if let Some(interactive) = &shared.interactive {
+            let wanted = event_matches("ears", &interactive.events);
+            let connection = interactive.connection;
+            drop(shared);
+            if wanted {
+                let side = if ear == ears::LEFT { "left" } else { "right" };
+                self.write(
+                    connection,
+                    &json!({"type": "ear_event", "ear": side, "time": now()}),
+                );
+            }
+            return;
+        }
+        // Wait for the hand to let go, then detect the positions.
+        let nabd = Arc::clone(self);
+        shared.ears_moved = Some(tokio::spawn(async move {
+            tokio::time::sleep(EAR_MOVEMENT_TIMEOUT).await;
+            if nabd.shared().interactive.is_some() {
+                return;
+            }
+            let (left, right) = nabd.hw.ears.detect_positions().await;
+            let asleep = {
+                let mut shared = nabd.shared();
+                shared.ears = [left, right];
+                shared.state == State::Asleep
+            };
+            if !asleep {
+                nabd.broadcast(
+                    "ears",
+                    &json!({"type": "ears_event", "left": left, "right": right, "time": now()}),
+                );
+            }
+        }));
+    }
+
+    pub fn rfid_event(self: &Arc<Self>, detection: nfc::Detection) {
+        let mut event = Map::from_iter([
+            ("type".to_owned(), json!("rfid_event")),
+            (
+                "tech".to_owned(),
+                json!(nfc::technology_name(detection.kind)),
+            ),
+            ("uid".to_owned(), json!(nfc::format_uid(&detection.uid))),
+            ("time".to_owned(), json!(now())),
+        ]);
+        if detection.removed {
+            event.insert("event".to_owned(), json!("removed"));
+        } else {
+            event.insert("event".to_owned(), json!("detected"));
+            event.insert("support".to_owned(), json!(support(detection.flags)));
+            if detection.flags & nfc::READONLY != 0 {
+                event.insert("locked".to_owned(), json!(true));
+            }
+        }
+        let mut event_type = "rfid/*".to_owned();
+        if let Some(data) = &detection.data {
+            event.insert("picture".to_owned(), json!(data.picture));
+        }
+        if let Some(info) = detection.info {
+            event.insert("tag_info".to_owned(), Value::Object(info));
+        }
+        if let Some(data) = detection
+            .data
+            .filter(|data| data.app != TAG_APPLICATION_NONE)
+        {
+            let app = app_name(data.app);
+            event.insert("app".to_owned(), json!(app));
+            event.insert("data".to_owned(), json!(data.text()));
+            event_type = format!("rfid/{app}");
+        }
+        let feedback = {
+            let shared = self.shared();
+            tag_feedback(shared.state, shared.playing.is_some())
+        };
+        if !detection.removed && feedback {
+            let hw = self.hw.clone();
+            tokio::spawn(async move { perform::rfid_detected_feedback(&hw).await });
+        }
+        self.broadcast(&event_type, &Value::Object(event));
+    }
+
+    /// Magenta LEDs, ears down, then halt or reboot.
+    pub async fn shutdown(&self, reboot: bool) {
+        {
+            let mut shared = self.shared();
+            shared.running = false;
+            if let Some(playing) = &shared.playing {
+                playing.cancel.cancel();
+            }
+            if let Some(interactive) = &shared.interactive {
+                interactive.cancel.cancel();
+            }
+        }
+        self.wake.notify_one();
+        self.hw.sound.stop();
+        leds_boot(&self.hw.leds, 0);
+        self.hw
+            .ears
+            .move_both(SLEEP_EAR_POSITION, SLEEP_EAR_POSITION)
+            .await;
+        let command = if reboot { "/sbin/reboot" } else { "/sbin/halt" };
+        tracing::info!(command, "system command");
+        if let Err(error) = tokio::process::Command::new(command).status().await {
+            tracing::error!(%error, command, "system command");
+        }
+    }
+
+    // ---- Connections.
+
+    pub async fn serve(self: Arc<Self>, stream: TcpStream) {
+        let connection = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (reader, mut writer) = stream.into_split();
+        let (sender, mut outgoing) = mpsc::channel::<String>(OUTGOING_CAPACITY);
+        tokio::spawn(async move {
+            while let Some(line) = outgoing.recv().await {
+                if writer.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let state = json!({"type": "state", "state": self.state().name()});
+        let greeting = Connection::new(sender);
+        greeting.send(format!("{state}\r\n"));
+        let closing = greeting.closing.clone();
+        self.shared().connections.insert(connection, greeting);
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let mut limited = (&mut reader).take(MAX_LINE as u64 + 1);
+            let read = tokio::select! {
+                read = limited.read_until(b'\n', &mut line) => read,
+                () = closing.cancelled() => break,
+            };
+            match read {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line.len() > MAX_LINE => {
+                    tracing::warn!(connection, "packet too long, connection closed");
+                    break;
+                }
+                Ok(_) => {}
+            }
+            let Ok(text) = std::str::from_utf8(&line) else {
+                self.respond(
+                    None,
+                    error("UnicodeDecodeError", "invalid UTF-8"),
+                    connection,
+                );
+                continue;
+            };
+            let text = text.trim_end_matches(['\r', '\n']);
+            if text.is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(text) {
+                Ok(Value::Object(packet)) if packet.contains_key("type") => {
+                    self.process_packet(packet, connection).await
+                }
+                Ok(_) => self.respond(None, malformed("Missing type slot"), connection),
+                Err(problem) => self.respond(
+                    None,
+                    error("JSONDecodeError", &problem.to_string()),
+                    connection,
+                ),
+            }
+        }
+        let was_interactive = {
+            let mut shared = self.shared();
+            shared.connections.remove(&connection);
+            // Its queued packets would be answered to nobody (a sleep still
+            // applies).
+            shared
+                .queue
+                .retain(|queued| queued.connection != connection || is_sleep(&queued.packet));
+            shared.interactive_connection() == Some(connection)
+        };
+        if was_interactive {
+            self.exit_interactive().await;
+        }
+    }
+}
+
+/// Is the sound and choreography of a new tag played? Not asleep, and not
+/// over a command, a message or a test (it would cut its sound).
+fn tag_feedback(state: State, playing: bool) -> bool {
+    matches!(state, State::Idle | State::Interactive) && !playing
+}
+
+/// "formatted", "foreign-data"… of the rfid events.
+pub fn support(flags: u8) -> &'static str {
+    if flags & nfc::FORMATTED != 0 {
+        "formatted"
+    } else if flags & nfc::FOREIGN_DATA != 0 {
+        "foreign-data"
+    } else if flags & nfc::READONLY != 0 {
+        "locked"
+    } else if flags & nfc::CLEAR != 0 {
+        "empty"
+    } else {
+        "unknown"
+    }
+}
+
+fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| {
+            text.get(i..i + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        })
+        .collect()
+}
+
+/// Boot (1-2) and shutdown (0) colours, as nabboot.
+pub fn leds_boot(leds: &leds::Leds, step: u8) {
+    let left = if step == 0 { MAGENTA } else { WHITE };
+    leds.set_five([MAGENTA, left, MAGENTA, MAGENTA, MAGENTA]);
+}
+
+/// Has the interface an address (link-local ones aside)?
+async fn has_address(interface: &str) -> bool {
+    let output = tokio::process::Command::new("ip")
+        .args(["-o", "-4", "addr", "show", "dev", interface])
+        .output()
+        .await;
+    output.is_ok_and(|output| {
+        String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|words| words[0] == "inet" && !words[1].starts_with("169.254."))
+    })
+}
+
+/// Can we reach a public DNS server?
+async fn internet_connection() -> bool {
+    for server in DNS_SERVERS {
+        let connect = TcpStream::connect((server, 53));
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(3), connect).await,
+            Ok(Ok(_))
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Listens to the services until SIGTERM or SIGINT.
+pub async fn listen(nabd: Arc<Nabd>, listener: TcpListener) -> Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    tokio::spawn(Arc::clone(&nabd).serve(stream));
+                }
+                Err(error) => tracing::warn!(%error, "accept"),
+            },
+            _ = terminate.recv() => return Ok(()),
+            _ = interrupt.recv() => return Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+    use tokio::io::Lines;
+    use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+
+    /// A choreography of 255 s (timescale 1 s, then a wait of 255 steps):
+    /// a command that plays until canceled.
+    const LONG_CHOREOGRAPHY: &str = "data:application/x-nabaztag-mtl-choreography;base64,AAFk/wA=";
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// A daemon without hardware nor network check, listening on a free
+    /// port of 127.0.0.1.
+    struct Daemon {
+        nabd: Arc<Nabd>,
+        address: std::net::SocketAddr,
+        _base: tempfile::TempDir,
+    }
+
+    impl Daemon {
+        async fn start() -> Result<Daemon> {
+            Daemon::start_with(None).await
+        }
+
+        /// With voice commands (a fake recogniser, see voice::tests).
+        async fn start_with(kws: Option<Kws>) -> Result<Daemon> {
+            let base = tempfile::tempdir()?;
+            let micro =
+                crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+            Daemon::start_full(kws, micro, base).await
+        }
+
+        async fn start_full(
+            kws: Option<Kws>,
+            micro: Micro,
+            base: tempfile::TempDir,
+        ) -> Result<Daemon> {
+            let model = Model {
+                name: "",
+                sound_card: String::new(),
+            };
+            let nabd = Nabd::build(
+                Hardware::for_tests(base.path()),
+                None,
+                model,
+                None,
+                kws,
+                micro,
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            let address = listener.local_addr()?;
+            tokio::spawn(Arc::clone(&nabd).idle_worker());
+            let served = Arc::clone(&nabd);
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    tokio::spawn(Arc::clone(&served).serve(stream));
+                }
+            });
+            Ok(Daemon {
+                nabd,
+                address,
+                _base: base,
+            })
+        }
+
+        fn connections(&self) -> usize {
+            self.nabd.shared().connections.len()
+        }
+
+        /// Waits until the daemon has `count` connections.
+        async fn wait_connections(&self, count: usize) -> Result<()> {
+            let deadline = tokio::time::Instant::now() + PATIENCE;
+            while self.connections() != count {
+                anyhow::ensure!(
+                    tokio::time::Instant::now() < deadline,
+                    "still {} connections",
+                    self.connections()
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(())
+        }
+    }
+
+    /// A service speaking JSON to the daemon.
+    struct Service {
+        lines: Lines<BufReader<OwnedReadHalf>>,
+        writer: OwnedWriteHalf,
+    }
+
+    impl Service {
+        async fn connect(daemon: &Daemon) -> Result<Service> {
+            let count = daemon.connections();
+            let (reader, writer) = TcpStream::connect(daemon.address).await?.into_split();
+            let mut service = Service {
+                lines: BufReader::new(reader).lines(),
+                writer,
+            };
+            // The daemon greets with its state.
+            service.wait_for(|packet| packet["type"] == "state").await?;
+            daemon.wait_connections(count + 1).await?;
+            Ok(service)
+        }
+
+        async fn send(&mut self, packet: Value) -> Result<()> {
+            self.writer
+                .write_all(format!("{packet}\r\n").as_bytes())
+                .await?;
+            Ok(())
+        }
+
+        /// Next packet matching `wanted` (the others are skipped).
+        async fn wait_for(&mut self, wanted: impl Fn(&Value) -> bool) -> Result<Value> {
+            let deadline = tokio::time::Instant::now() + PATIENCE;
+            loop {
+                let line = tokio::time::timeout_at(deadline, self.lines.next_line())
+                    .await
+                    .context("no packet in time")??
+                    .context("connection closed")?;
+                let packet: Value = serde_json::from_str(&line)?;
+                if wanted(&packet) {
+                    return Ok(packet);
+                }
+            }
+        }
+
+        async fn response(&mut self, request_id: &str) -> Result<Value> {
+            self.wait_for(|packet| {
+                packet["type"] == "response" && packet["request_id"] == request_id
+            })
+            .await
+        }
+
+        async fn state(&mut self) -> Result<Value> {
+            let packet = self.wait_for(|packet| packet["type"] == "state").await?;
+            Ok(packet["state"].clone())
+        }
+
+        /// Starts a command that plays until canceled.
+        async fn play_long(&mut self, request_id: &str) -> Result<()> {
+            self.send(json!({
+                "type": "command",
+                "request_id": request_id,
+                "sequence": [{"choreography": LONG_CHOREOGRAPHY}],
+            }))
+            .await
+        }
+    }
+
+    #[tokio::test]
+    async fn mode_en_file_d_une_connexion_fermee_est_ignore() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut player = Service::connect(&daemon).await?;
+        player.play_long("long").await?;
+        assert_eq!(player.state().await?, "playing");
+        // Queued behind the command, then the service goes away.
+        let mut ghost = Service::connect(&daemon).await?;
+        ghost
+            .send(json!({"type": "mode", "mode": "interactive", "request_id": "m"}))
+            .await?;
+        drop(ghost);
+        daemon.wait_connections(1).await?;
+        player
+            .send(json!({"type": "cancel", "request_id": "long"}))
+            .await?;
+        assert_eq!(player.response("long").await?["status"], "canceled");
+        assert_eq!(player.state().await?, "idle");
+        assert_eq!(daemon.nabd.shared().interactive_connection(), None);
+        // The rabbit is free for another service.
+        let mut next = Service::connect(&daemon).await?;
+        next.send(json!({"type": "mode", "mode": "interactive", "request_id": "m"}))
+            .await?;
+        assert_eq!(next.response("m").await?["status"], "ok");
+        assert_eq!(next.state().await?, "interactive");
+        Ok(())
+    }
+
+    /// The orphan check of the worker alone (no clean-up at disconnection).
+    #[tokio::test]
+    async fn paquet_orphelin_en_file_est_ignore() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut player = Service::connect(&daemon).await?;
+        player.play_long("long").await?;
+        assert_eq!(player.state().await?, "playing");
+        let mut mode = Map::new();
+        mode.insert("type".to_owned(), json!("mode"));
+        mode.insert("mode".to_owned(), json!("interactive"));
+        daemon.nabd.enqueue(Queued::new(mode, 999));
+        player
+            .send(json!({"type": "cancel", "request_id": "long"}))
+            .await?;
+        assert_eq!(player.state().await?, "idle");
+        assert_eq!(daemon.nabd.shared().interactive_connection(), None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn annulation_interactive_repond_canceled() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "mode", "mode": "interactive", "request_id": "m"}))
+            .await?;
+        assert_eq!(service.response("m").await?["status"], "ok");
+        // Two commands: the second waits for the first, which stays the
+        // one playing (and cancelable).
+        service.play_long("first").await?;
+        service.play_long("second").await?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        service
+            .send(json!({"type": "cancel", "request_id": "first"}))
+            .await?;
+        assert_eq!(service.response("first").await?["status"], "canceled");
+        // Leaving the mode cancels the command playing.
+        service
+            .send(json!({"type": "mode", "mode": "idle", "request_id": "i"}))
+            .await?;
+        // Its answer and the state change come in any order.
+        let (mut second, mut idle) = (None, false);
+        while second.is_none() || !idle {
+            let packet = service
+                .wait_for(|packet| packet["request_id"] == "second" || packet["type"] == "state")
+                .await?;
+            if packet["type"] == "state" {
+                idle = packet["state"] == "idle";
+            } else {
+                second = Some(packet["status"].clone());
+            }
+        }
+        assert_eq!(second, Some(json!("canceled")));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn info_repond_pendant_une_lecture_en_file() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service.play_long("first").await?;
+        assert_eq!(service.state().await?, "playing");
+        // Queued behind the first one: queuing must not wait for it.
+        service.play_long("second").await?;
+        service
+            .send(json!({"type": "info", "request_id": "info", "info_id": "weather"}))
+            .await?;
+        assert_eq!(service.response("info").await?["status"], "ok");
+        Ok(())
+    }
+
+    /// A service subscribed to the voice commands and the button.
+    async fn voice_listener(daemon: &Daemon) -> Result<Service> {
+        let mut service = Service::connect(daemon).await?;
+        service
+            .send(json!({"type": "mode", "mode": "idle", "events": ["asr/*", "button"], "request_id": "idle"}))
+            .await?;
+        assert_eq!(service.response("idle").await?["status"], "ok");
+        Ok(service)
+    }
+
+    /// The packets up to the next one matching `last`, included.
+    async fn packets_until(
+        service: &mut Service,
+        last: impl Fn(&Value) -> bool,
+    ) -> Result<Vec<Value>> {
+        let mut packets = Vec::new();
+        loop {
+            let packet = service.wait_for(|_| true).await?;
+            let done = last(&packet);
+            packets.push(packet);
+            if done {
+                return Ok(packets);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn commande_vocale_comprise() -> Result<()> {
+        let kws = voice::tests::fake(r#"{"class":"meteo_demain","probability":0.9}"#);
+        let daemon = Daemon::start_with(Some(kws)).await?;
+        let mut service = voice_listener(&daemon).await?;
+        daemon.nabd.button_event("down");
+        daemon.nabd.button_event("hold");
+        assert_eq!(service.state().await?, "recording");
+        daemon.nabd.button_event("up");
+        let packets = packets_until(&mut service, |packet| packet["type"] == "asr_event").await?;
+        let event = packets.last().context("no packet")?;
+        assert_eq!(event["nlu"]["intent"], "nabweatherd/forecast");
+        let tomorrow = jiff::Zoned::now().date().tomorrow()?.to_string();
+        assert_eq!(
+            event["nlu"]["date"]
+                .as_str()
+                .and_then(|date| date.get(..10)),
+            Some(tomorrow.as_str())
+        );
+        assert!(event["time"].is_number());
+        // Idle before the event; hold and up were for the voice only.
+        assert!(
+            packets
+                .iter()
+                .any(|packet| packet["type"] == "state" && packet["state"] == "idle")
+        );
+        let buttons: Vec<&Value> = packets
+            .iter()
+            .filter(|packet| packet["type"] == "button_event")
+            .collect();
+        assert!(buttons.is_empty(), "{buttons:?}");
+        assert_eq!(daemon.nabd.state(), State::Idle);
+        assert!(daemon.nabd.shared().listening.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn bouton_relache_pendant_le_son_d_ecoute() -> Result<()> {
+        let kws = voice::tests::fake(r#"{"class":"radio","probability":0.8}"#);
+        let daemon = Daemon::start_with(Some(kws)).await?;
+        let mut service = voice_listener(&daemon).await?;
+        // Released before the recording starts: it still ends (pynab:
+        // asr_stop_requested), well before the 5 s limit.
+        let started = std::time::Instant::now();
+        daemon.nabd.button_event("hold");
+        daemon.nabd.button_event("up");
+        let event = service
+            .wait_for(|packet| packet["type"] == "asr_event")
+            .await?;
+        assert_eq!(event["nlu"], json!({"intent": "nabradio/play"}));
+        assert!(started.elapsed() < voice::MAX_RECORDING);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn commande_vocale_pas_comprise() -> Result<()> {
+        for answer in [
+            r#"{"class":"meteo","probability":0.3}"#,
+            r#"{"class":"autre","probability":0.99}"#,
+            "not json",
+        ] {
+            let daemon = Daemon::start_with(Some(voice::tests::fake(answer))).await?;
+            let mut service = voice_listener(&daemon).await?;
+            daemon.nabd.button_event("hold");
+            assert_eq!(service.state().await?, "recording");
+            daemon.nabd.button_event("up");
+            assert_eq!(service.state().await?, "idle", "{answer}");
+            let event = tokio::time::timeout(
+                Duration::from_millis(300),
+                service.wait_for(|packet| packet["type"] == "asr_event"),
+            )
+            .await;
+            assert!(event.is_err(), "{answer}: {event:?}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn appui_long_sans_reconnaissance_va_aux_services() -> Result<()> {
+        // Not installed: hold is a button event, as before.
+        let daemon = Daemon::start().await?;
+        let mut service = voice_listener(&daemon).await?;
+        daemon.nabd.button_event("hold");
+        let event = service
+            .wait_for(|packet| packet["type"] == "button_event")
+            .await?;
+        assert_eq!(event["event"], "hold");
+        // Installed, but the rabbit is playing: the same.
+        let kws = voice::tests::fake(r#"{"class":"heure","probability":0.9}"#);
+        let daemon = Daemon::start_with(Some(kws)).await?;
+        let mut service = voice_listener(&daemon).await?;
+        service.play_long("long").await?;
+        assert_eq!(service.state().await?, "playing");
+        daemon.nabd.button_event("hold");
+        daemon.nabd.button_event("up");
+        let packets = packets_until(&mut service, |packet| packet["event"] == "up").await?;
+        assert!(packets.iter().any(|packet| packet["event"] == "hold"));
+        assert_eq!(daemon.nabd.state(), State::Playing);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn prise_du_micro_au_repos() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut page = Service::connect(&daemon).await?;
+        page.send(json!({"type": "mic_test", "request_id": "m", "step": "silence", "capture": 23, "boost": 1}))
+            .await?;
+        assert_eq!(page.state().await?, "recording");
+        let packets = packets_until(&mut page, |packet| packet["request_id"] == "m").await?;
+        let answer = packets.last().context("no answer")?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(answer["levels"]["channels"][0]["rms_dbfs"], -60);
+        assert_eq!(
+            answer["gains"],
+            json!({"capture": [23, 23], "boost": [1, 1]})
+        );
+        // Idle again before the answer.
+        assert!(
+            packets
+                .iter()
+                .any(|packet| packet["type"] == "state" && packet["state"] == "idle")
+        );
+        assert_eq!(daemon.nabd.state(), State::Idle);
+        assert_eq!(
+            daemon.nabd.micro.gains().await?,
+            crate::micro::Gains::both(39, 3)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn prise_du_micro_refusee_hors_repos() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut page = Service::connect(&daemon).await?;
+        page.play_long("long").await?;
+        assert_eq!(page.state().await?, "playing");
+        page.send(json!({"type": "mic_test", "request_id": "m", "step": "speech"}))
+            .await?;
+        let answer = page.response("m").await?;
+        assert_eq!(answer["class"], "StateError");
+        assert_eq!(answer["message"], "Nabaztag is busy (playing)");
+        assert_eq!(daemon.nabd.state(), State::Playing);
+        page.send(json!({"type": "mic_test", "request_id": "bad", "step": "speech", "capture": 99, "boost": 1}))
+            .await?;
+        assert_eq!(page.response("bad").await?["class"], "MalformedPacket");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reglage_du_micro() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut page = Service::connect(&daemon).await?;
+        // Nothing applied yet: nothing to restore.
+        page.send(json!({"type": "mic_restore", "request_id": "r0"}))
+            .await?;
+        let answer = page.response("r0").await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(answer["restored"], false);
+        // No mixerd in the test: mixer.conf is written, the answer says
+        // mixerd was not reloaded.
+        page.send(json!({"type": "mic_apply", "request_id": "a", "capture": 31, "boost": 2, "channel": 0}))
+            .await?;
+        let answer = page.response("a").await?;
+        assert_eq!(answer["class"], "MicrophoneError");
+        assert!(
+            answer["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("mixerd")),
+            "{answer}"
+        );
+        assert_eq!(daemon.nabd.micro.channel().get(), 0);
+        page.send(json!({"type": "mic_apply", "request_id": "b", "capture": 31, "boost": 2}))
+            .await?;
+        assert_eq!(page.response("b").await?["class"], "MalformedPacket");
+        // Restored (no mixerd to tell), then nothing more to restore.
+        page.send(json!({"type": "mic_restore", "request_id": "r1"}))
+            .await?;
+        assert_eq!(page.response("r1").await?["class"], "MicrophoneError");
+        assert_eq!(daemon.nabd.micro.channel().get(), 1);
+        page.send(json!({"type": "mic_restore", "request_id": "r2"}))
+            .await?;
+        let answer = page.response("r2").await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(answer["restored"], false);
+        Ok(())
+    }
+
+    /// A daemon whose takes last `delay` (seconds, for sh's sleep).
+    async fn slow_takes(delay: &str) -> Result<Daemon> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake_slow(base.path(), delay)?;
+        Daemon::start_full(None, micro, base).await
+    }
+
+    #[tokio::test]
+    async fn reglage_du_micro_refuse_pendant_une_prise() -> Result<()> {
+        let daemon = slow_takes("1").await?;
+        let mut page = Service::connect(&daemon).await?;
+        page.send(json!({"type": "mic_test", "request_id": "m", "step": "silence"}))
+            .await?;
+        assert_eq!(page.state().await?, "recording");
+        page.send(json!({"type": "mic_apply", "request_id": "a", "capture": 31, "boost": 2, "channel": 0}))
+            .await?;
+        let answer = page.response("a").await?;
+        assert_eq!(answer["class"], "StateError", "{answer}");
+        assert_eq!(answer["state"], "recording");
+        page.send(json!({"type": "mic_restore", "request_id": "r"}))
+            .await?;
+        assert_eq!(page.response("r").await?["class"], "StateError");
+        assert_eq!(page.response("m").await?["status"], "ok");
+        // Nothing written.
+        assert_eq!(daemon.nabd.micro.channel().get(), 1);
+        Ok(())
+    }
+
+    /// The packets that come during a take are played after it: the next
+    /// take is refused meanwhile (the page waits and tries again), and
+    /// while the rabbit sleeps.
+    #[tokio::test]
+    async fn prise_du_micro_apres_les_paquets_en_attente() -> Result<()> {
+        let daemon = slow_takes("0.5").await?;
+        let mut page = Service::connect(&daemon).await?;
+        page.send(json!({"type": "mic_test", "request_id": "m1", "step": "silence"}))
+            .await?;
+        assert_eq!(page.state().await?, "recording");
+        let mut other = Service::connect(&daemon).await?;
+        other
+            .send(json!({"type": "sleep", "request_id": "s"}))
+            .await?;
+        assert_eq!(page.response("m1").await?["status"], "ok");
+        page.send(json!({"type": "mic_test", "request_id": "m2", "step": "speech"}))
+            .await?;
+        let answer = page.response("m2").await?;
+        assert_eq!(answer["class"], "StateError", "{answer}");
+        assert!(
+            answer["message"]
+                .as_str()
+                .is_some_and(|message| message.starts_with("Nabaztag is busy (")),
+            "{answer}"
+        );
+        assert_eq!(other.response("s").await?["status"], "ok");
+        page.send(json!({"type": "mic_test", "request_id": "m3", "step": "speech"}))
+            .await?;
+        let answer = page.response("m3").await?;
+        assert_eq!(answer["class"], "StateError", "{answer}");
+        assert_eq!(answer["state"], "asleep");
+        Ok(())
+    }
+
+    #[test]
+    fn event_masks() {
+        let events = vec![
+            "button".to_owned(),
+            "rfid/*".to_owned(),
+            "asr/nabweatherd".to_owned(),
+        ];
+        assert!(event_matches("button", &events));
+        assert!(event_matches("rfid/nabradio", &events));
+        assert!(event_matches("rfid/*", &events));
+        assert!(event_matches("asr/nabweatherd", &events));
+        assert!(!event_matches("asr/nabclockd", &events));
+        assert!(!event_matches("ears", &events));
+    }
+
+    #[test]
+    fn expirations() {
+        assert!(is_past("2020-01-01T00:00:00+01:00"));
+        assert!(is_past("2020-01-01T00:00:00"));
+        assert!(is_past("2020-01-01"));
+        assert!(!is_past("2999-01-01T00:00:00Z"));
+        assert!(!is_past("not a date"));
+    }
+
+    #[test]
+    fn applications() {
+        assert_eq!(app_id(&json!("nabradio")), Some(12));
+        assert_eq!(app_id(&json!("nabchor")), Some(14));
+        assert_eq!(app_name(14), "nabchor");
+        assert_eq!(app_id(&json!("42")), Some(42));
+        assert_eq!(app_id(&json!("whatever")), Some(TAG_APPLICATION_NONE));
+        assert_eq!(app_id(&json!(300)), None);
+        assert_eq!(app_name(11), "nabairqualityd");
+        assert_eq!(app_name(42), "42");
+    }
+
+    #[test]
+    fn supports() {
+        assert_eq!(support(nfc::FORMATTED | nfc::READONLY), "formatted");
+        assert_eq!(support(nfc::CLEAR | nfc::READONLY), "locked");
+        assert_eq!(support(nfc::CLEAR), "empty");
+        assert_eq!(support(nfc::UNKNOWN_PICC), "unknown");
+    }
+
+    fn rfid_write(packet: Value) -> Result<RfidWrite, Packet> {
+        match packet {
+            Value::Object(mut packet) => {
+                packet.insert("type".to_owned(), json!("rfid_write"));
+                RfidWrite::parse(&packet)
+            }
+            _ => Err(Packet::new()),
+        }
+    }
+
+    #[test]
+    fn rfid_write_packets() {
+        let st25tb = rfid_write(json!({
+            "tech": "st25tb", "uid": "d0:02:1b:05:04:03:02:01",
+            "picture": 3, "app": "nabradio", "data": "radio", "timeout": 5,
+        }));
+        assert_eq!(
+            st25tb,
+            Ok(RfidWrite {
+                kind: nfc::TYPE_ST25TB,
+                uid_text: "d0:02:1b:05:04:03:02:01".to_owned(),
+                uid: vec![0xD0, 2, 0x1B, 5, 4, 3, 2, 1],
+                picture: 3,
+                app: 12,
+                data: Some(b"radio".to_vec()),
+                timeout: Duration::from_secs(5),
+            })
+        );
+        let class = |write: Result<RfidWrite, Packet>| {
+            write.err().and_then(|answer| answer.get("class").cloned())
+        };
+        let t2t = json!({"tech": "iso14443a_t2t", "uid": "04:01:02:03:04:05:06", "picture": 1, "app": 12});
+        assert_eq!(
+            rfid_write(t2t.clone()).map(|write| write.timeout),
+            Ok(DEFAULT_RFID_TIMEOUT)
+        );
+        let mut long = t2t.clone();
+        long["data"] = json!("x".repeat(33));
+        assert_eq!(class(rfid_write(long)), Some(json!("MalformedPacket")));
+        let mut too_long_uid = t2t.clone();
+        too_long_uid["uid"] = json!("04".repeat(300));
+        assert_eq!(class(rfid_write(too_long_uid)), Some(json!("ValueError")));
+        let mut no_app = t2t;
+        no_app.as_object_mut().map(|packet| packet.remove("app"));
+        assert_eq!(class(rfid_write(no_app)), Some(json!("MalformedPacket")));
+    }
+
+    #[test]
+    fn service_qui_ne_lit_pas_est_deconnecte() {
+        let (sender, _outgoing) = mpsc::channel(OUTGOING_CAPACITY);
+        let connection = Connection::new(sender);
+        for _ in 0..OUTGOING_CAPACITY {
+            connection.send("{}\r\n".to_owned());
+        }
+        assert!(!connection.closing.is_cancelled());
+        connection.send("{}\r\n".to_owned());
+        assert!(connection.closing.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn fermeture_demandee_deconnecte_le_service() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let _silent = Service::connect(&daemon).await?;
+        let closing = daemon
+            .nabd
+            .shared()
+            .connections
+            .values()
+            .next()
+            .map(|connection| connection.closing.clone())
+            .context("no connection")?;
+        closing.cancel();
+        daemon.wait_connections(0).await
+    }
+
+    #[test]
+    fn retour_des_tags_sans_couper_le_son() {
+        assert!(tag_feedback(State::Idle, false));
+        assert!(tag_feedback(State::Interactive, false));
+        assert!(!tag_feedback(State::Interactive, true));
+        assert!(!tag_feedback(State::Playing, true));
+        assert!(!tag_feedback(State::Playing, false));
+        assert!(!tag_feedback(State::Asleep, false));
+    }
+
+    #[test]
+    fn uids() {
+        assert_eq!(hex_bytes("0476aB"), Some(vec![0x04, 0x76, 0xAB]));
+        assert_eq!(hex_bytes("047"), None);
+        assert_eq!(hex_bytes("zz"), None);
+    }
+}

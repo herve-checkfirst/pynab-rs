@@ -1,0 +1,38 @@
+# nabz : services du Nabaztag en Rust (remplace les démons Python nabtelegramd, nabmessagesd,
+# nabbirthdayd, nabclockd, nabweatherd, nabairqualityd, nabtaichid, nabsurprised, nabradio, nabwebhook,
+# nabiftttd, nab8balld, nabbookd, nabmastodond).
+# Installé dans /etc/systemd/system ; binaire dans /opt/nabz/bin/nabz.
+[Unit]
+Description=Nabaztag nabz services (Rust)
+After=nabd-rs.service nabd.service postgresql.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=nabz
+Group=nabz
+ExecStart=/opt/nabz/bin/nabz run
+Restart=always
+RestartSec=5
+# Durcissement : le démon traite des données d'Internet (Telegram, serveur de messages).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Plafond mémoire : les réponses HTTP sont bornées, nabz tient largement dedans.
+MemoryMax=64M
+# Messages reçus et vœux synthétisés (dossiers appartenant à nabz).
+ReadWritePaths=/opt/pynab/nabmessagesd/sounds/nabmessagesd/received
+ReadWritePaths=/opt/pynab/nabbirthdayd/sounds/nabbirthdayd/voices
+
+[Install]
+WantedBy=multi-user.target

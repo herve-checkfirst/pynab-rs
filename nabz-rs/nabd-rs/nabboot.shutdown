@@ -1,0 +1,5 @@
+#!/bin/sh
+# À installer en /lib/systemd/system-shutdown/nabboot (755) : systemd-shutdown le lance à
+# la toute fin de l'arrêt (argument halt, poweroff, reboot ou kexec) ; éteint les LED, comme
+# nabboot.py de pynab.
+exec /opt/nabz/bin/nabd-rs boot stop

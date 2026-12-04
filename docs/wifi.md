@@ -1,0 +1,144 @@
+# Le Wi-Fi
+
+`nabz-wifi` gère le Wi-Fi du lapin, à la place de comitup, qu'utilisait pynab. Le principe ne
+change pas : le lapin se connecte à un réseau qu'il connaît ; s'il n'en trouve aucun, il ouvre
+son propre point d'accès Wi-Fi, auquel on se connecte avec un téléphone pour lui donner le bon
+réseau. nabz-wifi est plus léger (comitup occupait 18 Mo de mémoire en permanence) et plus
+prudent avec les réseaux déjà enregistrés.
+
+[Retour au sommaire](README.md)
+
+## Ce que fait le lapin
+
+1. **Connecté** : il surveille la connexion.
+2. **Connexion perdue, ou au démarrage** : il laisse 30 secondes au système pour se reconnecter
+   tout seul, puis essaie les réseaux qu'il connaît et qui sont en vue, le plus récemment
+   utilisé d'abord, 45 secondes au plus chacun.
+3. **Rien ne marche** : il ouvre son point d'accès, nommé `Nabaztag-<nnn>` (par exemple
+   `Nabaztag-123`), et un **portail** pour choisir le réseau.
+4. **En point d'accès**, il réessaie de temps en temps ses réseaux connus (au bout de
+   5 minutes si personne n'utilise le portail, au plus tard au bout de 15 minutes) : après une
+   coupure de courant, la box revient souvent après le lapin. Pendant un réessai, le point
+   d'accès disparaît une minute environ.
+
+### La couleur du nez
+
+| Nez | Signification |
+|---|---|
+| Rouge | Point d'accès ouvert : le lapin attend qu'on lui donne un réseau. |
+| Orange | Le lapin essaie de se connecter. |
+| Vert | Connecté. |
+
+## Donner un réseau au lapin
+
+1. Attendez que le nez soit **rouge**.
+2. Sur un téléphone, ouvrez les réglages Wi-Fi et rejoignez le réseau `Nabaztag-<nnn>`.
+3. Le portail « Wi-Fi du lapin » s'ouvre tout seul. Sinon, ouvrez n'importe quelle adresse en
+   `http://` dans le navigateur : elle mène au portail.
+4. Dans « Réseaux visibles », cochez votre réseau (par exemple `Freebox-XXXX`), tapez son « Mot
+   de passe », puis **Connecter**. Pour un réseau caché, tapez son nom dans « Réseau caché (nom à
+   saisir) ». **Actualiser la liste** relance la recherche des réseaux.
+5. La page affiche « Le lapin essaie de se connecter à … ». Reconnectez le téléphone à votre
+   réseau habituel.
+6. **Nez vert** : c'est gagné. L'interface du lapin est à l'adresse `http://nabaztag.local/`.
+7. **Échec** (mot de passe refusé, réseau introuvable…) : le point d'accès revient au bout
+   d'une minute environ. Reconnectez le téléphone à `Nabaztag-<nnn>` : le portail dit pourquoi.
+
+Le mot de passe d'un réseau Wi-Fi fait de 8 à 63 caractères ASCII imprimables (pas d'accents),
+ou 64 chiffres hexadécimaux.
+
+## Un réseau connu, un nouveau mot de passe
+
+Si vous choisissez sur le portail un réseau que le lapin connaît déjà (par exemple après un
+changement du mot de passe de la box), nabz-wifi **met à jour la fiche de ce réseau** au lieu
+d'en créer une seconde : nouveau mot de passe, le reste gardé.
+
+Le changement n'est enregistré qu'une fois la connexion réussie. En cas d'échec, la fiche est
+remise telle qu'elle était, ancien mot de passe compris : un mot de passe mal tapé sur le portail
+ne peut pas abîmer une connexion qui marchait.
+
+## Sécurité du point d'accès
+
+Le point d'accès est **sans mot de passe**, comme avec comitup : c'est ce qui permet de
+configurer un lapin neuf avec n'importe quel téléphone. Deux conséquences :
+
+- le mot de passe Wi-Fi tapé sur le portail passe en clair par radio : quelqu'un à portée, à ce
+  moment-là, pourrait le lire ;
+- quelqu'un à portée pourrait, en privant le lapin de sa box, lui faire rejoindre son propre
+  réseau.
+
+La parade : un mot de passe pour le point d'accès. En root sur le lapin, dans
+`/etc/nabz-wifi.conf`, décommentez la ligne `ap_password` et donnez-lui un mot de passe (de 8 à
+63 caractères ASCII), puis redémarrez le service :
+
+```text
+ap_password: unMotDePasseSolide
+```
+
+```sh
+systemctl restart nabz-wifi
+```
+
+Notez ce mot de passe sous le lapin : sans lui, plus de portail.
+
+Le nom du point d'accès se règle de même, avec `ap_name` (par défaut `Nabaztag-<nnn>`, où
+`<nnn>` prend les premiers chiffres de l'identifiant du lapin). Voir le modèle commenté
+[nabz-wifi.conf](../nabz-rs/nabz-wifi/nabz-wifi.conf).
+
+## Installation et passage depuis comitup
+
+- **Lapin neuf** installé par `install.sh` : nabz-wifi est en place d'emblée, sans comitup.
+- **Lapin mis à jour** par la page Mise à jour : chaque version contient nabz-wifi, mais la mise
+  à jour ne passe **jamais** d'elle-même de comitup à nabz-wifi. Elle pose les fichiers ; si
+  nabz-wifi est déjà activé, elle le met à jour et le redémarre sans couper le Wi-Fi.
+- **Passer de comitup à nabz-wifi**, le lapin **connecté** au Wi-Fi (la commande refuse
+  sinon), en root :
+
+  ```sh
+  /opt/nabz/share/nabz-wifi/bascule.sh activer
+  ```
+
+  comitup est désactivé, pas désinstallé. Le retour à comitup se fait en une commande :
+
+  ```sh
+  /opt/nabz/share/nabz-wifi/bascule.sh retour
+  ```
+
+Avant la bascule, lisez le [Dépannage](#dépannage) et gardez à portée de main un ordinateur sous
+Linux qui lit les cartes SD : si le Wi-Fi se passe mal, le lapin devient injoignable.
+
+## Dépannage
+
+**Le lapin est injoignable.** Regardez la couleur du nez, **3 minutes au moins après
+l'allumage** (démarrage, 30 secondes d'attente, recherche, 45 secondes par réseau connu essayé).
+
+- **Rouge** : le point d'accès est ouvert. Donnez-lui un réseau, comme plus haut. Si le point
+  d'accès disparaît, c'est un réessai : attendez une minute qu'il revienne.
+- **Orange** : il essaie ses réseaux connus. Attendez 2 minutes : vert, ou rouge.
+- **Vert, mais injoignable** : il est connecté. Cherchez son adresse IP dans la liste des
+  appareils de la box, essayez `http://nabaztag.local/`, ou débranchez-le et rebranchez-le.
+- **Rien ne marche** : par la carte SD, depuis un ordinateur sous Linux, on peut revenir à
+  comitup ou écrire une connexion Wi-Fi à la main. La marche à suivre est dans
+  [nabz-rs/nabz-wifi/README.md](../nabz-rs/nabz-wifi/README.md), « Dépannage ».
+
+Avec un clavier et un écran branchés sur le lapin :
+
+```sh
+nmcli device wifi connect Freebox-XXXX password MotDePasse
+```
+
+Le journal : `journalctl -u nabz-wifi -b`. La commande `/opt/nabz/bin/nabz-wifi check` affiche la
+configuration, l'état du Wi-Fi, les connexions connues et les réseaux visibles, sans rien
+changer.
+
+## Différences avec comitup
+
+- Seuls les réseaux connus **en vue** sont essayés : sans la box, le point d'accès s'ouvre plus
+  vite.
+- Un réseau connu donné sur le portail met à jour sa fiche au lieu d'en créer une seconde.
+- Le point d'accès n'est jamais enregistré sur la carte SD.
+- Pas de nom réseau supplémentaire : le lapin reste joignable sous son nom d'hôte,
+  `nabaztag.local`, comme avant.
+
+Le reste (configuration, durcissement du service, tests) est dans
+[nabz-rs/nabz-wifi/README.md](../nabz-rs/nabz-wifi/README.md).

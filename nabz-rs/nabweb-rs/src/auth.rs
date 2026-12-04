@@ -1,0 +1,396 @@
+//! Password, sessions and CSRF tokens.
+//!
+//! - The password: its Argon2id hash (PHC string) in a file readable by root
+//!   and nabweb only, set by `nabweb-rs password`.
+//! - The session: a cookie signed with Django's secret key (HMAC-SHA256),
+//!   `issued:nonce:password-tag:signature`. Nothing is stored on the server:
+//!   it ends after `SESSION_LIFETIME`, or when the password changes (the tag
+//!   no longer matches).
+//! - The CSRF token, derived from the session nonce: the pages send it as
+//!   Django's did (`csrfmiddlewaretoken` field or `X-CSRFToken` header).
+
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use argon2::{Argon2, PasswordHasher, PasswordVerifier};
+use axum::http::HeaderMap;
+use axum::http::header::COOKIE;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+
+pub const SESSION_COOKIE: &str = "nabweb_session";
+pub const SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 3600);
+/// A failed attempt holds the next ones this long.
+const FAILED_LOGIN_DELAY: Duration = Duration::from_secs(1);
+pub const MINIMUM_PASSWORD_CHARS: usize = 8;
+/// A longer password is refused: its hash would only cost time.
+pub const MAXIMUM_PASSWORD_CHARS: usize = 1024;
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// An open session (the request carried a valid cookie).
+#[derive(Debug, Clone)]
+pub struct Session {
+    nonce: String,
+}
+
+pub struct Auth {
+    /// HMAC keyed with the secret key, cloned for each signature.
+    keyed: HmacSha256,
+    password_file: PathBuf,
+    /// One password check at a time.
+    attempts: tokio::sync::Mutex<()>,
+    /// One change of the password at a time (home page): the check of the
+    /// current one, the hash and the writing of the new one.
+    pub changes: tokio::sync::Mutex<()>,
+}
+
+impl Auth {
+    pub fn new(key: &[u8], password_file: &Path) -> Result<Auth> {
+        Ok(Auth {
+            keyed: HmacSha256::new_from_slice(key)
+                .map_err(|error| anyhow::anyhow!("secret key: {error}"))?,
+            password_file: password_file.to_owned(),
+            attempts: tokio::sync::Mutex::new(()),
+            changes: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    /// With the secret key of the rabbit, which must exist.
+    pub fn load(secret_key_file: &Path, password_file: &Path) -> Result<Auth> {
+        let key = std::fs::read_to_string(secret_key_file)
+            .with_context(|| format!("secret key {}", secret_key_file.display()))?;
+        let key = key.trim();
+        if key.is_empty() {
+            bail!("secret key {}: empty", secret_key_file.display());
+        }
+        Auth::new(key.as_bytes(), password_file)
+    }
+
+    fn mac(&self, purpose: &str, data: &str) -> HmacSha256 {
+        let mut mac = self.keyed.clone();
+        mac.update(purpose.as_bytes());
+        mac.update(b"\0");
+        mac.update(data.as_bytes());
+        mac
+    }
+
+    /// Signature of `data` for a `purpose` (one key, several uses).
+    pub fn sign(&self, purpose: &str, data: &str) -> String {
+        BASE64.encode(self.mac(purpose, data).finalize().into_bytes())
+    }
+
+    /// Constant-time check of a signature.
+    pub fn verify(&self, purpose: &str, data: &str, signature: &str) -> bool {
+        BASE64
+            .decode(signature)
+            .is_ok_and(|signature| self.mac(purpose, data).verify_slice(&signature).is_ok())
+    }
+
+    /// The password hash, if a password is set.
+    pub fn password_hash(&self) -> Option<String> {
+        let hash = std::fs::read_to_string(&self.password_file).ok()?;
+        let hash = hash.trim();
+        (!hash.is_empty()).then(|| hash.to_owned())
+    }
+
+    /// Ties the sessions to the password: changing it closes them.
+    fn password_tag(&self, hash: &str) -> String {
+        self.sign("password", hash).chars().take(16).collect()
+    }
+
+    /// Value of the cookie of a new session, issued at `now` (Unix time).
+    pub fn new_session(&self, now: i64) -> Result<String> {
+        let hash = self.password_hash().context("no password")?;
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|error| anyhow::anyhow!("random: {error}"))?;
+        let payload = format!(
+            "{now}:{}:{}",
+            BASE64.encode(nonce),
+            self.password_tag(&hash)
+        );
+        Ok(format!("{payload}:{}", self.sign("session", &payload)))
+    }
+
+    /// The session of a request, if its cookie is valid at `now`.
+    pub fn session(&self, headers: &HeaderMap, now: i64) -> Option<Session> {
+        let cookie = cookie(headers, SESSION_COOKIE)?;
+        let (payload, signature) = cookie.rsplit_once(':')?;
+        if !self.verify("session", payload, signature) {
+            return None;
+        }
+        let mut fields = payload.split(':');
+        let issued: i64 = fields.next()?.parse().ok()?;
+        let nonce = fields.next()?;
+        let tag = fields.next()?;
+        let age = now.checked_sub(issued)?;
+        let lifetime = i64::try_from(SESSION_LIFETIME.as_secs()).ok()?;
+        // A little tolerance for a clock set back.
+        if !(-60..lifetime).contains(&age) {
+            return None;
+        }
+        (tag == self.password_tag(&self.password_hash()?)).then(|| Session {
+            nonce: nonce.to_owned(),
+        })
+    }
+
+    pub fn csrf_token(&self, session: &Session) -> String {
+        self.sign("csrf", &session.nonce)
+    }
+
+    pub fn csrf_valid(&self, session: &Session, token: &str) -> bool {
+        self.verify("csrf", &session.nonce, token)
+    }
+
+    /// Is this the password? A wrong one holds the next attempts a while.
+    pub async fn check_password(&self, password: String) -> bool {
+        let _attempt = self.attempts.lock().await;
+        let Some(hash) = self.password_hash() else {
+            return false;
+        };
+        let valid = tokio::task::spawn_blocking(move || {
+            Argon2::default()
+                .verify_password(password.as_bytes(), hash.as_str())
+                .is_ok()
+        })
+        .await
+        .unwrap_or(false);
+        if !valid {
+            tokio::time::sleep(FAILED_LOGIN_DELAY).await;
+        }
+        valid
+    }
+}
+
+/// Value of a cookie of the request.
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+/// `Set-Cookie` of a session: `SameSite=Strict`, no JavaScript access. Not
+/// `Secure`: the rabbit is reached in HTTP on the local network.
+pub fn session_cookie(value: &str) -> String {
+    format!(
+        "{SESSION_COOKIE}={value}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict",
+        SESSION_LIFETIME.as_secs()
+    )
+}
+
+pub fn expired_session_cookie() -> String {
+    format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+}
+
+/// Argon2id hash (PHC string) of a password.
+pub fn hash_password(password: &str) -> Result<String> {
+    let count = password.chars().count();
+    if count < MINIMUM_PASSWORD_CHARS {
+        bail!("the password needs {MINIMUM_PASSWORD_CHARS} characters at least");
+    }
+    if count > MAXIMUM_PASSWORD_CHARS {
+        bail!("the password may have {MAXIMUM_PASSWORD_CHARS} characters at most");
+    }
+    let hash = Argon2::default()
+        .hash_password(password.as_bytes())
+        .map_err(|error| anyhow::anyhow!("hashing the password: {error}"))?;
+    Ok(hash.to_string())
+}
+
+/// `nabweb-rs password`: reads a new password (twice, without echo, on a
+/// terminal; one line otherwise) and writes its hash in `file`, mode 0640,
+/// group nabweb when it exists (run as root on the rabbit).
+pub fn set_password(file: &Path) -> Result<()> {
+    let stdin = std::io::stdin();
+    let password = if stdin.is_terminal() {
+        let first = read_hidden("New password: ")?;
+        let second = read_hidden("Again: ")?;
+        if first != second {
+            bail!("the two passwords differ");
+        }
+        first
+    } else {
+        let mut line = String::new();
+        stdin.lock().read_line(&mut line)?;
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    };
+    let hash = hash_password(&password)?;
+    write_password_file(file, &hash)?;
+    println!("Password saved in {}.", file.display());
+    Ok(())
+}
+
+fn read_hidden(prompt: &str) -> Result<String> {
+    use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+    let stdin = std::io::stdin();
+    let mut stderr = std::io::stderr();
+    write!(stderr, "{prompt}")?;
+    stderr.flush()?;
+    let saved = tcgetattr(&stdin)?;
+    let mut hidden = saved.clone();
+    hidden.local_modes.remove(LocalModes::ECHO);
+    tcsetattr(&stdin, OptionalActions::Now, &hidden)?;
+    let mut line = String::new();
+    let read = stdin.lock().read_line(&mut line);
+    tcsetattr(&stdin, OptionalActions::Now, &saved)?;
+    writeln!(stderr)?;
+    read?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+fn write_password_file(file: &Path, hash: &str) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let directory = file.parent().unwrap_or(Path::new("."));
+    let temporary = directory.join(".nabweb-password.new");
+    let _ = std::fs::remove_file(&temporary);
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o640)
+        .open(&temporary)
+        .with_context(|| format!("{}", temporary.display()))?;
+    writeln!(output, "{hash}")?;
+    output.sync_all()?;
+    if let Some(gid) = group_id("nabweb") {
+        if let Err(error) = std::os::unix::fs::chown(&temporary, None, Some(gid)) {
+            eprintln!("warning: group nabweb not set ({error}): nabweb-rs may not read the file");
+        }
+    } else {
+        eprintln!("warning: no group nabweb on this system");
+    }
+    std::fs::rename(&temporary, file).with_context(|| format!("{}", file.display()))?;
+    Ok(())
+}
+
+/// Id of a group, from /etc/group.
+fn group_id(name: &str) -> Option<u32> {
+    let groups = std::fs::read_to_string("/etc/group").ok()?;
+    groups.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next()? == name)
+            .then(|| fields.nth(1)?.parse().ok())
+            .flatten()
+    })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    pub const PASSWORD: &str = "carottes-123";
+
+    /// A hash quick to check in debug builds (the parameters are in it).
+    fn quick_hash(password: &str) -> Result<String> {
+        let params =
+            argon2::Params::new(1024, 1, 1, None).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+        let hash = argon2
+            .hash_password(password.as_bytes())
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        Ok(hash.to_string())
+    }
+
+    /// Auth with a password set, in a temporary directory.
+    pub fn auth_with_password(directory: &Path) -> Result<Auth> {
+        let file = directory.join("password");
+        std::fs::write(&file, quick_hash(PASSWORD)?)?;
+        Auth::new(b"test key, never the one of a rabbit", &file)
+    }
+
+    pub fn with_cookie(value: &str) -> Result<HeaderMap> {
+        let mut headers = HeaderMap::new();
+        let cookie = format!("csrftoken=x; {SESSION_COOKIE}={value}");
+        headers.insert(COOKIE, HeaderValue::from_str(&cookie)?);
+        Ok(headers)
+    }
+
+    #[test]
+    fn sessions() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let auth = auth_with_password(directory.path())?;
+        let now = 1_800_000_000;
+        let cookie = auth.new_session(now)?;
+        let session = auth.session(&with_cookie(&cookie)?, now + 3600);
+        assert!(session.is_some());
+        // Expired, or from the future.
+        let lifetime = i64::try_from(SESSION_LIFETIME.as_secs())?;
+        assert!(
+            auth.session(&with_cookie(&cookie)?, now + lifetime)
+                .is_none()
+        );
+        assert!(auth.session(&with_cookie(&cookie)?, now - 3600).is_none());
+        // Tampered with.
+        let forged = cookie.replacen("18", "19", 1);
+        assert!(auth.session(&with_cookie(&forged)?, now).is_none());
+        // Another key.
+        let other = Auth::new(b"another key", &directory.path().join("password"))?;
+        assert!(other.session(&with_cookie(&cookie)?, now).is_none());
+        // New password: the sessions end.
+        std::fs::write(directory.path().join("password"), quick_hash("navets-456")?)?;
+        assert!(auth.session(&with_cookie(&cookie)?, now).is_none());
+        // No cookie, garbage.
+        assert!(auth.session(&HeaderMap::new(), now).is_none());
+        assert!(auth.session(&with_cookie("a:b:c:d")?, now).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn csrf_tokens() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let auth = auth_with_password(directory.path())?;
+        let first = Session {
+            nonce: "one".into(),
+        };
+        let second = Session {
+            nonce: "two".into(),
+        };
+        let token = auth.csrf_token(&first);
+        assert!(auth.csrf_valid(&first, &token));
+        assert!(!auth.csrf_valid(&second, &token));
+        assert!(!auth.csrf_valid(&first, ""));
+        assert!(!auth.csrf_valid(&first, "not base64!"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn passwords() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let auth = auth_with_password(directory.path())?;
+        assert!(auth.check_password(PASSWORD.into()).await);
+        assert!(!auth.check_password("navets".into()).await);
+        assert!(hash_password("court").is_err());
+        // The real parameters: Argon2id, 19 MiB, 2 passes.
+        let real = hash_password(PASSWORD)?;
+        assert!(
+            real.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+            "{real}"
+        );
+        std::fs::write(directory.path().join("password"), &real)?;
+        assert!(auth.check_password(PASSWORD.into()).await);
+        let unset = Auth::new(b"key", &directory.path().join("none"))?;
+        assert!(!unset.check_password(PASSWORD.into()).await);
+        assert!(unset.new_session(0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn password_file() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir()?;
+        let file = directory.path().join("nabweb-password");
+        write_password_file(&file, "$argon2id$hash")?;
+        assert_eq!(std::fs::read_to_string(&file)?, "$argon2id$hash\n");
+        let mode = std::fs::metadata(&file)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        Ok(())
+    }
+}

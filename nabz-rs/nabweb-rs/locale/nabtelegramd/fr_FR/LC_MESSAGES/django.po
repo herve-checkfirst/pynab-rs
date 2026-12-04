@@ -1,0 +1,76 @@
+# French translation of nabtelegramd.
+msgid ""
+msgstr ""
+"Project-Id-Version: pynab nabtelegramd\n"
+"PO-Revision-Date: 2026-11-28 17:00+0100\n"
+"Last-Translator: nabtelegramd\n"
+"Language-Team: French\n"
+"Language: fr_FR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Telegram"
+msgstr "Telegram"
+
+msgid "Drive the rabbit from Telegram: health, voice messages to the enrolled rabbits, sleep and wake-up, tai chi, moods, reboot and shut-down. Only the paired Telegram accounts are obeyed."
+msgstr "Pilotez le lapin depuis Telegram : état de santé, messages dits avec la voix des lapins enrôlés, coucher et réveil, tai chi, humeurs, redémarrage et extinction. Le lapin n'obéit qu'aux comptes Telegram associés."
+
+msgid "Could not reach the rabbit. Please try again."
+msgstr "Le lapin ne répond pas. Réessayez."
+
+#, python-format
+msgid "Bot: <a href=\"https://t.me/%(name)s\" target=\"_blank\" rel=\"noopener noreferrer\">@%(name)s</a>"
+msgstr "Bot : <a href=\"https://t.me/%(name)s\" target=\"_blank\" rel=\"noopener noreferrer\">@%(name)s</a>"
+
+msgid "Forget this bot"
+msgstr "Oublier ce bot"
+
+msgid "Paired accounts"
+msgstr "Comptes associés"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "No account yet."
+msgstr "Aucun compte pour l'instant."
+
+#, python-format
+msgid "On the phone, open <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">this link</a> and press Start, or send to @%(name)s:"
+msgstr "Sur le téléphone, ouvrez <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">ce lien</a> et appuyez sur Démarrer, ou envoyez à @%(name)s :"
+
+#, python-format
+msgid "Valid %(minutes)s minutes, for one account."
+msgstr "Valable %(minutes)s minutes, pour un seul compte."
+
+msgid "In Telegram, talk to <a href=\"https://t.me/BotFather\" target=\"_blank\" rel=\"noopener noreferrer\">@BotFather</a>: <code>/newbot</code>, then choose a name and a user name ending in “bot”."
+msgstr "Dans Telegram, parlez à <a href=\"https://t.me/BotFather\" target=\"_blank\" rel=\"noopener noreferrer\">@BotFather</a> : <code>/newbot</code>, puis choisissez un nom et un identifiant finissant par « bot »."
+
+msgid "Paste here the token it gives."
+msgstr "Collez ici le jeton qu'il vous donne."
+
+msgid "Token"
+msgstr "Jeton"
+
+msgid "Pair an account"
+msgstr "Associer un compte"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Confirm?"
+msgstr "Confirmer ?"
+
+msgid "Unknown action"
+msgstr "Action inconnue"
+
+msgid "This does not look like a token given by @BotFather."
+msgstr "Ceci ne ressemble pas à un jeton donné par @BotFather."
+
+#, python-format
+msgid "Telegram refused this token: %(error)s"
+msgstr "Telegram refuse ce jeton : %(error)s"
+
+msgid "Invalid value"
+msgstr "Valeur invalide"

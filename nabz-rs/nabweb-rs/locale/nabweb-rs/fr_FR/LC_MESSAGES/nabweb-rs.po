@@ -1,0 +1,563 @@
+# French messages of nabweb-rs, added to those of the Django applications
+# (which come first). Same format: build.rs reads them at compile time.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Log in"
+msgstr "Connexion"
+
+msgid "Log out"
+msgstr "Déconnexion"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Wrong password."
+msgstr "Mot de passe incorrect."
+
+msgid "No password is set yet. On the rabbit, as root, run: <code>nabweb-rs password</code>"
+msgstr "Aucun mot de passe n'est encore défini. Sur le lapin, en root, lancez : <code>nabweb-rs password</code>"
+
+# Micro page (pages/micro.rs, templates/micro*.html).
+msgid "Microphone"
+msgstr "Micro"
+
+msgid "Check and set the microphone"
+msgstr "Vérifier et régler le micro"
+
+msgid "The microphones differ from one rabbit to the other. If the voice commands are often misunderstood, check the microphone here: the rabbit records a moment of silence, then your voice, and tells which channel to use and whether the gain suits."
+msgstr "Les micros diffèrent d'un lapin à l'autre. Si les commandes vocales sont souvent mal comprises, vérifiez le micro ici : le lapin enregistre un moment de silence, puis votre voix, et dit quel canal utiliser et si le gain convient."
+
+msgid "Choose a quiet moment. The rabbit must be idle; its nose turns purple while it records, after a short sound."
+msgstr "Choisissez un moment calme. Le lapin doit être au repos ; son nez devient violet pendant qu'il enregistre, après un court signal sonore."
+
+msgid "Start the check"
+msgstr "Commencer la vérification"
+
+msgid "Silence, please: do not speak for a few seconds…"
+msgstr "Silence, s'il vous plaît : ne parlez pas pendant quelques secondes…"
+
+msgid "Stand about 30 cm from the rabbit. After its sound, speak normally, for example: « quelle heure est-il ? »"
+msgstr "Placez-vous à environ 30 cm du lapin. Après son signal sonore, parlez normalement, par exemple : « quelle heure est-il ? »"
+
+msgid "I am ready"
+msgstr "Je suis prêt"
+
+msgid "Speak after the sound…"
+msgstr "Parlez après le signal sonore…"
+
+msgid "The rabbit now tries several settings. For each one: a moment of silence, then, after the sound, say the same sentence again at the same distance."
+msgstr "Le lapin essaie maintenant plusieurs réglages. Pour chacun : un moment de silence, puis, après le signal sonore, redites la même phrase à la même distance."
+
+msgid "Look for the best setting"
+msgstr "Chercher le meilleur réglage"
+
+msgid "Stop"
+msgstr "Arrêter"
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Applying keeps the previous setting aside, the first time. To go back to it:"
+msgstr "La première fois, appliquer met de côté le réglage précédent. Pour y revenir :"
+
+msgid "Restore the previous setting"
+msgstr "Rétablir le réglage précédent"
+
+msgid "Setting %(n)s of %(total)s: silence, please…"
+msgstr "Réglage %(n)s sur %(total)s : silence, s'il vous plaît…"
+
+msgid "Setting %(n)s of %(total)s: after the sound, say « quelle heure est-il ? »"
+msgstr "Réglage %(n)s sur %(total)s : après le signal sonore, dites « quelle heure est-il ? »"
+
+msgid "The setting is kept. The voice commands use it from now on."
+msgstr "Le réglage est enregistré. Les commandes vocales l'utilisent dès maintenant."
+
+msgid "The setting is kept. NABD_KWS_CHANNEL, set in nabd-rs.service, still decides the channel of the voice commands."
+msgstr "Le réglage est enregistré. NABD_KWS_CHANNEL, défini dans nabd-rs.service, choisit toujours le canal des commandes vocales."
+
+msgid "The previous setting is restored."
+msgstr "Le réglage précédent est rétabli."
+
+msgid "Search stopped."
+msgstr "Recherche arrêtée."
+
+msgid "The setting in place is already the original one."
+msgstr "Le réglage en place est déjà celui d'origine."
+
+msgid "The rabbit is busy, trying again…"
+msgstr "Le lapin est occupé, nouvel essai…"
+
+msgid "The rabbit is busy: the search stops with the settings tried so far."
+msgstr "Le lapin est occupé : la recherche s'arrête avec les réglages déjà essayés."
+
+msgid "The rabbit is busy: wait until it is idle, then try again."
+msgstr "Le lapin est occupé : attendez qu'il soit au repos, puis réessayez."
+
+msgid "The microphone could not record (see the journal of nabd)."
+msgstr "Le micro n'a pas pu enregistrer (voir le journal de nabd)."
+
+msgid "The setting of the microphone could not be changed (see the journal of nabd)."
+msgstr "Le réglage du micro n'a pas pu être changé (voir le journal de nabd)."
+
+msgid "Nabd refused the request."
+msgstr "Nabd a refusé la demande."
+
+msgid "Nabd sent an invalid packet."
+msgstr "Nabd a envoyé un paquet invalide."
+
+msgid "Nabd is not running."
+msgstr "Nabd ne fonctionne pas."
+
+msgid "Communication with Nabd timed out."
+msgstr "Nabd n'a pas répondu à temps."
+
+msgid "Nabd closed the connection."
+msgstr "Nabd a fermé la connexion."
+
+msgid "Channel"
+msgstr "Canal"
+
+msgid "left (0)"
+msgstr "gauche (0)"
+
+msgid "right (1)"
+msgstr "droit (1)"
+
+msgid "Background noise (dBFS)"
+msgstr "Bruit de fond (dBFS)"
+
+msgid "Hum below 100 Hz"
+msgstr "Bourdonnement sous 100 Hz"
+
+msgid "Constant offset"
+msgstr "Décalage continu"
+
+msgid "Saturation in silence"
+msgstr "Saturation dans le silence"
+
+msgid "Voice level (dBFS)"
+msgstr "Niveau de la voix (dBFS)"
+
+msgid "Voice peak (dBFS)"
+msgstr "Pic de la voix (dBFS)"
+
+msgid "Saturation of the voice"
+msgstr "Saturation de la voix"
+
+msgid "Voice above the noise (dB)"
+msgstr "Voix au-dessus du bruit (dB)"
+
+msgid "Verdict"
+msgstr "Verdict"
+
+msgid "Clear"
+msgstr "Nette"
+
+msgid "Too faint"
+msgstr "Trop faible"
+
+msgid "Saturated"
+msgstr "Saturée"
+
+msgid "Unusable"
+msgstr "Inutilisable"
+
+msgid "The voice is clear, well above the background noise."
+msgstr "La voix est nette, bien au-dessus du bruit de fond."
+
+msgid "The voice is too faint, or too close to the background noise: speak closer, or look for the best setting."
+msgstr "La voix est trop faible, ou trop proche du bruit de fond : parlez plus près, ou cherchez le meilleur réglage."
+
+msgid "The voice is too loud and gets distorted: look for the best setting."
+msgstr "La voix est trop forte et se déforme : cherchez le meilleur réglage."
+
+msgid "This channel is saturated even in silence: it cannot be used."
+msgstr "Ce canal sature même dans le silence : il est inutilisable."
+
+msgid "This channel has a large constant offset: it cannot be used."
+msgstr "Ce canal a un fort décalage continu : il est inutilisable."
+
+msgid "This channel records nothing."
+msgstr "Ce canal n'enregistre rien."
+
+msgid "No channel is usable: check the microphone, or look for the best setting."
+msgstr "Aucun canal n'est utilisable : vérifiez le micro, ou cherchez le meilleur réglage."
+
+msgid "The voice commands use the best channel, %(channel)s."
+msgstr "Les commandes vocales utilisent le meilleur canal, %(channel)s."
+
+msgid "The best channel is %(best)s, but the voice commands use %(current)s: look for the best setting, then apply it."
+msgstr "Le meilleur canal est le %(best)s, mais les commandes vocales utilisent le %(current)s : cherchez le meilleur réglage, puis appliquez-le."
+
+msgid "NABD_KWS_CHANNEL is set in nabd-rs.service: it decides the channel, whatever this page applies."
+msgstr "NABD_KWS_CHANNEL est défini dans nabd-rs.service : c'est lui qui choisit le canal, quoi que cette page applique."
+
+msgid "Capture"
+msgstr "Capture"
+
+msgid "Boost"
+msgstr "Boost"
+
+msgid "Gain (dB)"
+msgstr "Gain (dB)"
+
+msgid "%(channel)s: peak (dBFS), voice above the noise (dB)"
+msgstr "%(channel)s : pic (dBFS), voix au-dessus du bruit (dB)"
+
+msgid "Proposed setting: capture %(capture)s, boost %(boost)s (%(gain)s dB), channel %(channel)s."
+msgstr "Réglage proposé : capture %(capture)s, boost %(boost)s (%(gain)s dB), canal %(channel)s."
+
+msgid "No setting gives a clear voice without saturation: speak a little louder or closer, then try again."
+msgstr "Aucun réglage ne donne une voix nette sans saturation : parlez un peu plus fort ou plus près, puis réessayez."
+
+# Password of the interface, in the card of the language (home page, pages/home.rs).
+msgid "Language and password"
+msgstr "Langue et mot de passe"
+
+msgid "To change the password of this interface, give the current one, then the new one twice. Leave these fields empty to keep it. The change ends every open session: you will log in again."
+msgstr "Pour changer le mot de passe de cette interface, donnez l'actuel, puis deux fois le nouveau. Laissez ces champs vides pour le garder. Le changement ferme toutes les sessions ouvertes : vous vous reconnecterez."
+
+msgid "Current password"
+msgstr "Mot de passe actuel"
+
+msgid "New password"
+msgstr "Nouveau mot de passe"
+
+msgid "Confirm the new password"
+msgstr "Confirmez le nouveau mot de passe"
+
+msgid "The current password is wrong."
+msgstr "Le mot de passe actuel est faux."
+
+msgid "The new password and its confirmation differ."
+msgstr "Le nouveau mot de passe et sa confirmation diffèrent."
+
+msgid "The new password needs at least %(count)s characters."
+msgstr "Le nouveau mot de passe doit faire au moins %(count)s caractères."
+
+msgid "The new password may have %(count)s characters at most."
+msgstr "Le nouveau mot de passe doit faire au plus %(count)s caractères."
+
+msgid "The password could not be saved (see the journal of nabweb)."
+msgstr "Le mot de passe n'a pas pu être enregistré (voir le journal de nabweb)."
+
+msgid "The password has been changed: log in with the new one."
+msgstr "Le mot de passe a été changé : connectez-vous avec le nouveau."
+
+# Messages card (templates/nabmessagesd/settings.html).
+msgid "Older messages"
+msgstr "Messages plus anciens"
+
+# The tone of a message written to a rabbit (pages/messages.rs).
+msgid "Tone"
+msgstr "Ton"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Cheerful"
+msgstr "Enjoué"
+
+msgid "Calm"
+msgstr "Calme"
+
+msgid "Unknown tone."
+msgstr "Ton inconnu."
+
+# Upgrade page (pages/upgrade.rs, templates/upgrade.html): nabz-upgrade.
+# No apostrophe in the messages used inside JavaScript strings.
+msgid "The rabbit downloads the published version, checks it, keeps a copy of the installed one, and goes back to it by itself if the services do not start again."
+msgstr "Le lapin télécharge la version publiée, la vérifie, garde une copie de celle qui est installée, et y revient tout seul si les services ne redémarrent pas."
+
+msgid "Installed version"
+msgstr "Version installée"
+
+msgid "Latest published version"
+msgstr "Dernière version publiée"
+
+msgid "unknown"
+msgstr "inconnue"
+
+msgid "New"
+msgstr "Nouvelle"
+
+msgid "Log of the last upgrade"
+msgstr "Journal de la dernière mise à jour"
+
+msgid "Upgrade finished, reloading page"
+msgstr "Mise à jour terminée, rechargement de la page"
+
+msgid "Web server is restarting"
+msgstr "Redémarrage du serveur web"
+
+msgid "Internal server error"
+msgstr "Erreur interne du serveur"
+
+msgid "The published versions cannot be read. Not connected to the internet?"
+msgstr "Les versions publiées ne peuvent pas être lues. Pas de connexion à internet ?"
+
+msgid "The upgrade failed"
+msgstr "La mise à jour a échoué"
+
+# nabblockly card (pages/nabblockly.rs, templates/nabblockly/settings.html). "Stop" is above.
+msgid "A block programming game, like Scratch, to make the rabbit move, speak and light up from a web browser. It uses about 30 MB of the rabbit's memory while it runs."
+msgstr "Un jeu de programmation par blocs, comme Scratch, pour faire bouger, parler et s'éclairer le lapin depuis un navigateur. Il utilise environ 30 Mo de la mémoire du lapin quand il tourne."
+
+msgid "nabblockly is not installed on this rabbit."
+msgstr "nabblockly n'est pas installé sur ce lapin."
+
+msgid "The state of nabblockly cannot be read."
+msgstr "L'état de nabblockly ne peut pas être lu."
+
+msgid "Running"
+msgstr "En marche"
+
+msgid "Stopped"
+msgstr "Arrêté"
+
+msgid "starts with the rabbit"
+msgstr "démarre avec le lapin"
+
+msgid "does not start with the rabbit"
+msgstr "ne démarre pas avec le lapin"
+
+msgid "Open nabblockly"
+msgstr "Ouvrir nabblockly"
+
+msgid "Start"
+msgstr "Démarrer"
+
+msgid "nabblockly then also starts with the rabbit. It may take a minute to answer."
+msgstr "nabblockly démarrera aussi avec le lapin. Il peut mettre une minute à répondre."
+
+msgid "nabblockly no longer starts with the rabbit, and its memory is freed."
+msgstr "nabblockly ne démarre plus avec le lapin, et sa mémoire est libérée."
+
+msgid "Restart"
+msgstr "Redémarrer"
+
+msgid "If nabblockly no longer answers."
+msgstr "Si nabblockly ne répond plus."
+
+msgid "The command failed: %(error)s"
+msgstr "La commande a échoué : %(error)s"
+
+# Chorégraphies (pages/choreographies.rs, chor.rs).
+msgid "Choreographies"
+msgstr "Chorégraphies"
+
+msgid "Make the lights and ears of the rabbit dance. Each column is a step: choose a colour in the palette, then click the LEDs of the step; set the position of the ears and the length of the step. What a step does not set stays as it was. At the end, the rabbit gets back to its usual state."
+msgstr "Faites danser les lumières et les oreilles du lapin. Chaque colonne est une étape : choisissez une couleur dans la palette, puis cliquez sur les LED de l'étape ; réglez la position des oreilles et la durée de l'étape. Ce qu'une étape ne règle pas reste comme avant. À la fin, le lapin reprend son état habituel."
+
+msgid "Palette:"
+msgstr "Palette :"
+
+msgid "One tick lasts"
+msgstr "Un temps dure"
+
+msgid "Add a step"
+msgstr "Ajouter une étape"
+
+msgid "Start again"
+msgstr "Tout recommencer"
+
+msgid "Erase everything?"
+msgstr "Tout effacer ?"
+
+msgid "Preview of the rabbit"
+msgstr "Aperçu du lapin"
+
+msgid "Preview here"
+msgstr "Aperçu ici"
+
+msgid "Play on the rabbit"
+msgstr "Jouer sur le lapin"
+
+msgid "Nose"
+msgstr "Nez"
+
+msgid "Left LED"
+msgstr "LED gauche"
+
+msgid "Center LED"
+msgstr "LED du centre"
+
+msgid "Right LED"
+msgstr "LED droite"
+
+msgid "Bottom LED"
+msgstr "LED du bas"
+
+msgid "Right ear"
+msgstr "Oreille droite"
+
+msgid "Ticks"
+msgstr "Temps"
+
+msgid "off"
+msgstr "Éteinte"
+
+msgid "Unchanged"
+msgstr "Inchangée"
+
+msgid "Other colour"
+msgstr "Autre couleur"
+
+msgid "forward"
+msgstr "en avant"
+
+msgid "backward"
+msgstr "en arrière"
+
+msgid "Duplicate this step"
+msgstr "Dupliquer cette étape"
+
+msgid "Remove this step"
+msgstr "Supprimer cette étape"
+
+msgid "Move earlier"
+msgstr "Déplacer vers la gauche"
+
+msgid "Move later"
+msgstr "Déplacer vers la droite"
+
+msgid "Total: %(seconds)s s"
+msgstr "Durée totale : %(seconds)s s"
+
+msgid "The rabbit plays the choreography."
+msgstr "Le lapin joue la chorégraphie."
+
+msgid "Stopped."
+msgstr "Arrêtée."
+
+msgid "The rabbit is asleep: wake it up, then try again."
+msgstr "Le lapin dort : réveillez-le, puis réessayez."
+
+msgid "A choreography has 1 to 500 steps."
+msgstr "Une chorégraphie a de 1 à 500 étapes."
+
+msgid "One tick lasts 10 to 2550 ms, by 10 ms."
+msgstr "Un temps dure de 10 à 2550 ms, par pas de 10 ms."
+
+msgid "A step lasts 1 to 255 ticks."
+msgstr "Une étape dure de 1 à 255 temps."
+
+msgid "An ear goes from position 0 to 16."
+msgstr "Une oreille va de la position 0 à 16."
+
+msgid "A choreography lasts at most 5 minutes."
+msgstr "Une chorégraphie dure au plus 5 minutes."
+
+# Chorégraphies enregistrées (bibliothèque).
+msgid "Name: 1 to 40 lowercase letters, digits, - or _, starting with a letter or a digit."
+msgstr "Nom : de 1 à 40 lettres minuscules, chiffres, - ou _, commençant par une lettre ou un chiffre."
+
+msgid "Title: 1 to 60 characters."
+msgstr "Titre : de 1 à 60 caractères."
+
+msgid "No such choreography."
+msgstr "Cette chorégraphie n'existe pas."
+
+msgid "A choreography already has this name."
+msgstr "Une chorégraphie porte déjà ce nom."
+
+msgid "At most 100 choreographies: delete one first."
+msgstr "100 chorégraphies au plus : supprimez-en une d'abord."
+
+msgid "The choreography could not be written on the rabbit."
+msgstr "La chorégraphie n'a pas pu être écrite sur le lapin."
+
+msgid "My choreographies"
+msgstr "Mes chorégraphies"
+
+msgid "Saved on the rabbit, they serve the services by their name."
+msgstr "Enregistrées sur le lapin, elles servent aux services par leur nom."
+
+msgid "Title"
+msgstr "Titre"
+
+msgid "Name for the services"
+msgstr "Nom pour les services"
+
+msgid "Replace"
+msgstr "Remplacer"
+
+msgid "No choreography saved yet."
+msgstr "Aucune chorégraphie enregistrée pour l'instant."
+
+msgid "Duration"
+msgstr "Durée"
+
+msgid "Open"
+msgstr "Ouvrir"
+
+msgid "Rename"
+msgstr "Renommer"
+
+msgid "Download"
+msgstr "Télécharger"
+
+msgid "Delete?"
+msgstr "Supprimer ?"
+
+msgid "Saved."
+msgstr "Enregistrée."
+
+msgid "New name"
+msgstr "Nouveau nom"
+
+msgid "%(count)s of %(max)s"
+msgstr "%(count)s sur %(max)s"
+
+# Chorégraphies : utilisations et tag NFC.
+msgid "When the rabbit dances"
+msgstr "Quand le lapin danse"
+
+msgid "Choose a saved choreography for each moment, or keep the usual one. With a sound, the choreography is played in a loop until the end of the sound. A deleted choreography gives the usual one back."
+msgstr "Choisissez une chorégraphie enregistrée pour chaque moment, ou gardez l'habituelle. Avec un son, la chorégraphie est jouée en boucle jusqu'à la fin du son. Une chorégraphie supprimée rend l'habituelle."
+
+msgid "Messages read aloud"
+msgstr "Messages lus"
+
+msgid "Chime of the hour"
+msgstr "Carillon de l'heure"
+
+msgid "Waking up"
+msgstr "Réveil"
+
+msgid "Going to sleep"
+msgstr "Coucher"
+
+msgid "Moods (surprises)"
+msgstr "Humeurs (surprises)"
+
+msgid "Tai chi (without sound)"
+msgstr "Tai chi (sans son)"
+
+msgid "Also: an NFC tag can play a choreography (NFC page, application Choreography), and Telegram has /danse."
+msgstr "Et aussi : un tag NFC peut jouer une chorégraphie (page NFC, application Chorégraphie), et Telegram a /danse."
+
+msgid "Usual choreography"
+msgstr "Chorégraphie habituelle"
+
+msgid "Choreography"
+msgstr "Chorégraphie"
+
+msgid "Choreography:"
+msgstr "Chorégraphie :"
+
+msgid "When Nabaztag sees that NFC tag, it plays the choreography chosen below (Choreographies page)."
+msgstr "Quand Nabaztag voit ce tag NFC, il joue la chorégraphie choisie ci-dessous (page Chorégraphies)."
+
+# Chorégraphies : corrections de la revue.
+msgid "At most 200 choreography tags."
+msgstr "200 tags de chorégraphie au plus."
+
+msgid "The choreographies could not be read on the rabbit."
+msgstr "Les chorégraphies n'ont pas pu être lues sur le lapin."
+
+msgid "The file of the usages is unreadable: nothing was changed (see the journal of nabweb)."
+msgstr "Le fichier des utilisations est illisible : rien n'a été changé (voir le journal de nabweb)."

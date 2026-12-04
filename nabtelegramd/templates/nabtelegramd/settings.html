@@ -1,0 +1,105 @@
+{% load i18n %}
+<div class="card" id="nabtelegramd-settings">
+  <form action="/nabtelegramd/settings">
+    {% csrf_token %}
+    <div class="card-header">
+      <h5 class="card-title">{% trans "Telegram" %}</h5>
+    </div>
+    <div class="card-body">
+      <p>{% blocktrans %}Drive the rabbit from Telegram: health, voice messages to the enrolled rabbits, sleep and wake-up, tai chi, moods, reboot and shut-down. Only the paired Telegram accounts are obeyed.{% endblocktrans %}</p>
+      {% if error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{% trans "Could not reach the rabbit. Please try again." %}</div>
+
+      {% if config.token %}
+      <p class="mb-2">{% blocktrans with name=config.bot_username %}Bot: <a href="https://t.me/{{ name }}" target="_blank" rel="noopener noreferrer">@{{ name }}</a>{% endblocktrans %}
+        <button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline forget-button">{% trans "Forget this bot" %}</button>
+      </p>
+      <h6 class="mt-3">{% trans "Paired accounts" %}</h6>
+      <ul class="list-unstyled mb-3">
+        {% for account in accounts %}
+        <li class="d-flex align-items-center py-1 border-top">
+          <span class="flex-grow-1">{{ account.name }} <small class="text-secondary">· {{ account.paired_at|date:"j F Y" }}</small></span>
+          <button type="button" class="btn btn-outline-primary btn-sm remove-button" data-id="{{ account.id }}">{% trans "Remove" %}</button>
+        </li>
+        {% empty %}
+        <li class="text-secondary"><em>{% trans "No account yet." %}</em></li>
+        {% endfor %}
+      </ul>
+      {% if pairing_code %}
+      <div class="alert alert-info py-2" role="status">
+        {% blocktrans with name=config.bot_username %}On the phone, open <a href="{{ pairing_link }}" target="_blank" rel="noopener noreferrer">this link</a> and press Start, or send to @{{ name }}:{% endblocktrans %}
+        <code class="d-block mt-1">/start {{ pairing_code }}</code>
+        <small>{% blocktrans with minutes=pairing_minutes %}Valid {{ minutes }} minutes, for one account.{% endblocktrans %}</small>
+      </div>
+      {% endif %}
+      {% else %}
+      <ol class="pl-3">
+        <li>{% blocktrans %}In Telegram, talk to <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>: <code>/newbot</code>, then choose a name and a user name ending in “bot”.{% endblocktrans %}</li>
+        <li>{% trans "Paste here the token it gives." %}</li>
+      </ol>
+      <div class="form-group row">
+        <label for="telegramToken" class="col-4 col-form-label">{% trans "Token" %}</label>
+        <div class="col-8"><input type="password" class="form-control" id="telegramToken" name="token" autocomplete="off" placeholder="123456789:AA…"></div>
+      </div>
+      {% endif %}
+    </div>
+    <div class="card-footer">
+      <div class="row mb-2">
+        <div class="col-12">
+          {% if config.token %}
+          <button type="button" class="btn btn-primary pair-button">{% trans "Pair an account" %}</button>
+          {% else %}
+          <button type="submit" class="btn btn-primary float-right token-button">{% trans "Save" %}</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </form>
+  {% trans "Confirm?" as confirm_text %}
+  <script type="text/javascript">
+  $(function() {
+    var card = $('#nabtelegramd-settings');
+    var form = card.find('form');
+    var url = form.attr('action');
+    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
+    var ajaxError = card.find('.ajax-error');
+    function send(data) {
+      data.csrfmiddlewaretoken = csrf;
+      ajaxError.addClass('d-none');
+      form.find('button').addClass('disabled');
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: data,
+        success: function (html) {
+          card.replaceWith(html);
+        },
+        error: function () {
+          form.find('button').removeClass('disabled');
+          ajaxError.removeClass('d-none');
+        }
+      });
+    }
+    function confirmThen(btn, data) {
+      if (!btn.data('confirm')) {
+        btn.data('confirm', true).text('{{ confirm_text|escapejs }}');
+        return;
+      }
+      send(data);
+    }
+    form.on('submit', function() {
+      send({action: 'token', token: form.find('input[name="token"]').val()});
+      return false;
+    });
+    form.find('button.pair-button').on('click', function() {
+      send({action: 'pair'});
+    });
+    form.find('button.remove-button').on('click', function() {
+      confirmThen($(this), {action: 'remove', id: $(this).data('id')});
+    });
+    form.find('button.forget-button').on('click', function() {
+      confirmThen($(this), {action: 'forget'});
+    });
+  });
+  </script>
+</div>

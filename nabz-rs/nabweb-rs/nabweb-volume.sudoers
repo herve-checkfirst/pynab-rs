@@ -1,0 +1,6 @@
+# Volume du haut-parleur de l'interface web (src/commands.rs, VOLUME_TOOL) : lecture, ou
+# réglage de 0 à 100, par l'outil nabz-volume de tagtagtag-mixerd, qui n'est pas dans ce
+# dépôt. Installé en /etc/sudoers.d/nabweb-volume (0440) par installer-paquet.sh, seulement si
+# /usr/local/sbin/nabz-volume existe, appartient à root et n'est modifiable que par root
+# (dossier compris) : sudo ne doit pas lancer en root un fichier qu'un autre peut changer.
+nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabz-volume "", /usr/local/sbin/nabz-volume [0-9], /usr/local/sbin/nabz-volume [1-9][0-9], /usr/local/sbin/nabz-volume 100

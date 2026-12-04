@@ -1,0 +1,364 @@
+{#- Port of nabmastodond/templates/nabmastodond/settings.html. #}
+<div class="card" id="nabmastodond-settings">
+  <div class="card-header">
+    <h5 class="card-title">{{ lang.t("Mastodon") }}</h5>
+  </div>
+  <div class="card-body">
+    {% if config.connected %}
+      {% if config.has_username %}
+        <div class="clearfix mb-3">
+          <img width="80" height="80" src="{{ config.avatar }}" class="float-left rounded-circle mr-2"/>
+          <div class="float-left ml-2">
+            <h4>{% if config.has_display_name %}{{ config.display_name }}{% else %}{{ config.username }}{% endif %}</h4>
+            <h5 class="text-muted"><a href="https://{{ config.instance }}/@{{ config.username }}" target="_blank" class="text-muted">{{ config.username }}@{{ config.instance }}</a></h5>
+          </div>
+        </div>
+          {% if config.state == "none" %}
+            <p>{{ lang.t("You can propose another Nabaztag registered on Mastodon with the button below. They will receive the proposal and will be able to accept it.") }}</p>
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <form class="propose-form">
+              <div class="input-group input-group mb-3">
+                <div class="input-group-prepend">
+                  <span class="input-group-text">{{ lang.t("Kindred soul") }}</span>
+                </div>
+                <input name="spouse" type="text" class="form-control" pattern="@?[^@]+@[^@]+" aria-label="{{ lang.t("Friend address") }}" placeholder="{{ lang.t("e.g. name@instance.tld") }}" value="">
+                <div class="input-group-append">
+                  <button type="submit" class="btn btn-primary propose-button">{{ lang.t("Propose") }}</button>
+                </div>
+              </div>
+            </form>
+            <script type="text/javascript">
+            $(function() {
+              var form = $('#nabmastodond-settings form.propose-form');
+              form.on('submit', function() {
+                var proposeBtn = form.find("button.propose-button");
+                proposeBtn.addClass('disabled');
+                $.ajax({
+                  url: "/nabmastodond/wedding",
+                  beforeSend: function (xhr, settings) {
+                    xhr.setRequestHeader("X-CSRFToken", $('input[name="csrfmiddlewaretoken"]').val());
+                  },
+                  contentType: 'application/json',
+                  data: JSON.stringify({"spouse": form.find("input[name='spouse']").val()}),
+                  method: "PUT",
+                  success: function (data) {
+                    $("#nabmastodond-settings").replaceWith(data);
+                  },
+                  error: function (data) {
+                    proposeBtn.removeClass('disabled');
+                    var message = "{{ lang.t("An unknown error occurred trying to send proposal") }}";
+                    if (data.message) {
+                      message = "{{ lang.t("An error occurred trying to send proposal: ") }}" + data.message;
+                    }
+                    $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+                  }
+                })
+                return false;
+              });
+            });
+            </script>
+          {% else if config.state == "proposed" %}
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <div class="modal fade cancel-confirmation-modal" tabindex="-1" role="dialog" aria-labelledby="nabmastodond-cancel-title" aria-hidden="true">
+              <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                  <div class="modal-header">
+                    <h5 class="modal-title" id="nabmastodon-cancel-title">{{ cancel_title }}</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                      <span aria-hidden="true">&times;</span>
+                    </button>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-danger cancel-proposal-button">{{ lang.t("Really cancel") }}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p>{{ proposed_text }}</p>
+            <input name="state" type="hidden" value="proposed" />
+            <div class="input-group input-group mb-3">
+              <div class="input-group-prepend">
+                <span class="input-group-text">{{ lang.t("Kindred soul") }}</span>
+              </div>
+              <input name="instance" type="text" class="form-control" aria-label="Friend address" value="{{ config.spouse_handle }}" disabled>
+              <div class="input-group-append">
+                <button type="button" class="btn btn-danger" data-toggle="modal" data-target="#nabmastodond-settings .cancel-confirmation-modal">{{ lang.t("Cancel proposal") }}</button>
+              </div>
+            </div>
+            <script type="text/javascript">
+            $(function() {
+              var cancelBtn = $('#nabmastodond-settings button.cancel-proposal-button');
+              cancelBtn.on('click', function() {
+                cancelBtn.addClass('disabled');
+                $.ajax({
+                  url: "/nabmastodond/wedding",
+                  beforeSend: function (xhr, settings) {
+                    xhr.setRequestHeader("X-CSRFToken", $('input[name="csrfmiddlewaretoken"]').val());
+                  },
+                  contentType: 'application/json',
+                  data: JSON.stringify({"spouse": "{{ config.spouse_handle }}"}),
+                  method: "DELETE",
+                  success: function (data) {
+                    $('.modal.cancel-confirmation-modal').on('hidden.bs.modal', function (e) {
+                      $('.modal.cancel-confirmation-modal').modal('dispose');
+                      $("#nabmastodond-settings").replaceWith(data);
+                    });
+                    $('.modal.cancel-confirmation-modal').modal('hide');
+                  },
+                  error: function (data) {
+                    cancelBtn.removeClass('disabled');
+                    $('.modal.cancel-confirmation-modal').modal('hide');
+                    var message = "{{ lang.t("An unknown error occurred trying to cancel proposal") }}";
+                    if (data.message) {
+                      message = "{{ lang.t("An error occurred trying to cancel proposal: ") }}" + data.message;
+                    }
+                    $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+                  }
+                })
+                return false;
+              });
+            });
+            </script>
+          {% else if config.state == "waiting_approval" %}
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <p>{{ received_text }}</p>
+            <button type="button" class="btn btn-primary accept-button">{{ lang.t("Accept") }}</button>
+            <button type="button" class="btn btn-danger reject-button">{{ lang.t("Reject") }}</button>
+            <script type="text/javascript">
+            $(function() {
+              var acceptBtn = $('#nabmastodond-settings button.accept-button');
+              var rejectBtn = $('#nabmastodond-settings button.reject-button');
+              function accept(doAccept) {
+                acceptBtn.addClass('disabled');
+                rejectBtn.addClass('disabled');
+                $.ajax({
+                  url: "/nabmastodond/wedding",
+                  beforeSend: function (xhr, settings) {
+                    xhr.setRequestHeader("X-CSRFToken", $('input[name="csrfmiddlewaretoken"]').val());
+                  },
+                  data: {"accept": doAccept + "", "spouse": "{{ config.spouse_handle }}"},
+                  method: "POST",
+                  success: function (data) {
+                    $("#nabmastodond-settings").replaceWith(data);
+                  },
+                  error: function (data) {
+                    acceptBtn.removeClass('disabled');
+                    rejectBtn.removeClass('disabled');
+                    var message = "{{ lang.t("An unknown error occurred responding to proposal") }}";
+                    if (data.message) {
+                      message = "{{ lang.t("An error occurred responding to proposal: ") }}" + data.message;
+                    }
+                    $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+                  }
+                })
+                return false;
+              }
+              acceptBtn.on('click', function() {
+                return accept(true);
+              })
+              rejectBtn.on('click', function() {
+                return accept(false);
+              })
+            });
+            </script>
+          {% else if config.state == "married" %}
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <div class="modal fade divorce-confirmation-modal" tabindex="-1" role="dialog" aria-labelledby="nabmastodond-divorce-title" aria-hidden="true">
+              <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                  <div class="modal-header">
+                    <h5 class="modal-title" id="nabmastodon-divorce-title">{{ divorce_title }}</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                      <span aria-hidden="true">&times;</span>
+                    </button>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">{{ lang.t("Cancel") }}</button>
+                    <button type="button" class="btn btn-outline-danger divorce-button">{{ lang.t("Divorce") }}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p>{{ married_text }}</p>
+            <button type="button" class="btn btn-danger" data-toggle="modal" data-target="#nabmastodond-settings .divorce-confirmation-modal">{{ lang.t("Divorce") }}</button>
+            <script type="text/javascript">
+            $(function() {
+              var divorceBtn = $('#nabmastodond-settings button.divorce-button');
+              divorceBtn.on('click', function() {
+                divorceBtn.addClass('disabled');
+                $.ajax({
+                  url: "/nabmastodond/wedding",
+                  beforeSend: function (xhr, settings) {
+                    xhr.setRequestHeader("X-CSRFToken", $('input[name="csrfmiddlewaretoken"]').val());
+                  },
+                  contentType: 'application/json',
+                  data: JSON.stringify({"spouse": "{{ config.spouse_handle }}"}),
+                  method: "DELETE",
+                  success: function (data) {
+                    $('.modal.divorce-confirmation-modal').on('hidden.bs.modal', function (e) {
+                      $('.modal.divorce-confirmation-modal').modal('dispose');
+                      $("#nabmastodond-settings").replaceWith(data);
+                    });
+                    $('.modal.divorce-confirmation-modal').modal('hide');
+                  },
+                  error: function (data) {
+                    divorceBtn.removeClass('disabled');
+                    $('.modal.divorce-confirmation-modal').modal('hide');
+                    var message = "{{ lang.t("An unknown error occurred trying to divorce") }}";
+                    if (data.message) {
+                      message = "{{ lang.t("An error occurred trying to divorce: ") }}" + data.message;
+                    }
+                    $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+                  }
+                })
+                return false;
+              });
+            });
+            </script>
+        {% endif %}
+      {% else %}
+        <p>{{ lang.t("Fetching account data...") }}</p>
+        <div class="progress">
+          <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="width: 100%"></div>
+        </div>
+      {% endif %}
+      <script type="text/javascript">
+      $(function() {
+        $.ajax({
+          url: "/nabmastodond/login",
+          method: "GET",
+          success: function (data) {
+            if (data.status == 'ok' && data.result == 'updated') {
+              $.get("/nabmastodond/settings", function(data) {
+                $("#nabmastodond-settings").replaceWith(data);
+              });
+            }
+          },
+          error: function (data) {
+            if (data.status == 'error' && (data.result == 'unauthorized' || data.result == 'not_found')) {
+              $.get("/nabmastodond/settings", function(data) {
+                $("#nabmastodond-settings").replaceWith(data);
+              });
+            } else {
+              var message = "{{ lang.t("An unknown error occurred fetching account data") }}";
+              if (data.message) {
+                message = "{{ lang.t("An error occurred fetching account data: ") }}" + data.message;
+              }
+              $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+            }
+          }
+        });
+      });
+      </script>
+    {% else %}
+      <form action="/nabmastodond/connect">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        <p>{{ lang.t("As we do not want Nabaztag to live in the cloud anymore, but do like ear communion, we use ") }}{{ lang.t("<a href='https://en.wikipedia.org/wiki/Mastodon_(software)' target='blank' rel='noopener noreferrer'>Mastodon</a>") }}{{ lang.t(" to connect rabbits to each other. <b>Currently your Nabaztag is not connected to Mastodon</b>.") }}</p>
+        <ol>
+          <li>{{ lang.t("First, <strong>create an account for your Nabaztag</strong> on a given Mastodon instance. You can find a directory of instances <a href='https://joinmastodon.org/' target='_blank' rel='noopener noreferrer'>here</a>.") }}</li>
+          <li>{{ lang.t("Enter below the name of the instance hosting your Nabaztag's account, and connect this account with the <kbd class=\"btn-primary\">Connect</kbd> button.") }}</li>
+        </ol>
+        <div class="input-group input-group mb-3">
+          <div class="input-group-prepend">
+            <span class="input-group-text">{{ lang.t("Instance") }}</span>
+          </div>
+          <input name="location" type="hidden" value="" />
+          <input name="instance" type="text" class="form-control" placeholder="{{ lang.t("Mastodon instance") }}" aria-label="{{ lang.t("Mastodon instance") }}" value="{{ config.instance }}">
+          <div class="input-group-append">
+            <button type="submit" class="btn btn-primary">{{ lang.pt("button", "Connect") }}</button>
+          </div>
+        </div>
+      </form>
+      <script type="text/javascript">
+      $(function() {
+        var form = $('#nabmastodond-settings form');
+        var url = form.attr('action');
+        form.on('submit', function() {
+          form.find("input[name='location']").val(window.document.location);
+          var formdata = form.serialize();
+          form.find("button[type='submit']").addClass('disabled');
+          form.find("button[type='submit']").html('Connecting...');
+          $.ajax({
+            url: url,
+            method: "POST",
+            data: formdata,
+            success: function (data) {
+              if (data.status == 'ok') {
+                window.document.location = data.request_url;
+              }
+            },
+            error: function (data) {
+              form.find("button[type='submit']").removeClass('disabled');
+              form.find("button[type='submit']").html('Connect');
+              var message = "{{ lang.t("An unknown error occurred trying to connect with Mastodon") }}";
+              if (data.message) {
+                message = "{{ lang.t("An error occurred trying to connect with Mastodon: ") }}" + data.message;
+              }
+              $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+            }
+          });
+          return false;
+        });
+      });
+      </script>
+    {% endif %}
+  </div>
+  <div class="card-footer">
+    <div class="row mb-2">
+      {% if config.connected %}
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        <div class="modal fade disconnect-confirmation-modal" tabindex="-1" role="dialog" aria-labelledby="nabmastodond-disconnect-title" aria-hidden="true">
+          <div class="modal-dialog" role="document">
+            <div class="modal-content">
+              <div class="modal-header">
+                <h5 class="modal-title" id="nabmastodon-disconnect-title">{{ lang.t("Disconnect from Mastodon?") }}</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                  <span aria-hidden="true">&times;</span>
+                </button>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">{{ lang.t("Cancel") }}</button>
+                <button type="button" class="btn btn-outline-danger disconnect-button">{{ lang.pt("button", "Disconnect") }}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-12">
+          <button type="button" class="btn btn-outline-danger ml-2 float-right" data-toggle="modal" data-target="#nabmastodond-settings .disconnect-confirmation-modal">{{ lang.pt("button", "Disconnect") }}</button>
+        </div>
+        <script type="text/javascript">
+        $(function() {
+          var disconnectBtn = $('#nabmastodond-settings button.disconnect-button');
+          disconnectBtn.on('click', function() {
+            disconnectBtn.addClass('disabled');
+            $.ajax({
+              url: "/nabmastodond/connect",
+              beforeSend: function (xhr, settings) {
+                xhr.setRequestHeader("X-CSRFToken", $('input[name="csrfmiddlewaretoken"]').val());
+              },
+              method: "DELETE",
+              success: function (data) {
+                $('.modal.disconnect-confirmation-modal').on('hidden.bs.modal', function (e) {
+                  $('.modal.disconnect-confirmation-modal').modal('dispose');
+                  $("#nabmastodond-settings").replaceWith(data);
+                });
+                $('.modal.disconnect-confirmation-modal').modal('hide');
+              },
+              error: function (data) {
+                disconnectBtn.removeClass('disabled');
+                $('.modal.disconnect-confirmation-modal').modal('hide');
+                var message = "An unknown error occurred trying to disconnect";
+                if (data.message) {
+                  message = "An error occurred trying to disconnect: " + data.message;
+                }
+                $.bootstrapGrowl(message, {type: 'danger', allow_dismiss: true});
+              }
+            })
+            return false;
+          });
+        });
+        </script>
+      {% endif %}
+    </div>
+  </div>
+</div>

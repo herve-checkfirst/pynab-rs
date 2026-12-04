@@ -1,0 +1,105 @@
+{#- Port of nabtelegramd/templates/nabtelegramd/settings.html. #}
+<div class="card" id="nabtelegramd-settings">
+  <form action="/nabtelegramd/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ lang.t("Telegram") }}</h5>
+    </div>
+    <div class="card-body">
+      <p>{{ lang.t("Drive the rabbit from Telegram: health, voice messages to the enrolled rabbits, sleep and wake-up, tai chi, moods, reboot and shut-down. Only the paired Telegram accounts are obeyed.") }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+
+      {% if !config.token.is_empty() %}
+      <p class="mb-2">{{ bot }}
+        <button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline forget-button">{{ lang.t("Forget this bot") }}</button>
+      </p>
+      <h6 class="mt-3">{{ lang.t("Paired accounts") }}</h6>
+      <ul class="list-unstyled mb-3">
+        {% for account in accounts %}
+        <li class="d-flex align-items-center py-1 border-top">
+          <span class="flex-grow-1">{{ account.name }} <small class="text-secondary">· {{ account.paired_at }}</small></span>
+          <button type="button" class="btn btn-outline-primary btn-sm remove-button" data-id="{{ account.id }}">{{ lang.t("Remove") }}</button>
+        </li>
+        {% else %}
+        <li class="text-secondary"><em>{{ lang.t("No account yet.") }}</em></li>
+        {% endfor %}
+      </ul>
+      {% if let Some(pairing_code) = pairing_code %}
+      <div class="alert alert-info py-2" role="status">
+        {{ pairing_help }}
+        <code class="d-block mt-1">/start {{ pairing_code }}</code>
+        <small>{{ pairing_validity }}</small>
+      </div>
+      {% endif %}
+      {% else %}
+      <ol class="pl-3">
+        <li>{{ lang.t("In Telegram, talk to <a href=\"https://t.me/BotFather\" target=\"_blank\" rel=\"noopener noreferrer\">@BotFather</a>: <code>/newbot</code>, then choose a name and a user name ending in “bot”.") }}</li>
+        <li>{{ lang.t("Paste here the token it gives.") }}</li>
+      </ol>
+      <div class="form-group row">
+        <label for="telegramToken" class="col-4 col-form-label">{{ lang.t("Token") }}</label>
+        <div class="col-8"><input type="password" class="form-control" id="telegramToken" name="token" autocomplete="off" placeholder="123456789:AA…"></div>
+      </div>
+      {% endif %}
+    </div>
+    <div class="card-footer">
+      <div class="row mb-2">
+        <div class="col-12">
+          {% if !config.token.is_empty() %}
+          <button type="button" class="btn btn-primary pair-button">{{ lang.t("Pair an account") }}</button>
+          {% else %}
+          <button type="submit" class="btn btn-primary float-right token-button">{{ lang.t("Save") }}</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </form>
+  
+  <script type="text/javascript">
+  $(function() {
+    var card = $('#nabtelegramd-settings');
+    var form = card.find('form');
+    var url = form.attr('action');
+    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
+    var ajaxError = card.find('.ajax-error');
+    function send(data) {
+      data.csrfmiddlewaretoken = csrf;
+      ajaxError.addClass('d-none');
+      form.find('button').addClass('disabled');
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: data,
+        success: function (html) {
+          card.replaceWith(html);
+        },
+        error: function () {
+          form.find('button').removeClass('disabled');
+          ajaxError.removeClass('d-none');
+        }
+      });
+    }
+    function confirmThen(btn, data) {
+      if (!btn.data('confirm')) {
+        btn.data('confirm', true).text('{{ confirm_text }}');
+        return;
+      }
+      send(data);
+    }
+    form.on('submit', function() {
+      send({action: 'token', token: form.find('input[name="token"]').val()});
+      return false;
+    });
+    form.find('button.pair-button').on('click', function() {
+      send({action: 'pair'});
+    });
+    form.find('button.remove-button').on('click', function() {
+      confirmThen($(this), {action: 'remove', id: $(this).data('id')});
+    });
+    form.find('button.forget-button').on('click', function() {
+      confirmThen($(this), {action: 'forget'});
+    });
+  });
+  </script>
+</div>

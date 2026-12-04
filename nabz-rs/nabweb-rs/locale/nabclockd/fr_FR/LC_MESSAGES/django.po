@@ -1,0 +1,102 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2022-06-21 18:17+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: templates/nabclockd/rfid-data.html:2
+msgid ""
+"If you selected Sleep and want your Nabaztag to wake up, just push its head "
+"button."
+msgstr ""
+"Si vous avez sélectionné Dormir et que vous voulez réveiller votre Nabaztag "
+"il suffit d'appuyer sur le bouton du haut."
+
+#: templates/nabclockd/rfid-data.html:4
+msgid "Action"
+msgstr ""
+
+#: templates/nabclockd/rfid-data.html:7
+msgid "Sleep"
+msgstr "Dormir"
+
+#: templates/nabclockd/rfid-data.html:8
+msgid "Wake up"
+msgstr "Réveil"
+
+#: templates/nabclockd/settings.html:6
+msgid "Clock"
+msgstr "Horloge"
+
+#: templates/nabclockd/settings.html:10
+msgid "Chime hours"
+msgstr "Sonner les heures"
+
+#: templates/nabclockd/settings.html:17
+msgid "Custom hours for each day of the week"
+msgstr "Horaires personnalisés pour chaque jour de la semaine"
+
+#: templates/nabclockd/settings.html:25
+msgid "Wake up time"
+msgstr "Heure de réveil"
+
+#: templates/nabclockd/settings.html:36
+msgid "Sleep time"
+msgstr "Heure du coucher"
+
+#: templates/nabclockd/settings.html:49
+msgid "Monday - Wake up / Sleep"
+msgstr "Lundi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:68
+msgid "Tuesday - Wake up / Sleep"
+msgstr "Mardi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:87
+msgid "Wednesday - Wake up / Sleep"
+msgstr "Mercredi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:106
+msgid "Thursday - Wake up / Sleep"
+msgstr "Jeudi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:125
+msgid "Friday - Wake up / Sleep"
+msgstr "Vendredi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:144
+msgid "Saturday - Wake up / Sleep"
+msgstr "Samedi - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:163
+msgid "Sunday - Wake up / Sleep"
+msgstr "Dimanche - Réveil / Coucher"
+
+#: templates/nabclockd/settings.html:183
+msgid "Time zone"
+msgstr "Fuseau horaire"
+
+#: templates/nabclockd/settings.html:193
+msgid "Play wake up and sleep sound"
+msgstr "Jouer un son au réveil et au coucher"
+
+#: templates/nabclockd/settings.html:203
+msgid "Save"
+msgstr "Enregistrer"
+
+#: templates/nabclockd/settings.html:204
+msgid "Reset"
+msgstr "Annuler"

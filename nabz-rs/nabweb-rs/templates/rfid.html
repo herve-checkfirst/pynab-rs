@@ -1,0 +1,451 @@
+{#- Port of nabweb/templates/nabweb/rfid/index.html. #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("NFC") }}{% endblock %}
+{% block content %}
+  <div class="modal" tabindex="-1" role="dialog" id="foreignDataWarningModal">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">{{ page.lang.t("Tag with foreign data") }}</h5>
+        </div>
+        <div class="modal-body">
+          {{ page.lang.t("This tag has foreign data. Are you sure you want to replace this data?") }}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger confirmed-write-button" data-dismiss="modal">{{ page.lang.t("Yes") }}</button>
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("No") }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("NFC") }}</h5>
+        </div>
+        <div class="card-body">
+          {% if let Some(error) = rfid_error %}
+            <div class="alert alert-danger" role="alert">
+              {{ error }}
+            </div>
+          {% else %}
+            {% if rfid_available %}
+              <span class="help-init">
+                <p>{{ page.lang.t("To be used by applications, NFC tags (including Violet's ztamp:s) must be configured.") }}</p>
+                <p>{{ page.lang.t("To configure an NFC tag, start with pressing the button below and then when your Nabaztag's nose turns red, put a tag under it.") }}</p>
+              </span>
+              <span class="help-read d-none">
+                <p>{{ page.lang.t("Edit the configuration, then press <kbd class=\"btn-danger\">Write tag</kbd> button below and put the tag under your Nabaztag's red nose until you see a confirmation message.") }}</p>
+              </span>
+              <div class="alert alert-danger read-error d-none" role="alert"></div>
+              <div class="alert alert-danger read-timeout d-none" role="alert">
+                <p>{{ page.lang.t("No tag was detected.") }}</p>
+                <p>{{ page.lang.t("Nabaztag:tag original RFID reader only supports ISO/IEC 14443 type B tags and the new NFC board supports also Type 2 tag. If you use the original RFID board, make sure the reader is not too close from the Raspberry Pi (add some cardboard as mentioned in <a target='_blank' href='https://www.instructables.com/id/Installation-De-La-Carte-TagTagTag-Pour-Nabaztagta/' rel='noopener noreferrer'>tutorial</a>).") }}</p>
+              </div>
+              <div class="alert alert-danger write-error d-none" role="alert"></div>
+              <div class="alert alert-danger write-timeout d-none" role="alert">
+                <p>{{ page.lang.t("This tag was not detected. To write it, click the 'Write tag' button and put it again under your Nabaztag's nose when it turns red. If you want to write another tag, click 'Configure' button first.") }}</p>
+              </div>
+              <div class="alert alert-success write-ok d-none" role="alert">
+                <p>{{ page.lang.t("Tag was successfully configured.") }}</p>
+              </div>
+              <div class="read-ok d-none">
+                <form onsubmit="event.preventDefault();" class="configure-form">
+                  <div class="form-group row">
+                    <label for="staticTech" class="col-sm-2 col-form-label">Technology</label>
+                    <div class="col-sm-10">
+                      <input type="text" readonly class="form-control-plaintext" id="staticTech" name="tech" value="">
+                    </div>
+                    <label for="staticUID" class="col-sm-2 col-form-label">UID</label>
+                    <div class="col-sm-10">
+                      <input type="text" readonly class="form-control-plaintext" id="staticUID" name="uid" value="">
+                    </div>
+                    <label for="staticStatus" class="col-sm-2 col-form-label">{{ page.lang.t("Status") }}</label>
+                    <div class="col-sm-10">
+                      <input type="text" readonly class="form-control-plaintext" id="staticStatus" value="">
+                    </div>
+                  </div>
+					  <div class="form-group row supported-rfid-form d-none">
+                    <label for="rfidPicture" class="col-sm-2 col-form-label">{{ page.lang.t("Picture") }}</label>
+                    <div class="col-sm-6">
+                      <select class="form-control form-control-sm" id="rfidPicture" name="picture">
+                        <option value="30">{{ page.lang.t("NFC Tag Blue") }}</option>
+                        <option value="31">{{ page.lang.t("NFC Tag Violet") }}</option>
+                        <option value="32">{{ page.lang.t("NFC Tag Red") }}</option>
+                        <option value="33">{{ page.lang.t("NFC Tag Orange") }}</option>
+                        <option disabled>──────────</option>
+                        <option value="255">{{ page.lang.t("Unknown") }}</option>
+                        <option disabled>──────────</option>
+                        <option value="1">{{ page.lang.t("Violet Rabbit") }}</option>
+                        <option value="2">{{ page.lang.t("Blue note") }}</option>
+                        <option value="3">{{ page.lang.t("Red heart") }}</option>
+                        <option value="4">{{ page.lang.t("Orange apple") }}</option>
+                        <option value="5">{{ page.lang.t("Orange teacup") }}</option>
+                        <option value="6">{{ page.lang.t("Violet rocket") }}</option>
+                        <option value="7">{{ page.lang.t("Green cabbage") }}</option>
+                        <option value="8">{{ page.lang.t("Blue dog") }}</option>
+                        <option value="9">{{ page.lang.t("Red flower") }}</option>
+                        <option value="10">{{ page.lang.t("Green snail") }}</option>
+                        <option value="11">{{ page.lang.t("Yellow smile") }}</option>
+                        <option value="12">{{ page.lang.t("Yellow gift") }}</option>
+                        <option value="13">{{ page.lang.t("Green bike") }}</option>
+                        <option value="14">{{ page.lang.t("Violet key") }}</option>
+                        <option value="15">{{ page.lang.t("Blue can") }}</option>
+                        <option disabled>──────────</option>
+                        <option value="16">{{ page.lang.t("Dark moderate green") }}</option><!-- #60B240 -->
+                        <option value="17">{{ page.lang.t("Grayish blue") }}</option><!-- #BABEC1 -->
+                        <option value="18">{{ page.lang.t("Vivid orange") }}</option><!-- #F8A31C ou #FAA21C -->
+                        <option value="19">{{ page.lang.t("Bright yellow") }}</option><!-- #DDD83C ou #DED93A -->
+                        <option value="20">{{ page.lang.t("Dark cyan") }}</option><!-- #0087AB -->
+                        <option value="21">{{ page.lang.t("Vivid pink") }}</option><!-- #DA0E83 -->
+                        <option value="22">{{ page.lang.t("Pure yellow") }}</option><!-- #FFF200 -->
+                        <option value="23">{{ page.lang.t("Darker vivid orange") }}</option><!-- #F36E20 -->
+                        <option disabled>──────────</option>
+                        <option value="24">{{ page.lang.t("Nanoztag kiwi") }}</option>
+                        <option value="25">{{ page.lang.t("Nanoztag azur") }}</option>
+                        <option value="26">{{ page.lang.t("Nanoztag black") }}</option>
+                      </select>
+                    </div>
+                    <div class="col-sm-4">
+                      <img class="img-thumbnail m-3" id="rfidPictureImage" src="/static/nabweb/ztamps/255.jpg" width="100" height="100"/>
+                    </div>
+                  </div>
+                  <div class="form-group row supported-rfid-form d-none">
+                    <label for="rfidApplication" class="col-sm-2 col-form-label"><b>{{ page.lang.t("Application") }}</b></label>
+                    <div class="col-sm-6">
+                      <select class="form-control form-control-sm" id="rfidApplication" name="app">
+                        <option value="255"}>{{ page.lang.t("None") }}</option>
+                        {% for (app, name) in rfid_services %}
+                        <option value="{{ app }}">{{ page.lang.t(name) }}</option>
+                        {% endfor %}
+                        <!-- nabweb-rs -->
+                        <option value="nabchor">{{ page.lang.t("Choreography") }}</option>
+                        <!-- /nabweb-rs -->
+                      </select>
+                    </div>
+                  </div>
+                  <input type="hidden" name="data" value=""/>
+                </form>
+                <form onsubmit="event.preventDefault();" class="rfid-data-form supported-rfid-form d-none">
+                  {% for (app, name) in rfid_services %}
+                    <div class="rfid-application-data" data-application="{{ app }}" data-url="/{{ app }}/rfid-data"></div>
+                  {% endfor %}
+                  <!-- nabweb-rs -->
+                  <div class="rfid-application-data" data-application="nabchor" data-url="/nabchor/rfid-data"></div>
+                  <!-- /nabweb-rs -->
+                </form>
+              </div>
+            {% else %}
+              <div class="alert alert-danger" role="alert">
+                {{ page.lang.t("NFC or RFID support is not available (no reader detected)") }}
+              </div>
+            {% endif %}
+          {% endif %}
+        </div>
+        <div class="card-footer">
+          {% if rfid_available %}
+            <button type="submit" class="btn btn-primary configure-tag-button"><span class="first-tag">{{ page.lang.t("Configure tag") }}</span><span class="another-tag d-none">{{ page.lang.t("Configure another tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+            <button type="submit" class="btn btn-danger write-tag-button float-right d-none"><span class="first-tag">{{ page.lang.t("Write tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+          {% else %}
+            <button type="submit" class="btn btn-primary configure-tag-button disabled">{{ page.lang.t("Configure tag") }}</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% if rfid_available %}
+    <script type="text/javascript">
+      $(function() {
+        var configureBtn = $(".configure-tag-button");
+        var rfidPictureSelect = $("#rfidPicture");
+        var writeBtn = $(".write-tag-button");
+
+        function initState() {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").addClass("d-none");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").removeClass("d-none");
+          configureBtn.find(".another-tag").addClass("d-none");
+          writeBtn.addClass("d-none");
+          $(".help-init").removeClass("d-none");
+          $(".help-read").addClass("d-none");
+          $(".configure-form").addClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function readTimeoutState() {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").removeClass("d-none");
+          $(".read-ok").addClass("d-none");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").removeClass("d-none");
+          configureBtn.find(".another-tag").addClass("d-none");
+          $(".help-init").removeClass("d-none");
+          $(".help-read").addClass("d-none");
+          $(".configure-form").addClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function readErrorState(message) {
+          $(".read-error").removeClass("d-none");
+          $(".read-error").text(message);
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").addClass("d-none");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").removeClass("d-none");
+          configureBtn.find(".another-tag").addClass("d-none");
+          $(".help-init").removeClass("d-none");
+          $(".help-read").addClass("d-none");
+          $(".configure-form").addClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function readOkState() {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").removeClass("d-none");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").addClass("d-none");
+          configureBtn.find(".another-tag").removeClass("d-none");
+          $(".help-init").addClass("d-none");
+          $(".help-read").removeClass("d-none");
+          $(".configure-form").removeClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function writeErrorState(message) {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").removeClass("d-none");
+          writeBtn.removeClass("disabled");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").addClass("d-none");
+          configureBtn.find(".another-tag").removeClass("d-none");
+          $(".help-init").addClass("d-none");
+          $(".help-read").removeClass("d-none");
+          $(".configure-form").removeClass("disabled");
+          $(".write-error").removeClass("d-none");
+          $(".write-error").text(message);
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function writeTimeoutState() {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").removeClass("d-none");
+          writeBtn.removeClass("disabled");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").addClass("d-none");
+          configureBtn.find(".another-tag").removeClass("d-none");
+          $(".help-init").addClass("d-none");
+          $(".help-read").removeClass("d-none");
+          $(".configure-form").addClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").removeClass("d-none");
+          $(".write-ok").addClass("d-none");
+        }
+        function writeOkState() {
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".read-ok").removeClass("d-none");
+          writeBtn.removeClass("disabled");
+          configureBtn.removeClass("disabled");
+          configureBtn.find(".first-tag").addClass("d-none");
+          configureBtn.find(".another-tag").removeClass("d-none");
+          $(".help-init").addClass("d-none");
+          $(".help-read").removeClass("d-none");
+          $(".configure-form").removeClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").removeClass("d-none");
+        }
+        function setupForm(rfidEvent) {
+          $("#staticUID").val(rfidEvent.uid);
+          $("#staticTech").val(rfidEvent.tech);
+          var status;
+          var supported = false;
+          var foreignDataAlert = false;
+          if (rfidEvent.support == "formatted") {
+            if (rfidEvent.locked) {
+              status = "{{ page.lang.t("Supported (but read-only)") }}";
+            } else {
+              status = "{{ page.lang.t("Supported") }}";
+            }
+            supported = true;
+          } else if (rfidEvent.support == "empty") {
+            status = "{{ page.lang.t("Supported") }}";
+            supported = true;
+          } else if (rfidEvent.support == "foreign-data") {
+            status = "{{ page.lang.t("Supported (but with unknown data)") }}";
+            supported = true;
+            foreignDataAlert = true;
+          } else if (rfidEvent.support == "locked") {
+            status = "{{ page.lang.t("Locked (cannot be used)") }}";
+          } else if (rfidEvent.support == "unknown") {
+            status = "{{ page.lang.t("Unsupported PICC (file a GitHub issue with UID to see if support can be added)") }}";
+          }
+          if (supported) {
+            writeBtn.removeClass("d-none");
+            $(".supported-rfid-form").removeClass("d-none");
+            if (rfidEvent.locked) {
+              writeBtn.addClass("disabled");
+            } else {
+              writeBtn.removeClass("disabled");
+            }
+            if (rfidEvent.picture && $("#rfidPicture option[value=" + rfidEvent.picture + "]").length > 0) {
+              $("#rfidPicture").val(rfidEvent.picture);
+              $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + rfidEvent.picture + ".jpg");
+            } else {
+              $("#rfidPicture").val(255);
+              $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/255.jpg");
+            }
+            $(".rfid-application-data").empty();
+            if (rfidEvent.app) {
+              $("#rfidApplication").val(rfidEvent.app);
+              getRFIDDataForm(rfidEvent.data, rfidEvent.uid);
+            } else {
+              $("#rfidApplication").val(255);
+            }
+          } else {
+            $(".supported-rfid-form").addClass("d-none");
+          }
+          if (foreignDataAlert) {
+            writeBtn.data("foreignDataAlert", true);
+          } else {
+            writeBtn.data("foreignDataAlert", false);
+          }
+          $("#staticStatus").val(status);
+        }
+
+        configureBtn.on("click", function() {
+          initState();
+          configureBtn.addClass("disabled");
+          configureBtn.find(".spinner").removeClass("d-none");
+          $.ajax({
+            url: "/rfid/read",
+            beforeSend: function (xhr, settings) {
+              xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
+            },
+            dataType: 'json',
+            type: "POST",
+            success: function (data) {
+              configureBtn.find(".spinner").addClass("d-none");
+              if (data.status == "timeout") {
+                  readTimeoutState();
+              } else if (data.status == "error") {
+                  readErrorState(data.message);
+              } else if (data.status == "ok") {
+                  readOkState();
+                  setupForm(data.event);
+              } else {
+                  readErrorState("{{ page.lang.t("Unknown response: ") }}" + data.status);
+              }
+            },
+            error: function (error) {
+              configureBtn.find(".spinner").addClass("d-none");
+              readErrorState("{{ page.lang.t("An unknown server error occurred") }}");
+            }
+          });
+        });
+        rfidPictureSelect.on("change", function() {
+          $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + rfidPictureSelect.val() + ".jpg");
+        });
+        function write_tag() {
+          configureBtn.addClass("disabled");
+          writeBtn.addClass("disabled");
+          $(".read-error").addClass("d-none");
+          $(".read-timeout").addClass("d-none");
+          $(".configure-form").addClass("disabled");
+          $(".write-error").addClass("d-none");
+          $(".write-timeout").addClass("d-none");
+          $(".write-ok").addClass("d-none");
+          writeBtn.find(".spinner").removeClass("d-none");
+          var newRFIDApp = $("#rfidApplication").val();
+          var newRFIDAppDiv = $(".rfid-application-data[data-application=" + newRFIDApp + "]");
+          if (newRFIDAppDiv.length > 0) {
+            newRFIDData = $(".rfid-data-form").serialize();
+            $.ajax({
+              url: newRFIDAppDiv.data('url'),
+              beforeSend: function (xhr, settings) {
+                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
+              },
+              dataType: 'json',
+              type: "POST",
+              data: newRFIDData,
+              success: function (result) {
+                $(".configure-form input[name='data']").val(result.data);
+                do_write_tag();
+              },
+              error: function () {
+                writeBtn.find(".spinner").addClass("d-none");
+                writeErrorState("{{ page.lang.t("An unknown server error occurred") }}");
+              }
+            });
+          } else {
+            $(".configure-form input[name='data']").val("");
+            do_write_tag();
+          }
+        }
+        function do_write_tag() {
+          postData = $(".configure-form").serialize();
+          $.ajax({
+            url: "/rfid/write",
+            beforeSend: function (xhr, settings) {
+              xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
+            },
+            dataType: 'json',
+            type: "POST",
+            data: postData,
+            success: function (data) {
+              writeBtn.find(".spinner").addClass("d-none");
+              if (data.status == "timeout") {
+                  writeTimeoutState();
+              } else if (data.status == "error") {
+                  writeErrorState(data.message);
+              } else if (data.status == "ok") {
+                  writeOkState();
+              } else {
+                  writeErrorState("{{ page.lang.t("Unknown response: ") }}" + data.status);
+              }
+            },
+            error: function () {
+              writeBtn.find(".spinner").addClass("d-none");
+              writeErrorState("{{ page.lang.t("An unknown server error occurred") }}");
+            }
+          });
+        }
+        writeBtn.on("click", function() {
+          if (writeBtn.data("foreignDataAlert")) {
+            $('#foreignDataWarningModal').modal();
+          } else {
+            write_tag();
+          }
+        });
+        $(".confirmed-write-button").on("click", function() {
+          write_tag();
+        });
+        function getRFIDDataForm(data, uid) {
+          var val = $("#rfidApplication").val();
+          var div = $(".rfid-application-data[data-application=" + val + "]");
+          if (div.length > 0) {
+            var url = div.data("url");
+            var dataArg = "data=" + encodeURIComponent(data)+"&uid=" + encodeURIComponent(document.getElementById("staticUID").value);
+            $.get(url, dataArg, function(html) {
+              div.html(html);
+            });
+          }
+        }
+        $("#rfidApplication").on("change", function() {
+          $(".rfid-application-data").empty();
+          getRFIDDataForm("");
+        });
+      });
+    </script>
+  {% endif %}
+{% endblock %}

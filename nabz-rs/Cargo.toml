@@ -1,0 +1,83 @@
+[workspace]
+members = [".", "kws", "nabchor", "nabd-rs", "nabweb-rs", "nabz-wifi", "ws281x-sys"]
+
+# Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Versions partagées par les crates (un seul endroit à mettre à jour).
+[workspace.dependencies]
+anyhow = "1"
+# Pages of nabweb-rs and of the portal of nabz-wifi; each crate adds its axum features.
+askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "form"] }
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+fastrand = "2"
+http-body-util = "0.1"
+# tzdb-bundle-always : fuseaux embarqués en secours si le système n'en a pas (le système d'abord).
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+# Chaque crate ajoute les modules dont elle a besoin (fs, process…).
+rustix = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# mp3 et wav en pur Rust : le son de nabd-rs, les enregistrements de kws.
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm"] }
+tokio = { version = "1", features = ["rt", "net", "time", "signal", "macros", "io-util", "sync"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+tempfile = "3"
+
+# Pas de unsafe hors de ws281x-sys, pas de unwrap ni de panic.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "nabz"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Services du Nabaztag (pynab) en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# Les chorégraphies de la page Chorégraphies (usages.json, noms, ressources).
+nabchor = { path = "nabchor" }
+clap.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+fastrand.workspace = true
+jiff.workspace = true
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+thiserror = "2"
+tokio = { workspace = true, features = ["fs"] }
+tokio-postgres = { workspace = true, features = ["with-jiff-0_2", "with-serde_json-1"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["ansi"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# Pi Zero W : petit binaire, mémoire minimale.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

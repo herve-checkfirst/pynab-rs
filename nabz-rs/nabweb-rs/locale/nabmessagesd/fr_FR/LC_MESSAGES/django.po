@@ -1,0 +1,122 @@
+# French translation of nabmessagesd.
+msgid ""
+msgstr ""
+"Project-Id-Version: pynab nabmessagesd\n"
+"PO-Revision-Date: 2026-11-28 12:00+0100\n"
+"Last-Translator: nabmessagesd\n"
+"Language-Team: French\n"
+"Language: fr_FR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Messages"
+msgstr "Messages"
+
+msgid "The rabbit fetches the messages written for it on a message server, and says them with its voice."
+msgstr "Le lapin va chercher sur un serveur de messages les messages écrits pour lui, et les dit avec sa voix."
+
+msgid "Could not reach the rabbit. Please try again."
+msgstr "Le lapin ne répond pas. Réessayez."
+
+#, python-format
+msgid "Enrolled as <strong>%(name)s</strong> on %(server)s."
+msgstr "Enrôlé sous le nom <strong>%(name)s</strong> sur %(server)s."
+
+#, python-format
+msgid "Last check: %(when)s."
+msgstr "Dernière relève : %(when)s."
+
+msgid "Check every (minutes)"
+msgstr "Relever toutes les (minutes)"
+
+msgid "Last messages"
+msgstr "Derniers messages"
+
+msgid "To enrol this rabbit, ask the server administrator for a one-time code."
+msgstr "Pour enrôler ce lapin, demandez un code à usage unique à l'administrateur du serveur."
+
+msgid "Server"
+msgstr "Serveur"
+
+msgid "Code"
+msgstr "Code"
+
+msgid "Rabbit name"
+msgstr "Nom du lapin"
+
+msgid "Check now"
+msgstr "Relever maintenant"
+
+msgid "Forget this server"
+msgstr "Oublier ce serveur"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Enrol"
+msgstr "Enrôler"
+
+msgid "Confirm?"
+msgstr "Confirmer ?"
+
+msgid "Unknown action"
+msgstr "Action inconnue"
+
+msgid "Invalid value"
+msgstr "Valeur invalide"
+
+msgid "Invalid server address (e.g. https://voice.example.org)."
+msgstr "Adresse de serveur invalide (ex. https://voice.example.org)."
+
+#, python-format
+msgid "Please enter a name (%(max)s characters at most)."
+msgstr "Indiquez un nom (%(max)s caractères au plus)."
+
+#, python-format
+msgid "Enrolment refused: %(error)s"
+msgstr "Enrôlement refusé : %(error)s"
+
+msgid "Write to a rabbit"
+msgstr "Écrire à un lapin"
+
+#, python-format
+msgid "Rabbit list unavailable: %(error)s"
+msgstr "Liste des lapins indisponible : %(error)s"
+
+msgid "To"
+msgstr "À"
+
+msgid "All rabbits"
+msgstr "Tous les lapins"
+
+msgid "this rabbit"
+msgstr "ce lapin"
+
+msgid "Your message, said with the rabbit's voice…"
+msgstr "Votre message, dit avec la voix du lapin…"
+
+msgid "Send"
+msgstr "Envoyer"
+
+#, python-format
+msgid "from %(sender)s"
+msgstr "de %(sender)s"
+
+#, python-format
+msgid "Please write a message (%(max)s characters at most)."
+msgstr "Saisissez un message (%(max)s caractères au plus)."
+
+msgid "Please choose a rabbit."
+msgstr "Choisissez un lapin."
+
+#, python-format
+msgid "Message refused: %(error)s"
+msgstr "Message refusé : %(error)s"
+
+msgid "Message sent. It will be said in a few minutes, once its voice is ready and the rabbit has checked its messages."
+msgstr "Message envoyé. Il sera dit dans quelques minutes, une fois sa voix prête et les messages relevés par le lapin."
+
+msgid "Please enter the code given by the administrator."
+msgstr "Saisissez le code donné par l'administrateur."

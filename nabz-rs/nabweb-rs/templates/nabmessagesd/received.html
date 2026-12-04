@@ -1,0 +1,2 @@
+{#- A received message in the list of the messages card (settings.html). #}
+<li class="py-1 border-top"><small class="text-secondary">{{ message.received_at }}{% if let Some(sender) = message.sender %} · {{ sender }}{% endif %}</small><br>{{ message.text }}</li>

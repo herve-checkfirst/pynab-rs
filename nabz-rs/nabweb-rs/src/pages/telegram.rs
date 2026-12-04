@@ -1,0 +1,367 @@
+//! Card of the Telegram bot (`nabtelegramd/views.py`): its token (checked
+//! with `getMe`), the paired accounts, and one-time pairing codes. The bot
+//! itself runs in nabz.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use askama::Template;
+use axum::Extension;
+use axum::extract::{Form, State};
+use axum::response::Response;
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+use tokio_postgres::Client;
+
+use crate::app::{App, AppError, html};
+use crate::auth::Session;
+use crate::dates;
+use crate::db;
+use crate::http::json_limited;
+use crate::i18n::{Html, Lang, escapejs, interpolate};
+
+/// Same alphabet as the codes of the message server: no 0/O, 1/I/L.
+const PAIRING_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const PAIRING_MINUTES: i64 = 15;
+
+/// Token given by @BotFather: `^\d{5,12}:[A-Za-z0-9_-]{30,50}$`.
+fn valid_token(token: &str) -> bool {
+    let Some((bot, secret)) = token.split_once(':') else {
+        return false;
+    };
+    (5..=12).contains(&bot.len())
+        && bot.bytes().all(|b| b.is_ascii_digit())
+        && (30..=50).contains(&secret.len())
+        && secret
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// One-time code, e.g. K7PM-Q3XD (8 random characters, 39 bits).
+fn new_pairing_code() -> Result<String, AppError> {
+    let mut code = String::new();
+    while code.len() < 9 {
+        let mut byte = [0u8; 1];
+        getrandom::fill(&mut byte).map_err(|error| anyhow::anyhow!("random: {error}"))?;
+        // Unbiased: only the bytes below a multiple of the alphabet.
+        let alphabet = PAIRING_ALPHABET.len();
+        if usize::from(byte[0]) < 256 / alphabet * alphabet {
+            if code.len() == 4 {
+                code.push('-');
+            }
+            if let Some(&letter) = PAIRING_ALPHABET.get(usize::from(byte[0]) % alphabet) {
+                code.push(char::from(letter));
+            }
+        }
+    }
+    Ok(code)
+}
+
+/// The bot of a token (`getMe`), or the reason of the refusal (without the
+/// URL, which holds the token).
+async fn get_me(app: &App, token: &str) -> Result<Value, String> {
+    let url = format!("{}/bot{token}/getMe", app.settings.telegram_url);
+    let response = app
+        .http
+        .post(url)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|_| "Telegram unreachable".to_owned())?;
+    let status = response.status().as_u16();
+    let data: Value = json_limited(response)
+        .await
+        .map_err(|_| format!("HTTP {status}"))?;
+    if data["ok"] != true {
+        return Err(match data["description"].as_str() {
+            Some(description) if !description.is_empty() => description.to_owned(),
+            _ => format!("HTTP {status}"),
+        });
+    }
+    Ok(data["result"].clone())
+}
+
+async fn ensure(db: &Client) -> Result<(), AppError> {
+    db::singleton(
+        db,
+        "INSERT INTO nabtelegramd_config (id, token, bot_username, pairing_code) \
+         VALUES (1, '', '', '') ON CONFLICT (id) DO NOTHING",
+    )
+    .await?;
+    Ok(())
+}
+
+struct Config {
+    token: String,
+}
+
+pub struct Account {
+    id: i64,
+    name: String,
+    paired_at: String,
+}
+
+#[derive(Template)]
+#[template(path = "nabtelegramd/settings.html")]
+struct Settings {
+    lang: Lang,
+    csrf_token: String,
+    error: Option<String>,
+    config: Config,
+    bot: Html,
+    accounts: Vec<Account>,
+    pairing_code: Option<String>,
+    pairing_help: Html,
+    pairing_validity: Html,
+    confirm_text: Html,
+}
+
+async fn render(app: &App, session: &Session, error: Option<String>) -> Result<Response, AppError> {
+    let db = app.db.client().await?;
+    ensure(&db).await?;
+    let row = db
+        .query_one(
+            "SELECT token, bot_username, pairing_code, pairing_expires FROM nabtelegramd_config WHERE id = 1",
+            &[],
+        )
+        .await?;
+    let (token, bot_username, code): (String, String, String) =
+        (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
+    let expires: Option<Timestamp> = row.try_get(3)?;
+    let card = app.card(session).await?;
+    let lang = card.lang;
+    let mut accounts = Vec::new();
+    for account in db
+        .query(
+            "SELECT id::bigint, name, paired_at FROM nabtelegramd_account ORDER BY paired_at",
+            &[],
+        )
+        .await?
+    {
+        accounts.push(Account {
+            id: account.try_get(0)?,
+            name: account.try_get(1)?,
+            paired_at: dates::format_utc(lang, account.try_get(2)?, "j F Y"),
+        });
+    }
+    let pending = !code.is_empty() && expires.is_some_and(|expires| Timestamp::now() < expires);
+    let link = format!(
+        "https://t.me/{bot_username}?start={}",
+        code.replace('-', "")
+    );
+    let name = [("name", bot_username.as_str())];
+    let settings = Settings {
+        csrf_token: card.csrf_token,
+        error,
+        config: Config { token },
+        bot: lang.blocktrans(
+            "Bot: <a href=\"https://t.me/%(name)s\" target=\"_blank\" rel=\"noopener noreferrer\">@%(name)s</a>",
+            name,
+        ),
+        accounts,
+        pairing_help: lang.blocktrans(
+            "On the phone, open <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">this link</a> \
+             and press Start, or send to @%(name)s:",
+            [("name", bot_username.as_str()), ("pairing_link", link.as_str())],
+        ),
+        pairing_code: pending.then_some(code),
+        pairing_validity: lang.blocktrans(
+            "Valid %(minutes)s minutes, for one account.",
+            [("minutes", PAIRING_MINUTES.to_string().as_str())],
+        ),
+        confirm_text: escapejs(lang.gettext("Confirm?")),
+        lang,
+    };
+    html(&settings, &card.locale)
+}
+
+pub async fn settings(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+) -> Result<Response, AppError> {
+    render(&app, &session, None).await
+}
+
+async fn act(
+    app: &App,
+    db: &Client,
+    lang: Lang,
+    form: &HashMap<String, String>,
+) -> Result<Result<(), String>, AppError> {
+    let refuse =
+        |msgid: &str, values: &[(&str, &str)]| Err(interpolate(lang.gettext(msgid), values));
+    ensure(db).await?;
+    match form.get("action").map_or("", String::as_str) {
+        "token" => {
+            let token = form.get("token").map_or("", |token| token.trim());
+            if !valid_token(token) {
+                return Ok(refuse(
+                    "This does not look like a token given by @BotFather.",
+                    &[],
+                ));
+            }
+            let bot = match get_me(app, token).await {
+                Ok(bot) => bot,
+                Err(error) => {
+                    return Ok(refuse(
+                        "Telegram refused this token: %(error)s",
+                        &[("error", &error)],
+                    ));
+                }
+            };
+            let username: String = match &bot["username"] {
+                Value::String(name) => name.chars().take(64).collect(),
+                Value::Null => String::new(),
+                other => other.to_string().chars().take(64).collect(),
+            };
+            db.execute(
+                "UPDATE nabtelegramd_config SET token = $1, bot_username = $2, update_offset = NULL WHERE id = 1",
+                &[&token, &username],
+            )
+            .await?;
+        }
+        "pair" => {
+            let expires = Timestamp::now() + SignedDuration::from_mins(PAIRING_MINUTES);
+            db.execute(
+                "UPDATE nabtelegramd_config SET pairing_code = $1, pairing_expires = $2 WHERE id = 1",
+                &[&new_pairing_code()?, &expires],
+            )
+            .await?;
+        }
+        "remove" => {
+            let Some(id) = form.get("id").and_then(|id| id.trim().parse::<i64>().ok()) else {
+                return Ok(refuse("Invalid value", &[]));
+            };
+            db.execute(
+                "DELETE FROM nabtelegramd_account WHERE id = $1::bigint",
+                &[&id],
+            )
+            .await?;
+        }
+        "forget" => {
+            db.execute("DELETE FROM nabtelegramd_account", &[]).await?;
+            db.execute(
+                "UPDATE nabtelegramd_config SET token = '', bot_username = '', pairing_code = '', \
+                 update_offset = NULL WHERE id = 1",
+                &[],
+            )
+            .await?;
+        }
+        _ => return Ok(refuse("Unknown action", &[])),
+    }
+    Ok(Ok(()))
+}
+
+pub async fn save(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Result<Response, AppError> {
+    let db = app.db.client().await?;
+    let lang = Lang::of_locale(&app.locale().await?);
+    let error = match act(&app, &db, lang, &form).await? {
+        Ok(()) => {
+            app.privileged.reload("nabtelegramd").await;
+            None
+        }
+        Err(error) => Some(error),
+    };
+    render(&app, &session, error).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{TestApp, body_text};
+    use crate::http::tests::serve;
+    use axum::routing::post;
+
+    const TOKEN: &str = "123456789:AAbbccddeeffgghhiijjkkllmmnnoopp_-";
+
+    #[test]
+    fn tokens_and_codes() -> anyhow::Result<()> {
+        assert!(valid_token(TOKEN));
+        assert!(!valid_token("1234:AAbbccddeeffgghhiijjkkllmmnnoopp"));
+        assert!(!valid_token("123456789:short"));
+        assert!(!valid_token("123456789:AAbbccddeeffgghhiijjkkllmmnnoopp/x"));
+        let code = new_pairing_code().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        assert_eq!(code.len(), 9);
+        assert_eq!(code.as_bytes()[4], b'-');
+        assert!(
+            code.bytes()
+                .filter(|b| *b != b'-')
+                .all(|b| PAIRING_ALPHABET.contains(&b))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn bot_and_accounts() -> anyhow::Result<()> {
+        let path = format!("/bot{TOKEN}/getMe");
+        let routes = axum::Router::new()
+            .route(
+                &path,
+                post(|| async {
+                    axum::Json(json!({"ok": true, "result": {"username": "LapinBot"}}))
+                }),
+            )
+            .fallback(|| async {
+                (
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    axum::Json(json!({"ok": false, "description": "Unauthorized"})),
+                )
+            });
+        let telegram = format!("http://{}", serve(routes).await?);
+        let test = TestApp::with_database(|settings| settings.telegram_url = telegram).await?;
+        let db = test.app.db.client().await?;
+        crate::db::set_locale(&db, "en_US").await?;
+        let bad = format!("987654321:{}", &TOKEN[10..]);
+        let card = body_text(
+            test.post_form(
+                "/nabtelegramd/settings",
+                &[("action", "token"), ("token", &bad)],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("Telegram refused this token: Unauthorized"),
+            "{card}"
+        );
+        let card = body_text(
+            test.post_form(
+                "/nabtelegramd/settings",
+                &[("action", "token"), ("token", TOKEN)],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(card.contains("@LapinBot</a>"), "{card}");
+        let card = body_text(
+            test.post_form("/nabtelegramd/settings", &[("action", "pair")])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("https://t.me/LapinBot?start="), "{card}");
+        assert!(card.contains("Valid 15 minutes"), "{card}");
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, 'Élise', '2026-03-05 10:00+00')",
+            &[],
+        )
+        .await?;
+        let card = body_text(test.get("/nabtelegramd/settings").await?).await?;
+        assert!(
+            card.contains("Élise <small class=\"text-secondary\">· 5 March 2026</small>"),
+            "{card}"
+        );
+        test.post_form("/nabtelegramd/settings", &[("action", "forget")])
+            .await?;
+        assert!(
+            db.query("SELECT id FROM nabtelegramd_account", &[])
+                .await?
+                .is_empty()
+        );
+        Ok(())
+    }
+}

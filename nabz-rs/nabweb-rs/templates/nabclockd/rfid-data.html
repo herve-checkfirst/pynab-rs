@@ -1,0 +1,11 @@
+{#- Port of nabclockd/templates/nabclockd/rfid-data.html. #}
+{{ lang.t("If you selected Sleep and want your Nabaztag to wake up, just push its head button.") }}<p>
+<div class="form-group row">
+  <label for="clockType" class="col-sm-2 col-form-label">{{ lang.t("Action") }}</label>
+  <div class="col-sm-6">
+    <select class="form-control form-control-sm" id="clockType" name="type">
+      <option value="sleep" {% if kind == "sleep" %} selected{% endif %}>{{ lang.t("Sleep") }}</option>
+      <option value="wakeup" {% if kind == "wakeup" %} selected{% endif %}>{{ lang.t("Wake up") }}</option>
+    </select>
+  </div>
+</div>

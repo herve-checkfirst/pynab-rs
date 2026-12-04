@@ -1,0 +1,20 @@
+#!/bin/sh
+# Change le fuseau horaire du lapin (carte Horloge de nabweb-rs, src/pages/clock.rs).
+# Installé dans /usr/local/sbin (installer-paquet.sh), lancé par nabweb-rs avec sudo.
+# Le fuseau arrive sur l'entrée standard (la règle sudo n'accepte aucun
+# argument) :
+#   echo Europe/Paris | nabweb-timezone
+set -eu
+IFS= read -r fuseau || true
+case "$fuseau" in
+  ''|/*|*..*|*[!A-Za-z0-9_+/-]*)
+    echo "fuseau invalide : $fuseau" >&2
+    exit 2
+    ;;
+esac
+if [ ! -f "/usr/share/zoneinfo/$fuseau" ]; then
+  echo "fuseau inconnu : $fuseau" >&2
+  exit 2
+fi
+ln -fs "/usr/share/zoneinfo/$fuseau" /etc/localtime
+echo "$fuseau" > /etc/timezone

@@ -1,0 +1,24 @@
+{#- Table of a sweep of the microphone settings (pages/micro.rs), inserted by the script of micro.html. #}
+<div class="table-responsive">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th scope="col">{{ lang.t("Capture") }}</th>
+        <th scope="col">{{ lang.t("Boost") }}</th>
+        <th scope="col">{{ lang.t("Gain (dB)") }}</th>
+        {% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for trial in trials %}
+      <tr{% if trial.chosen %} class="table-success"{% endif %}>
+        <td>{{ trial.capture }}</td>
+        <td>{{ trial.boost }}</td>
+        <td>{{ trial.gain }}</td>
+        {% for channel in trial.channels %}<td>{% if channel.chosen %}<strong>{% endif %}{{ channel.peak }}, {{ channel.snr }}{% if channel.chosen %}</strong>{% endif %} <span class="badge badge-{{ channel.verdict.colour }}">{{ lang.t(channel.verdict.label) }}</span></td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p>{{ proposal }}</p>

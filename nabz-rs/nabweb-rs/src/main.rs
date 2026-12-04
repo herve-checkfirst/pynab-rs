@@ -1,0 +1,113 @@
+//! nabweb-rs: the web interface of the Nabaztag, in Rust, which replaces
+//! Django's `nabweb` page by page (see README.md).
+
+mod app;
+mod auth;
+#[cfg(test)]
+mod catalogs;
+mod check;
+mod commands;
+mod dates;
+mod db;
+mod http;
+mod i18n;
+mod migrate;
+mod nabd;
+mod pages;
+#[cfg(test)]
+mod po;
+mod server;
+mod services;
+mod settings;
+mod signature;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(about = "Web interface of the Nabaztag")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Serve the interface (default): on the socket of systemd, or on --listen.
+    Serve {
+        /// TCP address, for development (e.g. 127.0.0.1:8000).
+        #[arg(long)]
+        listen: Option<SocketAddr>,
+    },
+    /// Check the configuration (as the user nabweb): socket, database,
+    /// secret key, password, sudo rules, nabd.
+    Check,
+    /// Create or bring up to date the schema of the database (migrations
+    /// embedded in the binary); adopts a database made by Django.
+    Migrate,
+    /// Verify the Ed25519 signature of a file (nabz-upgrade): exit code 0 if
+    /// valid, 1 otherwise. Reads no settings.
+    VerifySignature {
+        /// Ed25519 public key, PEM (`openssl pkey -pubout`).
+        key: PathBuf,
+        /// The signed file (1 MiB at most).
+        file: PathBuf,
+        /// The 64 raw bytes of the signature (`openssl pkeyutl -sign -rawin`).
+        signature: PathBuf,
+    },
+    /// Set the password of the interface (as root on the rabbit).
+    Password {
+        /// Hash file (default: NABWEB_PASSWORD_FILE, else /etc/pynab/nabweb-password).
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+}
+
+fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    // The settings are read only by the commands that use them:
+    // verify-signature runs with nothing configured (nabz-upgrade).
+    let settings = settings::Settings::from_env;
+    match Cli::parse().command {
+        Some(Command::VerifySignature {
+            key,
+            file,
+            signature,
+        }) => signature::run(&key, &file, &signature),
+        Some(Command::Password { file }) => {
+            auth::set_password(&file.unwrap_or(settings()?.password_file))
+        }
+        Some(Command::Serve { listen }) => run(settings()?, listen),
+        Some(Command::Check) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(check::run(&settings()?)),
+        Some(Command::Migrate) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(migrate::run(&settings()?.database)),
+        None => run(settings()?, None),
+    }
+}
+
+fn run(settings: settings::Settings, listen: Option<SocketAddr>) -> Result<()> {
+    let auth = auth::Auth::load(&settings.secret_key_file, &settings.password_file)?;
+    if auth.password_hash().is_none() {
+        tracing::warn!("no password set: run `nabweb-rs password`");
+    }
+    let app = Arc::new(app::App::new(settings, auth));
+    // One core on the Pi Zero: one thread.
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(server::serve(app, listen))
+}

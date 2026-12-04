@@ -1,0 +1,112 @@
+{#- Port of nabweb/templates/nabweb/index.html. #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Home") }}{% endblock %}
+{% block content %}
+  <div class="jumbotron">
+    <div class="container">
+      <h1 class="display-5">{{ page.lang.t("Nabaztag configuration") }}</h1>
+      <p class="lead">{{ page.lang.t("You are currently connected to your rabbit.") }}</p>
+      <hr class="my-4">
+      <p>{{ page.lang.t("First, make sure the language is properly configured below.") }}<br>{{ page.lang.t("Then maybe create an account to connect your Nabaztag to <a target='_blank' href='https://joinmastodon.org' rel='noopener noreferrer'>Mastodon</a> where it may join fellow rabbits <small>(for now, this is only used by ear communion service)</small>.") }}</p>
+      <p>{{ page.lang.t("Eventually, explore the top navigation bar to configure <a href='/services/'>Nabaztag services</a> or <a href='/rfid/'>NFC tags</a>, <a href='/upgrade/'>upgrade software</a>, <a target='_blank' href='/help/'>get help</a> or even visit the <a target='_blank' href='https://github.com/nabaztag2018/pynab' rel='noopener noreferrer'>GitHub repository</a> to start hacking, adding features or simply report bugs.") }}</p>
+
+      <p>{{ page.lang.t("You can also trigger some services with your voice by pushing and holding the button on the rabbit's head.") }}</p>
+      <hr class="my-4">
+      <p>{{ page.lang.t("And do not forget to try <a href='/' onclick='javascript:event.target.port=8080' target='_blank' rel='noopener noreferrer'>NabBlockly</a> and learn how to code with Nabaztag. It's fantastic.") }}</p>
+    </div>
+  </div>
+  <div class="row">
+    <div class="col-md-6 mb-3">
+      <div class="card" id="language-settings">
+        <form method="post" action="/">
+          <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+          <div class="card-header">
+            <h5 class="card-title">{{ page.lang.t("Language and password") }}</h5>
+          </div>
+          <div class="card-body">
+            <p>{{ page.lang.t("The language is used by services with recorded sounds. U.S. English and British English are based on distinct voices.") }}</p>
+            <div class="form-group row">
+              <label for="localeSel" class="col-6 col-form-label">{{ page.lang.t("Language") }}</label>
+              <div class="col-6">
+                <select name="locale" id="localeSel">
+                  {% for locale in locales %}
+                  <option value="{{ locale.code }}" {% if locale.selected %}selected{% endif %}>{{ locale.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <!-- nabweb-rs -->
+            <hr>
+            <p>{{ page.lang.t("To change the password of this interface, give the current one, then the new one twice. Leave these fields empty to keep it. The change ends every open session: you will log in again.") }}</p>
+            {% if let Some(error) = password_error %}
+            <div class="alert alert-danger" role="alert">{{ error }}</div>
+            {% endif %}
+            <div class="form-group row">
+              <label for="currentPassword" class="col-6 col-form-label">{{ page.lang.t("Current password") }}</label>
+              <div class="col-6">
+                <input type="password" class="form-control" id="currentPassword" name="current_password" autocomplete="current-password">
+              </div>
+            </div>
+            <div class="form-group row">
+              <label for="newPassword" class="col-6 col-form-label">{{ page.lang.t("New password") }}</label>
+              <div class="col-6">
+                <input type="password" class="form-control" id="newPassword" name="new_password" autocomplete="new-password">
+              </div>
+            </div>
+            <div class="form-group row">
+              <label for="confirmPassword" class="col-6 col-form-label">{{ page.lang.t("Confirm the new password") }}</label>
+              <div class="col-6">
+                <input type="password" class="form-control" id="confirmPassword" name="confirm_password" autocomplete="new-password">
+              </div>
+            </div>
+            <!-- /nabweb-rs -->
+          </div>
+          <div class="card-footer">
+            <div class="row mb-2">
+              <div class="col-12">
+                <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ page.lang.t("Save") }}</button>
+                <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ page.lang.t("Reset") }}</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% for service in services %}
+    {% if loop.index % 2 == 0 %}
+    <div class="row">
+    {% endif %}
+      <div class="settings col-md-6 mb-3" data-url="/{{ service }}/settings"></div>
+    {% if loop.index % 2 != 0 || loop.last %}
+    </div>
+    {% endif %}
+  {% endfor %}
+  </div>
+  <script type="text/javascript">
+  $(function() {
+    var form = $('#language-settings form');
+    var saveBtn = form.find('button.save-button');
+    var resetBtn = form.find('button.reset-button');
+    form.find('select').on('change', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    $("div.settings").each(function(index, element) {
+      var url = $(element).data('url');
+      $.get(url, function(data) {
+        $(element).html(data);
+      });
+    });
+  });
+  </script>
+  <!-- nabweb-rs -->
+  <script type="text/javascript">
+  $(function() {
+    var form = $('#language-settings form');
+    form.find('input[type=password]').on('input', function() {
+      form.find('button.save-button, button.reset-button').removeClass('disabled');
+    });
+  });
+  </script>
+  <!-- /nabweb-rs -->
+{% endblock %}

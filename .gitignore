@@ -1,0 +1,46 @@
+# Fichiers à ne jamais versionner. Les dossiers de données des services ont leur propre
+# .gitignore (messages et vœux téléchargés, sons propres à un lapin).
+
+# Compilations Rust (nabz-rs/target, archives d'essai de fabriquer-paquet.sh comprises).
+target/
+
+# Secrets : clé privée de signature des versions (voir nabz-rs/README.md, « Signature des
+# versions » ; la clé publique, en .pub, est versionnée), réglages locaux.
+*.pem
+*.key
+.env
+.env.*
+local_settings.py
+
+# Enregistrements de voix et prises du micro : jamais dans le dépôt (vie privée).
+*.raw
+/enregistrements/
+
+# Entraînement des commandes vocales : poids intermédiaires (le modèle livré est en .onnx).
+*.pt
+
+# Python : l'interface Django gardée comme référence (test-web.sh), parite.py,
+# kws/entrainer.py.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Traductions compilées : nabweb-rs lit les .po.
+*.mo
+
+# Journaux et fichiers temporaires.
+*.log
+tmp/
+
+# Éditeurs et systèmes.
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# nabblockly : dépôt à part, cloné à côté.
+/nabblockly/

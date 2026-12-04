@@ -1,0 +1,29 @@
+{#- Port of nabsurprised/templates/nabsurprised/rfid-data.html. #}
+<div class="form-group row">
+  <label for="surpriseLanguage" class="col-sm-2 col-form-label">{{ lang.t("Language") }}</label>
+  <div class="col-sm-6">
+    <select class="form-control form-control-sm" id="surpriseLanguage" name="lang">
+      <option value="default"{% if tag_lang == "default" %} selected{% endif %}>{{ lang.t("Nabaztag's current language") }}</option>
+      <option value="fr_FR"{% if tag_lang == "fr_FR" %} selected{% endif %}>{{ lang.t("French") }}</option>
+      <option value="de_DE"{% if tag_lang == "de_DE" %} selected{% endif %}>{{ lang.t("German") }}</option>
+      <option value="en_US"{% if tag_lang == "en_US" %} selected{% endif %}>{{ lang.t("U.S. English") }}</option>
+      <option value="en_GB"{% if tag_lang == "en_GB" %} selected{% endif %}>{{ lang.t("British English") }}</option>
+      <option value="es_ES"{% if tag_lang == "es_ES" %} selected{% endif %}>{{ lang.t("Spanish") }}</option>
+      <option value="it_IT"{% if tag_lang == "it_IT" %} selected{% endif %}>{{ lang.t("Italian") }}</option>
+      <option value="ja_JP"{% if tag_lang == "ja_JP" %} selected{% endif %}>{{ lang.t("Japanese") }}</option>
+      <option value="pt_BR"{% if tag_lang == "pt_BR" %} selected{% endif %}>{{ lang.t("Brazilian Portuguese") }}</option>
+    </select>
+  </div>
+</div>
+<div class="form-group row">
+  <label for="surpriseType" class="col-sm-2 col-form-label">{{ lang.t("Theme") }}</label>
+  <div class="col-sm-6">
+    <select class="form-control form-control-sm" id="surpriseType" name="type">
+      <option value="surprise"{% if kind == "surprise" %} selected{% endif %}>{{ lang.t("Surprise") }}</option>
+      <option value="carrot"{% if kind == "carrot" %} selected{% endif %}>{{ lang.t("Carrot") }}</option>
+      <option value="birthday"{% if kind == "birthday" %} selected{% endif %}>{{ lang.t("Birthday") }}</option>
+      <option value="autopromo"{% if kind == "autopromo" %} selected{% endif %}>{{ lang.t("What can you do?") }}</option>
+      <option value="02-14"{% if kind == "02-14" %} selected{% endif %}>{{ lang.t("Valentine's") }}</option>
+    </select>
+  </div>
+</div>

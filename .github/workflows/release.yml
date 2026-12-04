@@ -1,0 +1,61 @@
+name: Release
+# Placé en .github/workflows/release.yml du dépôt public par export-public.sh.
+# Sur une étiquette v* (v0.2.0…) : tests, binaires ARMv6 (même image épinglée que
+# nabz-rs/build.sh), archive du lapin (nabz-rs/paquet/fabriquer-paquet.sh), puis la release
+# GitHub de l'étiquette, EN BROUILLON, avec nabz-<version>-armv6.tar.gz,
+# nabz-donnees-<version>.tar.gz et SHA256SUMS. Le GITHUB_TOKEN du workflow suffit.
+# La CI ne signe pas : la clé privée ne quitte pas le PC de celui qui publie. Il lance
+# nabz-rs/paquet/signer-version.sh vX.Y.Z, qui joint SHA256SUMS.sig et publie le brouillon ;
+# c'est alors la dernière version, celle que nabz-upgrade cherche (et refuse sans signature).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+    env:
+      CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER: arm-unknown-linux-musleabihf-gcc
+    steps:
+      # git plutôt qu'une action : rien à épingler de plus (dépôt public).
+      - name: Code
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Tests
+        working-directory: nabz-rs
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
+          cargo test --locked --workspace --target x86_64-unknown-linux-gnu
+      - name: Binaires ARMv6
+        working-directory: nabz-rs
+        run: cargo build --locked --release --workspace --target arm-unknown-linux-musleabihf
+      - name: Archive
+        run: nabz-rs/paquet/fabriquer-paquet.sh "${GITHUB_REF_NAME#v}"
+      - name: Release
+        env:
+          JETON: ${{ github.token }}
+        run: |
+          set -eu
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          release=$(curl -fsS -X POST -H "Authorization: Bearer $JETON" \
+            -H "Accept: application/vnd.github+json" \
+            -d "{\"tag_name\": \"$GITHUB_REF_NAME\", \"name\": \"nabz $GITHUB_REF_NAME\", \"draft\": true}" \
+            "$api/releases")
+          # upload_url : « https://uploads.github.com/…/releases/<id>/assets{?name,label} ».
+          envoi=$(echo "$release" | grep -o '"upload_url": *"[^"{]*' | sed 's/.*"//' | head -n 1)
+          [ -n "$envoi" ] || { echo "release non créée : $release"; exit 1; }
+          for fichier in nabz-rs/target/paquet/*; do
+            curl -fsS -X POST -H "Authorization: Bearer $JETON" \
+              -H "Content-Type: application/octet-stream" \
+              -T "$fichier" "$envoi?name=$(basename "$fichier")" >/dev/null
+            echo "joint au brouillon : $(basename "$fichier")"
+          done
+          echo "Brouillon prêt : signer et publier avec nabz-rs/paquet/signer-version.sh $GITHUB_REF_NAME"

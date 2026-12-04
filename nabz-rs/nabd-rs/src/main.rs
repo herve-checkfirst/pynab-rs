@@ -1,0 +1,329 @@
+//! nabd in Rust (pynab's nabd; voice commands by nabz-kws, see voice.rs).
+//!
+//!   nabd-rs run [--pidfile F]  the daemon
+//!   nabd-rs boot start|stop    LEDs at boot and at shutdown (nabboot.service)
+//!
+//! Hardware tests, run by hand on the rabbit with nabd stopped (it holds
+//! the devices):
+//!
+//!   nabd-rs test leds      colours on each LED
+//!   nabd-rs test ears      positions, then a move of each ear
+//!   nabd-rs test sound F   plays a sound (mp3, wav, or URL) as the daemon
+//!   nabd-rs test button    shows the gestures for 40 s
+//!   nabd-rs test nfc       shows the tags put on the nose (30 s)
+
+use std::fs::OpenOptions;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+
+mod boot;
+mod choreography;
+mod config;
+mod hw;
+mod micro;
+mod nabd;
+mod ndef;
+mod nfc;
+mod perform;
+mod resources;
+mod voice;
+
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Top,
+}
+
+#[derive(Subcommand)]
+enum Top {
+    /// The daemon.
+    Run {
+        #[arg(long, default_value = "/run/nabd.pid")]
+        pidfile: PathBuf,
+    },
+    /// LEDs at boot and at shutdown, and the driver of the NFC reader (as
+    /// pynab's nabboot).
+    Boot {
+        #[arg(value_enum)]
+        action: BootAction,
+    },
+    /// Hardware tests (nabd stopped).
+    #[command(subcommand)]
+    Test(Test),
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum BootAction {
+    Start,
+    Stop,
+}
+
+#[derive(Subcommand)]
+enum Test {
+    Leds,
+    Ears,
+    Sound { file: PathBuf },
+    Button,
+    Nfc,
+}
+
+/// Opening the devices fails if nabd holds them, or without root.
+const DEVICES_BUSY: &str = "(root? nabd-rs stopped?)";
+
+fn main() -> Result<()> {
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .without_time()
+        .init();
+    match Cli::parse().command {
+        Top::Run { pidfile } => runtime()?.block_on(run(&pidfile)),
+        Top::Boot {
+            action: BootAction::Start,
+        } => boot::start(),
+        Top::Boot {
+            action: BootAction::Stop,
+        } => boot::stop(),
+        Top::Test(Test::Leds) => test_leds(),
+        Top::Test(Test::Ears) => test_ears(),
+        Top::Test(Test::Sound { file }) => runtime()?.block_on(test_sound(&file)),
+        Top::Test(Test::Button) => runtime()?.block_on(test_button()),
+        Top::Test(Test::Nfc) => runtime()?.block_on(nfc::test()),
+    }
+}
+
+/// One thread: the Pi Zero has one core (blocking work goes to tokio's pool).
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?)
+}
+
+async fn run(pidfile: &Path) -> Result<()> {
+    use hw::{Hardware, button, ears::Ears, leds, sound::Sound};
+    use tokio::sync::mpsc::unbounded_channel;
+
+    let leds = match ws281x_sys::Leds::open() {
+        Ok(strip) => leds::Leds::start(strip),
+        Err(error) => {
+            tracing::error!(%error, "LEDs unavailable, running without them");
+            leds::Leds::start(leds::NoDriver)
+        }
+    };
+    // The DMA and the VideoCore memory are released on every exit (a
+    // failed bind too), not only after listen.
+    let _release_leds = leds.close_on_drop();
+    nabd::leds_boot(&leds, 1);
+    let (moved, mut ears_moved) = unbounded_channel();
+    let ears = Ears::open(moved);
+    let (presses, mut button_events) = unbounded_channel();
+    if let Err(error) = button::start(presses) {
+        tracing::error!(%error, "button unavailable, running without it");
+    }
+    let (detections, mut tags) = unbounded_channel();
+    let reader = if nfc::Reader::is_available() {
+        nfc::Reader::start(detections)
+            .inspect_err(
+                |error| tracing::error!(%error, "NFC reader unavailable, running without it"),
+            )
+            .ok()
+    } else {
+        None
+    };
+    let model = nabd::Model::detect(nfc::Reader::is_available());
+    let model_name = model.name;
+    let hw = Hardware {
+        leds: leds.clone(),
+        ears,
+        sound: Sound::default(),
+        locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
+        base: PathBuf::from(resources::BASE),
+    };
+    nabd::leds_boot(&leds, 2);
+    // PostgreSQL may start after nabd: try for a minute.
+    let locale = Arc::clone(&hw.locale);
+    tokio::spawn(async move {
+        for _ in 0..12 {
+            match config::locale().await {
+                Ok(found) => {
+                    if let Ok(mut current) = locale.write() {
+                        *current = found;
+                    }
+                    return;
+                }
+                Err(error) => tracing::debug!(%error, "locale not read yet"),
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+        tracing::warn!("locale not read, {} kept", config::DEFAULT_LOCALE);
+    });
+
+    let listener = tokio::net::TcpListener::bind(nabd::ADDRESS)
+        .await
+        .with_context(|| format!("listening on {}", nabd::ADDRESS))?;
+    if let Err(error) = std::fs::write(pidfile, format!("{}\n", std::process::id())) {
+        tracing::warn!(%error, "pid file");
+    }
+    let micro = micro::Micro::from_env();
+    // mixerd may still be paused if nabd-rs stopped during a take.
+    micro.resume_mixerd();
+    let daemon = nabd::Nabd::new(hw, reader, model, voice::Kws::from_env(), micro);
+    tokio::spawn(Arc::clone(&daemon).idle_worker());
+    let target = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        while let Some(event) = button_events.recv().await {
+            target.button_event(event);
+        }
+    });
+    let target = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        while let Some(ear) = ears_moved.recv().await {
+            target.ear_moved(ear);
+        }
+    });
+    let target = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        while let Some(detection) = tags.recv().await {
+            target.rfid_event(detection);
+        }
+    });
+    tracing::info!(model = model_name, "nabd ready");
+    let result = nabd::listen(daemon, listener).await;
+    let _ = std::fs::remove_file(pidfile);
+    result
+}
+
+fn test_leds() -> Result<()> {
+    let mut leds =
+        ws281x_sys::Leds::open().with_context(|| format!("opening the LEDs {DEVICES_BUSY}"))?;
+    let colours = [
+        ("rouge", (255, 0, 0)),
+        ("vert", (0, 255, 0)),
+        ("bleu", (0, 0, 255)),
+        ("blanc", (255, 255, 255)),
+    ];
+    let names = ["nez", "gauche", "centre", "droite", "bas"];
+    for (name, colour) in colours {
+        println!("toutes les LED en {name}");
+        for index in 0..ws281x_sys::COUNT {
+            leds.set(index, colour)?;
+        }
+        leds.show()?;
+        sleep(Duration::from_secs(2));
+    }
+    for (index, name) in names.iter().enumerate() {
+        println!("LED {name} seule, en violet");
+        for other in 0..ws281x_sys::COUNT {
+            leds.set(
+                other,
+                if other == index {
+                    (255, 0, 255)
+                } else {
+                    (0, 0, 0)
+                },
+            )?;
+        }
+        leds.show()?;
+        sleep(Duration::from_secs(1));
+    }
+    strip_off(&mut leds)?;
+    println!("éteintes");
+    Ok(())
+}
+
+/// The five LEDs off.
+fn strip_off(leds: &mut ws281x_sys::Leds) -> Result<()> {
+    for index in 0..ws281x_sys::COUNT {
+        leds.set(index, hw::leds::BLACK)?;
+    }
+    leds.show()?;
+    Ok(())
+}
+
+/// Position of an ear (0-16), None if unknown: "?" then one byte back.
+fn ear_position(ear: &mut std::fs::File) -> Result<Option<u8>> {
+    ear.write_all(b"?")?;
+    let mut byte = [0u8; 1];
+    ear.read_exact(&mut byte)?;
+    Ok((byte[0] != 0xFF).then_some(byte[0]))
+}
+
+fn test_ears() -> Result<()> {
+    for index in 0..2 {
+        let side = if index == 0 { "gauche" } else { "droite" };
+        let path = format!("/dev/ear{index}");
+        let mut ear = match OpenOptions::new().read(true).write(true).open(&path) {
+            Ok(ear) => ear,
+            Err(error) => {
+                println!("oreille {side} : {path} indisponible ({error})");
+                continue;
+            }
+        };
+        // A broken ear is refused by the driver (pynab: "apparently broken").
+        let result = (|| -> Result<()> {
+            println!("oreille {side} : position {:?}", ear_position(&mut ear)?);
+            for target in [8u8, 0] {
+                println!("oreille {side} : vers la position {target}");
+                ear.write_all(&[b'>', target])?;
+                // "." blocks until the motor stops.
+                ear.write_all(b".")?;
+                println!("oreille {side} : position {:?}", ear_position(&mut ear)?);
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            println!("oreille {side} : cassée selon le pilote ({error})");
+        }
+    }
+    Ok(())
+}
+
+/// Plays a sound with the daemon's player (on hw::sound::DEVICE).
+async fn test_sound(file: &Path) -> Result<()> {
+    let location = file.to_str().context("file name not in UTF-8")?;
+    println!("{location} sur {}", hw::sound::DEVICE);
+    let sound = hw::sound::Sound::default();
+    let started = Instant::now();
+    sound.start(location);
+    sound.wait(None).await;
+    println!("joué en {:.1} s", started.elapsed().as_secs_f32());
+    Ok(())
+}
+
+/// Shows the gestures of the button (as the daemon sees them) for 40 s:
+/// LEDs green while listening, blue nose while pressed.
+async fn test_button() -> Result<()> {
+    use hw::leds::{Leds, NOSE};
+    const SECONDS: u64 = 40;
+    const GREEN: hw::leds::Rgb = (0, 160, 0);
+    const BLUE: hw::leds::Rgb = (0, 0, 255);
+    let strip =
+        ws281x_sys::Leds::open().with_context(|| format!("opening the LEDs {DEVICES_BUSY}"))?;
+    let leds = Leds::start(strip);
+    let _release_leds = leds.close_on_drop();
+    let (presses, mut gestures) = tokio::sync::mpsc::unbounded_channel();
+    hw::button::start(presses).with_context(|| format!("opening the button {DEVICES_BUSY}"))?;
+    leds.set_all(GREEN);
+    println!("appuie sur le bouton ({SECONDS} s)…");
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs(SECONDS);
+    while let Ok(Some(gesture)) = tokio::time::timeout_at(deadline, gestures.recv()).await {
+        println!("{:5.2} s : {gesture}", started.elapsed().as_secs_f32());
+        match gesture {
+            "down" => leds.set(NOSE, BLUE),
+            "up" => leds.set(NOSE, GREEN),
+            _ => {}
+        }
+    }
+    leds.off();
+    Ok(())
+}

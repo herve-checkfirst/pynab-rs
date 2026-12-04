@@ -1,0 +1,23 @@
+//! The pages and their JSON views, one module per Django view module (or
+//! per family of twin cards).
+
+pub mod birthdays;
+pub mod books;
+pub mod choreographies;
+pub mod clock;
+pub mod eightball;
+pub mod frequency;
+pub mod help;
+pub mod home;
+pub mod login;
+pub mod mastodon;
+pub mod messages;
+pub mod micro;
+pub mod nabblockly;
+pub mod nabz;
+pub mod rfid;
+pub mod system;
+pub mod tags;
+pub mod telegram;
+pub mod upgrade;
+pub mod weather;

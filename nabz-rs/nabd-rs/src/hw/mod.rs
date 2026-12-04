@@ -1,0 +1,94 @@
+//! The rabbit's hardware: LEDs, ears, button, sound (and NFC, in nfc.rs).
+
+pub mod button;
+pub mod ears;
+pub mod leds;
+pub mod sound;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use ears::Ears;
+use leds::Leds;
+use sound::Sound;
+
+/// Everything the performances use; cheap to clone.
+#[derive(Clone)]
+pub struct Hardware {
+    pub leds: Leds,
+    pub ears: Ears,
+    pub sound: Sound,
+    /// Locale of the rabbit (fr_FR…), for the sounds and choreographies.
+    pub locale: Arc<RwLock<String>>,
+    pub base: PathBuf,
+}
+
+impl Hardware {
+    /// Hardware of the tests: no LED strip, no ear device, resources in
+    /// `base`.
+    #[cfg(test)]
+    pub fn for_tests(base: &Path) -> Hardware {
+        let (moved, _) = tokio::sync::mpsc::unbounded_channel();
+        Hardware {
+            leds: Leds::start(leds::NoDriver),
+            ears: Ears::open(moved),
+            sound: Sound::default(),
+            locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
+            base: base.to_path_buf(),
+        }
+    }
+
+    pub fn locale(&self) -> String {
+        self.locale
+            .read()
+            .map(|locale| locale.clone())
+            .unwrap_or_else(|_| crate::config::DEFAULT_LOCALE.to_owned())
+    }
+
+    /// A sound or a choreography of the services.
+    pub fn find(&self, kind: &str, resource: &str) -> Option<PathBuf> {
+        crate::resources::find(Path::new(&self.base), kind, &self.locale(), resource)
+    }
+
+    /// Location of a sound to play (URL as is), None if not found.
+    pub fn sound_location(&self, resource: &str) -> Option<String> {
+        // Settings typed by hand may keep spaces ("  http://…").
+        let resource = resource.trim();
+        if resource.starts_with("http://") || resource.starts_with("https://") {
+            return Some(resource.to_owned());
+        }
+        let found = self
+            .find("sounds", resource)
+            .map(|path| path.to_string_lossy().into_owned());
+        if found.is_none() {
+            tracing::warn!(resource, "sound not found");
+        }
+        found
+    }
+
+    /// Plays sounds given as resources, one after the other.
+    pub async fn play_resources(
+        &self,
+        resources: &[&str],
+        cancel: Option<&tokio_util::sync::CancellationToken>,
+    ) {
+        let locations: Vec<String> = resources
+            .iter()
+            .filter_map(|r| self.sound_location(r))
+            .collect();
+        self.sound.play_list(&locations, cancel).await;
+    }
+
+    /// Ears to a position, LEDs in a colour during the move (if any), then
+    /// LEDs off (pynab: move_ears_with_leds).
+    pub async fn move_ears_with_leds(&self, colour: leds::Rgb, left: u8, right: u8) {
+        let (current_left, current_right) = self.ears.positions().await;
+        let move_left = current_left != Some(left) && !self.ears.is_broken(ears::LEFT);
+        let move_right = current_right != Some(right) && !self.ears.is_broken(ears::RIGHT);
+        if move_left || move_right {
+            self.leds.set_all(colour);
+            self.ears.move_both(left, right).await;
+        }
+        self.leds.off();
+    }
+}

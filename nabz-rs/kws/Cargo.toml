@@ -1,0 +1,44 @@
+[package]
+name = "kws"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Reconnaissance de mots-clés du Nabaztag, embarquée (tract) : caractéristiques, jeu d'entraînement, modèle, écoute"
+license.workspace = true
+publish.workspace = true
+
+# Un seul binaire : outil d'entraînement sur le serveur, écoute sur le lapin.
+[[bin]]
+name = "nabz-kws"
+path = "src/main.rs"
+required-features = ["model"]
+
+# Le modèle (tract) : l'écoute et le binaire. Sans lui, nabweb-rs n'a que
+# l'analyse du micro (`micro`) et les caractéristiques.
+[features]
+default = ["model"]
+model = ["dep:tract-onnx"]
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+fastrand.workspace = true
+rustfft = { version = "6", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+symphonia.workspace = true
+tract-onnx = { version = "0.21", optional = true }
+
+[[test]]
+name = "listen"
+required-features = ["model"]
+
+[[test]]
+name = "micro"
+required-features = ["model"]
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

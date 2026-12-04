@@ -1,0 +1,6 @@
+# Le Python qui reste : l'interface Django, gardée comme référence (test-web.sh,
+# reference-django.sh), nabz-rs/nabweb-rs/parite.py et nabz-rs/kws/entrainer.py.
+# ruff vérifie seulement (ruff check) : le code Django garde le style de black.
+[tool.ruff]
+line-length = 79
+target-version = "py39"

@@ -1,0 +1,49 @@
+# nabz-wifi : le Wi-Fi du lapin, à la place de comitup (réseaux connus de NetworkManager,
+# sinon point d'accès Nabaztag-<nnn> et portail captif). Voir nabz-wifi/README.md.
+# Installé dans /etc/systemd/system par bascule.sh ou par le paquet de nabz (installer-paquet.sh,
+# qui ne l'active pas : la bascule de comitup à nabz-wifi est bascule.sh) ; binaire dans
+# /opt/nabz/bin/nabz-wifi.
+#
+# Root, comme comitup : NetworkManager et systemd (D-Bus ; NetworkManager écrit lui-même
+# ses connexions), le port 80 du portail, et dnsmasq, son processus enfant (ports 53 et
+# 67, fichiers dans /run/nabz-wifi), qui hérite de ce durcissement et s'arrête avec le
+# service, même après un plantage (KillMode par défaut). nabz-wifi n'écrit que dans
+# /var/lib/nabz (identifiant du lapin) et /run/nabz-wifi.
+[Unit]
+Description=Nabaztag Wi-Fi: known networks, else access point and captive portal (Rust)
+After=NetworkManager.service dbus.service
+Wants=NetworkManager.service
+# L'un ou l'autre : démarrer comitup arrête nabz-wifi, et inversement.
+Conflicts=comitup.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/opt/nabz/bin/nabz-wifi run
+# Filet : nginx ne reste jamais arrêté, même après un plantage (nabz-wifi le relance déjà
+# lui-même à l'arrêt).
+ExecStopPost=-/bin/systemctl --no-block start nginx.service
+Restart=always
+RestartSec=5
+# /run/nabz-wifi (configuration, baux et pid de dnsmasq), vidé à l'arrêt.
+RuntimeDirectory=nabz-wifi
+# /var/lib/nabz (identifiant du lapin, wifi.json ; nabd-rs y range aussi micro.json).
+StateDirectory=nabz
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Pas de nouveaux privilèges : un script de rappel qui passerait par sudo échouerait
+# (nabz-wifi tourne déjà en root ; comitup-callback.sh n'est plus utile).
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# D-Bus, nabd et le portail ; NETLINK et PACKET pour dnsmasq (interfaces, DHCP).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+LimitNOFILE=256
+MemoryMax=32M
+
+[Install]
+WantedBy=multi-user.target

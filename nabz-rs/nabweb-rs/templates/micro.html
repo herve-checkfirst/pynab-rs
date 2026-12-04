@@ -1,0 +1,259 @@
+{#- Microphone page (new in nabweb-rs, pages/micro.rs): a check step by step, then the search for the best setting. #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Microphone") }}{% endblock %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("Microphone") }}</h5>
+        </div>
+        <div class="card-body">
+          <p>{{ page.lang.t("The microphones differ from one rabbit to the other. If the voice commands are often misunderstood, check the microphone here: the rabbit records a moment of silence, then your voice, and tells which channel to use and whether the gain suits.") }}</p>
+          <p>{{ page.lang.t("Choose a quiet moment. The rabbit must be idle; its nose turns purple while it records, after a short sound.") }}</p>
+
+          <div class="alert" id="micro-message" role="alert" hidden></div>
+
+          <div id="micro-intro">
+            <button type="button" class="btn btn-primary" id="micro-start">{{ page.lang.t("Start the check") }}</button>
+          </div>
+          <div id="micro-silence" hidden>
+            <p class="lead">{{ page.lang.t("Silence, please: do not speak for a few seconds…") }} <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></p>
+          </div>
+          <div id="micro-ready" hidden>
+            <p class="lead">{{ page.lang.t("Stand about 30 cm from the rabbit. After its sound, speak normally, for example: « quelle heure est-il ? »") }}</p>
+            <button type="button" class="btn btn-primary" id="micro-speak">{{ page.lang.t("I am ready") }}</button>
+          </div>
+          <div id="micro-speech" hidden>
+            <p class="lead">{{ page.lang.t("Speak after the sound…") }} <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></p>
+          </div>
+
+          <div id="micro-report"></div>
+
+          <div id="micro-sweep" hidden>
+            <p>{{ page.lang.t("The rabbit now tries several settings. For each one: a moment of silence, then, after the sound, say the same sentence again at the same distance.") }}</p>
+            <button type="button" class="btn btn-primary" id="micro-sweep-start">{{ page.lang.t("Look for the best setting") }}</button>
+          </div>
+          <div id="micro-trial" hidden>
+            <p class="lead" id="micro-trial-step"></p>
+            <div class="progress mb-3">
+              <div class="progress-bar" id="micro-progress" role="progressbar" style="width: 0%" aria-valuemin="0" aria-valuemax="100"></div>
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="micro-stop">{{ page.lang.t("Stop") }}</button>
+          </div>
+
+          <div id="micro-proposal"></div>
+          <div id="micro-apply" hidden>
+            <button type="button" class="btn btn-success" id="micro-apply-button">{{ page.lang.t("Apply") }}</button>
+          </div>
+
+          <hr>
+          <p>{{ page.lang.t("Applying keeps the previous setting aside, the first time. To go back to it:") }}</p>
+          <button type="button" class="btn btn-outline-danger btn-sm" id="micro-restore">{{ page.lang.t("Restore the previous setting") }}</button>
+
+          <span hidden id="text-trial-silence">{{ page.lang.t("Setting %(n)s of %(total)s: silence, please…") }}</span>
+          <span hidden id="text-trial-speech">{{ page.lang.t("Setting %(n)s of %(total)s: after the sound, say « quelle heure est-il ? »") }}</span>
+          <span hidden id="text-applied">{{ page.lang.t("The setting is kept. The voice commands use it from now on.") }}</span>
+          <span hidden id="text-applied-fixed">{{ page.lang.t("The setting is kept. NABD_KWS_CHANNEL, set in nabd-rs.service, still decides the channel of the voice commands.") }}</span>
+          <span hidden id="text-restored">{{ page.lang.t("The previous setting is restored.") }}</span>
+          <span hidden id="text-stopped">{{ page.lang.t("Search stopped.") }}</span>
+          <span hidden id="text-original">{{ page.lang.t("The setting in place is already the original one.") }}</span>
+          <span hidden id="text-busy">{{ page.lang.t("The rabbit is busy, trying again…") }}</span>
+          <span hidden id="text-busy-stopped">{{ page.lang.t("The rabbit is busy: the search stops with the settings tried so far.") }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="application/json" id="micro-trials">{{ trials|safe }}</script>
+  <script type="text/javascript">
+    (function () {
+      var token = "{{ page.csrf_token }}";
+      var trials = JSON.parse(document.getElementById("micro-trials").textContent);
+      var element = function (id) { return document.getElementById(id); };
+      var text = function (id) { return element(id).textContent; };
+      var buttons = ["micro-start", "micro-speak", "micro-sweep-start", "micro-apply-button", "micro-restore"];
+      // A busy rabbit (it plays the clock, a message…): tries again this
+      // many times, this long apart.
+      var BUSY_TRIES = 5;
+      var BUSY_DELAY = 3000;
+      var silence = null;
+      var checked = false;
+      var stopped = false;
+
+      // fetch rather than $.ajax (the other pages): the bodies are JSON
+      // both ways, and the sweep awaits each take in a loop.
+      // The class and the state of a refusal of nabd come with the error.
+      function post(url, body) {
+        return fetch(url, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRFToken": token},
+          body: JSON.stringify(body || {})
+        }).then(function (response) { return response.json(); })
+          .then(function (answer) {
+            if (answer.status !== "ok") {
+              var error = new Error(answer.message || "Error");
+              error.busy = answer["class"] === "StateError";
+              error.asleep = answer.state === "asleep";
+              throw error;
+            }
+            return answer;
+          });
+      }
+
+      function wait(milliseconds) {
+        return new Promise(function (resolve) { setTimeout(resolve, milliseconds); });
+      }
+
+      // A take; while the rabbit is busy (but awake), waits and tries again.
+      async function take(body) {
+        for (var tries = 1; ; tries++) {
+          try {
+            return await post("/micro/take", body);
+          } catch (error) {
+            if (!error.busy || error.asleep || tries >= BUSY_TRIES || stopped) { throw error; }
+            message("info", text("text-busy"));
+            await wait(BUSY_DELAY);
+          }
+        }
+      }
+
+      function show(id, visible) { element(id).hidden = !visible; }
+
+      // One action at a time: every button waits for the current one.
+      function busy(running) {
+        buttons.forEach(function (id) { element(id).disabled = running; });
+      }
+
+      function message(kind, words) {
+        var box = element("micro-message");
+        box.className = "alert alert-" + kind;
+        box.textContent = words;
+        box.hidden = false;
+      }
+
+      function failed(error) {
+        message("danger", error.message);
+        ["micro-silence", "micro-speech", "micro-ready", "micro-trial"].forEach(function (id) { show(id, false); });
+        show("micro-intro", true);
+        show("micro-sweep", checked);
+        busy(false);
+      }
+
+      element("micro-start").addEventListener("click", async function () {
+        busy(true);
+        checked = false;
+        stopped = false;
+        show("micro-message", false);
+        element("micro-report").innerHTML = "";
+        element("micro-proposal").innerHTML = "";
+        show("micro-sweep", false);
+        show("micro-apply", false);
+        show("micro-intro", false);
+        show("micro-silence", true);
+        try {
+          var answer = await take({step: "silence"});
+          silence = answer.levels;
+          show("micro-silence", false);
+          show("micro-ready", true);
+          element("micro-speak").disabled = false;
+        } catch (error) {
+          failed(error);
+        }
+      });
+
+      element("micro-speak").addEventListener("click", async function () {
+        busy(true);
+        show("micro-ready", false);
+        show("micro-speech", true);
+        try {
+          var answer = await take({step: "speech", silence: silence});
+          show("micro-message", false);
+          show("micro-speech", false);
+          show("micro-intro", true);
+          element("micro-report").innerHTML = answer.html;
+          checked = true;
+          show("micro-sweep", true);
+          busy(false);
+        } catch (error) {
+          failed(error);
+        }
+      });
+
+      function step(id, n) {
+        element("micro-trial-step").textContent = text(id).replace("%(n)s", n).replace("%(total)s", trials.length);
+      }
+
+      element("micro-sweep-start").addEventListener("click", async function () {
+        busy(true);
+        stopped = false;
+        show("micro-sweep", false);
+        show("micro-intro", false);
+        show("micro-apply", false);
+        show("micro-message", false);
+        element("micro-proposal").innerHTML = "";
+        element("micro-progress").style.width = "0%";
+        show("micro-trial", true);
+        var done = [];
+        var interrupted = null;
+        for (var i = 0; i < trials.length && !stopped; i++) {
+          var gains = trials[i];
+          try {
+            step("text-trial-silence", i + 1);
+            var quiet = await take({step: "silence", capture: gains.capture, boost: gains.boost});
+            step("text-trial-speech", i + 1);
+            var spoken = await take({step: "speech", capture: gains.capture, boost: gains.boost});
+          } catch (error) {
+            interrupted = error;
+            break;
+          }
+          done.push({capture: gains.capture, boost: gains.boost, silence: quiet.levels, speech: spoken.levels});
+          element("micro-progress").style.width = Math.round(100 * (i + 1) / trials.length) + "%";
+        }
+        show("micro-trial", false);
+        show("micro-intro", true);
+        if (interrupted && !interrupted.busy) {
+          message("danger", interrupted.message);
+        } else if (interrupted && !stopped) {
+          // Asleep, or busy for too long: the settings tried so far.
+          message("warning", text("text-busy-stopped"));
+        } else if (done.length < trials.length) {
+          // Stop during the last trial: the search is complete.
+          message("secondary", text("text-stopped"));
+        }
+        try {
+          if (done.length > 0) {
+            var answer = await post("/micro/choose", {trials: done});
+            element("micro-proposal").innerHTML = answer.html;
+            if (answer.choice) {
+              element("micro-apply-button").dataset.choice = JSON.stringify(answer.choice);
+              show("micro-apply", true);
+            }
+          }
+          show("micro-sweep", true);
+          busy(false);
+        } catch (error) {
+          failed(error);
+        }
+      });
+
+      element("micro-stop").addEventListener("click", function () { stopped = true; });
+
+      element("micro-apply-button").addEventListener("click", function () {
+        busy(true);
+        post("/micro/apply", JSON.parse(this.dataset.choice)).then(function (answer) {
+          show("micro-apply", false);
+          message("success", text(answer.channel_fixed ? "text-applied-fixed" : "text-applied"));
+          busy(false);
+        }).catch(failed);
+      });
+
+      element("micro-restore").addEventListener("click", function () {
+        busy(true);
+        post("/micro/restore").then(function (answer) {
+          message("success", text(answer.restored ? "text-restored" : "text-original"));
+          busy(false);
+        }).catch(failed);
+      });
+    })();
+  </script>
+{% endblock %}

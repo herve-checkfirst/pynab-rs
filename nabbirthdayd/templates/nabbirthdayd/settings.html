@@ -1,0 +1,217 @@
+{% load i18n %}
+<div class="card" id="nabbirthdayd-settings">
+  <form action="/nabbirthdayd/settings">
+    {% csrf_token %}
+    <div class="card-header">
+      <h5 class="card-title">{% trans "Birthdays" %}</h5>
+    </div>
+    <div class="card-body">
+      <p>{% blocktrans %}On each birthday, at the chosen times, the rabbit sings "Happy birthday" with its lights. If it is asleep, it sings when it wakes up.{% endblocktrans %}
+      {% if voice_enrolled %}{% blocktrans %}Before the song, it says the wish with its voice.{% endblocktrans %}{% else %}{% blocktrans %}To hear the wish with its voice before the song, enrol the rabbit in the Messages card.{% endblocktrans %}{% endif %}</p>
+      {% if error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{% trans "Could not reach the rabbit. Please try again." %}</div>
+
+      <ul class="list-unstyled birthday-list mb-3">
+        {% for b in birthdays %}
+        <li class="d-flex align-items-center py-2 border-top{% if b.days == 0 %} font-weight-bold{% endif %}">
+          <span class="mr-2" aria-hidden="true">{% if b.days == 0 %}🎂{% else %}🎁{% endif %}</span>
+          <span class="flex-grow-1">
+            {{ b.name }}
+            <small class="d-block text-secondary">
+              {{ b.date|date:"j F" }}{% if b.age %} · {% blocktrans count age=b.age %}{{ age }} year{% plural %}{{ age }} years{% endblocktrans %}{% endif %}
+              · {% if b.days == 0 %}{% trans "today" %}{% elif b.days == 1 %}{% trans "tomorrow" %}{% else %}{% blocktrans with days=b.days %}in {{ days }} days{% endblocktrans %}{% endif %}
+            </small>
+            <small class="d-block text-secondary birthday-wish">
+              <em>{{ b.wish_text }}</em>
+              {% if b.voice == "ready" %}<span title="{% trans "Wish ready" %}">🔊</span>{% elif b.voice == "preparing" %}<span>· {% trans "voice in preparation…" %}</span>{% elif b.voice == "failed" %}<span class="text-danger" title="{{ b.voice_error }}">· {% trans "the message server could not say this text" %}</span>{% endif %}
+              {% if b.voice_error and b.voice == "preparing" %}<span class="text-danger" title="{{ b.voice_error }}">· {% trans "server unavailable, retrying later" %}</span>{% endif %}
+            </small>
+          </span>
+          <button type="button" class="btn btn-outline-primary btn-sm mr-1 edit-button" data-id="{{ b.id }}" data-name="{{ b.name }}" data-date="{% if b.year %}{{ b.year }}{% else %}2000{% endif %}-{{ b.date|date:"m-d" }}" data-unknown-year="{{ b.year|yesno:",1" }}" data-wish="{{ b.wish }}">{% trans "Edit" %}</button>
+          <button type="button" class="btn btn-outline-primary btn-sm delete-button" data-id="{{ b.id }}">{% trans "Delete" %}</button>
+        </li>
+        {% empty %}
+        <li class="text-secondary"><em>{% trans "No birthday yet." %}</em></li>
+        {% endfor %}
+      </ul>
+
+      <div class="form-group row">
+        <label for="birthdayName" class="col-4 col-form-label">{% trans "Name" %}</label>
+        <div class="col-8"><input type="text" class="form-control" id="birthdayName" name="name" maxlength="{{ name_max_length }}"></div>
+      </div>
+      <div class="form-group row">
+        <label for="birthdayDate" class="col-4 col-form-label">{% trans "Date of birth" %}</label>
+        <div class="col-8">
+          <input type="date" class="form-control" id="birthdayDate" name="date">
+          <div class="form-check mt-1">
+            <input class="form-check-input" type="checkbox" id="birthdayUnknownYear" name="unknown_year" value="1">
+            <label class="form-check-label" for="birthdayUnknownYear">{% trans "Unknown year (no age shown)" %}</label>
+          </div>
+        </div>
+      </div>
+      <div class="form-group row">
+        <span class="col-4 col-form-label">{% trans "Wish" %}</span>
+        <div class="col-8">
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="wish_kind" id="birthdayWishDefault" value="default" checked>
+            <label class="form-check-label" for="birthdayWishDefault">{% blocktrans with wish=default_wish %}Default: <em>{{ wish }}</em>{% endblocktrans %}</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="wish_kind" id="birthdayWishCustom" value="custom">
+            <label class="form-check-label" for="birthdayWishCustom">{% trans "Custom" %}</label>
+          </div>
+          <textarea class="form-control mt-1 d-none" id="birthdayWish" name="wish" rows="2" maxlength="{{ wish_max_length }}" placeholder="{% blocktrans with placeholder=placeholder %}Happy birthday {{ placeholder }}, …{% endblocktrans %}"></textarea>
+          <small class="form-text text-secondary d-none birthday-wish-help">{% blocktrans with placeholder=placeholder %}{{ placeholder }} is replaced by the name.{% endblocktrans %}</small>
+        </div>
+      </div>
+      <input type="hidden" name="id" value="">
+      <div class="form-group row">
+        <div class="offset-4 col-8">
+          <button type="button" class="btn btn-primary add-button">{% trans "Add" %}</button>
+          <button type="button" class="btn btn-outline-primary ml-2 d-none cancel-edit-button">{% trans "Cancel" %}</button>
+        </div>
+      </div>
+
+      <hr>
+      <div class="form-group row">
+        <label for="birthdayTimes" class="col-4 col-form-label">{% trans "Singing times" %}</label>
+        <div class="col-8">
+          <input type="text" class="form-control" id="birthdayTimes" name="times" value="{{ times }}" placeholder="09:00, 13:00, 19:00">
+          <small class="form-text text-secondary">{% blocktrans with max=max_times %}Comma-separated, up to {{ max }} per day.{% endblocktrans %}</small>
+          <div class="mt-1">
+            {% for value, label in presets %}<button type="button" class="btn btn-outline-primary btn-sm mr-1 mb-1 preset-button" data-times="{{ value }}">{{ label }}</button>{% endfor %}
+          </div>
+        </div>
+      </div>
+      {% if next_performance %}
+      <p class="mb-0"><small class="text-secondary">{% blocktrans with when=next_performance|date:"l j F, H:i" names=next_names %}Next song: {{ when }} ({{ names }}).{% endblocktrans %}</small></p>
+      {% endif %}
+    </div>
+    <div class="card-footer">
+      <div class="row mb-2">
+        <div class="col-12">
+          <button type="button" class="btn btn-primary now-button">{% trans "Sing now!" %}</button>
+          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{% trans "Save" %}</button>
+          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{% trans "Reset" %}</button>
+        </div>
+      </div>
+    </div>
+  </form>
+  {% trans "Confirm?" as confirm_text %}{% trans "Delete" as delete_text %}{% trans "Save the birthday" as save_text %}
+  <script type="text/javascript">
+  $(function() {
+    var card = $('#nabbirthdayd-settings');
+    var form = card.find('form');
+    var url = form.attr('action');
+    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
+    var saveBtn = form.find('button.save-button');
+    var resetBtn = form.find('button.reset-button');
+    var nowBtn = form.find('button.now-button');
+    var timesInput = form.find('input[name="times"]');
+    var ajaxError = card.find('.ajax-error');
+    function showAjaxError() {
+      ajaxError.removeClass('d-none');
+    }
+    function send(data) {
+      data.csrfmiddlewaretoken = csrf;
+      ajaxError.addClass('d-none');
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: data,
+        success: function (html) {
+          card.replaceWith(html);
+        },
+        error: showAjaxError
+      });
+    }
+    var wishInput = form.find('textarea[name="wish"]');
+    function showWish() {
+      var custom = form.find('input[name="wish_kind"]:checked').val() === 'custom';
+      wishInput.toggleClass('d-none', !custom);
+      form.find('.birthday-wish-help').toggleClass('d-none', !custom);
+    }
+    function addBirthday() {
+      send({
+        action: 'save',
+        id: form.find('input[name="id"]').val(),
+        name: form.find('input[name="name"]').val(),
+        date: form.find('input[name="date"]').val(),
+        unknown_year: form.find('input[name="unknown_year"]').is(':checked') ? '1' : '',
+        wish_kind: form.find('input[name="wish_kind"]:checked').val(),
+        wish: wishInput.val()
+      });
+    }
+    form.find('input[name="wish_kind"]').on('change', showWish);
+    // Edit: the form below the list shows the birthday, its button saves it.
+    form.find('button.edit-button').on('click', function() {
+      var btn = $(this);
+      form.find('input[name="id"]').val(btn.data('id'));
+      form.find('input[name="name"]').val(btn.data('name'));
+      form.find('input[name="date"]').val(btn.data('date'));
+      form.find('input[name="unknown_year"]').prop('checked', btn.data('unknown-year') === 1);
+      var wish = String(btn.data('wish') || '');
+      form.find('input[name="wish_kind"][value="' + (wish ? 'custom' : 'default') + '"]').prop('checked', true);
+      wishInput.val(wish);
+      showWish();
+      form.find('button.add-button').text('{{ save_text|escapejs }}');
+      form.find('button.cancel-edit-button').removeClass('d-none');
+      form.find('input[name="name"]').focus();
+    });
+    form.find('button.cancel-edit-button').on('click', function() {
+      $.get(url, function(html) {
+        card.replaceWith(html);
+      }).fail(showAjaxError);
+    });
+    timesInput.on('input', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    form.find('button.preset-button').on('click', function() {
+      timesInput.val($(this).data('times')).trigger('input');
+    });
+    // Enter in the name or date field adds the birthday; elsewhere it saves
+    // the singing times.
+    form.on('submit', function() {
+      var field = document.activeElement ? document.activeElement.name : '';
+      if (field === 'name' || field === 'date' || field === 'unknown_year' || field === 'wish_kind') {
+        addBirthday();
+      } else {
+        send({action: 'times', times: timesInput.val()});
+      }
+      return false;
+    });
+    resetBtn.on('click', function() {
+      $.get(url, function(html) {
+        card.replaceWith(html);
+      }).fail(showAjaxError);
+    });
+    form.find('button.add-button').on('click', addBirthday);
+    form.find('button.delete-button').on('click', function() {
+      var btn = $(this);
+      if (!btn.data('confirm')) {
+        btn.data('confirm', true).text('{{ confirm_text|escapejs }}');
+        setTimeout(function() { btn.data('confirm', false).text('{{ delete_text|escapejs }}'); }, 3000);
+        return;
+      }
+      send({action: 'delete', id: btn.data('id')});
+    });
+    nowBtn.on('click', function() {
+      nowBtn.addClass('disabled');
+      ajaxError.addClass('d-none');
+      $.ajax({
+        url: url,
+        beforeSend: function (xhr) {
+          xhr.setRequestHeader("X-CSRFToken", csrf);
+        },
+        method: "PUT",
+        error: showAjaxError,
+        complete: function () {
+          nowBtn.removeClass('disabled');
+        }
+      });
+      return false;
+    });
+  });
+  </script>
+</div>

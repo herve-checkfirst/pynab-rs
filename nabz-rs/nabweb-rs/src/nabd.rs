@@ -1,0 +1,336 @@
+//! Requests to nabd (PROTOCOL.md): one JSON packet per line on TCP, as
+//! `nabcommon/services.py` does for Django. Error messages are the same:
+//! the pages show them.
+
+use std::fmt;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::time::timeout;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// nabd sends its state as soon as a client connects.
+const STATE_TIMEOUT: Duration = Duration::from_secs(1);
+
+#[derive(Debug, PartialEq)]
+pub enum NabdError {
+    NotRunning,
+    /// No connection or no state in time.
+    Unresponsive,
+    Closed,
+    InvalidPacket,
+    ExpectedState,
+    Busy(String),
+    /// No answer to a request in time (`NabdTimeout` in Python).
+    Timeout(String),
+}
+
+impl fmt::Display for NabdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NabdError::NotRunning => write!(f, "Nabd is not running."),
+            NabdError::Unresponsive => write!(f, "Communication with Nabd timed out."),
+            NabdError::Closed => write!(f, "Nabd closed the connection."),
+            NabdError::InvalidPacket => write!(f, "Nabd sent an invalid packet."),
+            NabdError::ExpectedState => write!(f, "Expected state packet"),
+            NabdError::Busy(state) => write!(f, "Nabaztag is busy ({state})"),
+            NabdError::Timeout(kind) => write!(f, "Communication with Nabd timed out ({kind})."),
+        }
+    }
+}
+
+impl std::error::Error for NabdError {}
+
+/// Address of nabd.
+#[derive(Debug, Clone)]
+pub struct Nabd {
+    address: String,
+}
+
+impl Nabd {
+    pub fn new(address: &str) -> Nabd {
+        Nabd {
+            address: address.to_owned(),
+        }
+    }
+
+    /// Sends `packet` (a JSON object) and returns the answer of nabd to it,
+    /// waiting at most `wait`. With `idle`, the rabbit must be idle.
+    pub async fn request(
+        &self,
+        packet: Value,
+        wait: Duration,
+        idle: bool,
+    ) -> Result<Value, NabdError> {
+        let mut connection = Connection::open(&self.address).await?;
+        if idle {
+            connection.expect_idle().await?;
+        }
+        connection.exchange(packet, wait).await
+    }
+
+    /// Reads a tag (`/rfid/read`): the rabbit must be idle; it goes into
+    /// interactive mode for the tags (no service gets them meanwhile), shows
+    /// a red nose, and the first tag put on it is returned (None after
+    /// `wait`). Closing the connection ends the interactive mode.
+    pub async fn read_tag(&self, wait: Duration) -> Result<Option<Value>, NabdError> {
+        let mut connection = Connection::open(&self.address).await?;
+        connection.expect_idle().await?;
+        let mode = json!({"type": "mode", "mode": "interactive", "events": ["rfid/*"]});
+        connection.exchange(mode, MODE_TIMEOUT).await?;
+        let nose = json!({"type": "command", "sequence": [{"choreography": RED_NOSE}]});
+        connection.send(&nose).await?;
+        let tag = async {
+            loop {
+                let packet = connection.next_packet().await?;
+                if packet["type"] == "rfid_event" && packet["event"] != "removed" {
+                    return Ok(packet);
+                }
+            }
+        };
+        match timeout(wait, tag).await {
+            Ok(result) => result.map(Some),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+const MODE_TIMEOUT: Duration = Duration::from_secs(1);
+/// A red nose (MTL choreography: bytes 0, 7, 4, 255, 0, 0, 0, 0): a tag is
+/// expected.
+const RED_NOSE: &str = "data:application/x-nabaztag-mtl-choreography;base64,AAcE/wAAAAA=";
+
+/// A connection to nabd.
+struct Connection {
+    reader: BufReader<OwnedReadHalf>,
+    writer: OwnedWriteHalf,
+}
+
+impl Connection {
+    async fn open(address: &str) -> Result<Connection, NabdError> {
+        let stream = match timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
+            Err(_) => return Err(NabdError::Unresponsive),
+            Ok(Err(_)) => return Err(NabdError::NotRunning),
+            Ok(Ok(stream)) => stream,
+        };
+        let (reader, writer) = stream.into_split();
+        Ok(Connection {
+            reader: BufReader::new(reader),
+            writer,
+        })
+    }
+
+    /// The state nabd sends on connection must be `idle`.
+    async fn expect_idle(&mut self) -> Result<(), NabdError> {
+        let state = timeout(STATE_TIMEOUT, self.next_packet())
+            .await
+            .map_err(|_| NabdError::Unresponsive)??;
+        match (state["type"].as_str(), state["state"].as_str()) {
+            (Some("state"), Some("idle")) => Ok(()),
+            (Some("state"), Some(other)) => Err(NabdError::Busy(other.to_owned())),
+            _ => Err(NabdError::ExpectedState),
+        }
+    }
+
+    async fn send(&mut self, packet: &Value) -> Result<(), NabdError> {
+        let line = format!("{packet}\r\n");
+        self.writer
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|_| NabdError::Closed)
+    }
+
+    /// Sends a packet and returns the answer to it (same `request_id`, by
+    /// default the type of the packet); other packets are skipped.
+    async fn exchange(&mut self, mut packet: Value, wait: Duration) -> Result<Value, NabdError> {
+        let kind = packet["type"].as_str().unwrap_or_default().to_owned();
+        let request_id = match packet.get("request_id").and_then(Value::as_str) {
+            Some(id) => id.to_owned(),
+            None => kind.clone(),
+        };
+        if let Some(object) = packet.as_object_mut() {
+            object.insert("request_id".into(), Value::String(request_id.clone()));
+        }
+        self.send(&packet).await?;
+        let response = async {
+            loop {
+                let answer = self.next_packet().await?;
+                if answer["type"] == "response" && answer["request_id"] == request_id.as_str() {
+                    return Ok(answer);
+                }
+            }
+        };
+        timeout(wait, response)
+            .await
+            .map_err(|_| NabdError::Timeout(kind))?
+    }
+
+    async fn next_packet(&mut self) -> Result<Value, NabdError> {
+        let mut line = String::new();
+        match self.reader.read_line(&mut line).await {
+            Ok(0) | Err(_) => Err(NabdError::Closed),
+            Ok(_) => serde_json::from_str(&line).map_err(|_| NabdError::InvalidPacket),
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    /// A fake nabd on a free port: sends `state` on connection, then
+    /// answers every packet with `answer` (None: never), and hands the
+    /// packets received to the test.
+    pub async fn fake_nabd(
+        state: &'static str,
+        answer: Option<Value>,
+    ) -> std::io::Result<(String, tokio::sync::mpsc::UnboundedReceiver<Value>)> {
+        scripted_nabd(state, move |packet| {
+            answer
+                .iter()
+                .map(|answer| {
+                    let mut answer = answer.clone();
+                    answer["request_id"] = packet["request_id"].clone();
+                    answer
+                })
+                .collect()
+        })
+        .await
+    }
+
+    /// A fake nabd that sends `state` on connection, then the packets that
+    /// `respond` gives for each packet received.
+    pub async fn scripted_nabd(
+        state: &'static str,
+        respond: impl Fn(&Value) -> Vec<Value> + Send + Sync + 'static,
+    ) -> std::io::Result<(String, tokio::sync::mpsc::UnboundedReceiver<Value>)> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?.to_string();
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let respond = std::sync::Arc::new(respond);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (reader, mut writer) = stream.into_split();
+                let state = format!("{}\r\n", json!({"type": "state", "state": state}));
+                if writer.write_all(state.as_bytes()).await.is_err() {
+                    continue;
+                }
+                let mut lines = BufReader::new(reader).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let Ok(packet) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    let answers = respond(&packet);
+                    let _ = sender.send(packet);
+                    for answer in answers {
+                        let line = format!("{answer}\r\n");
+                        if writer.write_all(line.as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok((address, receiver))
+    }
+
+    /// A free port with nobody listening.
+    pub async fn closed_port() -> std::io::Result<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        Ok(listener.local_addr()?.to_string())
+    }
+
+    #[tokio::test]
+    async fn request_and_response() -> anyhow::Result<()> {
+        let ok = json!({"type": "response", "status": "ok"});
+        let (address, mut packets) = fake_nabd("idle", Some(ok)).await?;
+        let answer = Nabd::new(&address)
+            .request(json!({"type": "gestalt"}), Duration::from_secs(1), true)
+            .await?;
+        assert_eq!(answer["status"], "ok");
+        assert_eq!(answer["request_id"], "gestalt");
+        let sent = packets.recv().await;
+        assert_eq!(
+            sent,
+            Some(json!({"type": "gestalt", "request_id": "gestalt"}))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reading_a_tag() -> anyhow::Result<()> {
+        let (address, mut packets) = scripted_nabd("idle", |packet| match packet["type"].as_str() {
+            Some("mode") => vec![json!({"type": "response", "request_id": "mode", "status": "ok"})],
+            Some("command") => vec![
+                json!({"type": "rfid_event", "event": "removed", "uid": "00"}),
+                json!({"type": "ears_event", "left": 1, "right": 2}),
+                json!({"type": "rfid_event", "event": "detected", "uid": "d0:02", "tech": "st25tb"}),
+            ],
+            _ => Vec::new(),
+        })
+        .await?;
+        let tag = Nabd::new(&address).read_tag(Duration::from_secs(2)).await?;
+        assert_eq!(tag.map(|tag| tag["uid"].clone()), Some(json!("d0:02")));
+        let mode = packets.recv().await;
+        assert_eq!(
+            mode,
+            Some(
+                json!({"type": "mode", "mode": "interactive", "events": ["rfid/*"], "request_id": "mode"})
+            )
+        );
+        let nose = packets.recv().await.unwrap_or_default();
+        assert_eq!(nose["sequence"][0]["choreography"], RED_NOSE);
+
+        // No tag in time; a busy rabbit.
+        let (quiet, _packets) =
+            fake_nabd("idle", Some(json!({"type": "response", "status": "ok"}))).await?;
+        assert_eq!(
+            Nabd::new(&quiet)
+                .read_tag(Duration::from_millis(100))
+                .await?,
+            None
+        );
+        let (asleep, _packets) = fake_nabd("asleep", None).await?;
+        let busy = Nabd::new(&asleep)
+            .read_tag(Duration::from_millis(100))
+            .await;
+        assert_eq!(busy, Err(NabdError::Busy("asleep".into())));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn errors_of_python() -> anyhow::Result<()> {
+        let closed = Nabd::new(&closed_port().await?);
+        let error = closed
+            .request(json!({"type": "test"}), Duration::from_secs(1), false)
+            .await;
+        assert_eq!(
+            error.map_err(|e| e.to_string()),
+            Err("Nabd is not running.".into())
+        );
+
+        let (address, _packets) = fake_nabd("asleep", None).await?;
+        let busy = Nabd::new(&address)
+            .request(json!({"type": "rfid_write"}), Duration::from_secs(1), true)
+            .await;
+        assert_eq!(
+            busy.map_err(|e| e.to_string()),
+            Err("Nabaztag is busy (asleep)".into())
+        );
+
+        let late = Nabd::new(&address)
+            .request(json!({"type": "test"}), Duration::from_millis(50), false)
+            .await;
+        assert_eq!(late, Err(NabdError::Timeout("test".into())));
+        assert_eq!(
+            NabdError::Timeout("test".into()).to_string(),
+            "Communication with Nabd timed out (test)."
+        );
+        Ok(())
+    }
+}

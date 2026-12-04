@@ -1,0 +1,23 @@
+{#- Table of a check of the microphone (pages/micro.rs), inserted by the script of micro.html. #}
+<div class="table-responsive">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th scope="col">{{ lang.t("Channel") }}</th>
+        {% for channel in channels %}<th scope="col">{{ channel.name }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">{{ lang.t("Background noise (dBFS)") }}</th>{% for channel in channels %}<td>{{ channel.noise }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Hum below 100 Hz") }}</th>{% for channel in channels %}<td>{{ channel.hum }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Constant offset") }}</th>{% for channel in channels %}<td>{{ channel.offset }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Saturation in silence") }}</th>{% for channel in channels %}<td>{{ channel.silence_clipped }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Voice level (dBFS)") }}</th>{% for channel in channels %}<td>{{ channel.voice }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Voice peak (dBFS)") }}</th>{% for channel in channels %}<td>{{ channel.peak }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Saturation of the voice") }}</th>{% for channel in channels %}<td>{{ channel.speech_clipped }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Voice above the noise (dB)") }}</th>{% for channel in channels %}<td>{{ channel.snr }}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Verdict") }}</th>{% for channel in channels %}<td><span class="badge badge-{{ channel.verdict.colour }}">{{ lang.t(channel.verdict.label) }}</span><br><small class="text-{{ channel.verdict.colour }}">{{ lang.t(channel.verdict.explanation) }}</small></td>{% endfor %}</tr>
+    </tbody>
+  </table>
+</div>
+{% for sentence in advice %}<p>{{ sentence }}</p>{% endfor %}

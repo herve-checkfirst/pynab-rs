@@ -1,0 +1,588 @@
+//! Weather (replaces the Python daemon nabweatherd): Météo-France forecast
+//! of the card's city, shown on the LEDs (sky, rain within the hour) and
+//! said on request, at random times or around wake-up and bedtime.
+
+use std::time::Duration;
+
+use anyhow::Result;
+use jiff::{SignedDuration, Timestamp};
+use serde_json::Value;
+use tokio_postgres::Client;
+
+use super::{Info, message_packet};
+use crate::nabd::{Event, Nabd};
+
+const API: &str = "https://webservice.meteofrance.com";
+/// Token of the Météo-France mobile application, as used by the
+/// meteofrance-api library of pynab (public in its code).
+const TOKEN: &str = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__";
+const FAHRENHEIT: i32 = 2;
+
+/// LED animations of nabweatherd, unchanged.
+const SUNNY: &str = r#"{"tempo":25,"colors":[{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"}]}"#;
+const CLOUDY: &str = r#"{"tempo":125,"colors":[{"left":"000000","center":"ffff00","right":"000000"},{"left":"0000ff","center":"000000","right":"0000ff"}]}"#;
+const FOGGY: &str = r#"{"tempo":25,"colors":[{"left":"0000ff","center":"0000ff","right":"0000ff"},{"left":"0000ff","center":"0000ff","right":"0000ff"},{"left":"0000ff","center":"0000ff","right":"0000ff"},{"left":"0000ff","center":"0000ff","right":"0000ff"},{"left":"0000ff","center":"0000ff","right":"0000ff"},{"left":"000000","center":"000000","right":"000000"}]}"#;
+const RAINY: &str = r#"{"tempo":20,"colors":[{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"0000ff","right":"000000"},{"left":"0000ff","center":"000000","right":"0000ff"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"0000ff"},{"left":"0000ff","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"0000ff"},{"left":"000000","center":"0000ff","right":"000000"},{"left":"000000","center":"000000","right":"0000ff"}]}"#;
+const SNOWY: &str = r#"{"tempo":40,"colors":[{"left":"0000ff","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"0000ff"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"0000ff","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"0000ff"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"0000ff","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"0000ff","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"}]}"#;
+const STORMY: &str = r#"{"tempo":25,"colors":[{"left":"000000","center":"0000ff","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"0000ff","center":"ffff00","right":"000000"},{"left":"000000","center":"0000ff","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"ffff00","right":"0000ff"},{"left":"ffff00","center":"0000ff","right":"000000"}]}"#;
+/// Rain within the hour (some colours have five digits in pynab: kept as is).
+const RAIN_ONE_HOUR: &str = r#"{"tempo":16,"colors":[{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"000000","center":"000000","right":"000000"}]}"#;
+const RAIN_INFO: &str = "nabweatherd_rain";
+
+/// Sky of a Météo-France description: (sound name, animation).
+pub fn sky(description: &str) -> Option<(&'static str, &'static str)> {
+    Some(match description {
+        "Eclaircies" | "Peu nuageux" | "Ciel clair" | "Ensoleillé" => ("sunny", SUNNY),
+        "Ciel voilé" | "Ciel voilé nuit" | "Très nuageux" | "Couvert" | "Variable" => {
+            ("cloudy", CLOUDY)
+        }
+        "Rares averses"
+        | "Averses faibles"
+        | "Averses"
+        | "Pluies éparses"
+        | "Pluie"
+        | "Pluie modérée"
+        | "Pluie faible"
+        | "Pluie forte"
+        | "Risque de grêle"
+        | "Risque de grèle"
+        | "Bruine / Pluie faible"
+        | "Bruine"
+        | "Pluies éparses / Rares averses"
+        | "Pluie / Averses" => ("rainy", RAINY),
+        "Pluie et neige mêlées"
+        | "Neige / Averses de neige"
+        | "Neige"
+        | "Averses de neige"
+        | "Averses de neige faible"
+        | "Neige faible"
+        | "Neige forte"
+        | "Quelques flocons"
+        | "Pluie et neige"
+        | "Pluie verglaçante" => ("snowy", SNOWY),
+        "Brume ou bancs de brouillard"
+        | "Bancs de Brouillard"
+        | "Brouillard"
+        | "Brouillard dense"
+        | "Brouillard givrant"
+        | "Brume" => ("foggy", FOGGY),
+        "Pluies orageuses" | "Pluie orageuses" | "Orages" | "Orages avec grêle"
+        | "Averses orageuses" | "Risque d'orages" => ("stormy", STORMY),
+        _ => return None,
+    })
+}
+
+fn animation(text: &str) -> Option<Value> {
+    serde_json::from_str(text).ok()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    place: Option<(f64, f64)>,
+    unit: i32,
+    /// weather_and_rain, weather_only, rain_only or nothing.
+    animation_type: String,
+    /// 1: about every hour, 2: every two or three hours, 3: at wake-up and
+    /// bedtime (spoken forecasts).
+    frequency: i32,
+    vocal_date: Option<Timestamp>,
+    vocal_flag: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Forecast {
+    /// Description of the sky (Météo-France), today and tomorrow.
+    today: String,
+    tomorrow: String,
+    today_max: i64,
+    tomorrow_max: i64,
+    rain_within_the_hour: bool,
+}
+
+pub struct Weather {
+    http: reqwest::Client,
+    wakeup_done: bool,
+    bedtime_done: bool,
+}
+
+impl Weather {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()?,
+            wakeup_done: false,
+            bedtime_done: false,
+        })
+    }
+
+    async fn get(&self, path: &str, (lat, lon): (f64, f64)) -> Result<Value> {
+        let lat = lat.to_string();
+        let lon = lon.to_string();
+        Ok(self
+            .http
+            .get(format!("{API}/{path}"))
+            .query(&[
+                ("lat", lat.as_str()),
+                ("lon", lon.as_str()),
+                ("lang", "fr"),
+                ("token", TOKEN),
+            ])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
+    async fn download(&self, place: (f64, f64)) -> Result<Forecast> {
+        let forecast = self.get("forecast", place).await?;
+        let day = |index: usize| &forecast["daily_forecast"][index];
+        let description = |index: usize| {
+            day(index)["weather12H"]["desc"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        // Truncated like int() in pynab. (pynab said today's maximum for
+        // tomorrow: fixed here.)
+        #[allow(clippy::cast_possible_truncation)]
+        let max = |index: usize| {
+            day(index)["T"]["max"]
+                .as_f64()
+                .map(|max| max.trunc() as i64)
+        };
+        let (Some(today_max), Some(tomorrow_max)) = (max(0), max(1)) else {
+            anyhow::bail!("no forecast");
+        };
+        // Rain within the hour: any five-minute slot not dry (rain != 1).
+        let rain = match self.get("rain", place).await {
+            Ok(rain) => rain["forecast"]
+                .as_array()
+                .is_some_and(|slots| slots.iter().any(|slot| slot["rain"].as_i64() != Some(1))),
+            Err(error) => {
+                tracing::warn!(%error, "rain forecast");
+                false
+            }
+        };
+        Ok(Forecast {
+            today: description(0),
+            tomorrow: description(1),
+            today_max,
+            tomorrow_max,
+            rain_within_the_hour: rain,
+        })
+    }
+
+    async fn say(
+        &mut self,
+        db: &Client,
+        nabd: &Nabd,
+        kind: &str,
+        settings: &Settings,
+    ) -> Result<()> {
+        let data = self.fetch(db, settings).await;
+        if let Some(message) = self.message(kind, data.as_ref(), settings) {
+            nabd.send(&message).await?;
+        }
+        db.execute(
+            "UPDATE nabweatherd_config SET next_performance_weather_vocal_flag = 0 WHERE id = 1",
+            &[],
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+impl Info for Weather {
+    const NAME: &'static str = "nabweatherd";
+    type Settings = Settings;
+    type Data = Forecast;
+
+    fn interval() -> SignedDuration {
+        SignedDuration::from_mins(5)
+    }
+
+    async fn settings(
+        &mut self,
+        db: &Client,
+    ) -> Result<(Option<Timestamp>, Option<String>, Settings)> {
+        let row = db
+            .query_opt(
+                "SELECT next_performance_date, next_performance_type, location, unit, \
+                 weather_animation_type, weather_frequency, next_performance_weather_vocal_date, \
+                 next_performance_weather_vocal_flag FROM nabweatherd_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        let Some(row) = row else {
+            anyhow::bail!("no weather settings");
+        };
+        let location: Option<Value> = row.try_get(2)?;
+        Ok((
+            row.try_get(0)?,
+            row.try_get(1)?,
+            Settings {
+                place: location.and_then(|location| {
+                    Some((location["lat"].as_f64()?, location["lon"].as_f64()?))
+                }),
+                unit: row.try_get(3)?,
+                animation_type: row.try_get::<_, Option<String>>(4)?.unwrap_or_default(),
+                frequency: row.try_get(5)?,
+                vocal_date: row.try_get(6)?,
+                vocal_flag: row.try_get::<_, Option<i32>>(7)?.unwrap_or(0) != 0,
+            },
+        ))
+    }
+
+    async fn fetch(&mut self, _db: &Client, settings: &Settings) -> Option<Forecast> {
+        let place = settings.place?;
+        match self.download(place).await {
+            Ok(forecast) => Some(forecast),
+            Err(error) => {
+                tracing::warn!(%error, "weather forecast");
+                None
+            }
+        }
+    }
+
+    fn animations(
+        &self,
+        data: Option<&Forecast>,
+        settings: &Settings,
+    ) -> Vec<(String, Option<Value>)> {
+        let Some(data) = data else {
+            return vec![(Self::NAME.to_owned(), None)];
+        };
+        let kind = settings.animation_type.as_str();
+        let rain = match kind {
+            "weather_and_rain" | "rain_only" if data.rain_within_the_hour => {
+                animation(RAIN_ONE_HOUR)
+            }
+            _ => None,
+        };
+        let weather = match kind {
+            "weather_and_rain" | "weather_only" => {
+                sky(&data.today).and_then(|(_, sky)| animation(sky))
+            }
+            _ => None,
+        };
+        vec![
+            (RAIN_INFO.to_owned(), rain),
+            (Self::NAME.to_owned(), weather),
+        ]
+    }
+
+    fn message(&self, kind: &str, data: Option<&Forecast>, settings: &Settings) -> Option<Value> {
+        let error = |name: &str| {
+            Some(message_packet(
+                Self::NAME,
+                &[format!("nabweatherd/{name}.mp3")],
+            ))
+        };
+        if settings.place.is_none() {
+            return error("no-location-error");
+        }
+        let data = data?;
+        let (description, max) = match kind {
+            "today" => (&data.today, data.today_max),
+            "tomorrow" => (&data.tomorrow, data.tomorrow_max),
+            _ => return None,
+        };
+        let Some((sky, _)) = sky(description) else {
+            tracing::warn!(description, "unknown sky");
+            return error("no-data-error");
+        };
+        let (max, unit) = if settings.unit == FAHRENHEIT {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+            ((max as f64 * 1.8 + 32.0).round() as i64, "degree_f")
+        } else {
+            (max, "degree")
+        };
+        Some(message_packet(
+            Self::NAME,
+            &[
+                format!("nabweatherd/{kind}.mp3"),
+                format!("nabweatherd/sky/{sky}.mp3"),
+                format!("nabweatherd/temp/{max}.mp3"),
+                format!("nabweatherd/{unit}.mp3"),
+            ],
+        ))
+    }
+
+    fn requested(&self, event: &Event) -> Option<String> {
+        match event {
+            Event::Asr { intent, date } if intent == "nabweatherd/forecast" => {
+                let today = crate::services::local_now().date().to_string();
+                let tomorrow = date
+                    .as_deref()
+                    .is_some_and(|date| date.get(..10) != Some(today.as_str()));
+                Some(if tomorrow { "tomorrow" } else { "today" }.to_owned())
+            }
+            // Data of a Weather tag: 2 = tomorrow.
+            Event::Rfid { app, data, .. } if app == "nabweatherd" => {
+                let tomorrow = data
+                    .as_deref()
+                    .is_some_and(|data| data.as_bytes().first() == Some(&2));
+                Some(if tomorrow { "tomorrow" } else { "today" }.to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    /// Spoken forecasts of the weather's own schedule.
+    async fn after_perform(&mut self, db: &Client, nabd: &Nabd, settings: &Settings) -> Result<()> {
+        let now = crate::services::local_now();
+        let due = settings.vocal_flag
+            && settings
+                .vocal_date
+                .is_some_and(|date| date < now.timestamp());
+        if due {
+            let kind = if now.hour() > 18 { "tomorrow" } else { "today" };
+            self.say(db, nabd, kind, settings).await?;
+        }
+        if settings.frequency != 3 {
+            return Ok(());
+        }
+        // Around wake-up (5 min after) and bedtime (5 min before), from the
+        // clock's every-day settings.
+        let row = db
+            .query_opt("SELECT wakeup_hour, wakeup_min, sleep_hour, sleep_min FROM nabclockd_config WHERE id = 1", &[])
+            .await?;
+        let Some(row) = row else { return Ok(()) };
+        let time = |hour: Option<i32>, minute: Option<i32>| -> Option<jiff::Zoned> {
+            let time = jiff::civil::Time::new(
+                i8::try_from(hour?).ok()?,
+                i8::try_from(minute?).ok()?,
+                0,
+                0,
+            )
+            .ok()?;
+            now.date()
+                .to_datetime(time)
+                .to_zoned(now.time_zone().clone())
+                .ok()
+        };
+        let five = jiff::SignedDuration::from_mins(5);
+        if let Some(wakeup) = time(row.try_get(0)?, row.try_get(1)?) {
+            let after = wakeup.checked_add(five).ok();
+            if now > wakeup && after.is_some_and(|after| now < after) {
+                if !self.wakeup_done {
+                    self.say(db, nabd, "today", settings).await?;
+                    self.wakeup_done = true;
+                }
+            } else {
+                self.wakeup_done = false;
+            }
+        }
+        if let Some(bedtime) = time(row.try_get(2)?, row.try_get(3)?) {
+            let before = bedtime.checked_sub(five).ok();
+            if now < bedtime && before.is_some_and(|before| now > before) {
+                if !self.bedtime_done {
+                    self.say(db, nabd, "tomorrow", settings).await?;
+                    self.bedtime_done = true;
+                }
+            } else {
+                self.bedtime_done = false;
+            }
+        }
+        Ok(())
+    }
+
+    /// Next spoken forecast, if none is pending.
+    async fn after_schedule(&mut self, db: &Client) -> Result<()> {
+        let row = db
+            .query_opt(
+                "SELECT weather_frequency, next_performance_weather_vocal_flag FROM nabweatherd_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        let Some(row) = row else { return Ok(()) };
+        let (frequency, flag): (i32, Option<i32>) = (row.try_get(0)?, row.try_get(1)?);
+        if flag.unwrap_or(0) != 0 {
+            return Ok(());
+        }
+        let (date, flag) = match frequency {
+            1 => (
+                Some(Timestamp::now() + SignedDuration::from_mins(fastrand::i64(40..=70))),
+                1,
+            ),
+            2 => (
+                Some(Timestamp::now() + SignedDuration::from_mins(fastrand::i64(100..=190))),
+                1,
+            ),
+            3 => (None, 0),
+            _ => return Ok(()),
+        };
+        db.execute(
+            "UPDATE nabweatherd_config SET next_performance_weather_vocal_date = $1, \
+             next_performance_weather_vocal_flag = $2 WHERE id = 1",
+            &[&date, &flag],
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// The requests of the voice commands "la météo" and "la météo de demain",
+/// in that order (Telegram /meteo): no date is today, a date of
+/// `YYYY-MM-DD` other than today is tomorrow (`requested`).
+pub fn today_and_tomorrow(today: jiff::civil::Date) -> Vec<Event> {
+    let request = |date| Event::Asr {
+        intent: "nabweatherd/forecast".to_owned(),
+        date,
+    };
+    let mut requests = vec![request(None)];
+    // No tomorrow only on the last day of the calendar of jiff.
+    if let Ok(tomorrow) = today.tomorrow() {
+        requests.push(request(Some(tomorrow.to_string())));
+    }
+    requests
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(animation_type: &str) -> Settings {
+        Settings {
+            place: Some((48.88, 2.38)),
+            unit: 1,
+            animation_type: animation_type.to_owned(),
+            frequency: 1,
+            vocal_date: None,
+            vocal_flag: false,
+        }
+    }
+
+    fn forecast(rain: bool) -> Forecast {
+        Forecast {
+            today: "Eclaircies".to_owned(),
+            tomorrow: "Averses faibles".to_owned(),
+            today_max: 5,
+            tomorrow_max: 8,
+            rain_within_the_hour: rain,
+        }
+    }
+
+    #[test]
+    fn every_animation_is_valid_json() {
+        for text in [SUNNY, CLOUDY, FOGGY, RAINY, SNOWY, STORMY, RAIN_ONE_HOUR] {
+            assert!(animation(text).is_some());
+        }
+    }
+
+    #[test]
+    fn skies() {
+        assert_eq!(sky("Averses faibles").map(|(name, _)| name), Some("rainy"));
+        assert_eq!(sky("Risque d'orages").map(|(name, _)| name), Some("stormy"));
+        assert_eq!(sky("Inconnu"), None);
+    }
+
+    #[test]
+    fn animations_by_type() {
+        let Ok(weather) = Weather::new() else { return };
+        let shown = |kind: &str, rain: bool| {
+            weather
+                .animations(Some(&forecast(rain)), &settings(kind))
+                .into_iter()
+                .map(|(id, animation)| (id, animation.is_some()))
+                .collect::<Vec<_>>()
+        };
+        let both = |rain: bool, sky: bool| {
+            vec![
+                (RAIN_INFO.to_owned(), rain),
+                ("nabweatherd".to_owned(), sky),
+            ]
+        };
+        assert_eq!(shown("weather_and_rain", true), both(true, true));
+        assert_eq!(shown("weather_and_rain", false), both(false, true));
+        assert_eq!(shown("weather_only", true), both(false, true));
+        assert_eq!(shown("rain_only", true), both(true, false));
+        assert_eq!(shown("nothing", true), both(false, false));
+    }
+
+    #[test]
+    fn messages() {
+        let Ok(weather) = Weather::new() else { return };
+        let audio = |kind: &str, settings: &Settings| {
+            weather
+                .message(kind, Some(&forecast(false)), settings)
+                .map(|message| message["body"][0]["audio"].clone())
+        };
+        assert_eq!(
+            audio("tomorrow", &settings("nothing")),
+            Some(serde_json::json!([
+                "nabweatherd/tomorrow.mp3",
+                "nabweatherd/sky/rainy.mp3",
+                "nabweatherd/temp/8.mp3",
+                "nabweatherd/degree.mp3"
+            ]))
+        );
+        let mut fahrenheit = settings("nothing");
+        fahrenheit.unit = FAHRENHEIT;
+        assert_eq!(
+            audio("today", &fahrenheit).map(|audio| audio[2].clone()),
+            Some(serde_json::json!("nabweatherd/temp/41.mp3"))
+        );
+        let mut nowhere = settings("nothing");
+        nowhere.place = None;
+        assert_eq!(
+            audio("today", &nowhere).map(|audio| audio[0].clone()),
+            Some(serde_json::json!("nabweatherd/no-location-error.mp3"))
+        );
+    }
+
+    #[test]
+    fn tags_today_or_tomorrow() {
+        let Ok(weather) = Weather::new() else { return };
+        let tag = |data: Option<&str>| Event::Rfid {
+            app: "nabweatherd".to_owned(),
+            uid: String::new(),
+            data: data.map(str::to_owned),
+        };
+        assert_eq!(weather.requested(&tag(None)).as_deref(), Some("today"));
+        assert_eq!(
+            weather.requested(&tag(Some("\u{2}"))).as_deref(),
+            Some("tomorrow")
+        );
+    }
+
+    #[test]
+    fn voice_today_or_tomorrow() {
+        let Ok(weather) = Weather::new() else { return };
+        let voice = |date: Option<String>| Event::Asr {
+            intent: "nabweatherd/forecast".to_owned(),
+            date,
+        };
+        let today = crate::services::local_now().date();
+        let tomorrow = today.tomorrow().map(|day| day.to_string()).ok();
+        assert_eq!(weather.requested(&voice(None)).as_deref(), Some("today"));
+        assert_eq!(
+            weather
+                .requested(&voice(Some(format!("{today} 00:00:00 +01:00"))))
+                .as_deref(),
+            Some("today")
+        );
+        assert_eq!(
+            weather
+                .requested(&voice(tomorrow.map(|day| format!("{day} 00:00:00 +01:00"))))
+                .as_deref(),
+            Some("tomorrow")
+        );
+        // Telegram /meteo: today, then tomorrow.
+        let asked: Vec<Option<String>> = today_and_tomorrow(today)
+            .iter()
+            .map(|request| weather.requested(request))
+            .collect();
+        assert_eq!(
+            asked,
+            [Some("today".to_owned()), Some("tomorrow".to_owned())]
+        );
+        let other = Event::Asr {
+            intent: "nabairqualityd/forecast".to_owned(),
+            date: None,
+        };
+        assert_eq!(weather.requested(&other), None);
+    }
+}

@@ -1,0 +1,21 @@
+# Au démarrage du lapin, avant nginx et les services de nabz, nabz-wifi compris (remplace
+# nabweb-boot.service) :
+#  - recrée /var/log/nginx : DietPi garde /var/log en mémoire (RAMlog), et sans ce dossier
+#    nginx ne démarre pas ;
+#  - si une mise à jour a été interrompue (coupure de courant…), remet la sauvegarde de la
+#    version d'avant (nabz-upgrade reprendre : rien à faire sans le témoin
+#    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/log/nabz-upgrade.log).
+# Posée et activée par installer-paquet.sh.
+[Unit]
+Description=Nabaztag: resume an interrupted upgrade, prepare the nginx log directory
+After=local-fs.target
+Before=nginx.service nabboot.service nabd-rs.service nabz.service nabweb.socket nabweb.service nabz-wifi.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/mkdir -p /var/log/nginx
+ExecStart=/opt/nabz/bin/nabz-upgrade reprendre
+
+[Install]
+WantedBy=multi-user.target

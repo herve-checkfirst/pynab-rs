@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t.title }}</h1>
+<p class="ap">{{ ap_name }}</p>
+{% if let Some(failure) = failure %}<p class="error">{{ failure }}</p>{% endif %}
+{% if let Some(error) = form_error %}<p class="error">{{ error }}</p>{% endif %}
+<p>{{ t.intro }}</p>
+<form method="post" action="/connect">
+<section>
+<h2>{{ t.choose }}</h2>
+{% for network in networks %}
+<label class="net"><input type="radio" name="network" value="{{ network.hex }}"{% if network.checked %} checked{% endif %}>
+<span class="name">{{ network.name }}</span>
+<span class="sec">{% if network.secured %}{{ t.secured }}{% else %}{{ t.open }}{% endif %}</span>
+<span class="bars">{{ network.bars }}</span></label>
+{% else %}
+<p class="note">{{ t.none_seen }}</p>
+{% endfor %}
+</section>
+<section>
+<label for="hidden">{{ t.hidden }}</label>
+<input type="text" id="hidden" name="hidden" value="{{ hidden }}" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
+<p class="help">{{ t.hidden_help }}</p>
+<label for="password">{{ t.password }}</label>
+<input type="password" id="password" name="password" maxlength="64" autocomplete="off">
+<p class="help">{{ t.password_help }}</p>
+<button type="submit">{{ t.connect }}</button>
+</section>
+</form>
+<form method="post" action="/rescan">
+{% if scan_refused %}<p class="note">{{ t.scan_refused }}</p>{% endif %}
+<button type="submit" class="second">{{ t.rescan }}</button>
+</form>
+{% endblock %}

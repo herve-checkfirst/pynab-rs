@@ -1,0 +1,86 @@
+# Documentation de nabz
+
+Cette documentation s'adresse aux propriétaires de lapins Nabaztag et Nabaztag:tag équipés d'une
+carte TagTagTag et d'un Raspberry Pi Zero W. Elle décrit ce que nabz ajoute ou change par rapport
+à pynab, et comment s'en servir. Les détails techniques sont dans les README des composants,
+indiqués au fil des pages.
+
+## Qu'est-ce que nabz ?
+
+nabz est une réécriture en Rust de [pynab](https://github.com/nabaztag2018/pynab), le logiciel
+qui fait vivre le lapin sur son Raspberry Pi. Le lapin fait les mêmes choses qu'avec pynab
+(horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, boule magique, livres,
+mariage par Mastodon…), avec quelques fonctions en plus, pour une fraction de la mémoire : le
+Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; nabz en occupe
+environ 90 Mo.
+
+## Ce qui change par rapport à pynab
+
+- **Plus de Python sur le lapin.** Les quatorze services tournent dans un seul programme
+  (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est `nabweb-rs`.
+- **Une interface web protégée par un mot de passe**, que l'on peut changer depuis l'accueil.
+- **Des commandes vocales légères** : une liste fermée de mots-clés reconnus sur le lapin
+  lui-même, au lieu de la reconnaissance de phrases de pynab, trop lourde pour le Pi Zero.
+- **Un générateur de chorégraphies** : une frise des LED et des oreilles, un aperçu animé, et
+  le lapin qui la joue.
+- **Une page pour régler le micro**, qui mesure, compare plusieurs réglages et choisit le
+  meilleur.
+- **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les anniversaires.
+- **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
+- **Des mises à jour signées**, avec retour automatique à la version précédente en cas de
+  problème, et reprise après une coupure de courant.
+- **Des corrections** de défauts de pynab, listées en bas de cette page.
+
+## Les fonctionnalités
+
+| Fonctionnalité | En une phrase | Page |
+|---|---|---|
+| Interface web | Les pages de réglage du lapin, désormais protégées par un mot de passe. | [Interface web](interface-web.md) |
+| Réglage du micro | Un assistant pas à pas qui vérifie le micro et cherche le meilleur réglage pour les commandes vocales. | [Micro](micro.md) |
+| Chorégraphies | Composer dans l'interface web une danse des LED et des oreilles, l'enregistrer, et la faire jouer aux services, à un tag NFC ou par Telegram. | [Chorégraphies](choregraphies.md) |
+| Telegram | Piloter le lapin depuis Telegram : état de santé, messages, coucher, réveil, tai chi, redémarrage… | [Telegram](telegram.md) |
+| Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
+| Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
+| Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
+| Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
+| Mises à jour | Une page pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
+| Installation | Installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
+| Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |
+| Compilation | Compiler soi-même les programmes, pour le Pi Zero W (ARMv6) et au-delà. | [Compilation](compilation.md) |
+
+## Les programmes du lapin
+
+| Programme | Rôle |
+|---|---|
+| `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
+| `nabz` | Les quatorze services, dans un seul processus. |
+| `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
+| `nabweb-rs` | L'interface web. |
+| `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
+| `nabz-upgrade` | La mise à jour depuis les versions publiées. |
+
+## Corrections par rapport à pynab
+
+Défauts de pynab corrigés au passage :
+
+- la météo de demain annonce la température maximale de demain (pynab donnait celle du jour) ;
+- le tai chi et les humeurs sont planifiés dès le démarrage, même sans date enregistrée ;
+- la qualité de l'air (aqicn.org) est interrogée en HTTPS ;
+- la boule magique rend la main après 10 secondes si le bouton n'est pas relâché ;
+- la palette 7 des chorégraphies, qui faisait planter pynab, est tirée au hasard ;
+- une demande de sommeil en attente derrière d'autres ne boucle plus ;
+- un triple clic éteint le lapin même pendant la radio ;
+- le volume réglé dans l'interface tient : il passe par le démon du mixer de la carte son, qui
+  annulait aussitôt un réglage direct ;
+- la radio répond à une nouvelle commande vocale, « radio ».
+
+La liste complète, avec les différences voulues de chaque programme, est dans
+[nabz-rs/README.md](../nabz-rs/README.md) et
+[nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) (« Différences voulues avec
+Django »).
+
+## Pour aller plus loin
+
+- [README du dépôt](../README.md) : présentation, matériel, branches.
+- [nabz-rs/README.md](../nabz-rs/README.md) : les programmes Rust, la publication des versions.
+- [PROTOCOL.md](../PROTOCOL.md) : le protocole entre `nabd-rs` et les services.

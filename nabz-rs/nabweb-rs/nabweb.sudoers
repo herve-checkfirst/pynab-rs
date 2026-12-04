@@ -1,0 +1,17 @@
+# Actions privilégiées de l'interface web : nabweb-rs tourne sous l'utilisateur nabweb
+# (nabweb.service). Installé en /etc/sudoers.d/nabweb (0440) par installer-paquet.sh, après
+# vérification par visudo -c. Les chemins sont ceux qu'emploie nabweb-rs (src/commands.rs,
+# src/pages/upgrade.rs) : sudo compare les commandes telles quelles. Le mot de passe
+# (nabweb-password.sudoers) et le volume (nabweb-volume.sudoers) ont leurs règles à part.
+
+# Rechargement des réglages des services de nabz.
+nabweb ALL=(root) NOPASSWD: /bin/systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service
+# Mise à jour (nabweb-upgrade.service : nabz-upgrade).
+nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-upgrade.service
+# nabblockly (carte de la page Services, src/pages/nabblockly.rs) : démarrer (et à chaque
+# démarrage du lapin), arrêter (et plus au démarrage), redémarrer. Commandes exactes, sans joker.
+nabweb ALL=(root) NOPASSWD: /bin/systemctl enable --now nabblockly.service
+nabweb ALL=(root) NOPASSWD: /bin/systemctl disable --now nabblockly.service
+nabweb ALL=(root) NOPASSWD: /bin/systemctl restart nabblockly.service
+# Fuseau horaire (carte Horloge) : sur l'entrée standard, vérifié par l'outil.
+nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-timezone ""

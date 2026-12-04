@@ -1,0 +1,61 @@
+{#- Port of nab8balld/templates/nab8balld/settings.html. #}
+<div class="card" id="nab8balld-settings">
+  <form action="/nab8balld/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ lang.t("Magic 8 Ball") }}</h5>
+    </div>
+    <div class="card-body">
+      <div class="form-group row">
+        <label for="enableBtn" class="col-6 col-form-label">{{ lang.t("Wake up the guru") }}</label>
+        <div class="col-6">
+          <button id="enableBtn" type="button" class="btn btn-toggle{% if config.enabled %} active{% endif %}" data-name="enabled" data-toggle="button" aria-pressed="false" autocomplete="off"><div class="handle"></div></button>
+          <input name="enabled" type="hidden" value="{% if config.enabled %}true{% else %}false{% endif %}" />
+        </div>
+      </div>
+      <p>{{ lang.t("To use Magic 8 Ball, think about something you want to ") }}<a class="help-link" href='/help/#asr' target='_blank' title='{{ lang.t("Speech recognition") }}'>{{ lang.t("ask to your rabbit") }}</a>{{ lang.t(", then click and hold the button, say <q>Tell me rabbit</q> and release the button for the answer.") }}</p>
+    </div>
+    <div class="card-footer">
+      <div class="row mb-2">
+        <div class="col-12">
+          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
+          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ lang.t("Reset") }}</button>
+        </div>
+      </div>
+    </div>
+  </form>
+  <script type="text/javascript">
+  $(function() {
+    var form = $('#nab8balld-settings form');
+    var saveBtn = form.find('button.save-button');
+    var resetBtn = form.find('button.reset-button');
+    var url = form.attr('action');
+    form.find('button.btn-toggle').on('click', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    form.find('input').on('change', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    form.on('submit', function() {
+      form.find("input[name='enabled']").val(form.find('button.btn-toggle').hasClass('active'));
+      var formdata = form.serialize();
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: formdata,
+        success: function (data) {
+          $("#nab8balld-settings").replaceWith(data);
+        }
+      });
+      return false;
+    });
+    resetBtn.on("click", function() {
+      $.get(url, function(data) {
+        $("#nab8balld-settings").replaceWith(data);
+      });
+    });
+  });
+  </script>
+</div>

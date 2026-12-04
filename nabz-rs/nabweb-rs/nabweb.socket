@@ -1,0 +1,18 @@
+# Socket de l'interface web : nginx y envoie les requêtes (nginx-site.conf) ; la première
+# connexion démarre nabweb.service (nabweb-rs), qui reçoit la socket (LISTEN_FDS).
+#
+# Droits : seuls nginx (ses processus tournent en www-data, `user www-data;` du nginx.conf
+# de Debian et de Raspbian) et le groupe nabweb peuvent s'y connecter, pas les autres
+# utilisateurs du lapin. nabweb-rs n'a pas besoin de ces droits : il reçoit la socket déjà
+# ouverte de systemd. Le groupe nabweb doit exister (créé avec l'utilisateur nabweb).
+[Unit]
+Description=Nabaztag web server socket
+
+[Socket]
+ListenStream=/run/nabweb.sock
+SocketUser=www-data
+SocketGroup=nabweb
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t.trying_title }}</h1>
+<p class="ap">{{ ap_name }}</p>
+<section>
+<p>{{ t.trying }} <strong>{{ ssid }}</strong>.</p>
+<p>{{ t.trying_nose }}</p>
+<p>{{ t.trying_then }}</p>
+<p class="note">{{ t.trying_failure }}</p>
+</section>
+{% endblock %}

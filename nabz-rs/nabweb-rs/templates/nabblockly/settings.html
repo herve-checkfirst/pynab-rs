@@ -1,0 +1,79 @@
+{#- Card of nabblockly (pages/nabblockly.rs): new, no Django equivalent. #}
+<div class="card" id="nabblockly-settings">
+  <form action="/nabblockly/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">nabblockly</h5>
+    </div>
+    <div class="card-body">
+      <p>{{ lang.t("A block programming game, like Scratch, to make the rabbit move, speak and light up from a web browser. It uses about 30 MB of the rabbit's memory while it runs.") }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+      {% match unit %}
+      {% when Unit::Missing %}
+      <p class="mb-0">{{ lang.t("nabblockly is not installed on this rabbit.") }}</p>
+      {% when Unit::Unknown %}
+      <p class="mb-0 text-danger">{{ lang.t("The state of nabblockly cannot be read.") }}</p>
+      {% when Unit::Installed { running, enabled } %}
+      <p class="mb-0">
+        {% if running %}<strong>{{ lang.t("Running") }}</strong>{% else %}<strong>{{ lang.t("Stopped") }}</strong>{% endif %}
+        · <span class="text-secondary">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
+      </p>
+      {%- if running %}
+      {#- The address is made by the browser: the host of this page, port of nabblockly. #}
+      <p class="mt-2 mb-0"><a class="nabblockly-link" href="#" data-port="{{ port }}" target="_blank" rel="noopener noreferrer">{{ lang.t("Open nabblockly") }}</a></p>
+      {%- endif %}
+      {% endmatch %}
+    </div>
+    {%- if can_start || can_stop || can_restart %}
+    <div class="card-footer">
+      {%- if can_start %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-primary action-button" data-action="start">{{ lang.t("Start") }}</button>
+        <small class="form-text text-secondary">{{ lang.t("nabblockly then also starts with the rabbit. It may take a minute to answer.") }}</small>
+      </div>
+      {%- endif %}
+      {%- if can_stop %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-outline-primary action-button" data-action="stop">{{ lang.t("Stop") }}</button>
+        <small class="form-text text-secondary">{{ lang.t("nabblockly no longer starts with the rabbit, and its memory is freed.") }}</small>
+      </div>
+      {%- endif %}
+      {%- if can_restart %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-outline-primary action-button" data-action="restart">{{ lang.t("Restart") }}</button>
+        <small class="form-text text-secondary">{{ lang.t("If nabblockly no longer answers.") }}</small>
+      </div>
+      {%- endif %}
+    </div>
+    {%- endif %}
+  </form>
+  <script type="text/javascript">
+  $(function() {
+    var card = $('#nabblockly-settings');
+    var form = card.find('form');
+    var url = form.attr('action');
+    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
+    var ajaxError = card.find('.ajax-error');
+    var link = card.find('a.nabblockly-link');
+    link.attr('href', 'http://' + window.location.hostname + ':' + link.data('port') + '/');
+    card.find('button.action-button').on('click', function() {
+      // One action at a time: the buttons wait for the answer.
+      card.find('button').prop('disabled', true);
+      ajaxError.addClass('d-none');
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: {csrfmiddlewaretoken: csrf, action: $(this).data('action')},
+        success: function (html) {
+          card.replaceWith(html);
+        },
+        error: function () {
+          card.find('button').prop('disabled', false);
+          ajaxError.removeClass('d-none');
+        }
+      });
+    });
+  });
+  </script>
+</div>

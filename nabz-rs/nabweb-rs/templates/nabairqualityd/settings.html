@@ -1,0 +1,110 @@
+{#- Port of nabairqualityd/templates/nabairqualityd/settings.html. #}
+<div class="card" id="settings">
+  <form action="/nabairqualityd/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ lang.t("Air quality") }}</h5>
+    </div>
+    <div class="card-body">
+        <p>{{ lang.t("The ") }}<a class="help-link" href='/help/airquality' target='_blank' title='{{ lang.t("The air quality visual animations") }}'>{{ lang.t("visual animation") }}</a>{{ lang.t(" displays air quality information based on the location selected for Weather. You can select the type of information you want : Aggregate index (AQI) or just particulate matter (PM 2.5).") }}</p>
+      <p>{{ lang.t("You can also ") }}<a class="help-link" href='/help/#asr' target='_blank' title='{{ lang.t("Speech recognition") }}'>{{ lang.t("ask your rabbit") }}</a>{{ lang.t(" by saying such things as <q>What is the air quality today ?</q>.") }}</p>
+
+      <div class="form-group row">
+        <label for="airqualityLocation" class="col-6 col-form-label">{{ lang.t("Measuring station") }}</label>
+        <div class="col-6">
+          <input id="airqualityLocation" name="station_location" type="text" class="form-control" placeholder="{{ lang.t("Station location") }}" value="{{ config.localisation }}" aria-describedby="airqualityLocationHelp" disabled/>
+          <small id="airqualityLocationHelp" class="form-text text-secondary">{% if !weather_city.is_empty() %}{{ lang.blocktrans("Closest station to %(city)s. To change it, change the city in the Weather card.", [("city", weather_city.as_str())]) }}{% else %}{{ lang.t("Closest station to the city of the Weather card.") }}{% endif %}</small>
+        </div>
+      </div>
+
+      <div class="form-group row">
+        <label for="airqualityIndexSel" class="col-6 col-form-label">{{ lang.t("Index") }}</label>
+        <div class="col-6">
+          <select name="index_airquality" id="airqualityIndexSel">
+            <option value="aqi" {% if config.index_airquality == "aqi" %}selected{% endif %}>{{ lang.t("AQI") }}</option>
+            <option value="pm25" {% if config.index_airquality == "pm25" %}selected{% endif %}>{{ lang.t("PM 2.5") }}</option>
+		  </select>
+        </div>
+      </div>
+
+      <div class="form-group row">
+        <label for="airqualityVisual" class="col-6 col-form-label">{{ lang.t("Visual animation") }}</label>
+        <div class="col-6">
+          <select name="visual_airquality" id="airqualityVisual">
+            <option value="always" {% if config.visual_airquality == "always" %}selected{% endif %}>{{ lang.t("Always-on") }}</option>
+            <option value="alert" {% if config.visual_airquality == "alert" %}selected{% endif %}>{{ lang.t("Alert only") }}</option>
+            <option value="nothing" {% if config.visual_airquality == "nothing" %}selected{% endif %}>{{ lang.t("No visual animation") }}</option>
+		  </select>
+        </div>
+      </div>
+
+      <div class="form-group row">
+         <label class="col-6 col-form-label">{{ lang.t("Forecast") }}</label>
+         <div class="col-6">
+           <button type="button" class="btn btn-primary now-button" data-forecast-day='today'>{{ lang.t("Today") }}</button>
+         </div>
+      </div>
+    </div>
+    <div class="card-footer">
+      <div class="row mb-2">
+        <div class="col-12">
+          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
+          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ lang.t("Reset") }}</button>
+        </div>
+      </div>
+    </div>
+  </form>
+  <script type="text/javascript">
+  $(function() {
+    var form = $('#settings form');
+    var saveBtn = form.find('button.save-button');
+    var resetBtn = form.find('button.reset-button');
+    var url = form.attr('action');
+    form.find('button.btn-toggle').on('click', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    form.find('select').on('change', function() {
+      saveBtn.removeClass('disabled');
+      resetBtn.removeClass('disabled');
+    });
+    form.on('submit', function() {
+      var formdata = form.serialize();
+      $.ajax({
+        url: url,
+        method: "POST",
+        data: formdata,
+        success: function (data) {
+          $("#settings").replaceWith(data);
+        },
+        error: function (jqXHR, statusText, errorThrown) {
+          form.find(".invalid-feedback").remove();
+          $.bootstrapGrowl("{{ lang.t("Unknown server error") }}", {type: 'danger', allow_dismiss: true});
+        }
+      });
+      return false;
+    });
+    resetBtn.on("click", function() {
+      $.get(url, function(data) {
+        $("#settings").replaceWith(data);
+      });
+    });
+    form.find('button.now-button').on("click", function() {
+      var btn = $(this);
+      btn.addClass('disabled');
+      $.ajax({
+        url: url,
+        beforeSend: function (xhr, settings) {
+          xhr.setRequestHeader("X-CSRFToken", form.find('input[name="csrfmiddlewaretoken"]').val());
+        },
+        data: {},
+        method: "PUT",
+        success: function (data) {
+          btn.removeClass('disabled');
+        }
+      });
+      return false;
+    });
+  });
+  </script>
+</div>

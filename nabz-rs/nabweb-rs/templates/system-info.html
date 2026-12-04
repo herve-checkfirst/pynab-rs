@@ -1,0 +1,232 @@
+{#- Port of nabweb/templates/nabweb/system-info/index.html. #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("System information") }}{% endblock %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+      <div class="card">
+        <div class="card-header">
+          {% if os.variant == "Raspberry Pi" %}
+          <h5 class="card-title"><a class="help-link" href='https://www.raspberrypi.com/software/operating-systems/#raspberry-pi-os' target='_blank' rel='noopener noreferrer'>{{ os_title }}</a></h5>
+          {% else if os.variant == "DietPi" %}
+          <h5 class="card-title"><a class="help-link" href=https://dietpi.com target='_blank' rel='noopener noreferrer'>{{ os_title }}</a></h5>
+          {% else %}
+          <h5 class="card-title">{{ os_title }}</h5>
+          {% endif %}
+        </div>
+        <div class="card-body">
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("Version") }}</dt>
+            <dd class="col-sm-8">{{ os.version }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Hostname") }}</dt>
+            <dd class="col-sm-8">{{ os.hostname }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("IP address") }}</dt>
+            <dd class="col-sm-8">{{ os.address }}</dd>
+            {% if !os.network.is_empty() %}
+            {% if os.variant == "Raspberry Pi" %}
+            <dt class="col-sm-4"><a class="help-link" href='https://www.raspberrypi.com/documentation/computers/configuration.html#setting-up-a-headless-raspberry-pi' target='_blank' rel='noopener noreferrer'>{{ page.lang.t("Wireless network") }}</a></dt>
+            {% else %}
+            <dt class="col-sm-4">{{ page.lang.t("Wireless network") }}</dt>
+            {% endif %}
+            <dd class="col-sm-8">{{ os.network }}</dd>
+            {% endif %}
+            <dt class="col-sm-4">{{ page.lang.t("Uptime") }}</dt>
+            <dd class="col-sm-8">{{ os.uptime }}</dd>
+            {% if os.variant == "Raspberry Pi" %}
+            <dt class="col-sm-4"><a class="help-link" href='https://www.raspberrypi.com/documentation/computers/remote-access.html#ssh' target='_blank' rel='noopener noreferrer'>{{ page.lang.t("SSH (Secure shell)") }}</a></dt>
+            {% else %}
+            <dt class="col-sm-4">{{ page.lang.t("SSH (Secure shell)") }}</dt>
+            {% endif %}
+            <dd class="col-sm-8">{% if os.ssh == "sshwarn" %}<span class="text-danger">{{ page.lang.t("Enabled with default password") }}</span>{% else %}{% if os.ssh == "active" %}{{ page.lang.t("Enabled") }}{% else %}{{ page.lang.t("Disabled") }}{% endif %}{% endif %}</dd>
+          </dl>
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("Maintenance") }}</dt>
+            <dd class="col-sm-8">
+                <button id="button-reboot" data-toggle="modal" data-target="#confirm-reboot" data-shutdown-url="/system-info/shutdown/reboot" class="btn btn-warning">{{ page.lang.t("Reboot") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+                <button id="button-shutdown" data-toggle="modal" data-target="#confirm-shutdown" data-shutdown-url="/system-info/shutdown/shutdown" class="btn btn-danger">{{ page.lang.t("Shutdown") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+            </dd>
+          </dl>
+          <dl class="row" id="rebootMessageRow" style="display:none">
+            <dt class="col-sm-4"></dt>
+            <dd class="col-sm-8">
+	    <code>{{ page.lang.t("<b>Reboot is in progress!</b>") }}</code>
+            </dd>
+          </dl>
+          <dl class="row" id="shutdownMessageRow" style="display:none">
+            <dt class="col-sm-4"></dt>
+            <dd class="col-sm-8">
+	    <code>{{ page.lang.t("<b>Shutdown is in progress!</b>") }}<BR>{{ page.lang.t("Please wait at least 10 seconds before unplugging the power cable.") }}</code>
+            </dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("Nabd daemon") }}</h5>
+        </div>
+        <div class="card-body">
+          {% if let Some(error) = nabd.error %}
+          <div class="alert alert-danger" role="alert">
+            {{ error }}
+          </div>
+          {% else %}
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("State") }}</dt>
+            <dd class="col-sm-8">{{ nabd.state }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Uptime") }}</dt>
+            <dd class="col-sm-8">{{ nabd.uptime }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Clients (including website)") }}</dt>
+            <dd class="col-sm-8">{{ nabd.connections }}</dd>
+          </dl>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("Hardware") }}</h5>
+        </div>
+        <div class="card-body">
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("Computer") }}</dt>
+            <dd class="col-sm-8">{{ computer }}</dd>
+          </dl>
+          {% if let Some(error) = nabd.error %}
+          <div class="alert alert-danger" role="alert">
+            {{ error }}
+          </div>
+          {% else %}
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("Hat card") }}</dt>
+            <dd class="col-sm-8">{{ nabd.model }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Sound card") }}</dt>
+            <dd class="col-sm-8">{{ nabd.sound_card }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Sound input") }}</dt>
+            <dd class="col-sm-8">{% if nabd.sound_input %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+            <!-- nabweb-rs -->
+            {% if nabd.sound_input %}
+            <dt class="col-sm-4">{{ page.lang.t("Microphone") }}</dt>
+            <dd class="col-sm-8"><a class="btn btn-outline-secondary btn-sm" href="/micro/">{{ page.lang.t("Check and set the microphone") }}</a></dd>
+            {% endif %}
+            <!-- /nabweb-rs -->
+            <dt class="col-sm-4">{{ page.lang.t("Left ear") }}</dt>
+            <dd class="col-sm-8">{{ nabd.left_ear_status }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("Right ear") }}</dt>
+            <dd class="col-sm-8">{{ nabd.right_ear_status }}</dd>
+            <dt class="col-sm-4">{{ page.lang.t("RFID or NFC") }}</dt>
+            <dd class="col-sm-8">{% if nabd.rfid %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+          </dl>
+          {% endif %}
+          <dl class="row">
+            <dt class="col-sm-4">{{ page.lang.t("Hardware test") }}</dt>
+            <dd class="col-sm-8">
+                <button data-test-url="/system-info/test/leds" class="btn btn-outline-secondary btn-sm hardware-test-button">{{ page.lang.t("LEDs") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+                <button data-test-url="/system-info/test/ears" class="btn btn-outline-secondary btn-sm hardware-test-button">{{ page.lang.t("Ears") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button></dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal fade" id="confirm-reboot" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">{{ page.lang.t("Reboot") }}</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+		{{ page.lang.t("You are about to <b>reboot</b> the Raspberry Pi Linux system.") }}<BR>{{ page.lang.t("Do you want to proceed?") }}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("Cancel") }}</button>
+          <button type="button" id="button-reboot-confirm" class="btn btn-primary os-shutdown-button" data-dismiss="modal">{{ page.lang.t("Reboot") }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal fade" id="confirm-shutdown" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">{{ page.lang.t("Shutdown") }}</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+		{{ page.lang.t("You are about to <b>shutdown</b> the Raspberry Pi Linux system.") }}<BR>{{ page.lang.t("Do you want to proceed?") }}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("Cancel") }}</button>
+          <button type="button" id="button-shutdown-confirm" class="btn btn-primary os-shutdown-button" data-dismiss="modal">{{ page.lang.t("Shutdown") }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="text/javascript">
+    $(function() {
+      $(".hardware-test-button").each(function(i, btn) {
+        $(btn).on("click", function() {
+            $(btn).addClass("disabled");
+            $(btn).find(".spinner").removeClass("d-none");
+            $.ajax({
+              url: $(btn).data("test-url"),
+              beforeSend: function (xhr, settings) {
+                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
+              },
+              dataType: 'json',
+              type: "POST",
+              success: function (data) {
+                $(btn).removeClass("disabled");
+                $(btn).find(".spinner").addClass("d-none");
+              },
+              error: function (data) {
+                $(btn).removeClass("disabled");
+                $(btn).find(".spinner").addClass("d-none");
+              }
+            });
+        });
+      });
+      $(".os-shutdown-button").each(function(i, btn) {
+        $(btn).on("click", function() {
+            if ($(btn).attr("id") == 'button-reboot-confirm') {
+              var origButton = $("#button-reboot")
+              $("#rebootMessageRow").show();
+              $("#shutdownMessageRow").hide();
+            } else {
+              var origButton = $("#button-shutdown")
+              $("#shutdownMessageRow").show();
+              $("#rebootMessageRow").hide();
+            }
+            origButton.addClass("disabled");
+            origButton.find(".spinner").removeClass("d-none");
+            $.ajax({
+              url: origButton.data("shutdown-url"),
+              beforeSend: function (xhr, settings) {
+                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
+              },
+              dataType: 'json',
+              type: "POST",
+              success: function (data) {
+                origButton.removeClass("disabled");
+                origButton.find(".spinner").addClass("d-none");
+              },
+              error: function (data) {
+                origButton.removeClass("disabled");
+                origButton.find(".spinner").addClass("d-none");
+              }
+            });
+        });
+      });
+    });
+  </script>
+{% endblock %}

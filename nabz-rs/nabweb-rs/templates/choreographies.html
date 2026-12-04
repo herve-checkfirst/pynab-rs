@@ -1,0 +1,743 @@
+{#- Choreographies page (new in nabweb-rs, pages/choreographies.rs): a timeline of the LEDs and ears, an animated rabbit, and the play on the real one. #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Choreographies") }}{% endblock %}
+{% block content %}
+  <style>
+    .chor-palette .chor-brush { width: 2.2rem; height: 2.2rem; padding: 0; border: 2px solid #ccc; border-radius: .3rem; margin: 0 .2rem .3rem 0; cursor: pointer; vertical-align: middle; }
+    .chor-palette .chor-brush.chor-off { width: auto; min-width: 2.2rem; padding: 0 .4rem; white-space: nowrap; line-height: 1; }
+    .chor-palette .chor-brush.active { border-color: #007bff; box-shadow: 0 0 0 .15rem rgba(0,123,255,.4); }
+    .chor-brush.chor-off, .chor-cell.chor-off { background: #222; color: #ddd; font-size: .7rem; text-align: center; }
+    .chor-cell.chor-off { line-height: 1.9rem; }
+    .chor-brush.chor-unchanged { background: repeating-linear-gradient(45deg, #fff, #fff 4px, #eee 4px, #eee 8px); }
+    .chor-scroll { overflow-x: auto; }
+    #chor-grid { border-collapse: separate; border-spacing: 3px; }
+    #chor-grid th.chor-row { text-align: right; padding-right: .5rem; white-space: nowrap; font-weight: normal; }
+    #chor-grid th.chor-step { text-align: center; font-weight: normal; font-size: .8rem; white-space: nowrap; }
+    #chor-grid th.chor-step.chor-now { background: #fff3cd; }
+    .chor-cell { width: 2.6rem; height: 2rem; margin: 0 auto; border: 1px solid #ccc; border-radius: .3rem; cursor: pointer; }
+    #chor-grid td { text-align: center; vertical-align: top; }
+    .chor-cell.chor-unchanged { background: repeating-linear-gradient(45deg, #fff, #fff 4px, #f3f3f3 4px, #f3f3f3 8px); }
+    #chor-grid select, #chor-grid input { width: 3.6rem; padding: 0 .1rem; font-size: .85rem; }
+    /* Small tools of their own: the theme makes every .btn a wide pill. */
+    .chor-step-tools { display: flex; justify-content: center; gap: 2px; margin-top: 2px; }
+    .chor-tool { width: 1.3rem; height: 1.3rem; padding: 0; border: 1px solid rgba(127, 127, 127, .5); border-radius: .25rem; background: transparent; color: inherit; font-size: .7rem; line-height: 1; cursor: pointer; }
+    .chor-tool:hover { background: rgba(127, 127, 127, .15); }
+    .chor-tool.chor-direction { display: block; width: auto; margin: 2px auto 0; padding: 0 .3rem; white-space: nowrap; }
+    #chor-grid select { margin: 0 auto; }
+    #chor-rabbit .chor-ear { transition: transform .5s ease-in-out; }
+    #chor-rabbit .chor-led { transition: fill .08s linear, filter .08s linear; }
+  </style>
+
+  <div class="row justify-content-center">
+    <div class="col-xl-10 col-lg-12 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("Choreographies") }}</h5>
+        </div>
+        <div class="card-body">
+          <p>{{ page.lang.t("Make the lights and ears of the rabbit dance. Each column is a step: choose a colour in the palette, then click the LEDs of the step; set the position of the ears and the length of the step. What a step does not set stays as it was. At the end, the rabbit gets back to its usual state.") }}</p>
+
+          <div class="alert" id="chor-message" role="alert" hidden></div>
+
+          <div class="row">
+            <div class="col-lg-9">
+              <div class="chor-palette mb-2" id="chor-palette">
+                <span class="mr-2">{{ page.lang.t("Palette:") }}</span>
+              </div>
+              <div class="form-inline mb-2">
+                <label class="mr-2" for="chor-tempo">{{ page.lang.t("One tick lasts") }}</label>
+                <input type="number" class="form-control form-control-sm mr-1" id="chor-tempo" min="10" max="2550" step="10" style="width: 6rem">
+                <span class="mr-3">ms</span>
+                <span class="text-muted" id="chor-total"></span>
+              </div>
+              <div class="chor-scroll mb-2">
+                <table id="chor-grid"></table>
+              </div>
+              <div class="mb-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="chor-add">{{ page.lang.t("Add a step") }}</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="chor-clear">{{ page.lang.t("Start again") }}</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="chor-clear-confirm" hidden>{{ page.lang.t("Erase everything?") }}</button>
+              </div>
+            </div>
+            <div class="col-lg-3 text-center">
+              <svg id="chor-rabbit" viewBox="-70 0 360 400" width="220" role="img" aria-label="{{ page.lang.t("Preview of the rabbit") }}">
+                <!-- After the reference drawing of the Nabaztag: long upright ears, a small round head,
+                     a bell-shaped body that widens down to the base. -->
+                <ellipse class="chor-led" data-led="bottom" cx="110" cy="388" rx="92" ry="9" fill="#e4e4e4"/>
+                <g class="chor-ear" id="chor-ear-left" style="transform-origin: 84px 138px">
+                  <rect x="73" y="8" width="22" height="140" rx="11" fill="#fff" stroke="#222" stroke-width="3"/>
+                </g>
+                <g class="chor-ear" id="chor-ear-right" style="transform-origin: 136px 138px">
+                  <rect x="125" y="8" width="22" height="140" rx="11" fill="#fff" stroke="#222" stroke-width="3"/>
+                </g>
+                <path d="M110 108 C138 108 152 124 154 152 C158 230 186 300 200 368 C202 380 198 386 186 386 L34 386 C22 386 18 380 20 368 C34 300 62 230 66 152 C68 124 82 108 110 108 Z"
+                      fill="#fff" stroke="#222" stroke-width="3" stroke-linejoin="round"/>
+                <ellipse cx="96" cy="150" rx="4.5" ry="6.5" fill="#222"/>
+                <ellipse cx="124" cy="150" rx="4.5" ry="6.5" fill="#222"/>
+                <circle class="chor-led" data-led="nose" cx="110" cy="172" r="7" fill="#e4e4e4" stroke="#222" stroke-width="2"/>
+                <circle class="chor-led" data-led="left" cx="74" cy="300" r="12" fill="#e4e4e4"/>
+                <circle class="chor-led" data-led="center" cx="110" cy="312" r="12" fill="#e4e4e4"/>
+                <circle class="chor-led" data-led="right" cx="146" cy="300" r="12" fill="#e4e4e4"/>
+              </svg>
+              <div class="mt-2">
+                <button type="button" class="btn btn-secondary btn-sm mb-1" id="chor-simulate">{{ page.lang.t("Preview here") }}</button>
+                <button type="button" class="btn btn-primary btn-sm mb-1" id="chor-play">{{ page.lang.t("Play on the rabbit") }}</button>
+                <button type="button" class="btn btn-outline-danger btn-sm mb-1" id="chor-stop">{{ page.lang.t("Stop") }}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-10 col-lg-12 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("My choreographies") }}</h5>
+        </div>
+        <div class="card-body">
+          <p>{{ page.lang.t("Saved on the rabbit, they serve the services by their name.") }}</p>
+          <div class="form-row align-items-end">
+            <div class="col-md-5 mb-2">
+              <label for="chor-title">{{ page.lang.t("Title") }}</label>
+              <input type="text" class="form-control form-control-sm" id="chor-title" maxlength="60">
+            </div>
+            <div class="col-md-4 mb-2">
+              <label for="chor-name">{{ page.lang.t("Name for the services") }}</label>
+              <input type="text" class="form-control form-control-sm" id="chor-name" maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="col-md-3 mb-2">
+              <button type="button" class="btn btn-primary btn-sm" id="chor-save">{{ page.lang.t("Save") }}</button>
+            </div>
+          </div>
+          <p class="text-muted mt-2" id="chor-library-empty" hidden>{{ page.lang.t("No choreography saved yet.") }}</p>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm" id="chor-library" hidden>
+              <thead>
+                <tr><th>{{ page.lang.t("Title") }}</th><th>{{ page.lang.t("Name for the services") }}</th><th>{{ page.lang.t("Duration") }}</th><th></th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <small class="text-muted" id="chor-count"></small>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-10 col-lg-12 mb-3">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title">{{ page.lang.t("When the rabbit dances") }}</h5>
+        </div>
+        <div class="card-body">
+          <p>{{ page.lang.t("Choose a saved choreography for each moment, or keep the usual one. With a sound, the choreography is played in a loop until the end of the sound. A deleted choreography gives the usual one back.") }}</p>
+          <table class="table table-sm" id="chor-usages">
+            <tbody>
+              {% for (key, label) in usages %}
+              <tr data-usage="{{ key }}"><td>{{ page.lang.t(label) }}</td><td><select class="form-control form-control-sm"></select></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <p class="text-muted mb-0">{{ page.lang.t("Also: an NFC tag can play a choreography (NFC page, application Choreography), and Telegram has /danse.") }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {#- Texts of the script, translated here (no quoting issue in the script). #}
+  <div hidden id="chor-texts">
+    <span data-text="nose">{{ page.lang.t("Nose") }}</span>
+    <span data-text="left">{{ page.lang.t("Left LED") }}</span>
+    <span data-text="center">{{ page.lang.t("Center LED") }}</span>
+    <span data-text="right">{{ page.lang.t("Right LED") }}</span>
+    <span data-text="bottom">{{ page.lang.t("Bottom LED") }}</span>
+    <span data-text="ear-left">{{ page.lang.t("Left ear") }}</span>
+    <span data-text="ear-right">{{ page.lang.t("Right ear") }}</span>
+    <span data-text="ticks">{{ page.lang.t("Ticks") }}</span>
+    <span data-text="off">{{ page.lang.t("off") }}</span>
+    <span data-text="unchanged">{{ page.lang.t("Unchanged") }}</span>
+    <span data-text="other-colour">{{ page.lang.t("Other colour") }}</span>
+    <span data-text="forward">{{ page.lang.t("forward") }}</span>
+    <span data-text="backward">{{ page.lang.t("backward") }}</span>
+    <span data-text="duplicate">{{ page.lang.t("Duplicate this step") }}</span>
+    <span data-text="remove">{{ page.lang.t("Remove this step") }}</span>
+    <span data-text="earlier">{{ page.lang.t("Move earlier") }}</span>
+    <span data-text="later">{{ page.lang.t("Move later") }}</span>
+    <span data-text="total">{{ page.lang.t("Total: %(seconds)s s") }}</span>
+    <span data-text="too-long">{{ page.lang.t("A choreography lasts at most 5 minutes.") }}</span>
+    <span data-text="too-many">{{ page.lang.t("A choreography has 1 to 500 steps.") }}</span>
+    <span data-text="playing">{{ page.lang.t("The rabbit plays the choreography.") }}</span>
+    <span data-text="stopped">{{ page.lang.t("Stopped.") }}</span>
+    <span data-text="save">{{ page.lang.t("Save") }}</span>
+    <span data-text="replace">{{ page.lang.t("Replace") }}</span>
+    <span data-text="saved">{{ page.lang.t("Saved.") }}</span>
+    <span data-text="open">{{ page.lang.t("Open") }}</span>
+    <span data-text="rename">{{ page.lang.t("Rename") }}</span>
+    <span data-text="new-name">{{ page.lang.t("New name") }}</span>
+    <span data-text="download">{{ page.lang.t("Download") }}</span>
+    <span data-text="delete">{{ page.lang.t("Delete") }}</span>
+    <span data-text="delete-confirm">{{ page.lang.t("Delete?") }}</span>
+    <span data-text="usual">{{ page.lang.t("Usual choreography") }}</span>
+    <span data-text="count">{{ page.lang.t("%(count)s of %(max)s") }}</span>
+  </div>
+
+  <script>
+    (function () {
+      var limits = {{ limits|safe }};
+      var token = document.querySelector("meta[name=csrf-token]").content;
+      var texts = {};
+      document.querySelectorAll("#chor-texts [data-text]").forEach(function (span) {
+        texts[span.dataset.text] = span.textContent;
+      });
+      var LEDS = ["nose", "left", "center", "right", "bottom"];
+      var EARS = ["left", "right"];
+      var PALETTE = ["#ff0000", "#ff8000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ffffff"];
+      var DRAFT = "nabz-choregraphie-brouillon";
+
+      // The model, as chor.rs reads it: {tempo_ms, steps: [{ticks, leds: {nose: "#rrggbb"|"off"}, ears: {left: {position, backward}}}]}.
+      function example() {
+        return {tempo_ms: 100, steps: [
+          {ticks: 5, leds: {nose: "#ff00ff", left: "#ff00ff", center: "#ff00ff", right: "#ff00ff", bottom: "#ff00ff"}, ears: {left: {position: 4, backward: false}, right: {position: 4, backward: false}}},
+          {ticks: 5, leds: {nose: "off", left: "#00ffff", center: "off", right: "#00ffff", bottom: "off"}, ears: {}},
+          {ticks: 5, leds: {left: "off", center: "#ffff00", right: "off"}, ears: {left: {position: 12, backward: true}, right: {position: 12, backward: true}}}
+        ]};
+      }
+      function emptyStep() { return {ticks: 5, leds: {}, ears: {}}; }
+      function isObject(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
+      function validDraft(draft) {
+        return isObject(draft) && Number.isInteger(draft.tempo_ms) && draft.tempo_ms % 10 === 0 &&
+          draft.tempo_ms >= limits.tempo_min_ms && draft.tempo_ms <= limits.tempo_max_ms &&
+          Array.isArray(draft.steps) && draft.steps.length >= 1 && draft.steps.length <= limits.max_steps &&
+          draft.steps.every(function (step) {
+            return isObject(step) && Number.isInteger(step.ticks) && step.ticks >= 1 && step.ticks <= 255 &&
+              isObject(step.leds) && isObject(step.ears) &&
+              LEDS.every(function (led) {
+                var value = step.leds[led];
+                return value === undefined || value === "off" || /^#[0-9a-f]{6}$/i.test(value);
+              }) &&
+              EARS.every(function (ear) {
+                var value = step.ears[ear];
+                return value === undefined || (isObject(value) && Number.isInteger(value.position) &&
+                  value.position >= 0 && value.position <= limits.ear_position_max);
+              });
+          });
+      }
+
+      var model = example();
+      try {
+        // The draft of this browser, if it still has the shape and the
+        // bounds of the model; otherwise the example (a broken draft would
+        // stop the whole page).
+        var draft = JSON.parse(localStorage.getItem(DRAFT));
+        if (validDraft(draft)) { model = draft; }
+      } catch (e) { /* no storage: the example */ }
+      function keep() {
+        try { localStorage.setItem(DRAFT, JSON.stringify(model)); } catch (e) { /* no storage */ }
+      }
+
+      var brush = PALETTE[0];
+      var message = document.getElementById("chor-message");
+      function say(kind, text) {
+        message.className = "alert alert-" + kind;
+        message.textContent = text;
+        message.hidden = !text;
+      }
+
+      // ---- The palette.
+      var palette = document.getElementById("chor-palette");
+      function addBrush(value, label, extraClass) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "chor-brush " + (extraClass || "");
+        button.title = label;
+        if (value.charAt(0) === "#") { button.style.background = value; }
+        if (value === "off") { button.textContent = texts.off; }
+        button.dataset.value = value;
+        button.addEventListener("click", function () { choose(button.dataset.value); });
+        palette.appendChild(button);
+        return button;
+      }
+      PALETTE.forEach(function (colour) { addBrush(colour, colour); });
+      var custom = document.createElement("input");
+      custom.type = "color";
+      custom.value = "#ff8080";
+      custom.title = texts["other-colour"];
+      custom.className = "chor-brush";
+      custom.addEventListener("input", function () { choose(custom.value); });
+      custom.addEventListener("click", function () { choose(custom.value); });
+      palette.appendChild(custom);
+      addBrush("off", texts.off, "chor-off");
+      addBrush("", texts.unchanged, "chor-unchanged");
+      function choose(value) {
+        brush = value;
+        palette.querySelectorAll(".chor-brush").forEach(function (button) {
+          var same = button === custom ? value === custom.value && PALETTE.indexOf(value) < 0
+                                       : button.dataset.value === value;
+          button.classList.toggle("active", same);
+        });
+      }
+      choose(brush);
+
+      // ---- The timeline.
+      var grid = document.getElementById("chor-grid");
+      var tempo = document.getElementById("chor-tempo");
+      var total = document.getElementById("chor-total");
+
+      function paintCell(cell, value) {
+        cell.className = "chor-cell";
+        cell.style.background = "";
+        cell.textContent = "";
+        if (!value) { cell.classList.add("chor-unchanged"); }
+        else if (value === "off") { cell.classList.add("chor-off"); cell.textContent = texts.off; }
+        else { cell.style.background = value; }
+      }
+
+      function toolButton(label, title, action) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "chor-tool";
+        button.textContent = label;
+        button.title = title;
+        button.addEventListener("click", action);
+        return button;
+      }
+
+      function render() {
+        tempo.value = model.tempo_ms;
+        grid.innerHTML = "";
+        var head = grid.insertRow();
+        head.appendChild(document.createElement("th"));
+        model.steps.forEach(function (step, index) {
+          var th = document.createElement("th");
+          th.className = "chor-step";
+          th.dataset.step = index;
+          var tools = document.createElement("div");
+          tools.className = "chor-step-tools";
+          tools.appendChild(toolButton("◀", texts.earlier, function () { move(index, -1); }));
+          tools.appendChild(toolButton("+", texts.duplicate, function () { duplicate(index); }));
+          tools.appendChild(toolButton("×", texts.remove, function () { remove(index); }));
+          tools.appendChild(toolButton("▶", texts.later, function () { move(index, 1); }));
+          th.appendChild(document.createTextNode(index + 1));
+          th.appendChild(document.createElement("br"));
+          th.appendChild(tools);
+          head.appendChild(th);
+        });
+        LEDS.forEach(function (led) {
+          var row = grid.insertRow();
+          var label = document.createElement("th");
+          label.className = "chor-row";
+          label.textContent = texts[led];
+          row.appendChild(label);
+          model.steps.forEach(function (step) {
+            var cell = document.createElement("div");
+            paintCell(cell, step.leds[led]);
+            cell.addEventListener("click", function () {
+              if (brush) { step.leds[led] = brush; } else { delete step.leds[led]; }
+              paintCell(cell, step.leds[led]);
+              changed(false);
+            });
+            row.insertCell().appendChild(cell);
+          });
+        });
+        EARS.forEach(function (ear) {
+          var row = grid.insertRow();
+          var label = document.createElement("th");
+          label.className = "chor-row";
+          label.textContent = texts["ear-" + ear];
+          row.appendChild(label);
+          model.steps.forEach(function (step) {
+            var td = row.insertCell();
+            var select = document.createElement("select");
+            select.className = "form-control form-control-sm";
+            var none = new Option("—", "");
+            none.title = texts.unchanged;
+            select.add(none);
+            for (var position = 0; position <= limits.ear_position_max; position++) {
+              select.add(new Option(String(position), String(position)));
+            }
+            var direction = document.createElement("button");
+            direction.type = "button";
+            direction.className = "chor-tool chor-direction";
+            function show() {
+              var value = step.ears[ear];
+              select.value = value ? String(value.position) : "";
+              direction.hidden = !value;
+              direction.textContent = value && value.backward ? texts.backward : texts.forward;
+            }
+            select.addEventListener("change", function () {
+              if (select.value === "") { delete step.ears[ear]; }
+              else {
+                var backward = step.ears[ear] ? step.ears[ear].backward : false;
+                step.ears[ear] = {position: Number(select.value), backward: backward};
+              }
+              show();
+              changed(false);
+            });
+            direction.addEventListener("click", function () {
+              step.ears[ear].backward = !step.ears[ear].backward;
+              show();
+              changed(false);
+            });
+            show();
+            td.appendChild(select);
+            td.appendChild(direction);
+          });
+        });
+        var ticksRow = grid.insertRow();
+        var ticksLabel = document.createElement("th");
+        ticksLabel.className = "chor-row";
+        ticksLabel.textContent = texts.ticks;
+        ticksRow.appendChild(ticksLabel);
+        model.steps.forEach(function (step) {
+          var input = document.createElement("input");
+          input.type = "number";
+          input.min = 1;
+          input.max = 255;
+          input.className = "form-control form-control-sm";
+          input.value = step.ticks;
+          input.addEventListener("change", function () {
+            var value = Math.round(Number(input.value));
+            step.ticks = Math.min(255, Math.max(1, isFinite(value) ? value : 1));
+            input.value = step.ticks;
+            changed(false);
+          });
+          ticksRow.insertCell().appendChild(input);
+        });
+        showTotal();
+      }
+
+      function duration() {
+        return model.steps.reduce(function (sum, step) { return sum + step.ticks; }, 0) * model.tempo_ms;
+      }
+      function showTotal() {
+        var milliseconds = duration();
+        total.textContent = texts.total.replace("%(seconds)s", (milliseconds / 1000).toLocaleString(undefined, {maximumFractionDigits: 2}));
+        total.className = milliseconds > limits.max_duration_ms ? "text-danger" : "text-muted";
+      }
+      function changed(again) {
+        keep();
+        if (again) { render(); } else { showTotal(); }
+      }
+
+      function move(index, by) {
+        var to = index + by;
+        if (to < 0 || to >= model.steps.length) { return; }
+        var step = model.steps.splice(index, 1)[0];
+        model.steps.splice(to, 0, step);
+        changed(true);
+      }
+      function duplicate(index) {
+        if (model.steps.length >= limits.max_steps) { say("warning", texts["too-many"]); return; }
+        model.steps.splice(index + 1, 0, JSON.parse(JSON.stringify(model.steps[index])));
+        changed(true);
+      }
+      function remove(index) {
+        if (model.steps.length <= 1) { return; }
+        model.steps.splice(index, 1);
+        changed(true);
+      }
+      document.getElementById("chor-add").addEventListener("click", function () {
+        if (model.steps.length >= limits.max_steps) { say("warning", texts["too-many"]); return; }
+        model.steps.push(emptyStep());
+        changed(true);
+      });
+      // Two clicks to erase, as for Delete (no modal dialog).
+      var clear = document.getElementById("chor-clear");
+      var clearConfirm = document.getElementById("chor-clear-confirm");
+      clear.addEventListener("click", function () { clearConfirm.hidden = !clearConfirm.hidden; });
+      clearConfirm.addEventListener("click", function () {
+        model = {tempo_ms: model.tempo_ms, steps: [emptyStep()]};
+        clearConfirm.hidden = true;
+        changed(true);
+      });
+      tempo.addEventListener("change", function () {
+        var value = Math.round(Number(tempo.value) / 10) * 10;
+        model.tempo_ms = Math.min(limits.tempo_max_ms, Math.max(limits.tempo_min_ms, isFinite(value) ? value : 100));
+        tempo.value = model.tempo_ms;
+        changed(false);
+      });
+
+      // ---- The rabbit of the page.
+      var timers = [];
+      // An unlit LED is grey, a lit one glows in its colour.
+      var OFF_COLOUR = "#e4e4e4";
+      function setLed(led, value) {
+        var shape = document.querySelector('#chor-rabbit [data-led="' + led + '"]');
+        var lit = value && value !== "off";
+        shape.setAttribute("fill", lit ? value : OFF_COLOUR);
+        shape.style.filter = lit ? "drop-shadow(0 0 6px " + value + ")" : "";
+      }
+      function setEar(ear, value) {
+        // 17 positions per turn. Approximation: the direction of the move
+        // (backward) is not drawn, only the position reached.
+        var angle = value.position * 360 / 17;
+        var element = document.getElementById("chor-ear-" + ear);
+        element.style.transform = "rotate(" + (ear === "left" ? -angle : angle) + "deg)";
+      }
+      function highlight(index) {
+        grid.querySelectorAll("th.chor-step").forEach(function (th) {
+          th.classList.toggle("chor-now", Number(th.dataset.step) === index);
+        });
+      }
+      function rest() {
+        LEDS.forEach(function (led) { setLed(led, "off"); });
+        EARS.forEach(function (ear) { setEar(ear, {position: 0}); });
+        highlight(-1);
+      }
+      function stopSimulation() {
+        timers.forEach(clearTimeout);
+        timers = [];
+        rest();
+      }
+      function simulate() {
+        stopSimulation();
+        var at = 0;
+        model.steps.forEach(function (step, index) {
+          timers.push(setTimeout(function () {
+            highlight(index);
+            LEDS.forEach(function (led) { if (step.leds[led]) { setLed(led, step.leds[led]); } });
+            EARS.forEach(function (ear) { if (step.ears[ear]) { setEar(ear, step.ears[ear]); } });
+          }, at));
+          at += step.ticks * model.tempo_ms;
+        });
+        // Back to the usual state, as the rabbit.
+        timers.push(setTimeout(rest, at));
+      }
+      document.getElementById("chor-simulate").addEventListener("click", simulate);
+
+      // ---- The real rabbit.
+      // JSON both ways; an answer that is not JSON (a proxy error, a body
+      // too large) becomes an error with its HTTP status.
+      function call(method, url, body) {
+        var options = {method: method, headers: {"X-CSRFToken": token}};
+        if (body !== undefined) {
+          options.headers["Content-Type"] = "application/json";
+          options.body = JSON.stringify(body);
+        }
+        return fetch(url, options).then(function (response) {
+          return response.json().catch(function () {
+            return {status: "error", message: response.status + " " + response.statusText};
+          });
+        }, function (error) {
+          return {status: "error", message: String(error)};
+        });
+      }
+      function post(url, body) { return call("POST", url, body || {}); }
+      function wait(milliseconds) {
+        return new Promise(function (resolve) { setTimeout(resolve, milliseconds); });
+      }
+      document.getElementById("chor-play").addEventListener("click", async function () {
+        say("", "");
+        if (duration() > limits.max_duration_ms) { say("warning", texts["too-long"]); return; }
+        // A choreography still playing from here is stopped first; the rabbit
+        // then needs a moment to get back to idle.
+        await post("/choreographies/stop");
+        var answer;
+        for (var tries = 0; tries < 6; tries++) {
+          answer = await post("/choreographies/preview", model);
+          if (answer.status === "ok" || answer.state !== "playing") { break; }
+          await wait(800);
+        }
+        if (answer.status === "ok") {
+          say("success", texts.playing);
+          simulate();
+        } else {
+          say("warning", answer.message);
+        }
+      });
+      document.getElementById("chor-stop").addEventListener("click", function () {
+        stopSimulation();
+        post("/choreographies/stop").then(function (answer) {
+          say(answer.status === "ok" ? "info" : "warning", answer.status === "ok" ? texts.stopped : answer.message);
+        });
+      });
+
+      // ---- The library: the choreographies saved on the rabbit.
+      var NAME_DRAFT = "nabz-choregraphie-nom";
+      var titleInput = document.getElementById("chor-title");
+      var nameInput = document.getElementById("chor-name");
+      var saveButton = document.getElementById("chor-save");
+      var libraryTable = document.getElementById("chor-library");
+      var libraryEmpty = document.getElementById("chor-library-empty");
+      var libraryCount = document.getElementById("chor-count");
+      var savedNames = [];
+      // The name follows the title until it is typed by hand.
+      var nameTyped = false;
+
+      function libraryUrl(name, action) {
+        return "/choreographies/library/" + encodeURIComponent(name) + (action ? "/" + action : "");
+      }
+      // "Fête de Noël" -> "fete-de-noel".
+      function nameOf(title) {
+        return title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 40);
+      }
+      function keepName() {
+        try {
+          localStorage.setItem(NAME_DRAFT, JSON.stringify({title: titleInput.value, name: nameInput.value, typed: nameTyped}));
+        } catch (e) { /* no storage */ }
+      }
+      function showSaveButton() {
+        var replacing = savedNames.indexOf(nameInput.value) >= 0;
+        saveButton.textContent = replacing ? texts.replace : texts.save;
+        saveButton.className = "btn btn-sm " + (replacing ? "btn-warning" : "btn-primary");
+      }
+      try {
+        var draftName = JSON.parse(localStorage.getItem(NAME_DRAFT));
+        if (draftName) {
+          titleInput.value = draftName.title || "";
+          nameInput.value = draftName.name || "";
+          nameTyped = !!draftName.typed;
+        }
+      } catch (e) { /* no storage */ }
+      titleInput.addEventListener("input", function () {
+        if (!nameTyped) { nameInput.value = nameOf(titleInput.value); }
+        showSaveButton();
+        keepName();
+      });
+      nameInput.addEventListener("input", function () {
+        nameTyped = nameInput.value !== "";
+        showSaveButton();
+        keepName();
+      });
+
+      function seconds(milliseconds) {
+        return (milliseconds / 1000).toLocaleString(undefined, {maximumFractionDigits: 2}) + " s";
+      }
+      function linkButton(label, action) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-link btn-sm p-0 mr-3";
+        button.textContent = label;
+        button.addEventListener("click", action);
+        return button;
+      }
+      function showLibrary(answer) {
+        if (answer.status !== "ok") { say("warning", answer.message); return; }
+        var list = answer.choreographies;
+        savedNames = list.map(function (item) { return item.name; });
+        libraryEmpty.hidden = list.length > 0;
+        libraryTable.hidden = list.length === 0;
+        libraryCount.textContent = list.length ? texts.count.replace("%(count)s", list.length).replace("%(max)s", answer.max) : "";
+        var body = libraryTable.tBodies[0];
+        body.innerHTML = "";
+        list.forEach(function (item) {
+          var row = body.insertRow();
+          row.insertCell().textContent = item.title;
+          var code = document.createElement("code");
+          code.textContent = item.resource;
+          row.insertCell().appendChild(code);
+          row.insertCell().textContent = seconds(item.duration_ms);
+          var actions = row.insertCell();
+          actions.className = "text-nowrap";
+          actions.appendChild(linkButton(texts.open, function () { openSaved(item.name); }));
+          actions.appendChild(linkButton(texts.rename, function () { askRename(item, actions); }));
+          var download = document.createElement("a");
+          download.className = "btn btn-link btn-sm p-0 mr-3";
+          download.href = libraryUrl(item.name, "chor");
+          download.textContent = texts.download;
+          actions.appendChild(download);
+          var remove = linkButton(texts.delete, function () {
+            // Two clicks: no confirmation dialog.
+            if (!remove.dataset.armed) {
+              remove.dataset.armed = "1";
+              remove.textContent = texts["delete-confirm"];
+              remove.classList.add("text-danger");
+              return;
+            }
+            call("DELETE", libraryUrl(item.name)).then(function (answer) {
+              if (answer.status !== "ok") { say("warning", answer.message); }
+              refreshLibrary();
+            });
+          });
+          actions.appendChild(remove);
+        });
+        showSaveButton();
+        showUsages(list);
+      }
+
+      // ---- Where the rabbit dances: a select per usage.
+      var usageRows = document.querySelectorAll("#chor-usages tr[data-usage]");
+      var chosenUsages = {};
+      function showUsages(list) {
+        usageRows.forEach(function (row) {
+          var select = row.querySelector("select");
+          select.innerHTML = "";
+          select.add(new Option(texts.usual, ""));
+          list.forEach(function (item) { select.add(new Option(item.title, item.name)); });
+          select.value = chosenUsages[row.dataset.usage] || "";
+          // Chosen, but no longer saved: the usual one.
+          if (select.selectedIndex < 0) { select.value = ""; }
+        });
+      }
+      usageRows.forEach(function (row) {
+        var select = row.querySelector("select");
+        select.addEventListener("change", function () {
+          var name = select.value || null;
+          call("PUT", "/choreographies/usages", {usage: row.dataset.usage, name: name}).then(function (answer) {
+            if (answer.status !== "ok") { say("warning", answer.message); refreshLibrary(); return; }
+            if (name) { chosenUsages[row.dataset.usage] = name; } else { delete chosenUsages[row.dataset.usage]; }
+          });
+        });
+      });
+      function refreshLibrary() {
+        return call("GET", "/choreographies/usages").then(function (answer) {
+          chosenUsages = answer.status === "ok" ? answer.usages : {};
+          return call("GET", "/choreographies/library");
+        }).then(showLibrary);
+      }
+      function openSaved(name) {
+        call("GET", libraryUrl(name)).then(function (answer) {
+          if (answer.status !== "ok") { say("warning", answer.message); return; }
+          stopSimulation();
+          model = answer.choreography;
+          titleInput.value = answer.title;
+          nameInput.value = answer.name;
+          nameTyped = true;
+          keepName();
+          changed(true);
+          say("", "");
+          window.scrollTo({top: 0, behavior: "smooth"});
+        });
+      }
+      function askRename(item, actions) {
+        if (actions.querySelector("input")) { return; }
+        var input = document.createElement("input");
+        input.type = "text";
+        input.className = "form-control form-control-sm d-inline-block mr-1";
+        input.style.width = "12rem";
+        input.maxLength = 40;
+        input.placeholder = texts["new-name"];
+        input.value = item.name;
+        var ok = linkButton("OK", function () {
+          call("POST", libraryUrl(item.name, "rename"), {to: input.value.trim()}).then(function (answer) {
+            if (answer.status !== "ok") { say("warning", answer.message); return; }
+            if (nameInput.value === item.name) { nameInput.value = answer.name; keepName(); }
+            refreshLibrary();
+          });
+        });
+        actions.insertBefore(ok, actions.firstChild);
+        actions.insertBefore(input, ok);
+        input.focus();
+      }
+      saveButton.addEventListener("click", function () {
+        var name = nameInput.value.trim();
+        // One save at a time (a double click would send two).
+        saveButton.disabled = true;
+        call("PUT", libraryUrl(name || "-"), {title: titleInput.value.trim(), choreography: model}).then(function (answer) {
+          saveButton.disabled = false;
+          if (answer.status !== "ok") { say("warning", answer.message); return; }
+          say("success", texts.saved + " " + answer.resource);
+          nameTyped = true;
+          keepName();
+          refreshLibrary();
+        });
+      });
+
+      render();
+      rest();
+      showSaveButton();
+      refreshLibrary();
+    })();
+  </script>
+{% endblock %}

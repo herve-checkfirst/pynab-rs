@@ -1,0 +1,17 @@
+# Mise à jour de nabz lancée par la page Mise à jour de nabweb-rs (par sudo : règle
+# « systemctl start --no-block nabweb-upgrade.service » de nabweb.sudoers) : hors de
+# l'interface, elle survit à son redémarrage. nabz-upgrade télécharge la dernière version
+# publiée, vérifie sa signature et ses sommes, l'installe et revient en arrière si les
+# services ne repartent pas ; son journal est /var/log/nabz-upgrade.log, et il ne laisse
+# passer qu'une mise à jour à la fois (verrou /run/nabz-upgrade.lock). En root : elle remplace
+# binaires, unités et site nginx. Posée par installer-paquet.sh.
+[Unit]
+Description=Nabaztag upgrade (nabz-upgrade, from the web interface)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/bin/nabz-upgrade installer
+TimeoutStartSec=1h

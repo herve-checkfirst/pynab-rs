@@ -1,0 +1,47 @@
+# nabd in Rust, in place of pynab's nabd (nabd.service + nabd.socket).
+#
+# Switch:   systemctl disable nabd.service nabd.socket
+#           systemctl enable --now nabd-rs.service    (stops both, Conflicts)
+# Rollback: systemctl disable --now nabd-rs.service
+#           systemctl enable --now nabd.socket nabd.service
+#
+# Root: the LEDs need /dev/mem (DMA), the button the GPIO, the ears and the
+# NFC reader their devices, and the triple click halts the rabbit.
+[Unit]
+Description=Nabaztag main daemon (Rust)
+After=postgresql.service
+Before=nabz.service nabweb.service nabblockly.service
+Conflicts=nabd.service nabd.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+User=root
+ExecStart=/opt/nabz/bin/nabd-rs run --pidfile /run/nabd.pid
+# A take of the microphone check pauses tagtagtag-mixerd (SIGSTOP): if
+# nabd-rs stops meanwhile, mixerd runs again (nothing if it is not running).
+# $$ is a $ for the shell.
+ExecStopPost=-/bin/sh -c 'pid=$$(cat /run/tagtagtag-mixerd.pid 2>/dev/null) && kill -CONT "$$pid" 2>/dev/null; exit 0'
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+# Keeps /dev/mem, the GPIO, /dev/ear*, /dev/nfc0, aplay, arecord and amixer
+# (same /dev/snd), curl, ip, halt and reboot working, and nabz-kws (voice
+# commands, microphone check, /opt/nabz) runnable. ProtectSystem=full
+# leaves /var and /run writable: mixer.conf of tagtagtag-mixerd
+# (/var/lib/tagtagtag-sound) and the microphone channel (/var/lib/nabz).
+# No ProtectKernelTunables: the button unexports its GPIO in /sys. No
+# restrictive CapabilityBoundingSet: not tested on the rabbit.
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+# The whole unit, children included: nabd-rs (~3 MB) and nabz-kws while
+# listening (~10 MB at most).
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,187 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2021-05-30 14:25+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: templates/nabweatherd/animations_help.html:5
+#: templates/nabweatherd/settings.html:6
+msgid "Weather"
+msgstr "Météo"
+
+#: templates/nabweatherd/animations_help.html:11
+#: templates/nabweatherd/settings.html:9
+msgid "The weather forecast visual animations"
+msgstr "Les animations visuelles Météo"
+
+#: templates/nabweatherd/animations_help.html:17
+msgid "Sunshine"
+msgstr "Soleil"
+
+#: templates/nabweatherd/animations_help.html:18
+msgid "Rain"
+msgstr "Pluie"
+
+#: templates/nabweatherd/animations_help.html:19
+msgid "Cloudy"
+msgstr "Nuages"
+
+#: templates/nabweatherd/animations_help.html:22
+msgid "Thunderstorm"
+msgstr "Orage"
+
+#: templates/nabweatherd/animations_help.html:23
+msgid "Snow"
+msgstr "Neige"
+
+#: templates/nabweatherd/animations_help.html:24
+#: templates/nabweatherd/settings.html:41
+msgid "Rain alert"
+msgstr "Alerte pluie"
+
+#: templates/nabweatherd/rfid-data.html:3
+msgid "Day"
+msgstr "Jour"
+
+#: templates/nabweatherd/rfid-data.html:7
+#: templates/nabweatherd/settings.html:63
+msgid "Today"
+msgstr "Aujourd'hui"
+
+#: templates/nabweatherd/rfid-data.html:11
+#: templates/nabweatherd/settings.html:64
+msgid "Tomorrow"
+msgstr "Demain"
+
+#: templates/nabweatherd/settings.html:9
+msgid "The "
+msgstr "L'"
+
+#: templates/nabweatherd/settings.html:9
+msgid "visual animation"
+msgstr "animation visuelle"
+
+#: templates/nabweatherd/settings.html:9
+msgid ""
+" can display, if available, a rain alert (blue blinking means get an "
+"umbrella, nothing will be displayed otherwise), the current weather forecast "
+"or both."
+msgstr ""
+" peut vous donner, si l'information est disponible, une alerte pluie (si "
+"cela clignote bleu c'est qu'il va pleuvoir dans l'heure), les prévisions "
+"pour les prochaines heures ou les deux."
+
+#: templates/nabweatherd/settings.html:10
+msgid "You can also "
+msgstr "Vous pouvez aussi "
+
+#: templates/nabweatherd/settings.html:10
+msgid "Speech recognition"
+msgstr "Reconnaissance vocale"
+
+#: templates/nabweatherd/settings.html:10
+msgid "ask your rabbit"
+msgstr "demander à votre lapin"
+
+#: templates/nabweatherd/settings.html:10
+msgid " by saying for example <q>What is the weather forecast for today ?</q>."
+msgstr " en disant par exemple <q>Météo</q>."
+
+#: templates/nabweatherd/settings.html:12
+msgid "Location"
+msgstr "Localisation"
+
+#: templates/nabweatherd/settings.html:14
+msgid "City, Zip code, Country"
+msgstr "Ville, code postal, pays"
+
+#: templates/nabweatherd/settings.html:21
+msgid "Search..."
+msgstr "Rechercher..."
+
+#: templates/nabweatherd/settings.html:26
+msgid "Unit"
+msgstr "Unité"
+
+#: templates/nabweatherd/settings.html:29
+msgid "Celsius"
+msgstr "Celsius"
+
+#: templates/nabweatherd/settings.html:30
+msgid "Farenheit"
+msgstr "Farenheit"
+
+#: templates/nabweatherd/settings.html:31
+msgid "Kelvin"
+msgstr "Kelvin"
+
+#: templates/nabweatherd/settings.html:37
+msgid "Visual animation"
+msgstr "Information visuelle"
+
+#: templates/nabweatherd/settings.html:40
+msgid "Current weather forecast"
+msgstr "Prévision météo"
+
+#: templates/nabweatherd/settings.html:42
+msgid "Both"
+msgstr "Les deux"
+
+#: templates/nabweatherd/settings.html:43
+msgid "No visual animation"
+msgstr "Aucune information visuelle"
+
+#: templates/nabweatherd/settings.html:49
+msgid "Forecast frequency"
+msgstr "Fréquence de prévision"
+
+#: templates/nabweatherd/settings.html:52
+msgid "Every hour"
+msgstr "Toutes les heures"
+
+#: templates/nabweatherd/settings.html:53
+msgid "Every two to three hours"
+msgstr "Toutes les deux à trois heures"
+
+#: templates/nabweatherd/settings.html:54
+msgid "At wake up and at bedtime"
+msgstr "Au lever et au coucher"
+
+#: templates/nabweatherd/settings.html:55
+msgid "None"
+msgstr "Aucune"
+
+#: templates/nabweatherd/settings.html:61
+msgid "Forecast"
+msgstr "Prévision"
+
+#: templates/nabweatherd/settings.html:72
+msgid "Save"
+msgstr "Enregistrer"
+
+#: templates/nabweatherd/settings.html:73
+msgid "Reset"
+msgstr "Annuler"
+
+#: templates/nabweatherd/settings.html:122
+msgid "Unknown server error"
+msgstr "Erreur inconnue du serveur"
+
+msgid "Location in use"
+msgstr "Ville utilisée"
+
+msgid "Change location"
+msgstr "Changer de ville"

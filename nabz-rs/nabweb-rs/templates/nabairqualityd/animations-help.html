@@ -1,0 +1,26 @@
+{#- Port of nabairqualityd/templates/nabairqualityd/animations_help.html. #}
+{% extends "help-base.html" %}
+
+{% block subtitle %}{{ lang.t("Air quality") }}{% endblock %}
+{% block content %}
+     <div class="row justify-content-center">
+      <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
+        <div class="card" id="nabairqualityd-animations">
+          <div class="card-header">
+            <h5 class="card-title">{{ lang.t("The air quality visual animations") }}</h5>
+          </div>
+
+          <div class="card-body">
+            <table class="table">
+              <tr>
+                <td>{{ lang.t("Bad") }}<img class="img-fluid" src="/static/nabweb/images/air_bad.gif"></td>
+                <td>{{ lang.t("Moderate") }}<img class="img-fluid" src="/static/nabweb/images/air_middle.gif"></td>
+                <td>{{ lang.t("Good") }}<img class="img-fluid" src="/static/nabweb/images/air_ok.gif"></td>
+              </tr>
+            </table>
+          </div>
+
+        </div>
+     </div>
+    </div>
+{% endblock %}

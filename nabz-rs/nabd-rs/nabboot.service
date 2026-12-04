@@ -1,0 +1,16 @@
+# LED au démarrage (magenta), LED système éteinte, pilote du lecteur NFC/RFID : ce que
+# faisait nabboot de pynab (nabboot/nabboot.py), par nabd-rs. Même nom que l'unité de pynab,
+# qu'elle masque depuis /etc/systemd/system ; avant nabd-rs (Before=), qui ouvre les mêmes LED.
+# L'extinction des LED à l'arrêt est faite par nabboot.shutdown
+# (/lib/systemd/system-shutdown/nabboot), à la toute fin de l'arrêt.
+[Unit]
+Description=Nabaztag boot script, initializing leds (nabd-rs boot)
+Before=nabd-rs.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/bin/nabd-rs boot start
+
+[Install]
+WantedBy=multi-user.target
