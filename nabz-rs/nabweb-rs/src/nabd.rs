@@ -240,9 +240,13 @@ pub mod tests {
     }
 
     /// A free port with nobody listening.
-    pub async fn closed_port() -> std::io::Result<String> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        Ok(listener.local_addr()?.to_string())
+    /// An address where nothing listens: the socket stays bound (without
+    /// listening) while the test holds it, so that no other test running
+    /// at the same time takes the port, and a connection is refused.
+    pub fn closed_port() -> std::io::Result<(String, tokio::net::TcpSocket)> {
+        let socket = tokio::net::TcpSocket::new_v4()?;
+        socket.bind("127.0.0.1:0".parse().map_err(std::io::Error::other)?)?;
+        Ok((socket.local_addr()?.to_string(), socket))
     }
 
     #[tokio::test]
@@ -305,7 +309,8 @@ pub mod tests {
 
     #[tokio::test]
     async fn errors_of_python() -> anyhow::Result<()> {
-        let closed = Nabd::new(&closed_port().await?);
+        let (address, _bound) = closed_port()?;
+        let closed = Nabd::new(&address);
         let error = closed
             .request(json!({"type": "test"}), Duration::from_secs(1), false)
             .await;

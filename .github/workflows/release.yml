@@ -25,6 +25,8 @@ jobs:
       # git plutôt qu'une action : rien à épingler de plus (dépôt public).
       - name: Code
         run: |
+          # Le dossier du conteneur n'appartient pas à son utilisateur : git le refuse sinon.
+          git config --global --add safe.directory "$PWD"
           git init -q .
           git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
