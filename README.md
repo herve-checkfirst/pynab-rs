@@ -13,7 +13,7 @@ pour une fraction de la mémoire :
 |---|---|---|
 | nabd (matériel, protocole) | 157 Mo avec la voix, 18 Mo sans | **2,3 Mo** (`nabd-rs`) |
 | 14 services (horloge, météo, radio…) | ≈ 239 Mo, 14 processus | **4 Mo**, un processus (`nabz`) |
-| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 90 Mo** |
+| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 60 Mo** |
 
 **La documentation pour les propriétaires de lapins est dans [docs/](docs/README.md)** :
 interface web et mot de passe, réglage du micro, Telegram, commandes vocales, messages,
