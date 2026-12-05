@@ -9,7 +9,8 @@ synthèse neutre ; le lapin va les y chercher régulièrement.
 
 ## Le serveur de messages
 
-Le serveur de messages est un service à part, hors de ce dépôt, tenu par un administrateur. Il
+Le serveur de messages est un service à part, tenu par un administrateur ; son code est dans le
+dossier [nabz-voix](../nabz-voix/README.md) de ce dépôt (Docker, synthèse vocale Piper). Il
 connaît les lapins inscrits, reçoit les textes, prépare la parole, et la garde jusqu'à ce que le
 lapin destinataire vienne la chercher. Plusieurs lapins inscrits sur le même serveur peuvent
 s'écrire.

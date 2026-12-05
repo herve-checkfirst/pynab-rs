@@ -193,7 +193,7 @@ FIN
 cat > outils/curl <<'FIN'
 #!/bin/sh
 # https://forge.test/X sert $FORGE/X (refusé sans --proto =https et --proto-redir =https ;
-# lent si « curl-lent » existe) ; http://127.0.0.1/ répond, sauf si « web-en-panne » existe.
+# lent si « curl-lent » existe) ; http://127.0.0.1/login répond, sauf si « web-en-panne » existe.
 protocoles=0 sortie=- url=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -207,7 +207,7 @@ while [ $# -gt 0 ]; do
 done
 echo "curl $url" >> "$RACINE/appels"
 case $url in
-  http://127.0.0.1/) [ ! -e "$RACINE/web-en-panne" ] ;;
+  http://127.0.0.1/login) [ ! -e "$RACINE/web-en-panne" ] ;;
   https://forge.test/*)
     [ "$protocoles" -eq 2 ] || { echo "faux curl : --proto =https manquant" >&2; exit 99; }
     if [ -e "$RACINE/curl-lent" ] && [ "$sortie" != - ]; then
@@ -310,7 +310,7 @@ verifie "grep -E \"restart (nabd-rs|nabz)\" \$RACINE/appels | tr \"\\n\" \" \" |
   "nabd-rs redémarré avant nabz"
 verifie "grep -q \"show -p NRestarts --value nabz.service\" \$RACINE/appels && [ \$(grep -c \"is-active --quiet nabz.service\" \$RACINE/appels) -eq 3 ]" \
   "contrôle : NRestarts et trois mesures"
-verifie "grep -qx \"curl http://127.0.0.1/\" \$RACINE/appels" "contrôle : requête à l interface"
+verifie "grep -qx \"curl http://127.0.0.1/login\" \$RACINE/appels" "contrôle : requête à la page de connexion (ouverte malgré un mot de passe)"
 verifie "tar -xOf \$RACINE/var/backups/nabz-0.1.0/fichiers.tar opt/nabz/bin/nabz | grep -q ancien" \
   "sauvegarde de la 0.1.0 dans /var/backups/nabz-0.1.0"
 verifie "[ \$(stat -c %a \$RACINE/var/backups/nabz-0.1.0) = 700 ] && [ \$(stat -c %a \$RACINE/var/backups/nabz-0.1.0/fichiers.tar) = 600 ]" \

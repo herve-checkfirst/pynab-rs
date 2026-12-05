@@ -67,7 +67,7 @@ CURL=${CURL:-curl}
 VERIFIER_SIGNATURE=${VERIFIER_SIGNATURE:-$RACINE/opt/nabz/bin/nabweb-rs verify-signature}
 ATTENTE=${ATTENTE:-5}
 MESURES=${MESURES:-4}
-URL_WEB=${URL_WEB:-http://127.0.0.1/}
+URL_WEB=${URL_WEB:-http://127.0.0.1/login}
 export RACINE SYSTEMCTL VISUDO
 # Journal lisible par nabweb (page Mise à jour) ; les sauvegardes sont en 0600 (sauvegarder).
 umask 022
@@ -354,7 +354,9 @@ redemarrages() {
 
 # Les services tiennent-ils ? MESURES mesures espacées de ATTENTE secondes : tous actifs à
 # chaque fois, aucun redémarrage automatique entre la première et la dernière ; puis une
-# requête à l'interface à travers nginx (elle démarre nabweb.service), qui doit répondre.
+# requête à l'interface à travers nginx (elle démarre nabweb.service), qui doit répondre : la
+# page de connexion, seule ouverte quand un mot de passe protège l'interface (/ répond alors
+# 401, ce qui faisait revenir en arrière une mise à jour saine).
 services_sains() {
   avant=$(redemarrages)
   mesure=0
@@ -510,7 +512,7 @@ installer() {
   if services_sains; then
     echo "Retour à la version $installee fait"
   else
-    echo "Retour à la version $installee fait, mais des services ne repartent pas : $(services) nabweb.socket"
+    echo "Retour à la version $installee fait, mais le contrôle des services échoue (voir plus haut)"
   fi
   return 1
 }

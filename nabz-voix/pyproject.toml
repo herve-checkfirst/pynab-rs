@@ -1,0 +1,33 @@
+[project]
+license = "GPL-3.0-or-later"
+name = "nabz-voix"
+version = "0.1.0"
+description = "Serveur de voix des Nabaztag : messages synthétisés avec Piper, enrôlement des lapins par jeton."
+requires-python = ">=3.11"
+dependencies = [
+    "click==8.1.7",
+    "fastapi==0.115.6",
+    "omegaconf==2.3.0",
+    "uvicorn==0.34.0",
+]
+
+[project.optional-dependencies]
+synthese = ["piper-tts==1.8.0"]
+test = ["pytest==8.3.4", "httpx==0.28.1"]
+
+[project.scripts]
+nabz-voix = "nabz_voix.cli:cli"
+
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

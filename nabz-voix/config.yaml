@@ -1,0 +1,27 @@
+# Configuration de nabz-voix (omegaconf). Les valeurs écrites ${oc.env:NOM,défaut} peuvent être
+# remplacées par la variable d'environnement NOM.
+donnees: ${oc.env:NABZ_VOIX_DONNEES,/data}       # base SQLite et fichiers audio
+voix: ${oc.env:NABZ_VOIX_VOIX,/voix/fr_FR-siwis-medium.onnx}  # voix Piper (.onnx et .onnx.json)
+tons:                    # réglages Piper de chaque ton d'un message (défaut : normal)
+  normal: {length_scale: 1.0, noise_scale: 0.667, noise_w_scale: 0.8}
+  enjoue: {length_scale: 0.9, noise_scale: 0.8, noise_w_scale: 0.9}
+  calme: {length_scale: 1.15, noise_scale: 0.5, noise_w_scale: 0.6}
+messages:
+  longueur_max: 300      # caractères d'un message ou d'une annonce
+  duree_vie_jours: 7     # tout message (remis ou non) et toute annonce sont supprimés après
+enrolement:
+  validite_heures: 24    # durée de vie d'un code d'enrôlement
+  essais_max: 5          # échecs tolérés par adresse IP…
+  fenetre_minutes: 15    # …sur cette durée
+envoi:                   # messages et annonces qu'un lapin peut demander
+  max_par_heure: 20
+  max_par_jour: 60
+public:
+  port: 8080
+  taille_max_octets: 16384   # corps de requête refusé au-delà
+  # Réseaux du proxy inverse, en notation CIDR (celui de son réseau Docker, par exemple) : seules
+  # ces adresses peuvent fixer X-Real-IP. Vide : l'adresse de connexion est celle du client.
+  reseaux_proxy: []
+admin:
+  port: 8081
+  jeton: ${oc.env:NABZ_VOIX_JETON_ADMIN}   # secret, dans secrets/voix.env
