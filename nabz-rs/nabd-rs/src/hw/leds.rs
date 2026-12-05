@@ -1,6 +1,5 @@
 //! LEDs: a thread applies the colours and makes some LEDs pulse (fade in
-//! and out), like LedsSoft of pynab (nabd/leds.py, 100 ms steps for the
-//! NeoPixel strip).
+//! and out), like LedsSoft of pynab (nabd/leds.py), along a cosine.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -17,8 +16,10 @@ pub const RIGHT: usize = 3;
 pub const BOTTOM: usize = 4;
 pub const COUNT: usize = ws281x_sys::COUNT;
 
-const PULSING_RATE: Duration = Duration::from_millis(100);
-const PULSING_STEPS: f32 = 10.0;
+/// A pulse: 2 s from black to the colour, 2 s back, in 50 ms steps. The
+/// 10 linear steps of pynab showed visible jumps (pynab #458).
+const PULSING_RATE: Duration = Duration::from_millis(50);
+const PULSING_STEPS: u16 = 40;
 
 /// What drives the strip (the hardware, or a recorder in tests).
 pub trait Driver: Send + 'static {
@@ -52,49 +53,31 @@ enum Command {
     Close(mpsc::Sender<()>),
 }
 
-/// One LED fading in and out to a colour.
+/// One LED fading in and out to a colour, along a cosine: slow near black
+/// and near the colour, like breathing (a linear ramp only touches the
+/// colour for one short step, which looks dimmer).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pulse {
-    target: [f32; 3],
-    current: [f32; 3],
-    rising: bool,
+    target: Rgb,
+    /// Step in the cycle: 0 (black) to PULSING_STEPS (the colour) and back.
+    step: u16,
 }
 
 impl Pulse {
-    pub fn new((r, g, b): Rgb) -> Pulse {
-        Pulse {
-            target: [f32::from(r), f32::from(g), f32::from(b)],
-            current: [0.0; 3],
-            rising: true,
-        }
+    pub fn new(target: Rgb) -> Pulse {
+        Pulse { target, step: 0 }
     }
 
-    /// Next step (same arithmetic as pynab); returns the colour to show.
+    /// Next step; returns the colour to show.
     pub fn step(&mut self) -> Rgb {
-        let reached = |values: [f32; 3], wanted: [f32; 3]| {
-            values.iter().zip(wanted).all(|(v, w)| v.trunc() == w)
-        };
-        if self.rising && reached(self.current, self.target) {
-            self.rising = false;
-        } else if !self.rising && reached(self.current, [0.0; 3]) {
-            self.rising = true;
-        }
-        for (current, target) in self.current.iter_mut().zip(self.target) {
-            let increment = target / PULSING_STEPS;
-            *current = if self.rising {
-                (*current + increment).min(target)
-            } else {
-                (*current - increment).max(0.0)
-            };
-        }
-        // 0-255 floats truncated, as int() in pynab.
+        self.step = (self.step + 1) % (2 * PULSING_STEPS);
+        let angle = std::f32::consts::PI * f32::from(self.step) / f32::from(PULSING_STEPS);
+        let brightness = (1.0 - angle.cos()) / 2.0;
+        // 0.0 ≤ brightness ≤ 1.0: the product stays in 0-255.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let channel = |value: f32| value as u8;
-        (
-            channel(self.current[0]),
-            channel(self.current[1]),
-            channel(self.current[2]),
-        )
+        let channel = |value: u8| (f32::from(value) * brightness).round() as u8;
+        let (r, g, b) = self.target;
+        (channel(r), channel(g), channel(b))
     }
 }
 
@@ -242,13 +225,29 @@ mod tests {
 
     #[test]
     fn pulse_rises_then_falls() {
-        let mut pulse = Pulse::new((0, 255, 255));
-        let colours: Vec<Rgb> = (0..22).map(|_| pulse.step()).collect();
-        assert_eq!(colours[0], (0, 25, 25));
-        assert_eq!(colours[9], (0, 255, 255));
-        // Back down after reaching the colour.
-        assert!(colours[10].1 < 255);
-        assert_eq!(colours[19], (0, 0, 0));
-        assert!(colours[20].1 > 0);
+        let mut pulse = Pulse::new((0, 255, 128));
+        let colours: Vec<Rgb> = (0..2 * PULSING_STEPS + 2).map(|_| pulse.step()).collect();
+        let half = usize::from(PULSING_STEPS);
+        // The colour after 2 s, black after 4 s, then again.
+        assert_eq!(colours[half - 1], (0, 255, 128));
+        assert_eq!(colours[2 * half - 1], (0, 0, 0));
+        assert!(colours[2 * half + 1].1 > 0);
+        // Rising then falling, symmetrical, never jumping by more than a
+        // tenth of the colour.
+        for (step, pair) in colours[..2 * half].windows(2).enumerate() {
+            let (before, after) = (pair[0].1, pair[1].1);
+            assert!(
+                before.abs_diff(after) <= 255 / 10,
+                "step {step}: {before} -> {after}"
+            );
+            if step + 1 < half {
+                assert!(after >= before, "step {step}");
+            } else {
+                assert!(after <= before, "step {step}");
+            }
+        }
+        assert_eq!(colours[half / 2 - 1], colours[half + half / 2 - 1]);
+        // Slow near black: the first step is tiny (cosine, not linear).
+        assert!(colours[0].1 <= 2);
     }
 }

@@ -243,8 +243,8 @@ pieges() {
   trap 'exit 143' TERM
 }
 
-# Retire un chemin remplacé par une version (relatif à RACINE), seulement sous PREFIXES ou
-# dans FICHIERS (avec ses restes .nouveau et .ancien).
+# Retire un chemin remplacé par une version (relatif à RACINE), seulement sous PREFIXES, dans
+# FICHIERS, ou un son ajouté par l'archive (avec ses restes .nouveau et .ancien).
 retirer() {
   case $1 in
     '' | / | *'/../'* | */.. | *'/./'* | */.) echo "chemin refusé : « $1 »" >&2; return 1 ;;
@@ -259,6 +259,11 @@ retirer() {
       "$fichier" | "$fichier.nouveau" | "$fichier.ancien") rm -f "$RACINE$1"; return 0 ;;
     esac
   done
+  # Les sons ajoutés par l'archive (paquet/sons-paquet.txt) : des fichiers seulement.
+  case $1 in
+    /opt/pynab/nab*/sounds/*.mp3 | /opt/pynab/nab*/sounds/*.mp3.nouveau | /opt/pynab/nab*/sounds/*.mp3.ancien)
+      rm -f "$RACINE$1"; return 0 ;;
+  esac
   echo "chemin hors des dossiers de nabz, non retiré : $1" >&2
   return 1
 }

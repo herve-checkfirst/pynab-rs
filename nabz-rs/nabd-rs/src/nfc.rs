@@ -13,8 +13,11 @@
 //!                               protocol only, without selecting)
 //!
 //! A write request (rfid_write packet) interrupts discovery or removal
-//! detection: select the tag, write, then discover again (which reports
-//! the tag with its new data).
+//! detection: select the tag, write, then wait for its removal as after a
+//! read. Discovering again would report the written tag as a new one, and
+//! the services would run its new action at once: the sleep tag put the
+//! rabbit to sleep while it was being written (pynab #389). A failed write
+//! goes back to discovery.
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -503,7 +506,9 @@ impl Fsm {
         loop {
             self.go_idle()?;
             if let Some(request) = self.writes.pop_front() {
-                self.write(request)?;
+                if let Some(tag) = self.write(request)? {
+                    self.wait_removal(&tag)?;
+                }
                 continue;
             }
             self.discover(ALL_PROTOCOLS, DISCOVER_SELECT)?;
@@ -578,7 +583,7 @@ impl Fsm {
         let mut deadline = Instant::now() + REMOVED_TIMEOUT;
         loop {
             if !self.writes.is_empty() {
-                // Written then discovered again: reported with its new data.
+                // Written, then its removal waited for again (run).
                 return Ok(());
             }
             let now = Instant::now();
@@ -657,7 +662,8 @@ impl Fsm {
 
     /// Selects the tag of a write request, writes, answers. Only the
     /// errors of the device are returned: a bad request or tag answers false.
-    fn write(&mut self, request: WriteRequest) -> Result<()> {
+    /// Writes a tag; the tag if it was written (it is still on the nose).
+    fn write(&mut self, request: WriteRequest) -> Result<Option<Tag>> {
         if !valid_uid_length(request.kind, request.id.len()) {
             tracing::error!(
                 kind = request.kind,
@@ -665,7 +671,7 @@ impl Fsm {
                 "NFC: invalid UID to write"
             );
             let _ = request.done.send(false);
-            return Ok(());
+            return Ok(None);
         }
         let mut payload = vec![request.kind];
         if is_iso14443a(request.kind) {
@@ -677,7 +683,7 @@ impl Fsm {
         let selected = loop {
             if request.done.is_closed() {
                 tracing::info!("NFC: write abandoned (tag not found in time)");
-                return Ok(());
+                return Ok(None);
             }
             match self.message(TICK)? {
                 Some((SELECTED_TAG, payload)) => match parse_tag(&payload) {
@@ -685,7 +691,7 @@ impl Fsm {
                     Err(error) => {
                         tracing::warn!(%error, "NFC: unreadable tag to write");
                         let _ = request.done.send(false);
-                        return Ok(());
+                        return Ok(None);
                     }
                 },
                 Some((kind, _)) => tracing::debug!(kind, "NFC: unexpected message while selecting"),
@@ -701,7 +707,7 @@ impl Fsm {
             }
         };
         let _ = request.done.send(written);
-        Ok(())
+        Ok(written.then_some(selected))
     }
 
     /// ST25TB: blocks from 7 (each write is unanswered), then a read of the
@@ -815,6 +821,8 @@ mod tests {
         inputs: mpsc::Sender<Input>,
         socket: UnixStream,
         fsm: std::thread::JoinHandle<Result<()>>,
+        /// What the reader reports to the services.
+        events: tokio::sync::mpsc::UnboundedReceiver<Detection>,
     }
 
     impl Device {
@@ -822,7 +830,7 @@ mod tests {
             let (ours, socket) = UnixStream::pair()?;
             socket.set_read_timeout(Some(Duration::from_secs(5)))?;
             let (inputs, receiver) = mpsc::channel();
-            let (events, _) = tokio::sync::mpsc::unbounded_channel();
+            let (events, reported) = tokio::sync::mpsc::unbounded_channel();
             let mut fsm = Fsm {
                 output: File::from(OwnedFd::from(ours)),
                 inputs: receiver,
@@ -835,12 +843,18 @@ mod tests {
                 inputs,
                 socket,
                 fsm,
+                events: reported,
             })
         }
 
         /// Type of the next message sent to the device.
         fn request(&mut self) -> Result<u8> {
             Ok(read_message(&mut self.socket)?.0)
+        }
+
+        /// The next message sent to the device, with its payload.
+        fn request_with_payload(&mut self) -> Result<(u8, Vec<u8>)> {
+            read_message(&mut self.socket)
         }
 
         fn answer(&self, kind: u8, payload: &[u8]) -> Result<()> {
@@ -891,6 +905,52 @@ mod tests {
         assert_eq!(device.request()?, IDLE_MODE_REQUEST);
         device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
         assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// pynab #389: a written tag is not reported as a new tag (the sleep
+    /// tag put the rabbit to sleep while it was written); the reader waits
+    /// for its removal, as after a read.
+    #[test]
+    fn tag_ecrit_n_est_pas_redecouvert() -> Result<()> {
+        let st25tb = [17, 1, 2, 3, 4, 5, 0x1B, 2, 0xD0];
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        let written = device.write(TYPE_ST25TB, st25tb[1..].to_vec())?;
+        assert_eq!(device.request()?, SELECT_TAG);
+        device.answer(SELECTED_TAG, &st25tb)?;
+        // Blocks written (unanswered frames), then the system block read.
+        loop {
+            let (kind, payload) = device.request_with_payload()?;
+            assert_eq!(kind, TRANSCEIVE_FRAME_REQUEST);
+            match payload.get(5) {
+                Some(0x09) => device.answer(TRANSCEIVE_FRAME_RESPONSE, &[0, 0, 0])?,
+                Some(0x08) => {
+                    device.answer(
+                        TRANSCEIVE_FRAME_RESPONSE,
+                        &[6, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF],
+                    )?;
+                    break;
+                }
+                other => anyhow::bail!("unexpected frame {other:?}"),
+            }
+        }
+        assert_eq!(written.blocking_recv(), Ok(true));
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        // Removal detection: its protocol only, without selecting.
+        let (kind, payload) = device.request_with_payload()?;
+        assert_eq!(kind, DISCOVER_MODE_REQUEST);
+        assert_eq!(payload.last(), Some(&0));
+        assert_eq!(
+            payload.get(..8),
+            Some(&protocol_mask(TYPE_ST25TB).to_le_bytes()[..])
+        );
+        // Lifted: only its removal is reported.
+        let removed = device.events.blocking_recv();
+        assert_eq!(removed.as_ref().map(|d| d.removed), Some(true));
+        assert!(device.events.try_recv().is_err());
         assert!(device.close());
         Ok(())
     }

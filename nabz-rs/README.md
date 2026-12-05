@@ -54,7 +54,11 @@ celle d'aujourd'hui) ; tai chi et humeurs sont planifiés au démarrage même sa
 aqicn.org est interrogé en HTTPS ; la boule magique rend la main après 10 s si le bouton n'est
 pas relâché ; `/dormir` et `/reveiller` du bot passent outre l'horaire de l'horloge, comme le tag
 dodo ; la radio répond à la commande vocale « radio » (`nabradio/play`, absente de pynab) en
-jouant le flux du premier tag radio (ordre des identifiants), et ne fait rien sans flux.
+jouant le flux du premier tag radio (ordre des identifiants), et ne fait rien sans flux. Météo
+(pynab #371, #442, #292) : une description du ciel inconnue se rabat sur le pictogramme de
+Météo-France (`p14bisj`…), sinon le jour et la température sont dits sans le ciel ; la pluie
+dans l'heure n'est demandée que si `position.rain_product_available` vaut 1 ; une prévision
+qui n'a pas pu être téléchargée est annoncée (`no-data-error.mp3`).
 
 Fuseau horaire : celui de `/etc/timezone`, comme nabclockd ; la base des fuseaux du système
 d'abord, celle embarquée par jiff en secours (changement d'heure toujours juste).
@@ -92,7 +96,10 @@ repos ; la palette 7 des chorégraphies (hors de la liste, plantage en Python) e
 tirée au hasard ; une demande de sommeil en attente derrière d'autres ne boucle plus ; un triple
 clic éteint le lapin même pendant une radio ; une demande d'écriture de tag mal formée reçoit une
 erreur au lieu d'arrêter la file ; les étiquettes ID3v2 sont sautées avant le décodage (symphonia
-échouait sur celles des jingles de la radio).
+échouait sur celles des jingles de la radio) ; un tag écrit n'est pas redécouvert : le lecteur
+attend son retrait, sans l'annoncer de nouveau (pynab #389, le tag dodo endormait le lapin dès
+son écriture) ; la respiration des LED suit un cosinus en 40 paliers de 50 ms, 2 s dans chaque
+sens (pynab #458 : 10 paliers linéaires visibles).
 
 `nabd-rs test leds|ears|sound FICHIER|button|nfc` vérifie le matériel à la main, nabd arrêté.
 

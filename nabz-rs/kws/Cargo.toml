@@ -1,6 +1,6 @@
 [package]
 name = "kws"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 description = "Reconnaissance de mots-clés du Nabaztag, embarquée (tract) : caractéristiques, jeu d'entraînement, modèle, écoute"

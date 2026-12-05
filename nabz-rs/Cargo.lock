@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "nabd-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1441,7 +1441,7 @@ dependencies = [
 
 [[package]]
 name = "nabz"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-wifi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "askama",
@@ -3408,7 +3408,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
 ]

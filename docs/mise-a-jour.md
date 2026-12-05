@@ -39,8 +39,9 @@ Comptez quelques minutes. Le lapin reste branché pendant ce temps ; si le coura
 voir [Reprise après une coupure](#reprise-après-une-coupure).
 
 La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales et
-nabz-wifi. Elle ne touche ni aux réglages (gardés dans la base), ni aux sons et chorégraphies
-déjà sur le lapin.
+nabz-wifi. Elle ne touche ni aux réglages (gardés dans la base), ni aux chorégraphies, ni aux
+sons déjà sur le lapin, sauf les quelques sons ajoutés depuis l'installation (par exemple les
+sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)).
 
 ## Des versions signées
 
@@ -63,7 +64,8 @@ Les adresses de téléchargement sont toujours en HTTPS.
 Avant d'installer, le lapin garde une copie de la version en place (les deux dernières copies
 sont conservées, dans `/var/backups/`). Après l'installation, il redémarre ses services et les
 surveille pendant 20 secondes : chaque service doit rester actif sans redémarrer en boucle, et
-l'interface web doit répondre.
+l'interface web doit répondre (sa page de connexion, ouverte même quand un mot de passe protège
+l'interface).
 
 Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page affiche
 alors en rouge la dernière ligne du journal, de la forme « Échec à l'étape n : … ».

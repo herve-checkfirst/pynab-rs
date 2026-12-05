@@ -1,6 +1,6 @@
 [package]
 name = "ws281x-sys"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 description = "LED du Nabaztag (WS2812 sur GPIO 13) : rpi_ws281x compilé depuis les sources, interface sûre"

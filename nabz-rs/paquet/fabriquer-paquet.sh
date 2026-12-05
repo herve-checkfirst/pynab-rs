@@ -12,7 +12,8 @@
 #   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin, share (dont la
 #                                 clé publique des versions, et bascule.sh et la configuration
 #                                 par défaut de nabz-wifi), systemd, systemd-shutdown, nginx,
-#                                 sbin, sudoers, scripts, VERSION, SHA256SUMS du contenu)
+#                                 sbin, sudoers, scripts, pynab (les sons de sons-paquet.txt),
+#                                 VERSION, SHA256SUMS du contenu)
 #   nabz-donnees-VERSION.tar.gz   les sons et chorégraphies (<app>/sounds, <app>/choreographies,
 #                                 à déballer dans /opt/pynab), pour un lapin neuf seulement
 #   SHA256SUMS                    les sommes des deux archives (signées ensuite hors de la CI,
@@ -28,6 +29,9 @@
 # dossier MODELE_KWS) est facultatif : il n'est pas dans le dépôt public (corpus privé). Sans
 # lui, l'archive n'a pas de share/kws : la mise à jour garde le modèle déjà installé sur le
 # lapin, et nabd-rs, sans modèle, désactive les commandes vocales.
+#
+# Les sons ajoutés depuis l'archive des données (sons-paquet.txt, ou le fichier SONS_PAQUET)
+# sont aussi dans celle des programmes : une mise à jour les pose dans /opt/pynab.
 set -eu
 ici=$(cd "$(dirname "$0")" && pwd)
 nabz_rs=$(dirname "$ici")
@@ -37,6 +41,7 @@ binaires=${2:-$nabz_rs/target/arm-unknown-linux-musleabihf/release}
 sortie=${3:-$nabz_rs/target/paquet}
 cle_publique=${CLE_PUBLIQUE:-$ici/signature-versions.pub}
 modele_kws=${MODELE_KWS:-$nabz_rs/kws/modele}
+sons_paquet=${SONS_PAQUET:-$ici/sons-paquet.txt}
 # Même règle que version_valide de nabz-upgrade : trois nombres.
 case $version in
   '' | *[!0-9.]* | .* | *. | *..*) echo "usage : $0 VERSION (ex. 0.2.0) [BINAIRES] [SORTIE]" >&2; exit 2 ;;
@@ -87,6 +92,18 @@ cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" "$p
 cp "$nabz_rs/nabweb-rs/nabweb.sudoers" "$p/sudoers/nabweb"
 cp "$nabz_rs/nabweb-rs/nabweb-password.sudoers" "$p/sudoers/nabweb-password"
 cp "$nabz_rs/nabweb-rs/nabweb-volume.sudoers" "$p/sudoers/nabweb-volume"
+# Sons ajoutés depuis l'archive des données (sons-paquet.txt) : dans pynab/, au chemin
+# qu'ils auront sous /opt/pynab.
+grep -v -e '^#' -e '^$' "$sons_paquet" | while read -r son; do
+  case $son in
+    nab*/sounds/*.mp3) ;;
+    *) echo "sons-paquet.txt : chemin refusé : $son" >&2; exit 1 ;;
+  esac
+  case $son in *..* | *' '*) echo "sons-paquet.txt : chemin refusé : $son" >&2; exit 1 ;; esac
+  [ -f "$depot/$son" ] || { echo "sons-paquet.txt : son absent : $son" >&2; exit 1; }
+  mkdir -p "$p/pynab/$(dirname "$son")"
+  cp "$depot/$son" "$p/pynab/$son"
+done
 cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/postgresql-nabz.conf" "$p/"
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"

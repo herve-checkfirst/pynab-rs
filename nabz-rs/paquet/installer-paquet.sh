@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installe une archive de nabz déballée (faite par fabriquer-paquet.sh) : binaires, fichiers
 # statiques, modèle des commandes vocales (s'il y est), clé publique des versions, unités systemd, site
-# nginx, aides et règles sudo, et les fichiers de nabz-wifi. Employé par nabz-upgrade (mise à jour) et install.sh (lapin
+# nginx, aides et règles sudo, les fichiers de nabz-wifi, et les sons ajoutés depuis l'archive
+# des données (pynab/, posés dans /opt/pynab). Employé par nabz-upgrade (mise à jour) et install.sh (lapin
 # neuf). En root. Commandes : voir usage() ci-dessous.
 #
 # Crée aussi les dossiers des chorégraphies enregistrées (/opt/pynab/nabchor/…), dont deux
@@ -62,6 +63,12 @@ destinations() {
   echo "nginx/nabz /etc/nginx/sites-enabled/pynab 644"
   for f in "$paquet"/sbin/*; do echo "sbin/${f##*/} /usr/local/sbin/${f##*/} 755"; done
   for f in "$paquet"/sudoers/*; do echo "sudoers/${f##*/} /etc/sudoers.d/${f##*/} 440"; done
+  # Sons ajoutés depuis l'archive des données (paquet/sons-paquet.txt).
+  if [ -d "$paquet/pynab" ]; then
+    (cd "$paquet" && find pynab -type f | LC_ALL=C sort) | while read -r son; do
+      echo "$son /opt/$son 644"
+    done
+  fi
 }
 
 # Vrai si $1 appartient à root et n'est modifiable ni par le groupe ni par les autres.

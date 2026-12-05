@@ -349,7 +349,9 @@ Le statut `"error"` signifie une erreur dans le protocole. `class` et `message` 
 
 ## Paquets `rfid_write`
 
-Utilisés en interne pour la configuration des tags RFID.
+Utilisés en interne pour la configuration des tags RFID. Après une écriture réussie, nabd-rs
+n'annonce pas de nouveau le tag (`rfid_event` `"detected"`) : il attend son retrait, comme
+après une lecture, puis envoie `"removed"`.
 
 ## Paquets `gestalt`, `test`, `config-update` et `shutdown`
 

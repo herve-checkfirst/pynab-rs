@@ -72,7 +72,21 @@ Défauts de pynab corrigés au passage :
 - un triple clic éteint le lapin même pendant la radio ;
 - le volume réglé dans l'interface tient : il passe par le démon du mixer de la carte son, qui
   annulait aussitôt un réglage direct ;
-- la radio répond à une nouvelle commande vocale, « radio ».
+- la radio répond à une nouvelle commande vocale, « radio » ;
+- la météo n'est plus muette devant une description du ciel inconnue : elle se rabat sur le
+  pictogramme de Météo-France, et sinon annonce le jour et la température sans le ciel
+  (pynab #371) ;
+- hors de la métropole (La Réunion…), la météo ne demande plus la pluie dans l'heure, que
+  Météo-France n'y donne pas (pynab #442) ;
+- les sons d'erreur de la météo et de la qualité de l'air existent dans toutes les langues, et
+  le lapin dit quand la météo n'a pas pu être téléchargée (pynab #292, voir
+  [Les sons ajoutés](sons.md)) ;
+- un tag NFC qui vient d'être écrit n'est plus vu comme un nouveau tag : le tag « dormir »
+  n'endort plus le lapin pendant qu'on le configure (pynab #389) ;
+- la respiration des LED est fluide : 40 paliers en cosinus au lieu de 10 paliers linéaires
+  (pynab #458).
+
+Les changements de chaque version sont dans [Les versions](versions.md).
 
 La liste complète, avec les différences voulues de chaque programme, est dans
 [nabz-rs/README.md](../nabz-rs/README.md) et
@@ -81,6 +95,8 @@ Django »).
 
 ## Pour aller plus loin
 
+- [Les versions](versions.md) : ce que change chaque version publiée.
+- [Les sons ajoutés](sons.md) : les sons générés par synthèse vocale, et leurs licences.
 - [README du dépôt](../README.md) : présentation, matériel, branches.
 - [nabz-rs/README.md](../nabz-rs/README.md) : les programmes Rust, la publication des versions.
 - [PROTOCOL.md](../PROTOCOL.md) : le protocole entre `nabd-rs` et les services.

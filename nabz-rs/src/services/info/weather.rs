@@ -29,8 +29,11 @@ const STORMY: &str = r#"{"tempo":25,"colors":[{"left":"000000","center":"0000ff"
 const RAIN_ONE_HOUR: &str = r#"{"tempo":16,"colors":[{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"000000","center":"000000","right":"000000"}]}"#;
 const RAIN_INFO: &str = "nabweatherd_rain";
 
-/// Sky of a Météo-France description: (sound name, animation).
-pub fn sky(description: &str) -> Option<(&'static str, &'static str)> {
+/// A sky: its sound name and its animation.
+type Sky = (&'static str, &'static str);
+
+/// Sky of a Météo-France description.
+pub fn sky(description: &str) -> Option<Sky> {
     Some(match description {
         "Eclaircies" | "Peu nuageux" | "Ciel clair" | "Ensoleillé" => ("sunny", SUNNY),
         "Ciel voilé" | "Ciel voilé nuit" | "Très nuageux" | "Couvert" | "Variable" => {
@@ -72,6 +75,53 @@ pub fn sky(description: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Sky of a Météo-France picture code, e.g. "p14bisj": picture 14, variant
+/// "bis", day ("n": night). The descriptions change (new texts, English
+/// ones, pynab #371); the pictures do not depend on the language. Pictures
+/// with the same number share a sky, except p2 (sunny) and p2bis
+/// ("Variable", cloudy). Ranges as the fork of pynab by Wulfaz classes them.
+pub fn sky_of_icon(icon: &str) -> Option<Sky> {
+    let rest = icon.strip_prefix('p')?;
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (number, rest) = rest.split_at(digits);
+    let number: u8 = number.parse().ok()?;
+    let rest = rest
+        .strip_suffix('j')
+        .or_else(|| rest.strip_suffix('n'))
+        .unwrap_or(rest);
+    if !matches!(rest, "" | "bis" | "ter" | "quater") {
+        return None;
+    }
+    Some(match number {
+        2 if rest == "bis" => ("cloudy", CLOUDY),
+        1..=2 => ("sunny", SUNNY),
+        3..=4 => ("cloudy", CLOUDY),
+        5..=8 => ("foggy", FOGGY),
+        9..=15 | 24..=25 => ("rainy", RAINY),
+        16 | 26..=30 => ("stormy", STORMY),
+        17..=23 => ("snowy", SNOWY),
+        _ => return None,
+    })
+}
+
+/// Sky of a day of the forecast: its description, else its picture.
+fn sky_of_day(day: &Value) -> Option<Sky> {
+    let weather = &day["weather12H"];
+    let description = weather["desc"].as_str().unwrap_or_default();
+    if let Some(found) = sky(description) {
+        return Some(found);
+    }
+    let icon = weather["icon"].as_str().unwrap_or_default();
+    let found = sky_of_icon(icon);
+    tracing::warn!(description, icon, sky = ?found.map(|(name, _)| name), "unknown sky description");
+    found
+}
+
+/// Météo-France has the rain within the hour for this place.
+fn rain_available(forecast: &Value) -> bool {
+    forecast["position"]["rain_product_available"].as_i64() == Some(1)
+}
+
 fn animation(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
@@ -91,9 +141,9 @@ pub struct Settings {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Forecast {
-    /// Description of the sky (Météo-France), today and tomorrow.
-    today: String,
-    tomorrow: String,
+    /// Sky today and tomorrow (None: unknown, the forecast is said without it).
+    today: Option<Sky>,
+    tomorrow: Option<Sky>,
     today_max: i64,
     tomorrow_max: i64,
     rain_within_the_hour: bool,
@@ -138,12 +188,6 @@ impl Weather {
     async fn download(&self, place: (f64, f64)) -> Result<Forecast> {
         let forecast = self.get("forecast", place).await?;
         let day = |index: usize| &forecast["daily_forecast"][index];
-        let description = |index: usize| {
-            day(index)["weather12H"]["desc"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        };
         // Truncated like int() in pynab. (pynab said today's maximum for
         // tomorrow: fixed here.)
         #[allow(clippy::cast_possible_truncation)]
@@ -156,18 +200,24 @@ impl Weather {
             anyhow::bail!("no forecast");
         };
         // Rain within the hour: any five-minute slot not dry (rain != 1).
-        let rain = match self.get("rain", place).await {
-            Ok(rain) => rain["forecast"]
-                .as_array()
-                .is_some_and(|slots| slots.iter().any(|slot| slot["rain"].as_i64() != Some(1))),
-            Err(error) => {
-                tracing::warn!(%error, "rain forecast");
-                false
+        // Only where Météo-France has it (metropolitan France): elsewhere
+        // /rain answers 400 (pynab #442).
+        let rain = if rain_available(&forecast) {
+            match self.get("rain", place).await {
+                Ok(rain) => rain["forecast"]
+                    .as_array()
+                    .is_some_and(|slots| slots.iter().any(|slot| slot["rain"].as_i64() != Some(1))),
+                Err(error) => {
+                    tracing::warn!(%error, "rain forecast");
+                    false
+                }
             }
+        } else {
+            false
         };
         Ok(Forecast {
-            today: description(0),
-            tomorrow: description(1),
+            today: sky_of_day(day(0)),
+            tomorrow: sky_of_day(day(1)),
             today_max,
             tomorrow_max,
             rain_within_the_hour: rain,
@@ -262,9 +312,7 @@ impl Info for Weather {
             _ => None,
         };
         let weather = match kind {
-            "weather_and_rain" | "weather_only" => {
-                sky(&data.today).and_then(|(_, sky)| animation(sky))
-            }
+            "weather_and_rain" | "weather_only" => data.today.and_then(|(_, sky)| animation(sky)),
             _ => None,
         };
         vec![
@@ -283,15 +331,14 @@ impl Info for Weather {
         if settings.place.is_none() {
             return error("no-location-error");
         }
-        let data = data?;
-        let (description, max) = match kind {
-            "today" => (&data.today, data.today_max),
-            "tomorrow" => (&data.tomorrow, data.tomorrow_max),
-            _ => return None,
-        };
-        let Some((sky, _)) = sky(description) else {
-            tracing::warn!(description, "unknown sky");
+        // The forecast could not be downloaded (pynab said nothing).
+        let Some(data) = data else {
             return error("no-data-error");
+        };
+        let (sky, max) = match kind {
+            "today" => (data.today, data.today_max),
+            "tomorrow" => (data.tomorrow, data.tomorrow_max),
+            _ => return None,
         };
         let (max, unit) = if settings.unit == FAHRENHEIT {
             #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
@@ -299,15 +346,17 @@ impl Info for Weather {
         } else {
             (max, "degree")
         };
-        Some(message_packet(
-            Self::NAME,
-            &[
-                format!("nabweatherd/{kind}.mp3"),
-                format!("nabweatherd/sky/{sky}.mp3"),
+        // An unknown sky is left out: the day and its temperature are said.
+        let sky = sky.map(|(sky, _)| format!("nabweatherd/sky/{sky}.mp3"));
+        let audio: Vec<String> = [Some(format!("nabweatherd/{kind}.mp3")), sky]
+            .into_iter()
+            .flatten()
+            .chain([
                 format!("nabweatherd/temp/{max}.mp3"),
                 format!("nabweatherd/{unit}.mp3"),
-            ],
-        ))
+            ])
+            .collect();
+        Some(message_packet(Self::NAME, &audio))
     }
 
     fn requested(&self, event: &Event) -> Option<String> {
@@ -457,8 +506,8 @@ mod tests {
 
     fn forecast(rain: bool) -> Forecast {
         Forecast {
-            today: "Eclaircies".to_owned(),
-            tomorrow: "Averses faibles".to_owned(),
+            today: sky("Eclaircies"),
+            tomorrow: sky("Averses faibles"),
             today_max: 5,
             tomorrow_max: 8,
             rain_within_the_hour: rain,
@@ -477,6 +526,65 @@ mod tests {
         assert_eq!(sky("Averses faibles").map(|(name, _)| name), Some("rainy"));
         assert_eq!(sky("Risque d'orages").map(|(name, _)| name), Some("stormy"));
         assert_eq!(sky("Inconnu"), None);
+    }
+
+    #[test]
+    fn skies_of_icons() {
+        let name = |icon: &str| sky_of_icon(icon).map(|(name, _)| name);
+        for (icon, sky) in [
+            ("p1j", "sunny"),
+            ("p2n", "sunny"),
+            ("p2bisn", "cloudy"),
+            ("p3bisj", "cloudy"),
+            ("p4n", "cloudy"),
+            ("p7bisj", "foggy"),
+            ("p13terj", "rainy"),
+            ("p15n", "rainy"),
+            ("p16j", "stormy"),
+            ("p22tern", "snowy"),
+            ("p24bisj", "rainy"),
+            ("p28n", "stormy"),
+            ("p30quater", "stormy"),
+        ] {
+            assert_eq!(name(icon), Some(sky), "{icon}");
+        }
+        for icon in [
+            "",
+            "p",
+            "p31j",
+            "p0j",
+            "x14j",
+            "p14jx",
+            "p14bisbis",
+            "p-1j",
+            "pj",
+        ] {
+            assert_eq!(name(icon), None, "{icon}");
+        }
+    }
+
+    #[test]
+    fn sky_of_a_day() {
+        let day = |weather: Value| serde_json::json!({"weather12H": weather});
+        let name = |day: &Value| sky_of_day(day).map(|(name, _)| name);
+        // A known description wins over the picture.
+        let variable = day(serde_json::json!({"desc": "Variable", "icon": "p1j"}));
+        assert_eq!(name(&variable), Some("cloudy"));
+        let english = day(serde_json::json!({"desc": "Light showers", "icon": "p12bisj"}));
+        assert_eq!(name(&english), Some("rainy"));
+        assert_eq!(name(&day(serde_json::json!({"desc": "Nouveau"}))), None);
+        assert_eq!(name(&day(Value::Null)), None);
+        assert_eq!(name(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn rain_only_where_available() {
+        let at = |available: Value| serde_json::json!({"position": {"rain_product_available": available}});
+        assert!(rain_available(&at(serde_json::json!(1))));
+        // La Réunion: null, and /rain answers 400.
+        assert!(!rain_available(&at(Value::Null)));
+        assert!(!rain_available(&at(serde_json::json!(0))));
+        assert!(!rain_available(&serde_json::json!({})));
     }
 
     #[test]
@@ -524,6 +632,26 @@ mod tests {
         assert_eq!(
             audio("today", &fahrenheit).map(|audio| audio[2].clone()),
             Some(serde_json::json!("nabweatherd/temp/41.mp3"))
+        );
+        // No forecast: said so.
+        assert_eq!(
+            weather
+                .message("today", None, &settings("nothing"))
+                .map(|message| message["body"][0]["audio"].clone()),
+            Some(serde_json::json!(["nabweatherd/no-data-error.mp3"]))
+        );
+        // An unknown sky: the day and its temperature, without the sky.
+        let mut unknown = forecast(false);
+        unknown.tomorrow = None;
+        assert_eq!(
+            weather
+                .message("tomorrow", Some(&unknown), &settings("nothing"))
+                .map(|message| message["body"][0]["audio"].clone()),
+            Some(serde_json::json!([
+                "nabweatherd/tomorrow.mp3",
+                "nabweatherd/temp/8.mp3",
+                "nabweatherd/degree.mp3"
+            ]))
         );
         let mut nowhere = settings("nothing");
         nowhere.place = None;

@@ -111,12 +111,21 @@ verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des 
 verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu share/nabz-wifi/bascule.sh && contenu share/nabz-wifi/nabz-wifi.conf" \
   "nabz-wifi dans l archive : binaire, unité, bascule.sh, configuration"
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-wifi/bascule.sh | grep -q '^-rwxr-xr-x'" "bascule.sh exécutable dans l archive"
+verifie "contenu pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3 && contenu pynab/nabairqualityd/sounds/de_DE/nabairqualityd/no-data-error.mp3" \
+  "sons ajoutés (sons-paquet.txt) dans l archive"
+for chemin in ../etc/passwd nabweatherd/sounds/../../etc/x.mp3 nabweatherd/sounds/absent.mp3 nabweatherd/sounds/x.wav; do
+  echo "$chemin" > sons-refuses.txt
+  refuse "SONS_PAQUET=$t/sons-refuses.txt SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub $P/fabriquer-paquet.sh 0.2.0 binaires essai 2>sortie" \
+    "sons-paquet.txt : $chemin refusé"
+done
 deballe=$t/deballe
 mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 "$deballe/nabz-0.2.0/installer-paquet.sh" --liste "$deballe/nabz-0.2.0" > liste
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
+verifie "grep -qx /opt/pynab/nabweatherd/sounds/de_DE/nabweatherd/no-data-error.mp3 liste" \
+  "installer-paquet.sh --liste : les sons ajoutés (sauvegardés, retirés au retour)"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
 cp $archive premiere.tar.gz
@@ -263,6 +272,8 @@ lapin() {
   echo ancienne > "$RACINE/etc/systemd/system/nabz.service"
   echo "ancien site" > "$RACINE/etc/nginx/sites-enabled/pynab"
   echo "ancienne règle" > "$RACINE/etc/sudoers.d/nabweb"
+  mkdir -p "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd"
+  echo "ancien son" > "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3"
   forge_neuve
 }
 journal() { cat "$RACINE/var/log/nabz-upgrade.log"; }
@@ -279,6 +290,8 @@ revenu() {
     [ ! -e "$RACINE/opt/nabz/bin/nabz-upgrade" ] &&
     grep -qx "ancien site" "$RACINE/etc/nginx/sites-enabled/pynab" &&
     grep -qx "ancienne règle" "$RACINE/etc/sudoers.d/nabweb" &&
+    grep -qx "ancien son" "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3" &&
+    [ ! -e "$RACINE/opt/pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3" ] &&
     [ ! -e "$RACINE/var/lib/nabz/upgrade-en-cours" ] && [ -z "$(ls -A "$RACINE/var/tmp")" ] &&
     journal | grep -q "retour à la version 0.1.0" &&
     journal | tail -n 1 | grep -q "^Échec à l'étape [56] : "
@@ -298,6 +311,8 @@ verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
 verifie "cmp -s \$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub cle.pub" "clé publique installée"
 verifie "grep -qx verify-signature \$RACINE/appels" "signature vérifiée par le nabweb-rs installé"
+verifie "[ \"\$(stat -c %a \$RACINE/opt/pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3)\" = 644 ] && ! grep -qx \"ancien son\" \$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3" \
+  "sons ajoutés posés dans /opt/pynab (0644), l ancien remplacé"
 verifie "grep -q nabweb.sock \$RACINE/etc/nginx/sites-enabled/pynab" "site nginx remplacé"
 verifie "[ -x \$RACINE/lib/systemd/system-shutdown/nabboot ]" "crochet d arrêt de nabboot"
 verifie "[ \"\$(stat -c %a \$RACINE/etc/sudoers.d/nabweb)\" = 440 ]" "règles sudo en 0440"

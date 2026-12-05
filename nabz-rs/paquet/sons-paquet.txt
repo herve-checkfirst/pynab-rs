@@ -1,0 +1,24 @@
+# Sons ajoutés ou changés depuis l'archive des données (nabz-donnees), livrés aussi dans
+# l'archive des programmes : une mise à jour (nabz-upgrade) n'installe que celle-ci, et un
+# lapin déjà installé ne recevrait jamais ces sons. Un chemin par ligne, relatif à la racine du
+# dépôt, de la forme nab<app>/sounds/…/<nom>.mp3 ; posé dans /opt/pynab au même chemin.
+#
+# Sons d'erreur de la météo et de la qualité de l'air (pynab #292), générés par Piper (voir
+# docs/sons.md).
+nabairqualityd/sounds/de_DE/nabairqualityd/no-data-error.mp3
+nabairqualityd/sounds/es_ES/nabairqualityd/no-data-error.mp3
+nabairqualityd/sounds/fr_FR/nabairqualityd/no-data-error.mp3
+nabairqualityd/sounds/it_IT/nabairqualityd/no-data-error.mp3
+nabairqualityd/sounds/nabairqualityd/no-data-error.mp3
+nabairqualityd/sounds/pt_BR/nabairqualityd/no-data-error.mp3
+nabweatherd/sounds/de_DE/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/de_DE/nabweatherd/no-location-error.mp3
+nabweatherd/sounds/es_ES/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/es_ES/nabweatherd/no-location-error.mp3
+nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/it_IT/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/it_IT/nabweatherd/no-location-error.mp3
+nabweatherd/sounds/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/nabweatherd/no-location-error.mp3
+nabweatherd/sounds/pt_BR/nabweatherd/no-data-error.mp3
+nabweatherd/sounds/pt_BR/nabweatherd/no-location-error.mp3
