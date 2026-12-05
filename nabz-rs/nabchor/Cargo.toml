@@ -1,6 +1,6 @@
 [package]
 name = "nabchor"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "Chorégraphies du Nabaztag composées dans la page Chorégraphies : modèle, encodage MTL, et contrat entre nabweb-rs (qui écrit) et nabz (qui lit)"
@@ -10,6 +10,7 @@ publish.workspace = true
 # Sans entrées-sorties : chaque programme lit et écrit les fichiers à sa façon.
 [dependencies]
 base64 = "0.22"
+nabtags = { path = "../nabtags" }
 serde.workspace = true
 serde_json.workspace = true
 

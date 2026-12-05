@@ -5,7 +5,8 @@
 # des données (pynab/, posés dans /opt/pynab). Employé par nabz-upgrade (mise à jour) et install.sh (lapin
 # neuf). En root. Commandes : voir usage() ci-dessous.
 #
-# Crée aussi les dossiers des chorégraphies enregistrées (/opt/pynab/nabchor/…), dont deux
+# Crée aussi les dossiers des chorégraphies enregistrées (/opt/pynab/nabchor/…) et des tags
+# retenus par le lapin (/opt/pynab/nabtags/…), dont trois
 # appartiennent à nabweb.
 #
 # Ne démarre ni n'arrête aucun service (c'est l'affaire de l'appelant) ; recharge systemd et
@@ -144,8 +145,10 @@ done
 # et nabweb ne doit pas pouvoir en déposer pour les autres services. Les dossiers sont créés
 # s'ils manquent, jamais vidés ; un propriétaire changé à la main est remis. À blanc
 # (RACINE), sans changer de propriétaire.
+# Tags retenus par le lapin (crate nabtags) : etat/tags.json, écrit par nabweb, lu par nabd-rs ;
+# nabtags reste à root, pour la même raison.
 for dossier in nabchor:root nabchor/choreographies:root nabchor/choreographies/nabchor:nabweb \
-  nabchor/etat:nabweb; do
+  nabchor/etat:nabweb nabtags:root nabtags/etat:nabweb; do
   chemin=${dossier%:*} proprietaire=${dossier#*:}
   if [ -z "$RACINE" ]; then
     install -d -m 755 -o "$proprietaire" -g "$proprietaire" "/opt/pynab/$chemin"

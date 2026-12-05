@@ -53,7 +53,8 @@ impl Event {
                 date: text(&packet["nlu"]["date"]),
             }),
             "rfid_event" if packet["event"] == "detected" => Some(Event::Rfid {
-                app: text(&packet["app"])?,
+                // A tag without application: "" (published on MQTT).
+                app: text(&packet["app"]).unwrap_or_default(),
                 uid: text(&packet["uid"]).unwrap_or_default(),
                 data: text(&packet["data"]),
             }),

@@ -1,6 +1,6 @@
 # nabz-rs : les démons du Nabaztag en Rust
 
-Espace de travail Cargo de six crates :
+Espace de travail Cargo de huit crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
@@ -10,6 +10,7 @@ Espace de travail Cargo de six crates :
 | `nabweb-rs` | `nabweb-rs` | L'interface web (à la place de Django) et le schéma de la base (`nabweb-rs migrate`) : voir [nabweb-rs/README.md](nabweb-rs/README.md). |
 | `nabz-wifi` | `nabz-wifi` | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès et portail captif ; voir [nabz-wifi/README.md](nabz-wifi/README.md). |
 | `nabchor` | | Les chorégraphies de la page Chorégraphies : modèle, encodage MTL, et le contrat des fichiers entre nabweb-rs (qui écrit) et nabz (qui lit) ; sans entrées-sorties. |
+| `nabtags` | | Les tags NFC communs à nabd-rs, nabz et nabweb-rs : la table des applications (dont `nabchor`, 14, et `nabshutdown`, 15, propres à nabz), le mode d'extinction, l'uid, et les tags retenus par le lapin (contrat du fichier entre nabweb-rs, qui écrit, et nabd-rs, qui lit) ; sans entrées-sorties. |
 | `ws281x-sys` | | Le pilote C des LED (rpi_ws281x, commit 4b41a83) derrière une petite façade ; le seul code `unsafe`. |
 
 Pourquoi : chaque démon Python pesait 11 à 47 Mo (Python, Django, une connexion PostgreSQL), et
@@ -22,7 +23,9 @@ mode point d'accès.
 ## nabz : les services
 
 - Les nôtres : **nabtelegramd** (bot Telegram), **nabmessagesd** (messages du serveur de messages),
-  **nabbirthdayd** (anniversaires).
+  **nabbirthdayd** (anniversaires), et **MQTT et Home Assistant** (`src/mqtt/`, carte MQTT, table
+  `nabmqttd_config` : voir `docs/mqtt.md`). Telegram et MQTT font les mêmes actions par
+  `src/actions.rs` (sommeil, tai chi, humeur, danse, météo, extinction).
 - Ceux de pynab : **nabclockd** (coucher, réveil, carillon), **nabweatherd** (météo),
   **nabairqualityd** (qualité de l'air), **nabtaichid** (tai chi), **nabsurprised** (humeurs),
   **nabradio**, **nabwebhook** et **nabiftttd** (tags NFC), **nab8balld** (boule magique),
@@ -33,7 +36,11 @@ nabz joue les chorégraphies composées dans la page Chorégraphies de nabweb-rs
 `/opt/pynab/nabchor/etat/usages.json` au moment de jouer et remplace la chorégraphie habituelle
 des messages, anniversaires, carillon, réveil, coucher, humeurs et tai chi par celle choisie (en
 boucle avec un son), joue celle d'un tag NFC de l'application `nabchor` (numéro 14, propre à
-nabz, connu de nabd-rs) et celles de `/danse` (Telegram). Voir `docs/choregraphies.md`.
+nabz, connu de nabd-rs) et celles de `/danse` (Telegram) et de Home Assistant (MQTT). Voir
+`docs/choregraphies.md`. Les tags de l'application `nabshutdown` (numéro 15) éteignent ou
+redémarrent le lapin, sauf dans la minute qui suit le démarrage de nabz (un tag oublié sur le
+nez ne fait pas redémarrer le lapin en boucle). nabz s'abonne à tous les tags (`rfid/*`) : en
+0.1.1, ceux de `nabchor` n'arrivaient pas jusqu'à lui.
 
 Les services interactifs (boule magique, livres) et Mastodon (qui n'écoute les oreilles que
 marié) ont chacun leur propre connexion à nabd, comme en Python : passer en mode interactif ne
@@ -167,7 +174,7 @@ Python ni git ni jeton. Les fichiers sont dans `paquet/` :
 |---|---|
 | `fabriquer-paquet.sh VERSION` | L'archive `nabz-VERSION-armv6.tar.gz` (dossier `nabz-VERSION/` : `bin/` les binaires (`nabz-wifi` compris) et `nabz-upgrade`, `share/nabweb/static`, `share/kws`, `share/nabz-upgrade/signature-versions.pub`, `share/nabz-wifi/` (`bascule.sh` et `nabz-wifi.conf`, la configuration par défaut), `systemd/` les unités (`nabz-wifi.service` comprise), `systemd-shutdown/nabboot`, `nginx/nabz`, `sbin/` les aides, `sudoers/`, les scripts d'installation, `VERSION`, `SHA256SUMS` du contenu), `nabz-donnees-VERSION.tar.gz` (sons et chorégraphies, pour un lapin neuf) et `SHA256SUMS` des deux. Reproductible. Échoue sans la clé publique (`signature-versions.pub`). Le modèle des commandes vocales (`kws/modele/kws-v1.onnx` et `.json`, ou le dossier `MODELE_KWS`) est facultatif, car absent du dépôt public : sans lui, pas de `share/kws` dans l'archive (« paquet sans commandes vocales »), et la mise à jour garde le modèle déjà installé sur le lapin. |
 | `installer-paquet.sh` | Pose le contenu d'une archive déballée : règles sudo vérifiées par visudo d'abord, chaque fichier écrit à côté puis renommé, `VERSION` en dernier ; la règle du volume seulement si `/usr/local/sbin/nabz-volume` est à root seul ; `/etc/nabz-wifi.conf` (600) seulement si elle n'existe pas, jamais écrasée. Active `nabz-upgrade-reprise.service`, rien d'autre (pas nabz-wifi). `--liste` donne les chemins remplacés ou créés. |
-| `nabz-upgrade` | La mise à jour (POSIX sh, en root, lancée par `nabweb-upgrade.service`) : dernière release par l'API (HTTPS seulement), comparaison avec `/opt/nabz/VERSION`, téléchargement, **signature** de `SHA256SUMS` vérifiée par le `nabweb-rs` et la clé publique installés (`verify-signature`), somme de l'archive, archive refusée si elle contient un lien, un chemin absolu ou `..`, sommes du contenu, sauvegarde de la version en place dans `/var/backups/nabz-<ancienne>` (root seul, les deux dernières gardées), installation, `nabweb-rs migrate`, redémarrage de nabd-rs puis nabz, arrêt de nabweb (sa socket le relance), `nginx -t` et rechargement, puis, en dernier, nabz-wifi s'il est activé (jamais de bascule depuis comitup : voir plus bas) ; puis contrôle pendant 20 s (4 mesures) : nabd-rs, nabz, nabz-wifi s'il est activé, et `nabweb.socket` actifs à chaque mesure, aucun redémarrage automatique (`NRestarts`), et une requête à `http://127.0.0.1/` à travers nginx qui répond. Sinon, retour automatique à la sauvegarde. Un témoin (`/var/lib/nabz/upgrade-en-cours`) couvre une installation interrompue (coupure, signal) : la sauvegarde est remise au lancement suivant ou au démarrage (`nabz-upgrade reprendre`, par `nabz-upgrade-reprise.service`). Une seule à la fois (verrou `/run/nabz-upgrade.lock`). Journal : `/var/log/nabz-upgrade.log`, terminé par « Échec à l'étape n : … » après un échec. `nabz-upgrade verifier` (sans root) donne la version installée et la dernière publiée (page Mise à jour). |
+| `nabz-upgrade` | La mise à jour (POSIX sh, en root, lancée par `nabweb-upgrade.service`) : dernière release par l'API (HTTPS seulement), comparaison avec `/opt/nabz/VERSION`, téléchargement, **signature** de `SHA256SUMS` vérifiée par le `nabweb-rs` et la clé publique installés (`verify-signature`), somme de l'archive, archive refusée si elle contient un lien, un chemin absolu ou `..`, sommes du contenu, sauvegarde de la version en place dans `/var/backups/nabz-<ancienne>` (root seul, les deux dernières gardées), installation, `nabweb-rs migrate`, redémarrage de nabd-rs puis nabz, arrêt de nabweb (sa socket le relance), `nginx -t` et rechargement, puis, en dernier, nabz-wifi s'il est activé (jamais de bascule depuis comitup : voir plus bas) ; puis contrôle pendant 20 s (4 mesures) : nabd-rs, nabz, nabz-wifi s'il est activé, et `nabweb.socket` actifs à chaque mesure, aucun redémarrage automatique (`NRestarts`), et une requête à `http://127.0.0.1/` à travers nginx qui répond. Sinon, retour automatique à la sauvegarde. Un témoin (`/var/lib/nabz/upgrade-en-cours`) couvre une installation interrompue (coupure, signal) : la sauvegarde est remise au lancement suivant ou au démarrage (`nabz-upgrade reprendre`, par `nabz-upgrade-reprise.service`). Une seule à la fois (verrou `/run/nabz-upgrade.lock`). Journal : `/var/lib/nabz/nabz-upgrade.log` (hors de `/var/log`, que le RAMlog de DietPi vide chaque heure ; ouvert en ajout), terminé par « Échec à l'étape n : … » après un échec. `nabz-upgrade verifier` (sans root) donne la version installée et la dernière publiée (page Mise à jour). |
 | `nabz-upgrade-reprise.service` | Au démarrage, avant nginx et les services (nabz-wifi compris) : recrée `/var/log/nginx` (RAMlog de DietPi) et remet la sauvegarde d'une mise à jour interrompue. Remplace `nabweb-boot.service`. |
 | `signer-version.sh vX.Y.Z` | Sur le PC de celui qui publie : signe et publie le brouillon de la CI (voir « Signature des versions »). |
 | `signature-versions.pub` | La clé publique des versions (Ed25519, PEM), livrée dans l'archive. |

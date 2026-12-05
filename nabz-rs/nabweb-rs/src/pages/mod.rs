@@ -13,6 +13,7 @@ pub mod login;
 pub mod mastodon;
 pub mod messages;
 pub mod micro;
+pub mod mqtt;
 pub mod nabblockly;
 pub mod nabz;
 pub mod rfid;

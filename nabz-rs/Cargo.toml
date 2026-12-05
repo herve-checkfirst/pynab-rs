@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "kws", "nabchor", "nabd-rs", "nabweb-rs", "nabz-wifi", "ws281x-sys"]
+members = [".", "kws", "nabchor", "nabd-rs", "nabtags", "nabweb-rs", "nabz-wifi", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
 [workspace.package]
@@ -43,7 +43,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag (pynab) en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -54,9 +54,16 @@ publish.workspace = true
 anyhow.workspace = true
 # Les chorégraphies de la page Chorégraphies (usages.json, noms, ressources).
 nabchor = { path = "nabchor" }
+# The tag applications and the shutdown mode, shared with nabd-rs and nabweb-rs.
+nabtags = { path = "nabtags" }
 clap.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+# MQTT (Home Assistant): rustls with ring, as reqwest (never aws-lc-rs, hard to build for ARMv6);
+# webpki's roots (in the binary, as reqwest), or the CA of the card.
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 fastrand.workspace = true
 jiff.workspace = true
 sha2 = "0.11"

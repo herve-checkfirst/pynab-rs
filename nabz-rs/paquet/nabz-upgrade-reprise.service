@@ -4,7 +4,7 @@
 #    nginx ne démarre pas ;
 #  - si une mise à jour a été interrompue (coupure de courant…), remet la sauvegarde de la
 #    version d'avant (nabz-upgrade reprendre : rien à faire sans le témoin
-#    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/log/nabz-upgrade.log).
+#    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/lib/nabz/nabz-upgrade.log).
 # Posée et activée par installer-paquet.sh.
 [Unit]
 Description=Nabaztag: resume an interrupted upgrade, prepare the nginx log directory

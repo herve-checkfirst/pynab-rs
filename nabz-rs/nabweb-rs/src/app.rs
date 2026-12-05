@@ -27,7 +27,7 @@ use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
     birthdays, books, choreographies, clock, eightball, frequency, help, home, login, mastodon,
-    messages, micro, nabblockly, nabz, rfid, system, tags, telegram, upgrade, weather,
+    messages, micro, mqtt, nabblockly, nabz, rfid, system, tags, telegram, upgrade, weather,
 };
 use crate::settings::Settings;
 
@@ -58,6 +58,8 @@ pub struct App {
     pub nabblockly: nabblockly::ActionLock,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
+    /// One change of the remembered tags at a time.
+    pub remembered_tags: tokio::sync::Mutex<()>,
 }
 
 impl App {
@@ -72,6 +74,7 @@ impl App {
             releases: upgrade::ReleaseCache::default(),
             nabblockly: nabblockly::ActionLock::default(),
             choreographies: tokio::sync::Mutex::new(()),
+            remembered_tags: tokio::sync::Mutex::new(()),
             settings,
             auth,
         }
@@ -126,6 +129,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/rfid/", get(rfid::page))
         .route("/rfid/read", post(rfid::read))
         .route("/rfid/write", post(rfid::write))
+        // New in nabweb-rs: tags remembered by the rabbit (pynab #419).
+        .route("/rfid/remember", post(rfid::remember))
+        .route("/rfid/forget", post(rfid::forget))
         .route("/system-info/", get(system::page))
         .route("/system-info/test/{test}", post(system::hardware_test))
         .route("/system-info/shutdown/{mode}", post(system::shutdown))
@@ -254,6 +260,11 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabbookd/settings",
             get(books::settings).post(books::settings),
         )
+        // New in nabweb-rs: the tags that shut the rabbit down or reboot it.
+        .route(
+            "/nabshutdown/rfid-data",
+            get(system::rfid_data).post(system::rfid_serialize),
+        )
         // New in nabweb-rs: the tags that play a saved choreography.
         .route(
             "/nabchor/rfid-data",
@@ -275,6 +286,8 @@ pub fn router(app: Arc<App>) -> Router {
                 .post(messages::save)
                 .put(messages::poll_now),
         )
+        // New in nabweb-rs: MQTT and Home Assistant.
+        .route("/nabmqttd/settings", get(mqtt::settings).post(mqtt::save))
         .route(
             "/nabtelegramd/settings",
             get(telegram::settings).post(telegram::save),
@@ -638,6 +651,8 @@ pub mod tests {
                 static_dir: directory.path().join("static"),
                 database: "host=/nonexistent user=pynab dbname=pynab".into(),
                 timezone_file: directory.path().join("timezone"),
+                upgrade_log: directory.path().join("nabz-upgrade.log"),
+                old_upgrade_log: directory.path().join("old-nabz-upgrade.log"),
                 nabd: "127.0.0.1:9".into(),
                 sudo: vec!["/nonexistent/sudo".into()],
                 ..Settings::default()

@@ -64,13 +64,13 @@ Relancez en root sur le lapin la commande du premier mot de passe,
 
 | Page (menu) | Contenu |
 |---|---|
-| Accueil | Présentation, la carte « Langue et mot de passe » et celle de Mastodon (mariage de lapins). |
-| Services | Une carte de réglages par service : horloge, météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, et les nouveaux Telegram, Messages, Anniversaires et nabblockly. |
-| NFC | Lire et écrire les tags NFC. |
+| Accueil | La configuration générale du lapin : « Langue et mot de passe », Horloge (fuseau, coucher, réveil), et ses liens avec l'extérieur : Messages (inscription au serveur de messages), Telegram, MQTT et Home Assistant. |
+| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, anniversaires, Mastodon (mariage de lapins), nabblockly. La radio et le webhook se règlent tag par tag, dans la page NFC. |
+| NFC | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). |
 | Chorégraphies | Composer une danse des LED et des oreilles, la voir dans la page et la jouer sur le lapin. |
 | Information système | Le lapin, son système et son matériel ; tests des LED et des oreilles ; redémarrer ou éteindre ; le lien vers la page Micro. |
 | Mise à jour | La version installée, la dernière publiée, et le bouton pour mettre à jour. |
-| Aide | L'aide de pynab, dans un nouvel onglet. |
+| Aide | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
 
 Pages et cartes nouvelles ou refaites, chacune décrite à part :
 
@@ -94,7 +94,7 @@ LED. C'est une application à part (dans `/opt/pynab/nabblockly`), qui sert sa p
 le port 8080 du lapin. Quand il tourne, il occupe environ 30 Mo de la mémoire du lapin, qui
 n'en a que 512 : c'est pourquoi **il est arrêté par défaut**, y compris au démarrage du lapin.
 
-La carte **nabblockly**, en bas de la page Services, montre son état : **En marche** ou
+La carte **nabblockly**, sur la page Services, montre son état : **En marche** ou
 **Arrêté**, et s'il démarre ou non avec le lapin. Arrêté et sans démarrage avec le lapin est
 l'état normal.
 

@@ -561,3 +561,155 @@ msgstr "Les chorégraphies n'ont pas pu être lues sur le lapin."
 
 msgid "The file of the usages is unreadable: nothing was changed (see the journal of nabweb)."
 msgstr "Le fichier des utilisations est illisible : rien n'a été changé (voir le journal de nabweb)."
+
+# Tag qui éteint ou redémarre le lapin (pynab #418).
+msgid "Shut down the rabbit"
+msgstr "Éteindre le lapin"
+
+msgid "When Nabaztag sees that NFC tag, it shuts down or reboots."
+msgstr "Quand Nabaztag voit ce tag NFC, il s'éteint ou redémarre."
+
+msgid "Action:"
+msgstr "Action :"
+
+# Tags retenus sur le lapin (pynab #419).
+msgid "This tag cannot be written: the rabbit can remember it instead, by its identifier."
+msgstr "Ce tag ne peut pas être écrit : le lapin peut le retenir à la place, par son identifiant."
+
+msgid "Remember on the rabbit"
+msgstr "Retenir sur le lapin"
+
+msgid "Forget"
+msgstr "Oublier"
+
+msgid "Remembered by the rabbit"
+msgstr "Retenu par le lapin"
+
+msgid "Tag remembered by the rabbit."
+msgstr "Tag retenu par le lapin."
+
+msgid "The rabbit forgot this tag."
+msgstr "Le lapin a oublié ce tag."
+
+msgid "At most 200 remembered tags."
+msgstr "200 tags retenus au plus."
+
+msgid "The remembered tags could not be read on the rabbit: nothing was changed."
+msgstr "Les tags retenus n'ont pas pu être lus sur le lapin : rien n'a été changé."
+
+msgid "The remembered tags could not be written on the rabbit."
+msgstr "Les tags retenus n'ont pas pu être écrits sur le lapin."
+
+# Carte MQTT et Home Assistant (pynab #423, #453).
+msgid "MQTT and Home Assistant"
+msgstr "MQTT et Home Assistant"
+
+msgid "The rabbit joins an MQTT broker (Mosquitto of Home Assistant…): Home Assistant finds it by itself, shows its state, its button and its NFC tags, and drives it (sleep, ears, choreographies, tai chi, weather, text to say)."
+msgstr "Le lapin rejoint un broker MQTT (le Mosquitto de Home Assistant…) : Home Assistant le trouve tout seul, montre son état, son bouton et ses tags NFC, et le pilote (sommeil, oreilles, chorégraphies, tai chi, météo, texte à dire)."
+
+msgid "Saved: the rabbit applies these settings."
+msgstr "Enregistré : le lapin applique ces réglages."
+
+msgid "Without TLS, the password and the commands go in clear text: fine on the local network, not to a broker on the Internet."
+msgstr "Sans TLS, le mot de passe et les commandes passent en clair : acceptable sur le réseau local, pas vers un broker sur Internet."
+
+msgid "Connect to the broker"
+msgstr "Se connecter au broker"
+
+msgid "Broker"
+msgstr "Broker"
+
+msgid "Port"
+msgstr "Port"
+
+msgid "TLS (port 8883 usually; 1883 without TLS)"
+msgstr "TLS (port 8883 d'habitude ; 1883 sans TLS)"
+
+msgid "CA of the broker (PEM, optional: the usual authorities otherwise)"
+msgstr "Autorité du broker (PEM, facultatif : les autorités habituelles sinon)"
+
+msgid "User"
+msgstr "Utilisateur"
+
+msgid "unchanged"
+msgstr "inchangé"
+
+msgid "Forget the password"
+msgstr "Oublier le mot de passe"
+
+msgid "Topic"
+msgstr "Sujet"
+
+msgid "Discovery by Home Assistant, prefix:"
+msgstr "Découverte par Home Assistant, préfixe :"
+
+msgid "Discovery prefix"
+msgstr "Préfixe de découverte"
+
+msgid "The port is a number from 1 to 65535."
+msgstr "Le port est un nombre de 1 à 65535."
+
+msgid "The broker is a host name or an address."
+msgstr "Le broker est un nom d'hôte ou une adresse."
+
+msgid "The CA is one or more certificates in PEM (-----BEGIN CERTIFICATE-----)."
+msgstr "L'autorité est un ou plusieurs certificats en PEM (-----BEGIN CERTIFICATE-----)."
+
+msgid "The user name is too long or holds control characters."
+msgstr "Le nom d'utilisateur est trop long ou contient des caractères de contrôle."
+
+msgid "The password is too long or holds control characters."
+msgstr "Le mot de passe est trop long ou contient des caractères de contrôle."
+
+msgid "A topic has levels separated by /, without + nor # (the prefix: 64 characters at most)."
+msgstr "Un sujet a des niveaux séparés par /, sans + ni # (le préfixe : 64 caractères au plus)."
+
+msgid "Changing the broker, the port, TLS, the CA or the user forgets the saved password: type it again."
+msgstr "Changer de broker, de port, de TLS, d'autorité ou d'utilisateur oublie le mot de passe enregistré : saisissez-le de nouveau."
+
+msgid "Allow the reboot by MQTT"
+msgstr "Autoriser le redémarrage par MQTT"
+
+msgid "nabz/<host name>-… by default"
+msgstr "nabz/<nom d'hôte>-… par défaut"
+
+msgid "The remembered tags would be too large for the rabbit: forget some first."
+msgstr "Les tags retenus seraient trop gros pour le lapin : oubliez-en d'abord."
+
+msgid "Shut down"
+msgstr "Éteindre"
+
+msgid "Cannot be written"
+msgstr "Ne peut pas être écrit"
+
+# Accueil : configuration générale du lapin.
+msgid "This page holds the general settings of the rabbit: its language and password, its clock, and its links with the outside world (message server, Telegram, MQTT and Home Assistant)."
+msgstr "Cette page rassemble la configuration générale du lapin : sa langue et son mot de passe, son horloge, et ses liens avec l'extérieur (serveur de messages, Telegram, MQTT et Home Assistant)."
+
+msgid "What the rabbit does is set in <a href='/services/'>Services</a>; its <a href='/rfid/'>NFC tags</a>, <a href='/choreographies/'>choreographies</a>, system and <a href='/upgrade/'>upgrades</a> have their own pages, in the bar above. The <a href='/help/'>Help</a> explains the rest."
+msgstr "Ce que fait le lapin se règle dans <a href='/services/'>Services</a> ; ses <a href='/rfid/'>tags NFC</a>, ses <a href='/choreographies/'>chorégraphies</a>, son système et ses <a href='/upgrade/'>mises à jour</a> ont leurs propres pages, dans la barre ci-dessus. L'<a href='/help/'>Aide</a> explique le reste."
+
+# Page Aide, dans le cadre commun.
+msgid "Voice commands"
+msgstr "Commandes vocales"
+
+msgid "Hold the button on the rabbit's head: after 2 seconds, it beeps and its nose turns purple. Say one of its keywords, then release the button: « quelle heure », « météo », « météo demain », « pollution », « radio », « surprise », « taï-chi », « dodo », « dis-moi ». It listens on the rabbit itself, without the Internet."
+msgstr "Maintenez le bouton sur la tête du lapin : au bout de 2 secondes, il émet un signal et son nez devient violet. Dites l'un de ses mots-clés, puis relâchez le bouton : « quelle heure », « météo », « météo demain », « pollution », « radio », « surprise », « taï-chi », « dodo », « dis-moi ». L'écoute se fait sur le lapin lui-même, sans Internet."
+
+msgid "Use the Reboot and Shutdown buttons of the <a href='/system-info/'>System information</a> page, an NFC tag of the application “Shut down the rabbit”, or, as a last resort, push the button on its head three times quickly. Wait at least 10 seconds after a shutdown before unplugging the rabbit."
+msgstr "Utilisez les boutons Redémarrer et Arrêter de la page <a href='/system-info/'>Information système</a>, un tag NFC de l'application « Éteindre le lapin », ou, en dernier recours, un triple clic sur le bouton de sa tête. Attendez au moins 10 secondes après l'extinction avant de débrancher le lapin."
+
+msgid "Further"
+msgstr "Pour aller plus loin"
+
+msgid "The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md' rel='noopener noreferrer'>documentation of nabz</a>"
+msgstr "La <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md' rel='noopener noreferrer'>documentation de nabz</a>"
+
+msgid "Every function of the rabbit, step by step: voice commands, NFC tags, choreographies, messages, Telegram, MQTT and Home Assistant, Wi-Fi, upgrades."
+msgstr "Chaque fonction du lapin, pas à pas : commandes vocales, tags NFC, chorégraphies, messages, Telegram, MQTT et Home Assistant, Wi-Fi, mises à jour."
+
+msgid "The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs' rel='noopener noreferrer'>repository of nabz</a>"
+msgstr "Le <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs' rel='noopener noreferrer'>dépôt de nabz</a>"
+
+msgid "Report a bug, or follow the new versions."
+msgstr "Signaler un défaut, ou suivre les nouvelles versions."

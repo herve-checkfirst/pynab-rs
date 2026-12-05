@@ -1,4 +1,4 @@
-{#- Port of nabweb/templates/nabweb/_base.html (keep them alike until Django is gone). #}
+{#- The frame of every page: head, navigation bar, upgrade modal. #}
 <!DOCTYPE html>
 <html lang="fr">
   <head>
@@ -17,7 +17,7 @@
     <script src="/static/nabweb/js/bootstrap4-clockpicker.min.js"></script>
     <script src="/static/nabweb/js/jquery.bootstrap-growl.min.js"></script>
 
-	<script src="https://cdn.jsdelivr.net/gh/xcash/bootstrap-autocomplete@v2.3.7/dist/latest/bootstrap-autocomplete.min.js"></script>
+    <script src="/static/nabweb/js/bootstrap-autocomplete-2.3.7.min.js"></script>
 
     <meta name="csrf-token" content="{{ page.csrf_token }}">
     <link rel="stylesheet" href="{{ page.nabz_css }}">
@@ -36,18 +36,14 @@
           <li><a class="nav-link{% if page.path == "/" %} active{% endif %}" href="{% if page.path == "/" %}#{% else %}/{% endif %}">{{ page.lang.t("Home") }}{% if page.path == "/" %} <span class="sr-only">{{ page.lang.t("(current)") }}{% endif %}</span></a></li>
           <li><a class="nav-link{% if page.path == "/services/" %} active{% endif %}" href="{% if page.path == "/services/" %}#{% else %}/services/{% endif %}">{{ page.lang.t("Services") }}{% if page.path == "/services/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
           <li><a class="nav-link{% if page.path == "/rfid/" %} active{% endif %}" href="{% if page.path == "/rfid/" %}#{% else %}/rfid/{% endif %}">{{ page.lang.t("NFC") }}{% if page.path == "/rfid/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <!-- nabweb-rs -->
           <li><a class="nav-link{% if page.path == "/choreographies/" %} active{% endif %}" href="{% if page.path == "/choreographies/" %}#{% else %}/choreographies/{% endif %}">{{ page.lang.t("Choreographies") }}{% if page.path == "/choreographies/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <!-- /nabweb-rs -->
           <li><a class="nav-link{% if page.path == "/system-info/" %} active{% endif %}" href="{% if page.path == "/system-info/" %}#{% else %}/system-info/{% endif %}">{{ page.lang.t("System Information") }}{% if page.path == "/system-info/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
           <li><a class="nav-link upgrade-link{% if page.path == "/upgrade/" %} active{% endif %}" href="{% if page.path == "/upgrade/" %}#{% else %}/upgrade/{% endif %}">{{ page.lang.t("Upgrade") }} <span class="badge badge-info"></span>{% if page.path == "/upgrade/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link{% if page.path == "/help/" %} active{% endif %}" target='_blank' href="{% if page.path == "/help/" %}#{% else %}/help/{% endif %}">{{ page.lang.t("Help") }}{% if page.path == "/help/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
+          <li><a class="nav-link{% if page.path.starts_with("/help/") %} active{% endif %}" href="{% if page.path == "/help/" %}#{% else %}/help/{% endif %}">{{ page.lang.t("Help") }}{% if page.path == "/help/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
         </ul>
         <ul class="nav navbar-nav navbar-right">
-          <!-- nabweb-rs -->
           <li><form method="post" action="/logout" class="form-inline"><input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}"><button type="submit" class="btn btn-link nav-link">{{ page.lang.t("Log out") }}</button></form></li>
-          <!-- /nabweb-rs -->
-          <li><a class="nav-link pull-right" href="https://github.com/nabaztag2018/pynab" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><img src="/static/nabweb/images/GitHub-Mark-32px.png" title="GitHub" width="20" height="20" /></a></li>
+          <li><a class="nav-link pull-right" href="https://github.com/herve-checkfirst/pynab-rs" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><img src="/static/nabweb/images/GitHub-Mark-32px.png" title="GitHub" width="20" height="20" /></a></li>
         </ul>
       </div>
     </header>

@@ -1,12 +1,16 @@
-//! The services of the rabbit and their cards: what Django finds in the
-//! `__init__.py` of each application (`NABAZTAG_SERVICE_PRIORITY`,
-//! `NABAZTAG_SERVICE_PAGE`, `NABAZTAG_RFID_APPLICATION_NAME`).
+//! The services of the rabbit and their cards. The Home page holds the
+//! general settings of the rabbit (its clock, its links with the outside:
+//! message server, Telegram, MQTT), the Services page what it does. Born
+//! from the `__init__.py` of pynab's applications (priority, page, name in
+//! the NFC page); the pages are nabz's own since Django is gone.
 
 /// Page that shows the settings card of a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardPage {
     Home,
     Services,
+    /// No card: set tag by tag in the NFC page (radio, webhook).
+    None,
 }
 
 #[derive(Debug)]
@@ -34,8 +38,19 @@ const fn service(
     }
 }
 
-/// In the order of `INSTALLED_APPS` (`nabweb/settings.py`).
-pub const SERVICES: [Service; 14] = [
+/// Every card, ordered by priority on its page (equal priorities keep the
+/// order below).
+pub const SERVICES: [Service; 16] = [
+    // General settings of the rabbit.
+    service("nabclockd", 1, CardPage::Home, Some("Clock")),
+    service("nabmessagesd", 2, CardPage::Home, None),
+    service("nabtelegramd", 3, CardPage::Home, None),
+    service("nabmqttd", 4, CardPage::Home, None),
+    // What the rabbit does.
+    service("nabweatherd", 2, CardPage::Services, Some("Weather")),
+    service("nabtaichid", 3, CardPage::Services, Some("Tai Chi")),
+    service("nabairqualityd", 4, CardPage::Services, Some("Air quality")),
+    service("nabsurprised", 5, CardPage::Services, Some("Surprise")),
     service("nab8balld", 6, CardPage::Services, Some("Magic 8 Ball")),
     service(
         "nabbookd",
@@ -43,23 +58,17 @@ pub const SERVICES: [Service; 14] = [
         CardPage::Services,
         Some("Interactive books"),
     ),
-    service("nabclockd", 1, CardPage::Services, Some("Clock")),
-    service("nabmastodond", 1, CardPage::Home, None),
-    service("nabsurprised", 5, CardPage::Services, Some("Surprise")),
-    service("nabtaichid", 3, CardPage::Services, Some("Tai Chi")),
-    service("nabweatherd", 2, CardPage::Services, Some("Weather")),
-    service("nabairqualityd", 4, CardPage::Services, Some("Air quality")),
     service(
         "nabiftttd",
         10,
         CardPage::Services,
         Some("If This Then That"),
     ),
-    service("nabradio", 10, CardPage::Services, Some("Radio")),
-    service("nabwebhook", 10, CardPage::Services, Some("Webhook")),
+    service("nabradio", 10, CardPage::None, Some("Radio")),
+    service("nabwebhook", 10, CardPage::None, Some("Webhook")),
     service("nabbirthdayd", 11, CardPage::Services, None),
-    service("nabmessagesd", 12, CardPage::Services, None),
-    service("nabtelegramd", 13, CardPage::Services, None),
+    service("nabmastodond", 12, CardPage::Services, None),
+    service("nabblockly", 13, CardPage::Services, None),
 ];
 
 /// Applications that NFC tags can use: (application, name), by name
@@ -85,12 +94,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn order_of_django() {
-        assert_eq!(cards_of(CardPage::Home), ["nabmastodond"]);
+    fn pages_of_the_cards() {
+        assert_eq!(
+            cards_of(CardPage::Home),
+            ["nabclockd", "nabmessagesd", "nabtelegramd", "nabmqttd"]
+        );
         assert_eq!(
             cards_of(CardPage::Services),
             [
-                "nabclockd",
                 "nabweatherd",
                 "nabtaichid",
                 "nabairqualityd",
@@ -98,38 +109,23 @@ mod tests {
                 "nab8balld",
                 "nabbookd",
                 "nabiftttd",
-                "nabradio",
-                "nabwebhook",
                 "nabbirthdayd",
-                "nabmessagesd",
-                "nabtelegramd",
+                "nabmastodond",
+                "nabblockly",
             ]
         );
     }
 
-    /// The table matches the `__init__.py` of the applications.
+    /// Every card is a route of the interface (`/<name>/settings`); the
+    /// services without one are not on a page.
     #[test]
-    fn same_as_the_applications() -> std::io::Result<()> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for service in &SERVICES {
-            let init = std::fs::read_to_string(root.join(service.name).join("__init__.py"))?;
-            let priority = format!("NABAZTAG_SERVICE_PRIORITY = {}", service.priority);
-            assert!(init.contains(&priority), "{}", service.name);
-            assert_eq!(
-                init.contains("NABAZTAG_SERVICE_PAGE = \"home\""),
-                service.page == CardPage::Home,
-                "{}",
-                service.name
-            );
-            let rfid = service
-                .rfid_name
-                .map(|name| format!("NABAZTAG_RFID_APPLICATION_NAME = \"{name}\""));
-            assert_eq!(
-                rfid.is_some_and(|line| init.contains(&line)),
-                init.contains("NABAZTAG_RFID_APPLICATION_NAME"),
-                "{}",
-                service.name
-            );
+    fn every_card_has_its_route() -> std::io::Result<()> {
+        let routes = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app.rs"),
+        )?;
+        for service in SERVICES.iter().filter(|s| s.page != CardPage::None) {
+            let route = format!("\"/{}/settings\"", service.name);
+            assert!(routes.contains(&route), "{route}");
         }
         Ok(())
     }

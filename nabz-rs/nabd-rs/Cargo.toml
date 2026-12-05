@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"
@@ -18,6 +18,8 @@ i2cdev = "0.6"
 jiff.workspace = true
 # The limits of the gains of the microphone (`kws::micro`), without the model.
 kws = { path = "../kws", default-features = false }
+# The NFC tags remembered by the rabbit (file written by nabweb-rs).
+nabtags = { path = "../nabtags" }
 rustix = { workspace = true, features = ["process", "system"] }
 serde_json.workspace = true
 symphonia.workspace = true

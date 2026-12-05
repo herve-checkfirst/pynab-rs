@@ -50,6 +50,9 @@
               <div class="alert alert-success write-ok d-none" role="alert">
                 <p>{{ page.lang.t("Tag was successfully configured.") }}</p>
               </div>
+              <div class="alert alert-info remember-help d-none" role="alert">{{ page.lang.t("This tag cannot be written: the rabbit can remember it instead, by its identifier.") }}</div>
+              <div class="alert alert-success remember-ok d-none" role="alert"></div>
+              <div class="alert alert-danger remember-error d-none" role="alert"></div>
               <div class="read-ok d-none">
                 <form onsubmit="event.preventDefault();" class="configure-form">
                   <div class="form-group row">
@@ -119,9 +122,8 @@
                         {% for (app, name) in rfid_services %}
                         <option value="{{ app }}">{{ page.lang.t(name) }}</option>
                         {% endfor %}
-                        <!-- nabweb-rs -->
                         <option value="nabchor">{{ page.lang.t("Choreography") }}</option>
-                        <!-- /nabweb-rs -->
+                        <option value="nabshutdown">{{ page.lang.t("Shut down the rabbit") }}</option>
                       </select>
                     </div>
                   </div>
@@ -131,9 +133,8 @@
                   {% for (app, name) in rfid_services %}
                     <div class="rfid-application-data" data-application="{{ app }}" data-url="/{{ app }}/rfid-data"></div>
                   {% endfor %}
-                  <!-- nabweb-rs -->
                   <div class="rfid-application-data" data-application="nabchor" data-url="/nabchor/rfid-data"></div>
-                  <!-- /nabweb-rs -->
+                  <div class="rfid-application-data" data-application="nabshutdown" data-url="/nabshutdown/rfid-data"></div>
                 </form>
               </div>
             {% else %}
@@ -147,6 +148,8 @@
           {% if rfid_available %}
             <button type="submit" class="btn btn-primary configure-tag-button"><span class="first-tag">{{ page.lang.t("Configure tag") }}</span><span class="another-tag d-none">{{ page.lang.t("Configure another tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
             <button type="submit" class="btn btn-danger write-tag-button float-right d-none"><span class="first-tag">{{ page.lang.t("Write tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+            <button type="button" class="btn btn-secondary remember-tag-button float-right mr-2 d-none">{{ page.lang.t("Remember on the rabbit") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
+            <button type="button" class="btn btn-outline-secondary forget-tag-button float-right mr-2 d-none">{{ page.lang.t("Forget") }}</button>
           {% else %}
             <button type="submit" class="btn btn-primary configure-tag-button disabled">{{ page.lang.t("Configure tag") }}</button>
           {% endif %}
@@ -444,6 +447,127 @@
         $("#rfidApplication").on("change", function() {
           $(".rfid-application-data").empty();
           getRFIDDataForm("");
+        });
+      });
+    </script>
+    <script type="text/javascript">
+      // Tags remembered by the rabbit (pynab #419): a tag that cannot be
+      // written gets its application, picture and data from a file of the
+      // rabbit, by its uid (POST /rfid/remember, /rfid/forget).
+      $(function() {
+        var rememberBtn = $(".remember-tag-button");
+        var forgetBtn = $(".forget-tag-button");
+        var csrf = "{{ page.csrf_token }}";
+        var rememberedText = "{{ page.lang.t("Remembered by the rabbit") }}";
+        var notWritableText = "{{ page.lang.t("Cannot be written") }}";
+        function hideRemember() {
+          rememberBtn.addClass("d-none");
+          forgetBtn.addClass("d-none");
+          $(".remember-help, .remember-ok, .remember-error").addClass("d-none");
+        }
+        function showResult(ok, message) {
+          $(".remember-ok, .remember-error").addClass("d-none");
+          $(ok ? ".remember-ok" : ".remember-error").text(message).removeClass("d-none");
+        }
+        // The form of the chosen application, if it has one.
+        function dataDiv() {
+          return $(".rfid-application-data[data-application=" + $("#rfidApplication").val() + "]");
+        }
+        // The application's own form, with the tag's data (getRFIDDataForm
+        // of the page, which is out of reach here).
+        function loadDataForm(data) {
+          var div = dataDiv();
+          $(".rfid-application-data").empty();
+          if (div.length > 0) {
+            $.get(div.data("url"), {data: data || "", uid: $("#staticUID").val()}, function(html) {
+              div.html(html);
+            });
+          }
+        }
+        $(document).ajaxSend(function(event, xhr, settings) {
+          if (settings.url == "/rfid/read") {
+            hideRemember();
+          }
+        });
+        $(document).ajaxSuccess(function(event, xhr, settings, answer) {
+          if (settings.url != "/rfid/read" || !answer || answer.status != "ok") {
+            return;
+          }
+          var tag = answer.event;
+          var writable = (tag.support == "formatted" || tag.support == "empty" || tag.support == "foreign-data") && !tag.locked;
+          rememberBtn.removeClass("d-none");
+          if (!writable) {
+            // Not "cannot be used": the rabbit can remember it.
+            $("#staticStatus").val(notWritableText);
+          }
+          if (tag.remembered) {
+            forgetBtn.removeClass("d-none");
+            $("#staticStatus").val($("#staticStatus").val() + " – " + rememberedText);
+          }
+          if (!writable) {
+            // The page hides the form of a tag it cannot write: shown, for
+            // the rabbit to remember.
+            $(".remember-help").removeClass("d-none");
+            $(".supported-rfid-form").removeClass("d-none");
+            var picture = tag.picture != null && $("#rfidPicture option[value=" + tag.picture + "]").length > 0 ? tag.picture : 255;
+            $("#rfidPicture").val(picture);
+            $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + picture + ".jpg");
+            $("#rfidApplication").val(tag.app || 255);
+            loadDataForm(tag.data);
+          }
+        });
+        function rememberDone() {
+          rememberBtn.prop("disabled", false).find(".spinner").addClass("d-none");
+        }
+        function post(url, data, done) {
+          $.ajax({
+            url: url, type: "POST", dataType: "json", data: data,
+            beforeSend: function(xhr) { xhr.setRequestHeader("X-CSRFToken", csrf); },
+            success: done,
+            error: function(xhr) {
+              rememberDone();
+              var answer = xhr.responseJSON;
+              showResult(false, answer && answer.message ? answer.message : "{{ page.lang.t("An unknown server error occurred") }}");
+            }
+          });
+        }
+        function remember() {
+          var answered = function(answer) {
+            rememberDone();
+            if (answer.status == "ok") {
+              forgetBtn.removeClass("d-none");
+              showResult(true, "{{ page.lang.t("Tag remembered by the rabbit.") }}");
+            } else {
+              showResult(false, answer.message);
+            }
+          };
+          rememberBtn.prop("disabled", true).find(".spinner").removeClass("d-none");
+          var div = dataDiv();
+          if (div.length > 0) {
+            post(div.data("url"), $(".rfid-data-form").serialize(), function(result) {
+              $(".configure-form input[name='data']").val(result.data);
+              post("/rfid/remember", $(".configure-form").serialize(), answered);
+            });
+          } else {
+            $(".configure-form input[name='data']").val("");
+            post("/rfid/remember", $(".configure-form").serialize(), answered);
+          }
+        }
+        rememberBtn.on("click", remember);
+        forgetBtn.on("click", function() {
+          post("/rfid/forget", {uid: $("#staticUID").val()}, function(answer) {
+            if (answer.status == "ok") {
+              forgetBtn.addClass("d-none");
+              showResult(true, "{{ page.lang.t("The rabbit forgot this tag.") }}");
+            } else {
+              showResult(false, answer.message);
+            }
+          });
+        });
+        $("#rfidApplication").on("change", function() {
+          if (!$(".remember-help").hasClass("d-none")) {
+            loadDataForm("");
+          }
         });
       });
     </script>

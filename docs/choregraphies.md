@@ -109,7 +109,8 @@ Deux autres façons de la faire jouer :
 - **un tag NFC** : dans la page NFC, posez un tag, choisissez l'application « Chorégraphie »,
   puis la chorégraphie, et écrivez le tag. Le lapin la joue chaque fois qu'il voit ce tag ;
 - **Telegram** : `/danse` propose les chorégraphies enregistrées, un bouton chacune (voir
-  [Telegram](telegram.md)).
+  [Telegram](telegram.md)) ;
+- **Home Assistant** : la liste « Chorégraphie » de l'appareil Nabaztag (voir [MQTT](mqtt.md)).
 
 ## Les limites
 

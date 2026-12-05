@@ -1,0 +1,112 @@
+//! What the rabbit can be asked to do from outside (Telegram, MQTT): the
+//! packets for nabd and the settings they change, in one place, so that
+//! every channel does the same thing (pynab #453).
+
+use serde_json::{Value, json};
+use tokio_postgres::Client;
+
+use crate::choreographies::{self, Library, Usage};
+use crate::nabd::Nabd;
+
+/// Sleep or wake up now, whatever the schedule of the clock says: the
+/// override holds until the next scheduled change, as the sleep tag (send
+/// `sleep_packet` after it).
+pub async fn override_schedule(db: &Client, asleep: bool) {
+    if let Err(error) = crate::services::clock::set_override(db, Some(asleep)).await {
+        tracing::error!(%error, "clock override");
+    }
+}
+
+pub fn sleep_packet(asleep: bool) -> Value {
+    if asleep {
+        json!({"type": "sleep"})
+    } else {
+        json!({"type": "wakeup"})
+    }
+}
+
+/// Shuts the rabbit down (`shutdown`) or reboots it (`reboot`).
+pub fn shutdown_packet(mode: &str) -> Value {
+    json!({"type": "shutdown", "mode": mode})
+}
+
+/// The tai chi, with the choreography chosen for it if any.
+pub async fn taichi(library: &Library, expiration: &str) -> Value {
+    let mut packet = choreographies::command(crate::services::random::TAICHI, expiration);
+    library.apply(Usage::Taichi, &mut packet).await;
+    packet
+}
+
+/// A mood at random (the surprise), with its choreography if any.
+pub async fn mood(library: &Library, expiration: &str) -> Value {
+    let mut packet = json!({
+        "type": "message",
+        "signature": {"audio": ["nabsurprised/respirations/*.mp3"]},
+        "body": [{"audio": ["nabsurprised/*.mp3"]}],
+        "expiration": expiration,
+    });
+    library.apply(Usage::Surprise, &mut packet).await;
+    packet
+}
+
+/// A saved choreography; None if it is not (or no longer) saved.
+pub async fn dance(library: &Library, name: &str, expiration: &str) -> Option<Value> {
+    let choreography = library.named(name).await?;
+    Some(choreographies::command(&choreography, expiration))
+}
+
+/// Why the weather cannot be said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeatherRefusal {
+    /// No city in the Weather card.
+    NoPlace,
+    /// The settings could not be read.
+    Unreadable,
+}
+
+/// The weather of today then tomorrow, said by the weather service (as the
+/// voice command).
+pub async fn say_weather(db: &Client, nabd: &Nabd) -> Result<(), WeatherRefusal> {
+    let place = db
+        .query_opt(
+            "SELECT location IS NOT NULL FROM nabweatherd_config WHERE id = 1",
+            &[],
+        )
+        .await;
+    match place {
+        Ok(Some(row)) if row.try_get::<_, bool>(0).unwrap_or(false) => {}
+        Ok(_) => return Err(WeatherRefusal::NoPlace),
+        Err(error) => {
+            tracing::warn!(%error, "reading the weather settings");
+            return Err(WeatherRefusal::Unreadable);
+        }
+    }
+    let today = crate::services::local_now().date();
+    for request in crate::services::info::weather::today_and_tomorrow(today) {
+        nabd.inject(request);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn packets() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let library = Library::at(directory.path());
+        let taichi = taichi(&library, "2026-12-05T12:00:00Z").await;
+        assert_eq!(
+            taichi["sequence"][0]["choreography"],
+            crate::services::random::TAICHI
+        );
+        assert_eq!(taichi["expiration"], "2026-12-05T12:00:00Z");
+        let mood = mood(&library, "2026-12-05T12:00:00Z").await;
+        assert_eq!(mood["body"][0]["audio"][0], "nabsurprised/*.mp3");
+        assert_eq!(dance(&library, "absente", "x").await, None);
+        assert_eq!(sleep_packet(true), json!({"type": "sleep"}));
+        assert_eq!(sleep_packet(false), json!({"type": "wakeup"}));
+        Ok(())
+    }
+}

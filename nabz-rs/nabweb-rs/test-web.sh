@@ -5,16 +5,17 @@
 #  3. schéma, sur PostgreSQL 15 et sur PostgreSQL 13 (celui du lapin, Raspbian 11) :
 #     `nabweb-rs migrate` sur une base vide doit donner le schéma de Django (pg_dump normalisés
 #     identiques), puis n'avoir plus rien à faire ; la base faite par Django doit être adoptée
-#     sans être touchée ;
-#  4. parité : les pages portées, rendues par Django et par nabweb-rs sur les mêmes données,
-#     doivent donner le même HTML une fois normalisé (parite.py).
+#     sans être touchée.
+# Django ne sert plus qu'à créer la base de référence (un lapin installé avec pynab) : la
+# comparaison des pages avec Django (parite.py) est retirée depuis la 0.1.2, l'interface
+# évoluant librement.
 #
 #   nabz-rs/nabweb-rs/test-web.sh
 #
 # La copie de travail est testée telle quelle (pas besoin de committer). Les images sont
 # épinglées par empreinte : PostgreSQL et Python comme dans migrations/reference-django.sh,
-# Rust comme dans build.sh. Aucun service réel n'est touché : le nabd est un faux
-# (parite.py), sudo celui du conteneur, sans systemd.
+# Rust comme dans build.sh. Aucun service réel n'est touché : les tests Rust ont leurs faux
+# nabd, sans systemd.
 set -eu
 ALPINE=alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
 POSTGRES=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
@@ -22,8 +23,6 @@ POSTGRES=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c56
 POSTGRES13=postgres:13-alpine@sha256:fb9065b6e3e213bdc07edd372a5b2a26245840b7fb65d1fd8b6700106d51805c
 PYTHON=python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b
 RUST=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
-# Mot de passe du banc seulement.
-MOT_DE_PASSE=banc-de-test-nabweb
 depot=$(cd "$(dirname "$0")/../.." && pwd)
 travail=$(mktemp -d /tmp/nabweb-tests.XXXXXX)
 # Les schémas comparés (hors de $travail, qui appartient à root dans le conteneur).
@@ -57,7 +56,6 @@ for catalogue in "$depot"/nabz-rs/nabweb-rs/locale/nab*/; do
   [ -d "$travail/$application" ] && cp -R "$catalogue" "$travail/$application/locale"
 done
 mkdir "$travail/conf"
-cp "$depot/nabz-rs/nabweb-rs/parite.py" "$travail/conf/"
 echo "Europe/Paris" > "$travail/conf/timezone"
 echo "cle-du-banc-de-test-jamais-celle-d-un-lapin" > "$travail/conf/secret_key"
 
@@ -94,17 +92,16 @@ cargo() {
 cargo cargo test -p nabweb-rs --target x86_64-unknown-linux-gnu -- --include-ignored --test-threads=1
 cargo cargo build -p nabweb-rs --target x86_64-unknown-linux-gnu
 binaire=/depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug/nabweb-rs
-echo "$MOT_DE_PASSE" | docker exec -i "$django" "$binaire" password --file /src/conf/nabweb-password \
-  >/dev/null
 
 # verifier_migrate SERVEUR VERSION : sur ce PostgreSQL, où Django a créé la base pynab,
 # nabweb-rs migrate crée le schéma de Django sur une base vide, puis n'a plus rien à faire ;
-# il adopte la base de Django sans la toucher, puis n'a plus rien à faire.
+# il adopte la base de Django sans toucher à son schéma, n'y ajoute que les tables propres à
+# nabz (0002_mqtt…, hors de la comparaison), puis n'a plus rien à faire.
 verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -116,36 +113,29 @@ verifier_migrate() {
   echo "ok   PostgreSQL $version : même schéma que Django" \
     "($(grep -c '^CREATE TABLE' "$schemas/django-$version.sql") tables), puis à jour"
   # La base de Django, comme celle d'un lapin : adoptée, schéma inchangé, puis rien à faire.
-  migrer "$serveur" pynab | grep -q "^Django database adopted" ||
-    echec "PostgreSQL $version : base de Django pas adoptée"
+  migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
+  grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
+    grep -qx "Migrations applied: mqtt" "$schemas/adoption-$version.txt" ||
+    echec "PostgreSQL $version : base de Django pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -q - "$schemas/django-$version.sql" >/dev/null ||
-    echec "PostgreSQL $version : l'adoption a changé le schéma"
+    echec "PostgreSQL $version : l'adoption a changé le schéma de Django"
+  for base_migree in pynab nabz_schema; do
+    docker exec "$serveur" psql -U pynab -d "$base_migree" -tAc \
+      "SELECT 1 FROM information_schema.tables WHERE table_name = 'nabmqttd_config'" | grep -qx 1 ||
+      echec "PostgreSQL $version : nabmqttd_config absente de $base_migree"
+  done
   migrer "$serveur" pynab | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base adoptée pas à jour"
-  echo "ok   PostgreSQL $version : base de Django adoptée sans changement, puis à jour"
+  echo "ok   PostgreSQL $version : base de Django adoptée sans changement, migrations de nabz appliquées, puis à jour"
 }
 migrer() {
   docker exec "$django" env NABWEB_DATABASE="host=$1 user=pynab dbname=$2" "$binaire" migrate
 }
 schema() {
   docker exec "$1" pg_dump -U pynab --schema-only --no-owner --no-privileges \
-    --exclude-table=nabz_migrations "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
+    --exclude-table=nabz_migrations --exclude-table=nabmqttd_config "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
 }
 echo "== Schéma : nabweb-rs migrate contre les migrations Django"
 verifier_migrate "$base" 15
 verifier_migrate "$base13" 13
 
-echo "== Parité avec Django"
-# nabweb-rs tourne dans le conteneur de Django : même système (page Système), même faux nabd (lancé par parite.py sur 127.0.0.1:10543).
-docker exec -d "$django" sh -c "NABWEB_DATABASE='$connexion' NABWEB_ROOT=/src \
-  NABWEB_STATIC=/depot/nabz-rs/nabweb-rs/static \
-  NABWEB_SECRET_KEY_FILE=/src/conf/secret_key NABWEB_PASSWORD_FILE=/src/conf/nabweb-password \
-  $binaire serve --listen 127.0.0.1:8001 \
-  >/tmp/nabweb-rs.log 2>&1"
-docker exec -d "$django" sh -c 'python manage.py runserver --noreload 0.0.0.0:8000 >/tmp/django.log 2>&1'
-docker exec "$django" python -I /src/conf/parite.py http://localhost:8000 http://localhost:8001 \
-  "$MOT_DE_PASSE" http://localhost:8002 || {
-  echo "-- journal de nabweb-rs"; docker exec "$django" tail -20 /tmp/nabweb-rs.log
-  echo "-- journal de Django"; docker exec "$django" tail -20 /tmp/django.log
-  exit 1
-}

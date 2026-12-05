@@ -9,6 +9,7 @@ mod check;
 mod commands;
 mod dates;
 mod db;
+mod files;
 mod http;
 mod i18n;
 mod migrate;

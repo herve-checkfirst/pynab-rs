@@ -3,18 +3,19 @@
 //! hardware, tests of the LEDs and ears, reboot and shutdown. Packets for
 //! nabd are built as JSON, their values taken from fixed lists.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{Form, Path as UrlPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use crate::app::{App, AppError, Page, html, json_error};
+use crate::app::{App, AppError, Page, html, json_error, page_locale};
 use crate::auth::Session;
 use crate::commands::output_of;
 use crate::dates::duration;
@@ -252,6 +253,44 @@ pub async fn os_shutdown(app: &App, mode: &str) -> Value {
     }
 }
 
+// ---- NFC tags of the application nabshutdown (new in nabweb-rs).
+
+#[derive(Template)]
+#[template(path = "nabshutdown/rfid-data.html")]
+struct ShutdownTag {
+    lang: Lang,
+    /// shutdown or reboot.
+    mode: &'static str,
+}
+
+/// GET `/nabshutdown/rfid-data?data=`: the action of a tag, in the NFC
+/// page (the tag's text is the mode; anything else reads as shutdown).
+pub async fn rfid_data(
+    State(app): State<Arc<App>>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, AppError> {
+    let locale = page_locale(&app).await;
+    let mode = nabtags::shutdown_mode(query.get("data").map(String::as_str));
+    let form = ShutdownTag {
+        lang: Lang::of_locale(&locale),
+        mode,
+    };
+    html(&form, &locale)
+}
+
+/// POST `nabshutdown_mode`: the text written on the tag.
+pub async fn rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Response {
+    match form.get("nabshutdown_mode").map(String::as_str) {
+        Some(mode) if SHUTDOWN_MODES.contains(&mode) => {
+            axum::Json(json!({ "data": mode })).into_response()
+        }
+        _ => json_error(
+            StatusCode::BAD_REQUEST,
+            "nabshutdown_mode: shutdown or reboot",
+        ),
+    }
+}
+
 /// POST `/system-info/shutdown/<mode>`.
 pub async fn shutdown(State(app): State<Arc<App>>, UrlPath(mode): UrlPath<String>) -> Response {
     if !SHUTDOWN_MODES.contains(&mode.as_str()) {
@@ -263,9 +302,45 @@ pub async fn shutdown(State(app): State<Arc<App>>, UrlPath(mode): UrlPath<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{TestApp, body_json};
+    use crate::app::tests::{TestApp, body_json, body_text};
     use crate::nabd::tests::fake_nabd;
     use axum::body::Body;
+
+    /// The tag of the application nabshutdown: its form shows the mode
+    /// written on it, and only shutdown or reboot are written.
+    #[tokio::test]
+    async fn shutdown_tags() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        let form = |data: &str| {
+            test.request("GET", &format!("/nabshutdown/rfid-data?data={data}"))
+                .and_then(|request| Ok(request.body(Body::empty())?))
+        };
+        let reboot = body_text(test.send(form("reboot")?).await?).await?;
+        assert!(
+            reboot.contains("<option value=\"reboot\" selected>"),
+            "{reboot}"
+        );
+        let damaged = body_text(test.send(form("x")?).await?).await?;
+        assert!(
+            damaged.contains("<option value=\"shutdown\" selected>"),
+            "{damaged}"
+        );
+        let write = |mode: &str| {
+            test.request("POST", "/nabshutdown/rfid-data")
+                .and_then(|request| {
+                    Ok(request
+                        .header("content-type", "application/x-www-form-urlencoded")
+                        .body(Body::from(format!("nabshutdown_mode={mode}")))?)
+                })
+        };
+        let written = test.send(write("reboot")?).await?;
+        assert_eq!(body_json(written).await?, json!({"data": "reboot"}));
+        for refused in ["halt", "", "reboot%0A"] {
+            let response = test.send(write(refused)?).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn os_details() {

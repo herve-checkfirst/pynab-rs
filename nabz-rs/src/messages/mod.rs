@@ -149,7 +149,7 @@ async fn poll(
                 .map_err(|error| error.to_string())?
                 .is_some();
             if !said {
-                say(nabd, message.id)
+                play(nabd, &message.id.to_string(), MESSAGE_EXPIRATION_MINUTES)
                     .await
                     .map_err(|error| error.to_string())?;
                 db.execute(
@@ -175,27 +175,71 @@ async fn poll(
     result.err().map(|error| error.chars().take(300).collect())
 }
 
-async fn say(nabd: &Nabd, message_id: i64) -> Result<()> {
+/// Plays `received/<file>.mp3` as a message (signature, choreography),
+/// unless the rabbit could not say it within `minutes`.
+async fn play(nabd: &Nabd, file: &str, minutes: i64) -> Result<()> {
     let signature = fastrand::usize(1..=SIGNATURE_COUNT);
-    let mut packet = message_packet(
-        message_id,
-        signature,
-        &expires_in(MESSAGE_EXPIRATION_MINUTES),
-    );
+    let mut packet = message_packet(file, signature, &expires_in(minutes));
     Library::default().apply(Usage::Message, &mut packet).await;
     nabd.send(&packet).await
+}
+
+/// A text said on demand is said within this delay (a rabbit asleep or
+/// busy longer does not say it), then its audio is removed.
+const SAID_MINUTES: i64 = 10;
+const SAID_KEEP: Duration = Duration::from_secs(SAID_MINUTES.unsigned_abs() * 60 + 60);
+
+/// Says `text` now with the voice of the message server (MQTT): an
+/// announcement for this rabbit, followed until it is ready (at most
+/// `wait`), downloaded with the received messages, played as one, then
+/// removed.
+pub async fn say_text(
+    db: &Client,
+    nabd: &Nabd,
+    http: &reqwest::Client,
+    text: &str,
+    wait: Duration,
+) -> Result<()> {
+    let enrolment = crate::db::enrolment(db).await;
+    anyhow::ensure!(
+        enrolment.enrolled(),
+        "the rabbit is not enrolled on a message server (card Messages)"
+    );
+    let id = voice::announce(http, &enrolment, text).await?;
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match voice::announcement_state(http, &enrolment, id).await? {
+            (voice::Synthesis::Ready, _) => break,
+            (voice::Synthesis::Failed, reason) => anyhow::bail!("synthesis failed: {reason}"),
+            (voice::Synthesis::Waiting, _) => {
+                anyhow::ensure!(tokio::time::Instant::now() < deadline, "synthesis too long");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+    let folder = pynab_path(RECEIVED_DIR);
+    tokio::fs::create_dir_all(&folder).await?;
+    let file = format!("annonce-{id}");
+    let path = folder.join(format!("{file}.mp3"));
+    voice::download_audio(http, &enrolment, "annonces", id, &path).await?;
+    play(nabd, &file, SAID_MINUTES).await?;
+    tokio::spawn(async move {
+        tokio::time::sleep(SAID_KEEP).await;
+        let _ = tokio::fs::remove_file(path).await;
+    });
+    Ok(())
 }
 
 /// The `message` packet of a received message: nabd plays the signature
 /// (breath number `signature`, given in full so that the same one comes
 /// back: a wildcard would be drawn again), the message, then the signature
 /// again.
-fn message_packet(message_id: i64, signature: usize, expiration: &str) -> Value {
+fn message_packet(file: &str, signature: usize, expiration: &str) -> Value {
     json!({
         "type": "message",
         "signature": {"audio": [format!("{SIGNATURES}/Respiration{signature:02}.mp3")]},
         "body": [{
-            "audio": [format!("nabmessagesd/received/{message_id}.mp3")],
+            "audio": [format!("nabmessagesd/received/{file}.mp3")],
             "choreography": CHOREOGRAPHY,
         }],
         "expiration": expiration,
@@ -231,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_message_between_two_identical_breaths() {
-        let packet = message_packet(7, 3, "2026-12-01T00:00:00Z");
+        let packet = message_packet("7", 3, "2026-12-01T00:00:00Z");
         assert_eq!(packet["type"], "message");
         assert_eq!(
             packet["signature"]["audio"],

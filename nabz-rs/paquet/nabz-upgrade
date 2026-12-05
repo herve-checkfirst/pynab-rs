@@ -48,8 +48,11 @@
 # migré : les migrations ne retirent rien, voir nabweb-rs/README.md).
 # Si elle est interrompue (coupure de courant, signal), le témoin reste : la sauvegarde est
 # remise au lancement suivant, ou au démarrage du lapin (nabz-upgrade-reprise.service).
-# Le journal (/var/log/nabz-upgrade.log) est lu par la page Mise à jour : sa dernière ligne est
-# l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ».
+# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Mise à jour : sa dernière ligne
+# est l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ». Pas
+# dans /var/log : le RAMlog de DietPi le vide chaque heure et à l'arrêt, alors qu'il sert après
+# une coupure. Ouvert en ajout : un fichier vidé pendant l'écriture ne se remplit pas d'octets
+# nuls.
 #
 # Réglages (facultatifs) : l'adresse de l'API de la dernière version, NABZ_RELEASES_URL dans
 # l'environnement, sinon la ligne « releases_url=… » de /etc/nabz/upgrade.conf, sinon
@@ -77,7 +80,7 @@ RELEASES_URL=${NABZ_RELEASES_URL:-$(sed -n 's/^[[:space:]]*releases_url[[:space:
 RELEASES_URL=${RELEASES_URL:-https://api.github.com/repos/herve-checkfirst/pynab-rs/releases/latest}
 VERSION_INSTALLEE=$RACINE/opt/nabz/VERSION
 CLE_PUBLIQUE=$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub
-JOURNAL=$RACINE/var/log/nabz-upgrade.log
+JOURNAL=$RACINE/var/lib/nabz/nabz-upgrade.log
 SAUVEGARDES=$RACINE/var/backups
 TEMOIN=$RACINE/var/lib/nabz/upgrade-en-cours
 VERROU=$RACINE/run/nabz-upgrade.lock
@@ -411,7 +414,8 @@ installer() {
   en_root
   verrouiller
   mkdir -p "$(dirname "$JOURNAL")"
-  exec > "$JOURNAL" 2>&1
+  : > "$JOURNAL"
+  exec >> "$JOURNAL" 2>&1
   pieges
   echo "Mise à jour de nabz, $(date '+%Y-%m-%d %H:%M:%S')"
   reprendre redemarrer

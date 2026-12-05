@@ -3,7 +3,8 @@
 //! log of the last upgrade. The upgrade itself is `nabz-upgrade
 //! installer`, run as root by `nabweb-upgrade.service` (started through
 //! sudo, it survives the restart of the interface); its log
-//! (`/var/log/nabz-upgrade.log`) ends with the step in progress.
+//! (`/var/lib/nabz/nabz-upgrade.log`; up to 0.1.1 `/var/log/nabz-upgrade.log`,
+//! read if more recent and not empty) ends with the step in progress.
 //!
 //! No git repository on the rabbit any more: Django's page (`GitInfo`,
 //! commits of each repository) is replaced.
@@ -155,10 +156,7 @@ pub async fn page(
     let lang = page.lang;
     let (release, age) = release(&app, false).await;
     let since = timesince(lang, i64::try_from(age.as_secs()).unwrap_or(i64::MAX));
-    let log = tokio::fs::read_to_string(&app.settings.upgrade_log)
-        .await
-        .map(|text| tail(&text, LOG_LINES))
-        .unwrap_or_default();
+    let log = tail(&upgrade_log(app.as_ref()).await, LOG_LINES);
     let upgrade = Upgrade {
         installed: installed(&app.settings.version_file).await,
         release,
@@ -242,10 +240,64 @@ async fn state(app: &App) -> UpgradeState {
 
 /// The last line of the log of the upgrade: its step, or how it ended.
 async fn last_log_line(app: &App) -> String {
-    let log = tokio::fs::read_to_string(&app.settings.upgrade_log)
-        .await
-        .unwrap_or_default();
+    let log = upgrade_log(app).await;
     log.lines().last().unwrap_or_default().trim().to_owned()
+}
+
+/// The end of an upgrade log (its last LOG_BYTES): enough for the page.
+const LOG_BYTES: u64 = 32 * 1024;
+
+/// The end of the log at `path`, without the NUL bytes of a log emptied
+/// while written (RAMlog of DietPi); empty if absent or blank.
+async fn read_log(path: &Path) -> String {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let read = async {
+        let mut file = tokio::fs::File::open(path).await?;
+        let length = file.metadata().await?.len();
+        file.seek(std::io::SeekFrom::Start(length.saturating_sub(LOG_BYTES)))
+            .await?;
+        let mut bytes = Vec::new();
+        file.take(LOG_BYTES).read_to_end(&mut bytes).await?;
+        Ok::<_, std::io::Error>(bytes)
+    };
+    let text = read
+        .await
+        .map(|bytes| String::from_utf8_lossy(&bytes).replace('\0', ""))
+        .unwrap_or_default();
+    if text.trim().is_empty() {
+        String::new()
+    } else {
+        text
+    }
+}
+
+/// The log of the last upgrade: the more recent of its two places (an
+/// upgrade from 0.1.1 runs the old script, which writes the old one), but
+/// never a blank one: the RAMlog of DietPi empties /var/log every hour,
+/// which makes the old log the more recent one. To remove once no rabbit
+/// upgrades from 0.1.1 any more.
+async fn upgrade_log(app: &App) -> String {
+    let settings = &app.settings;
+    let modified = |path: &Path| {
+        let path = path.to_owned();
+        async move {
+            tokio::fs::metadata(path)
+                .await
+                .and_then(|metadata| metadata.modified())
+                .ok()
+        }
+    };
+    let (old, new) = (
+        read_log(&settings.old_upgrade_log).await,
+        read_log(&settings.upgrade_log).await,
+    );
+    let old_is_newer =
+        modified(&settings.old_upgrade_log).await > modified(&settings.upgrade_log).await;
+    if !old.is_empty() && (old_is_newer || new.is_empty()) {
+        old
+    } else {
+        new
+    }
 }
 
 /// GET `/upgrade/now`: the step of the upgrade in progress (the last line
@@ -397,8 +449,53 @@ mod tests {
             settings.upgrade_tool = directory.join("nabz-upgrade");
             settings.version_file = directory.join("VERSION");
             settings.upgrade_log = directory.join("upgrade.log");
+            settings.old_upgrade_log = directory.join("old-upgrade.log");
             settings.sudo = vec![directory.join("fake-sudo").to_string_lossy().into_owned()];
         }
+    }
+
+    /// The log is read where the last upgrade wrote it: the old place
+    /// (scripts up to 0.1.1) when it is the more recent; the NUL bytes of a
+    /// log emptied while written (RAMlog of DietPi) are left out.
+    #[tokio::test]
+    async fn journal_le_plus_recent() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let test = TestApp::new(adjust(directory.path()))?;
+        assert_eq!(upgrade_log(&test.app).await, "");
+        std::fs::write(directory.path().join("upgrade.log"), "nouveau - 7/7\n")?;
+        assert_eq!(last_log_line(&test.app).await, "nouveau - 7/7");
+        let old = directory.path().join("old-upgrade.log");
+        std::fs::write(&old, "\0\0\0Version 0.1.2 installée - 7/7\n")?;
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)?
+            .set_modified(later)?;
+        assert_eq!(
+            last_log_line(&test.app).await,
+            "Version 0.1.2 installée - 7/7"
+        );
+        // Emptied by the RAMlog an hour later (more recent, blank): the new
+        // one is read, its failure kept.
+        std::fs::write(
+            directory.path().join("upgrade.log"),
+            "Échec à l'étape 3 : signature\n",
+        )?;
+        std::fs::write(&old, "\0\0\0\n")?;
+        std::fs::File::options()
+            .write(true)
+            .open(&old)?
+            .set_modified(later)?;
+        assert_eq!(
+            last_log_line(&test.app).await,
+            "Échec à l'étape 3 : signature"
+        );
+        // A long log: its end only.
+        let long = format!("{}\nDernière - 7/7\n", "x".repeat(100_000));
+        std::fs::write(directory.path().join("upgrade.log"), long)?;
+        std::fs::remove_file(&old)?;
+        assert_eq!(last_log_line(&test.app).await, "Dernière - 7/7");
+        Ok(())
     }
 
     #[tokio::test]

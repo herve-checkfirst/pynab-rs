@@ -444,7 +444,8 @@ mod tests {
             "{page}"
         );
         assert!(page.contains("Anglais des États-Unis"));
-        assert!(page.contains("data-url=\"/nabmastodond/settings\""));
+        assert!(page.contains("data-url=\"/nabclockd/settings\""));
+        assert!(!page.contains("data-url=\"/nabmastodond/settings\""));
         assert!(page.contains("<a class=\"nav-link active\" href=\"#\">Accueil"));
         let (_, token) = test.login()?;
         assert!(page.contains(&format!("<meta name=\"csrf-token\" content=\"{token}\">")));
@@ -536,10 +537,21 @@ mod tests {
             .skip(1)
             .filter_map(|rest| rest.split_once('/').map(|(service, _)| service))
             .collect();
-        let mut expected = crate::services::cards_of(crate::services::CardPage::Services);
-        expected.push("nabblockly");
+        let expected = crate::services::cards_of(crate::services::CardPage::Services);
         assert_eq!(cards, expected);
         assert!(page.contains("<title>Nabaztag configuration :: Services</title>"));
+        // The general settings are on the Home page.
+        let home = body_text(test.get("/").await?).await?;
+        let cards: Vec<&str> = home
+            .split("data-url=\"/")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('/').map(|(service, _)| service))
+            .collect();
+        assert_eq!(
+            cards,
+            ["nabclockd", "nabmessagesd", "nabtelegramd", "nabmqttd"]
+        );
+        assert!(home.contains("id=\"language-settings\""));
         Ok(())
     }
 }

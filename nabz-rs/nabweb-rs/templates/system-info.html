@@ -110,12 +110,10 @@
             <dd class="col-sm-8">{{ nabd.sound_card }}</dd>
             <dt class="col-sm-4">{{ page.lang.t("Sound input") }}</dt>
             <dd class="col-sm-8">{% if nabd.sound_input %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
-            <!-- nabweb-rs -->
             {% if nabd.sound_input %}
             <dt class="col-sm-4">{{ page.lang.t("Microphone") }}</dt>
             <dd class="col-sm-8"><a class="btn btn-outline-secondary btn-sm" href="/micro/">{{ page.lang.t("Check and set the microphone") }}</a></dd>
             {% endif %}
-            <!-- /nabweb-rs -->
             <dt class="col-sm-4">{{ page.lang.t("Left ear") }}</dt>
             <dd class="col-sm-8">{{ nabd.left_ear_status }}</dd>
             <dt class="col-sm-4">{{ page.lang.t("Right ear") }}</dt>

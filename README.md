@@ -48,7 +48,7 @@ est la base f-laurens d'origine.
 | Programme | Langage | Rôle |
 |---|---|---|
 | `nabd-rs` | Rust | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et sert le [protocole nabd](PROTOCOL.md) sur `127.0.0.1:10543`. |
-| `nabz` | Rust | Les 14 services : horloge, météo, qualité de l'air, tai chi, surprises, radio, webhook, IFTTT, boule magique, livres, Mastodon, et nos ajouts Telegram, messages vocaux et anniversaires. |
+| `nabz` | Rust | Les 14 services : horloge, météo, qualité de l'air, tai chi, surprises, radio, webhook, IFTTT, boule magique, livres, Mastodon, et nos ajouts Telegram, messages vocaux, anniversaires, et le lien MQTT avec Home Assistant. |
 | `nabz-kws` | Rust | Les commandes vocales (mots-clés), lancé par nabd-rs le temps d'une écoute. |
 | `nabweb-rs` | Rust | L'interface web : une carte de réglages par service, tags NFC, système, micro, mise à jour. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |
 | `nabz-wifi` | Rust | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès `Nabaztag-<nnn>` et portail. |
@@ -68,7 +68,7 @@ services.
 | `docs/` | La documentation pour les propriétaires de lapins. |
 | `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `ws281x-sys/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
 | `nab*/sounds`, `nab*/choreographies` | Les sons et chorégraphies des services, installés dans `/opt/pynab/<app>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
-| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | L'ancienne interface Django, gardée **seulement comme référence** : `nabz-rs/nabweb-rs/test-web.sh` fait tourner Django et nabweb-rs côte à côte (`parite.py`), et les migrations Django sont la source de la base de départ du schéma (`nabweb-rs/migrations/reference-django.sh`). Rien de tout cela ne va sur le lapin. |
+| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | L'ancienne interface Django, gardée **seulement comme référence** : ses migrations sont la source de la base de départ du schéma (`nabweb-rs/migrations/reference-django.sh`), et `nabz-rs/nabweb-rs/test-web.sh` s'en sert pour vérifier qu'un lapin installé avec pynab est adopté. L'interface de nabz ne la suit plus depuis la 0.1.2. Rien de tout cela ne va sur le lapin. |
 | `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), tant que comitup est installé ; `nabz-wifi` fait lui-même ce qu'il faisait. |
 | `PROTOCOL.md` | Le protocole JSON entre `nabd-rs` et les services. |
 
@@ -106,7 +106,7 @@ cd nabz-rs
 ./build.sh clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
 ./build.sh fmt --all
 ./test-armv6.sh                                         # binaires ARMv6 sous qemu (arm1176)
-nabweb-rs/test-web.sh                                   # base, schéma, parité avec Django
+nabweb-rs/test-web.sh                                   # base, schéma, adoption d'une base Django
 nabweb-rs/test-bascule.sh                               # bascule de l'interface, à blanc
 nabz-wifi/test-bascule.sh                               # bascule du Wi-Fi, à blanc
 paquet/test-paquet.sh                                   # archive et mise à jour, à blanc
@@ -119,7 +119,7 @@ d'autres Raspberry Pi.
 
 `nabd-rs/tests/protocole.py` vérifie le protocole contre un `nabd-rs` lancé sur le serveur, sans
 matériel. La CI vérifie chaque envoi : format, clippy, tests, compilation ARMv6 et essai sous
-qemu côté Rust ; `ruff check` pour le Python qui reste (référence Django, `parite.py`,
+qemu côté Rust ; `ruff check` pour le Python qui reste (référence Django,
 `kws/entrainer.py`). Les tests Django ont été retirés avec le Python du lapin.
 
 ## Branches

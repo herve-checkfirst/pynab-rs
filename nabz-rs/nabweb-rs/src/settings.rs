@@ -31,6 +31,9 @@ pub struct Settings {
     /// Log of the last upgrade, written by `nabz-upgrade` (no variable:
     /// tests only).
     pub upgrade_log: PathBuf,
+    /// Where `nabz-upgrade` wrote it up to 0.1.1: an upgrade from these
+    /// versions runs the old script, which still writes there.
+    pub old_upgrade_log: PathBuf,
     /// `systemctl`, asked for the state of nabblockly without privilege
     /// (no variable: tests only). The privileged commands keep
     /// `/bin/systemctl`, the path of the sudo rules.
@@ -61,7 +64,8 @@ impl Default for Settings {
             timezone_file: PathBuf::from("/etc/timezone"),
             upgrade_tool: PathBuf::from("/opt/nabz/bin/nabz-upgrade"),
             version_file: PathBuf::from("/opt/nabz/VERSION"),
-            upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
+            upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
+            old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
             systemctl: PathBuf::from("/bin/systemctl"),
             nabd: "127.0.0.1:10543".to_owned(),
             idle_exit: None,

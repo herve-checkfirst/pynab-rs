@@ -8,11 +8,13 @@
 //! and writes the same PostgreSQL tables, and speaks to nabd with the same
 //! JSON protocol.
 
+mod actions;
 mod birthdays;
 mod choreographies;
 mod db;
 mod http;
 mod messages;
+mod mqtt;
 mod nabd;
 mod services;
 mod telegram;
@@ -59,23 +61,19 @@ async fn main() -> Result<()> {
     }
 }
 
-/// Events of nabd wanted by the services (voice commands, tags, button).
+/// Events of nabd wanted by the services: the button, the ears (MQTT),
+/// every tag (each service picks its application; MQTT publishes them all;
+/// in 0.1.1 the tags of nabchor were missing here), and the voice commands.
 const SUBSCRIPTIONS: &[&str] = &[
     "button",
+    "ears",
+    "rfid/*",
     "asr/nabclockd",
-    "rfid/nabclockd",
     "asr/nabtaichid",
-    "rfid/nabtaichid",
     "asr/nabsurprised",
-    "rfid/nabsurprised",
     "asr/nabradio",
-    "rfid/nabradio",
-    "rfid/nabwebhook",
-    "rfid/nabiftttd",
     "asr/nabairqualityd",
-    "rfid/nabairqualityd",
     "asr/nabweatherd",
-    "rfid/nabweatherd",
 ];
 
 async fn run() -> Result<()> {
@@ -101,6 +99,15 @@ async fn run() -> Result<()> {
     start(
         "telegram",
         Box::pin(telegram::run(
+            Arc::clone(&db),
+            Arc::clone(&nabd),
+            nabd_state.clone(),
+            reload.clone(),
+        )),
+    );
+    start(
+        "MQTT",
+        Box::pin(mqtt::run(
             Arc::clone(&db),
             Arc::clone(&nabd),
             nabd_state.clone(),

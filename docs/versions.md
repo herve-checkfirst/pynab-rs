@@ -5,6 +5,30 @@ versions s'installent depuis la page [Mise à jour](mise-a-jour.md).
 
 [Retour au sommaire](README.md)
 
+## 0.1.2
+
+- **Tag « Éteindre le lapin »** : une nouvelle application de tag NFC qui éteint ou redémarre
+  le lapin (pynab #418).
+- **Tags retenus par le lapin** : un tag que l'on ne peut pas écrire (verrouillé, en lecture
+  seule, puce que le lapin ne sait pas écrire) peut être retenu par le lapin, par son identifiant
+  (pynab #419). Voir
+  [Tags NFC](tags-nfc.md).
+- **MQTT et Home Assistant** : le lapin rejoint un broker MQTT, et Home Assistant le découvre
+  comme un appareil (état, sommeil, oreilles, chorégraphies, tai chi, météo, texte à dire,
+  bouton, tags NFC ; redémarrage si la carte l'autorise) ; pynab #423 et #453. Voir
+  [MQTT](mqtt.md).
+- **Tags « Chorégraphie »** : en 0.1.1, ils ne jouaient pas leur chorégraphie (le programme des
+  services ne recevait pas ces tags). Corrigé.
+- **Interface** : l'Accueil rassemble la configuration générale du lapin (langue et mot de
+  passe, horloge, messages, Telegram, MQTT), les Services ce qu'il fait (Mastodon et
+  nabblockly compris) ; la page Aide est dans le cadre des autres pages, à jour pour nabz ; le
+  script d'autocomplétion de la carte Météo est servi par le lapin, plus par un site externe ;
+  les deux emplacements vides de la page Services (radio et webhook, qui n'ont pas de carte)
+  ont disparu.
+- **Journal de mise à jour** : il est désormais dans `/var/lib/nabz/nabz-upgrade.log`. Dans
+  `/var/log`, le RAMlog de DietPi le vidait chaque heure, parfois en pleine mise à jour, et à
+  chaque arrêt.
+
 ## 0.1.1
 
 Corrections, dont des défauts hérités de pynab (numéros des tickets de pynab) :

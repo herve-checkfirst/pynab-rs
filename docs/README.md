@@ -12,7 +12,7 @@ qui fait vivre le lapin sur son Raspberry Pi. Le lapin fait les mêmes choses qu
 (horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, boule magique, livres,
 mariage par Mastodon…), avec quelques fonctions en plus, pour une fraction de la mémoire : le
 Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; nabz en occupe
-environ 90 Mo.
+environ 60 Mo.
 
 ## Ce qui change par rapport à pynab
 
@@ -37,7 +37,9 @@ environ 90 Mo.
 |---|---|---|
 | Interface web | Les pages de réglage du lapin, désormais protégées par un mot de passe. | [Interface web](interface-web.md) |
 | Réglage du micro | Un assistant pas à pas qui vérifie le micro et cherche le meilleur réglage pour les commandes vocales. | [Micro](micro.md) |
-| Chorégraphies | Composer dans l'interface web une danse des LED et des oreilles, l'enregistrer, et la faire jouer aux services, à un tag NFC ou par Telegram. | [Chorégraphies](choregraphies.md) |
+| Tags NFC | Les applications des tags, dont « Éteindre le lapin », et les tags non inscriptibles que le lapin retient par leur identifiant. | [Tags NFC](tags-nfc.md) |
+| MQTT et Home Assistant | Le lapin sur un broker MQTT : Home Assistant le découvre, montre son état, son bouton et ses tags, et le pilote. | [MQTT](mqtt.md) |
+| Chorégraphies | Composer dans l'interface web une danse des LED et des oreilles, l'enregistrer, et la faire jouer aux services, à un tag NFC, par Telegram ou par Home Assistant (MQTT). | [Chorégraphies](choregraphies.md) |
 | Telegram | Piloter le lapin depuis Telegram : état de santé, messages, coucher, réveil, tai chi, redémarrage… | [Telegram](telegram.md) |
 | Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
@@ -53,7 +55,7 @@ environ 90 Mo.
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les quatorze services, dans un seul processus. |
+| `nabz` | Les quatorze services, et le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |

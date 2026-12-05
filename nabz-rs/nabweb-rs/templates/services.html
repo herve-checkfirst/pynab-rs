@@ -1,4 +1,4 @@
-{#- Port of nabweb/templates/nabweb/services/index.html, plus the card of nabblockly. #}
+{#- The Services page: the cards of what the rabbit does (services.rs, CardPage::Services). #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Services") }}{% endblock %}
 {% block content %}
@@ -7,12 +7,6 @@
     <div class="row">
     {% endif %}
       <div class="settings col-md-6 mb-3" data-url="/{{ service }}/settings"></div>
-    {%- if loop.last %}
-      {#- After the cards of Django, in the last row (out of the parity). #}
-      <!-- nabweb-rs -->
-      <div class="settings col-md-6 mb-3" data-url="/nabblockly/settings"></div>
-      <!-- /nabweb-rs -->
-    {%- endif %}
     {% if loop.index0 % 2 != 0 || loop.last %}
     </div>
     {% endif %}

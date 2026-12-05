@@ -2,7 +2,7 @@
 # « systemctl start --no-block nabweb-upgrade.service » de nabweb.sudoers) : hors de
 # l'interface, elle survit à son redémarrage. nabz-upgrade télécharge la dernière version
 # publiée, vérifie sa signature et ses sommes, l'installe et revient en arrière si les
-# services ne repartent pas ; son journal est /var/log/nabz-upgrade.log, et il ne laisse
+# services ne repartent pas ; son journal est /var/lib/nabz/nabz-upgrade.log, et il ne laisse
 # passer qu'une mise à jour à la fois (verrou /run/nabz-upgrade.lock). En root : elle remplace
 # binaires, unités et site nginx. Posée par installer-paquet.sh.
 [Unit]

@@ -3,6 +3,11 @@
 //! nabd's interactive mode, then writing it. The answers keep Django's
 //! form, read by the page's script: always 200, `status` ok, timeout or
 //! error.
+//!
+//! New in nabweb-rs: a tag that cannot be written (locked, read-only,
+//! unknown chip) can be remembered by the rabbit instead (pynab #419): its
+//! application, picture and data go to the file of the crate nabtags, that
+//! nabd-rs reads at each detection.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,8 +20,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use crate::app::{App, AppError, Page, html, json_error};
+use crate::app::{App, AppError, Page, html, json_error, page_lang};
 use crate::auth::Session;
+use crate::files::write_whole;
 use crate::nabd::NabdError;
 use crate::pages::system::gestalt;
 use crate::services::rfid_applications;
@@ -96,6 +102,130 @@ pub async fn write(
     axum::Json::<Value>(body).into_response()
 }
 
+/// Says nabtags::MAX_TAGS (a test checks it).
+const TAGS_FULL: &str = "At most 200 remembered tags.";
+const TOO_LARGE: &str = "The remembered tags would be too large for the rabbit: forget some first.";
+const UNREADABLE: &str =
+    "The remembered tags could not be read on the rabbit: nothing was changed.";
+const NOT_WRITTEN: &str = "The remembered tags could not be written on the rabbit.";
+
+/// The file, read whole; absent: no tag remembered; unreadable or invalid:
+/// None (nothing must overwrite it).
+async fn remembered(app: &App) -> Option<nabtags::Remembered> {
+    let path = app.settings.root.join(nabtags::FILE);
+    match tokio::fs::read_to_string(&path).await {
+        Ok(text) => {
+            let parsed = nabtags::Remembered::parse(&text);
+            if parsed.is_none() {
+                tracing::warn!(path = %path.display(), "remembered tags: invalid file");
+            }
+            parsed
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Default::default()),
+        Err(error) => {
+            tracing::warn!(%error, "remembered tags unreadable");
+            None
+        }
+    }
+}
+
+/// Changes the file under the lock; the page reads `status` and `message`.
+async fn change_remembered(
+    app: &App,
+    change: impl FnOnce(&mut nabtags::Remembered) -> Result<(), &'static str>,
+) -> Response {
+    let lang = page_lang(app).await;
+    let _changing = app.remembered_tags.lock().await;
+    let Some(mut tags) = remembered(app).await else {
+        return axum::Json(json!({"status": "error", "message": lang.gettext(UNREADABLE)}))
+            .into_response();
+    };
+    if let Err(message) = change(&mut tags) {
+        return axum::Json(json!({"status": "error", "message": lang.gettext(message)}))
+            .into_response();
+    }
+    // Never a file that nabd-rs would refuse whole.
+    let Some(text) = tags.to_file() else {
+        return axum::Json(json!({"status": "error", "message": lang.gettext(TOO_LARGE)}))
+            .into_response();
+    };
+    let written = write_whole(app.settings.root.join(nabtags::FILE), text).await;
+    match written {
+        Ok(()) => axum::Json(json!({"status": "ok"})).into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "remembered tags not written");
+            axum::Json(json!({"status": "error", "message": lang.gettext(NOT_WRITTEN)}))
+                .into_response()
+        }
+    }
+}
+
+/// POST `uid`, `picture`, `app` (a name, or 255: none), `data`: the rabbit
+/// remembers the tag (pynab #419).
+pub async fn remember(
+    State(app): State<Arc<App>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let field = |name: &str| form.get(name).map(String::as_str);
+    let (Some(uid), Some(picture), Some(application)) =
+        (field("uid"), field("picture"), field("app"))
+    else {
+        return json_error(StatusCode::BAD_REQUEST, "Missing arguments.");
+    };
+    if !nabtags::valid_uid(uid) {
+        return json_error(StatusCode::BAD_REQUEST, "uid: missing or invalid");
+    }
+    let Ok(picture) = picture.trim().parse::<u8>() else {
+        return json_error(StatusCode::BAD_REQUEST, "picture: 0 to 255");
+    };
+    let application = if application == "255" {
+        nabtags::NO_APP
+    } else {
+        application
+    };
+    if !nabtags::known_app(application) {
+        return json_error(StatusCode::BAD_REQUEST, "app: unknown");
+    }
+    let data = field("data").unwrap_or_default();
+    if !nabtags::valid_data(data) {
+        return json_error(StatusCode::BAD_REQUEST, "data: too long or not printable");
+    }
+    let tag = nabtags::Tag {
+        app: application.to_owned(),
+        picture,
+        data: data.to_owned(),
+    };
+    let uid = uid.to_owned();
+    change_remembered(&app, move |tags| {
+        if !tags.tags.contains_key(&uid) && tags.tags.len() >= nabtags::MAX_TAGS {
+            return Err(TAGS_FULL);
+        }
+        tags.tags.insert(uid, tag);
+        Ok(())
+    })
+    .await
+}
+
+/// POST `uid`: the rabbit forgets the tag (nothing to do if it was not
+/// remembered).
+pub async fn forget(
+    State(app): State<Arc<App>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let Some(uid) = form
+        .get("uid")
+        .filter(|uid| nabtags::valid_uid(uid))
+        .cloned()
+    else {
+        return json_error(StatusCode::BAD_REQUEST, "uid: missing or invalid");
+    };
+    change_remembered(&app, move |tags| {
+        tags.tags.remove(&uid);
+        Ok(())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +279,94 @@ mod tests {
             body_json(busy.send(read).await?).await?,
             json!({"status": "error", "message": "Nabaztag is busy (asleep)"})
         );
+        Ok(())
+    }
+
+    /// pynab #419: the rabbit remembers a tag it cannot write, then forgets
+    /// it; the file is what nabd-rs reads (crate nabtags).
+    #[tokio::test]
+    async fn remembered_tags() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        let file = test.directory.path().join(nabtags::FILE);
+        std::fs::create_dir_all(file.parent().ok_or_else(|| anyhow::anyhow!("folder"))?)?;
+        let post = |uri: &str, body: &str| -> anyhow::Result<axum::extract::Request> {
+            Ok(test
+                .request("POST", uri)?
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(body.to_owned()))?)
+        };
+        let remember = |body: &str| post("/rfid/remember", body);
+        let answer = test
+            .send(remember(
+                "uid=d0%3A02&picture=7&app=nabshutdown&data=reboot",
+            )?)
+            .await?;
+        assert_eq!(body_json(answer).await?, json!({"status": "ok"}));
+        let answer = test
+            .send(remember("uid=e0%3A04&picture=3&app=255&data=")?)
+            .await?;
+        assert_eq!(body_json(answer).await?, json!({"status": "ok"}));
+        let read = || -> anyhow::Result<nabtags::Remembered> {
+            nabtags::Remembered::parse(&std::fs::read_to_string(&file)?)
+                .ok_or_else(|| anyhow::anyhow!("invalid file"))
+        };
+        let tags = read()?;
+        assert_eq!(
+            tags.of("d0:02"),
+            Some(&nabtags::Tag {
+                app: "nabshutdown".to_owned(),
+                picture: 7,
+                data: "reboot".to_owned()
+            })
+        );
+        assert_eq!(tags.of("e0:04").map(|tag| tag.app.as_str()), Some("none"));
+        for refused in [
+            "picture=7&app=nabradio",
+            "uid=D0%3A02&picture=7&app=nabradio",
+            "uid=d0%3A02&picture=256&app=nabradio",
+            "uid=d0%3A02&picture=7&app=..%2Fx",
+            "uid=d0%3A02&picture=7&app=nabinconnu",
+            "uid=d0%3A02&picture=7&app=nabradio&data=a%0Ab",
+        ] {
+            let response = test.send(remember(refused)?).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused}");
+        }
+        let answer = test.send(post("/rfid/forget", "uid=d0%3A02")?).await?;
+        assert_eq!(body_json(answer).await?, json!({"status": "ok"}));
+        assert_eq!(read()?.of("d0:02"), None);
+        assert!(read()?.of("e0:04").is_some());
+        // A file that nabd-rs would refuse whole is never written.
+        let big = nabtags::Remembered {
+            tags: (0..100)
+                .map(|n| {
+                    let tag = nabtags::Tag {
+                        app: "nabairqualityd".to_owned(),
+                        picture: 255,
+                        data: "\"".repeat(nabtags::MAX_DATA),
+                    };
+                    (format!("{n:064x}"), tag)
+                })
+                .collect(),
+        };
+        std::fs::write(&file, serde_json::to_string(&big)?)?;
+        let answer = body_json(
+            test.send(remember("uid=e0%3A05&picture=3&app=255&data=")?)
+                .await?,
+        )
+        .await?;
+        assert_eq!(answer["status"], "error");
+        assert!(
+            answer["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("trop")),
+            "{answer}"
+        );
+        assert!(TAGS_FULL.contains(&nabtags::MAX_TAGS.to_string()));
+        // An invalid file is not overwritten.
+        std::fs::write(&file, "{")?;
+        let answer = body_json(test.send(post("/rfid/forget", "uid=e0%3A04")?).await?).await?;
+        assert_eq!(answer["status"], "error");
+        assert_eq!(std::fs::read_to_string(&file)?, "{");
         Ok(())
     }
 }

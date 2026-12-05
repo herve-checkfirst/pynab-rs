@@ -11,6 +11,7 @@ use tokio_postgres::Client;
 use super::api::{Api, Buttons};
 use super::bot::World;
 use super::health;
+use crate::actions::WeatherRefusal;
 use crate::choreographies::Library;
 use crate::db::enrolment;
 use crate::nabd::Nabd;
@@ -63,34 +64,16 @@ impl World for RealWorld {
     }
 
     async fn say_weather(&mut self) -> Result<(), String> {
-        let place = self
-            .db
-            .query_opt(
-                "SELECT location IS NOT NULL FROM nabweatherd_config WHERE id = 1",
-                &[],
-            )
-            .await;
-        match place {
-            Ok(Some(row)) if row.get::<_, bool>(0) => {}
-            Ok(_) => {
-                return Err("La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du lapin.".to_owned());
-            }
-            Err(error) => {
-                tracing::warn!(%error, "reading the weather settings");
-                return Err("Je n'arrive pas à lire les réglages de la météo du lapin.".to_owned());
-            }
-        }
-        let today = crate::services::local_now().date();
-        for request in crate::services::info::weather::today_and_tomorrow(today) {
-            self.nabd.inject(request);
-        }
-        Ok(())
+        crate::actions::say_weather(&self.db, &self.nabd)
+            .await
+            .map_err(|refusal| match refusal {
+                WeatherRefusal::NoPlace => "La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du lapin.".to_owned(),
+                WeatherRefusal::Unreadable => "Je n'arrive pas à lire les réglages de la météo du lapin.".to_owned(),
+            })
     }
 
     async fn override_schedule(&mut self, asleep: bool) {
-        if let Err(error) = crate::services::clock::set_override(&self.db, Some(asleep)).await {
-            tracing::error!(%error, "clock override");
-        }
+        crate::actions::override_schedule(&self.db, asleep).await;
     }
 
     async fn is_paired(&mut self, chat_id: i64) -> bool {

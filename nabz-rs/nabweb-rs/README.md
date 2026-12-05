@@ -2,7 +2,10 @@
 
 `nabweb-rs` remplace l'interface Django `nabweb` (Django 4.2, Python 3.9, environ 46 Mo en
 mémoire, pile en fin de vie) : c'est l'interface du lapin. Django ne reste dans le dépôt que
-comme référence de la parité (`test-web.sh`, `parite.py`) et des migrations de départ.
+comme référence des migrations de départ (et de l'adoption d'une base faite par Django). La
+comparaison des pages avec celles de Django (parité) a servi au portage ; elle est retirée
+depuis la 0.1.2 : l'Accueil rassemble la configuration générale du lapin, les Services ce
+qu'il fait (`src/services.rs`), et la page Aide est dans le cadre commun.
 
 La spécification du portage est [INVENTAIRE.md](INVENTAIRE.md) : toutes les routes, gabarits,
 balises, appels JavaScript et pièges de l'interface Django (état de Django, gardé tel quel).
@@ -77,8 +80,9 @@ vérifie la règle.
 | `src/db.rs` | Connexion PostgreSQL, langue du lapin. |
 | `src/nabd.rs` | Client du protocole nabd. |
 | `src/commands.rs` | Commandes privilégiées (sudo). |
+| `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs cartes (ordre de Django). |
-| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC), `system`, `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`. |
+| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `mqtt` (carte MQTT et Home Assistant). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt`), liste des fuseaux de la carte Horloge. |
 
 Variables d'environnement (toutes facultatives) : `NABWEB_ROOT` (`/opt/pynab` : les sons des applications), `NABWEB_STATIC` (`/opt/nabz/share/nabweb/static`),
@@ -143,7 +147,10 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `migrations/reference-django.sh` (`manage.py migrate` sur une base vide, dans Docker, puis
   `pg_dump --schema-only` normalisé par `migrations/normaliser-schema.sh`), avec la liste des
   migrations Django appliquées, `migrations/django_migrations.txt`. `test-web.sh` vérifie que
-  `nabweb-rs migrate` sur une base vide donne le même schéma que Django ;
+  `nabweb-rs migrate` sur une base vide donne le même schéma que Django, hors des tables propres
+  à nabz, dont il vérifie la présence à part ;
+- les migrations suivantes sont celles de nabz, sans modèle Django : `0002_mqtt.sql` (table
+  `nabmqttd_config` de la carte MQTT), nommées `<app>_config` comme celles de Django ;
 - **adoption** d'une base existante (un lapin installé avec Django) : sans `nabz_migrations`
   (ou si elle est vide), si `django_migrations` contient toutes les migrations de la liste,
   `0001_django` est notée appliquée (`adopted = true`) sans rien toucher, puis les migrations
@@ -156,7 +163,7 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   (`id = 1`) sont créées avec leurs valeurs par défaut à la première lecture, par nabweb-rs ;
   nabz et nabd-rs font sans (valeurs par défaut quand la ligne manque). Une base neuve marche
   donc telle quelle ;
-- une nouvelle migration : `migrations/0002_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
+- une nouvelle migration : `migrations/0003_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
   (`src/migrate.rs`). Les migrations ne reviennent pas en arrière : un retour à une version
   précédente du lapin garde le schéma, elles doivent donc rester compatibles avec la version
   d'avant (ajouts plutôt que suppressions).
@@ -199,7 +206,9 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   (`/opt/nabz/VERSION`), la dernière publiée (`nabz-upgrade verifier`, réponse gardée un jour,
   dix minutes en cas d'erreur ; une seule vérification à la fois, les pages qui arrivent
   pendant ce temps attendent sa réponse ; « Vérifier maintenant » redemande) et la fin du
-  journal de la dernière mise à jour (`/var/log/nabz-upgrade.log`). « Mettre à jour » lance
+  journal de la dernière mise à jour (`/var/lib/nabz/nabz-upgrade.log`, ou celui d'avant la
+  0.1.2, `/var/log/nabz-upgrade.log`, s'il est plus récent et non vide ; les 32 derniers Kio).
+  « Mettre à jour » lance
   `nabweb-upgrade.service` (`nabz-upgrade installer`, voir `nabz-rs/README.md`) ; une mise à
   jour interrompue (coupure de courant) est reprise au démarrage par
   `nabz-upgrade-reprise.service` (`nabz-upgrade reprendre`, avant nginx et les services du
@@ -209,14 +218,13 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   « Échec à l'étape n : »), la page affiche cette dernière ligne en erreur. `/upgrade/info/<dépôt>`
   n'existe plus ; `/upgrade/status` (le badge de chaque page) répond `{"status": "ok",
   "installed", "latest", "newer": bool}` (Django : `commits_count`), ou `{"status": "error",
-  "message"}` (message absent : le badge affiche son message traduit). Hors de la parité.
+  "message"}` (message absent : le badge affiche son message traduit).
 - Messages : des dix derniers messages reçus, la carte montre les trois plus récents ; les
   autres sont repliés sous « Messages plus anciens » (Django : les dix à la suite).
 - Messages : « Écrire à un lapin » propose le ton du message (Normal, coché par défaut,
   Enjoué, Calme ; champ `tone`). Le ton est vérifié (inconnu : « Ton inconnu. », rien n'est
   envoyé ; absent : normal) et transmis au serveur dans le champ `ton`, seulement s'il n'est
-  pas normal. Hors de la parité : les boutons sont entre les marques `<!-- nabweb-rs -->`, la
-  ligne du script qui envoie le ton est retirée par `parite.py` (`NORMALIZED`).
+  pas normal.
 - Page Système : hors d'un Raspberry Pi, l'ordinateur est `Linux-<noyau>-<machine>`, sans la
   bibliothèque C que donnait `platform.platform()` ; le modèle du Pi est lu sans son octet nul
   final.
@@ -260,7 +268,7 @@ Phase 3 (faite) : le reste de l'interface.
 
 | Page | Routes |
 |---|---|
-| Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST |
+| Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST ; nouveaux : `/rfid/remember`, `/rfid/forget` POST (voir « Tags retenus » ci-dessous) |
 | Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST |
 | Mise à jour (refaite) | `/upgrade/` GET ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) |
 | Aide | `/help/`, `/help/weather`, `/help/airquality` |
@@ -272,6 +280,8 @@ Nouveau, sans équivalent Django :
 | Micro | `/micro/` GET (lien depuis la page « Information système », carte Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
 | Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : voir « Chorégraphies » ci-dessous |
 | nabblockly | `/nabblockly/settings` GET (carte, en bas de la page Services) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
+| MQTT | `/nabmqttd/settings` GET, POST (carte, en bas de la page Services) : voir « MQTT » ci-dessous |
+| Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page NFC |
 
 Comme avec Django, les paquets pour nabd sont construits en JSON, leurs valeurs prises dans des
 listes fixes (`test` : leds ou ears ; `mode` : shutdown ou reboot ; sinon 400). Toutes les
@@ -294,7 +304,7 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 | `/choreographies/library/<nom>/chor` GET | Le fichier `.chor`, à télécharger. |
 | `/choreographies/library/<nom>/rename` POST | `{to}` : jamais sur un nom pris ; moments et tags suivent. |
 | `/choreographies/usages` GET, PUT | La chorégraphie de chaque moment (`{usage, name}`, `name` null : l'habituelle). |
-| `/nabchor/rfid-data` GET, POST | Le tag NFC « Chorégraphie » (`nabchor_uid`, `nabchor_name`), entre marqueurs `nabweb-rs` dans la page NFC. |
+| `/nabchor/rfid-data` GET, POST | Le tag NFC « Chorégraphie » (`nabchor_uid`, `nabchor_name`), dans la page NFC. |
 
 - **Fichiers** : `<NABWEB_ROOT>/nabchor/choreographies/nabchor/` (`<nom>.chor`, `boucle/<nom>.chor`
   joué en boucle avec un son, `<nom>.json`) et `<NABWEB_ROOT>/nabchor/etat/usages.json`. Seuls
@@ -306,6 +316,37 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 - **Limites** : 100 chorégraphies, 200 tags, corps JSON de 256 Kio, titres sans caractères
   invisibles, uid en hexadécimal et `:`.
 - Le brouillon de la page reste dans le navigateur (`localStorage`). Voir `docs/choregraphies.md`.
+
+### Tags retenus
+
+Un tag que l'on ne peut pas écrire (verrouillé, en lecture seule, puce non gérée) peut être
+retenu par le lapin, par son uid (pynab #419) : `/rfid/remember` POST (`uid`, `picture`,
+`app` : un nom ou 255, `data` : celle que renvoie le formulaire de l'application),
+`/rfid/forget` POST (`uid`). Le script de la page NFC qui propose « Retenir sur le lapin » et
+« Oublier » est un bloc à part.
+
+- **Fichier** : `<NABWEB_ROOT>/nabtags/etat/tags.json` (crate `nabtags`, qui en décrit le
+  contrat), lu par nabd-rs à chaque détection. Seul `etat` appartient à nabweb.
+- **Écritures** : un verrou (`App::remembered_tags`), `write_whole` ; un fichier illisible ou
+  invalide n'est jamais réécrit ; un fichier qui dépasserait 64 Kio (que nabd-rs refuserait en
+  entier) n'est pas écrit.
+- **Limites** : 200 tags, données de 256 caractères sans caractère de contrôle, applications de
+  la table de `nabtags`.
+
+### MQTT
+
+La carte MQTT et Home Assistant (`src/pages/mqtt.rs`, `templates/nabmqttd/settings.html`),
+lue par nabz (`src/mqtt/`, voir `docs/mqtt.md`) : table `nabmqttd_config` (migration
+`0002_mqtt`), une ligne. Enregistrer prévient nabz (SIGUSR1), qui ne se reconnecte que si ces
+réglages changent.
+
+- Le mot de passe n'est jamais renvoyé à la page ; un champ vide le garde, sauf si le broker, le
+  port, TLS, l'autorité ou l'utilisateur changent (il faut alors le ressaisir : jamais envoyé à un autre
+  broker) ; « Oublier le mot de passe » l'efface.
+- Vérifiés : le broker (nom ou adresse), le port, l'autorité (PEM, 16 Kio), l'utilisateur et le
+  mot de passe (sans caractère de contrôle), le sujet (128) et le préfixe de découverte (64),
+  sans `+` ni `#` ; la carte prévient d'une connexion sans TLS vers un broker hors du réseau
+  local. Le redémarrage par MQTT est refusé sauf si la carte l'autorise.
 
 ### nabblockly
 
@@ -338,9 +379,7 @@ Commandes, par `sudo -n`, avec les règles exactes (sans joker) de `nabweb.sudoe
 | Arrêter | `/bin/systemctl disable --now nabblockly.service` |
 | Redémarrer | `/bin/systemctl restart nabblockly.service` |
 
-`nabweb-rs check` les vérifie (`sudo -n -l`). Hors de la parité : la page Services de Django
-n'a pas cette carte (son emplacement est entre les marques `<!-- nabweb-rs -->`, que
-`parite.py` saute).
+`nabweb-rs check` les vérifie (`sudo -n -l`). La carte est sur la page Services.
 
 ## Plan
 
@@ -352,7 +391,7 @@ n'a pas cette carte (son emplacement est entre les marques `<!-- nabweb-rs -->`,
   de la base »), les fichiers statiques et les traductions sont dans ce dossier, la mise à
   jour passe par les archives de version (`nabz-upgrade`). Sur un lapin existant,
   `retrait-python.sh` (`nabz-rs/paquet/`) retire Django, gunicorn et le virtualenv, quand
-  l'utilisateur l'a décidé. Django reste dans le dépôt comme référence de la parité.
+  l'utilisateur l'a décidé. Django reste dans le dépôt comme référence des migrations.
 
 ## Bascule (phase 4)
 
@@ -395,7 +434,7 @@ systemctl remplacé par `echo`) : refus sans mot de passe, réglage du mot de pa
 ```sh
 cd nabz-rs
 ./build.sh test --workspace --target x86_64-unknown-linux-gnu   # tests sans base
-nabweb-rs/test-web.sh                                          # avec base, et parité Django
+nabweb-rs/test-web.sh                                          # avec base, schéma et adoption
 nabweb-rs/test-bascule.sh                                      # bascule et retour, à blanc
 ./test-armv6.sh                                                # binaires ARMv6 sous qemu (arm1176)
 ```
@@ -403,17 +442,8 @@ nabweb-rs/test-bascule.sh                                      # bascule et reto
 `test-web.sh` (Docker, images épinglées) crée un PostgreSQL jetable, y applique les migrations
 Django du dépôt, lance les tests Rust marqués `#[ignore]` (ceux qui demandent la base), joue
 `nabweb-rs migrate` (base neuve, puis adoption de la base de Django) sur PostgreSQL 15 et sur
-PostgreSQL 13, celui du lapin, puis
-fait tourner Django et nabweb-rs côte à côte sur la même base : `parite.py` compare leurs pages
-(HTML normalisé : espaces, jetons CSRF, `?v=`, guillemets et entités), en français et en
-anglais : les pages Tags NFC, Système et Aide et leurs vues JSON (lecture et
-écriture de tag, tests, arrêt), chaque carte avec les
-réglages par défaut puis remplis, les quatre états du mariage
-Mastodon, et chaque modification (POST, PUT, DELETE), dont on compare la réponse (HTML ou JSON)
-et les lignes écrites. Un faux serveur de messages et un faux nabd (gestalt, tests, arrêt,
-lecture d'un tag), lancés par `parite.py`, répondent aux deux interfaces. nabweb-rs tourne
-dans le conteneur de Django : même système pour la page Système. La page Mise à jour, refaite,
-est testée en Rust (faux `nabz-upgrade`). Les appels aux services de l'Internet (Météo-France, Mastodon, Telegram, serveur
+PostgreSQL 13, celui du lapin. Les pages sont testées en Rust (faux nabd, faux
+`nabz-upgrade`) ; jusqu'à la 0.1.1, `parite.py` les comparait aussi à celles de Django. Les appels aux services de l'Internet (Météo-France, Mastodon, Telegram, serveur
 de messages) sont testés côté Rust avec de faux serveurs : Django les ferait vraiment. Toute page
 portée y ajoute ses lignes.
 

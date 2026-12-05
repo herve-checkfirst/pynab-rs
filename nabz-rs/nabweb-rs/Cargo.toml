@@ -1,6 +1,6 @@
 [package]
 name = "nabweb-rs"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "Interface web du Nabaztag en Rust (remplace nabweb, Django)"
@@ -11,6 +11,7 @@ publish.workspace = true
 anyhow.workspace = true
 # Le modèle des chorégraphies et le contrat avec nabz (page Chorégraphies).
 nabchor = { path = "../nabchor" }
+nabtags = { path = "../nabtags" }
 argon2 = "0.6"
 askama.workspace = true
 axum = { workspace = true, features = ["query", "json"] }

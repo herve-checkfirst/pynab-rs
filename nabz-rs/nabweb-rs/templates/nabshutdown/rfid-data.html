@@ -1,0 +1,12 @@
+{#- Data of a tag of the application nabshutdown (new in nabweb-rs, pages/system.rs): shut down or reboot. #}
+{{ lang.t("When Nabaztag sees that NFC tag, it shuts down or reboots.") }}
+<p>
+<div class="form-group row">
+  <label for="nabshutdown_mode" class="col-6 col-form-label">{{ lang.t("Action:") }}</label>
+  <div class="col-6">
+    <select id="nabshutdown_mode" name="nabshutdown_mode" class="form-control">
+      <option value="shutdown"{% if mode == "shutdown" %} selected{% endif %}>{{ lang.t("Shut down") }}</option>
+      <option value="reboot"{% if mode == "reboot" %} selected{% endif %}>{{ lang.t("Reboot") }}</option>
+    </select>
+  </div>
+</div>

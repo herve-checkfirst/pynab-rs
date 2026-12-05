@@ -1,4 +1,4 @@
-{#- Port of nabweb/templates/nabweb/index.html. #}
+{#- The Home page: the general settings of the rabbit (language and password, then the cards of services.rs, CardPage::Home). #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Home") }}{% endblock %}
 {% block content %}
@@ -7,12 +7,8 @@
       <h1 class="display-5">{{ page.lang.t("Nabaztag configuration") }}</h1>
       <p class="lead">{{ page.lang.t("You are currently connected to your rabbit.") }}</p>
       <hr class="my-4">
-      <p>{{ page.lang.t("First, make sure the language is properly configured below.") }}<br>{{ page.lang.t("Then maybe create an account to connect your Nabaztag to <a target='_blank' href='https://joinmastodon.org' rel='noopener noreferrer'>Mastodon</a> where it may join fellow rabbits <small>(for now, this is only used by ear communion service)</small>.") }}</p>
-      <p>{{ page.lang.t("Eventually, explore the top navigation bar to configure <a href='/services/'>Nabaztag services</a> or <a href='/rfid/'>NFC tags</a>, <a href='/upgrade/'>upgrade software</a>, <a target='_blank' href='/help/'>get help</a> or even visit the <a target='_blank' href='https://github.com/nabaztag2018/pynab' rel='noopener noreferrer'>GitHub repository</a> to start hacking, adding features or simply report bugs.") }}</p>
-
-      <p>{{ page.lang.t("You can also trigger some services with your voice by pushing and holding the button on the rabbit's head.") }}</p>
-      <hr class="my-4">
-      <p>{{ page.lang.t("And do not forget to try <a href='/' onclick='javascript:event.target.port=8080' target='_blank' rel='noopener noreferrer'>NabBlockly</a> and learn how to code with Nabaztag. It's fantastic.") }}</p>
+      <p>{{ page.lang.t("This page holds the general settings of the rabbit: its language and password, its clock, and its links with the outside world (message server, Telegram, MQTT and Home Assistant).") }}</p>
+      <p>{{ page.lang.t("What the rabbit does is set in <a href='/services/'>Services</a>; its <a href='/rfid/'>NFC tags</a>, <a href='/choreographies/'>choreographies</a>, system and <a href='/upgrade/'>upgrades</a> have their own pages, in the bar above. The <a href='/help/'>Help</a> explains the rest.") }}</p>
     </div>
   </div>
   <div class="row">
@@ -35,7 +31,6 @@
                 </select>
               </div>
             </div>
-            <!-- nabweb-rs -->
             <hr>
             <p>{{ page.lang.t("To change the password of this interface, give the current one, then the new one twice. Leave these fields empty to keep it. The change ends every open session: you will log in again.") }}</p>
             {% if let Some(error) = password_error %}
@@ -59,7 +54,6 @@
                 <input type="password" class="form-control" id="confirmPassword" name="confirm_password" autocomplete="new-password">
               </div>
             </div>
-            <!-- /nabweb-rs -->
           </div>
           <div class="card-footer">
             <div class="row mb-2">
@@ -81,7 +75,6 @@
     </div>
     {% endif %}
   {% endfor %}
-  </div>
   <script type="text/javascript">
   $(function() {
     var form = $('#language-settings form');
@@ -99,7 +92,6 @@
     });
   });
   </script>
-  <!-- nabweb-rs -->
   <script type="text/javascript">
   $(function() {
     var form = $('#language-settings form');
@@ -108,5 +100,4 @@
     });
   });
   </script>
-  <!-- /nabweb-rs -->
 {% endblock %}

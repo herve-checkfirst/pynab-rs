@@ -34,8 +34,8 @@ pub const MAX_NAME: usize = 40;
 pub const MAX_TITLE: usize = 60;
 pub const MAX_SAVED: usize = 100;
 pub const MAX_TAGS: usize = 200;
-/// Longest uid of a tag, as nabd writes it (`d0:02:1b:…`).
-pub const MAX_UID: usize = 64;
+/// The uid of a tag as nabd gives it, shared with the remembered tags.
+pub use nabtags::{MAX_UID, valid_uid};
 
 /// Lower case letters, digits, `-` and `_`, starting with a letter or a
 /// digit: nothing that a resource of nabd reads as a path or a pattern
@@ -57,14 +57,6 @@ pub fn valid_title(title: &str) -> bool {
     let invisible = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
     let length = title.chars().count();
     (1..=MAX_TITLE).contains(&length) && !title.chars().any(|c| c.is_control() || invisible(c))
-}
-
-/// The uid of a tag as nabd gives it: lower case hexadecimal and `:`.
-pub fn valid_uid(uid: &str) -> bool {
-    (1..=MAX_UID).contains(&uid.len())
-        && uid
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b':')
 }
 
 /// The resource of a saved choreography for nabd.

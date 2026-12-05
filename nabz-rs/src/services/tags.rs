@@ -1,8 +1,9 @@
 //! Radio, Webhook and IFTTT: actions of NFC tags (replace the Python
-//! daemons nabradio, nabwebhook and nabiftttd); and the tags of the
+//! daemons nabradio, nabwebhook and nabiftttd); the tags of the
 //! application nabchor, which play a choreography saved in the web page
 //! (chosen per tag on the NFC page, kept in usages.json: see
-//! choreographies.rs).
+//! choreographies.rs); and those of the application nabshutdown, which shut
+//! the rabbit down or reboot it (pynab #418).
 //!
 //! Each tag (by its uid) has a radio stream, a URL or an IFTTT event name,
 //! chosen on the card's tag page and kept as JSON in `json_data_base`
@@ -87,10 +88,21 @@ async fn play_radio(nabd: &Nabd, stream: &str) -> Result<()> {
     .await
 }
 
+/// A shutdown tag is obeyed only this long after nabz started: a tag left
+/// on the nose would otherwise stop the rabbit at each start (a reboot tag:
+/// in a loop).
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(60);
+
+/// Is a shutdown tag obeyed, `since_start` after nabz started?
+pub fn shutdown_obeyed(since_start: Duration) -> bool {
+    since_start >= SHUTDOWN_GRACE
+}
+
 /// Plays the radio, calls the webhook or triggers IFTTT for each tag put
-/// on the nose, plays the radio when asked by the voice; runs until nabd
-/// goes away.
+/// on the nose, plays a choreography or shuts the rabbit down, plays the
+/// radio when asked by the voice; runs until nabd goes away.
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
+    let started = tokio::time::Instant::now();
     let mut events = nabd.subscribe();
     // No redirection: a webhook could send the request to nabz's own
     // interface (http://127.0.0.1/…) or to the local network.
@@ -99,8 +111,8 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     while let Some(event) = nabd::next_event(&mut events).await {
-        let (app, uid) = match event {
-            Event::Rfid { app, uid, .. } => (app, uid),
+        let (app, uid, data) = match event {
+            Event::Rfid { app, uid, data } => (app, uid, data),
             Event::Asr { intent, .. } if intent == "nabradio/play" => {
                 let stream = data_base(&db, "nabradio_config")
                     .await?
@@ -116,6 +128,15 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
             _ => continue,
         };
         match app.as_str() {
+            "nabshutdown" => {
+                let mode = nabtags::shutdown_mode(data.as_deref());
+                if !shutdown_obeyed(started.elapsed()) {
+                    tracing::warn!(mode, "shutdown tag ignored: the rabbit has just started");
+                    continue;
+                }
+                tracing::info!(mode, "shutdown tag");
+                nabd.send(&crate::actions::shutdown_packet(mode)).await?;
+            }
             "nabchor" => {
                 let Some(choreography) = Library::default().for_tag(&uid).await else {
                     tracing::warn!(uid, "choreography tag without a saved choreography");
@@ -185,6 +206,14 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shutdown or reboot tag left on the nose: not obeyed at start.
+    #[test]
+    fn shutdown_tags_after_the_start() {
+        assert!(!shutdown_obeyed(Duration::ZERO));
+        assert!(!shutdown_obeyed(Duration::from_secs(59)));
+        assert!(shutdown_obeyed(Duration::from_secs(60)));
+    }
 
     #[test]
     fn tag_values() {

@@ -88,7 +88,8 @@ En SSH sur le lapin :
 /opt/nabz/bin/nabz-upgrade installer    # la mise à jour (en root)
 ```
 
-Le journal complet est dans `/var/log/nabz-upgrade.log`. Une seule mise à jour tourne à la fois.
+Le journal complet est dans `/var/lib/nabz/nabz-upgrade.log` (`/var/log/nabz-upgrade.log`
+jusqu'à la 0.1.1). Une seule mise à jour tourne à la fois.
 
 Par défaut, le lapin cherche les versions du dépôt public (github.com/herve-checkfirst/pynab-rs).
 Une autre source, en HTTPS, se règle dans `/etc/nabz/upgrade.conf`, par une ligne

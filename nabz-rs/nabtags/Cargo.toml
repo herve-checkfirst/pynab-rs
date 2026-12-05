@@ -1,0 +1,19 @@
+[package]
+name = "nabtags"
+version = "0.1.2"
+edition.workspace = true
+rust-version.workspace = true
+description = "Tags NFC partagés par nabd-rs, nabz et nabweb-rs : table des applications, uid, et tags retenus par le lapin (contrat du fichier entre nabweb-rs, qui écrit, et nabd-rs, qui lit)"
+license.workspace = true
+publish.workspace = true
+
+# Sans entrées-sorties : chaque programme lit et écrit le fichier à sa façon.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+
+[lints]
+workspace = true

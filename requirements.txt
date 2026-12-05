@@ -1,12 +1,12 @@
 # Ce que demande le Python qui reste dans le dépôt (voir pyproject.toml) : l'interface Django,
-# gardée comme référence (nabz-rs/nabweb-rs/test-web.sh et migrations/reference-django.sh), et
-# nabz-rs/nabweb-rs/parite.py, dans l'image python:3.9-slim de ces scripts. Rien de ceci
+# gardée comme référence des migrations (nabz-rs/nabweb-rs/test-web.sh et
+# migrations/reference-django.sh), dans l'image python:3.9-slim de ces scripts. Rien de ceci
 # n'est installé sur le lapin. ruff est installé à part (CI), torch et numpy aussi
 # (nabz-rs/kws/entrainer.py).
 
 # Dépendances directes
 Django==4.2.30
-# PostgreSQL : Django et parite.py.
+# PostgreSQL : Django.
 psycopg2-binary==2.9.3
 # Importés par les vues Django (cartes Mastodon, Météo, Horloge, Messages, Telegram).
 Mastodon.py==1.5.1

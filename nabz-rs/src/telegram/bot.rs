@@ -7,11 +7,12 @@
 use std::collections::HashMap;
 
 use jiff::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::api::{Buttons, Update, User};
 use super::commands::{self, Callback, Command, Recipient};
-use crate::choreographies::{self, Library, Usage};
+use crate::actions;
+use crate::choreographies::Library;
 use crate::voice::Tone;
 
 /// The rabbit, its database and its servers, as seen by the bot.
@@ -222,39 +223,25 @@ impl<W: World> Bot<W> {
             Command::Message => self.choose_recipient(chat_id, argument).await,
             Command::Sleep => {
                 self.world.override_schedule(true).await;
-                self.world.send_nabd(json!({"type": "sleep"})).await;
+                self.world.send_nabd(actions::sleep_packet(true)).await;
                 self.world
                     .reply(chat_id, "Le lapin va dormir. 😴", Vec::new())
                     .await;
             }
             Command::WakeUp => {
                 self.world.override_schedule(false).await;
-                self.world.send_nabd(json!({"type": "wakeup"})).await;
+                self.world.send_nabd(actions::sleep_packet(false)).await;
                 self.world
                     .reply(chat_id, "Le lapin se réveille. ☀️", Vec::new())
                     .await;
             }
             Command::Taichi => {
-                let mut packet =
-                    choreographies::command(crate::services::random::TAICHI, &self.expiration());
-                self.world
-                    .choreographies()
-                    .apply(Usage::Taichi, &mut packet)
-                    .await;
+                let packet = actions::taichi(self.world.choreographies(), &self.expiration()).await;
                 self.world.send_nabd(packet).await;
                 self.world.reply(chat_id, "Tai chi ! 🥋", Vec::new()).await;
             }
             Command::Mood => {
-                let mut packet = json!({
-                    "type": "message",
-                    "signature": {"audio": ["nabsurprised/respirations/*.mp3"]},
-                    "body": [{"audio": ["nabsurprised/*.mp3"]}],
-                    "expiration": self.expiration(),
-                });
-                self.world
-                    .choreographies()
-                    .apply(Usage::Surprise, &mut packet)
-                    .await;
+                let packet = actions::mood(self.world.choreographies(), &self.expiration()).await;
                 self.world.send_nabd(packet).await;
                 self.world
                     .reply(chat_id, "Une humeur au hasard ! 🎲", Vec::new())
@@ -305,13 +292,14 @@ impl<W: World> Bot<W> {
 
     /// Plays a saved choreography (button of /danse).
     async fn dance(&mut self, chat_id: i64, name: &str) {
-        let Some(choreography) = self.world.choreographies().named(name).await else {
+        let expiration = self.expiration();
+        let Some(packet) = actions::dance(self.world.choreographies(), name, &expiration).await
+        else {
             self.world
                 .reply(chat_id, "Cette chorégraphie n'existe plus.", Vec::new())
                 .await;
             return;
         };
-        let packet = choreographies::command(&choreography, &self.expiration());
         self.world.send_nabd(packet).await;
         self.world.reply(chat_id, "En piste ! 💃", Vec::new()).await;
     }
@@ -354,7 +342,7 @@ impl<W: World> Bot<W> {
         self.world.reply(chat_id, power.answer, Vec::new()).await;
         tracing::info!(chat_id, mode = power.nabd_mode, "power asked");
         self.world
-            .send_nabd(json!({"type": "shutdown", "mode": power.nabd_mode}))
+            .send_nabd(actions::shutdown_packet(power.nabd_mode))
             .await;
     }
 
@@ -479,6 +467,7 @@ mod tests {
     use super::*;
     use crate::telegram::api::{CallbackQuery, Chat, Message};
     use jiff::SignedDuration;
+    use serde_json::json;
 
     #[derive(Default)]
     struct FakeWorld {

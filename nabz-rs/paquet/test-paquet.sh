@@ -276,7 +276,7 @@ lapin() {
   echo "ancien son" > "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3"
   forge_neuve
 }
-journal() { cat "$RACINE/var/log/nabz-upgrade.log"; }
+journal() { cat "$RACINE/var/lib/nabz/nabz-upgrade.log"; }
 version() { tr -d ' \r\n' < "$RACINE/opt/nabz/VERSION"; }
 # Refusée avant l'installation : rien n'a changé, rien ne traîne, l'échec est annoncé.
 rien_installe() {
@@ -339,6 +339,8 @@ verifie "cmp -s \$RACINE/etc/nabz-wifi.conf /depot/nabz-rs/nabz-wifi/nabz-wifi.c
   "nabz-wifi : configuration absente posée, en 600"
 verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabchor/choreographies) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabchor/choreographies/nabchor) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabchor/etat) = 755 ]" \
   "chorégraphies : dossiers nabchor créés (bibliothèque et etat, lus par nabd-rs et nabz)"
+verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabtags) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabtags/etat) = 755 ]" \
+  "tags retenus : dossiers nabtags créés (etat, écrit par nabweb, lu par nabd-rs)"
 verifie "! grep -E \"nabz-wifi|comitup\" \$RACINE/appels | grep -v \"is-enabled --quiet nabz-wifi.service\"" \
   "comitup en place : nabz-wifi ni démarré, ni activé, ni contrôlé ; comitup pas touché"
 verifie "journal | grep -q \"nabz-wifi non activé (comitup en place) : fichiers posés, pas de\"" \

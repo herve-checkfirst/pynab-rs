@@ -66,26 +66,10 @@ const DNS_SERVERS: [&str; 6] = [
     "8.8.4.4",
 ];
 
-/// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab).
-pub const TAG_APPLICATION_NONE: u8 = 255;
-const TAG_APPLICATIONS: [(u8, &str); 15] = [
-    (255, "none"),
-    (1, "nab8balld"),
-    (2, "nabairqualityd"),
-    (3, "nabblockly"),
-    (4, "nabbookd"),
-    (5, "nabclockd"),
-    (6, "nabmastodond"),
-    (7, "nabsurprised"),
-    (8, "nabtaichid"),
-    (9, "nabweatherd"),
-    (10, "nabiftttd"),
-    (11, "nabairqualityd"),
-    (12, "nabradio"),
-    (13, "nabwebhook"),
-    // New in nabz: a choreography saved in the web page (nabweb-rs).
-    (14, "nabchor"),
-];
+/// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab), shared
+/// with nabz and nabweb-rs (crate nabtags).
+pub const TAG_APPLICATION_NONE: u8 = nabtags::NO_APP_ID;
+const TAG_APPLICATIONS: [(u8, &str); 16] = nabtags::APPLICATIONS;
 
 pub fn app_name(app: u8) -> String {
     TAG_APPLICATIONS
@@ -1542,13 +1526,14 @@ impl Nabd {
     }
 
     pub fn rfid_event(self: &Arc<Self>, detection: nfc::Detection) {
+        let uid = nfc::format_uid(&detection.uid);
         let mut event = Map::from_iter([
             ("type".to_owned(), json!("rfid_event")),
             (
                 "tech".to_owned(),
                 json!(nfc::technology_name(detection.kind)),
             ),
-            ("uid".to_owned(), json!(nfc::format_uid(&detection.uid))),
+            ("uid".to_owned(), json!(uid)),
             ("time".to_owned(), json!(now())),
         ]);
         if detection.removed {
@@ -1561,20 +1546,34 @@ impl Nabd {
             }
         }
         let mut event_type = "rfid/*".to_owned();
-        if let Some(data) = &detection.data {
-            event.insert("picture".to_owned(), json!(data.picture));
-        }
         if let Some(info) = detection.info {
             event.insert("tag_info".to_owned(), Value::Object(info));
         }
-        if let Some(data) = detection
-            .data
-            .filter(|data| data.app != TAG_APPLICATION_NONE)
-        {
-            let app = app_name(data.app);
-            event.insert("app".to_owned(), json!(app));
-            event.insert("data".to_owned(), json!(data.text()));
+        // Remembered by the rabbit (pynab #419): wins over what the tag
+        // holds, on detection and on removal (the same application).
+        let remembered = remembered_tag(&self.hw.base, &uid);
+        let picture = match &remembered {
+            Some(tag) => Some(tag.picture),
+            None => detection.data.as_ref().map(|data| data.picture),
+        };
+        let application = match &remembered {
+            Some(tag) => (tag.app != nabtags::NO_APP).then(|| (tag.app.clone(), tag.data.clone())),
+            None => detection
+                .data
+                .as_ref()
+                .filter(|data| data.app != TAG_APPLICATION_NONE)
+                .map(|data| (app_name(data.app), data.text())),
+        };
+        if let Some(picture) = picture {
+            event.insert("picture".to_owned(), json!(picture));
+        }
+        if remembered.is_some() {
+            event.insert("remembered".to_owned(), json!(true));
+        }
+        if let Some((app, data)) = application {
             event_type = format!("rfid/{app}");
+            event.insert("app".to_owned(), json!(app));
+            event.insert("data".to_owned(), json!(data));
         }
         let feedback = {
             let shared = self.shared();
@@ -1692,6 +1691,50 @@ impl Nabd {
 /// over a command, a message or a test (it would cut its sound).
 fn tag_feedback(state: State, playing: bool) -> bool {
     matches!(state, State::Idle | State::Interactive) && !playing
+}
+
+/// The tag remembered for `uid` (file of nabweb-rs, see the crate nabtags),
+/// read at each detection and removal: small and bounded, never through a
+/// link, never blocking on a pipe (nabweb owns its folder; nabd is root, and
+/// one thread for everything). Unreadable or invalid: none, logged.
+fn remembered_tag(base: &std::path::Path, uid: &str) -> Option<nabtags::Tag> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = base.join(nabtags::FILE);
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::warn!(%error, "remembered tags unreadable");
+            return None;
+        }
+    };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        tracing::warn!("remembered tags: not a file");
+        return None;
+    }
+    let mut text = String::new();
+    let read = file
+        .take(nabtags::MAX_FILE_BYTES + 1)
+        .read_to_string(&mut text);
+    let fits = u64::try_from(text.len()).is_ok_and(|length| length <= nabtags::MAX_FILE_BYTES);
+    if read.is_err() || !fits {
+        tracing::warn!("remembered tags unreadable or too large");
+        return None;
+    }
+    let Some(remembered) = nabtags::Remembered::parse(&text) else {
+        tracing::warn!("remembered tags: invalid file");
+        return None;
+    };
+    remembered.of(uid).cloned()
 }
 
 /// "formatted", "foreign-data"… of the rfid events.
@@ -2324,11 +2367,113 @@ mod tests {
         assert!(!is_past("not a date"));
     }
 
+    /// pynab #419: a tag remembered by the rabbit is reported with the
+    /// application, picture and data of the file, whatever it holds.
+    #[tokio::test]
+    async fn tags_retenus_par_le_lapin() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(
+                json!({"type": "mode", "mode": "idle", "events": ["rfid/*"], "request_id": "idle"}),
+            )
+            .await?;
+        service.response("idle").await?;
+        let file = daemon._base.path().join(nabtags::FILE);
+        std::fs::create_dir_all(file.parent().context("folder")?)?;
+        std::fs::write(
+            &file,
+            r#"{"tags": {"d0:02": {"app": "nabshutdown", "picture": 3, "data": "reboot"}}}"#,
+        )?;
+        // A locked tag without Nabaztag data (ST25TB: uid shown reversed).
+        let locked = |id: Vec<u8>| nfc::Detection {
+            kind: 17,
+            uid: id,
+            removed: false,
+            flags: nfc::CLEAR | nfc::READONLY,
+            data: None,
+            info: None,
+        };
+        daemon.nabd.rfid_event(locked(vec![0xd0, 0x02]));
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(
+            (
+                &event["app"],
+                &event["data"],
+                &event["picture"],
+                &event["remembered"]
+            ),
+            (
+                &json!("nabshutdown"),
+                &json!("reboot"),
+                &json!(3),
+                &json!(true)
+            )
+        );
+        assert_eq!(event["support"], "locked");
+        // Removed: the same application (the services see it go).
+        let mut lifted = locked(vec![0xd0, 0x02]);
+        lifted.removed = true;
+        daemon.nabd.rfid_event(lifted);
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(
+            (&event["event"], &event["app"]),
+            (&json!("removed"), &json!("nabshutdown"))
+        );
+        // Another tag: as it is.
+        daemon.nabd.rfid_event(locked(vec![0xd0, 0x03]));
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!((event.get("app"), event.get("remembered")), (None, None));
+        // An invalid file, or a link: nothing remembered.
+        std::fs::write(
+            &file,
+            r#"{"tags": {"d0:02": {"app": "../x", "picture": 3}}}"#,
+        )?;
+        daemon.nabd.rfid_event(locked(vec![0xd0, 0x02]));
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(event.get("remembered"), None);
+        let elsewhere = daemon._base.path().join("ailleurs.json");
+        std::fs::write(
+            &elsewhere,
+            r#"{"tags": {"d0:02": {"app": "nabradio", "picture": 3}}}"#,
+        )?;
+        std::fs::remove_file(&file)?;
+        std::os::unix::fs::symlink(&elsewhere, &file)?;
+        assert_eq!(remembered_tag(daemon._base.path(), "d0:02"), None);
+        // A pipe (nabweb could put one): refused at once, never waited on.
+        std::fs::remove_file(&file)?;
+        let made = std::process::Command::new("mkfifo").arg(&file).status()?;
+        anyhow::ensure!(made.success(), "mkfifo");
+        let base = daemon._base.path().to_owned();
+        let read = tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::task::spawn_blocking(move || remembered_tag(&base, "d0:02")),
+        )
+        .await;
+        assert!(matches!(read, Ok(Ok(None))), "{read:?}");
+        std::fs::remove_file(&file)?;
+        std::fs::copy(&elsewhere, &file)?;
+        assert_eq!(
+            remembered_tag(daemon._base.path(), "d0:02").map(|tag| tag.app),
+            Some("nabradio".to_owned())
+        );
+        Ok(())
+    }
+
     #[test]
     fn applications() {
         assert_eq!(app_id(&json!("nabradio")), Some(12));
         assert_eq!(app_id(&json!("nabchor")), Some(14));
         assert_eq!(app_name(14), "nabchor");
+        assert_eq!(app_id(&json!("nabshutdown")), Some(15));
         assert_eq!(app_id(&json!("42")), Some(42));
         assert_eq!(app_id(&json!("whatever")), Some(TAG_APPLICATION_NONE));
         assert_eq!(app_id(&json!(300)), None);
