@@ -3,6 +3,7 @@
 //! PCM on its standard output (see src/hw/sound.rs).
 
 use std::io::Write;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context, Result};
@@ -27,8 +28,16 @@ fn chunks(mut pcm: &[u8]) -> Result<Vec<(u32, u32, usize)>> {
     Ok(found)
 }
 
+/// The user nobody, which the daemon gives the decoder when it runs as root.
+const NOBODY: u32 = 65534;
+
+/// The decoder refuses to run as root: under root (a CI container), the
+/// tests run it as nobody, as the daemon does.
 fn decoder(extension: Option<&str>) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nabd-rs"));
+    if rustix::process::geteuid().is_root() {
+        command.uid(NOBODY).gid(NOBODY);
+    }
     command.arg("decode");
     if let Some(extension) = extension {
         command.args(["--extension", extension]);
