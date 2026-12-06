@@ -69,6 +69,8 @@ pub enum Command {
     Reboot,
     /// Says this text (voice of the message server).
     Say(String),
+    /// Plays the latest episode of the podcast of this name.
+    Podcast(String),
 }
 
 /// A message to publish.
@@ -188,19 +190,24 @@ impl Topics {
             "weather" if press => Some(Command::Weather),
             "reboot" if press => Some(Command::Reboot),
             "say" => sayable(text).map(Command::Say),
+            "podcast" => {
+                nabtags::valid_podcast_name(text).then(|| Command::Podcast(text.to_owned()))
+            }
             _ => None,
         }
     }
 
     /// The device and its entities for Home Assistant (device discovery,
-    /// one retained message). `choreographies`: the names of the saved
-    /// ones, the options of the select (none: no select); `reboot`: the
-    /// card allows the reboot.
+    /// one retained message). `choreographies` and `podcasts`: the names of
+    /// the saved choreographies and of the podcasts with an episode, the
+    /// options of their selects (none: no select); `reboot`: the card
+    /// allows the reboot.
     pub fn discovery_config(
         &self,
         name: &str,
         version: &str,
         choreographies: &[String],
+        podcasts: &[String],
         reboot: bool,
     ) -> Value {
         let id = &self.device_id;
@@ -243,16 +250,23 @@ impl Topics {
                        "stat_t": self.at(&format!("{key}/state")), "icon": "mdi:rabbit-variant"}),
             );
         }
-        if choreographies.is_empty() {
-            add("choreography", "select", Value::Null);
-        } else {
-            add(
+        for (key, label, icon, options) in [
+            (
                 "choreography",
-                "select",
-                json!({"name": "Chorégraphie", "cmd_t": self.at("choreography/set"),
-                       "options": choreographies, "optimistic": true,
-                       "icon": "mdi:dance-ballroom"}),
-            );
+                "Chorégraphie",
+                "mdi:dance-ballroom",
+                choreographies,
+            ),
+            ("podcast", "Podcast", "mdi:podcast", podcasts),
+        ] {
+            // A select without options is removed.
+            let select = if options.is_empty() {
+                Value::Null
+            } else {
+                json!({"name": label, "cmd_t": self.at(&format!("{key}/set")),
+                       "options": options, "optimistic": true, "icon": icon})
+            };
+            add(key, "select", select);
         }
         for (key, label, icon) in [
             ("taichi", "Tai chi", "mdi:yoga"),
@@ -464,6 +478,7 @@ mod tests {
             ("nabz/lapin/reboot/set", ""),
             ("nabz/lapin/say/set", ""),
             ("nabz/lapin/say/set", "a\nb"),
+            ("nabz/lapin/podcast/set", ""),
             ("nabz/lapin/shutdown/set", "PRESS"),
             ("nabz/lapin/raw/set", r#"{"type":"shutdown"}"#),
             ("nabz/lapin/sleep", "ON"),
@@ -516,11 +531,18 @@ mod tests {
             "homeassistant/device/nabz_0123456789ab/config"
         );
         assert_eq!(t.commands_filter(), "nabz/lapin/+/set");
-        let config = t.discovery_config("Pompon", "0.1.2", &["fete".to_owned()], true);
+        let config = t.discovery_config(
+            "Pompon",
+            "0.1.2",
+            &["fete".to_owned()],
+            &["Pompon".to_owned()],
+            true,
+        );
         assert_eq!(config["dev"]["ids"], json!(["nabz_0123456789ab"]));
         assert_eq!(config["avty_t"], "nabz/lapin/availability");
         let components = config["cmps"].as_object().map(serde_json::Map::len);
-        assert_eq!(components, Some(12));
+        assert_eq!(components, Some(13));
+        assert_eq!(config["cmps"]["podcast"]["options"], json!(["Pompon"]));
         assert_eq!(config["cmps"]["choreography"]["options"], json!(["fete"]));
         assert_eq!(
             config["cmps"]["sleep"]["unique_id"],
@@ -546,10 +568,11 @@ mod tests {
         // No choreography saved: no select (Home Assistant refuses one
         // without options); the reboot not allowed: no button. Both sent
         // with their platform alone, which removes them from Home Assistant.
-        let bare = t.discovery_config("Pompon", "0.1.2", &[], false);
+        let bare = t.discovery_config("Pompon", "0.1.2", &[], &[], false);
         assert_eq!(bare["cmps"]["choreography"], json!({"p": "select"}));
         assert_eq!(bare["cmps"]["reboot"], json!({"p": "button"}));
-        assert_eq!(bare["cmps"].as_object().map(serde_json::Map::len), Some(12));
+        assert_eq!(bare["cmps"]["podcast"], json!({"p": "select"}));
+        assert_eq!(bare["cmps"].as_object().map(serde_json::Map::len), Some(13));
     }
 
     #[test]

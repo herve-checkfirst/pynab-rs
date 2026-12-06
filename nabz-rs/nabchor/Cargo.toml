@@ -1,6 +1,6 @@
 [package]
 name = "nabchor"
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "Chorégraphies du Nabaztag composées dans la page Chorégraphies : modèle, encodage MTL, et contrat entre nabweb-rs (qui écrit) et nabz (qui lit)"

@@ -32,7 +32,8 @@ impl Hardware {
         Hardware {
             leds: Leds::start(leds::NoDriver),
             ears: Ears::open(moved),
-            sound: Sound::default(),
+            // Never the test binary as a decoder: every sound fails.
+            sound: Sound::with_programs(&["false"], &["false"]),
             locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
             base: base.to_path_buf(),
         }
@@ -66,7 +67,8 @@ impl Hardware {
         found
     }
 
-    /// Plays sounds given as resources, one after the other.
+    /// Plays sounds given as resources, one after the other (a sound not
+    /// found is skipped).
     pub async fn play_resources(
         &self,
         resources: &[&str],

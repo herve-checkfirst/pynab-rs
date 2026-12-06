@@ -27,7 +27,8 @@ use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
     birthdays, books, choreographies, clock, eightball, frequency, help, home, login, mastodon,
-    messages, micro, mqtt, nabblockly, nabz, rfid, system, tags, telegram, upgrade, weather,
+    messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, system, tags, telegram, upgrade,
+    weather,
 };
 use crate::settings::Settings;
 
@@ -285,6 +286,15 @@ pub fn router(app: Arc<App>) -> Router {
             get(messages::settings)
                 .post(messages::save)
                 .put(messages::poll_now),
+        )
+        // New in nabweb-rs: the podcasts and their tags.
+        .route(
+            "/nabpodcastd/settings",
+            get(podcasts::settings).post(podcasts::save),
+        )
+        .route(
+            "/nabpodcastd/rfid-data",
+            get(podcasts::rfid_data).post(podcasts::rfid_serialize),
         )
         // New in nabweb-rs: MQTT and Home Assistant.
         .route("/nabmqttd/settings", get(mqtt::settings).post(mqtt::save))

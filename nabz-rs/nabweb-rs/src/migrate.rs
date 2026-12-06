@@ -46,6 +46,18 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "mqtt",
         sql: include_str!("../migrations/0002_mqtt.sql"),
     },
+    // The bookmarks of the interactive books (pynab #121).
+    Migration {
+        version: 3,
+        name: "bookmarks",
+        sql: include_str!("../migrations/0003_bookmarks.sql"),
+    },
+    // The podcasts (pynab #22).
+    Migration {
+        version: 4,
+        name: "podcasts",
+        sql: include_str!("../migrations/0004_podcasts.sql"),
+    },
 ];
 
 /// The Django migrations that the first migration stands for: "app name"
@@ -607,10 +619,15 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn base_neuve_puis_idempotence() -> Result<()> {
         let mut db = scratch_database("nabz_migrate_neuve").await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["django", "mqtt"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["django", "mqtt", "bookmarks", "podcasts"])
+        );
         let created = tables(&db).await?;
         assert!(created.contains("nabd_config"));
         assert!(created.contains("nabmqttd_config"));
+        assert!(created.contains("nabbookd_bookmark"));
+        assert!(created.contains("nabpodcastd_feed"));
         assert!(created.contains("nabz_migrations"));
         // The settings rows are created on first read, as with Django.
         let locale = crate::db::locale(&db).await?;
@@ -625,8 +642,11 @@ pub(crate) mod tests {
         let mut db = scratch_database(name).await?;
         migrate(&mut db).await?;
         // Only Django's schema: without the tables of the migrations of nabz.
-        db.batch_execute("DROP TABLE nabz_migrations; DROP TABLE nabmqttd_config")
-            .await?;
+        db.batch_execute(
+            "DROP TABLE nabz_migrations; DROP TABLE nabmqttd_config; DROP TABLE nabbookd_bookmark; \
+             DROP TABLE nabpodcastd_config; DROP TABLE nabpodcastd_feed",
+        )
+        .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
             db.execute(
                 "INSERT INTO django_migrations (app, name, applied) VALUES ($1, $2, now())",
@@ -648,7 +668,7 @@ pub(crate) mod tests {
             migrate(&mut db).await?,
             Outcome::Adopted {
                 extra: vec![],
-                applied: vec!["mqtt"]
+                applied: vec!["mqtt", "bookmarks", "podcasts"]
             }
         );
         let row = db
@@ -664,6 +684,9 @@ pub(crate) mod tests {
         let mut after = tables(&db).await?;
         after.remove("nabz_migrations");
         assert!(after.remove("nabmqttd_config"));
+        assert!(after.remove("nabbookd_bookmark"));
+        assert!(after.remove("nabpodcastd_config"));
+        assert!(after.remove("nabpodcastd_feed"));
         assert_eq!(after, before);
         assert_eq!(crate::db::locale(&db).await?, "en_US");
         assert_eq!(migrate(&mut db).await?, applied(&[]));

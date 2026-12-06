@@ -1,3 +1,5 @@
+[English](en/anniversaires.md) · **Français**
+
 # Les anniversaires
 
 Le service Anniversaires, absent de pynab, fait chanter le lapin le jour de l'anniversaire de

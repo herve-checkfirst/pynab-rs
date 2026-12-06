@@ -179,13 +179,119 @@ pub async fn eightball(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Resu
 
 /// Audio books, under PYNAB_DIR.
 const BOOKS_DIR: &str = "nabbookd/sounds/nabbookd/books";
+/// The usual introduction of a book.
+const INTRO: (&str, &str) = ("nabbookd/intro.mp3", "nabbookd/intro.chor");
+/// Resuming a book at its bookmark: pynab's intro-bookmark sound (French
+/// only), else the usual introduction (the first resource found wins).
+const INTRO_BOOKMARK: (&str, &str) = (
+    "nabbookd/intro-bookmark.mp3;nabbookd/intro.mp3",
+    "nabbookd/intro-bookmark.chor;nabbookd/intro.chor",
+);
+
+/// Where each book was left (pynab #121): the chapter being read, by book
+/// and voice. Saved at the start of each chapter after the first, removed
+/// at the first chapter and at the end of the book; an interrupted book
+/// resumes at the start of its chapter.
+pub enum Bookmarks {
+    /// Table nabbookd_bookmark (migration 0003_bookmarks of nabweb-rs).
+    Database(Arc<Client>),
+    /// Fast tests of the reading (the table has its own test).
+    #[cfg(test)]
+    Memory(std::sync::Mutex<std::collections::HashMap<(String, String), i32>>),
+}
+
+impl Bookmarks {
+    /// The chapter to resume at, if any: a bookmark at chapter 1 (written
+    /// by hand) is no resumption.
+    async fn load(&self, book: &Book) -> Option<u32> {
+        let chapter = self.read(book).await?;
+        u32::try_from(chapter).ok().filter(|chapter| *chapter > 1)
+    }
+
+    /// The book is at its chapter: saved from chapter 2 (no bookmark before).
+    async fn save(&self, book: &Book) {
+        match i32::try_from(book.chapter) {
+            Ok(chapter) if chapter > 1 => self.write(book, chapter).await,
+            _ => self.forget(book).await,
+        }
+    }
+
+    // ---- The store, without rules.
+
+    async fn read(&self, book: &Book) -> Option<i32> {
+        match self {
+            Bookmarks::Database(db) => db
+                .query_opt(
+                    "SELECT chapter FROM nabbookd_bookmark WHERE isbn = $1 AND voice = $2",
+                    &[&book.isbn, &book.voice],
+                )
+                .await
+                .inspect_err(|error| tracing::warn!(%error, "books: reading a bookmark"))
+                .ok()??
+                .try_get(0)
+                .ok(),
+            #[cfg(test)]
+            Bookmarks::Memory(marks) => marks.lock().ok()?.get(&book.key()).copied(),
+        }
+    }
+
+    async fn write(&self, book: &Book, chapter: i32) {
+        match self {
+            Bookmarks::Database(db) => {
+                if let Err(error) = db
+                    .execute(
+                        "INSERT INTO nabbookd_bookmark (isbn, voice, chapter, updated_at) \
+                         VALUES ($1, $2, $3, now()) ON CONFLICT (isbn, voice) \
+                         DO UPDATE SET chapter = $3, updated_at = now()",
+                        &[&book.isbn, &book.voice, &chapter],
+                    )
+                    .await
+                {
+                    tracing::warn!(%error, "books: saving a bookmark");
+                }
+            }
+            #[cfg(test)]
+            Bookmarks::Memory(marks) => {
+                if let Ok(mut marks) = marks.lock() {
+                    marks.insert(book.key(), chapter);
+                }
+            }
+        }
+    }
+
+    async fn forget(&self, book: &Book) {
+        match self {
+            Bookmarks::Database(db) => {
+                if let Err(error) = db
+                    .execute(
+                        "DELETE FROM nabbookd_bookmark WHERE isbn = $1 AND voice = $2",
+                        &[&book.isbn, &book.voice],
+                    )
+                    .await
+                {
+                    tracing::warn!(%error, "books: removing a bookmark");
+                }
+            }
+            #[cfg(test)]
+            Bookmarks::Memory(marks) => {
+                if let Ok(mut marks) = marks.lock() {
+                    marks.remove(&book.key());
+                }
+            }
+        }
+    }
+}
 
 /// Book of a tag: (voice, ISBN), as written by the card ("voice/isbn").
 pub fn book_tag(data: &str) -> Option<(String, String)> {
     let (voice, isbn) = data.split_once('/')?;
     let isbn_ok =
         (isbn.len() == 10 || isbn.len() == 13) && isbn.bytes().all(|b| b.is_ascii_digit());
-    let voice_ok = !voice.is_empty() && !voice.contains('/') && !voice.starts_with('.');
+    // At most MAX_VOICE characters: the column of the bookmarks.
+    let voice_ok = !voice.is_empty()
+        && voice.chars().count() <= MAX_VOICE
+        && !voice.contains('/')
+        && !voice.starts_with('.');
     (isbn_ok && voice_ok).then(|| (voice.to_owned(), isbn.to_owned()))
 }
 
@@ -203,10 +309,30 @@ pub enum BookState {
     Outro,
 }
 
+/// Longest voice of a book (column `voice` of nabbookd_bookmark).
+const MAX_VOICE: usize = 64;
+
 struct Book {
     voice: String,
     isbn: String,
     chapter: u32,
+    /// Resumed at its bookmark (during the introduction).
+    resumed: bool,
+}
+
+impl Book {
+    /// The file of a chapter of this book.
+    fn chapter_file(&self, books: &Path, chapter: u32) -> std::path::PathBuf {
+        books
+            .join(&self.isbn)
+            .join(&self.voice)
+            .join(format!("{chapter}.mp3"))
+    }
+
+    #[cfg(test)]
+    fn key(&self) -> (String, String) {
+        (self.isbn.clone(), self.voice.clone())
+    }
 }
 
 fn command(audio: &str, choreography: Option<&str>, request_id: Option<&str>) -> Value {
@@ -234,22 +360,25 @@ fn has_more_voices(books: &Path, isbn: &str) -> bool {
 }
 
 /// Next chapter, or the end of the book; returns the new state.
-async fn next_chapter(nabd: &Nabd, book: &mut Book, books: &Path) -> Result<BookState> {
+async fn next_chapter(
+    nabd: &Nabd,
+    book: &mut Book,
+    books: &Path,
+    bookmarks: &Bookmarks,
+) -> Result<BookState> {
     book.chapter += 1;
     let relative = format!(
         "nabbookd/books/{}/{}/{}.mp3",
         book.isbn, book.voice, book.chapter
     );
-    if books
-        .join(&book.isbn)
-        .join(&book.voice)
-        .join(format!("{}.mp3", book.chapter))
-        .is_file()
-    {
+    if book.chapter_file(books, book.chapter).is_file() {
         nabd.send(&command(&relative, None, Some("reading")))
             .await?;
+        bookmarks.save(book).await;
         return Ok(BookState::Reading);
     }
+    // The end of the book: read again from the start next time.
+    bookmarks.forget(book).await;
     let outro = if has_more_voices(books, &book.isbn) {
         "outro-alt"
     } else {
@@ -266,7 +395,8 @@ async fn next_chapter(nabd: &Nabd, book: &mut Book, books: &Path) -> Result<Book
 
 async fn leave(nabd: &Nabd, abort_sound: bool) -> Result<BookState> {
     if abort_sound {
-        nabd.send(&command("nabd/abort.wav", None, None)).await?;
+        nabd.send(&crate::actions::abort_packet(&super::expires_in(1)))
+            .await?;
     }
     nabd.listen(&["rfid/nabbookd"], "idle").await?;
     Ok(BookState::Idle)
@@ -284,6 +414,7 @@ async fn book_step(
     event: &Event,
     book: &mut Book,
     books: &Path,
+    bookmarks: &Bookmarks,
 ) -> Result<BookState> {
     let click = matches!(event, Event::Button(button) if button == "click");
     let response = |id: &str| matches!(event, Event::Response { request_id, status } if request_id == id && status == "ok");
@@ -300,7 +431,19 @@ async fn book_step(
                         voice,
                         isbn,
                         chapter: 0,
+                        resumed: false,
                     };
+                    // At its bookmark: the next chapter is the one left. A
+                    // chapter no longer there (the book changed): from the
+                    // start.
+                    if let Some(chapter) = bookmarks.load(book).await {
+                        if book.chapter_file(books, chapter).is_file() {
+                            book.chapter = chapter - 1;
+                            book.resumed = true;
+                        } else {
+                            bookmarks.forget(book).await;
+                        }
+                    }
                     nabd.send(&json!({
                         "type": "mode", "mode": "interactive", "events": ["button", "ears"], "request_id": "mode",
                     }))
@@ -316,12 +459,9 @@ async fn book_step(
             _ => BookState::Busy,
         },
         BookState::StartingInteractive if response("mode") => {
-            nabd.send(&command(
-                "nabbookd/intro.mp3",
-                Some("nabbookd/intro.chor"),
-                Some("intro"),
-            ))
-            .await?;
+            let (intro, choreography) = if book.resumed { INTRO_BOOKMARK } else { INTRO };
+            nabd.send(&command(intro, Some(choreography), Some("intro")))
+                .await?;
             BookState::Intro
         }
         // The interactive mode was refused: nothing to read.
@@ -329,12 +469,24 @@ async fn book_step(
             BookState::Idle
         }
         BookState::StartingInteractive if click => leave(nabd, true).await?,
-        BookState::Intro if response("intro") => next_chapter(nabd, book, books).await?,
+        BookState::Intro if response("intro") => {
+            book.resumed = false;
+            next_chapter(nabd, book, books, bookmarks).await?
+        }
+        // A click while it announces the resumption: from the start.
+        BookState::Intro if click && book.resumed => {
+            cancel(nabd, "intro").await?;
+            book.chapter = 0;
+            book.resumed = false;
+            next_chapter(nabd, book, books, bookmarks).await?
+        }
         BookState::Intro if click => {
             cancel(nabd, "intro").await?;
             leave(nabd, true).await?
         }
-        BookState::Reading if response("reading") => next_chapter(nabd, book, books).await?,
+        BookState::Reading if response("reading") => {
+            next_chapter(nabd, book, books, bookmarks).await?
+        }
         BookState::Reading if click => {
             cancel(nabd, "reading").await?;
             nabd.send(&json!({
@@ -379,7 +531,7 @@ async fn book_step(
                     // Back to the start of the previous chapter.
                     book.chapter = book.chapter.saturating_sub(2);
                 }
-                next_chapter(nabd, book, books).await?
+                next_chapter(nabd, book, books, bookmarks).await?
             }
             _ => state,
         },
@@ -393,18 +545,22 @@ async fn book_step(
 }
 
 /// Put a book's tag on the nose: the rabbit reads it, chapter after
-/// chapter; the ears go back or forward, the button stops.
-pub async fn books() -> Result<()> {
+/// chapter, from its bookmark if it was left before the end; the ears go
+/// back or forward, the button stops (and, while the resumption is
+/// announced, starts again from the beginning).
+pub async fn books(db: Arc<Client>) -> Result<()> {
     on_own_connection(&["rfid/nabbookd"], |nabd, mut events| async move {
         let books = &super::pynab_path(BOOKS_DIR);
+        let bookmarks = Bookmarks::Database(db);
         let mut state = BookState::Idle;
         let mut book = Book {
             voice: String::new(),
             isbn: String::new(),
             chapter: 0,
+            resumed: false,
         };
         while let Some(event) = nabd::next_event(&mut events).await {
-            state = book_step(&nabd, state, &event, &mut book, books).await?;
+            state = book_step(&nabd, state, &event, &mut book, books, &bookmarks).await?;
         }
         Ok(())
     })
@@ -514,10 +670,12 @@ mod tests {
     async fn livre_mode_refuse_revient_a_idle() -> Result<()> {
         let (nabd, _fake) = fake_nabd().await?;
         let books = tempfile::tempdir()?;
+        let bookmarks = Bookmarks::Memory(Default::default());
         let mut book = Book {
             voice: "lea".to_owned(),
             isbn: "9782070548064".to_owned(),
             chapter: 0,
+            resumed: false,
         };
         let refused = Event::Response {
             request_id: "mode".to_owned(),
@@ -529,6 +687,7 @@ mod tests {
             &refused,
             &mut book,
             books.path(),
+            &bookmarks,
         )
         .await?;
         assert_eq!(state, BookState::Idle);
@@ -542,9 +701,143 @@ mod tests {
             &granted,
             &mut book,
             books.path(),
+            &bookmarks,
         )
         .await?;
         assert_eq!(state, BookState::Intro);
+        Ok(())
+    }
+
+    /// A book of `chapters` chapters, for the voice lea.
+    fn book_files(chapters: u32) -> Result<tempfile::TempDir> {
+        let books = tempfile::tempdir()?;
+        let voice = books.path().join("9782070548064/lea");
+        std::fs::create_dir_all(&voice)?;
+        for chapter in 1..=chapters {
+            std::fs::write(voice.join(format!("{chapter}.mp3")), b"ID3")?;
+        }
+        Ok(books)
+    }
+
+    /// The packets the service sent, read up to the first holding `needle`.
+    async fn sent_until(
+        lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::TcpStream>>,
+        needle: &str,
+    ) -> Result<String> {
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(2), lines.next_line())
+                .await??
+                .ok_or_else(|| anyhow::anyhow!("connection closed"))?;
+            if line.contains(needle) {
+                return Ok(line);
+            }
+        }
+    }
+
+    /// pynab #121: a book left in the middle resumes at the start of its
+    /// chapter, announced by the bookmark introduction; read to the end, it
+    /// starts again from the beginning.
+    #[tokio::test]
+    async fn livre_repris_a_son_signet() -> Result<()> {
+        use tokio::io::AsyncBufReadExt;
+        let (nabd, fake) = fake_nabd().await?;
+        let mut sent = tokio::io::BufReader::new(fake).lines();
+        let books = book_files(3)?;
+        let bookmarks = Bookmarks::Memory(Default::default());
+        let mut book = Book {
+            voice: String::new(),
+            isbn: String::new(),
+            chapter: 0,
+            resumed: false,
+        };
+        let ok = |id: &str| Event::Response {
+            request_id: id.to_owned(),
+            status: "ok".to_owned(),
+        };
+        let tag = Event::Rfid {
+            app: "nabbookd".to_owned(),
+            uid: "d0:02".to_owned(),
+            data: Some("lea/9782070548064".to_owned()),
+        };
+        let click = Event::Button("click".to_owned());
+        let mut state = BookState::Idle;
+        macro_rules! step {
+            ($state:expr, $event:expr) => {
+                book_step(&nabd, $state, &$event, &mut book, books.path(), &bookmarks)
+            };
+        }
+        // Read chapters 1 and 2, then stopped.
+        for event in [
+            tag.clone(),
+            ok("mode"),
+            ok("intro"),
+            ok("reading"),
+            click.clone(),
+            ok("outro"),
+        ] {
+            state = step!(state, event).await?;
+        }
+        assert_eq!(state, BookState::Idle);
+        sent_until(&mut sent, "books/9782070548064/lea/2.mp3").await?;
+        // Back: the bookmark introduction, then chapter 2.
+        for event in [tag.clone(), ok("mode")] {
+            state = step!(state, event).await?;
+        }
+        assert!(
+            sent_until(&mut sent, "intro")
+                .await?
+                .contains("intro-bookmark.mp3;nabbookd/intro.mp3")
+        );
+        state = step!(state, ok("intro")).await?;
+        sent_until(&mut sent, "lea/2.mp3").await?;
+        // To the end: the bookmark goes.
+        for event in [ok("reading"), ok("reading"), ok("outro")] {
+            state = step!(state, event).await?;
+        }
+        sent_until(&mut sent, "outro-noalt").await?;
+        assert_eq!(state, BookState::Idle);
+        for event in [tag.clone(), ok("mode")] {
+            state = step!(state, event).await?;
+        }
+        let intro = sent_until(&mut sent, "intro").await?;
+        assert!(!intro.contains("intro-bookmark"), "{intro}");
+        Ok(())
+    }
+
+    /// A click while the resumption is announced: from the first chapter.
+    #[tokio::test]
+    async fn livre_repris_puis_recommence() -> Result<()> {
+        use tokio::io::AsyncBufReadExt;
+        let (nabd, fake) = fake_nabd().await?;
+        let mut sent = tokio::io::BufReader::new(fake).lines();
+        let books = book_files(3)?;
+        let bookmarks = Bookmarks::Memory(Default::default());
+        let mut book = Book {
+            voice: "lea".to_owned(),
+            isbn: "9782070548064".to_owned(),
+            chapter: 0,
+            resumed: false,
+        };
+        bookmarks.write(&book, 3).await;
+        let tag = Event::Rfid {
+            app: "nabbookd".to_owned(),
+            uid: "d0:02".to_owned(),
+            data: Some("lea/9782070548064".to_owned()),
+        };
+        let mut state = BookState::Idle;
+        for event in [
+            tag,
+            Event::Response {
+                request_id: "mode".to_owned(),
+                status: "ok".to_owned(),
+            },
+            Event::Button("click".to_owned()),
+        ] {
+            state = book_step(&nabd, state, &event, &mut book, books.path(), &bookmarks).await?;
+        }
+        assert_eq!(state, BookState::Reading);
+        sent_until(&mut sent, "lea/1.mp3").await?;
+        assert_eq!(bookmarks.load(&book).await, None);
         Ok(())
     }
 
@@ -563,6 +856,94 @@ mod tests {
         assert_eq!(book_tag("lea/978207054806X"), None);
         assert_eq!(book_tag("lea"), None);
         assert_eq!(book_tag("a/b/9782070548064"), None);
+        let voice = "é".repeat(MAX_VOICE);
+        assert!(book_tag(&format!("{voice}/9782070548064")).is_some());
+        assert_eq!(book_tag(&format!("{voice}e/9782070548064")), None);
+    }
+
+    /// A bookmark beyond the last chapter (the book got shorter): read
+    /// from the start, not finished at once; the bookmark goes.
+    #[tokio::test]
+    async fn signet_au_dela_de_la_fin() -> Result<()> {
+        use tokio::io::AsyncBufReadExt;
+        let (nabd, fake) = fake_nabd().await?;
+        let mut sent = tokio::io::BufReader::new(fake).lines();
+        let books = book_files(3)?;
+        let bookmarks = Bookmarks::Memory(Default::default());
+        let mut book = Book {
+            voice: "lea".to_owned(),
+            isbn: "9782070548064".to_owned(),
+            chapter: 0,
+            resumed: false,
+        };
+        bookmarks.write(&book, 5).await;
+        let ok = |id: &str| Event::Response {
+            request_id: id.to_owned(),
+            status: "ok".to_owned(),
+        };
+        let tag = Event::Rfid {
+            app: "nabbookd".to_owned(),
+            uid: "d0:02".to_owned(),
+            data: Some("lea/9782070548064".to_owned()),
+        };
+        let mut state = BookState::Idle;
+        for event in [tag, ok("mode")] {
+            state = book_step(&nabd, state, &event, &mut book, books.path(), &bookmarks).await?;
+        }
+        let intro = sent_until(&mut sent, "intro").await?;
+        assert!(!intro.contains("intro-bookmark"), "{intro}");
+        state = book_step(
+            &nabd,
+            state,
+            &ok("intro"),
+            &mut book,
+            books.path(),
+            &bookmarks,
+        )
+        .await?;
+        assert_eq!(state, BookState::Reading);
+        sent_until(&mut sent, "lea/1.mp3").await?;
+        assert_eq!(bookmarks.read(&book).await, None);
+        Ok(())
+    }
+
+    /// The bookmarks in their table: none at chapter 1, the chapter after,
+    /// by book and voice; forgotten at the end.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn bookmarks_in_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_test_signets").await?;
+        let bookmarks = Bookmarks::Database(Arc::new(db));
+        let mut book = Book {
+            voice: "lea".to_owned(),
+            isbn: "9782070548064".to_owned(),
+            chapter: 1,
+            resumed: false,
+        };
+        bookmarks.save(&book).await;
+        assert_eq!(bookmarks.read(&book).await, None);
+        book.chapter = 3;
+        bookmarks.save(&book).await;
+        assert_eq!(bookmarks.load(&book).await, Some(3));
+        book.chapter = 4;
+        bookmarks.save(&book).await;
+        assert_eq!(bookmarks.load(&book).await, Some(4));
+        let other_voice = Book {
+            voice: "tom".to_owned(),
+            isbn: book.isbn.clone(),
+            chapter: 0,
+            resumed: false,
+        };
+        assert_eq!(bookmarks.load(&other_voice).await, None);
+        // Back to chapter 1 (the button while resuming): no bookmark.
+        book.chapter = 1;
+        bookmarks.save(&book).await;
+        assert_eq!(bookmarks.read(&book).await, None);
+        book.chapter = 2;
+        bookmarks.save(&book).await;
+        bookmarks.forget(&book).await;
+        assert_eq!(bookmarks.read(&book).await, None);
+        Ok(())
     }
 
     #[test]

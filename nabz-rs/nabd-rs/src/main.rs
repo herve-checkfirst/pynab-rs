@@ -2,13 +2,15 @@
 //!
 //!   nabd-rs run [--pidfile F]  the daemon
 //!   nabd-rs boot start|stop    LEDs at boot and at shutdown (nabboot.service)
+//!   nabd-rs decode             (hidden) the decoder of the sounds, started by
+//!                              the daemon: see hw/sound.rs
 //!
 //! Hardware tests, run by hand on the rabbit with nabd stopped (it holds
 //! the devices):
 //!
 //!   nabd-rs test leds      colours on each LED
 //!   nabd-rs test ears      positions, then a move of each ear
-//!   nabd-rs test sound F   plays a sound (mp3, wav, or URL) as the daemon
+//!   nabd-rs test sound F   plays a sound (file or URL) as the daemon
 //!   nabd-rs test button    shows the gestures for 40 s
 //!   nabd-rs test nfc       shows the tags put on the nose (30 s)
 
@@ -57,6 +59,14 @@ enum Top {
     /// Hardware tests (nabd stopped).
     #[command(subcommand)]
     Test(Test),
+    /// Decodes a sound from the standard input to the standard output, for
+    /// the daemon (hw/sound.rs).
+    #[command(hide = true)]
+    Decode {
+        /// Extension of the sound, a hint of its format.
+        #[arg(long)]
+        extension: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -98,6 +108,7 @@ fn main() -> Result<()> {
         Top::Test(Test::Sound { file }) => runtime()?.block_on(test_sound(&file)),
         Top::Test(Test::Button) => runtime()?.block_on(test_button()),
         Top::Test(Test::Nfc) => runtime()?.block_on(nfc::test()),
+        Top::Decode { extension } => hw::sound::decode(extension.as_deref()),
     }
 }
 
@@ -294,8 +305,8 @@ async fn test_sound(file: &Path) -> Result<()> {
     let sound = hw::sound::Sound::default();
     let started = Instant::now();
     sound.start(location);
-    sound.wait(None).await;
-    println!("joué en {:.1} s", started.elapsed().as_secs_f32());
+    let outcome = sound.wait(None).await;
+    println!("{outcome:?} en {:.1} s", started.elapsed().as_secs_f32());
     Ok(())
 }
 

@@ -30,13 +30,16 @@ fn audio_resources(audio: &Value) -> Vec<&str> {
     }
 }
 
+/// Plays items; false if one of their sounds was not played (not found,
+/// not decodable, aplay failed), a stopped sound being no failure.
 async fn play_items(
     hw: &Hardware,
     choreographer: &mut Choreographer,
     items: &[Value],
     default_choreography: Option<&str>,
     cancel: &CancellationToken,
-) {
+) -> bool {
+    let mut played = true;
     for item in items {
         if cancel.is_cancelled() {
             break;
@@ -50,11 +53,13 @@ async fn play_items(
             None => choreographer.stop().await,
         }
         if let Some(audio) = item.get("audio") {
-            let locations: Vec<String> = audio_resources(audio)
-                .into_iter()
+            let resources = audio_resources(audio);
+            let locations: Vec<String> = resources
+                .iter()
                 .filter_map(|resource| hw.sound_location(resource))
                 .collect();
-            hw.sound.play_list(&locations, Some(cancel)).await;
+            played &= locations.len() == resources.len();
+            played &= hw.sound.play_list(&locations, Some(cancel)).await;
             if choreography.is_some() {
                 choreographer.stop().await;
             }
@@ -62,28 +67,33 @@ async fn play_items(
             choreographer.wait(Some(cancel)).await;
         }
     }
+    played
 }
 
-pub async fn play_sequence(hw: &Hardware, sequence: &[Value], cancel: &CancellationToken) {
+/// Plays a command's sequence; false if a sound was not played.
+pub async fn play_sequence(hw: &Hardware, sequence: &[Value], cancel: &CancellationToken) -> bool {
     let mut choreographer = Choreographer::new(hw.clone());
-    play_items(hw, &mut choreographer, sequence, None, cancel).await;
+    play_items(hw, &mut choreographer, sequence, None, cancel).await
 }
 
+/// Plays a message; false if a sound was not played.
 pub async fn play_message(
     hw: &Hardware,
     signature: &Value,
     body: &[Value],
     cancel: &CancellationToken,
-) {
+) -> bool {
     // LEDs red while the ears go to 0, 0.
     hw.move_ears_with_leds(RED, 0, 0).await;
     let mut choreographer = Choreographer::new(hw.clone());
     let signature = std::slice::from_ref(signature);
+    let mut played = true;
     for items in [signature, body, signature] {
-        play_items(hw, &mut choreographer, items, Some(STREAMING_URN), cancel).await;
+        played &= play_items(hw, &mut choreographer, items, Some(STREAMING_URN), cancel).await;
     }
     choreographer.stop().await;
     hw.leds.off();
+    played
 }
 
 /// Colour of an info step: "rrggbb" (or "0xrrggbb"); off if absent.

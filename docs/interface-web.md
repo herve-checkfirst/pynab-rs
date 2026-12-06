@@ -1,3 +1,5 @@
+[English](en/interface-web.md) · **Français**
+
 # L'interface web
 
 L'interface web sert à régler le lapin depuis un navigateur : langue, services, tags NFC,
@@ -65,10 +67,10 @@ Relancez en root sur le lapin la commande du premier mot de passe,
 | Page (menu) | Contenu |
 |---|---|
 | Accueil | La configuration générale du lapin : « Langue et mot de passe », Horloge (fuseau, coucher, réveil), et ses liens avec l'extérieur : Messages (inscription au serveur de messages), Telegram, MQTT et Home Assistant. |
-| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, anniversaires, Mastodon (mariage de lapins), nabblockly. La radio et le webhook se règlent tag par tag, dans la page NFC. |
+| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, podcasts, anniversaires, Mastodon (mariage de lapins), nabblockly. La radio et le webhook se règlent tag par tag, dans la page NFC. |
 | NFC | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). |
 | Chorégraphies | Composer une danse des LED et des oreilles, la voir dans la page et la jouer sur le lapin. |
-| Information système | Le lapin, son système et son matériel ; tests des LED et des oreilles ; redémarrer ou éteindre ; le lien vers la page Micro. |
+| Information système | Le lapin, son système et son matériel ; tests des LED et des oreilles ; boutons **Redémarrer** et **Arrêter** ; le lien vers la page Micro. |
 | Mise à jour | La version installée, la dernière publiée, et le bouton pour mettre à jour. |
 | Aide | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
 
@@ -84,6 +86,8 @@ Pages et cartes nouvelles ou refaites, chacune décrite à part :
   montre les trois plus récents ; les autres sont repliés sous « Messages plus anciens », qui
   s'ouvre d'un clic.
 - **Carte Anniversaires** : voir [Anniversaires](anniversaires.md).
+- **Carte Podcasts** : voir [Podcasts](podcasts.md).
+- **Carte MQTT et Home Assistant** : voir [MQTT](mqtt.md).
 - **Carte nabblockly** : voir ci-dessous.
 
 ## nabblockly
@@ -92,7 +96,7 @@ nabblockly est un jeu de programmation par blocs, comme Scratch : depuis un navi
 assemble des blocs pour faire bouger les oreilles du lapin, le faire parler et allumer ses
 LED. C'est une application à part (dans `/opt/pynab/nabblockly`), qui sert sa propre page sur
 le port 8080 du lapin. Quand il tourne, il occupe environ 30 Mo de la mémoire du lapin, qui
-n'en a que 512 : c'est pourquoi **il est arrêté par défaut**, y compris au démarrage du lapin.
+n'en a que 477 Mo : c'est pourquoi **il est arrêté par défaut**, y compris au démarrage du lapin.
 
 La carte **nabblockly**, sur la page Services, montre son état : **En marche** ou
 **Arrêté**, et s'il démarre ou non avec le lapin. Arrêté et sans démarrage avec le lapin est

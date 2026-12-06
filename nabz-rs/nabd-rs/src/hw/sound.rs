@@ -1,43 +1,123 @@
-//! Sound: mp3 and wav files, or radio streams (http), decoded here
-//! (symphonia, pure Rust) and played by aplay on the rabbit's card
-//! (pynab: nabd/sound_alsa.py). One sound at a time: starting a sound stops
-//! the current one.
+//! Sound: mp3, wav, AAC-LC (m4a or ADTS), Ogg Vorbis or FLAC files, or
+//! radio streams (http), played by aplay on the rabbit's sound card (pynab:
+//! nabd/sound_alsa.py). One sound at a time: starting a sound stops the
+//! current one.
+//!
+//! The decoding (symphonia, pure Rust) runs in a child process, nabd-rs
+//! itself (`nabd-rs decode`, hidden), without root, without new privileges
+//! and with its address space limited: a panic of a decoder, or a forged
+//! file asking for a huge allocation, ends that sound, never the daemon.
+//! The child reads the sound on its standard input (the file, opened by
+//! nabd-rs, or the output of curl for a stream) and writes chunks of PCM on
+//! its standard output: a header (rate, channels, length in bytes: u32
+//! little-endian) then the S16_LE samples. nabd-rs starts aplay at the
+//! format of the first chunk, and again when the format changes (the
+//! chained Ogg streams of the radios: new headers at each song).
 
-use std::io::Write;
-use std::process::{Child, Command, Stdio};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::fd::AsFd;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
+use symphonia::core::codecs::Decoder;
+use symphonia::core::errors::Error as SymphoniaError;
+use symphonia::core::formats::FormatReader;
+use symphonia::core::io::{MediaSource, ReadOnlySource};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-/// The card of the TagTagTag (wm8960); aplay converts rate and channels.
+/// The sound card of the TagTagTag (wm8960); aplay converts rate and
+/// channels.
 pub const DEVICE: &str = "plughw:CARD=tagtagtagsound";
+
+/// User and group of the decoder and of curl when nabd-rs runs as root:
+/// nobody and nogroup (Debian). The decoder reads only its standard input,
+/// curl only the network.
+const NOBODY: u32 = 65534;
+
+/// Address space of the decoder. The service's MemoryMax (64M) covers
+/// nabd-rs (~3 MB), nabz-kws (~10 MB), aplay and curl too: a forged file
+/// fails an allocation in the decoder, which aborts, before the memory of
+/// the service runs out. A static binary of ~3 MB, the index of a long
+/// podcast (a few MB) and the buffers of a packet fit easily.
+const DECODER_ADDRESS_SPACE: u64 = 48 << 20;
+
+/// Consecutive packets that do not decode before the decoder gives up.
+const MAX_DECODE_FAILURES: u32 = 100;
+
+/// Largest chunk of PCM accepted from the decoder (a FLAC block of 65535
+/// frames in 8 channels is just under).
+const MAX_CHUNK: usize = 1 << 20;
+const MAX_RATE: u32 = 384_000;
+const MAX_CHANNELS: u32 = 8;
+/// Header of a chunk: rate, channels, length.
+const HEADER: usize = 12;
+
+/// Interval of the checks of a child's end, while `stop` may kill it.
+const WAIT_STEP: Duration = Duration::from_millis(10);
+
+/// How a sound ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Played,
+    /// Stopped by `stop`, a new sound or a cancellation.
+    Stopped,
+    /// Not found, not decodable, or aplay failed.
+    Failed,
+}
+
+/// Command lines of the decoder and of the player (the tests use fakes).
+struct Programs {
+    decoder: Vec<String>,
+    player: Vec<String>,
+}
+
+impl Default for Programs {
+    fn default() -> Programs {
+        Programs {
+            // The running binary, even replaced on disk by an update.
+            decoder: vec!["/proc/self/exe".to_owned()],
+            player: vec!["aplay".to_owned()],
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 struct Playback {
     stop: AtomicBool,
+    decoder: Mutex<Option<Child>>,
     aplay: Mutex<Option<Child>>,
-    done: watch::Receiver<bool>,
+    done: watch::Receiver<Option<Outcome>>,
 }
 
 impl Playback {
     fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(child) = self
-            .aplay
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_mut()
-        {
-            let _ = child.kill();
+        for slot in [&self.decoder, &self.aplay] {
+            if let Some(child) = lock(slot).as_mut() {
+                let _ = child.kill();
+            }
         }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
     }
 }
 
 #[derive(Clone, Default)]
 pub struct Sound {
     current: Arc<Mutex<Option<Arc<Playback>>>>,
+    programs: Arc<Programs>,
 }
 
 /// curl reading a radio stream; stopped and reaped when dropped.
@@ -63,6 +143,10 @@ pub fn id3v2_length(header: &[u8; 10]) -> u64 {
     10 + size + footer
 }
 
+fn is_stream(location: &str) -> bool {
+    location.starts_with("http://") || location.starts_with("https://")
+}
+
 /// Arguments of curl for a radio stream: http(s) only, redirects included
 /// (a stream must not reach file:// or other protocols), at most 3 of them,
 /// no globbing of the URL.
@@ -83,200 +167,567 @@ fn curl_arguments(location: &str) -> [&str; 12] {
     ]
 }
 
-fn source(location: &str) -> Result<(Box<dyn symphonia::core::io::MediaSource>, Option<Download>)> {
-    use std::io::{Read, Seek, SeekFrom};
-    use symphonia::core::io::ReadOnlySource;
-    if location.starts_with("http://") || location.starts_with("https://") {
-        // A radio stream: curl reads it, symphonia decodes as it comes.
-        let mut curl = Command::new("curl")
-            .args(curl_arguments(location))
-            .stdout(Stdio::piped())
-            .spawn()
-            .context("curl")?;
-        let output = curl.stdout.take().context("curl output")?;
-        return Ok((Box::new(ReadOnlySource::new(output)), Some(Download(curl))));
+/// Extension of a location, a hint for the decoder: 1 to 4 letters or
+/// digits.
+fn extension(location: &str) -> Option<&str> {
+    let (_, extension) = location.rsplit_once('.')?;
+    let valid = (1..=4).contains(&extension.len())
+        && extension.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    valid.then_some(extension)
+}
+
+/// Runs a child as nobody when nabd-rs runs as root (std also empties its
+/// supplementary groups).
+fn unprivileged(command: &mut Command) -> &mut Command {
+    if rustix::process::geteuid().is_root() {
+        command.uid(NOBODY).gid(NOBODY);
     }
-    let mut file = std::fs::File::open(location).with_context(|| format!("opening {location}"))?;
+    command
+}
+
+/// Waits for the child of `slot` (None: no child, or not waitable), left in
+/// the slot meanwhile for `stop` to kill it.
+fn wait_child(slot: &Mutex<Option<Child>>) -> Option<ExitStatus> {
+    loop {
+        {
+            let mut guard = lock(slot);
+            let child = guard.as_mut()?;
+            match child.try_wait() {
+                Ok(None) => {}
+                Ok(Some(status)) => {
+                    *guard = None;
+                    return Some(status);
+                }
+                Err(_) => {
+                    *guard = None;
+                    return None;
+                }
+            }
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
+}
+
+fn kill_child(slot: &Mutex<Option<Child>>) {
+    if let Some(child) = lock(slot).as_mut() {
+        let _ = child.kill();
+    }
+}
+
+/// Format of a chunk of PCM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Format {
+    rate: u32,
+    channels: u32,
+}
+
+/// Writes samples as chunks (at most MAX_CHUNK bytes each); `bytes` is
+/// reused from one call to the next.
+fn write_chunks(
+    output: &mut impl Write,
+    format: Format,
+    samples: &[i16],
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
+    let channels = format.channels as usize;
+    let per_chunk = MAX_CHUNK / 2 / channels * channels;
+    for part in samples.chunks(per_chunk) {
+        bytes.clear();
+        bytes.extend(format.rate.to_le_bytes());
+        bytes.extend(format.channels.to_le_bytes());
+        // At most MAX_CHUNK.
+        bytes.extend((part.len() as u32 * 2).to_le_bytes());
+        bytes.extend(part.iter().flat_map(|sample| sample.to_le_bytes()));
+        output.write_all(bytes)?;
+    }
+    Ok(())
+}
+
+/// Reads a chunk of the decoder into `bytes`: its format, None at the end.
+/// The decoder is not trusted: its header is checked.
+fn read_chunk(input: &mut impl Read, bytes: &mut Vec<u8>) -> Result<Option<Format>> {
+    let mut header = [0u8; HEADER];
+    match input.read_exact(&mut header) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error).context("reading the decoder"),
+    }
+    let field = |index: usize| {
+        u32::from_le_bytes([
+            header[index],
+            header[index + 1],
+            header[index + 2],
+            header[index + 3],
+        ])
+    };
+    let format = Format {
+        rate: field(0),
+        channels: field(4),
+    };
+    let length = field(8) as usize;
+    ensure!(
+        (1..=MAX_RATE).contains(&format.rate)
+            && (1..=MAX_CHANNELS).contains(&format.channels)
+            && length <= MAX_CHUNK
+            && length.is_multiple_of(2 * format.channels as usize),
+        "invalid chunk from the decoder: {format:?}, {length} bytes"
+    );
+    bytes.resize(length, 0);
+    input
+        .read_exact(bytes)
+        .context("reading the decoder (chunk)")?;
+    Ok(Some(format))
+}
+
+/// The input of the decoder: the file, opened here (the decoder runs as
+/// nobody), or the output of curl for a stream.
+fn decoder_input(location: &str) -> Result<(Stdio, Option<Download>)> {
+    if is_stream(location) {
+        // A radio stream: curl reads it, the decoder decodes as it comes.
+        let mut curl = unprivileged(
+            Command::new("curl")
+                .args(curl_arguments(location))
+                .stdout(Stdio::piped()),
+        )
+        .spawn()
+        .context("curl")?;
+        let output = curl.stdout.take().context("curl output")?;
+        return Ok((Stdio::from(output), Some(Download(curl))));
+    }
+    let file = File::open(location).with_context(|| format!("opening {location}"))?;
+    ensure!(file.metadata()?.is_file(), "{location}: not a file");
+    Ok((Stdio::from(file), None))
+}
+
+/// Starts the decoder on `input`; its command is dropped on return, so
+/// that only the decoder holds the input (curl's pipe).
+fn spawn_decoder(programs: &Programs, location: &str, input: Stdio) -> Result<Child> {
+    let (program, arguments) = programs.decoder.split_first().context("no decoder")?;
+    let mut command = Command::new(program);
+    command.arg0("nabd-rs").args(arguments).arg("decode");
+    if let Some(extension) = extension(location) {
+        command.args(["--extension", extension]);
+    }
+    unprivileged(command.stdin(input).stdout(Stdio::piped()))
+        .spawn()
+        .context("decoder")
+}
+
+fn spawn_player(programs: &Programs, format: Format) -> Result<Child> {
+    let (program, arguments) = programs.player.split_first().context("no player")?;
+    Command::new(program)
+        .args(arguments)
+        .args(["-q", "-D", DEVICE, "-t", "raw", "-f", "S16_LE"])
+        .args([
+            "-r",
+            &format.rate.to_string(),
+            "-c",
+            &format.channels.to_string(),
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("aplay")
+}
+
+/// Ends aplay: the end of its input, then its end (the sound plays to the
+/// end, unless `stop` kills it).
+fn finish_player(input: Option<ChildStdin>, playback: &Playback) -> Result<()> {
+    drop(input);
+    if playback.stopped() {
+        kill_child(&playback.aplay);
+    }
+    match wait_child(&playback.aplay) {
+        Some(status) if !status.success() && !playback.stopped() => bail!("aplay: {status}"),
+        _ => Ok(()),
+    }
+}
+
+/// Copies the chunks of the decoder to aplay, started (again) at the format
+/// of the chunks, until the end of the decoder or `stop`.
+fn pump(mut output: ChildStdout, playback: &Playback, programs: &Programs) -> Result<()> {
+    let mut format = None;
+    let mut input: Option<ChildStdin> = None;
+    let mut bytes = Vec::new();
+    while !playback.stopped() {
+        let Some(next) = read_chunk(&mut output, &mut bytes)? else {
+            break;
+        };
+        if format != Some(next) {
+            // aplay starts once the format is known (streams tell it
+            // late), and again at a new format.
+            finish_player(input.take(), playback)?;
+            let mut aplay = spawn_player(programs, next)?;
+            input = aplay.stdin.take();
+            *lock(&playback.aplay) = Some(aplay);
+            format = Some(next);
+            if playback.stopped() {
+                break;
+            }
+        }
+        let Some(pipe) = input.as_mut() else { break };
+        if let Err(error) = pipe.write_all(&bytes) {
+            if playback.stopped() {
+                break; // aplay killed
+            }
+            return Err(error).context("aplay");
+        }
+    }
+    finish_player(input, playback)
+}
+
+/// Plays a sound (blocking), until the end or `stop`.
+fn play_blocking(location: &str, playback: &Playback, programs: &Programs) -> Result<()> {
+    let (input, download) = decoder_input(location)?;
+    let mut decoder = spawn_decoder(programs, location, input)?;
+    let output = decoder.stdout.take().context("decoder output")?;
+    *lock(&playback.decoder) = Some(decoder);
+    let played = pump(output, playback, programs);
+    // A failure, or a `stop` before a child was in its slot.
+    if played.is_err() || playback.stopped() {
+        kill_child(&playback.aplay);
+        kill_child(&playback.decoder);
+        wait_child(&playback.aplay);
+    }
+    let decoded = wait_child(&playback.decoder);
+    // Last: curl's pipe is closed (the decoder ended) before curl is
+    // stopped.
+    drop(download);
+    played?;
+    match decoded {
+        Some(status) if status.success() => Ok(()),
+        Some(status) => bail!("decoder: {status}"),
+        None => bail!("decoder: status unknown"),
+    }
+}
+
+impl Sound {
+    /// A player with other programs (fakes of the tests).
+    #[cfg(test)]
+    pub fn with_programs(decoder: &[&str], player: &[&str]) -> Sound {
+        let line = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+        Sound {
+            current: Arc::default(),
+            programs: Arc::new(Programs {
+                decoder: line(decoder),
+                player: line(player),
+            }),
+        }
+    }
+
+    /// Starts a sound (path or URL), stopping the current one.
+    pub fn start(&self, location: &str) {
+        self.launch(location);
+    }
+
+    fn launch(&self, location: &str) -> Arc<Playback> {
+        self.stop();
+        let (done_sender, done) = watch::channel(None);
+        let playback = Arc::new(Playback {
+            stop: AtomicBool::new(false),
+            decoder: Mutex::new(None),
+            aplay: Mutex::new(None),
+            done,
+        });
+        *lock(&self.current) = Some(Arc::clone(&playback));
+        let location = location.to_owned();
+        let programs = Arc::clone(&self.programs);
+        let player = Arc::clone(&playback);
+        // If the thread does not start, the sender is dropped: Failed.
+        let _ = std::thread::Builder::new()
+            .name("sound".to_owned())
+            .spawn(move || {
+                let result = play_blocking(&location, &player, &programs);
+                let outcome = if player.stopped() {
+                    Outcome::Stopped
+                } else if let Err(error) = result {
+                    tracing::warn!(error = format!("{error:#}"), location, "sound");
+                    Outcome::Failed
+                } else {
+                    Outcome::Played
+                };
+                let _ = done_sender.send(Some(outcome));
+            });
+        playback
+    }
+
+    pub fn stop(&self) {
+        if let Some(playback) = lock(&self.current).take() {
+            playback.stop();
+        }
+    }
+
+    /// Waits for the end of the current sound, or `cancel` (then stops it).
+    pub async fn wait(&self, cancel: Option<&CancellationToken>) -> Outcome {
+        let current = lock(&self.current).clone();
+        match current {
+            Some(playback) => wait_playback(&playback, cancel).await,
+            None => Outcome::Stopped,
+        }
+    }
+
+    /// Plays sounds one after the other (until `cancel`); false if one of
+    /// them failed.
+    pub async fn play_list(
+        &self,
+        locations: &[String],
+        cancel: Option<&CancellationToken>,
+    ) -> bool {
+        self.stop();
+        let mut played = true;
+        for location in locations {
+            if cancel.is_some_and(CancellationToken::is_cancelled) {
+                break;
+            }
+            let playback = self.launch(location);
+            played &= wait_playback(&playback, cancel).await != Outcome::Failed;
+        }
+        played
+    }
+}
+
+async fn wait_playback(playback: &Playback, cancel: Option<&CancellationToken>) -> Outcome {
+    let mut done = playback.done.clone();
+    let finished = async {
+        match done.wait_for(Option::is_some).await {
+            Ok(outcome) => outcome.unwrap_or(Outcome::Failed),
+            // The thread of the sound did not start.
+            Err(_) => Outcome::Failed,
+        }
+    };
+    match cancel {
+        Some(cancel) => {
+            tokio::select! {
+                outcome = finished => outcome,
+                () = cancel.cancelled() => {
+                    playback.stop();
+                    Outcome::Stopped
+                }
+            }
+        }
+        None => finished.await,
+    }
+}
+
+/// A file read after its ID3v2 tag: positions and length count from the
+/// end of the tag, so that a container with its index at the end (m4a)
+/// can still seek.
+struct AfterTag {
+    file: File,
+    start: u64,
+}
+
+impl Read for AfterTag {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buffer)
+    }
+}
+
+impl Seek for AfterTag {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let position = match position {
+            SeekFrom::Start(offset) => SeekFrom::Start(
+                self.start
+                    .checked_add(offset)
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
+            ),
+            relative => relative,
+        };
+        let absolute = self.file.seek(position)?;
+        match absolute.checked_sub(self.start) {
+            Some(offset) => Ok(offset),
+            None => {
+                // Into the tag: back to its end.
+                self.file.seek(SeekFrom::Start(self.start))?;
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "seek before the start of the sound",
+                ))
+            }
+        }
+    }
+}
+
+impl MediaSource for AfterTag {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        let length = self.file.metadata().ok()?.len();
+        Some(length.saturating_sub(self.start))
+    }
+}
+
+/// The source of the decoder: a file (its ID3v2 tag skipped), or a stream
+/// (a pipe), read as it comes.
+fn media_source(mut file: File) -> Result<Box<dyn MediaSource>> {
+    if !file.metadata()?.is_file() {
+        return Ok(Box::new(ReadOnlySource::new(file)));
+    }
     let mut header = [0u8; 10];
-    let skip = match file.read_exact(&mut header) {
+    let start = match file.read_exact(&mut header) {
         Ok(()) => id3v2_length(&header),
         Err(_) => 0, // shorter than a header: let the decoder judge
     };
-    if skip == 0 {
+    if header.starts_with(b"OggS") {
+        // Read as a stream: seekable, a chained Ogg file loses its first
+        // streams in symphonia 0.5 (the length probed moves past them).
+        // Nothing is seeked here.
         file.rewind()?;
-        return Ok((Box::new(file), None));
+        return Ok(Box::new(ReadOnlySource::new(file)));
     }
-    file.seek(SeekFrom::Start(skip))?;
-    Ok((Box::new(ReadOnlySource::new(file)), None))
+    if start == 0 {
+        file.rewind()?;
+        return Ok(Box::new(file));
+    }
+    file.seek(SeekFrom::Start(start))?;
+    Ok(Box::new(AfterTag { file, start }))
 }
 
-/// Decodes and plays (blocking), until the end or `stop`.
-fn play_blocking(location: &str, playback: &Playback) -> Result<()> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::DecoderOptions;
-    use symphonia::core::formats::FormatOptions;
-    use symphonia::core::io::MediaSourceStream;
-    use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
+/// The decoder of the default track of a container, and its track.
+fn track_decoder(format: &dyn FormatReader) -> Result<(u32, Box<dyn Decoder>)> {
+    let track = format.default_track().context("no audio track")?;
+    let decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &Default::default())
+        .context("no decoder for the track")?;
+    Ok((track.id, decoder))
+}
 
-    // Dropped last: the stream (curl's pipe) closes before curl is stopped.
-    let (source, _download) = source(location)?;
-    let stream = MediaSourceStream::new(source, Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = location.rsplit('.').next().filter(|e| e.len() <= 4) {
-        hint.with_extension(extension);
+/// A sound being decoded: its format (container) and the decoder of its
+/// track.
+struct Decoding {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn Decoder>,
+    track_id: u32,
+}
+
+impl Decoding {
+    /// Opens a sound, its format found from its content (the extension
+    /// only helps).
+    fn open(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Decoding> {
+        use symphonia::core::io::MediaSourceStream;
+        use symphonia::core::probe::Hint;
+
+        let stream = MediaSourceStream::new(source, Default::default());
+        let mut hint = Hint::new();
+        if let Some(extension) = extension {
+            hint.with_extension(extension);
+        }
+        let probed = symphonia::default::get_probe().format(
+            &hint,
+            stream,
+            &Default::default(),
+            &Default::default(),
+        )?;
+        let format = probed.format;
+        let (track_id, decoder) = track_decoder(format.as_ref())?;
+        Ok(Decoding {
+            format,
+            decoder,
+            track_id,
+        })
     }
-    let probed = symphonia::default::get_probe().format(
-        &hint,
-        stream,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
-    )?;
-    let mut format = probed.format;
-    let Some(track) = format.default_track() else {
-        bail!("no audio track")
-    };
-    let track_id = track.id;
-    let mut decoder =
-        symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
-    let mut input: Option<std::process::ChildStdin> = None;
+
+    /// The decoder of the new default track (a chained Ogg stream starts a
+    /// new one, with its headers).
+    fn reset(&mut self) -> Result<()> {
+        (self.track_id, self.decoder) = track_decoder(self.format.as_ref())?;
+        Ok(())
+    }
+
+    /// The next decoded audio, None at the end. A packet that does not
+    /// decode is skipped, up to MAX_DECODE_FAILURES in a row.
+    fn next(&mut self) -> Result<Option<AudioBufferRef<'_>>> {
+        let mut failures = 0;
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(packet) => packet,
+                Err(SymphoniaError::IoError(error))
+                    if error.kind() == io::ErrorKind::UnexpectedEof =>
+                {
+                    return Ok(None);
+                }
+                Err(SymphoniaError::ResetRequired) => {
+                    self.reset()?;
+                    continue;
+                }
+                Err(error) => return Err(error).context("reading the container"),
+            };
+            if packet.track_id() != self.track_id {
+                continue;
+            }
+            // Decoded once (decoders keep state from packet to packet), the
+            // buffer taken back with last_decoded: the borrow checker
+            // refuses one returned from inside the loop.
+            match self.decoder.decode(&packet).map(|_| ()) {
+                Ok(()) => return Ok(Some(self.decoder.last_decoded())),
+                Err(SymphoniaError::ResetRequired) => self.reset()?,
+                Err(error) => {
+                    failures += 1;
+                    if failures >= MAX_DECODE_FAILURES {
+                        return Err(error).context("packets not decodable");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Decodes to chunks of PCM (see the module), until the end.
+fn decode_to(decoding: &mut Decoding, output: &mut impl Write) -> Result<()> {
     // Reused from one packet to the next.
     let mut samples: Option<SampleBuffer<i16>> = None;
-    let mut bytes: Vec<u8> = Vec::new();
-    while !playback.stop.load(Ordering::SeqCst) {
-        let Ok(packet) = format.next_packet() else {
-            break;
-        };
-        if packet.track_id() != track_id {
+    let mut bytes = Vec::new();
+    while let Some(decoded) = decoding.next()? {
+        if decoded.frames() == 0 {
             continue;
         }
-        let Ok(decoded) = decoder.decode(&packet) else {
-            continue;
-        };
         let spec = *decoded.spec();
+        let format = Format {
+            rate: spec.rate,
+            channels: u32::try_from(spec.channels.count())?,
+        };
         let needed = decoded.capacity() * spec.channels.count();
         let buffer = match &mut samples {
             Some(buffer) if buffer.capacity() >= needed => buffer,
             _ => samples.insert(SampleBuffer::new(decoded.capacity() as u64, spec)),
         };
         buffer.copy_interleaved_ref(decoded);
-        if input.is_none() {
-            // aplay starts once the format is known (streams tell it late):
-            // the one of the first decoded packet.
-            let mut aplay = Command::new("aplay")
-                .args(["-q", "-D", DEVICE, "-t", "raw", "-f", "S16_LE"])
-                .args([
-                    "-r",
-                    &spec.rate.to_string(),
-                    "-c",
-                    &spec.channels.count().to_string(),
-                ])
-                .stdin(Stdio::piped())
-                .spawn()
-                .context("aplay")?;
-            input = aplay.stdin.take();
-            *playback
-                .aplay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(aplay);
-            if playback.stop.load(Ordering::SeqCst) {
-                break;
-            }
-        }
-        bytes.clear();
-        bytes.extend(
-            buffer
-                .samples()
-                .iter()
-                .flat_map(|sample| sample.to_le_bytes()),
-        );
-        let Some(pipe) = input.as_mut() else { break };
-        if pipe.write_all(&bytes).is_err() {
-            break; // aplay killed (stop)
-        }
-    }
-    drop(input);
-    if let Some(mut aplay) = playback
-        .aplay
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take()
-    {
-        let _ = aplay.wait();
+        write_chunks(output, format, buffer.samples(), &mut bytes)?;
     }
     Ok(())
 }
 
-impl Sound {
-    /// Starts a sound (path or URL), stopping the current one.
-    pub fn start(&self, location: &str) {
-        self.stop();
-        let (done_sender, done) = watch::channel(false);
-        let playback = Arc::new(Playback {
-            stop: AtomicBool::new(false),
-            aplay: Mutex::new(None),
-            done,
-        });
-        *self
-            .current
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&playback));
-        let location = location.to_owned();
-        let _ = std::thread::Builder::new()
-            .name("sound".to_owned())
-            .spawn(move || {
-                if let Err(error) = play_blocking(&location, &playback) {
-                    tracing::warn!(%error, location, "sound");
-                }
-                let _ = done_sender.send(true);
-            });
-    }
+/// Limits the decoder before it reads anything: its address space, no new
+/// privileges (curl, aplay or a setuid program never run from it); root
+/// was dropped by nabd-rs when it started it.
+fn confine() -> Result<()> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    setrlimit(
+        Resource::As,
+        Rlimit {
+            current: Some(DECODER_ADDRESS_SPACE),
+            maximum: Some(DECODER_ADDRESS_SPACE),
+        },
+    )
+    .context("limiting the address space")?;
+    rustix::thread::set_no_new_privs(true).context("no new privileges")?;
+    ensure!(
+        !rustix::process::geteuid().is_root(),
+        "the decoder does not run as root"
+    );
+    Ok(())
+}
 
-    pub fn stop(&self) {
-        if let Some(playback) = self
-            .current
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        {
-            playback.stop();
-        }
-    }
-
-    /// Waits for the end of the current sound, or `cancel` (then stops it).
-    pub async fn wait(&self, cancel: Option<&CancellationToken>) {
-        let current = self
-            .current
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let Some(playback) = current else { return };
-        let mut done = playback.done.clone();
-        let finished = done.wait_for(|done| *done);
-        match cancel {
-            Some(cancel) => {
-                tokio::select! {
-                    _ = finished => {}
-                    () = cancel.cancelled() => playback.stop(),
-                }
-            }
-            None => {
-                let _ = finished.await;
-            }
-        }
-    }
-
-    /// Plays sounds one after the other (until `cancel`).
-    pub async fn play_list(&self, locations: &[String], cancel: Option<&CancellationToken>) {
-        self.stop();
-        for location in locations {
-            if cancel.is_some_and(CancellationToken::is_cancelled) {
-                break;
-            }
-            self.start(location);
-            self.wait(cancel).await;
-        }
-    }
+/// `nabd-rs decode`: decodes its standard input to its standard output
+/// (chunks of PCM, see the module), confined first.
+pub fn decode(extension: Option<&str>) -> Result<()> {
+    confine()?;
+    let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    // Unbuffered: one write per chunk.
+    let mut output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    let mut decoding = Decoding::open(media_source(input)?, extension)?;
+    decode_to(&mut decoding, &mut output)
 }
 
 #[cfg(test)]
@@ -301,6 +752,177 @@ mod tests {
     }
 
     #[test]
+    fn extensions() {
+        assert_eq!(extension("/opt/pynab/son.m4a"), Some("m4a"));
+        assert_eq!(extension("épisode.flac"), Some("flac"));
+        assert_eq!(extension("http://radio/flux"), None);
+        assert_eq!(extension("http://radio/flux.mp3?x=1"), None);
+        assert_eq!(extension("son."), None);
+    }
+
+    fn testdata(name: &str) -> String {
+        format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// The formats decoded from a file, in order, each with its frames
+    /// (through the chunks, as nabd-rs reads them).
+    fn decoded_path(path: &str) -> Result<Vec<(Format, usize)>> {
+        decoded_source(media_source(File::open(path)?)?, extension(path))
+    }
+
+    fn decoded_source(
+        source: Box<dyn MediaSource>,
+        extension: Option<&str>,
+    ) -> Result<Vec<(Format, usize)>> {
+        let mut decoding = Decoding::open(source, extension)?;
+        let mut pcm = Vec::new();
+        decode_to(&mut decoding, &mut pcm)?;
+        let mut reader = pcm.as_slice();
+        let mut bytes = Vec::new();
+        let mut formats: Vec<(Format, usize)> = Vec::new();
+        while let Some(format) = read_chunk(&mut reader, &mut bytes)? {
+            let frames = bytes.len() / 2 / format.channels as usize;
+            match formats.last_mut() {
+                Some((last, total)) if *last == format => *total += frames,
+                _ => formats.push((format, frames)),
+            }
+        }
+        Ok(formats)
+    }
+
+    /// Samples decoded from a file of testdata/ (a quarter of a second of
+    /// 440 Hz, made by ffmpeg).
+    fn decoded(name: &str) -> Result<Vec<(Format, usize)>> {
+        decoded_path(&testdata(name))
+    }
+
+    const MONO_16K: Format = Format {
+        rate: 16_000,
+        channels: 1,
+    };
+
+    /// The formats of the podcasts: AAC in m4a (its index at the end, as
+    /// ffmpeg writes it) or alone (ADTS, as radios send it), Ogg Vorbis,
+    /// FLAC; about 4000 frames each (16 kHz).
+    #[test]
+    fn formats_decoded() -> Result<()> {
+        for name in ["son.m4a", "son.aac", "son.ogg", "son.flac"] {
+            let formats = decoded(name)?;
+            assert_eq!(formats.len(), 1, "{name}: {formats:?}");
+            let (format, frames) = formats[0];
+            assert_eq!(format, MONO_16K, "{name}");
+            assert!((3000..6000).contains(&frames), "{name}: {frames}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn m4a_stereo_48k() -> Result<()> {
+        let formats = decoded("stereo48k.m4a")?;
+        assert_eq!(formats.len(), 1, "{formats:?}");
+        let (format, frames) = formats[0];
+        assert_eq!(
+            format,
+            Format {
+                rate: 48_000,
+                channels: 2
+            }
+        );
+        assert!((10_000..16_000).contains(&frames), "{frames}");
+        Ok(())
+    }
+
+    /// Two Ogg Vorbis streams one after the other (as an Icecast radio
+    /// sends songs), from a stream or a file: both played, at their own
+    /// format.
+    #[test]
+    fn ogg_chaine_lu_jusqu_au_bout() -> Result<()> {
+        let stream = ReadOnlySource::new(File::open(testdata("chaine.ogg"))?);
+        ogg_chaine(&decoded_source(Box::new(stream), None)?)?;
+        ogg_chaine(&decoded("chaine.ogg")?)
+    }
+
+    fn ogg_chaine(formats: &[(Format, usize)]) -> Result<()> {
+        let found: Vec<Format> = formats.iter().map(|(format, _)| *format).collect();
+        assert_eq!(
+            found,
+            [
+                MONO_16K,
+                Format {
+                    rate: 22_050,
+                    channels: 2
+                }
+            ]
+        );
+        assert!((3000..6000).contains(&formats[0].1), "{formats:?}");
+        assert!((4000..7500).contains(&formats[1].1), "{formats:?}");
+        Ok(())
+    }
+
+    /// An m4a after an ID3v2 tag (its index at the end): the decoder still
+    /// seeks, from the end of the tag.
+    #[test]
+    fn m4a_apres_une_balise_id3() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("balise.m4a");
+        let mut tagged = b"ID3\x03\x00\x00\x00\x00\x00\x0a".to_vec();
+        tagged.extend([0u8; 10]);
+        tagged.extend(std::fs::read(testdata("son.m4a"))?);
+        std::fs::write(&path, tagged)?;
+        let formats = decoded_path(&path.to_string_lossy())?;
+        assert_eq!(formats.len(), 1, "{formats:?}");
+        assert!((3000..6000).contains(&formats[0].1), "{formats:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn positions_apres_la_balise() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("son");
+        std::fs::write(&path, b"ID3\x03\x00\x00\x00\x00\x00\x00abcdef")?;
+        let mut source = AfterTag {
+            file: File::open(&path)?,
+            start: 10,
+        };
+        source.seek(SeekFrom::Start(10))?;
+        assert_eq!(source.byte_len(), Some(6));
+        assert_eq!(source.seek(SeekFrom::End(-2))?, 4);
+        let mut rest = String::new();
+        source.read_to_string(&mut rest)?;
+        assert_eq!(rest, "ef");
+        assert!(source.seek(SeekFrom::Current(-12)).is_err());
+        assert_eq!(source.stream_position()?, 0);
+        assert!(source.seek(SeekFrom::Start(u64::MAX)).is_err());
+        Ok(())
+    }
+
+    /// Opus has no decoder in symphonia 0.5: refused, never played as noise.
+    #[test]
+    fn opus_refused() {
+        assert!(decoded("son.opus").is_err());
+    }
+
+    /// HE-AAC (made by libfdk_aac, 48 kHz): symphonia 0.5 decodes its
+    /// AAC-LC core only, at half the rate, without the high frequencies
+    /// (SBR); the length stays right.
+    #[test]
+    fn he_aac_sans_sbr() -> Result<()> {
+        let formats = decoded("he-aac.m4a")?;
+        assert_eq!(formats.len(), 1, "{formats:?}");
+        let (format, frames) = formats[0];
+        assert_eq!(
+            format,
+            Format {
+                rate: 24_000,
+                channels: 2
+            }
+        );
+        // Half a second, and the delay of the encoder.
+        assert!((12_000..16_000).contains(&frames), "{frames}");
+        Ok(())
+    }
+
+    #[test]
     fn id3v2_tags() {
         assert_eq!(id3v2_length(b"ID3\x03\x00\x00\x00\x00\x00\x00"), 10);
         assert_eq!(
@@ -308,5 +930,161 @@ mod tests {
             10 + 257 + 10
         );
         assert_eq!(id3v2_length(b"\xff\xfb\x90\x00\x00\x00\x00\x00\x00\x00"), 0);
+    }
+
+    fn header(rate: u32, channels: u32, length: u32) -> Vec<u8> {
+        [rate, channels, length]
+            .iter()
+            .flat_map(|field| field.to_le_bytes())
+            .collect()
+    }
+
+    #[test]
+    fn morceaux_du_decodeur_verifies() -> Result<()> {
+        let mut bytes = Vec::new();
+        for bad in [
+            header(0, 1, 2),
+            header(16_000, 0, 2),
+            header(16_000, 9, 18),
+            header(MAX_RATE + 1, 1, 2),
+            header(16_000, 1, MAX_CHUNK as u32 + 2),
+            header(16_000, 2, 6),
+        ] {
+            let mut input = [bad.as_slice(), &[0u8; 64]].concat();
+            input.truncate(HEADER + 64);
+            assert!(read_chunk(&mut input.as_slice(), &mut bytes).is_err());
+        }
+        // A chunk cut short.
+        let short = [header(16_000, 1, 8).as_slice(), &[0u8; 4]].concat();
+        assert!(read_chunk(&mut short.as_slice(), &mut bytes).is_err());
+        let mut empty: &[u8] = &[];
+        assert_eq!(read_chunk(&mut empty, &mut bytes)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn grands_paquets_decoupes() -> Result<()> {
+        let format = Format {
+            rate: 48_000,
+            channels: 3,
+        };
+        let samples = vec![7i16; 3 * 400_000];
+        let mut output = Vec::new();
+        write_chunks(&mut output, format, &samples, &mut Vec::new())?;
+        let mut reader = output.as_slice();
+        let (mut bytes, mut total, mut chunks) = (Vec::new(), 0, 0);
+        while let Some(read) = read_chunk(&mut reader, &mut bytes)? {
+            assert_eq!(read, format);
+            total += bytes.len();
+            chunks += 1;
+        }
+        assert_eq!((total, chunks), (2 * 3 * 400_000, 3));
+        Ok(())
+    }
+
+    /// A fake decoder: a shell script (its arguments: "decode …").
+    fn shell(script: &str) -> [&str; 4] {
+        ["sh", "-c", script, "faux"]
+    }
+
+    /// One chunk of 16 kHz mono, 4 bytes: "abcd".
+    const ONE_CHUNK: &str = r"printf '\200\076\000\000\001\000\000\000\004\000\000\000abcd'";
+
+    #[tokio::test]
+    async fn son_joue_par_aplay_au_format_du_decodeur() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let base = folder.path().display();
+        let player = format!(r#"echo "$@" >> {base}/arguments; cat >> {base}/sortie"#);
+        let sound = Sound::with_programs(&shell(ONE_CHUNK), &shell(&player));
+        let file = folder.path().join("son.mp3");
+        std::fs::write(&file, "")?;
+        let played = sound
+            .play_list(&[file.to_string_lossy().into_owned()], None)
+            .await;
+        assert!(played);
+        let arguments = std::fs::read_to_string(folder.path().join("arguments"))?;
+        assert!(arguments.contains("-f S16_LE -r 16000 -c 1"), "{arguments}");
+        assert_eq!(std::fs::read(folder.path().join("sortie"))?, b"abcd");
+        Ok(())
+    }
+
+    /// A new format (a chained Ogg stream): aplay again, at that format.
+    #[tokio::test]
+    async fn nouveau_format_nouvel_aplay() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let base = folder.path().display();
+        let decoder =
+            format!(r"{ONE_CHUNK}; printf '\042\126\000\000\002\000\000\000\004\000\000\000efgh'");
+        let player = format!(r#"echo "$@" >> {base}/arguments; cat >> {base}/sortie"#);
+        let sound = Sound::with_programs(&shell(&decoder), &shell(&player));
+        let file = folder.path().join("son.ogg");
+        std::fs::write(&file, "")?;
+        assert!(
+            sound
+                .play_list(&[file.to_string_lossy().into_owned()], None)
+                .await
+        );
+        let arguments = std::fs::read_to_string(folder.path().join("arguments"))?;
+        let lines: Vec<&str> = arguments.lines().collect();
+        assert_eq!(lines.len(), 2, "{arguments}");
+        assert!(lines[0].ends_with("-r 16000 -c 1"), "{arguments}");
+        assert!(lines[1].ends_with("-r 22050 -c 2"), "{arguments}");
+        assert_eq!(std::fs::read(folder.path().join("sortie"))?, b"abcdefgh");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn echecs_signales() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let file = folder.path().join("son.mp3");
+        std::fs::write(&file, "")?;
+        let file = file.to_string_lossy().into_owned();
+        let player = shell("cat > /dev/null");
+        // The decoder fails (a panic, an unknown format…).
+        let sound = Sound::with_programs(&shell("exit 3"), &player);
+        assert!(!sound.play_list(std::slice::from_ref(&file), None).await);
+        // A garbled chunk.
+        let sound = Sound::with_programs(&shell("printf 'nimportequoi'"), &player);
+        assert!(!sound.play_list(std::slice::from_ref(&file), None).await);
+        // aplay fails (no sound card).
+        let sound = Sound::with_programs(&shell(ONE_CHUNK), &shell("exit 1"));
+        assert!(!sound.play_list(std::slice::from_ref(&file), None).await);
+        // No file.
+        let sound = Sound::with_programs(&shell(ONE_CHUNK), &player);
+        let missing = folder.path().join("absent.mp3");
+        assert!(
+            !sound
+                .play_list(&[missing.to_string_lossy().into_owned()], None)
+                .await
+        );
+        Ok(())
+    }
+
+    /// `stop` kills the decoder and aplay at once; a stopped sound is not
+    /// a failure.
+    #[tokio::test]
+    async fn arret_immediat() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let file = folder.path().join("son.mp3");
+        std::fs::write(&file, "")?;
+        let file = file.to_string_lossy().into_owned();
+        let decoder = format!("{ONE_CHUNK}; exec sleep 30");
+        let sound = Sound::with_programs(&shell(&decoder), &shell("exec sleep 30"));
+        for cancel in [false, true] {
+            let playback = sound.launch(&file);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let started = std::time::Instant::now();
+            if cancel {
+                let token = CancellationToken::new();
+                token.cancel();
+                assert_eq!(sound.wait(Some(&token)).await, Outcome::Stopped);
+            } else {
+                sound.stop();
+            }
+            // The thread of the sound ends with its children.
+            assert_eq!(wait_playback(&playback, None).await, Outcome::Stopped);
+            assert!(started.elapsed() < Duration::from_secs(5));
+        }
+        Ok(())
     }
 }

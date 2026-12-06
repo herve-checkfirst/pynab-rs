@@ -1,3 +1,5 @@
+[English](en/installation.md) · **Français**
+
 # Installation
 
 Deux cas : installer nabz sur un lapin neuf, ou passer à nabz un lapin qui tourne déjà avec
@@ -125,7 +127,7 @@ revient en arrière en une commande :
 - **Interface web** (`nabz-rs/nabweb-rs/bascule.sh`) : `mot-de-passe` (choisir le mot de passe :
   la bascule refuse de se faire sans lui), `verifier`, `installer`, `etat`, `retour`. Django reste
   installé pendant l'observation. Voir
-  [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md), « Bascule ».
+  [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md), « Bascule (phase 4) ».
 - **Wi-Fi** (`/opt/nabz/share/nabz-wifi/bascule.sh` une fois posé par une version) : `etat`,
   `verifier`, `activer`, `retour`. Voir [Wi-Fi](wifi.md).
 

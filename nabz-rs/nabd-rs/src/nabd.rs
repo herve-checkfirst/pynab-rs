@@ -69,7 +69,7 @@ const DNS_SERVERS: [&str; 6] = [
 /// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab), shared
 /// with nabz and nabweb-rs (crate nabtags).
 pub const TAG_APPLICATION_NONE: u8 = nabtags::NO_APP_ID;
-const TAG_APPLICATIONS: [(u8, &str); 16] = nabtags::APPLICATIONS;
+const TAG_APPLICATIONS: [(u8, &str); 17] = nabtags::APPLICATIONS;
 
 pub fn app_name(app: u8) -> String {
     TAG_APPLICATIONS
@@ -772,7 +772,9 @@ impl Nabd {
         }
     }
 
-    /// Plays a command or a message, then answers "ok" or "canceled".
+    /// Plays a command or a message, then answers "ok", "canceled", or an
+    /// error SoundError if one of its sounds was not played (not found, not
+    /// decodable…).
     async fn perform(&self, packet: &Packet, connection: ConnectionId, cancel: CancellationToken) {
         if cancel.is_cancelled() {
             self.respond(Some(packet), status("canceled"), connection);
@@ -788,12 +790,12 @@ impl Nabd {
                 .unwrap_or(true),
             cancel: cancel.clone(),
         });
-        if packet.get("type") == Some(&json!("command")) {
+        let played = if packet.get("type") == Some(&json!("command")) {
             let sequence = packet
                 .get("sequence")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_sequence(&self.hw, sequence, &cancel).await;
+            perform::play_sequence(&self.hw, sequence, &cancel).await
         } else {
             let signature = packet
                 .get("signature")
@@ -803,17 +805,19 @@ impl Nabd {
                 .get("body")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_message(&self.hw, &signature, body, &cancel).await;
-        }
+            perform::play_message(&self.hw, &signature, body, &cancel).await
+        };
         // Another command may have replaced this one (end of the
         // interactive mode): only ours is cleared.
         self.shared().playing.take_if(|playing| playing.id == id);
-        let canceled = cancel.is_cancelled();
-        self.respond(
-            Some(packet),
-            status(if canceled { "canceled" } else { "ok" }),
-            connection,
-        );
+        let response = if cancel.is_cancelled() {
+            status("canceled")
+        } else if played {
+            status("ok")
+        } else {
+            error("SoundError", "a sound could not be played")
+        };
+        self.respond(Some(packet), response, connection);
     }
 
     /// Cancels the current command (with the abort sound for the button).
@@ -2053,6 +2057,43 @@ mod tests {
         Ok(())
     }
 
+    /// A sound not played answers an error, never "ok" (nabz would mark a
+    /// podcast's episode as listened to); a command without sound stays
+    /// "ok".
+    #[tokio::test]
+    async fn son_absent_ne_repond_pas_ok() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({
+                "type": "command",
+                "request_id": "absent",
+                "sequence": [{"audio": ["nabpodcastd/episodes/absent.mp3"]}],
+            }))
+            .await?;
+        let response = service.response("absent").await?;
+        assert_eq!(response["status"], "error", "{response}");
+        assert_eq!(response["class"], "SoundError", "{response}");
+        service
+            .send(json!({
+                "type": "message",
+                "request_id": "absent",
+                "signature": {},
+                "body": [{"audio": ["nabd/absent.mp3"]}],
+            }))
+            .await?;
+        assert_eq!(service.response("absent").await?["status"], "error");
+        service
+            .send(json!({
+                "type": "command",
+                "request_id": "muet",
+                "sequence": [{"audio": []}],
+            }))
+            .await?;
+        assert_eq!(service.response("muet").await?["status"], "ok");
+        Ok(())
+    }
+
     #[tokio::test]
     async fn info_repond_pendant_une_lecture_en_file() -> Result<()> {
         let daemon = Daemon::start().await?;
@@ -2474,6 +2515,8 @@ mod tests {
         assert_eq!(app_id(&json!("nabchor")), Some(14));
         assert_eq!(app_name(14), "nabchor");
         assert_eq!(app_id(&json!("nabshutdown")), Some(15));
+        assert_eq!(app_id(&json!("nabpodcastd")), Some(16));
+        assert_eq!(app_name(16), "nabpodcastd");
         assert_eq!(app_id(&json!("42")), Some(42));
         assert_eq!(app_id(&json!("whatever")), Some(TAG_APPLICATION_NONE));
         assert_eq!(app_id(&json!(300)), None);

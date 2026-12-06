@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"
@@ -20,9 +20,14 @@ jiff.workspace = true
 kws = { path = "../kws", default-features = false }
 # The NFC tags remembered by the rabbit (file written by nabweb-rs).
 nabtags = { path = "../nabtags" }
-rustix = { workspace = true, features = ["process", "system"] }
+# fs: the flags of the files opened by nabd.rs (also needed when nabd-rs is
+# built alone); thread: no_new_privs of the decoder of the sounds.
+rustix = { workspace = true, features = ["fs", "process", "system", "thread"] }
 serde_json.workspace = true
-symphonia.workspace = true
+# Besides mp3 and wav: the podcasts' episodes and the radios in AAC-LC (m4a,
+# ADTS), Ogg Vorbis or FLAC. Not Opus (symphonia 0.5 has no decoder for it), nor
+# HE-AAC (AAC-LC only).
+symphonia = { workspace = true, features = ["aac", "flac", "isomp4", "ogg", "vorbis"] }
 tokio = { workspace = true, features = ["process"] }
 tokio-postgres.workspace = true
 tokio-util = { version = "0.7", default-features = false }

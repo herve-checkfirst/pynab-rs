@@ -1,3 +1,5 @@
+[English](en/README.md) · **Français**
+
 # Documentation de nabz
 
 Cette documentation s'adresse aux propriétaires de lapins Nabaztag et Nabaztag:tag équipés d'une
@@ -16,8 +18,9 @@ environ 60 Mo.
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les quatorze services tournent dans un seul programme
-  (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est `nabweb-rs`.
+- **Plus de Python sur le lapin.** Les seize services (onze de pynab, cinq ajoutés) tournent dans
+  un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
+  `nabweb-rs`.
 - **Une interface web protégée par un mot de passe**, que l'on peut changer depuis l'accueil.
 - **Des commandes vocales légères** : une liste fermée de mots-clés reconnus sur le lapin
   lui-même, au lieu de la reconnaissance de phrases de pynab, trop lourde pour le Pi Zero.
@@ -25,7 +28,8 @@ environ 60 Mo.
   le lapin qui la joue.
 - **Une page pour régler le micro**, qui mesure, compare plusieurs réglages et choisit le
   meilleur.
-- **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les anniversaires.
+- **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les
+  anniversaires, les podcasts.
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
 - **Des mises à jour signées**, avec retour automatique à la version précédente en cas de
   problème, et reprise après une coupure de courant.
@@ -38,12 +42,14 @@ environ 60 Mo.
 | Interface web | Les pages de réglage du lapin, désormais protégées par un mot de passe. | [Interface web](interface-web.md) |
 | Réglage du micro | Un assistant pas à pas qui vérifie le micro et cherche le meilleur réglage pour les commandes vocales. | [Micro](micro.md) |
 | Tags NFC | Les applications des tags, dont « Éteindre le lapin », et les tags non inscriptibles que le lapin retient par leur identifiant. | [Tags NFC](tags-nfc.md) |
+| Livres interactifs | Un livre laissé en cours reprend au début du chapitre où on l'a laissé. | [Tags NFC](tags-nfc.md#les-livres-interactifs) |
 | MQTT et Home Assistant | Le lapin sur un broker MQTT : Home Assistant le découvre, montre son état, son bouton et ses tags, et le pilote. | [MQTT](mqtt.md) |
 | Chorégraphies | Composer dans l'interface web une danse des LED et des oreilles, l'enregistrer, et la faire jouer aux services, à un tag NFC, par Telegram ou par Home Assistant (MQTT). | [Chorégraphies](choregraphies.md) |
 | Telegram | Piloter le lapin depuis Telegram : état de santé, messages, coucher, réveil, tai chi, redémarrage… | [Telegram](telegram.md) |
 | Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
+| Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
 | Mises à jour | Une page pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
@@ -55,7 +61,7 @@ environ 60 Mo.
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les quatorze services, et le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les seize services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |

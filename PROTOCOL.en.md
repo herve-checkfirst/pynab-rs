@@ -1,0 +1,451 @@
+**English** · [Français](PROTOCOL.md)
+
+# nabd protocol
+- [Introduction](#introduction)
+- [Examples](#examples)
+  - [Interactive console](#interactive-console)
+  - [Sending a batch of commands](#sending-a-batch-of-commands)
+- [`state` packets](#state-packets)
+- [`info` packets](#info-packets)
+- [`ears` packets](#ears-packets)
+- [`command` packets](#command-packets)
+- [`message` packets](#message-packets)
+- [`cancel` packets](#cancel-packets)
+- [`wakeup` packets](#wakeup-packets)
+- [`sleep` packets](#sleep-packets)
+- [`mode` packets](#mode-packets)
+- [`asr_event` packets](#asr_event-packets)
+- [`ears_event` packets](#ears_event-packets)
+- [`ear_event` packets](#ear_event-packets)
+- [`button_event` packets](#button_event-packets)
+- [`time` field of events](#time-field-of-events)
+- [`rfid_event` packets](#rfid_event-packets)
+- [`response` packets](#response-packets)
+- [`rfid_write` packets](#rfid_write-packets)
+- [`gestalt`, `test`, `config-update` and `shutdown` packets](#gestalt-test-config-update-and-shutdown-packets)
+- [`mic_test`, `mic_apply` and `mic_restore` packets](#mic_test-mic_apply-and-mic_restore-packets)
+
+## Introduction
+
+nabd is a TCP/IP server and interfaces with the service daemons this way. It listens on port 10543, on 127.0.0.1 only.
+Each packet is on one line (CRLF), encoded in JSON. Each packet includes a "type" slot.
+
+## Examples
+
+To interact with the rabbit yourself by sending it such packets, you must have enabled SSH so you can log in on the command line (for security reasons, traffic on the protocol port is restricted to 127.0.0.1/localhost: local access from the rabbit).
+
+### Interactive console
+
+Once logged in to the rabbit, just run the following command to see the rabbit's status and send it a command by typing it (validated by a newline):
+```
+ nc -4 -v localhost 10543
+```
+
+A simple Ctrl+C closes the 'nc' utility.
+
+### Sending a batch of commands
+
+If you want to prepare a set of actions beforehand (to make a notification, a choreography, just for fun...), just create a text file containing one command per line:
+```
+ {"type":"ears", "left": 10, "right": 15}
+ {"type":"ears", "left": 5, "right": 0}
+```
+
+This packet file can then be sent to the nabd process to be applied:
+```
+cat mes_commandes.json | nc -4 -w 5 -v localhost 10543
+```
+
+## `state` packets
+
+Indicates the rabbit's state. This packet is sent on connection and on every state change.
+
+Sender: nabd
+
+- `{"type":"state","state":state}`
+
+The `"state"` slot can be:
+- `"asleep"`: the rabbit is sleeping;
+- `"idle"`: the rabbit is awake and displays the infos;
+- `"interactive"`: the rabbit is in interactive mode;
+- `"playing"`: the rabbit is playing a command;
+- `"recording"`: the rabbit is listening to a voice command (button held, see `asr_event`), or
+  recording a take for the microphone check (`mic_test`).
+
+## `info` packets
+
+Changes the rabbit's visual animation, i.e. what it displays at rest (`"idle"` mode).
+
+Senders: services
+
+- `{"type":"info","request_id":request_id,"info_id":info_id,"animation":animation}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+The `"info_id"` slot, required, identifies the info. This is the sequence that is changed. `info_id` is a string.
+
+The `"animation"` slot, optional, gives the visual animation. If it is absent, the info is removed. If it is present, it is an object:
+
+`{"tempo":tempo, "colors":colors}`
+
+`tempo` is in ms.
+`colors` is a __[__ list __]__ of LED colours:
+
+`{"left":color,"center":color,"right":color}`
+
+All slots are optional (`{}` = all LEDs are off).
+`color` can be:
+-  a number from 0 to 15 representing a value in the original palette (0 = black, 15 = orange)
+-  a string representing the colour in HTML format ('#' followed by 3 bytes in hex) or a symbolic name
+
+## `ears` packets
+
+Changes the position of the ears at rest (`"idle"` mode). The position of the ears in interactive mode can be changed with a `"command"` packet through a choreography. The `"ears"` packet type is designed for the ear-pairing service.
+
+Senders: services
+
+- `{"type":"ears","request_id":request_id,"left":left_ear,"right":right_ear,"event":boolean}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+The `"left"` and `"right"` slots are optional (only one is required), and `left_ear` and `right_ear` are integers representing the position.
+
+The `"event"` slot is optional. It lets you stimulate the ear-pairing service by sending such a packet to the local rabbit, without having to move its ears by hand
+(if `"event"` is `true`, nabd simulates an `ears_event` packet with the new ear position).
+
+## `command` packets
+
+Command to be executed by the rabbit.
+
+Senders: services
+
+- `{"type":"command","request_id":request_id,"sequence":sequence,"expiration":expiration_date,"cancelable":cancelable}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+The `"expiration"` slot is optional and gives the expiration date of the command. The command is played when the rabbit is available (not asleep, not busy doing something else) and if the expiration date has not been reached.
+
+The `"sequence"` slot is required and `sequence` is a __[__ list __]__ of items of the form:
+
+`{"audio":audio_list,"choreography":choreography}`
+
+The `"audio"` and `"choreography"` slots are optional.
+
+`audio_list` is a __[__ list __]__ of sounds to play. Each sound is a resource, or several separated by ";" (the first one found is played).
+
+Each resource is a path to a sound such as `"nabmastodon/communion.wav"`. The algorithm first tries the subdirectory of each application matching the rabbit's current language (`"sounds/fr_FR"`), then the `"sounds"` directory, applications in the alphabetical order of their directories. The first sound found is the one played.
+
+If the resource ends with `"*"` or `"*.suffix"`, the sound is picked at random from the list of matching sounds found in these directories.
+
+`choreography` can be:
+- a list of resources pointing to choreographies, with the same mechanism as sounds, in the `choreographies` directories of the various applications.
+- `"urn:x-chor:streaming"` for the streaming choreography with a random palette.
+- `"urn:x-chor:streaming:N"` for the streaming choreography with palette N.
+- `"data:application/x-nabaztag-mtl-choreography;base64,<BASE64>"` for a choreography supplied in Base64
+
+The choreography is played while the various audio files of the list are played and is interrupted at the end of the audio.
+If no sound is played, the choreography is played to the end.
+If the same choreography is given for the different sequences, it is not interrupted.
+
+The `"cancelable"` slot is optional. By default, the command is cancelled by a click on the button. If `cancelable` is `false`, the command is not cancelled by the button (the service must handle the button).
+
+## `message` packets
+
+Messages to be broadcast by the rabbit.
+
+Senders: services
+
+- `{"type":"message","request_id":request_id,"signature":signature,"body":body,"expiration":expiration_date,"cancelable":cancelable}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+The `"expiration"` slot is optional and gives the expiration date of the command. The command is played when the rabbit is available (not asleep, not busy doing something else) and if the expiration date has not been reached.
+
+The `"signature"` slot is optional and is of the form:
+
+`{"audio":audio_list,"choreography":choreography}`
+
+The `"body"` slot is required and is a __[__ list __]__ of items of the form:
+
+`{"audio":audio_list,"choreography":choreography}`
+
+The `"audio"` and `"choreography"` slots are optional.
+
+`audio_list` is a __[__ list __]__ of sounds to play, as for `"command"` packets.
+`choreography` is a choreography, as for `"command"` packets. However, if no choreography is given, the streaming choreography is used.
+
+The signature is played first, followed by the body of the message, then the signature is played again.
+
+The `"cancelable"` slot is optional. By default, the command is cancelled by a click on the button. If `cancelable` is `false`, the command is not cancelled by the button (the service must handle the button).
+
+## `cancel` packets
+
+Cancels a command being executed (or scheduled).
+
+Senders: services
+
+- `{"type":"cancel","request_id":request_id}`
+
+The `"request_id"` slot is required and matches the `"request_id"` slot of the command sent earlier. Only works for commands and messages, not for other packets.
+
+## `wakeup` packets
+
+Wakes the rabbit up.
+
+Senders: services
+
+- `{"type":"wakeup","request_id":request_id}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+## `sleep` packets
+
+Puts the rabbit to sleep. The rabbit falls asleep as soon as all commands have been executed and it is in `"idle"` mode.
+
+Senders: services
+
+- `{"type":"sleep","request_id":request_id}`
+
+The `"request_id"` slot is optional and is returned in the response.
+
+## `mode` packets
+
+Senders: services
+
+Changes the mode for a given service.
+
+- `{"type":"mode","request_id":request_id,"mode":mode,"events":events}`
+
+The `"mode"` slot can be:
+- `"idle"`
+- `"interactive"`
+
+The `"events"` slot, optional, is a list with:
+- `"asr/*"`
+- `"button"`
+- `"ears"`
+- `"rfid/*"`
+
+For `"idle"` mode, if `"events"` is not given, it is equivalent to the empty list: the service receives no events. If `"asr/*"`, `"button"`, `"ears"` or `"rfid/*"` are given, the service receives the corresponding events when the rabbit is awake and not in `"interactive"` mode with another service. By default, the mode is `"idle"`, with no events.
+
+In `"interactive"` mode, the service takes control of the rabbit and receives the given events. The rabbit stops displaying the infos. Only one service can be in interactive mode. If not given, the service receives all events. The other services do not receive events, the rabbit does not play commands and does not fall asleep. Interactive mode ends when the service sends a `"mode"` packet with the `"idle"` mode (or when the connection is lost).
+
+## `asr_event` packets
+
+Sender: nabd
+
+Tells the services that a voice command has been understood.
+
+The "nlu" slot contains the details of the understood command, from the NLU engine.
+In particular, the "intent" slot contains the detected intent.
+
+`{"type": "asr_event", "nlu": {"intent": intent}, "time": time}`
+
+The event goes to the services subscribed to `"asr/<app>"`, where `<app>` is the prefix of the intent
+(`"asr/nabweatherd"` for `"nabweatherd/forecast"`), and to `"asr/*"`.
+
+With nabd-rs, recognition is the keyword recognition of `nabz-kws` (see
+`nabz-rs/kws/README.en.md`), when it is installed: button held for 2 s (`hold`) while the rabbit is
+in the `"idle"` state, `"recording"` state, purple nose, `asr/listen.mp3` sound, listening until
+the button is released (5 s at most), `asr/acquired.mp3` sound, then the event, or the
+`asr/failed/*.mp3` sound if nothing is understood. While listening, `hold` and `up` are not sent as
+`button_event`. Without `nabz-kws`, `hold` remains a `button_event`. The intents:
+
+| Keyword | `nlu` |
+|---|---|
+| "dis-moi" (tell me) | `{"intent": "nab8balld/8ball"}` |
+| "dodo" (sleep) | `{"intent": "nabclockd/sleep"}` |
+| "heure" (time) | `{"intent": "nabclockd/clock"}` |
+| "météo" (weather) | `{"intent": "nabweatherd/forecast", "date": "2026-11-29T00:00:00+01:00"}` (today) |
+| "météo demain" (weather tomorrow) | `{"intent": "nabweatherd/forecast", "date": …}` (tomorrow, at midnight) |
+| "pollution" | `{"intent": "nabairqualityd/forecast"}` |
+| "radio" | `{"intent": "nabradio/play"}` (specific to nabz: the radio of the first radio tag) |
+| "surprise" | `{"intent": "nabsurprised/surprise"}` |
+| "tai chi" | `{"intent": "nabtaichid/taichi"}` |
+
+## `ears_event` packets
+
+Sender: nabd
+
+Tells the services that the ears have been moved.
+In `"idle"` mode, nabd computes the position by running a detection and sends it to the services (for ear pairing).
+The packet then has this form:
+- `{"type":"ears_event","left":ear_left,"right":ear_right}`
+
+In `"interactive"` mode, nabd sends an `ear_event` packet to the interactive service (see below).
+
+## `ear_event` packets
+
+Sender: nabd
+
+In `"interactive"` mode, tells the interactive service that an ear has moved (if it asks for `"ears"` events).
+
+- `{"type":"ear_event","ear":ear}`
+
+The `"ear"` slot is `"left"` or `"right"`.
+
+## `button_event` packets
+
+Sender: nabd
+
+Tells the services that the button has been pressed. Sent to the services that ask for this type of event (`"idle"`/`"interactive"` mode).
+
+- `{"type":"button_event","event":event}`
+
+The `"event"` slot can be:
+- `"down"`
+- `"up"`
+- `"click"`
+- `"double_click"`
+- `"hold"` (button held for 2 s)
+- `"click_and_hold"`
+
+A triple click turns the rabbit off: it is not broadcast to the services. Outside interactive mode on the button, a click cancels the current command if it is cancelable, and is then not broadcast either.
+
+## `time` field of events
+
+The `ears_event`, `ear_event`, `button_event` and `rfid_event` packets also carry a `"time"` slot: the time of the event, in seconds since 1 January 1970 (UTC), with a fractional part.
+
+## `rfid_event` packets
+
+Sender: nabd
+
+Tells the services that an NFC tag has been detected or removed. Sent to the services that ask for this type of event (`"idle"`/`"interactive"` mode).
+
+- `{"type":"rfid_event", "tech":tech, "uid":uid, "event":event}`
+
+The `"event"` slot can be:
+- `"detected"`
+- `"removed"`
+
+If `"detected"`, the packet contains additional `"support"` and `"tag_info"` slots describing the tag.
+
+The `"support"` slot can be:
+- `"formatted"`
+- `"foreign-data"`
+- `"locked"`
+- `"empty"`
+- `"unknown"`
+
+If `"formatted"`, the packet contains additional `"picture"`, `"app"` and `"data"` slots describing the tag's contents.
+
+Specific to nabd-rs: a tag **remembered by the rabbit** (file `nabtags/etat/tags.json` under
+`/opt/pynab`, written by the NFC page, see the `nabtags` crate) carries `"remembered": true`,
+and its `"picture"`, `"app"` and `"data"` are those of the file, whatever its `"support"`, on
+detection as on removal; they take precedence over what the tag contains. The event type follows
+(`rfid/<app>`, or `rfid/*` without `"app"` or `"data"` if the remembered application is `none`).
+nabz answers tags of the `nabshutdown` application (number 15, specific to nabz) with a
+`shutdown` packet (`reboot` mode if their data is `"reboot"`, `shutdown` otherwise), except in
+the minute following its startup. It answers tags of the `nabpodcastd` application (number 16,
+specific to nabz) with a `command` packet that plays the latest episode of the podcast whose
+number is their data (the podcast's number, its number on the card). nabz answers a tag whose
+target is missing (radio without a stream, webhook without a URL, choreography not saved,
+podcast removed or without an episode), whatever the application, with a `command` packet that
+plays the failure sound `nabd/abort.wav`.
+
+## `response` packets
+
+Sender: nabd
+
+nabd's response to a packet from a service.
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"canceled"}`
+- `{"type":"response","request_id":request_id,"status":"expired"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+The `"ok"` status means that the info has been added, or the command executed, or the mode changed. For a command, this response is sent when the command has finished. Same for the `"sleep"` packet. The `"request_id"` slot, if present, repeats the id given in the request.
+
+The `"canceled"` status means that the user cancelled the command with the button.
+
+Specific to nabd-rs: a `"command"` or `"message"` packet one of whose sounds could not be played
+(sound not found, not decodable, decoder or aplay failed) answers
+`{"type":"response","request_id":request_id,"status":"error","class":"SoundError","message":"a sound could not be played"}`,
+not `"ok"`; `"canceled"` still wins. nabz then does not count a podcast episode as listened to.
+
+The `"expired"` status means that the command has expired.
+
+The `"error"` status means a protocol error, or, for the `SoundError` class, a sound that could not be played. `class` and `message` are strings.
+
+## `rfid_write` packets
+
+Used internally to configure RFID tags. After a successful write, nabd-rs
+does not announce the tag again (`rfid_event` `"detected"`): it waits for its removal, as
+after a read, then sends `"removed"`.
+
+## `gestalt`, `test`, `config-update` and `shutdown` packets
+
+Used internally for communication between the website and nabd.
+
+## `mic_test`, `mic_apply` and `mic_restore` packets
+
+Specific to nabd-rs: checking and tuning the microphone, for the "Microphone" page of nabweb-rs
+(which has access neither to the sound card nor to the mixer settings). See `nabz-rs/kws/README.en.md`,
+"Setting the microphone".
+
+Senders: services (nabweb-rs)
+
+- `{"type":"mic_test","request_id":request_id,"step":step}`
+- `{"type":"mic_test","request_id":request_id,"step":step,"capture":capture,"boost":boost}`
+
+One take: `"step"` is `"silence"` (3 s) or `"speech"` (4 s). Only if the rabbit is in the
+`"idle"` state and no packet is waiting to be played; it goes into the `"recording"` state for the
+duration of the take: purple nose, `asr/listen.mp3` beep, recording, then back to `"idle"`
+before the response. With `"capture"` (0 to 63) and `"boost"` (0 to 3, both together), these gains
+are set for the take only, with mixerd paused (SIGSTOP) since it immediately puts back its
+own gains, then gains and mixerd restored as before (even after an error, and mixerd even if
+the take is abandoned). Nothing of the recording is kept. The response arrives within 15 s at
+most. Responses:
+
+- `{"type":"response","request_id":request_id,"status":"ok","levels":levels,"gains":gains,"channel":channel,"channel_fixed":channel_fixed}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"StateError","message":message,"state":state}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"MicrophoneError","message":message}`
+
+For example:
+
+```json
+{"type":"response","request_id":request_id,"status":"ok",
+ "levels":{"seconds":3.0,"channels":[{"offset":0.001,"rms_dbfs":-62.3,"hum":0.85,"peak_dbfs":-30.1,"clipped":0.0,"loudest_dbfs":-61.8}, …]},
+ "gains":{"capture":[39,39],"boost":[3,3]},"channel":1,"channel_fixed":false}
+```
+
+`"levels"`: the levels of each channel measured by `nabz-kws micro measure --json` (DC offset
+as a fraction of full scale, noise after the 100 Hz high-pass filter, fraction of energy below
+100 Hz, peak, fraction of clipped samples, level of the loudest second and a half);
+`"gains"`: those of the take; `"channel"`: the voice-command channel;
+`"channel_fixed"`: `true` if the `NABD_KWS_CHANNEL` variable of nabd-rs.service sets it.
+
+`"StateError"`: the rabbit is not at rest, or packets that arrived during the previous take
+(the time, a `sleep`...) are waiting to be played: they go first. `"state"` gives the rabbit's
+state (`"idle"` when packets are waiting): the page retries a little later, unless the
+rabbit is sleeping (`"asleep"`). `"MicrophoneError"`: a hardware error (microphone busy, arecord or
+amixer missing, gains that could not be restored).
+
+- `{"type":"mic_apply","request_id":request_id,"capture":capture,"boost":boost,"channel":channel}`
+
+Keeps a setting: the microphone keys of `/var/lib/tagtagtag-sound/mixer.conf`
+(`microphone-enabled`, `input1-base`, `capture-base`) are rewritten, the other lines kept
+as they are (copy `mixer.conf.avant-calibration` the first time, empty if there was no
+file), `tagtagtag-mixerd` reloads it (SIGUSR1), and the voice-command channel (0 or 1) goes
+into `/var/lib/nabz/micro.json`. Responses:
+
+- `{"type":"response","request_id":request_id,"status":"ok","channel_fixed":channel_fixed}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+`"channel_fixed"`: `true` if `NABD_KWS_CHANNEL` decides the channel whatever `micro.json` says. The
+error class is `"MicrophoneError"`, or `"StateError"` (with `"state"`) during a take or a
+voice command.
+
+- `{"type":"mic_restore","request_id":request_id}`
+
+Goes back to the setting from before the first `mic_apply`: the microphone keys of `mixer.conf` take
+back the values of the copy (removed if it has none), the other lines, such as the speaker
+volume, stay as they are; the copy and `micro.json` are removed, mixerd reloads
+the file. Responses:
+
+- `{"type":"response","request_id":request_id,"status":"ok","restored":restored}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+`"restored"` is `false` if there was nothing to restore (no `mic_apply` before: the current
+setting is already the original one). The error class is `"MicrophoneError"`, or `"StateError"`
+(with `"state"`) during a take or a voice command.

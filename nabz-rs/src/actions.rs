@@ -55,6 +55,79 @@ pub async fn dance(library: &Library, name: &str, expiration: &str) -> Option<Va
     Some(choreographies::command(&choreography, expiration))
 }
 
+/// The sound of a request that cannot be done (a tag without its target…).
+pub fn abort_packet(expiration: &str) -> Value {
+    json!({
+        "type": "command",
+        "sequence": [{"audio": ["nabd/abort.wav"]}],
+        "expiration": expiration,
+    })
+}
+
+/// Why a podcast cannot be played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PodcastRefusal {
+    /// No podcast of this number (or, from Home Assistant, of this name) on
+    /// the card: removed since.
+    Unknown,
+    /// No episode downloaded yet.
+    NotDownloaded,
+    /// The feeds could not be read.
+    Unreadable,
+}
+
+async fn feeds(db: &Client) -> Result<Vec<crate::podcasts::Feed>, PodcastRefusal> {
+    crate::podcasts::feeds(db).await.map_err(|error| {
+        tracing::warn!(error = format!("{error:#}"), "podcasts: reading the feeds");
+        PodcastRefusal::Unreadable
+    })
+}
+
+/// The podcasts with an episode to play: (feed id, name), by name.
+pub async fn podcasts(db: &Client) -> Result<Vec<(i32, String)>, PodcastRefusal> {
+    let mut playable = Vec::new();
+    for feed in feeds(db).await? {
+        if feed.episode().await.is_some() {
+            playable.push((feed.id, feed.name));
+        }
+    }
+    Ok(playable)
+}
+
+/// The latest episode of a podcast, played to its end (then listened to).
+pub async fn podcast(db: &Client, feed_id: i32, expiration: &str) -> Result<Value, PodcastRefusal> {
+    let feeds = feeds(db).await?;
+    let feed = feeds.iter().find(|feed| feed.id == feed_id);
+    play_podcast(feed, expiration).await
+}
+
+/// The same, the podcast found by its name (Home Assistant).
+pub async fn podcast_named(
+    db: &Client,
+    name: &str,
+    expiration: &str,
+) -> Result<Value, PodcastRefusal> {
+    let feeds = feeds(db).await?;
+    let feed = feeds.iter().find(|feed| feed.name == name);
+    play_podcast(feed, expiration).await
+}
+
+async fn play_podcast(
+    feed: Option<&crate::podcasts::Feed>,
+    expiration: &str,
+) -> Result<Value, PodcastRefusal> {
+    let feed = feed.ok_or(PodcastRefusal::Unknown)?;
+    if feed.episode().await.is_none() {
+        return Err(PodcastRefusal::NotDownloaded);
+    }
+    Ok(crate::podcasts::play_packet(
+        feed.id,
+        &feed.episode_file,
+        &feed.episode_guid,
+        expiration,
+    ))
+}
+
 /// Why the weather cannot be said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherRefusal {

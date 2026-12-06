@@ -1,3 +1,5 @@
+[English](en/compilation.md) · **Français**
+
 # Compiler nabz
 
 Pour qui veut compiler lui-même les programmes du lapin, plutôt que d'installer une version
@@ -147,6 +149,6 @@ essayé.
 
 - [nabz-rs/README.md](../nabz-rs/README.md) : compiler, tester le protocole sans matériel,
   déployer à la main, publier une version.
-- [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) : les tests de l'interface avec
-  une base PostgreSQL (`test-web.sh`).
+- [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) : les tests de l'interface, et
+  ceux de nabz, avec une base PostgreSQL (`test-web.sh`).
 - [nabz-rs/kws/README.md](../nabz-rs/kws/README.md) : entraîner un modèle de commandes vocales.

@@ -1,3 +1,5 @@
+[English](en/wifi.md) · **Français**
+
 # Le Wi-Fi
 
 `nabz-wifi` gère le Wi-Fi du lapin, à la place de comitup, qu'utilisait pynab. Le principe ne

@@ -2,8 +2,9 @@
 //! daemons nabradio, nabwebhook and nabiftttd); the tags of the
 //! application nabchor, which play a choreography saved in the web page
 //! (chosen per tag on the NFC page, kept in usages.json: see
-//! choreographies.rs); and those of the application nabshutdown, which shut
-//! the rabbit down or reboot it (pynab #418).
+//! choreographies.rs); those of the application nabshutdown, which shut
+//! the rabbit down or reboot it (pynab #418); and those of nabpodcastd,
+//! which play the latest episode of a podcast (pynab #22).
 //!
 //! Each tag (by its uid) has a radio stream, a URL or an IFTTT event name,
 //! chosen on the card's tag page and kept as JSON in `json_data_base`
@@ -83,8 +84,20 @@ async fn play_radio(nabd: &Nabd, stream: &str) -> Result<()> {
         "type": "message",
         "signature": {"audio": ["nabradio/*.mp3"]},
         "body": [{"audio": [stream]}],
-        "expiration": super::expires_in(1),
+        "expiration": super::expires_in(TAG_EXPIRATION_MINUTES),
     }))
+    .await
+}
+
+/// What a tag asks is done within this many minutes, or never.
+const TAG_EXPIRATION_MINUTES: i64 = 1;
+
+/// A tag without its target (no stream, URL, choreography or podcast):
+/// the sound of a request that cannot be done, as for every application.
+async fn without_target(nabd: &Nabd) -> Result<()> {
+    nabd.send(&crate::actions::abort_packet(&super::expires_in(
+        TAG_EXPIRATION_MINUTES,
+    )))
     .await
 }
 
@@ -99,8 +112,9 @@ pub fn shutdown_obeyed(since_start: Duration) -> bool {
 }
 
 /// Plays the radio, calls the webhook or triggers IFTTT for each tag put
-/// on the nose, plays a choreography or shuts the rabbit down, plays the
-/// radio when asked by the voice; runs until nabd goes away.
+/// on the nose, plays a choreography or the latest episode of a podcast, or
+/// shuts the rabbit down; plays the radio when asked by the voice; runs
+/// until nabd goes away.
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
     let started = tokio::time::Instant::now();
     let mut events = nabd.subscribe();
@@ -137,18 +151,35 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
                 tracing::info!(mode, "shutdown tag");
                 nabd.send(&crate::actions::shutdown_packet(mode)).await?;
             }
+            "nabpodcastd" => {
+                let Some(feed) = data.as_deref().and_then(|data| data.trim().parse().ok()) else {
+                    tracing::warn!(uid, "podcast tag without a podcast");
+                    without_target(&nabd).await?;
+                    continue;
+                };
+                let expiration = super::expires_in(TAG_EXPIRATION_MINUTES);
+                match crate::actions::podcast(&db, feed, &expiration).await {
+                    Ok(packet) => nabd.send(&packet).await?,
+                    Err(refusal) => {
+                        tracing::warn!(uid, feed, ?refusal, "podcast tag");
+                        without_target(&nabd).await?;
+                    }
+                }
+            }
             "nabchor" => {
                 let Some(choreography) = Library::default().for_tag(&uid).await else {
                     tracing::warn!(uid, "choreography tag without a saved choreography");
+                    without_target(&nabd).await?;
                     continue;
                 };
-                let expiration = super::expires_in(1);
+                let expiration = super::expires_in(TAG_EXPIRATION_MINUTES);
                 nabd.send(&choreographies::command(&choreography, &expiration))
                     .await?;
             }
             "nabradio" => {
                 let Some(stream) = value_of(&db, "nabradio_config", &uid).await? else {
                     tracing::warn!(uid, "radio tag without stream");
+                    without_target(&nabd).await?;
                     continue;
                 };
                 play_radio(&nabd, &stream).await?;
@@ -156,6 +187,7 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
             "nabwebhook" => {
                 let Some(url) = value_of(&db, "nabwebhook_config", &uid).await? else {
                     tracing::warn!(uid, "webhook tag without URL");
+                    without_target(&nabd).await?;
                     continue;
                 };
                 let host = url_host(&url);

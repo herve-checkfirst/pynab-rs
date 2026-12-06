@@ -1,3 +1,5 @@
+[English](en/choregraphies.md) · **Français**
+
 # Les chorégraphies
 
 La page « Chorégraphies » de l'interface web sert à composer une danse des lumières et des
@@ -104,7 +106,7 @@ sans son, la joue une fois. Le choix compte dès le moment suivant, sans redéma
 comme dans Telegram (`/taichi`, `/humeur`) ; une chorégraphie supprimée rend l'habituelle, et
 une chorégraphie renommée garde ses moments.
 
-Deux autres façons de la faire jouer :
+Trois autres façons de la faire jouer :
 
 - **un tag NFC** : dans la page NFC, posez un tag, choisissez l'application « Chorégraphie »,
   puis la chorégraphie, et écrivez le tag. Le lapin la joue chaque fois qu'il voit ce tag ;

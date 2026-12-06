@@ -21,6 +21,10 @@ pub trait World {
     fn now(&self) -> Timestamp;
     /// The choreographies saved in the web page, and their usages.
     fn choreographies(&self) -> &Library;
+    /// The podcasts with an episode: (feed id, name).
+    async fn podcasts(&mut self) -> Result<Vec<(i32, String)>, String>;
+    /// The packet that plays the episode of a podcast.
+    async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String>;
     async fn reply(&mut self, chat_id: i64, text: &str, buttons: Buttons);
     /// Stops the spinner of a pressed button (errors ignored: an old button).
     async fn answer_callback(&mut self, callback_id: &str);
@@ -203,6 +207,7 @@ impl<W: World> Bot<W> {
             Some(Callback::Tone(tone)) => self.send_voice_message(chat_id, tone).await,
             Some(Callback::Confirm(answer)) => self.confirm_power(chat_id, answer).await,
             Some(Callback::Dance(name)) => self.dance(chat_id, &name).await,
+            Some(Callback::Podcast(feed)) => self.podcast(chat_id, feed).await,
             None => {}
         }
     }
@@ -260,6 +265,18 @@ impl<W: World> Bot<W> {
                         .await;
                 }
             }
+            Command::Podcast => match self.world.podcasts().await {
+                Ok(feeds) if feeds.is_empty() => {
+                    let none = "Aucun épisode de podcast : abonne le lapin à un podcast dans la \
+                        carte Podcasts de l'interface (page Services).";
+                    self.world.reply(chat_id, none, Vec::new()).await;
+                }
+                Ok(feeds) => {
+                    let buttons = commands::podcast_buttons(&feeds);
+                    self.world.reply(chat_id, "Quel podcast ?", buttons).await;
+                }
+                Err(why) => self.world.reply(chat_id, &why, Vec::new()).await,
+            },
             Command::Weather => {
                 let answer = match self.world.say_weather().await {
                     Ok(()) => {
@@ -302,6 +319,20 @@ impl<W: World> Bot<W> {
         };
         self.world.send_nabd(packet).await;
         self.world.reply(chat_id, "En piste ! 💃", Vec::new()).await;
+    }
+
+    /// Plays the latest episode of a podcast (button of /podcast).
+    async fn podcast(&mut self, chat_id: i64, feed: i32) {
+        let expiration = self.expiration();
+        match self.world.podcast(feed, &expiration).await {
+            Ok(packet) => {
+                self.world.send_nabd(packet).await;
+                self.world
+                    .reply(chat_id, "C'est parti ! 🎧", Vec::new())
+                    .await;
+            }
+            Err(why) => self.world.reply(chat_id, &why, Vec::new()).await,
+        }
     }
 
     fn expiration(&self) -> String {
@@ -483,6 +514,7 @@ mod tests {
         weather_asked: usize,
         choreographies: Library,
         buttons: Vec<Buttons>,
+        podcasts: Vec<(i32, String)>,
     }
 
     impl World for FakeWorld {
@@ -491,6 +523,21 @@ mod tests {
         }
         fn choreographies(&self) -> &Library {
             &self.choreographies
+        }
+        async fn podcasts(&mut self) -> Result<Vec<(i32, String)>, String> {
+            Ok(self.podcasts.clone())
+        }
+        async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String> {
+            if self.podcasts.iter().any(|(id, _)| *id == feed_id) {
+                Ok(crate::podcasts::play_packet(
+                    feed_id,
+                    &format!("{feed_id}.mp3"),
+                    "pompon-12",
+                    expiration,
+                ))
+            } else {
+                Err("Ce podcast n'a plus d'épisode.".to_owned())
+            }
         }
         async fn reply(&mut self, _chat_id: i64, text: &str, buttons: Buttons) {
             self.replies.push(text.to_owned());
@@ -893,6 +940,37 @@ mod tests {
     fn weather_command_in_menu_and_help() {
         assert_eq!(Command::from_name("meteo"), Some(Command::Weather));
         assert!(commands::help("Nabz").contains("/meteo"));
+    }
+
+    /// pynab #22: /podcast offers the podcasts with an episode, a button
+    /// plays one.
+    #[tokio::test]
+    async fn podcasts() {
+        let mut bot = bot();
+        bot.world.accounts.push(42);
+        bot.handle(&text(42, "/podcast")).await;
+        assert!(bot.world.replies[0].starts_with("Aucun épisode"));
+        bot.world.podcasts = vec![(3, "Les histoires de Pompon".to_owned())];
+        bot.handle(&text(42, "/podcast")).await;
+        assert_eq!(bot.world.replies[1], "Quel podcast ?");
+        assert_eq!(
+            bot.world.buttons[1],
+            vec![vec![(
+                "Les histoires de Pompon".to_owned(),
+                "pod:3".to_owned()
+            )]]
+        );
+        bot.handle(&button(42, "pod:3")).await;
+        assert_eq!(bot.world.replies[2], "C'est parti ! 🎧");
+        assert_eq!(
+            bot.world.nabd[0]["sequence"][0]["audio"][0],
+            "nabpodcastd/episodes/3.mp3"
+        );
+        bot.handle(&button(42, "pod:4")).await;
+        assert_eq!(bot.world.replies[3], "Ce podcast n'a plus d'épisode.");
+        bot.handle(&button(42, "pod:x")).await;
+        assert_eq!(bot.world.replies.len(), 4);
+        assert!(commands::help("Nabz").contains("/podcast"));
     }
 
     #[tokio::test]

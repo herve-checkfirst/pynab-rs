@@ -1,3 +1,5 @@
+[English](en/mqtt.md) · **Français**
+
 # MQTT et Home Assistant
 
 Le lapin peut rejoindre un broker MQTT, par exemple le Mosquitto de Home Assistant. Home
@@ -8,7 +10,7 @@ bouton et ses tags NFC, et peut le piloter depuis un tableau de bord ou une auto
 
 ## Régler la connexion
 
-Dans l'interface web, page **Services**, carte **MQTT et Home Assistant** :
+Dans l'interface web, page **Accueil**, carte **MQTT et Home Assistant** :
 
 | Réglage | Rôle |
 |---|---|
@@ -39,6 +41,7 @@ Avec l'intégration MQTT de Home Assistant, l'appareil apparaît de lui-même, a
 | Sommeil | interrupteur | Endort ou réveille le lapin, quel que soit l'horaire, jusqu'au prochain changement prévu. |
 | Oreille gauche, oreille droite | nombres 0 à 16 | Placent les oreilles, quand le lapin est au repos (pas endormi ni occupé). |
 | Chorégraphie | liste | Joue une chorégraphie enregistrée (voir [Chorégraphies](choregraphies.md)). |
+| Podcast | liste | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)) ; seulement les podcasts qui ont un épisode, et pas de liste s'il n'y en a aucun. La liste est mise à jour dans les 5 minutes, ou à la reconnexion ; si la base ne peut pas être lue un moment, elle reste telle quelle. |
 | Tai chi, Humeur, Météo | boutons | Comme les commandes de Telegram. |
 | Redémarrer | bouton | Redémarre le lapin ; seulement si la carte l'autorise. |
 | Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être inscrit) ; un texte à la fois, les autres sont ignorés pendant ce temps. |
@@ -61,8 +64,8 @@ Sous la racine `B` (par exemple `nabz/nabaztag-3f9a1c`) :
 | `B/<commande>/set` | les commandes |
 
 Les commandes : `sleep` (`ON`, `OFF`), `ear_left` et `ear_right` (0 à 16), `choreography` (le
-nom d'une chorégraphie), `taichi`, `mood`, `weather` et `reboot` (`PRESS` pour les quatre), `say`
-(le texte, 255 caractères au plus). Par exemple :
+nom d'une chorégraphie), `podcast` (le nom d'un podcast), `taichi`, `mood`, `weather` et
+`reboot` (`PRESS` pour les quatre), `say` (le texte, 255 caractères au plus). Par exemple :
 
 ```sh
 mosquitto_pub -h broker -u … -P … -t nabz/nabaztag-3f9a1c/ear_left/set -m 10

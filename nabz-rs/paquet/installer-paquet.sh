@@ -5,9 +5,9 @@
 # des données (pynab/, posés dans /opt/pynab). Employé par nabz-upgrade (mise à jour) et install.sh (lapin
 # neuf). En root. Commandes : voir usage() ci-dessous.
 #
-# Crée aussi les dossiers des chorégraphies enregistrées (/opt/pynab/nabchor/…) et des tags
-# retenus par le lapin (/opt/pynab/nabtags/…), dont trois
-# appartiennent à nabweb.
+# Crée aussi les dossiers des chorégraphies enregistrées (/opt/pynab/nabchor/…), des tags
+# retenus par le lapin (/opt/pynab/nabtags/…), dont trois appartiennent à nabweb, et des
+# épisodes des podcasts (/opt/pynab/nabpodcastd/…/episodes, à nabz).
 #
 # Ne démarre ni n'arrête aucun service (c'est l'affaire de l'appelant) ; recharge systemd et
 # active nabz-upgrade-reprise.service (reprise d'une mise à jour interrompue, au démarrage).
@@ -146,9 +146,11 @@ done
 # s'ils manquent, jamais vidés ; un propriétaire changé à la main est remis. À blanc
 # (RACINE), sans changer de propriétaire.
 # Tags retenus par le lapin (crate nabtags) : etat/tags.json, écrit par nabweb, lu par nabd-rs ;
-# nabtags reste à root, pour la même raison.
+# nabtags reste à root, pour la même raison. Épisodes des podcasts : écrits par nabz (le seul
+# dossier de nabpodcastd qu'il puisse écrire), joués par nabd-rs.
 for dossier in nabchor:root nabchor/choreographies:root nabchor/choreographies/nabchor:nabweb \
-  nabchor/etat:nabweb nabtags:root nabtags/etat:nabweb; do
+  nabchor/etat:nabweb nabtags:root nabtags/etat:nabweb nabpodcastd:root nabpodcastd/sounds:root \
+  nabpodcastd/sounds/nabpodcastd:root nabpodcastd/sounds/nabpodcastd/episodes:nabz; do
   chemin=${dossier%:*} proprietaire=${dossier#*:}
   if [ -z "$RACINE" ]; then
     install -d -m 755 -o "$proprietaire" -g "$proprietaire" "/opt/pynab/$chemin"

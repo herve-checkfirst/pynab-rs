@@ -1,0 +1,35 @@
+//! Scratch databases for the tests of nabz that need PostgreSQL: marked
+//! `#[ignore]`, their names contain `postgres`, and nabweb-rs/test-web.sh
+//! runs them. The tables of nabz's own services come from the migrations of
+//! nabweb-rs, as on the rabbit.
+
+use tokio_postgres::Client;
+
+/// The migrations that create the tables nabz writes.
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../nabweb-rs/migrations/0003_bookmarks.sql"),
+    include_str!("../nabweb-rs/migrations/0004_podcasts.sql"),
+];
+
+/// A new database `name` (dropped first if there), with these tables.
+pub async fn scratch_database(name: &str) -> anyhow::Result<Client> {
+    let base = std::env::var("NABWEB_TEST_DATABASE")
+        .map_err(|_| anyhow::anyhow!("NABWEB_TEST_DATABASE: run nabweb-rs/test-web.sh"))?;
+    let (admin, connection) = tokio_postgres::connect(&base, tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
+    // One statement each: not in a transaction block.
+    admin
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {name}"))
+        .await?;
+    admin
+        .batch_execute(&format!("CREATE DATABASE {name}"))
+        .await?;
+    let mut config: tokio_postgres::Config = base.parse()?;
+    config.dbname(name);
+    let (client, connection) = config.connect(tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
+    for migration in MIGRATIONS {
+        client.batch_execute(migration).await?;
+    }
+    Ok(client)
+}

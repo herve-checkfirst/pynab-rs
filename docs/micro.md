@@ -1,3 +1,5 @@
+[English](en/micro.md) · **Français**
+
 # Régler le micro
 
 La page **Micro** de l'interface web vérifie le micro du lapin, dit quel canal utiliser, et

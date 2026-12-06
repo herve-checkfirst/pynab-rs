@@ -1,0 +1,146 @@
+**English** · [Français](../wifi.md)
+
+# Wi-Fi
+
+`nabz-wifi` manages the rabbit's Wi-Fi, replacing comitup, which pynab used. The principle stays
+the same: the rabbit connects to a network it knows; if it finds none, it opens its own Wi-Fi
+access point, which you join with a phone to give it the right network. nabz-wifi is lighter
+(comitup took up 18 MB of memory at all times) and more careful with networks already saved.
+
+[Back to contents](README.md)
+
+## What the rabbit does
+
+1. **Connected**: it watches the connection.
+2. **Connection lost, or at startup**: it gives the system 30 seconds to reconnect on its own,
+   then tries the networks it knows that are in sight, the most recently used first,
+   45 seconds at most each.
+3. **Nothing works**: it opens its access point, named `Nabaztag-<nnn>` (for example
+   `Nabaztag-123`), and a **portal** to choose the network.
+4. **In access point mode**, it retries its known networks from time to time (after
+   5 minutes if nobody is using the portal, after 15 minutes at the latest): after a power
+   cut, the router often comes back after the rabbit. During a retry, the access point
+   disappears for about a minute.
+
+### The colour of the nose
+
+| Nose | Meaning |
+|---|---|
+| Red | Access point open: the rabbit is waiting to be given a network. |
+| Orange | The rabbit is trying to connect. |
+| Green | Connected. |
+
+## Giving the rabbit a network
+
+1. Wait for the nose to turn **red**.
+2. On a phone, open the Wi-Fi settings and join the network `Nabaztag-<nnn>`.
+3. The "Rabbit Wi-Fi" portal opens on its own. Otherwise, open any `http://` address in the
+   browser: it leads to the portal.
+4. In "Visible networks", tick your network (for example `Freebox-XXXX`), type its "Password",
+   then **Connect**. For a hidden network, type its name in "Hidden network (type its name)".
+   **Refresh the list** scans for networks again.
+5. The page shows "The rabbit is trying to connect to ...". Reconnect the phone to your usual
+   network.
+6. **Green nose**: you're done. The rabbit's interface is at `http://nabaztag.local/`.
+7. **Failure** (password rejected, network not found...): the access point comes back after
+   about a minute. Reconnect the phone to `Nabaztag-<nnn>`: the portal tells you why.
+
+A Wi-Fi network password is 8 to 63 printable ASCII characters (no accents), or 64 hexadecimal
+digits.
+
+## A known network, a new password
+
+If you choose on the portal a network the rabbit already knows (for example after changing the
+router's password), nabz-wifi **updates that network's entry** instead of creating a second
+one: new password, the rest kept.
+
+The change is saved only once the connection succeeds. On failure, the entry is put back as it
+was, old password included: a password mistyped on the portal cannot damage a connection that
+worked.
+
+## Access point security
+
+The access point has **no password**, as with comitup: this is what lets you set up a new
+rabbit with any phone. Two consequences:
+
+- the Wi-Fi password typed on the portal goes over the air in clear text: someone in range, at
+  that moment, could read it;
+- someone in range could, by cutting the rabbit off from its router, make it join their own
+  network.
+
+The countermeasure: a password for the access point. As root on the rabbit, in
+`/etc/nabz-wifi.conf`, uncomment the `ap_password` line and give it a password (8 to 63 ASCII
+characters), then restart the service:
+
+```text
+ap_password: unMotDePasseSolide
+```
+
+```sh
+systemctl restart nabz-wifi
+```
+
+Write this password under the rabbit: without it, no more portal.
+
+The access point name is set the same way, with `ap_name` (by default `Nabaztag-<nnn>`, where
+`<nnn>` takes the first digits of the rabbit's identifier). See the commented template
+[nabz-wifi.conf](../../nabz-rs/nabz-wifi/nabz-wifi.conf).
+
+## Installation and moving from comitup
+
+- **New rabbit** installed by `install.sh`: nabz-wifi is in place from the start, without
+  comitup.
+- **Rabbit updated** through the Upgrade page: every release contains nabz-wifi, but the
+  upgrade **never** switches from comitup to nabz-wifi on its own. It puts the files in place;
+  if nabz-wifi is already enabled, it updates it and restarts it without cutting the Wi-Fi.
+- **Moving from comitup to nabz-wifi**, with the rabbit **connected** to Wi-Fi (the command
+  refuses otherwise), as root:
+
+  ```sh
+  /opt/nabz/share/nabz-wifi/bascule.sh activer
+  ```
+
+  comitup is disabled, not uninstalled. Going back to comitup takes one command:
+
+  ```sh
+  /opt/nabz/share/nabz-wifi/bascule.sh retour
+  ```
+
+Before switching, read [Troubleshooting](#troubleshooting) and keep at hand a Linux computer
+that can read SD cards: if the Wi-Fi goes wrong, the rabbit becomes unreachable.
+
+## Troubleshooting
+
+**The rabbit is unreachable.** Look at the colour of the nose, **at least 3 minutes after
+power-on** (startup, 30 seconds of waiting, scan, 45 seconds per known network tried).
+
+- **Red**: the access point is open. Give it a network, as above. If the access point
+  disappears, it is a retry: wait a minute for it to come back.
+- **Orange**: it is trying its known networks. Wait 2 minutes: green, or red.
+- **Green, but unreachable**: it is connected. Look for its IP address in the router's device
+  list, try `http://nabaztag.local/`, or unplug it and plug it back in.
+- **Nothing works**: through the SD card, from a Linux computer, you can go back to comitup or
+  write a Wi-Fi connection by hand. The steps are in
+  [nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md), "Troubleshooting".
+
+With a keyboard and a screen plugged into the rabbit:
+
+```sh
+nmcli device wifi connect Freebox-XXXX password MotDePasse
+```
+
+The log: `journalctl -u nabz-wifi -b`. The command `/opt/nabz/bin/nabz-wifi check` shows the
+configuration, the Wi-Fi state, the known connections and the visible networks, without
+changing anything.
+
+## Differences from comitup
+
+- Only known networks **in sight** are tried: without the router, the access point opens
+  sooner.
+- A known network given on the portal updates its entry instead of creating a second one.
+- The access point is never saved on the SD card.
+- No extra network name: the rabbit stays reachable under its host name, `nabaztag.local`, as
+  before.
+
+The rest (configuration, service hardening, tests) is in
+[nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md).

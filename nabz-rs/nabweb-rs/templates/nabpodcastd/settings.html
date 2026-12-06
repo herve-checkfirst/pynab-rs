@@ -1,0 +1,87 @@
+{#- The Podcasts card (new in nabweb-rs, pages/podcasts.rs): the feeds the rabbit follows. #}
+<div class="card" id="nabpodcastd-settings">
+  <form action="/nabpodcastd/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ lang.t("Podcasts") }}</h5>
+    </div>
+    <div class="card-body">
+      <p>{{ lang.t("The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis or FLAC; not Opus), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant.") }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+      <ul class="list-unstyled mb-3">
+        {% for feed in feeds %}
+        <li class="py-1 border-top">
+          <div class="d-flex align-items-center">
+            <span class="flex-grow-1"><b>{{ feed.name }}</b>
+              {% if feed.downloaded %}{% if !feed.listened %} <span class="badge badge-info">{{ lang.t("New episode") }}</span>{% endif %}{% endif %}
+            </span>
+            <button type="button" class="btn btn-outline-primary btn-sm remove-button" data-id="{{ feed.id }}">{{ lang.t("Remove") }}</button>
+          </div>
+          <small class="text-secondary d-block text-truncate">{{ feed.url }}</small>
+          {% if feed.downloaded %}<small class="d-block">{{ feed.title }}</small>{% else %}<small class="d-block text-secondary"><em>{{ lang.t("No episode yet.") }}</em></small>{% endif %}
+          {% if !feed.problem.is_empty() %}<small class="d-block text-danger">{{ feed.problem }}</small>{% endif %}
+        </li>
+        {% else %}
+        <li class="text-secondary"><em>{{ lang.t("No podcast yet.") }}</em></li>
+        {% endfor %}
+      </ul>
+      {% if !full %}
+      <div class="form-group row">
+        <label for="podcastName" class="col-4 col-form-label">{{ lang.t("Podcast name") }}</label>
+        <div class="col-8"><input type="text" class="form-control" id="podcastName" name="name" maxlength="{{ max_name }}"></div>
+      </div>
+      <div class="form-group row">
+        <label for="podcastUrl" class="col-4 col-form-label">{{ lang.t("RSS feed") }}</label>
+        <div class="col-8"><input type="url" class="form-control" id="podcastUrl" name="url" maxlength="{{ max_url }}" placeholder="https://…"></div>
+      </div>
+      {% endif %}
+      <div class="form-group form-check">
+        <input type="checkbox" class="form-check-input" id="podcastAnnounce" name="announce"{% if announce %} checked{% endif %}>
+        <label class="form-check-label" for="podcastAnnounce">{{ lang.t("Show a new episode on the LEDs") }}</label>
+      </div>
+    </div>
+    <div class="card-footer">
+      {% if !full %}<button type="submit" class="btn btn-primary float-right add-button">{{ lang.t("Add") }}</button>{% endif %}
+    </div>
+  </form>
+  <script type="text/javascript">
+  $(function() {
+    var card = $('#nabpodcastd-settings');
+    var form = card.find('form');
+    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
+    function send(data) {
+      data.csrfmiddlewaretoken = csrf;
+      card.find('.ajax-error').addClass('d-none');
+      form.find('button').prop('disabled', true);
+      $.ajax({
+        url: form.attr('action'),
+        method: "POST",
+        data: data,
+        success: function (html) {
+          card.replaceWith(html);
+        },
+        error: function () {
+          form.find('button').prop('disabled', false);
+          card.find('.ajax-error').removeClass('d-none');
+        }
+      });
+    }
+    form.on('submit', function() {
+      send({action: 'add', name: form.find('input[name="name"]').val(), url: form.find('input[name="url"]').val()});
+      return false;
+    });
+    form.find('input[name="announce"]').on('change', function() {
+      send({action: 'announce', announce: this.checked ? 'on' : ''});
+    });
+    form.find('button.remove-button').on('click', function() {
+      var btn = $(this);
+      if (!btn.data('confirm')) {
+        btn.data('confirm', true).text('{{ confirm_text }}');
+        return;
+      }
+      send({action: 'remove', id: btn.data('id')});
+    });
+  });
+  </script>
+</div>

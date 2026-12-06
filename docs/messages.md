@@ -1,3 +1,5 @@
+[English](en/messages.md) · **Français**
+
 # Les messages
 
 Le service Messages fait lire au lapin, à voix haute, les messages écrits pour lui : par vous
@@ -25,7 +27,7 @@ serveur.
 
 1. Demandez à l'administrateur l'adresse du serveur et un code. Le code ressemble à
    `NABZ-XXXX-XXXX-XXXX`.
-2. Dans l'interface web, page **Services**, carte **Messages**, remplissez :
+2. Dans l'interface web, page **Accueil**, carte **Messages**, remplissez :
    - « Serveur » : l'adresse du serveur, par exemple `https://messages.monlapin.example` ;
    - « Code » : le code reçu ;
    - « Nom du lapin » : le nom sous lequel les autres le verront (60 caractères au plus).

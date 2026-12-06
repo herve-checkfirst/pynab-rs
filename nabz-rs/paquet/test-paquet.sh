@@ -341,6 +341,8 @@ verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabchor/choreographies) = 755 ] && [
   "chorégraphies : dossiers nabchor créés (bibliothèque et etat, lus par nabd-rs et nabz)"
 verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabtags) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabtags/etat) = 755 ]" \
   "tags retenus : dossiers nabtags créés (etat, écrit par nabweb, lu par nabd-rs)"
+verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabpodcastd) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes) = 755 ]" \
+  "podcasts : dossier des épisodes créé en 0755 (à nabz sur le lapin ; à blanc, sans propriétaire)"
 verifie "! grep -E \"nabz-wifi|comitup\" \$RACINE/appels | grep -v \"is-enabled --quiet nabz-wifi.service\"" \
   "comitup en place : nabz-wifi ni démarré, ni activé, ni contrôlé ; comitup pas touché"
 verifie "journal | grep -q \"nabz-wifi non activé (comitup en place) : fichiers posés, pas de\"" \

@@ -1,3 +1,5 @@
+[English](en/commandes-vocales.md) · **Français**
+
 # Les commandes vocales
 
 On maintient le bouton du lapin, on dit un mot-clé, et le lapin agit : il donne l'heure, la
@@ -40,9 +42,10 @@ En échange, il faut dire l'un des mots de la liste ci-dessous, pas une phrase q
 | « surprise », « surprise ! » | joue une surprise. |
 | « taï-chi », « le taï-chi » | fait son tai chi. |
 
-Les services concernés doivent être réglés dans l'interface web : un lieu pour la météo, une
-ville pour la qualité de l'air… La commande « radio » joue le flux du premier tag NFC radio
-enregistré (dans l'ordre de leurs identifiants) ; sans tag radio, elle ne fait rien.
+Les services concernés doivent être réglés dans l'interface web : un lieu pour la météo (la
+qualité de l'air prend la station la plus proche de ce lieu)… La commande « radio » joue le flux
+du premier tag NFC radio enregistré (dans l'ordre de leurs identifiants) ; sans tag radio, elle
+ne fait rien.
 
 ## Quand le lapin ne comprend pas
 

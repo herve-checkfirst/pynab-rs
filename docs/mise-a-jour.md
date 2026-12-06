@@ -1,3 +1,5 @@
+[English](en/mise-a-jour.md) · **Français**
+
 # Les mises à jour
 
 La page **Mise à jour** de l'interface web installe la dernière version publiée de nabz. Elle

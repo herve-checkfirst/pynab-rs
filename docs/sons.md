@@ -1,3 +1,5 @@
+[English](en/sons.md) · **Français**
+
 # Les sons ajoutés
 
 Les sons du lapin viennent de pynab. Quelques-uns manquaient (pynab #292) : ceux qui disent que
@@ -16,8 +18,8 @@ synthèse vocale avec [Piper](https://github.com/OHF-Voice/piper1-gpl), à parti
 | `nabweatherd/no-data-error.mp3` | « Je n'ai pas pu avoir la météo. Je réessaierai plus tard. » |
 | `nabairqualityd/no-data-error.mp3` | « Je n'ai pas pu avoir la qualité de l'air. Je réessaierai plus tard. » |
 
-La qualité de l'air n'a pas besoin du lieu : sans ville réglée, elle prend la station la plus
-proche de l'adresse du lapin.
+La qualité de l'air n'a pas de lieu à elle : elle prend la station la plus proche de la ville
+réglée pour la météo, ou, sans ville réglée, de l'adresse du lapin.
 
 ## Les langues et les voix
 
@@ -30,10 +32,10 @@ proche de l'adresse du lapin.
 | italien (`it_IT`) | riccardo (x_low) | M-AILABS (libre, avec attribution) |
 | portugais (`pt_BR`) | faber (medium) | CC0 |
 
-Les sons anglais sont rangés dans le dossier sans langue (`nabweatherd/sounds/nabweatherd/`) :
-le lapin y cherche un son absent de sa langue. Les lapins réglés en anglais américain ou
-britannique les entendent donc, et ceux réglés en japonais aussi, faute de voix japonaise dans
-Piper.
+Les sons anglais sont rangés dans les dossiers sans langue (`nabweatherd/sounds/nabweatherd/`
+et `nabairqualityd/sounds/nabairqualityd/`) : le lapin y cherche un son absent de sa langue.
+Les lapins réglés en anglais américain ou britannique les entendent donc, et ceux réglés en
+japonais aussi, faute de voix japonaise dans Piper.
 
 ## Leur installation
 

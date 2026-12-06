@@ -1,9 +1,29 @@
+[English](en/versions.md) · **Français**
+
 # Les versions
 
 Ce que change chaque version publiée de nabz, de la plus récente à la plus ancienne. Les
 versions s'installent depuis la page [Mise à jour](mise-a-jour.md).
 
 [Retour au sommaire](README.md)
+
+## 0.1.3
+
+- **Signets des livres interactifs** : un livre laissé avant la fin reprend au début du chapitre
+  où on l'a laissé, annoncé par l'introduction « signet » ; un appui sur le bouton pendant
+  l'annonce repart du premier chapitre (pynab #121). Voir
+  [Tags NFC](tags-nfc.md#les-livres-interactifs).
+- **Podcasts** : le lapin suit jusqu'à 10 podcasts (carte Podcasts de la page Services),
+  télécharge le dernier épisode de chacun, signale un nouvel épisode par ses LED, et le joue à
+  la demande d'un tag NFC, de Telegram (`/podcast`) ou de Home Assistant (pynab #22). Voir
+  [Podcasts](podcasts.md).
+- **Formats audio** : le lapin jouait le mp3 et le wav ; il joue aussi l'AAC (`.m4a`, `.aac`),
+  l'Ogg Vorbis et le FLAC, pour les podcasts comme pour les radios. L'Opus n'est toujours pas
+  pris en charge. Par sécurité, le son est décodé dans un processus à part, sans droits : un
+  fichier piégé n'arrête que ce son-là.
+- **Tags sans cible** : un tag dont la cible manque (radio sans flux, webhook sans URL,
+  chorégraphie non enregistrée, podcast retiré ou sans épisode) joue le son d'échec, quelle que
+  soit son application.
 
 ## 0.1.2
 
@@ -55,5 +75,6 @@ Corrections, dont des défauts hérités de pynab (numéros des tickets de pynab
 
 ## 0.1.0
 
-Première version publiée et signée : les programmes Rust (`nabd-rs`, `nabz`, `nabweb-rs`,
-`nabz-wifi`, `nabz-upgrade`) et le générateur de [chorégraphies](choregraphies.md).
+Première version publiée et signée : les programmes Rust (`nabd-rs`, `nabz`, `nabz-kws`,
+`nabweb-rs`, `nabz-wifi`), le script de mise à jour `nabz-upgrade` et le générateur de
+[chorégraphies](choregraphies.md).

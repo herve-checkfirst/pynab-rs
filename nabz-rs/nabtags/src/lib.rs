@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab): the
 /// number written on a tag, and the name nabd gives the services.
-pub const APPLICATIONS: [(u8, &str); 16] = [
+pub const APPLICATIONS: [(u8, &str); 17] = [
     (NO_APP_ID, NO_APP),
     (1, "nab8balld"),
     (2, "nabairqualityd"),
@@ -44,10 +44,24 @@ pub const APPLICATIONS: [(u8, &str); 16] = [
     // New in nabz: shuts down or reboots the rabbit (pynab #418); the tag's
     // text is the mode (shutdown_mode).
     (15, "nabshutdown"),
+    // New in nabz: plays the latest episode of a podcast (pynab #22); the
+    // tag's text is the number of the feed.
+    (16, "nabpodcastd"),
 ];
 /// A tag without application.
 pub const NO_APP: &str = "none";
 pub const NO_APP_ID: u8 = 255;
+
+/// Longest name of a podcast (column `name` of nabpodcastd_feed, migration
+/// 0004_podcasts of nabweb-rs).
+pub const MAX_PODCAST_NAME: usize = 60;
+
+/// A podcast's name, as the Podcasts card (nabweb-rs) takes it and Home
+/// Assistant sends it back (nabz): 1 to MAX_PODCAST_NAME characters, without
+/// control characters.
+pub fn valid_podcast_name(name: &str) -> bool {
+    (1..=MAX_PODCAST_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+}
 
 /// A known application name.
 pub fn known_app(app: &str) -> bool {
@@ -149,6 +163,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn podcast_names() {
+        assert!(valid_podcast_name("Les histoires de Pompon"));
+        assert!(valid_podcast_name(&"é".repeat(MAX_PODCAST_NAME)));
+        assert!(!valid_podcast_name(""));
+        assert!(!valid_podcast_name("a\nb"));
+        assert!(!valid_podcast_name(&"é".repeat(MAX_PODCAST_NAME + 1)));
+    }
+
+    #[test]
     fn uids() {
         assert!(valid_uid("d0:02:1b:05:04:03:02:01"));
         for uid in ["", "D0:02", "d0/02", "d0:02 ", &"a".repeat(MAX_UID + 1)] {
@@ -166,7 +189,9 @@ mod tests {
     #[test]
     fn applications() {
         assert!(known_app("nabshutdown") && known_app("none") && known_app("nabchor"));
+        assert!(known_app("nabpodcastd"));
         assert!(!known_app("nabinconnu"));
+        assert!(APPLICATIONS.contains(&(16, "nabpodcastd")));
         assert_eq!(shutdown_mode(Some("reboot")), "reboot");
         assert_eq!(shutdown_mode(Some("Reboot")), "shutdown");
         assert_eq!(shutdown_mode(None), "shutdown");

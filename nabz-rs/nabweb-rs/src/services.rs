@@ -40,7 +40,7 @@ const fn service(
 
 /// Every card, ordered by priority on its page (equal priorities keep the
 /// order below).
-pub const SERVICES: [Service; 16] = [
+pub const SERVICES: [Service; 17] = [
     // General settings of the rabbit.
     service("nabclockd", 1, CardPage::Home, Some("Clock")),
     service("nabmessagesd", 2, CardPage::Home, None),
@@ -66,6 +66,7 @@ pub const SERVICES: [Service; 16] = [
     ),
     service("nabradio", 10, CardPage::None, Some("Radio")),
     service("nabwebhook", 10, CardPage::None, Some("Webhook")),
+    service("nabpodcastd", 10, CardPage::Services, Some("Podcast")),
     service("nabbirthdayd", 11, CardPage::Services, None),
     service("nabmastodond", 12, CardPage::Services, None),
     service("nabblockly", 13, CardPage::Services, None),
@@ -109,6 +110,7 @@ mod tests {
                 "nab8balld",
                 "nabbookd",
                 "nabiftttd",
+                "nabpodcastd",
                 "nabbirthdayd",
                 "nabmastodond",
                 "nabblockly",

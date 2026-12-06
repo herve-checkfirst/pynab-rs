@@ -1,3 +1,5 @@
+[English](PROTOCOL.en.md) · **Français**
+
 # Protocole nabd
 - [Introduction](#introduction)
 - [Exemples](#exemples)
@@ -21,10 +23,11 @@
 - [Paquets `response`](#paquets-response)
 - [Paquets `rfid_write`](#paquets-rfid_write)
 - [Paquets `gestalt`, `test`, `config-update` et `shutdown`](#paquets-gestalt-test-config-update-et-shutdown)
+- [Paquets `mic_test`, `mic_apply` et `mic_restore`](#paquets-mic_test-mic_apply-et-mic_restore)
 
 ## Introduction
 
-nabd est un serveur TCP/IP et s'interface ainsi avec les démons des services. Il écoute sur le port 10543.
+nabd est un serveur TCP/IP et s'interface ainsi avec les démons des services. Il écoute sur le port 10543, sur 127.0.0.1 seulement.
 Chaque paquet est sur une ligne (CRLF), encodée en JSON. Chaque paquet comprend un slot "type".
 
 ## Exemples
@@ -77,7 +80,7 @@ Modification de l'animation visuelle du lapin, c'est-à-dire ce qu'il affiche au
 
 - `{"type":"info","request_id":request_id,"info_id":info_id,"animation":animation}`
 
-Le slot `"request_id"`est optionnel et est retourné dans la réponse.
+Le slot `"request_id"` est optionnel et est retourné dans la réponse.
 
 Le slot `"info_id"`, requis, indique l'identification de l'info. C'est cette séquence qui est modifiée. `info_id` est une chaîne.
 
@@ -128,9 +131,7 @@ Le slot `"sequence"` est requis et `sequence` est une __[__ liste __]__ d'élém
 
 Les slots `"audio"` et `"choreography"` sont optionnels.
 
-`audio_list` est une __[__ liste __]__ de sons à jouer. Chaque son peut être :
-
-- une liste de ressources, séparées par des ";".
+`audio_list` est une __[__ liste __]__ de sons à jouer. Chaque son est une ressource, ou plusieurs séparées par des ";" (la première trouvée est jouée).
 
 Chaque ressource est un chemin vers un son tel que `"nabmastodon/communion.wav"`. L'algorithme essaie d'abord dans le sous-répertoire de chaque application correspondant à la langue actuelle du lapin (`"sounds/fr_FR"`) puis dans le répertoire `"sounds"`, les applications dans l'ordre alphabétique de leurs dossiers. Le premier son trouvé est celui qui sera joué.
 
@@ -146,7 +147,7 @@ La chorégraphie est jouée pendant la lecture des différents fichiers audios d
 Si aucun son n'est joué, la chorégraphie est jouée jusqu'au bout.
 Si la même chorégraphie est indiquée pour les différentes séquences, elle n'est pas interrompue.
 
-Le slot `"cancelable"` est optionnel. Par défaut, la commande sera annulée par un click sur le bouton. Si `cancelable` est `false`, la commande n'est pas annulée par le bouton (le service doit gérer le bouton).
+Le slot `"cancelable"` est optionnel. Par défaut, la commande sera annulée par un clic sur le bouton. Si `cancelable` est `false`, la commande n'est pas annulée par le bouton (le service doit gérer le bouton).
 
 ## Paquets `message`
 
@@ -195,7 +196,7 @@ Réveille le lapin.
 
 - `{"type":"wakeup","request_id":request_id}`
 
-Le slot `"request_id"`est optionnel et est retourné dans la réponse.
+Le slot `"request_id"` est optionnel et est retourné dans la réponse.
 
 ## Paquets `sleep`
 
@@ -205,7 +206,7 @@ Endort le lapin. Le lapin s'endort dès que toutes les commandes sont exécutée
 
 - `{"type":"sleep","request_id":request_id}`
 
-Le slot `"request_id"`est optionnel et est retourné dans la réponse.
+Le slot `"request_id"` est optionnel et est retourné dans la réponse.
 
 ## Paquets `mode`
 
@@ -225,9 +226,9 @@ Le slot `"events"`, optionnel, est une liste avec:
 - `"ears"`
 - `"rfid/*"`
 
-Pour le mode `"idle"`, si `"events"` n'est pas précisé, cela est équivalent à la liste vide: le service ne reçoit aucun événement. Si `"asr/*"`, `"button"`,`"ears"` ou `"rfid/*"` sont précisés, le service reçoit les événements correspondants lorsque le lapin est éveillé et n'est pas en mode `"interactive"` avec un autre service. Par défaut, le mode est `"idle"`, sans événements.
+Pour le mode `"idle"`, si `"events"` n'est pas précisé, cela est équivalent à la liste vide: le service ne reçoit aucun événement. Si `"asr/*"`, `"button"`, `"ears"` ou `"rfid/*"` sont précisés, le service reçoit les événements correspondants lorsque le lapin est éveillé et n'est pas en mode `"interactive"` avec un autre service. Par défaut, le mode est `"idle"`, sans événements.
 
-Dans le mode `"interactive"`, le service prend la main sur le lapin et reçoit les événéments précisés. Le lapin cesse d'afficher les infos. Un seul service peut être en mode interactif. Si non précisé, le service reçoit tous les événements. Les autres services ne reçoivent pas les événements, le lapin ne joue pas les commmandes et ne s'endort pas. Le mode interactif s'achève lorsque le service envoie un paquet `"mode"` avec le mode `"idle"` (ou lorsque la connexion est rompue).
+Dans le mode `"interactive"`, le service prend la main sur le lapin et reçoit les événements précisés. Le lapin cesse d'afficher les infos. Un seul service peut être en mode interactif. Si non précisé, le service reçoit tous les événements. Les autres services ne reçoivent pas les événements, le lapin ne joue pas les commandes et ne s'endort pas. Le mode interactif s'achève lorsque le service envoie un paquet `"mode"` avec le mode `"idle"` (ou lorsque la connexion est rompue).
 
 ## Paquets `asr_event`
 
@@ -238,7 +239,7 @@ Signifie aux services qu'une commande vocale a été comprise.
 Le slot "nlu" contient le détail de la commande comprise, à partir du moteur de NLU.
 En particulier, le slot "intent" contient l'intention détectée.
 
-`{'type': 'asr_event', 'nlu': {'intent': intent}, 'time': time}`
+`{"type": "asr_event", "nlu": {"intent": intent}, "time": time}`
 
 L'événement va aux services abonnés à `"asr/<app>"`, où `<app>` est le préfixe de l'intention
 (`"asr/nabweatherd"` pour `"nabweatherd/forecast"`), et à `"asr/*"`.
@@ -331,11 +332,16 @@ Si `"formatted"`, le paquet contient des slots supplémentaires `"picture"`, `"a
 Propre à nabd-rs : un tag **retenu par le lapin** (fichier `nabtags/etat/tags.json` sous
 `/opt/pynab`, écrit par la page NFC, voir la crate `nabtags`) porte `"remembered": true`, et ses
 `"picture"`, `"app"` et `"data"` sont ceux du fichier, quel que soit son `"support"`, à la
-détection comme au retrait ; ils passent avant ce que le tag contient. Le type d'événement
-suit (`rfid/<app>`, ou `rfid/*` sans `"app"` ni `"data"` si l'application retenue est `none`).
-Aux tags de l'application `nabshutdown` (numéro 15, propre à nabz), nabz répond par un paquet
-`shutdown` (mode `reboot` si leur donnée vaut `"reboot"`, `shutdown` sinon), sauf dans la
-minute qui suit son démarrage.
+détection comme au retrait ; ils passent avant ce que le tag contient. Le type d'événement suit
+(`rfid/<app>`, ou `rfid/*` sans `"app"` ni `"data"` si l'application retenue est `none`). Aux
+tags de l'application `nabshutdown` (numéro 15, propre à nabz), nabz répond par un paquet
+`shutdown` (mode `reboot` si leur donnée vaut `"reboot"`, `shutdown` sinon), sauf dans la minute
+qui suit son démarrage. Aux tags de l'application `nabpodcastd` (numéro 16, propre à nabz), nabz
+répond par un paquet `command` qui joue le dernier épisode du podcast dont leur donnée est le
+numéro du podcast (son numéro dans la carte). À un tag dont la cible manque (radio sans flux,
+webhook sans URL, chorégraphie non enregistrée, podcast retiré ou sans épisode), nabz répond,
+quelle que soit l'application, par un paquet `command` qui joue le son d'échec
+`nabd/abort.wav`.
 
 ## Paquets `response`
 
@@ -352,9 +358,15 @@ Le statut `"ok"` signifie que l'info a été ajoutée ou que la commande a été
 
 Le statut `"canceled"` signifie que l'utilisateur a annulé la commande avec le bouton.
 
+Propre à nabd-rs : un paquet `"command"` ou `"message"` dont un son n'a pas pu être joué (son
+introuvable, impossible à décoder, échec du décodeur ou d'aplay) répond
+`{"type":"response","request_id":request_id,"status":"error","class":"SoundError","message":"a sound could not be played"}`,
+et non `"ok"` ; `"canceled"` l'emporte toujours. nabz ne compte alors pas l'épisode d'un podcast
+comme écouté.
+
 Le statut `"expired"` signifie que la commande est expirée.
 
-Le statut `"error"` signifie une erreur dans le protocole. `class` et `message` sont des chaînes.
+Le statut `"error"` signifie une erreur dans le protocole, ou, pour la classe `SoundError`, un son qui n'a pas pu être joué. `class` et `message` sont des chaînes.
 
 ## Paquets `rfid_write`
 

@@ -1,3 +1,5 @@
+[English](README.en.md) · **Français**
+
 # nabz-wifi : le Wi-Fi du lapin, à la place de comitup
 
 > **Attention.** Si ce programme se trompe, le lapin devient injoignable. La bascule se fait
@@ -78,7 +80,7 @@ configurer un lapin neuf avec n'importe quel téléphone. Cela a deux conséquen
   (connexion enregistrée) et s'y reconnecte au démarrage.
 
 La parade : un mot de passe au point d'accès, `ap_password` dans `/etc/nabz-wifi.conf`
-(8 caractères ASCII au moins), puis `systemctl restart nabz-wifi`. Notez-le sous le lapin :
+(WPA2, 8 à 63 caractères ASCII), puis `systemctl restart nabz-wifi`. Notez-le sous le lapin :
 sans lui, plus de portail. Le reste est borné : le portail n'écoute que sur 10.41.0.1, 16
 connexions au plus, 10 s pour les en-têtes, 4 Kio de formulaire ; les noms de réseaux, qui
 viennent de l'extérieur, sont échappés dans les pages ; le mot de passe n'est jamais

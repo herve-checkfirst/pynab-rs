@@ -1,3 +1,5 @@
+[English](README.en.md) · **Français**
+
 # nabz-voix : le serveur de messages des Nabaztag
 
 Le serveur de messages du service Messages de nabz (voir [docs/messages.md](../docs/messages.md)) :

@@ -1,3 +1,5 @@
+[English](README.en.md) · **Français**
+
 # Nabz : le Nabaztag en Rust
 
 Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
@@ -12,12 +14,12 @@ pour une fraction de la mémoire :
 | | pynab (Python) | Nabz (Rust) |
 |---|---|---|
 | nabd (matériel, protocole) | 157 Mo avec la voix, 18 Mo sans | **2,3 Mo** (`nabd-rs`) |
-| 14 services (horloge, météo, radio…) | ≈ 239 Mo, 14 processus | **4 Mo**, un processus (`nabz`) |
+| Les services (horloge, météo, radio…) | ≈ 239 Mo, 14 processus | **4 Mo**, un processus (`nabz`) |
 | RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 60 Mo** |
 
 **La documentation pour les propriétaires de lapins est dans [docs/](docs/README.md)** :
 interface web et mot de passe, réglage du micro, Telegram, commandes vocales, messages,
-anniversaires, Wi-Fi, mises à jour, installation, compilation.
+anniversaires, podcasts, Wi-Fi, mises à jour, installation, compilation.
 
 La branche `python` garde le fork Python tel qu'il était avant le passage en Rust ; `release`
 est la base f-laurens d'origine.
@@ -31,7 +33,8 @@ est la base f-laurens d'origine.
 - **Page Micro** : vérification du micro et recherche du meilleur réglage
   ([docs](docs/micro.md)).
 - **Nouveaux services** : bot Telegram ([docs](docs/telegram.md)), messages lus par le lapin
-  ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)).
+  ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)), podcasts
+  ([docs](docs/podcasts.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
 - **Mises à jour signées** depuis les versions publiées, avec retour arrière automatique et
   reprise après une coupure ([docs](docs/mise-a-jour.md)).
@@ -48,7 +51,7 @@ est la base f-laurens d'origine.
 | Programme | Langage | Rôle |
 |---|---|---|
 | `nabd-rs` | Rust | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et sert le [protocole nabd](PROTOCOL.md) sur `127.0.0.1:10543`. |
-| `nabz` | Rust | Les 14 services : horloge, météo, qualité de l'air, tai chi, surprises, radio, webhook, IFTTT, boule magique, livres, Mastodon, et nos ajouts Telegram, messages vocaux, anniversaires, et le lien MQTT avec Home Assistant. |
+| `nabz` | Rust | Les 16 services : horloge, météo, qualité de l'air, tai chi, surprises, radio, webhook, IFTTT, boule magique, livres, Mastodon (les 11 de pynab), et nos 5 ajouts : Telegram, messages vocaux, anniversaires, podcasts, et le lien MQTT avec Home Assistant. |
 | `nabz-kws` | Rust | Les commandes vocales (mots-clés), lancé par nabd-rs le temps d'une écoute. |
 | `nabweb-rs` | Rust | L'interface web : une carte de réglages par service, tags NFC, système, micro, mise à jour. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |
 | `nabz-wifi` | Rust | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès `Nabaztag-<nnn>` et portail. |
@@ -66,9 +69,9 @@ services.
 | Dossier | Contenu |
 |---|---|
 | `docs/` | La documentation pour les propriétaires de lapins. |
-| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `ws281x-sys/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
+| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `ws281x-sys/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
 | `nab*/sounds`, `nab*/choreographies` | Les sons et chorégraphies des services, installés dans `/opt/pynab/<app>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
-| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | L'ancienne interface Django, gardée **seulement comme référence** : ses migrations sont la source de la base de départ du schéma (`nabweb-rs/migrations/reference-django.sh`), et `nabz-rs/nabweb-rs/test-web.sh` s'en sert pour vérifier qu'un lapin installé avec pynab est adopté. L'interface de nabz ne la suit plus depuis la 0.1.2. Rien de tout cela ne va sur le lapin. |
+| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | L'ancienne interface Django, gardée **seulement comme référence** : ses migrations sont la source de la base de départ du schéma (`nabz-rs/nabweb-rs/migrations/reference-django.sh`), et `nabz-rs/nabweb-rs/test-web.sh` s'en sert pour vérifier qu'un lapin installé avec pynab est adopté. L'interface de nabz ne la suit plus depuis la 0.1.2. Rien de tout cela ne va sur le lapin. |
 | `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), tant que comitup est installé ; `nabz-wifi` fait lui-même ce qu'il faisait. |
 | `PROTOCOL.md` | Le protocole JSON entre `nabd-rs` et les services. |
 
@@ -117,10 +120,10 @@ binaire ARMv7 y plante (« Illegal instruction »). Voir
 [docs/compilation.md](docs/compilation.md), avec ce qui est possible (et non essayé) pour
 d'autres Raspberry Pi.
 
-`nabd-rs/tests/protocole.py` vérifie le protocole contre un `nabd-rs` lancé sur le serveur, sans
-matériel. La CI vérifie chaque envoi : format, clippy, tests, compilation ARMv6 et essai sous
-qemu côté Rust ; `ruff check` pour le Python qui reste (référence Django,
-`kws/entrainer.py`). Les tests Django ont été retirés avec le Python du lapin.
+`nabz-rs/nabd-rs/tests/protocole.py` vérifie le protocole contre un `nabd-rs` lancé sur le
+serveur, sans matériel. La CI vérifie chaque envoi : format, clippy, tests, compilation ARMv6 et
+essai sous qemu côté Rust ; `ruff check` pour le Python qui reste (référence Django,
+`nabz-rs/kws/entrainer.py`). Les tests Django ont été retirés avec le Python du lapin.
 
 ## Branches
 

@@ -22,13 +22,14 @@ pub enum Command {
     Mood,
     Weather,
     Dance,
+    Podcast,
     Reboot,
     Shutdown,
 }
 
 impl Command {
     /// Every command, with its French name and the description of the menu.
-    pub const ALL: [(Command, &'static str, &'static str); 12] = [
+    pub const ALL: [(Command, &'static str, &'static str); 13] = [
         (Command::Health, "etat", "État de santé du lapin"),
         (
             Command::Message,
@@ -48,6 +49,11 @@ impl Command {
             Command::Dance,
             "danse",
             "Une de mes chorégraphies (page Chorégraphies)",
+        ),
+        (
+            Command::Podcast,
+            "podcast",
+            "Le dernier épisode d'un de mes podcasts",
         ),
         (Command::Reboot, "redemarrer", "Redémarrer le lapin"),
         (Command::Shutdown, "eteindre", "Éteindre le lapin"),
@@ -113,6 +119,7 @@ pub const HELP: &str = "Je suis {name}. Choisis ci-dessous, ou tape une commande
     /taichi, /humeur\n\
     /meteo : la météo d'aujourd'hui et de demain, dite par le lapin\n\
     /danse : une des chorégraphies composées dans la page Chorégraphies\n\
+    /podcast : le dernier épisode d'un des podcasts de la carte Podcasts\n\
     /redemarrer, /eteindre";
 
 pub fn help(name: &str) -> String {
@@ -140,6 +147,10 @@ pub fn menu_buttons() -> Buttons {
             ("🥋 Tai chi", Command::Taichi),
             ("🎲 Humeur", Command::Mood),
             ("💃 Danse", Command::Dance),
+        ]),
+        row(&[
+            ("🌦 Météo", Command::Weather),
+            ("🎧 Podcast", Command::Podcast),
         ]),
         row(&[
             ("🔄 Redémarrer", Command::Reboot),
@@ -184,6 +195,8 @@ pub enum Callback {
     Tone(Option<Tone>),
     /// A saved choreography to play (`chor:<name>`).
     Dance(String),
+    /// The episode of a podcast to play (`pod:<feed id>`).
+    Podcast(i32),
 }
 
 impl Callback {
@@ -203,6 +216,7 @@ impl Callback {
             "tone" => Tone::from_name(value).map(|tone| Callback::Tone(Some(tone))),
             "confirm" if value == "cancel" => Some(Callback::Confirm(None)),
             "chor" if nabchor::valid_name(value) => Some(Callback::Dance(value.to_owned())),
+            "pod" => value.parse().ok().map(Callback::Podcast),
             "confirm" => Command::from_name(value)
                 .filter(|command| command.power().is_some())
                 .map(|command| Callback::Confirm(Some(command))),
@@ -216,6 +230,14 @@ pub fn dance_buttons(saved: &[(String, String)]) -> Buttons {
     saved
         .iter()
         .map(|(name, title)| vec![(title.chars().take(40).collect(), format!("chor:{name}"))])
+        .collect()
+}
+
+/// Buttons of the podcasts with an episode: (feed id, name), one per row.
+pub fn podcast_buttons(feeds: &[(i32, String)]) -> Buttons {
+    feeds
+        .iter()
+        .map(|(id, name)| vec![(name.chars().take(40).collect(), format!("pod:{id}"))])
         .collect()
 }
 
@@ -363,7 +385,7 @@ mod tests {
     #[test]
     fn menu_has_every_command_but_start() {
         let menu = Command::menu();
-        assert_eq!(menu.len(), 11);
+        assert_eq!(menu.len(), 12);
         assert!(menu.iter().all(|(name, _)| *name != "start"));
     }
 

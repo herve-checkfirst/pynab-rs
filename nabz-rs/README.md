@@ -1,16 +1,18 @@
+[English](README.en.md) · **Français**
+
 # nabz-rs : les démons du Nabaztag en Rust
 
 Espace de travail Cargo de huit crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `nabz` (racine) | `nabz` | Les 14 services, dans un seul processus. |
+| `nabz` (racine) | `nabz` | Les 16 services (11 de pynab, 5 ajoutés), dans un seul processus. |
 | `nabd-rs` | `nabd-rs` | Le démon matériel : LED, oreilles, bouton, son, lecteur NFC, commandes vocales, et le [protocole nabd](../PROTOCOL.md). |
 | `kws` | `nabz-kws` | La reconnaissance de mots-clés (tract) : entraînement sur le serveur, écoute sur le lapin ; voir [kws/README.md](kws/README.md). |
 | `nabweb-rs` | `nabweb-rs` | L'interface web (à la place de Django) et le schéma de la base (`nabweb-rs migrate`) : voir [nabweb-rs/README.md](nabweb-rs/README.md). |
 | `nabz-wifi` | `nabz-wifi` | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès et portail captif ; voir [nabz-wifi/README.md](nabz-wifi/README.md). |
 | `nabchor` | | Les chorégraphies de la page Chorégraphies : modèle, encodage MTL, et le contrat des fichiers entre nabweb-rs (qui écrit) et nabz (qui lit) ; sans entrées-sorties. |
-| `nabtags` | | Les tags NFC communs à nabd-rs, nabz et nabweb-rs : la table des applications (dont `nabchor`, 14, et `nabshutdown`, 15, propres à nabz), le mode d'extinction, l'uid, et les tags retenus par le lapin (contrat du fichier entre nabweb-rs, qui écrit, et nabd-rs, qui lit) ; sans entrées-sorties. |
+| `nabtags` | | Les tags NFC communs à nabd-rs, nabz et nabweb-rs : la table des applications (dont `nabchor`, 14, `nabshutdown`, 15, et `nabpodcastd`, 16, propres à nabz), le mode d'extinction, l'uid, et les tags retenus par le lapin (contrat du fichier entre nabweb-rs, qui écrit, et nabd-rs, qui lit) ; sans entrées-sorties. |
 | `ws281x-sys` | | Le pilote C des LED (rpi_ws281x, commit 4b41a83) derrière une petite façade ; le seul code `unsafe`. |
 
 Pourquoi : chaque démon Python pesait 11 à 47 Mo (Python, Django, une connexion PostgreSQL), et
@@ -22,14 +24,21 @@ mode point d'accès.
 
 ## nabz : les services
 
-- Les nôtres : **nabtelegramd** (bot Telegram), **nabmessagesd** (messages du serveur de messages),
-  **nabbirthdayd** (anniversaires), et **MQTT et Home Assistant** (`src/mqtt/`, carte MQTT, table
-  `nabmqttd_config` : voir `docs/mqtt.md`). Telegram et MQTT font les mêmes actions par
-  `src/actions.rs` (sommeil, tai chi, humeur, danse, météo, extinction).
+- Les nôtres : **nabtelegramd** (bot Telegram), **nabmessagesd** (messages du serveur de
+  messages), **nabbirthdayd** (anniversaires), **nabpodcastd** (podcasts, pynab #22 :
+  `src/podcasts/`, carte Podcasts, tables `nabpodcastd_config` et `nabpodcastd_feed` : voir
+  `docs/podcasts.md` ; épisodes en mp3, AAC, Ogg Vorbis ou FLAC, jamais pris sur le réseau
+  local, retentés après 1, 2, 4… heures en cas d'échec ; un épisode n'est écouté que si c'est
+  lui qui a été joué jusqu'au bout), et **MQTT et Home Assistant** (`src/mqtt/`, carte MQTT,
+  table `nabmqttd_config` : voir `docs/mqtt.md`). Telegram et MQTT font les mêmes actions par
+  `src/actions.rs` (sommeil, tai chi, humeur, danse, météo, podcast, extinction).
 - Ceux de pynab : **nabclockd** (coucher, réveil, carillon), **nabweatherd** (météo),
   **nabairqualityd** (qualité de l'air), **nabtaichid** (tai chi), **nabsurprised** (humeurs),
   **nabradio**, **nabwebhook** et **nabiftttd** (tags NFC), **nab8balld** (boule magique),
-  **nabbookd** (livres interactifs), **nabmastodond** (mariage de lapins par Mastodon).
+  **nabbookd** (livres interactifs, avec signets : un livre laissé reprend au début de son
+  chapitre, table `nabbookd_bookmark` par livre et par voix de 64 caractères au plus, pynab
+  #121 ; aucun signet au chapitre 1, un signet au-delà du dernier chapitre est oublié),
+  **nabmastodond** (mariage de lapins par Mastodon).
 
 nabz joue les chorégraphies composées dans la page Chorégraphies de nabweb-rs
 (`nabz-rs/src/choreographies.rs`, sur la bibliothèque commune `nabchor`) : il lit
@@ -39,8 +48,10 @@ boucle avec un son), joue celle d'un tag NFC de l'application `nabchor` (numéro
 nabz, connu de nabd-rs) et celles de `/danse` (Telegram) et de Home Assistant (MQTT). Voir
 `docs/choregraphies.md`. Les tags de l'application `nabshutdown` (numéro 15) éteignent ou
 redémarrent le lapin, sauf dans la minute qui suit le démarrage de nabz (un tag oublié sur le
-nez ne fait pas redémarrer le lapin en boucle). nabz s'abonne à tous les tags (`rfid/*`) : en
-0.1.1, ceux de `nabchor` n'arrivaient pas jusqu'à lui.
+nez ne fait pas redémarrer le lapin en boucle). Ceux de `nabpodcastd` (numéro 16) jouent le
+dernier épisode du podcast dont ils portent le numéro (son numéro dans la carte) ; tout tag
+dont la cible manque joue le son d'échec `nabd/abort.wav`. nabz s'abonne à tous les tags
+(`rfid/*`) : en 0.1.1, ceux de `nabchor` n'arrivaient pas jusqu'à lui.
 
 Les services interactifs (boule magique, livres) et Mastodon (qui n'écoute les oreilles que
 marié) ont chacun leur propre connexion à nabd, comme en Python : passer en mode interactif ne
@@ -78,8 +89,14 @@ file d'attente et mêmes états, chorégraphies (MTL et streaming), lecture et �
 ST25TB et NTAG (T2T, NDEF).
 
 - **LED** : `ws281x-sys` (GPIO 13, DMA 12), libérées proprement à l'arrêt.
-- **Son** : mp3 et wav décodés par symphonia (Rust), joués par `aplay` sur la carte
-  `tagtagtagsound` ; les radios passent par `curl`.
+- **Son** : mp3, wav, AAC-LC (m4a ou ADTS), Ogg Vorbis (y compris les flux Ogg enchaînés des
+  radios) et FLAC, décodés par symphonia (Rust), joués par `aplay` sur la carte
+  `tagtagtagsound` ; ni ALAC, ni Opus ; le HE-AAC est joué sans sa partie SBR (son étouffé,
+  durée juste). Le décodage tourne dans un processus enfant, nabd-rs lui-même (`nabd-rs
+  decode`, caché, interne), en `nobody`, avec `no_new_privs` et un espace d'adressage limité à
+  48 Mio ; nabd-rs ouvre le fichier et le lui donne sur son entrée standard. Les radios passent
+  par `curl`, en `nobody` lui aussi. Une panique ou un fichier forgé n'arrête que ce son-là
+  (module `nabd-rs/src/hw/sound.rs`).
 - **Bouton** : GPIO 17 lu toutes les 5 ms (les événements de front du pilote GPIO perdent des
   appuis sur le Pi Zero).
 - **NFC** : `/dev/nfc0`, protocole nfcdev de pynfcdev, porté.
@@ -93,7 +110,7 @@ ST25TB et NTAG (T2T, NDEF).
   prise, `arecord`, mesure par `nabz-kws micro measure`) et réglage (`mic_apply`,
   `mic_restore` : `mixer.conf` de tagtagtag-mixerd, canal dans `/var/lib/nabz/micro.json`) ;
   chemins par `NABD_MIXER_CONF`, `NABD_MIXERD_PID`, `NABD_MICRO_FILE` (tableau des variables de
-  [kws/README.md](kws/README.md)) ; voir aussi « Régler le micro » dans ce fichier. Pendant une
+  [kws/README.md](kws/README.md)) ; voir aussi sa section « Régler le micro ». Pendant une
   prise, tagtagtag-mixerd est mis en pause (SIGSTOP) ; il repart à la fin de la prise, même
   abandonnée, et `nabd-rs.service` le relance à l'arrêt de nabd-rs (`ExecStopPost`).
 
@@ -122,8 +139,9 @@ actives jusqu'à un second redémarrage).
 
 ## Langues
 
-Le code, ses commentaires et ses journaux sont en anglais ; le README, les scripts et les unités
-systemd en français.
+Le code, ses commentaires et ses journaux sont en anglais. La documentation est en français (la
+référence) et en anglais (`*.en.md`, `docs/en/`) ; les scripts et les unités systemd en
+français.
 
 ## Compiler
 
@@ -396,6 +414,8 @@ install -m 644 nabz.service /etc/systemd/system/
 systemctl daemon-reload
 chown -R nabz:nabz /opt/pynab/nabmessagesd/sounds/nabmessagesd/received \
                    /opt/pynab/nabbirthdayd/sounds/nabbirthdayd/voices
+# Les épisodes des podcasts : écrits par nabz seul.
+install -d -o nabz -g nabz /opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes
 # Les démons Python remplacés : arrêtés, masqués, unités retirées (plus d'interrupteur).
 S="nabtelegramd nabmessagesd nabbirthdayd nabclockd nabweatherd nabairqualityd nabtaichid nabsurprised nabradio nabwebhook nabiftttd nab8balld nabbookd nabmastodond"
 systemctl disable --now $S; systemctl mask $S

@@ -1,3 +1,5 @@
+[English](en/tags-nfc.md) · **Français**
+
 # Les tags NFC
 
 Un tag NFC posé sur le nez du lapin déclenche une action : dire la météo, lancer une radio, jouer
@@ -19,6 +21,9 @@ l'interface web.
 Un tag qui vient d'être écrit n'est pas vu comme un nouveau tag : son action ne se déclenche pas
 pendant qu'on le configure. Retirez-le, puis reposez-le pour l'essayer.
 
+Un tag dont la cible manque (radio sans flux, webhook sans URL, chorégraphie non enregistrée,
+podcast retiré ou sans épisode) joue le son d'échec, quelle que soit son application.
+
 ## Les applications ajoutées par nabz
 
 En plus de celles de pynab :
@@ -27,11 +32,24 @@ En plus de celles de pynab :
 |---|---|---|
 | Chorégraphie | Joue une chorégraphie enregistrée (voir [Chorégraphies](choregraphies.md)). | La chorégraphie |
 | Éteindre le lapin | Éteint ou redémarre le lapin, proprement. | « Éteindre » ou « Redémarrer » |
+| Podcast | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)). | Le podcast |
 
 Le tag « Éteindre le lapin » fait la même chose que les boutons de la page Information système
 ou qu'un triple clic sur le bouton de la tête. Il n'est pas suivi dans la minute qui suit le
 démarrage du programme des services (au démarrage du lapin, ou après une mise à jour) : un tag oublié sur le nez ne l'éteint pas, ni ne le fait redémarrer en
 boucle. Attendez au moins dix secondes après l'extinction avant de débrancher le lapin.
+
+## Les livres interactifs
+
+Un tag de l'application « Livres interactifs », posé sur le nez, fait lire au lapin le livre
+choisi, chapitre après chapitre. Le lapin retient où il en est (signet) : un livre laissé avant
+la fin reprend, la fois suivante, au début du chapitre où on l'a laissé. Il l'annonce par
+l'introduction « signet » de pynab, un son qui n'existe qu'en français (à défaut, l'introduction
+habituelle). Pour repartir du premier chapitre, appuyez sur le bouton de la tête pendant cette
+annonce. Un livre lu jusqu'au bout reprend du début la fois suivante, de même qu'un livre laissé
+dans son premier chapitre (aucun signet n'est gardé au chapitre 1) ou un livre qui a changé
+depuis (un signet au-delà de son dernier chapitre est oublié). Le signet est gardé par livre et
+par voix.
 
 ## Les tags que l'on ne peut pas écrire
 

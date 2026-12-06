@@ -1,3 +1,5 @@
+[English](en/demarrage.md) · **Français**
+
 # Le démarrage et l'arrêt
 
 Au démarrage, avant les services, le lapin allume ses LED et vérifie que le pilote de son lecteur
@@ -55,7 +57,7 @@ oreilles, sans rien arrêter.
 
 - Triple clic sur le bouton : le lapin s'éteint, même pendant la radio (pynab l'ignorait
   pendant la radio).
-- Depuis l'interface web : page « Information système ».
+- Depuis l'interface web : page « Information système », bouton **Arrêter**.
 - Depuis Telegram : `/eteindre` (voir [Telegram](telegram.md)).
 
 Une fois éteint, on le rallume en le débranchant puis en le rebranchant.

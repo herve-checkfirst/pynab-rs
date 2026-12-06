@@ -1,3 +1,5 @@
+[English](README.en.md) · **Français**
+
 # kws : les commandes vocales du lapin
 
 Reconnaissance de **mots-clés** embarquée, à la place de Kaldi et Snips (trop lourds pour le
@@ -93,8 +95,8 @@ ou pour un nouveau lapin : vérifier le micro.
 Dans l'interface web, page **Information système**, carte Matériel : **Vérifier et régler le
 micro** (`/micro/`). Un assistant, pas à pas :
 
-1. « Silence » : le lapin (au repos) joue un court signal sonore, son nez devient violet, il
-   enregistre 3 s ; ne rien dire.
+1. « Commencer la vérification », puis le silence : le lapin (au repos) joue un court signal
+   sonore, son nez devient violet, il enregistre 3 s ; ne rien dire.
 2. « Je suis prêt », puis, après le signal sonore, parler normalement à 30 cm (« quelle heure
    est-il ? ») : 4 s. Le tableau par canal s'affiche, avec un verdict par canal et ce qu'il faut
    faire.
@@ -267,4 +269,5 @@ systemctl restart nabd-rs                     # les fichiers sont cherchés au d
 Les sons `asr/listen.mp3`, `asr/acquired.mp3` et `asr/failed/*.mp3` sont ceux de pynab
 (`/opt/pynab/nabd/sounds/`), déjà sur le lapin. Pour changer de modèle, remplacer `kws.onnx` et
 `kws.json` ensemble (les classes doivent correspondre aux sorties) : nabz-kws les relit à chaque
-écoute, sans redémarrer nabd-rs.
+écoute, sans redémarrer nabd-rs. Le redémarrage n'est utile qu'à la première installation :
+nabd-rs ne cherche les fichiers qu'à son démarrage, et sans eux laisse l'appui long aux services.

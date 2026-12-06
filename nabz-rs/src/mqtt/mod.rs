@@ -49,8 +49,9 @@ const MAX_INCOMING: usize = 16 * 1024;
 const MAX_OUTGOING: usize = 64 * 1024;
 /// Requests waiting for the connection task.
 const REQUESTS: usize = 32;
-/// How often the saved choreographies (options of the select) are looked at.
-const CHOREOGRAPHIES_EVERY: Duration = Duration::from_secs(300);
+/// How often the options of the selects are looked at: the saved
+/// choreographies and the podcasts with an episode.
+const SELECTS_EVERY: Duration = Duration::from_secs(300);
 /// A text to say waits this long for its synthesis; one at a time.
 const SAY_WAIT: Duration = Duration::from_secs(120);
 /// At a clean disconnection: `offline` and DISCONNECT sent within this.
@@ -376,19 +377,20 @@ impl Session {
         let mut events = self.nabd.subscribe();
         let mut online = false;
         let mut choreographies: Vec<String> = Vec::new();
-        let mut look_again = tokio::time::interval(CHOREOGRAPHIES_EVERY);
+        let mut podcasts: Vec<String> = Vec::new();
+        let mut look_again = tokio::time::interval(SELECTS_EVERY);
         loop {
             tokio::select! {
                 message = messages.recv() => match message.context("MQTT connection task ended")? {
                     Message::Connected => {
                         online = true;
-                        self.connected(client, &choreographies).await;
+                        self.connected(client, &choreographies, &podcasts).await;
                     }
                     Message::Disconnected => online = false,
                     Message::Publish { topic, payload, retained } => {
                         if topic == self.topics.ha_status() {
                             if payload == b"online" && online {
-                                self.discover(client, &choreographies);
+                                self.discover(client, &choreographies, &podcasts);
                             }
                         } else if let Some(command) = self.topics.command(&topic, &payload, retained) {
                             self.perform(client, command).await;
@@ -419,10 +421,17 @@ impl Session {
                 _ = look_again.tick() => {
                     let names: Vec<String> =
                         Library::default().saved().await.into_iter().map(|(name, _)| name).collect();
-                    if names != choreographies {
+                    // The feeds unreadable for a while: the select stays
+                    // as it was rather than disappear.
+                    let episodes: Vec<String> = match crate::actions::podcasts(&self.db).await {
+                        Ok(feeds) => feeds.into_iter().map(|(_, name)| name).collect(),
+                        Err(_) => podcasts.clone(),
+                    };
+                    if names != choreographies || episodes != podcasts {
                         choreographies = names;
+                        podcasts = episodes;
                         if online {
-                            self.discover(client, &choreographies);
+                            self.discover(client, &choreographies, &podcasts);
                         }
                     }
                 }
@@ -470,7 +479,12 @@ impl Session {
 
     /// At each connection (clean session): subscriptions, online, the
     /// discovery and the current state.
-    async fn connected(&self, client: &AsyncClient, choreographies: &[String]) {
+    async fn connected(
+        &self,
+        client: &AsyncClient,
+        choreographies: &[String],
+        podcasts: &[String],
+    ) {
         for filter in [self.topics.commands_filter(), self.topics.ha_status()] {
             if let Err(error) = client.subscribe(&filter, QoS::AtLeastOnce).await {
                 tracing::warn!(%error, filter, "MQTT: subscription");
@@ -482,14 +496,14 @@ impl Session {
         if let Err(error) = online {
             tracing::warn!(%error, "MQTT: online");
         }
-        self.discover(client, choreographies);
+        self.discover(client, choreographies, podcasts);
         let state = self.nabd_state.borrow().clone();
         if let Some(state) = state {
             self.publish_all(client, &self.topics.publications(&Event::State(state)));
         }
     }
 
-    fn discover(&self, client: &AsyncClient, choreographies: &[String]) {
+    fn discover(&self, client: &AsyncClient, choreographies: &[String], podcasts: &[String]) {
         if !self.settings.discovery {
             return;
         }
@@ -497,6 +511,7 @@ impl Session {
             &self.name,
             env!("CARGO_PKG_VERSION"),
             choreographies,
+            podcasts,
             self.settings.allow_reboot,
         );
         self.publish_all(
@@ -556,6 +571,10 @@ impl Session {
                 tracing::warn!("MQTT: reboot not allowed by the card");
                 None
             }
+            Command::Podcast(name) => crate::actions::podcast_named(&self.db, &name, &expiration)
+                .await
+                .inspect_err(|refusal| tracing::warn!(?refusal, name, "MQTT: podcast"))
+                .ok(),
             Command::Say(text) => {
                 self.say(text);
                 None

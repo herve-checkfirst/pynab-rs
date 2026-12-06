@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests de nabweb-rs avec une base, dans Docker (rien n'est installé sur la machine) :
 #  1. PostgreSQL jetable, schéma créé par les migrations Django du dépôt ;
-#  2. tests Rust qui demandent la base (marqués #[ignore] : `cargo test --workspace` les saute) ;
+#  2. tests Rust qui demandent la base (marqués #[ignore] : `cargo test --workspace` les saute),
+#     ceux de nabweb-rs et ceux de nabz dont le nom contient `postgres` (signets, podcasts) ;
 #  3. schéma, sur PostgreSQL 15 et sur PostgreSQL 13 (celui du lapin, Raspbian 11) :
 #     `nabweb-rs migrate` sur une base vide doit donner le schéma de Django (pg_dump normalisés
 #     identiques), puis n'avoir plus rien à faire ; la base faite par Django doit être adoptée
@@ -90,6 +91,7 @@ cargo() {
     "$RUST" "$@"
 }
 cargo cargo test -p nabweb-rs --target x86_64-unknown-linux-gnu -- --include-ignored --test-threads=1
+cargo cargo test -p nabz --target x86_64-unknown-linux-gnu -- --ignored --test-threads=1 postgres
 cargo cargo build -p nabweb-rs --target x86_64-unknown-linux-gnu
 binaire=/depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug/nabweb-rs
 
@@ -101,7 +103,7 @@ verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -115,14 +117,14 @@ verifier_migrate() {
   # La base de Django, comme celle d'un lapin : adoptée, schéma inchangé, puis rien à faire.
   migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
   grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
-    grep -qx "Migrations applied: mqtt" "$schemas/adoption-$version.txt" ||
+    grep -qx "Migrations applied: mqtt, bookmarks, podcasts" "$schemas/adoption-$version.txt" ||
     echec "PostgreSQL $version : base de Django pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -q - "$schemas/django-$version.sql" >/dev/null ||
     echec "PostgreSQL $version : l'adoption a changé le schéma de Django"
   for base_migree in pynab nabz_schema; do
     docker exec "$serveur" psql -U pynab -d "$base_migree" -tAc \
-      "SELECT 1 FROM information_schema.tables WHERE table_name = 'nabmqttd_config'" | grep -qx 1 ||
-      echec "PostgreSQL $version : nabmqttd_config absente de $base_migree"
+      "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('nabmqttd_config', 'nabbookd_bookmark', 'nabpodcastd_config', 'nabpodcastd_feed')" | grep -qx 4 ||
+      echec "PostgreSQL $version : tables de nabz absentes de $base_migree"
   done
   migrer "$serveur" pynab | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base adoptée pas à jour"
@@ -133,7 +135,9 @@ migrer() {
 }
 schema() {
   docker exec "$1" pg_dump -U pynab --schema-only --no-owner --no-privileges \
-    --exclude-table=nabz_migrations --exclude-table=nabmqttd_config "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
+    --exclude-table=nabz_migrations --exclude-table=nabmqttd_config --exclude-table=nabbookd_bookmark \
+    --exclude-table=nabpodcastd_config --exclude-table=nabpodcastd_feed \
+    --exclude-table=nabpodcastd_feed_id_seq "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
 }
 echo "== Schéma : nabweb-rs migrate contre les migrations Django"
 verifier_migrate "$base" 15

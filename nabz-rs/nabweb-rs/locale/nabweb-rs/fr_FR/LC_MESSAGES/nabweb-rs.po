@@ -713,3 +713,80 @@ msgstr "Le <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs
 
 msgid "Report a bug, or follow the new versions."
 msgstr "Signaler un défaut, ou suivre les nouvelles versions."
+
+# Carte Podcasts et tags de podcast (pynab #22).
+msgid "Podcasts"
+msgstr "Podcasts"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Podcast:"
+msgstr "Podcast :"
+
+msgid "The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis or FLAC; not Opus), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant."
+msgstr "Le lapin suit les podcasts ci-dessous : il télécharge le dernier épisode de chacun (mp3, AAC/m4a, Ogg Vorbis ou FLAC ; pas Opus), et le joue à la demande d'un tag NFC, de Telegram (/podcast) ou de Home Assistant."
+
+msgid "Podcast name"
+msgstr "Nom du podcast"
+
+msgid "RSS feed"
+msgstr "Flux RSS"
+
+msgid "No podcast yet."
+msgstr "Aucun podcast pour l'instant."
+
+msgid "No episode yet."
+msgstr "Pas encore d'épisode."
+
+msgid "Show a new episode on the LEDs"
+msgstr "Signaler un nouvel épisode par les LED"
+
+msgid "A podcast name has 1 to %(count)s characters, on one line."
+msgstr "Le nom d'un podcast compte de 1 à %(count)s caractères, sur une ligne."
+
+msgid "A podcast address starts with https:// (or http://), has no spaces and %(count)s characters at most."
+msgstr "L'adresse d'un podcast commence par https:// (ou http://), sans espace, et compte %(count)s caractères au plus."
+
+msgid "%(count)s podcasts at most."
+msgstr "%(count)s podcasts au plus."
+
+msgid "This name or address is already in the list."
+msgstr "Ce nom ou cette adresse est déjà dans la liste."
+
+msgid "When Nabaztag sees that NFC tag, it plays the latest episode of the podcast chosen below (Podcasts card)."
+msgstr "Quand Nabaztag voit ce tag NFC, il joue le dernier épisode du podcast choisi ci-dessous (carte Podcasts)."
+
+msgid "New episode"
+msgstr "Nouvel épisode"
+
+# Problèmes de la dernière consultation d'un podcast (codes écrits par nabz).
+msgid "The feed could not be downloaded."
+msgstr "Le flux n'a pas pu être téléchargé."
+
+msgid "This address is not an RSS feed."
+msgstr "Cette adresse n'est pas un flux RSS."
+
+msgid "The feed has no episode with an audio file."
+msgstr "Le flux n'a aucun épisode avec un fichier audio."
+
+msgid "The latest episode is in a format the rabbit cannot play."
+msgstr "Le dernier épisode est dans un format que le lapin ne sait pas jouer."
+
+msgid "The latest episode could not be downloaded."
+msgstr "Le dernier épisode n'a pas pu être téléchargé."
+
+msgid "The latest episode is on a local network, where a podcast may not lead the rabbit."
+msgstr "Le dernier épisode est sur un réseau local, où un podcast ne peut pas mener le lapin."
+
+msgid "The latest episode is too large, or the SD card too full."
+msgstr "Le dernier épisode est trop gros, ou la carte SD trop pleine."
+
+msgid "The latest episode is not an audio file (a web page?)."
+msgstr "Le dernier épisode n'est pas un fichier audio (une page web ?)."
+
+msgid "The latest episode is in Opus, which the rabbit cannot play."
+msgstr "Le dernier épisode est en Opus, que le lapin ne sait pas jouer."
+
+msgid "The episode could not be saved on the SD card."
+msgstr "L'épisode n'a pas pu être enregistré sur la carte SD."

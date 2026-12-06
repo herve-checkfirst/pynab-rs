@@ -1,9 +1,11 @@
+[English](en/telegram.md) · **Français**
+
 # Telegram
 
 Le service Telegram de nabz permet de piloter le lapin depuis l'application Telegram, sur un
 téléphone ou un ordinateur, de chez soi ou d'ailleurs : connaître son état de santé, lui faire
 dire un message, lui faire dire la météo, l'endormir, le réveiller, lancer le tai chi ou une
-humeur, le redémarrer ou l'éteindre.
+humeur, jouer une chorégraphie ou le dernier épisode d'un podcast, le redémarrer ou l'éteindre.
 
 Le lapin a son propre bot Telegram, que vous créez en quelques minutes. Il n'obéit qu'aux
 comptes Telegram que vous avez associés, un par un, depuis l'interface web.
@@ -33,7 +35,7 @@ les bots :
 
 ### 2. Donner le jeton au lapin
 
-Dans l'interface web, page **Services**, carte **Telegram** :
+Dans l'interface web, page **Accueil**, carte **Telegram** :
 
 1. collez le jeton dans le champ « Jeton » ;
 2. cliquez sur **Enregistrer**.
@@ -79,8 +81,9 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/reveiller` | Réveiller | Se réveille. |
 | `/taichi` | Tai chi | Fait son tai chi (ou la chorégraphie choisie pour le tai chi, voir [Chorégraphies](choregraphies.md)). |
 | `/humeur` | Humeur | Joue une humeur au hasard (avec la chorégraphie choisie pour les humeurs, s'il y en a une). |
-| `/meteo` | | Dit la météo d'aujourd'hui, puis celle de demain. |
+| `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain. |
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
+| `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
 | `/redemarrer` | Redémarrer | Redémarre, après confirmation ; il revient dans 2 à 3 minutes. |
 | `/eteindre` | Éteindre | S'éteint, après confirmation. |
 | `/aide` | | Affiche l'aide et les boutons. |
@@ -103,18 +106,28 @@ chorégraphie supprimée depuis l'affichage des boutons donne « Cette chorégra
 
 ### La météo
 
-`/meteo` fait dire au lapin la météo d'aujourd'hui, puis celle de demain, exactement comme les
-commandes vocales « la météo » et « la météo de demain ». Le bot répond « Le lapin dit la météo
-d'aujourd'hui, puis celle de demain. »
+`/meteo` (ou le bouton Météo) fait dire au lapin la météo d'aujourd'hui, puis celle de demain,
+exactement comme les commandes vocales « la météo » et « la météo de demain ». Le bot
+répond « Le lapin dit la météo d'aujourd'hui, puis celle de demain. »
 
 Il faut qu'une ville soit choisie dans la carte Météo de la page Services ; sinon le bot répond
 « La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du
 lapin. »
 
+### Les podcasts
+
+`/podcast` (ou le bouton Podcast) répond « Quel podcast ? » avec un bouton par podcast qui a un
+épisode téléchargé, par nom (les 40 premiers caractères). Le lapin joue le dernier épisode de
+celui choisi, et le bot répond « C'est parti ! 🎧 ». Sans épisode, le bot dit de s'abonner à un
+podcast dans la carte Podcasts de la page Services (voir [Podcasts](podcasts.md)). Un podcast
+retiré depuis l'affichage des boutons donne « Ce podcast n'est plus suivi par le lapin. », un
+podcast sans épisode « Ce podcast n'a plus d'épisode. »
+
 ### Redémarrer et éteindre
 
 Ces deux commandes demandent confirmation : « Vraiment redémarrer le lapin ? », avec les boutons
-**Oui, redémarrer** et **Non**. La question vaut 2 minutes : passé ce délai, ou pour une
+**Oui, redémarrer** et **Non** (pour l'arrêt : « Vraiment éteindre le lapin ? » et
+**Oui, éteindre**). La question vaut 2 minutes : passé ce délai, ou pour une
 ancienne question, le bot répond « Demande expirée, recommence la commande. »
 
 Attention : une fois éteint, le lapin ne se rallume qu'en le débranchant puis en le
@@ -142,7 +155,7 @@ renvoie-le avec /message. » Rien n'est envoyé avant le choix du ton.
 Le message passe par le serveur de messages, qui le transforme en parole avec une voix de
 synthèse neutre ; le lapin destinataire le dit à sa prochaine relève (toutes les 5 minutes par
 défaut). Si le lapin n'est pas inscrit sur un serveur, le bot répond : « Ce lapin n'est pas
-enrôlé sur un serveur de messages (carte Messages de sa page Services). » Voir
+enrôlé sur un serveur de messages (carte Messages de sa page d'accueil). » Voir
 [Messages](messages.md).
 
 ### L'état de santé : /etat

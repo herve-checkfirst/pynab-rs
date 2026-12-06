@@ -154,7 +154,9 @@ command = {
 played = first.response(command)
 check(
     "command",
-    played.get("status") == "ok" and played.get("request_id") == "c1",
+    played.get("status") == "error"
+    and played.get("class") == "SoundError"
+    and played.get("request_id") == "c1",
     played,
 )
 expired = first.response(

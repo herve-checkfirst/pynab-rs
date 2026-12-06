@@ -16,6 +16,7 @@ pub mod micro;
 pub mod mqtt;
 pub mod nabblockly;
 pub mod nabz;
+pub mod podcasts;
 pub mod rfid;
 pub mod system;
 pub mod tags;

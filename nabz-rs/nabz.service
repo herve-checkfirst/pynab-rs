@@ -33,6 +33,8 @@ MemoryMax=64M
 # Messages reçus et vœux synthétisés (dossiers appartenant à nabz).
 ReadWritePaths=/opt/pynab/nabmessagesd/sounds/nabmessagesd/received
 ReadWritePaths=/opt/pynab/nabbirthdayd/sounds/nabbirthdayd/voices
+# Épisodes des podcasts (créé par installer-paquet.sh ; « - » : nabz démarre même sans lui).
+ReadWritePaths=-/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes
 
 [Install]
 WantedBy=multi-user.target

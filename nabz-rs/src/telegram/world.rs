@@ -11,7 +11,7 @@ use tokio_postgres::Client;
 use super::api::{Api, Buttons};
 use super::bot::World;
 use super::health;
-use crate::actions::WeatherRefusal;
+use crate::actions::{PodcastRefusal, WeatherRefusal};
 use crate::choreographies::Library;
 use crate::db::enrolment;
 use crate::nabd::Nabd;
@@ -32,7 +32,7 @@ impl RealWorld {
         if enrolment.enrolled() {
             Ok(enrolment)
         } else {
-            Err("Ce lapin n'est pas enrôlé sur un serveur de messages (carte Messages de sa page Services).".to_owned())
+            Err("Ce lapin n'est pas enrôlé sur un serveur de messages (carte Messages de sa page d'accueil).".to_owned())
         }
     }
 }
@@ -61,6 +61,25 @@ impl World for RealWorld {
         if let Err(error) = self.nabd.send(&packet).await {
             tracing::error!(%error, "sending to nabd");
         }
+    }
+
+    async fn podcasts(&mut self) -> Result<Vec<(i32, String)>, String> {
+        crate::actions::podcasts(&self.db)
+            .await
+            .map_err(|_| "Je n'arrive pas à lire les podcasts du lapin.".to_owned())
+    }
+
+    async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String> {
+        crate::actions::podcast(&self.db, feed_id, expiration)
+            .await
+            .map_err(|refusal| {
+                match refusal {
+                    PodcastRefusal::Unreadable => "Je n'arrive pas à lire les podcasts du lapin.",
+                    PodcastRefusal::Unknown => "Ce podcast n'est plus suivi par le lapin.",
+                    PodcastRefusal::NotDownloaded => "Ce podcast n'a plus d'épisode.",
+                }
+                .to_owned()
+            })
     }
 
     async fn say_weather(&mut self) -> Result<(), String> {

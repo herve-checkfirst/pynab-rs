@@ -16,8 +16,11 @@ mod http;
 mod messages;
 mod mqtt;
 mod nabd;
+mod podcasts;
 mod services;
 mod telegram;
+#[cfg(test)]
+mod testdb;
 mod voice;
 
 use std::io::IsTerminal;
@@ -115,6 +118,14 @@ async fn run() -> Result<()> {
         )),
     );
     start(
+        "podcasts",
+        Box::pin(podcasts::run(
+            Arc::clone(&db),
+            Arc::clone(&nabd),
+            reload.clone(),
+        )),
+    );
+    start(
         "messages",
         Box::pin(messages::run(
             Arc::clone(&db),
@@ -168,7 +179,10 @@ async fn run() -> Result<()> {
             reload.clone(),
         )),
     );
-    start("books", Box::pin(services::interactive::books()));
+    start(
+        "books",
+        Box::pin(services::interactive::books(Arc::clone(&db))),
+    );
     start(
         "mastodon",
         Box::pin(services::mastodon::run(Arc::clone(&db), reload.clone())),
