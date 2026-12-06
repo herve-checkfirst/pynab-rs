@@ -20,8 +20,10 @@
 #  5. PostgreSQL : rôle et base pynab ; accès par la socket locale en « peer », les
 #     utilisateurs du système nabz, nabweb et root étant associés au rôle pynab (carte nabz de
 #     pg_ident.conf) ;
-#  6. données (sons et chorégraphies) dans /opt/pynab ;
-#  7. programmes (installer-paquet.sh), schéma de la base (nabweb-rs migrate) ;
+#  6. programmes (installer-paquet.sh), schéma de la base (nabweb-rs migrate) ;
+#  7. données (sons et chorégraphies) dans le dossier des données, /opt/nabz/donnees ; après
+#     les programmes, parce que sur un lapin qui aurait encore /opt/pynab, installer-paquet.sh
+#     déménage d'abord ses données vers ce dossier ;
 #  8. services activés et démarrés, annonce Avahi ;
 #  9. Wi-Fi : nabz-wifi activé à la place de comitup (comitup, s'il est là, est désactivé, pas
 #     désinstallé).
@@ -59,9 +61,9 @@ fi
   echo "usage : $0 nabz-donnees-X.Y.Z.tar.gz (les sons, publiés avec la version)" >&2
   exit 2
 }
-# Chemin absolu des données, avant de changer de dossier.
-DONNEES=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-PUBLICATION=$(dirname "$DONNEES")
+# Chemin absolu de l'archive des données, avant de changer de dossier.
+ARCHIVE_DONNEES=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+PUBLICATION=$(dirname "$ARCHIVE_DONNEES")
 cd "$(dirname "$0")"
 SOURCES=/opt
 # Pilotes compilés, ou Wi-Fi à basculer au prochain démarrage : redémarrage demandé à la fin.
@@ -97,8 +99,8 @@ echo "clé publique de l'archive : $(sha256sum share/nabz-upgrade/signature-vers
   exit 1
 }
 echo "signature de SHA256SUMS vérifiée"
-grep -q "  $(basename "$DONNEES")\$" "$PUBLICATION/SHA256SUMS" || {
-  echo "$(basename "$DONNEES") absente de SHA256SUMS" >&2
+grep -q "  $(basename "$ARCHIVE_DONNEES")\$" "$PUBLICATION/SHA256SUMS" || {
+  echo "$(basename "$ARCHIVE_DONNEES") absente de SHA256SUMS" >&2
   exit 1
 }
 # Les archives présentes (celle des programmes peut avoir été déballée ailleurs).
@@ -202,19 +204,17 @@ if [ "$(psql_postgres "SELECT 1 FROM pg_database WHERE datname = 'pynab'")" != 1
   psql_postgres "CREATE DATABASE pynab OWNER=pynab LC_COLLATE='C' LC_CTYPE='C' ENCODING='UTF-8' TEMPLATE template0"
 fi
 
-echo "== Données (sons, chorégraphies)"
-install -d /opt/pynab
-tar -C /opt/pynab --no-same-owner -xzf "$DONNEES"
-# Messages reçus et vœux synthétisés : écrits par nabz.
-for dossier in nabmessagesd/sounds/nabmessagesd/received nabbirthdayd/sounds/nabbirthdayd/voices; do
-  install -d "/opt/pynab/$dossier"
-  chown -R nabz:nabz "/opt/pynab/$dossier"
-done
-
 echo "== Programmes"
 ./installer-paquet.sh .
 rm -f /etc/nginx/sites-enabled/default
 /opt/nabz/bin/nabweb-rs migrate
+
+echo "== Données (sons, chorégraphies)"
+tar -C /opt/nabz/donnees --no-same-owner -xzf "$ARCHIVE_DONNEES"
+# Messages reçus et vœux synthétisés : dossiers créés à nabz par installer-paquet.sh ; l'archive
+# y dépose des fichiers (.gitkeep), rendus à nabz.
+chown -R nabz:nabz /opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received \
+  /opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 
 echo "== Services"
 systemctl enable nabboot.service nabz-upgrade-reprise.service nabd-rs.service nabz.service \
@@ -225,8 +225,9 @@ systemctl restart nginx
 for service in nabweb.socket nabd-rs.service nabz.service; do
   systemctl start "$service"
 done
-if [ ! -f /etc/avahi/services/pynab.service ]; then
-  cat > /etc/avahi/services/pynab.service <<'FIN'
+# L'annonce du lapin (http sur le port 80) ; celle de pynab, si elle existe, en tient lieu.
+if [ ! -f /etc/avahi/services/nabz.service ] && [ ! -f /etc/avahi/services/pynab.service ]; then
+  cat > /etc/avahi/services/nabz.service <<'FIN'
 <?xml version="1.0" standalone='no'?><!--*-nxml-*-->
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <service-group>

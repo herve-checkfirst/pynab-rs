@@ -2,9 +2,10 @@
 # installer-paquet.sh (à la place de celle de Django). Démarrée à la demande par
 # nabweb.socket (LISTEN_FDS), sous l'utilisateur nabweb, arrêtée après NABWEB_IDLE_EXIT_S
 # secondes sans requête ; actions privilégiées par sudo (nabweb.sudoers). Pas de section
-# [Install] : c'est nabweb.socket qui est activé. Les sons des applications sont lus dans
-# /opt/pynab (NABWEB_ROOT, valeur par défaut), les fichiers statiques servis par nginx depuis
-# /opt/nabz/share/nabweb/static. Le mot de passe se règle une fois, en root :
+# [Install] : c'est nabweb.socket qui est activé. Les sons des services sont lus dans le dossier
+# des données, /opt/nabz/donnees (NABWEB_DATA_DIR, valeur par défaut), les fichiers statiques
+# servis par nginx depuis /opt/nabz/share/nabweb/static. Le mot de passe se règle une fois, en
+# root :
 # /opt/nabz/bin/nabweb-rs password
 [Unit]
 Description=Nabaztag web server (nabweb-rs)

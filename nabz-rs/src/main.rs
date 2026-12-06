@@ -3,10 +3,10 @@
 //! Replaces, in one process, the Python daemons of pynab: our own services
 //! (nabtelegramd, nabmessagesd, nabbirthdayd) and the upstream ones (clock,
 //! weather, air quality, tai chi, surprises, radio, webhook, IFTTT, Magic 8
-//! Ball, interactive books, Mastodon). Their
-//! settings cards stay in the Django interface of pynab: the daemon reads
-//! and writes the same PostgreSQL tables, and speaks to nabd with the same
-//! JSON protocol.
+//! Ball, interactive books, Mastodon). Their settings cards are in
+//! nabweb-rs, which writes the same PostgreSQL tables as pynab's Django
+//! interface did: the daemon reads and writes them, and speaks to nabd with
+//! the same JSON protocol.
 
 mod actions;
 mod birthdays;

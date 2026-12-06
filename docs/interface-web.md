@@ -67,7 +67,7 @@ Relancez en root sur le lapin la commande du premier mot de passe,
 | Page (menu) | Contenu |
 |---|---|
 | Accueil | La configuration générale du lapin : « Langue et mot de passe », Horloge (fuseau, coucher, réveil), et ses liens avec l'extérieur : Messages (inscription au serveur de messages), Telegram, MQTT et Home Assistant. |
-| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, podcasts, anniversaires, Mastodon (mariage de lapins), nabblockly. La radio et le webhook se règlent tag par tag, dans la page NFC. |
+| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, podcasts, anniversaires, Mastodon (mariage de lapins), nabblockly, puis une carte par [application tierce](applications-tierces.md) installée (le Sudoku). La radio et le webhook se règlent tag par tag, dans la page NFC. |
 | NFC | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). |
 | Chorégraphies | Composer une danse des LED et des oreilles, la voir dans la page et la jouer sur le lapin. |
 | Information système | Le lapin, son système et son matériel ; tests des LED et des oreilles ; boutons **Redémarrer** et **Arrêter** ; le lien vers la page Micro. |
@@ -89,16 +89,18 @@ Pages et cartes nouvelles ou refaites, chacune décrite à part :
 - **Carte Podcasts** : voir [Podcasts](podcasts.md).
 - **Carte MQTT et Home Assistant** : voir [MQTT](mqtt.md).
 - **Carte nabblockly** : voir ci-dessous.
+- **Cartes des applications tierces** : voir ci-dessous.
 
 ## nabblockly
 
 nabblockly est un jeu de programmation par blocs, comme Scratch : depuis un navigateur, on
 assemble des blocs pour faire bouger les oreilles du lapin, le faire parler et allumer ses
-LED. C'est une application à part (dans `/opt/pynab/nabblockly`), qui sert sa propre page sur
+LED. C'est une application à part (dans `/opt/nabz/donnees/nabblockly`), qui sert sa propre page sur
 le port 8080 du lapin. Quand il tourne, il occupe environ 30 Mo de la mémoire du lapin, qui
 n'en a que 477 Mo : c'est pourquoi **il est arrêté par défaut**, y compris au démarrage du lapin.
 
-La carte **nabblockly**, sur la page Services, montre son état : **En marche** ou
+La carte **nabblockly**, sur la page Services, montre son état : **En marche** (le programme
+tourne) ou
 **Arrêté**, et s'il démarre ou non avec le lapin. Arrêté et sans démarrage avec le lapin est
 l'état normal.
 
@@ -118,6 +120,15 @@ Quand le lapin ouvre son point d'accès Wi-Fi (voir [Wi-Fi](wifi.md)), nabz-wifi
 nabblockly ; il le relance une fois le lapin reconnecté, seulement s'il était démarré par la
 carte (activé au démarrage).
 
+## Les applications tierces
+
+Chaque [application tierce](applications-tierces.md) installée (le [Sudoku](sudoku.md), livré
+avec nabz) a sa carte sur la page Services, construite à partir de son manifeste : nom,
+description et version, état, boutons **Démarrer** et **Arrêter**, et, quand elle est démarrée,
+le lien **Ouvrir <nom>** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non
+« En marche » comme nabblockly : *Démarrée* veut dire que sa socket écoute, son programme ne
+tournant que pendant qu'on s'en sert. Démarrer et arrêter passent par l'outil `nabweb-appli`
+(sudo), qui vérifie le nom contre les applications installées.
 
 ## Les autres changements
 
@@ -142,5 +153,5 @@ voulues avec Django ».
   contre les requêtes intersites).
 - L'interface tourne sous un utilisateur à elle, sans droits d'administration ; ses quelques
   actions privilégiées (volume, fuseau horaire, rechargement des services, mise à jour, mot de
-  passe, démarrage et arrêt de nabblockly) passent par des règles sudo
+  passe, démarrage et arrêt de nabblockly et des applications tierces) passent par des règles sudo
   limitées.

@@ -30,11 +30,12 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 # Plafond mémoire : les réponses HTTP sont bornées, nabz tient largement dedans.
 MemoryMax=64M
-# Messages reçus et vœux synthétisés (dossiers appartenant à nabz).
-ReadWritePaths=/opt/pynab/nabmessagesd/sounds/nabmessagesd/received
-ReadWritePaths=/opt/pynab/nabbirthdayd/sounds/nabbirthdayd/voices
+# Messages reçus et vœux synthétisés (dossiers appartenant à nabz), dans le dossier des
+# données (/opt/nabz/donnees).
+ReadWritePaths=/opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received
+ReadWritePaths=/opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 # Épisodes des podcasts (créé par installer-paquet.sh ; « - » : nabz démarre même sans lui).
-ReadWritePaths=-/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes
+ReadWritePaths=-/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
 
 [Install]
 WantedBy=multi-user.target

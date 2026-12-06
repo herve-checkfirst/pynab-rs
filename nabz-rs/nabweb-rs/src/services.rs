@@ -1,8 +1,9 @@
 //! The services of the rabbit and their cards. The Home page holds the
 //! general settings of the rabbit (its clock, its links with the outside:
 //! message server, Telegram, MQTT), the Services page what it does. Born
-//! from the `__init__.py` of pynab's applications (priority, page, name in
-//! the NFC page); the pages are nabz's own since Django is gone.
+//! from the applications of pynab, their priority, page and name in the NFC
+//! page (pynab: nab*/__init__.py); the pages are nabz's own since Django is
+//! gone.
 
 /// Page that shows the settings card of a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

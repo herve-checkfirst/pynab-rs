@@ -267,7 +267,8 @@ systemctl restart nabd-rs                     # les fichiers sont cherchés au d
 ```
 
 Les sons `asr/listen.mp3`, `asr/acquired.mp3` et `asr/failed/*.mp3` sont ceux de pynab
-(`/opt/pynab/nabd/sounds/`), déjà sur le lapin. Pour changer de modèle, remplacer `kws.onnx` et
-`kws.json` ensemble (les classes doivent correspondre aux sorties) : nabz-kws les relit à chaque
-écoute, sans redémarrer nabd-rs. Le redémarrage n'est utile qu'à la première installation :
-nabd-rs ne cherche les fichiers qu'à son démarrage, et sans eux laisse l'appui long aux services.
+(`/opt/nabz/donnees/nabd/sounds/`), déjà sur le lapin. Pour changer de modèle, remplacer
+`kws.onnx` et `kws.json` ensemble (les classes doivent correspondre aux sorties) : nabz-kws les
+relit à chaque écoute, sans redémarrer nabd-rs. Le redémarrage n'est utile qu'à la première
+installation : nabd-rs ne cherche les fichiers qu'à son démarrage, et sans eux laisse l'appui
+long aux services.

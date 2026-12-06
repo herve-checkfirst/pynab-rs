@@ -7,9 +7,10 @@ use std::time::Duration;
 /// Where nabweb-rs finds what it needs.
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// Data of the applications (`NABWEB_ROOT`): their sounds
-    /// (`<app>/sounds/`), where pynab installed them.
-    pub root: PathBuf,
+    /// The data directory (`NABWEB_DATA_DIR`): the sounds and
+    /// choreographies of the services (`<service>/sounds/`…), the saved
+    /// choreographies (`nabchor/`) and the remembered tags (`nabtags/`).
+    pub data_dir: PathBuf,
     /// Static files (`NABWEB_STATIC`), served by nginx under `/static/`:
     /// `<app>/…`, from `static/` of this crate.
     pub static_dir: PathBuf,
@@ -34,10 +35,14 @@ pub struct Settings {
     /// Where `nabz-upgrade` wrote it up to 0.1.1: an upgrade from these
     /// versions runs the old script, which still writes there.
     pub old_upgrade_log: PathBuf,
-    /// `systemctl`, asked for the state of nabblockly without privilege
+    /// `systemctl`, asked for the state of nabblockly and of the
+    /// third-party applications without privilege
     /// (no variable: tests only). The privileged commands keep
     /// `/bin/systemctl`, the path of the sudo rules.
     pub systemctl: PathBuf,
+    /// Folders of the third-party applications, `<name>/manifeste.json`
+    /// (no variable: tests only; see `crate::applis`).
+    pub applis_dir: PathBuf,
     /// nabd (`NABWEB_NABD`).
     pub nabd: String,
     /// Stop after this long without requests (`NABWEB_IDLE_EXIT_S`, 0:
@@ -56,7 +61,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            root: PathBuf::from("/opt/pynab"),
+            data_dir: PathBuf::from(nabtags::DATA_DIR),
             static_dir: PathBuf::from("/opt/nabz/share/nabweb/static"),
             database: "host=/var/run/postgresql user=pynab dbname=pynab".to_owned(),
             secret_key_file: PathBuf::from("/etc/pynab/secret_key"),
@@ -67,6 +72,7 @@ impl Default for Settings {
             upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
             old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
             systemctl: PathBuf::from("/bin/systemctl"),
+            applis_dir: PathBuf::from("/opt/nabz/applis"),
             nabd: "127.0.0.1:10543".to_owned(),
             idle_exit: None,
             sudo: vec!["sudo".to_owned(), "-n".to_owned()],
@@ -80,10 +86,21 @@ impl Default for Settings {
 impl Settings {
     /// Defaults, replaced by the `NABWEB_*` variables that are set.
     pub fn from_env() -> anyhow::Result<Settings> {
+        Settings::from_vars(|name| std::env::var(name).ok())
+    }
+
+    /// Defaults, replaced by the variables `var` gives (empty: unset).
+    fn from_vars(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Settings> {
         let mut settings = Settings::default();
-        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-        if let Some(root) = var("NABWEB_ROOT") {
-            settings.root = root.into();
+        let var = |name: &str| var(name).filter(|value| !value.is_empty());
+        // The data directory was `NABWEB_ROOT` (/opt/pynab) up to 0.1.3: an
+        // override still setting it must not leave nabweb-rs serving another
+        // folder than nabd and nabz.
+        if var("NABWEB_ROOT").is_some() {
+            anyhow::bail!("NABWEB_ROOT was renamed NABWEB_DATA_DIR: set that one instead");
+        }
+        if let Some(directory) = var("NABWEB_DATA_DIR") {
+            settings.data_dir = directory.into();
         }
         if let Some(directory) = var("NABWEB_STATIC") {
             settings.static_dir = directory.into();
@@ -113,5 +130,55 @@ impl Settings {
             settings.idle_exit = (seconds > 0).then(|| Duration::from_secs(seconds));
         }
         Ok(settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    use super::Settings;
+
+    fn with(vars: &[(&str, &str)]) -> anyhow::Result<Settings> {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        Settings::from_vars(|name| vars.get(name).cloned())
+    }
+
+    #[test]
+    fn data_directory() -> anyhow::Result<()> {
+        assert_eq!(with(&[])?.data_dir, Path::new(nabtags::DATA_DIR));
+        let set = with(&[("NABWEB_DATA_DIR", "/srv/donnees")])?;
+        assert_eq!(set.data_dir, Path::new("/srv/donnees"));
+        // Empty: unset, as systemd's `Environment=NAME=`.
+        assert_eq!(
+            with(&[("NABWEB_DATA_DIR", "")])?.data_dir,
+            Path::new(nabtags::DATA_DIR)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn old_name_of_the_data_directory_refused() {
+        for vars in [
+            &[("NABWEB_ROOT", "/opt/pynab")][..],
+            &[
+                ("NABWEB_ROOT", "/opt/pynab"),
+                ("NABWEB_DATA_DIR", "/opt/nabz/donnees"),
+            ],
+        ] {
+            let error = with(vars).map(|_| ()).err().map(|error| error.to_string());
+            assert!(
+                error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("renamed NABWEB_DATA_DIR")),
+                "{error:?}"
+            );
+        }
+        // Set but empty: as unset.
+        assert!(with(&[("NABWEB_ROOT", "")]).is_ok());
     }
 }

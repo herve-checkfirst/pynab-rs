@@ -1,12 +1,12 @@
 //! Translations: English source texts, French from the catalogs embedded at
 //! compile time (`build.rs`). The language is the rabbit's
-//! (`nabd_config.locale`), as with Django's `nabweb/middleware/locale.py`.
+//! (`nabd_config.locale`), as with Django (pynab: nabweb/middleware/locale.py).
 
 use askama::filters::HtmlSafeOutput;
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
-/// Languages offered on the home page (`LANGUAGES` of `nabweb/settings.py`):
+/// Languages offered on the home page (pynab: `LANGUAGES`, nabweb/settings.py):
 /// locale and English name, translated on display.
 pub const LANGUAGES: [(&str, &str); 8] = [
     ("fr_FR", "French"),
@@ -19,7 +19,7 @@ pub const LANGUAGES: [(&str, &str); 8] = [
     ("pt_BR", "Brazilian Portuguese"),
 ];
 
-/// Locale of the rabbit when none is saved (`nabd/i18n.py`).
+/// Locale of the rabbit when none is saved (pynab: nabd/i18n.py).
 pub const DEFAULT_LOCALE: &str = "fr_FR";
 
 /// Language of the pages: only French has catalogs, every other language
@@ -282,6 +282,15 @@ mod tests {
             "Erreur inconnue du serveur"
         );
         assert_eq!(Lang::French.gettext("Check now"), "Vérifier maintenant");
+    }
+
+    #[test]
+    fn message_ids_beyond_ascii() {
+        // The modal of base.html during an upgrade: "…", not "...".
+        assert_eq!(
+            Lang::French.gettext("Please wait while upgrading nabz…"),
+            "Mise à jour de nabz en cours, patientez…"
+        );
     }
 
     #[test]

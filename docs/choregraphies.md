@@ -77,13 +77,13 @@ La deuxième carte de la page garde les chorégraphies sur le lapin.
     rien (à réécrire avec une autre).
 
 Le lapin garde au plus 100 chorégraphies. Elles sont dans
-`/opt/pynab/nabchor/choreographies/nabchor/` : pour chacune, le fichier `.chor` que joue le
-lapin, sa version en boucle dans `boucle/`, et un fichier `.json` (le titre et la frise) pour
+`/opt/nabz/donnees/nabchor/choreographies/nabchor/` : pour chacune, le fichier `.chor` que joue
+le lapin, sa version en boucle dans `boucle/`, et un fichier `.json` (le titre et la frise) pour
 la rouvrir dans la page. Les choix de la carte suivante et des tags NFC (200 au plus) sont dans
-`/opt/pynab/nabchor/etat/usages.json`. Les mises à jour de nabz n'y touchent pas. Chaque
+`/opt/nabz/donnees/nabchor/etat/usages.json`. Les mises à jour de nabz n'y touchent pas. Chaque
 fichier est écrit à côté, forcé sur la carte SD, puis renommé : une coupure de courant laisse
-l'ancien ou le nouveau, jamais un fichier à moitié écrit. Si `usages.json` devient illisible,
-la page le dit et n'écrit plus rien par-dessus, pour ne pas perdre les choix.
+l'ancien ou le nouveau, jamais un fichier à moitié écrit. Si `usages.json` devient illisible, la
+page le dit et n'écrit plus rien par-dessus, pour ne pas perdre les choix.
 
 ## Quand le lapin danse
 
@@ -134,10 +134,10 @@ vérifie et le traduit au format binaire des chorégraphies de pynab (format « 
 oreilles), puis le passe à `nabd-rs` dans une commande. La version en boucle finit par un saut
 inconditionnel vers la première étape (code 18 du format). Le modèle, son encodage et tout ce
 que `nabweb-rs` (qui écrit) et `nabz` (qui lit) doivent comprendre de la même façon (noms,
-moments, chemins, `usages.json`) sont dans une petite bibliothèque commune,
-`nabz-rs/nabchor`. Les services lisent `usages.json` au moment de jouer
-(`nabz-rs/src/choreographies.rs`) ; les tags NFC « Chorégraphie » portent le numéro
-d'application 14, propre à nabz. Seuls les dossiers `choreographies/nabchor` et `etat`
-appartiennent au service web : `nabd-rs`, qui tourne en root, cherche chaque son et chaque
-chorégraphie dans tous les dossiers de `/opt/pynab`, et n'y suit pas un lien qui en sort. Le
-détail est dans [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) (« Chorégraphies »).
+moments, chemins, `usages.json`) sont dans une petite bibliothèque commune, `nabz-rs/nabchor`.
+Les services lisent `usages.json` au moment de jouer (`nabz-rs/src/choreographies.rs`) ; les
+tags NFC « Chorégraphie » portent le numéro d'application 14, propre à nabz. Seuls les dossiers
+`choreographies/nabchor` et `etat` appartiennent au service web : `nabd-rs`, qui tourne en root,
+cherche chaque son et chaque chorégraphie dans tous les dossiers de `/opt/nabz/donnees`, et n'y
+suit pas un lien qui en sort. Le détail est dans
+[nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) (« Chorégraphies »).

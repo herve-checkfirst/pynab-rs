@@ -1,4 +1,4 @@
-//! Card of the Telegram bot (`nabtelegramd/views.py`): its token (checked
+//! Card of the Telegram bot (pynab: nabtelegramd/views.py): its token (checked
 //! with `getMe`), the paired accounts, and one-time pairing codes. The bot
 //! itself runs in nabz.
 

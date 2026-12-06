@@ -14,7 +14,10 @@ with keyword voice commands and a few extra services, for a fraction of the memo
 |---|---|---|
 | nabd (hardware, protocol) | 157 MB with voice, 18 MB without | **2.3 MB** (`nabd-rs`) |
 | The services (clock, weather, radio...) | ≈ 239 MB, 14 processes | **4 MB**, one process (`nabz`) |
-| Pi Zero RAM used (477 MB) | ≈ 350 MB, swap full | **≈ 60 MB** |
+| Pi Zero RAM used (477 MB) | ≈ 350 MB, swap full | **≈ 70 MB** |
+
+The RAM used is the figure shown by the `/etat` command of the [Telegram](docs/en/telegram.md)
+bot: total memory minus available memory.
 
 **Documentation for rabbit owners is in [docs/en/](docs/en/README.md)**: web interface and
 password, microphone tuning, Telegram, voice commands, messages, birthdays, podcasts, Wi-Fi,
@@ -35,6 +38,9 @@ original f-laurens base.
   ([docs](docs/en/messages.md)), birthdays ([docs](docs/en/anniversaires.md)), podcasts
   ([docs](docs/en/podcasts.md)).
 - **Wi-Fi through `nabz-wifi`** instead of comitup ([docs](docs/en/wifi.md)).
+- **Third-party applications**: programs that add their own page to the rabbit, protected by
+  the interface password, starting with a **Sudoku** the rabbit plays along with
+  ([docs](docs/en/applications-tierces.md), [Sudoku](docs/en/sudoku.md)).
 - **Signed upgrades** from published releases, with automatic rollback and resumption after a
   power cut ([docs](docs/en/mise-a-jour.md)).
 - Fixes made along the way (pynab bugs): tomorrow's weather announces tomorrow's maximum; tai chi
@@ -56,6 +62,7 @@ original f-laurens base.
 | `nabboot.service` | Rust (`nabd-rs boot`) | The LEDs at boot and shutdown, the NFC reader driver. |
 | `nabz-upgrade` | sh | Upgrades from published, signed releases, with automatic rollback. |
 | PostgreSQL | | The settings, shared by `nabweb-rs` (which writes) and `nabz` (which reads). |
+| `nabz-sudoku` | Rust | The [Sudoku](docs/en/sudoku.md), first [third-party application](docs/en/applications-tierces.md): page under `/applis/sudoku/`, protected by the interface password, without privileges (`DynamicUser`), stopped by default, started from the Services page. |
 | NabBlockly | Erlang | Block programming of choreographies ([separate repository](https://github.com/pguyot/nabblockly), port 8080). |
 
 When a settings card is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUSR1 to
@@ -66,11 +73,14 @@ When a settings card is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUS
 | Directory | Contents |
 |---|---|
 | `docs/` | Documentation for rabbit owners. |
-| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `ws281x-sys/`) and `paquet/` (release archive, installation, upgrade, Python removal). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
-| `nab*/sounds`, `nab*/choreographies` | The services' sounds and choreographies, installed in `/opt/pynab/<app>/` (read by `nabd-rs`, `nabz` and `nabweb-rs`). |
-| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | The old Django interface, kept **only as a reference**: its migrations are the source of the schema's starting point (`nabz-rs/nabweb-rs/migrations/reference-django.sh`), and `nabz-rs/nabweb-rs/test-web.sh` uses it to check that a rabbit installed with pynab is adopted. The nabz interface has not followed it since 0.1.2. None of this goes on the rabbit. |
-| `comitup-callback.sh` | The comitup (Wi-Fi) callback, as long as comitup is installed; `nabz-wifi` does what it did by itself. |
+| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `ws281x-sys/`), the third-party applications (`applis/`) and `paquet/` (release archive, installation, upgrade, Python removal). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
+| `donnees/` | The services' sounds and choreographies (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installed in the rabbit's data directory, `/opt/nabz/donnees/<service>/` (read by `nabd-rs`, `nabz` and `nabweb-rs`). |
+| `nabz-voix/` | The message server (Python, Docker): it turns texts into speech for the Messages service. See [nabz-voix/README.en.md](nabz-voix/README.en.md). |
+| `comitup-callback.sh` | The comitup (Wi-Fi) callback, kept on the rabbit as long as comitup is installed or `/etc/nabz-wifi.conf` calls it; `nabz-wifi` now does its job itself. |
 | `PROTOCOL.md`, `PROTOCOL.en.md` | The JSON protocol between `nabd-rs` and the services. |
+| `pyproject.toml` | The `ruff` configuration for the Python code that remains, outside the rabbit. |
+| `outils/` | Repository tools: export of the public repository (`export-public.sh`), generation of the error sounds (`sons-erreur.py`). Not in the public repository. |
+| `.forgejo/` | CI of the private forge (checks on every push, releases). Not in the public repository, which has its own. |
 
 ## Hardware
 
@@ -93,7 +103,8 @@ The Maker Faire 2018 board (no microphone, no NFC) has not been tested.
 - **Rabbit installed with pynab**: the switch is done piece by piece, each with its own way back
   (see [docs/en/installation.md](docs/en/installation.md) and
   [nabz-rs/README.en.md](nabz-rs/README.en.md), "Deploying"); once everything is validated,
-  `retrait-python.sh` removes Python, Django and their units, keeping the data.
+  `retrait-python.sh` removes Python, Django and their units (all of `/opt/pynab`), keeping the
+  data, which an upgrade from 0.1.3 or earlier moved to `/opt/nabz/donnees`.
 
 ## Building and testing
 
@@ -106,8 +117,9 @@ cd nabz-rs
 ./build.sh clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
 ./build.sh fmt --all
 ./test-armv6.sh                                         # ARMv6 binaries under qemu (arm1176)
-nabweb-rs/test-web.sh                                   # database, schema, adoption of a Django database
+nabweb-rs/test-web.sh                                   # database, schema, adoption of a pynab database
 nabweb-rs/test-bascule.sh                               # interface switchover, dry run
+nabweb-rs/test-nginx.sh                                 # nginx site of the third-party applications (nginx 1.18)
 nabz-wifi/test-bascule.sh                               # Wi-Fi switchover, dry run
 paquet/test-paquet.sh                                   # archive and upgrade, dry run
 ```
@@ -119,8 +131,10 @@ other Raspberry Pis.
 
 `nabz-rs/nabd-rs/tests/protocole.py` checks the protocol against a `nabd-rs` started on the
 server, with no hardware. CI checks every push: formatting, clippy, tests, ARMv6 build and a run
-under qemu on the Rust side; `ruff check` for the remaining Python (Django reference,
-`nabz-rs/kws/entrainer.py`). The Django tests were removed along with the Python on the rabbit.
+under qemu on the Rust side; `ruff check` for the remaining Python (`nabz-rs/kws/entrainer.py`,
+`protocole.py`, `outils/`). Django and pynab's Python code left the repository after 0.1.3: the
+tests (`test-web.sh`) use a frozen snapshot of the database Django created on a rabbit instead
+(`nabz-rs/nabweb-rs/migrations/reference-pynab.sql`); the `python` branch still has them.
 
 ## Branches
 

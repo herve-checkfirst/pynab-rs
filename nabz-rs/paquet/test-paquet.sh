@@ -23,7 +23,27 @@
 #    jour à la fois ;
 #  - modèle des commandes vocales facultatif : paquet sans modèle, mise à jour et retour
 #    arrière qui gardent le modèle installé ;
-#  - retrait-python.sh à blanc (comitup-callback.sh gardé si nabz-wifi l'appelle) ;
+#  - applications tierces (le Sudoku) : dossier, unités, outil sudo posés, rien d'activé ni de
+#    démarré ; programme relancé seulement s'il tourne ; arrêté puis retiré au retour arrière ;
+#  - déménagement des données de /opt/pynab vers /opt/nabz/donnees, depuis un lapin en 0.1.3
+#    dont le nabz-upgrade est celui de la 0.1.3 (essais/nabz-upgrade-0.1.3, tel que publié),
+#    le vrai chemin : propriétaires, droits et liens gardés (sons des services à root), liens
+#    absolus de NabBlockly réécrits et seulement eux (liens piégés ailleurs, fin de ligne dans
+#    un nom, dossier intermédiaire en lien, « .. »), liens qui ne mènent nulle part et
+#    /opt/pynab dans NabBlockly signalés (noms sans caractères de contrôle, dossiers de nabz et
+#    nabweb jamais parcourus) ; nabz et nabweb arrêtés avant, socket de nabweb relancée après,
+#    NabBlockly relancé une fois la mise à jour finie, depuis le dossier qui existe alors (faux
+#    systemctl qui refuse un programme absent ; pas un NabBlockly arrêté exprès) ; refus sans
+#    rien changer : destination déjà prise, dossier à déménager ou arbre de NabBlockly
+#    modifiable par d'autres, place insuffisante pour la copie ; à blanc sans root ;
+#    retour arrière par la 0.1.3 (échec de l'installateur ou des services), coupure entre deux
+#    déménagements (reprise par la 0.1.3), coupure après la pose du nouveau nabz-upgrade
+#    (reprise par lui, ramener), reprise coupée, fenêtre restante (un épisode écrit après
+#    l'installation), trois mises à jour de suite (rotation de la copie) ;
+#  - retrait-python.sh à blanc (refus tant qu'une donnée vivante, un lien à sa place ou un
+#    lien vers /opt/pynab reste, ou qu'une mise à jour tourne ; données vérifiées encore juste
+#    avant de supprimer ; /opt/pynab retiré en entier, sauf comitup-callback.sh si nabz-wifi
+#    ou comitup l'appelle ; fichiers de /etc qui citent /opt/pynab signalés) ;
 #  - export-public.sh : un .chor binaire avec un motif interdit fait échouer l'export.
 #
 #   nabz-rs/paquet/test-paquet.sh
@@ -66,10 +86,12 @@ openssl genpkey -algorithm ed25519 -out cle.pem 2>/dev/null
 openssl pkey -in cle.pem -pubout -out cle.pub
 openssl genpkey -algorithm ed25519 -out autre.pem 2>/dev/null
 
-# Une archive 0.2.0 avec de faux binaires (nabweb-rs note ses appels ; migrate échoue si
-# « migrate-en-panne » existe, est lent si « migrate-lent » existe).
+# Une archive 0.2.0 avec de faux binaires (nabweb-rs note ses appels ; migrate écrit un
+# épisode si « migrate-ecrit » existe, puis échoue si « migrate-en-panne » existe, tue la mise
+# à jour (coupure de courant) si « migrate-coupe » existe, est lent si « migrate-lent »
+# existe).
 mkdir binaires
-for b in nabz nabd-rs nabz-kws nabz-wifi; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
+for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
 cat > binaires/nabweb-rs <<'FIN'
 #!/bin/sh
 if [ "$1" = verify-signature ]; then
@@ -77,6 +99,14 @@ if [ "$1" = verify-signature ]; then
   exit 0
 fi
 echo "$@" >> "$RACINE/appels"
+if [ -e "$RACINE/migrate-ecrit" ]; then
+  echo nouvel-episode > "$RACINE/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes/2.mp3"
+fi
+if [ -e "$RACINE/migrate-coupe" ]; then
+  exec 9>&-
+  pkill -KILL -f nabz-upgrade
+  exit 1
+fi
 if [ -e "$RACINE/migrate-lent" ]; then
   echo $$ > "$RACINE/migrate.pid"
   exec sleep 60
@@ -95,6 +125,11 @@ refuse "SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub $P/fabriquer-paquet.sh 0.2.0 bina
   "fabriquer sans le binaire nabz-wifi : refus"
 verifie "grep -q \"binaire absent : binaires/nabz-wifi\" sortie" "message du binaire absent"
 mv nabz-wifi.ecarte binaires/nabz-wifi
+mv binaires/nabz-sudoku nabz-sudoku.ecarte
+refuse "SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub $P/fabriquer-paquet.sh 0.2.0 binaires essai 2>sortie" \
+  "fabriquer sans le programme du Sudoku : refus"
+verifie "grep -q \"binaire absent : binaires/nabz-sudoku\" sortie" "message du programme absent"
+mv nabz-sudoku.ecarte binaires/nabz-sudoku
 fabriquer
 archive=forge/nabz-0.2.0-armv6.tar.gz
 verifie "[ -f $archive ] && grep -q \"  nabz-0.2.0-armv6.tar.gz\$\" forge/SHA256SUMS" "archive et SHA256SUMS"
@@ -111,9 +146,12 @@ verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des 
 verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu share/nabz-wifi/bascule.sh && contenu share/nabz-wifi/nabz-wifi.conf" \
   "nabz-wifi dans l archive : binaire, unité, bascule.sh, configuration"
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-wifi/bascule.sh | grep -q '^-rwxr-xr-x'" "bascule.sh exécutable dans l archive"
-verifie "contenu pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3 && contenu pynab/nabairqualityd/sounds/de_DE/nabairqualityd/no-data-error.mp3" \
+verifie "contenu applis/sudoku/manifeste.json && contenu systemd/nabz-appli-sudoku.socket && contenu systemd/nabz-appli-sudoku.service && contenu sbin/nabweb-appli" \
+  "Sudoku dans l archive : manifeste, unités, outil sudo"
+verifie "tar -tzvf $archive nabz-0.2.0/applis/sudoku/nabz-sudoku | grep -q '^-rwxr-xr-x'" "programme du Sudoku exécutable dans l archive"
+verifie "contenu donnees/nabweatherd/sounds/nabweatherd/no-data-error.mp3 && contenu donnees/nabairqualityd/sounds/de_DE/nabairqualityd/no-data-error.mp3" \
   "sons ajoutés (sons-paquet.txt) dans l archive"
-for chemin in ../etc/passwd nabweatherd/sounds/../../etc/x.mp3 nabweatherd/sounds/absent.mp3 nabweatherd/sounds/x.wav; do
+for chemin in ../etc/passwd donnees/nabweatherd/sounds/../../etc/x.mp3 donnees/nabweatherd/sounds/absent.mp3 donnees/nabweatherd/sounds/x.wav nabweatherd/sounds/nabweatherd/no-data-error.mp3; do
   echo "$chemin" > sons-refuses.txt
   refuse "SONS_PAQUET=$t/sons-refuses.txt SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub $P/fabriquer-paquet.sh 0.2.0 binaires essai 2>sortie" \
     "sons-paquet.txt : $chemin refusé"
@@ -124,8 +162,12 @@ mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
-verifie "grep -qx /opt/pynab/nabweatherd/sounds/de_DE/nabweatherd/no-data-error.mp3 liste" \
+verifie "grep -qx /opt/nabz/applis/sudoku liste && grep -qx /etc/systemd/system/nabz-appli-sudoku.socket liste && grep -qx /usr/local/sbin/nabweb-appli liste" \
+  "installer-paquet.sh --liste : les chemins du Sudoku (sauvegardés, retirés au retour)"
+verifie "grep -qx /opt/nabz/donnees/nabweatherd/sounds/de_DE/nabweatherd/no-data-error.mp3 liste" \
   "installer-paquet.sh --liste : les sons ajoutés (sauvegardés, retirés au retour)"
+verifie "contenu systemd/nabblockly.service.d/nabz.conf && grep -qx /etc/systemd/system/nabblockly.service.d/nabz.conf liste && ! grep -q '^/opt/pynab' liste" \
+  "surcharge de nabblockly.service dans l archive et la liste ; rien à déménager sans /opt/pynab"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
 cp $archive premiere.tar.gz
@@ -166,11 +208,36 @@ resommer() { (cd mod/nabz-0.2.0 && find . -type f ! -path ./SHA256SUMS -printf '
 mkdir outils
 cat > outils/systemctl <<'FIN'
 #!/bin/sh
-# is-active échoue si « en-panne » existe ; NRestarts monte à chaque lecture si « en-boucle »
-# existe ; is-enabled répond oui si « active-NOM » existe.
+# is-active échoue si « en-panne » ou « inactif-NOM » existe ; NRestarts monte à chaque
+# lecture si « en-boucle » existe ; is-enabled répond oui si « active-NOM » existe.
+# NabBlockly : daemon-reload charge son unité (la surcharge si elle est posée, sinon celle de
+# pynab) dans « nabblockly-chargee » ; start le refuse si le programme de l'unité chargée
+# n'existe pas, et note d'où il est parti.
 echo "systemctl $*" >> "$RACINE/appels"
+charger_nabblockly() {
+  unite=$RACINE/lib/systemd/system/nabblockly.service
+  surcharge=$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf
+  if [ -f "$surcharge" ]; then unite=$surcharge; fi
+  sed -n 's/^ExecStart=\([^ ]\{1,\}\).*/\1/p' "$unite" 2>/dev/null | tail -n 1 > "$RACINE/nabblockly-chargee"
+}
 case $1 in
-  is-active) [ ! -e "$RACINE/en-panne" ] ;;
+  daemon-reload) charger_nabblockly ;;
+  start)
+    case " $* " in
+      *" nabblockly.service "*)
+        [ -f "$RACINE/nabblockly-chargee" ] || charger_nabblockly
+        programme=$(cat "$RACINE/nabblockly-chargee")
+        if [ -n "$programme" ] && [ -x "$RACINE$programme" ]; then
+          echo "nabblockly démarré : $programme" >> "$RACINE/appels"
+        else
+          echo "nabblockly refusé : $programme" >> "$RACINE/appels"
+          exit 1
+        fi
+        ;;
+    esac
+    ;;
+  # « en-panne » touche les services jugés à l'étape 6, pas NabBlockly.
+  is-active) { [ ! -e "$RACINE/en-panne" ] || [ "$3" = nabblockly.service ]; } && [ ! -e "$RACINE/inactif-$3" ] ;;
   is-enabled) [ -e "$RACINE/active-$3" ] ;;
   show)
     n=$(cat "$RACINE/nrestarts" 2>/dev/null || echo 0)
@@ -185,8 +252,9 @@ cat > outils/nginx <<'FIN'
 FIN
 cat > outils/visudo <<'FIN'
 #!/bin/sh
-# visudo -c -q -f FICHIER : refuse si « visudo-refuse » existe. Sur un CIBLE.nouveau, si
-# « couper » existe, tue la mise à jour en cours (coupure de courant).
+# visudo -c -q -f FICHIER : refuse si « visudo-refuse » existe. Sur un CIBLE.nouveau (après
+# le déménagement), refuse si « visudo-refuse-nouveau » existe, et, si « couper » existe, tue
+# la mise à jour en cours (coupure de courant).
 case $4 in
   *.nouveau)
     if [ -e "$RACINE/couper" ]; then
@@ -195,6 +263,7 @@ case $4 in
       pkill -KILL -f 'nabz-upgrade|installer-paquet'
       exit 1
     fi
+    [ ! -e "$RACINE/visudo-refuse-nouveau" ] || exit 1
     ;;
 esac
 [ ! -e "$RACINE/visudo-refuse" ]
@@ -255,13 +324,54 @@ cat > outils/psql <<'FIN'
 #!/bin/sh
 if [ -e "$RACINE/base-adoptee" ]; then echo 1; fi
 FIN
-chmod 755 outils/*
+# systemd-run … flock VERROU systemctl ARGS… : une unité passagère, que systemd lance hors de
+# la mise à jour : en arrière-plan, sans le verrou hérité (descripteur 9), avec le faux
+# systemctl.
+cat > outils/systemd-run <<'FIN'
+#!/bin/sh
+while [ "${1#--}" != "$1" ]; do shift; done
+echo "systemd-run $*" >> "$RACINE/appels"
+verrou=$2
+shift 3
+exec 9>&-
+(flock "$verrou" "$SYSTEMCTL" "$@") > /dev/null 2>&1 &
+FIN
+# df -Pk DOSSIER : la place libre (Kio) est le contenu de « place-libre-ko », sinon beaucoup.
+cat > outils/df <<'FIN'
+#!/bin/sh
+libre=$(cat "$RACINE/place-libre-ko" 2>/dev/null || echo 999999999)
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/essai 999999999 0 $libre 0% /"
+FIN
+# mv dans le PATH des essais de coupure (dossier coupe-mv) : au deuxième « mv -T », si
+# « couper-mv » existe, tue la mise à jour (coupure entre deux déménagements).
+mkdir coupe-mv
+cat > coupe-mv/mv <<FIN
+#!/bin/sh
+if [ "\$1" = -T ] && [ -e "\$RACINE/couper-mv" ]; then
+  n=\$((\$(cat "\$RACINE/mv-compte" 2>/dev/null || echo 0) + 1))
+  echo "\$n" > "\$RACINE/mv-compte"
+  if [ "\$n" -eq 2 ]; then
+    exec 9>&-
+    pkill -KILL -f 'nabz-upgrade|installer-paquet'
+    exit 1
+  fi
+fi
+exec $(command -v mv) "\$@"
+FIN
+chmod 755 outils/* coupe-mv/mv
 export SYSTEMCTL="$t/outils/systemctl" NGINX="$t/outils/nginx" VISUDO="$t/outils/visudo"
-export CURL="$t/outils/curl" PSQL="$t/outils/psql" ATTENTE=0 MESURES=3
+export CURL="$t/outils/curl" PSQL="$t/outils/psql" DF="$t/outils/df" SYSTEMD_RUN="$t/outils/systemd-run"
+export ATTENTE=0 MESURES=3
 export NABZ_RELEASES_URL=https://forge.test/latest.json
 
-# Un lapin en 0.1.0, avec la clé publique de test.
+# Un lapin en 0.1.0, avec la clé publique de test, dont les données ont déjà déménagé dans
+# /opt/nabz/donnees (le nabz-upgrade d'après la 0.1.3 ne voit que ce cas ; le déménagement
+# depuis une 0.1.3 est essayé plus bas, avec le nabz-upgrade de la 0.1.3). SON_ANCIEN : un son
+# du lapin, que la mise à jour remplace et que le retour arrière remet.
 lapin() {
+  # Une relance différée de NabBlockly d'un essai précédent ne doit rien écrire ici.
+  pkill -f "flock $t/racine/" || true
   rm -rf "$t/racine" && export RACINE="$t/racine"
   mkdir -p "$RACINE/opt/nabz/bin" "$RACINE/opt/nabz/share/nabz-upgrade" "$RACINE/etc/systemd/system" \
     "$RACINE/etc/nginx/sites-enabled" "$RACINE/etc/sudoers.d" "$RACINE/var/log"
@@ -272,8 +382,9 @@ lapin() {
   echo ancienne > "$RACINE/etc/systemd/system/nabz.service"
   echo "ancien site" > "$RACINE/etc/nginx/sites-enabled/pynab"
   echo "ancienne règle" > "$RACINE/etc/sudoers.d/nabweb"
-  mkdir -p "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd"
-  echo "ancien son" > "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3"
+  SON_ANCIEN=$RACINE/opt/nabz/donnees/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3
+  mkdir -p "$(dirname "$SON_ANCIEN")"
+  echo "ancien son" > "$SON_ANCIEN"
   forge_neuve
 }
 journal() { cat "$RACINE/var/lib/nabz/nabz-upgrade.log"; }
@@ -287,11 +398,15 @@ rien_installe() {
 # Revenue à la 0.1.0 après une installation : anciens fichiers, échec annoncé.
 revenu() {
   [ "$(version)" = 0.1.0 ] && grep -qx ancien "$RACINE/opt/nabz/bin/nabz" &&
-    [ ! -e "$RACINE/opt/nabz/bin/nabz-upgrade" ] &&
+    # Pas de nabz-upgrade sur le lapin en 0.1.0, ou celui de la 0.1.3 (lapin_donnees).
+    { [ ! -e "$RACINE/opt/nabz/bin/nabz-upgrade" ] ||
+      cmp -s "$RACINE/opt/nabz/bin/nabz-upgrade" "$P/essais/nabz-upgrade-0.1.3"; } &&
     grep -qx "ancien site" "$RACINE/etc/nginx/sites-enabled/pynab" &&
     grep -qx "ancienne règle" "$RACINE/etc/sudoers.d/nabweb" &&
-    grep -qx "ancien son" "$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3" &&
+    grep -qx "ancien son" "$SON_ANCIEN" &&
+    [ ! -e "$RACINE/opt/nabz/donnees/nabweatherd/sounds/nabweatherd/no-data-error.mp3" ] &&
     [ ! -e "$RACINE/opt/pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3" ] &&
+    [ ! -e "$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf" ] &&
     [ ! -e "$RACINE/var/lib/nabz/upgrade-en-cours" ] && [ -z "$(ls -A "$RACINE/var/tmp")" ] &&
     journal | grep -q "retour à la version 0.1.0" &&
     journal | tail -n 1 | grep -q "^Échec à l'étape [56] : "
@@ -311,8 +426,14 @@ verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
 verifie "cmp -s \$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub cle.pub" "clé publique installée"
 verifie "grep -qx verify-signature \$RACINE/appels" "signature vérifiée par le nabweb-rs installé"
-verifie "[ \"\$(stat -c %a \$RACINE/opt/pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3)\" = 644 ] && ! grep -qx \"ancien son\" \$RACINE/opt/pynab/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3" \
-  "sons ajoutés posés dans /opt/pynab (0644), l ancien remplacé"
+verifie "[ ! -e \$RACINE/opt/pynab ] && ! journal | grep -q -e déménagé -e \"arrêtés pendant\" && ! grep -q -e \"stop nabz.service\" -e \"stop nabweb.socket\" -e \"stop nabblockly\" \$RACINE/appels" \
+  "données déjà déménagées : rien à déplacer, aucun service arrêté par l installation"
+verifie "[ \"\$(stat -c %a \$RACINE/opt/nabz/donnees/nabweatherd/sounds/nabweatherd/no-data-error.mp3)\" = 644 ] && ! grep -qx \"ancien son\" \$RACINE/opt/nabz/donnees/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3" \
+  "sons ajoutés posés dans /opt/nabz/donnees (0644), l ancien remplacé"
+verifie "! tar -tf \$RACINE/var/backups/nabz-0.1.0/fichiers.tar | grep -e ^opt/pynab -e ^opt/nabz/donnees | grep -q -v '\.mp3\$' && ! grep -q ^/opt/pynab \$RACINE/var/backups/nabz-0.1.0/remplaces" \
+  "sauvegarde sans les données (seulement les sons que l archive remplace), liste sans /opt/pynab"
+verifie "[ -f \$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf ] && grep -qx \"WorkingDirectory=/opt/nabz/donnees/nabblockly\" \$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf" \
+  "surcharge de nabblockly.service posée"
 verifie "grep -q nabweb.sock \$RACINE/etc/nginx/sites-enabled/pynab" "site nginx remplacé"
 verifie "[ -x \$RACINE/lib/systemd/system-shutdown/nabboot ]" "crochet d arrêt de nabboot"
 verifie "[ \"\$(stat -c %a \$RACINE/etc/sudoers.d/nabweb)\" = 440 ]" "règles sudo en 0440"
@@ -321,6 +442,10 @@ verifie "[ ! -e \$RACINE/etc/sudoers.d/nabweb-volume ] && journal | grep -q \"r�
 verifie "[ -z \"\$(find \$RACINE -name \"*.nouveau\" -o -name \"*.ancien\")\" ]" "aucun reste .nouveau ni .ancien"
 verifie "grep -qx migrate \$RACINE/appels" "nabweb-rs migrate lancé"
 verifie "grep -q \"systemctl enable nabz-upgrade-reprise.service\" \$RACINE/appels" "unité de reprise activée"
+verifie "[ -x \$RACINE/opt/nabz/applis/sudoku/nabz-sudoku ] && [ -f \$RACINE/opt/nabz/applis/sudoku/manifeste.json ] && [ -f \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ -x \$RACINE/usr/local/sbin/nabweb-appli ]" \
+  "Sudoku installé : dossier, programme, unités, outil sudo"
+verifie "! grep -E \"systemctl (enable|start) nabz-appli\" \$RACINE/appels && grep -q \"try-restart nabz-appli-sudoku.service\" \$RACINE/appels" \
+  "Sudoku ni activé ni démarré ; relancé seulement s il tourne (try-restart)"
 verifie "grep -E \"restart (nabd-rs|nabz)\" \$RACINE/appels | tr \"\\n\" \" \" | grep -q \"restart nabd-rs.service systemctl restart nabz.service\"" \
   "nabd-rs redémarré avant nabz"
 verifie "grep -q \"show -p NRestarts --value nabz.service\" \$RACINE/appels && [ \$(grep -c \"is-active --quiet nabz.service\" \$RACINE/appels) -eq 3 ]" \
@@ -337,11 +462,11 @@ verifie "grep -q \"nabz-wifi 0.2.0\" \$RACINE/opt/nabz/bin/nabz-wifi && [ -f \$R
   "nabz-wifi : binaire, unité et bascule.sh posés"
 verifie "cmp -s \$RACINE/etc/nabz-wifi.conf /depot/nabz-rs/nabz-wifi/nabz-wifi.conf && [ \$(stat -c %a \$RACINE/etc/nabz-wifi.conf) = 600 ]" \
   "nabz-wifi : configuration absente posée, en 600"
-verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabchor/choreographies) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabchor/choreographies/nabchor) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabchor/etat) = 755 ]" \
+verifie "[ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabchor/choreographies) = 755 ] && [ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabchor/choreographies/nabchor) = 755 ] && [ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabchor/etat) = 755 ]" \
   "chorégraphies : dossiers nabchor créés (bibliothèque et etat, lus par nabd-rs et nabz)"
-verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabtags) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabtags/etat) = 755 ]" \
+verifie "[ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabtags) = 755 ] && [ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabtags/etat) = 755 ]" \
   "tags retenus : dossiers nabtags créés (etat, écrit par nabweb, lu par nabd-rs)"
-verifie "[ \$(stat -c %a \$RACINE/opt/pynab/nabpodcastd) = 755 ] && [ \$(stat -c %a \$RACINE/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes) = 755 ]" \
+verifie "[ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabpodcastd) = 755 ] && [ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes) = 755 ]" \
   "podcasts : dossier des épisodes créé en 0755 (à nabz sur le lapin ; à blanc, sans propriétaire)"
 verifie "! grep -E \"nabz-wifi|comitup\" \$RACINE/appels | grep -v \"is-enabled --quiet nabz-wifi.service\"" \
   "comitup en place : nabz-wifi ni démarré, ni activé, ni contrôlé ; comitup pas touché"
@@ -503,6 +628,8 @@ refuse "$up installer" "services en panne : échec annoncé"
 verifie "revenu" "services en panne : retour à la 0.1.0"
 verifie "[ ! -e \$RACINE/etc/systemd/system/nabboot.service ] && [ ! -e \$RACINE/lib/systemd/system-shutdown/nabboot ]" \
   "retour : fichiers nouveaux retirés"
+verifie "grep -q \"systemctl stop nabz-appli-sudoku.service\" \$RACINE/appels && [ ! -e \$RACINE/opt/nabz/applis ] && [ ! -e \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ ! -e \$RACINE/usr/local/sbin/nabweb-appli ]" \
+  "retour : Sudoku arrêté puis retiré (absent de la 0.1.0)"
 lapin
 touch "$RACINE/en-boucle"
 refuse "$up installer" "service qui redémarre en boucle : échec"
@@ -649,20 +776,380 @@ verifie "[ $code -eq 143 ] && [ \"\$(version)\" = 0.1.0 ] && grep -qx ancien \$R
 verifie "journal | grep -q \"Mise à jour interrompue : retour à la sauvegarde\" && journal | tail -n 1 | grep -q \"^Échec à l'étape 5 : \"" \
   "SIGTERM pendant l installation : journal « Échec à l'étape 5 »"
 
-# retrait-python.sh, à blanc.
+# ---- Déménagement des données de /opt/pynab vers /opt/nabz/donnees. Le lapin est en 0.1.3 :
+# son nabz-upgrade est celui de la 0.1.3, tel que publié (essais/nabz-upgrade-0.1.3) ; c'est
+# lui qui installe la nouvelle version et, si elle échoue, qui revient en arrière (le vrai
+# chemin). Le nouveau nabz-upgrade ne défait un déménagement qu'au démarrage, en reprenant une
+# installation coupée après sa propre pose.
+ancien_up=$P/essais/nabz-upgrade-0.1.3
+# Attend que la relance différée de NabBlockly (outils/systemd-run) ait fini : dix secondes au
+# plus.
+attendre_relance() {
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    pgrep -f "flock $RACINE/" > /dev/null || return 0
+    sleep 0.5
+  done
+}
+# Le nabz-upgrade installé sur le lapin, puis la relance différée qu'il a peut-être laissée.
+installe_up() {
+  code=0
+  "$RACINE/opt/nabz/bin/nabz-upgrade" "$@" || code=$?
+  attendre_relance
+  return "$code"
+}
+# Les données à déménager, relatives au dossier $1 : chemin, type, droits, propriétaire, cible
+# des liens, et le début de l'empreinte des fichiers. (Les sons de nabweatherd, où la mise à
+# jour ajoute les siens, sont vérifiés à part : SON_ANCIEN.)
+photo() {
+  (cd "$1" && find nabclockd/sounds nabsurprised/sounds nabchor nabtags nabpodcastd nabd/choreographies \
+    nabblockly \( -type f -printf '%p f %m %U:%G ' -exec sh -c 'sha256sum < "$1" | cut -c1-16' _ {} \; \) \
+    -o \( ! -type f -printf '%p %y %m %U:%G %l\n' \) | LC_ALL=C sort)
+}
+lapin_donnees() {
+  lapin
+  cp "$ancien_up" "$RACINE/opt/nabz/bin/nabz-upgrade"
+  # Une 0.1.3 : pas de dossier des données, le son du lapin dans /opt/pynab.
+  rm -rf "$RACINE/opt/nabz/donnees"
+  A=$RACINE/opt/pynab
+  SON_ANCIEN=$A/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3
+  mkdir -p "$(dirname "$SON_ANCIEN")"
+  echo "ancien son" > "$SON_ANCIEN"
+  mkdir -p "$A/venv/bin" "$A/nabclockd/sounds/sleep" "$A/nabsurprised/sounds/nabsurprised/respirations" \
+    "$A/nabchor/choreographies/nabchor" "$A/nabchor/etat" "$A/nabtags/etat" \
+    "$A/nabpodcastd/sounds/nabpodcastd/episodes" "$A/nabd/choreographies" "$A/nabweb" \
+    "$A/nabblockly/_build/default/rel/nabblockly/releases/0.1.0" "$A/nabblockly/config" \
+    "$A/nabblockly/sounds/fr_FR" "$t/ailleurs/sounds" "$RACINE/lib/systemd/system"
+  echo python > "$A/venv/bin/python3"
+  echo x > "$A/manage.py"
+  echo x > "$A/nabclockd/models.py"
+  echo souffle > "$A/nabsurprised/sounds/nabsurprised/respirations/R01.mp3"
+  # Un lien relatif d'un service à l'autre, comme ceux des sons de pynab, et un lien relatif
+  # vers le code Python (qui ne déménage pas : il ne mènera plus nulle part).
+  ln -s ../../../nabsurprised/sounds/nabsurprised/respirations/R01.mp3 "$A/nabclockd/sounds/sleep/R01.mp3"
+  ln -s ../../models.py "$A/nabclockd/sounds/sleep/modele"
+  echo nez > "$A/nabd/choreographies/vert.chor"
+  echo danse > "$A/nabchor/choreographies/nabchor/danse.chor"
+  echo '{}' > "$A/nabchor/etat/usages.json"
+  echo '{}' > "$A/nabtags/etat/tags.json"
+  echo episode > "$A/nabpodcastd/sounds/nabpodcastd/episodes/1.mp3"
+  echo vm > "$A/nabblockly/config/vm.args"
+  # /opt/pynab écrit en texte dans la release : signalé au journal.
+  echo '[{nabblockly, [{sons, "/opt/pynab/nabblockly/sounds"}]}].' > "$A/nabblockly/config/sys.config"
+  echo son > "$A/nabblockly/sounds/fr_FR/a.mp3"
+  # La release de NabBlockly (rebar3 en dev_mode) : des liens absolus vers son dossier.
+  ln -s /opt/pynab/nabblockly/config/vm.args "$A/nabblockly/_build/default/rel/nabblockly/releases/0.1.0/vm.args"
+  # L'unité de pynab (deux lignes surchargées) ; une ExecReload qui citerait /opt/pynab est
+  # signalée.
+  printf '[Service]\nWorkingDirectory=/opt/pynab/nabblockly\nExecStart=%s foreground\nExecReload=%s reload\n' \
+    /opt/pynab/nabblockly/_build/default/rel/nabblockly/bin/nabblockly \
+    /opt/pynab/nabblockly/_build/default/rel/nabblockly/bin/nabblockly > "$RACINE/lib/systemd/system/nabblockly.service"
+  mkdir -p "$A/nabblockly/_build/default/rel/nabblockly/bin"
+  printf '#!/bin/sh\n' > "$A/nabblockly/_build/default/rel/nabblockly/bin/nabblockly"
+  chmod 755 "$A/nabblockly/_build/default/rel/nabblockly/bin/nabblockly"
+  # L'unité chargée au démarrage du lapin : celle de pynab.
+  echo /opt/pynab/nabblockly/_build/default/rel/nabblockly/bin/nabblockly > "$RACINE/nabblockly-chargee"
+  # Un service en lien symbolique : jamais suivi ni déplacé.
+  ln -s "$t/ailleurs" "$A/nablien"
+  # Propriétaires et droits à garder (ceux de dietpi, nabweb et nabz sur le lapin ; dietpi
+  # possède /opt/pynab).
+  chown 1000:1000 "$A"
+  chown -R 1000:1000 "$A/nabclockd" "$A/nabblockly"
+  chmod 750 "$A/nabclockd/sounds"
+  chown 1001:1001 "$A/nabchor/etat" "$A/nabchor/choreographies/nabchor" "$A/nabtags/etat"
+  chown 1002:1002 "$A/nabpodcastd/sounds/nabpodcastd/episodes" "$A/nabpodcastd/sounds/nabpodcastd/episodes/1.mp3"
+  photo "$A" > "$t/photo-avant"
+  # Après le déménagement : les liens absolus de NabBlockly visent le nouveau dossier, les sons
+  # et chorégraphies des services sont à root (nabclockd était à dietpi).
+  sed -e 's| /opt/pynab/nabblockly/| /opt/nabz/donnees/nabblockly/|' \
+    -e '/^nabclockd\//s/ 1000:1000 / 0:0 /' "$t/photo-avant" > "$t/photo-demenagee"
+  # Ramenées par le nouveau nabz-upgrade : à leur place, à root.
+  sed -e '/^nabclockd\//s/ 1000:1000 / 0:0 /' "$t/photo-avant" > "$t/photo-ramenee"
+}
+# Les données sont à l'ancien endroit, telles qu'avant (ou telles que la photo $1), et rien
+# n'en reste au nouveau.
+donnees_revenues() {
+  photo "$RACINE/opt/pynab" | cmp -s - "${1:-$t/photo-avant}" && [ ! -e "$RACINE/opt/nabz/donnees" ] &&
+    [ -L "$RACINE/opt/pynab/nablien" ] && [ -f "$RACINE/opt/pynab/venv/bin/python3" ]
+}
+donnees_demenagees() {
+  photo "$RACINE/opt/nabz/donnees" | cmp -s - "$t/photo-demenagee" &&
+    [ -z "$(cd "$RACINE/opt/pynab" && find . -name sounds -o -name choreographies -o -name etat -o -name nabblockly)" ] &&
+    [ -L "$RACINE/opt/pynab/nablien" ] && [ -f "$RACINE/opt/pynab/venv/bin/python3" ] &&
+    [ -f "$RACINE/opt/pynab/nabclockd/models.py" ]
+}
+# La socket de nabweb relancée sans attendre après son arrêt ; NabBlockly, arrêté, confié à
+# une unité passagère qui attend la fin de la mise à jour.
+relances() {
+  grep -q "systemctl stop nabweb.socket" "$RACINE/appels" &&
+    grep -q "systemctl start --no-block nabweb.socket" "$RACINE/appels" &&
+    awk '/systemctl stop nabblockly.service/ { a = NR }
+      /systemd-run flock .*nabz-upgrade.lock systemctl start --no-block nabblockly.service/ { r = NR }
+      END { exit !(a && r > a) }' "$RACINE/appels"
+}
+# Attend la relance différée de NabBlockly (dix secondes au plus) : vrai si elle a démarré le
+# programme sous le dossier $1 (qui existe à ce moment-là), et jamais d'ailleurs.
+nabblockly_demarre() {
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    grep -q "^nabblockly \(démarré\|refusé\)" "$RACINE/appels" && break
+    sleep 0.5
+  done
+  grep -q "^nabblockly démarré : $1/" "$RACINE/appels" &&
+    ! grep "^nabblockly \(démarré\|refusé\)" "$RACINE/appels" | grep -v -q "^nabblockly démarré : $1/"
+}
+
+# Le vrai chemin : la 0.1.3 installe la nouvelle version, qui déménage les données.
+lapin_donnees
+verifie "\"$ancien_up\" comparer 0.2.0 0.1.0 && grep -q 'rm -rf \"\$RACINE/opt/nabz\"' \"$ancien_up\"" \
+  "nabz-upgrade de la 0.1.3 : son retour arrière vide /opt/nabz (d où la copie des données)"
+installe_up installer || { journal; exit 1; }
+verifie "installe && donnees_demenagees" \
+  "0.1.3 -> nouvelle : données déménagées (propriétaires, droits, liens), code Python laissé"
+verifie "[ \"\$(stat -c %U \$RACINE/opt/nabz/donnees/nabclockd/sounds)\" = root ] && [ \"\$(stat -c %u \$RACINE/opt/nabz/donnees/nabchor/etat)\" = 1001 ] && [ \"\$(stat -c %u \$RACINE/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes/1.mp3)\" = 1002 ] && [ \"\$(stat -c %u \$RACINE/opt/nabz/donnees/nabblockly)\" = 1000 ]" \
+  "sons et chorégraphies des services à root ; dossiers de nabweb et nabz, et NabBlockly, gardés"
+verifie "[ \"\$(readlink \$RACINE/opt/nabz/donnees/nabclockd/sounds/sleep/R01.mp3)\" = ../../../nabsurprised/sounds/nabsurprised/respirations/R01.mp3 ] && [ -f \$RACINE/opt/nabz/donnees/nabclockd/sounds/sleep/R01.mp3 ]" \
+  "lien relatif entre services gardé et résolu"
+verifie "journal | grep -q \"lien qui ne mène nulle part : .*/opt/nabz/donnees/nabclockd/sounds/sleep/modele\"" \
+  "lien relatif vers le code Python, qui ne mène plus nulle part : signalé au journal"
+verifie "[ \"\$(readlink \$RACINE/opt/nabz/donnees/nabblockly/_build/default/rel/nabblockly/releases/0.1.0/vm.args)\" = /opt/nabz/donnees/nabblockly/config/vm.args ]" \
+  "NabBlockly : lien absolu de la release réécrit"
+verifie "journal | grep -q \"NabBlockly : /opt/pynab encore écrit dans .*/nabblockly/config/sys.config\" && journal | grep -q \"ligne non surchargée qui cite /opt/pynab : ExecReload=\"" \
+  "NabBlockly : /opt/pynab écrit dans la release ou dans son unité, signalé au journal"
+verifie "journal | grep -e \"arrêtés pendant\" -e \"déménagé :\" | head -n 1 | grep -qx \"arrêtés pendant le déménagement : nabz.service nabweb.socket nabweb.service nabblockly.service\"" \
+  "nabz, nabweb (socket et service) et NabBlockly arrêtés avant le premier déménagement"
+verifie "relances && ! grep -q \"start --no-block nabz\" \$RACINE/appels" \
+  "socket de nabweb relancée, NabBlockly confié à une relance différée ; nabz laissé à l étape 6"
+verifie "nabblockly_demarre /opt/nabz/donnees/nabblockly" \
+  "NabBlockly relancé après la mise à jour, depuis son nouveau dossier (unité surchargée chargée)"
+verifie "tar -tf \$RACINE/var/backups/nabz-0.1.0/fichiers.tar | grep -qx opt/pynab/nabchor/etat/usages.json" \
+  "sauvegarde de la 0.1.3 : copie des données à déménager"
+# Relancé, l'installateur ne déplace plus rien, n'arrête rien et ne change rien.
+rm -rf "$t/deb" && mkdir "$t/deb" && tar -C "$t/deb" -xzf forge.ref/nabz-0.2.0-armv6.tar.gz
+: > "$RACINE/appels"
+"$t/deb/nabz-0.2.0/installer-paquet.sh" "$t/deb/nabz-0.2.0" > sortie
+attendre_relance
+verifie "! grep -q -e déménagé -e \"arrêtés pendant\" sortie && ! grep -q \"stop \" \$RACINE/appels && donnees_demenagees" \
+  "installateur relancé : rien à déménager, rien d arrêté, rien de changé"
+"$t/deb/nabz-0.2.0/installer-paquet.sh" --liste "$t/deb/nabz-0.2.0" > liste
+verifie "! grep -q '^/opt/pynab' liste" "après le déménagement : --liste ne cite plus /opt/pynab"
+
+# Échec de la nouvelle version (étape 6) : le retour arrière de la 0.1.3 (/opt/nabz vidé,
+# sauvegarde remise) rend les données à /opt/pynab, telles qu'avant.
+lapin_donnees
+touch "$RACINE/en-panne"
+refuse "installe_up installer" "0.1.3, services en panne : échec"
+verifie "revenu && donnees_revenues" "retour arrière par la 0.1.3 : données remises à /opt/pynab, telles qu avant"
+verifie "nabblockly_demarre /opt/pynab/nabblockly" \
+  "échec à l étape 6 : NabBlockly relancé après le retour arrière, dans /opt/pynab (pas dans l arbre effacé)"
+
+# Échec dans l'installateur après l'arrêt de NabBlockly (visudo refuse une règle après le
+# déménagement) : la socket de nabweb et NabBlockly sont relancés à sa sortie, avant le retour
+# arrière de la 0.1.3 (qui ne les connaît pas).
+lapin_donnees
+touch "$RACINE/visudo-refuse-nouveau"
+refuse "installe_up installer" "0.1.3, échec dans l installateur après le déménagement"
+verifie "revenu && donnees_revenues && relances && nabblockly_demarre /opt/pynab/nabblockly" \
+  "échec de l installateur : socket relancée, NabBlockly relancé après le retour arrière, dans /opt/pynab"
+
+# NabBlockly arrêté exprès : ni arrêté, ni relancé.
+lapin_donnees
+touch "$RACINE/inactif-nabblockly.service"
+installe_up installer || { journal; exit 1; }
+verifie "installe && donnees_demenagees && ! grep -q -e \"stop nabblockly\" -e \"systemd-run\" -e \"^nabblockly démarré\" \$RACINE/appels" \
+  "NabBlockly arrêté exprès : ni arrêté ni relancé par le déménagement"
+
+# Une destination déjà prise : refus avant d'arrêter ou de déplacer quoi que ce soit ; le
+# retour arrière de la 0.1.3 remet tout (sa sauvegarde a copié tout /opt/nabz).
+lapin_donnees
+mkdir -p "$RACINE/opt/nabz/donnees/nabsurprised/sounds"
+echo autre > "$RACINE/opt/nabz/donnees/nabsurprised/sounds/autre.mp3"
+refuse "installe_up installer" "destination déjà prise : échec"
+verifie "revenu && photo \$RACINE/opt/pynab | cmp -s - \$t/photo-avant && grep -qx autre \$RACINE/opt/nabz/donnees/nabsurprised/sounds/autre.mp3 && journal | grep -q \"/opt/nabz/donnees/nabsurprised/sounds existe déjà ; rien n'est changé\"" \
+  "destination déjà prise : rien d écrasé, données et autre.mp3 à leur place"
+verifie "! grep -q -e \"stop nabblockly\" -e \"stop nabweb.socket\" -e \"stop nabz.service\" \$RACINE/appels" \
+  "destination déjà prise : rien d arrêté"
+
+# Arbre de NabBlockly modifiable par un autre que root et dietpi : refus, rien de changé.
+lapin_donnees
+chown 1001 "$A/nabblockly/config"
+photo "$A" > "$t/photo-avant"
+refuse "installe_up installer" "arbre de NabBlockly modifiable par nabweb : échec"
+verifie "revenu && donnees_revenues && journal | grep -q \"modifiable par un autre que root\" && ! grep -q \"stop nabblockly\" \$RACINE/appels" \
+  "arbre de NabBlockly peu sûr : rien d arrêté ni de déplacé"
+
+# Un dossier de sons modifiable par le groupe : refus, rien de changé (pas de chmod réparateur).
+lapin_donnees
+chmod 775 "$A/nabclockd/sounds/sleep"
+photo "$A" > "$t/photo-avant"
+refuse "installe_up installer" "dossier de sons modifiable par le groupe : échec"
+verifie "revenu && donnees_revenues && journal | grep -q \"un dossier de /opt/pynab/nabclockd/sounds est modifiable\" && ! grep -q \"stop nab\(z.service\|blockly\)\" \$RACINE/appels" \
+  "dossier de sons modifiable par le groupe : rien d arrêté ni de déplacé, droits laissés"
+
+# Place insuffisante dans /var/backups pour la copie de la 0.1.3 : --liste refuse, la 0.1.3
+# s'arrête à l'étape 4, rien n'a changé.
+lapin_donnees
+echo 1000 > "$RACINE/place-libre-ko"
+refuse "installe_up installer" "place insuffisante : échec"
+verifie "[ \"\$(version)\" = 0.1.0 ] && donnees_revenues && [ ! -e \$RACINE/var/lib/nabz/upgrade-en-cours ] && journal | grep -q \"place insuffisante dans /var/backups\" && journal | tail -n 1 | grep -q \"^Échec à l'étape 4 : \" && ! grep -q \"stop \" \$RACINE/appels" \
+  "place insuffisante : arrêt à l étape 4, rien de changé"
+rm "$RACINE/place-libre-ko"
+
+# Liens piégés (un nom avec une fin de ligne qui finit par un chemin du système, un dossier
+# intermédiaire en lien vers ailleurs, dans des dossiers que nabweb et nabz écrivent ; une
+# cible avec « .. » dans NabBlockly) : rien n'est réécrit hors de nabblockly/, ni ce « .. ».
+# Un lien à la place d'un dossier de données : jamais déménagé, signalé.
+lapin_donnees
+nl='
+'
+mkdir -p "$RACINE/etc/systemd/system" "$t/hors" "$A/nabchor/etat/a$nl$RACINE/etc/systemd/system" "$A/nabradio"
+ln -s /opt/pynab/nabblockly/config/vm.args "$RACINE/etc/systemd/system/systeme-lien"
+ln -s /opt/pynab/nabblockly/config/vm.args "$A/nabchor/etat/a$nl$RACINE/etc/systemd/system/systeme-lien"
+ln -s /opt/pynab/nabblockly/config/vm.args "$t/hors/lien"
+ln -s "$t/hors" "$A/nabpodcastd/sounds/nabpodcastd/episodes/sous"
+ln -s /opt/pynab/../../etc/passwd "$A/nabblockly/remonte"
+ln -s ../nabclockd/sounds "$A/nabradio/sounds"
+# Des noms qui voudraient fabriquer des lignes du journal : dans un dossier de nabweb (jamais
+# parcouru), et dans un dossier de sons (écrits sans leurs caractères de contrôle).
+ln -s nulle-part "$A/nabchor/etat/x${nl}FAUX nabweb"
+ln -s nulle-part "$A/nabclockd/sounds/a${nl}FAUX sons"
+installe_up installer || { journal; exit 1; }
+verifie "installe && [ \"\$(readlink \$RACINE/etc/systemd/system/systeme-lien)\" = /opt/pynab/nabblockly/config/vm.args ] && [ \"\$(readlink \$t/hors/lien)\" = /opt/pynab/nabblockly/config/vm.args ]" \
+  "liens piégés : rien de réécrit hors du dossier des données"
+verifie "[ \"\$(readlink \"\$RACINE/opt/nabz/donnees/nabchor/etat/a\$nl\$RACINE/etc/systemd/system/systeme-lien\")\" = /opt/pynab/nabblockly/config/vm.args ]" \
+  "liens hors de nabblockly/ jamais réécrits (dossiers de nabweb et nabz)"
+verifie "[ \"\$(readlink \$RACINE/opt/nabz/donnees/nabblockly/remonte)\" = /opt/pynab/../../etc/passwd ] && journal | grep -q \"lien laissé tel quel\"" \
+  "NabBlockly : cible avec « .. » laissée telle quelle"
+verifie "[ -L \$RACINE/opt/pynab/nabradio/sounds ] && journal | grep -q \"lien jamais déménagé, à ranger à la main : /opt/pynab/nabradio/sounds\"" \
+  "lien à la place d un dossier de données : laissé, signalé"
+verifie "! journal | grep -q \"^FAUX\" && journal | grep -q \"lien qui ne mène nulle part : .*/nabclockd/sounds/aFAUX sons\" && ! journal | grep -q \"nulle part : .*nabchor/etat\"" \
+  "journal : noms sans caractères de contrôle, dossiers de nabweb jamais parcourus"
+
+# Après le retrait de Python (/opt/pynab parti), plus de lien à réécrire : NabBlockly (à dietpi)
+# n'est ni vérifié ni signalé à chaque mise à jour.
+rm -rf "$RACINE/opt/pynab" "$RACINE/opt/nabz/donnees/nabblockly/remonte"
+"$t/deb/nabz-0.2.0/installer-paquet.sh" "$t/deb/nabz-0.2.0" > sortie 2>&1
+verifie "! grep -q \"non réécrits\" sortie && [ \"\$(stat -c %u \$RACINE/opt/nabz/donnees/nabblockly)\" = 1000 ]" \
+  "après le retrait de Python : pas de faux avertissement sur NabBlockly"
+
+# La fenêtre restante (docs/mise-a-jour.md) : migrate écrit un épisode après l'installation.
+# Retour par la 0.1.3 (étape 5 ratée) : il est perdu avec /opt/nabz, le reste revient.
+lapin_donnees
+touch "$RACINE/migrate-ecrit" "$RACINE/migrate-en-panne"
+refuse "installe_up installer" "épisode écrit après l installation, migrate raté : échec"
+verifie "revenu && donnees_revenues && [ ! -e \$RACINE/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes/2.mp3 ]" \
+  "retour par la 0.1.3 : données d avant remises ; l épisode écrit après l installation est perdu (fenêtre connue)"
+# Coupure au même moment, reprise au démarrage par le nouveau nabz-upgrade : il est ramené.
+lapin_donnees
+touch "$RACINE/migrate-ecrit" "$RACINE/migrate-coupe"
+refuse "installe_up installer" "épisode écrit après l installation, puis coupure"
+rm "$RACINE/migrate-coupe"
+installe_up reprendre
+verifie "grep -qx nouvel-episode \$RACINE/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes/2.mp3 && rm \$RACINE/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes/2.mp3 && donnees_revenues \$t/photo-ramenee" \
+  "reprise par le nouveau nabz-upgrade : l épisode écrit après l installation est ramené avec le reste"
+
+# Coupure pendant l'installation, après la pose du nouveau nabz-upgrade : au démarrage, la
+# reprise est faite par lui (ramener : les données reviennent par mv).
+lapin_donnees
+touch "$RACINE/couper"
+refuse "installe_up installer" "0.1.3, installation coupée après la pose du nouveau nabz-upgrade"
+rm "$RACINE/couper"
+verifie "[ -f \$RACINE/var/lib/nabz/upgrade-en-cours ] && [ -d \$RACINE/opt/nabz/donnees/nabclockd/sounds ] && grep -q '^ramener()' \$RACINE/opt/nabz/bin/nabz-upgrade" \
+  "coupure : données déjà déménagées, nouveau nabz-upgrade posé, témoin présent"
+: > "$RACINE/appels"
+installe_up reprendre
+verifie "[ \"\$(version)\" = 0.1.0 ] && grep -qx ancien \$RACINE/opt/nabz/bin/nabz && donnees_revenues \$t/photo-ramenee" \
+  "reprise au démarrage par le nouveau : données remises à /opt/pynab (sons des services à root)"
+# Coupée avant la pose des sons de l'archive : le son du lapin, déménagé, revient intact (les
+# données sont ramenées avant que les sons de l'archive soient retirés).
+verifie "grep -qx \"ancien son\" \"\$SON_ANCIEN\" && [ ! -e \$RACINE/opt/nabz/donnees ]" \
+  "reprise par le nouveau : son du lapin ramené intact avec son dossier"
+verifie "! grep -q nabblockly \$RACINE/appels" "reprise au démarrage : NabBlockly pas démarré par la reprise (pas d attente circulaire)"
+# nabd-rs.service est Before=nabblockly.service, et la reprise Before=nabd-rs.service : un
+# démarrage de NabBlockly qui attendrait sa fin, pendant la reprise, bloquerait le démarrage.
+verifie "grep -q '^Before=.* nabblockly.service' $P/nabz-upgrade-reprise.service && ! grep -h 'SYSTEMCTL start' $up $P/installer-paquet.sh | grep -v -q -- --no-block" \
+  "NabBlockly : reprise ordonnée avant lui, jamais démarré en attendant la fin"
+# Reprise interrompue à son tour (données à moitié ramenées) : relancée, elle finit.
+lapin_donnees
+touch "$RACINE/couper"
+refuse "installe_up installer" "0.1.3, installation coupée (reprise coupée)"
+rm "$RACINE/couper"
+mkdir -p "$RACINE/opt/pynab/nabchor"
+mv "$RACINE/opt/nabz/donnees/nabchor/etat" "$RACINE/opt/pynab/nabchor/etat"
+installe_up reprendre
+verifie "donnees_revenues \$t/photo-ramenee" "reprise après un retour à moitié fait : données remises"
+
+# Coupure entre deux déménagements, avant la pose du nouveau nabz-upgrade : la reprise est
+# faite par celui de la 0.1.3, qui remet sa copie.
+lapin_donnees
+touch "$RACINE/couper-mv"
+refuse "PATH=$t/coupe-mv:\$PATH \$RACINE/opt/nabz/bin/nabz-upgrade installer" \
+  "0.1.3, coupure entre deux déménagements"
+rm "$RACINE/couper-mv"
+verifie "[ -f \$RACINE/var/lib/nabz/upgrade-en-cours ] && cmp -s \$RACINE/opt/nabz/bin/nabz-upgrade $ancien_up && [ -d \$RACINE/opt/nabz/donnees/nabchor/choreographies ] && [ -d \$RACINE/opt/pynab/nabchor/etat ]" \
+  "coupure entre deux mv : un dossier déménagé, les autres pas, nabz-upgrade de la 0.1.3"
+installe_up reprendre
+verifie "[ \"\$(version)\" = 0.1.0 ] && grep -qx ancien \$RACINE/opt/nabz/bin/nabz && donnees_revenues && [ ! -e \$RACINE/var/lib/nabz/upgrade-en-cours ]" \
+  "reprise par la 0.1.3 : sa copie remise, données telles qu avant"
+
+# Déménagement à moitié fait (installation arrêtée net, reprise ratée) : l'installateur finit.
+lapin_donnees
+mkdir -p "$RACINE/opt/nabz/donnees/nabclockd"
+mv "$RACINE/opt/pynab/nabclockd/sounds" "$RACINE/opt/nabz/donnees/nabclockd/sounds"
+"$t/deb/nabz-0.2.0/installer-paquet.sh" "$t/deb/nabz-0.2.0" > sortie
+attendre_relance
+verifie "donnees_demenagees && ! grep -q 'déménagé : /opt/pynab/nabclockd/sounds' sortie" \
+  "déménagement repris : le reste déplacé"
+
+# Trois mises à jour : la 0.1.3 déménage (sa sauvegarde a la copie des données), puis deux
+# avec le nouveau nabz-upgrade : la copie part avec la rotation, le dossier des données n'est
+# jamais touché, les listes ne citent plus /opt/pynab.
+lapin_donnees
+installe_up installer || { journal; exit 1; }
+touch -d 2020-01-01 "$RACINE/var/backups/nabz-0.1.0"
+echo 0.1.8 > "$RACINE/opt/nabz/VERSION"
+installe_up installer || { journal; exit 1; }
+verifie "installe && donnees_demenagees && [ -d \$RACINE/var/backups/nabz-0.1.0 ] && ! grep -q ^/opt/pynab \$RACINE/var/backups/nabz-0.1.8/remplaces && ! tar -tf \$RACINE/var/backups/nabz-0.1.8/fichiers.tar | grep -q -e ^opt/pynab -e '^opt/nabz/donnees/nab\(clockd\|chor\|blockly\)'" \
+  "deuxième mise à jour : copie de la 0.1.3 gardée, données ni copiées ni déplacées"
+touch -d 2021-01-01 "$RACINE/var/backups/nabz-0.1.8"
+echo 0.1.9 > "$RACINE/opt/nabz/VERSION"
+installe_up installer || { journal; exit 1; }
+verifie "installe && donnees_demenagees && [ \"\$(ls \$RACINE/var/backups | tr \"\\n\" \" \")\" = \"nabz-0.1.8 nabz-0.1.9 \" ]" \
+  "troisième mise à jour : la copie de la 0.1.3 part avec la rotation"
+# Puis un échec : le retour arrière du nouveau nabz-upgrade ne touche pas aux données.
+echo 0.1.9 > "$RACINE/opt/nabz/VERSION"
+touch "$RACINE/en-panne"
+refuse "installe_up installer" "après le déménagement, services en panne : échec"
+verifie "donnees_demenagees && [ -f \$RACINE/opt/nabz/donnees/nabweatherd/sounds/nabweatherd/no-data-error.mp3 ] && grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz" \
+  "retour arrière après le déménagement : dossier des données intact, ancienne version remise"
+
+# À blanc, en utilisateur normal (nobody) : tout se fait sous RACINE, sans changer de
+# propriétaire.
+blanc=$t/blanc
+rm -rf "$blanc" && mkdir -p "$blanc/racine/opt/pynab/nabclockd/sounds" "$blanc/racine/opt/nabz"
+echo son > "$blanc/racine/opt/pynab/nabclockd/sounds/a.mp3"
+cp -R "$t/deb" "$t/outils" "$blanc/"
+chown -R 65534:65534 "$blanc"
+chmod 755 "$t"
+verifie "setpriv --reuid=65534 --regid=65534 --clear-groups env RACINE=$blanc/racine SYSTEMCTL=$blanc/outils/systemctl VISUDO=$blanc/outils/visudo DF=$blanc/outils/df SYSTEMD_RUN=$blanc/outils/systemd-run $blanc/deb/nabz-0.2.0/installer-paquet.sh $blanc/deb/nabz-0.2.0 > sortie 2>&1" \
+  "à blanc en utilisateur normal : installation faite"
+verifie "[ -f $blanc/racine/opt/nabz/donnees/nabclockd/sounds/a.mp3 ] && [ -f $blanc/racine/opt/nabz/VERSION ] && [ \"\$(stat -c %u $blanc/racine/opt/nabz/donnees/nabclockd/sounds/a.mp3)\" = 65534 ]" \
+  "à blanc en utilisateur normal : données déménagées, propriétaires laissés"
+chmod 700 "$t"
+
+# retrait-python.sh, à blanc : un lapin passé à nabz, données déménagées dans
+# /opt/nabz/donnees ; il ne reste dans /opt/pynab que le code Python et ses venv.
 rp=$P/retrait-python.sh
 lapin_pynab() {
   rm -rf "$t/racine" && export RACINE="$t/racine"
-  for d in opt/pynab/venv/bin opt/pynab/venv.avant-main opt/pynab/nabclockd/sounds \
-    opt/pynab/nabclockd/choreographies opt/pynab/nabblockly opt/pynab/nabweb opt/nabz/bin \
+  for d in opt/pynab/venv/bin opt/pynab/venv.avant-main opt/pynab/nabclockd opt/pynab/nabchor \
+    opt/pynab/nabweb opt/nabz/bin opt/nabz/donnees/nabclockd/sounds opt/nabz/donnees/nabblockly \
     lib/systemd/system lib/systemd/system-shutdown etc/systemd/system etc/nginx/sites-enabled; do
     mkdir -p "$RACINE/$d"
   done
   echo x > "$RACINE/opt/pynab/manage.py"
   echo x > "$RACINE/opt/pynab/nabclockd/models.py"
-  echo son > "$RACINE/opt/pynab/nabclockd/sounds/a.mp3"
+  echo son > "$RACINE/opt/nabz/donnees/nabclockd/sounds/a.mp3"
   touch "$RACINE/opt/nabz/bin/nabweb-rs" "$RACINE/lib/systemd/system-shutdown/nabboot.py"
-  for u in nabclockd.service nabweb.service nabweb-boot.service; do touch "$RACINE/lib/systemd/system/$u"; done
+  for u in nabclockd.service nabweb.service nabweb-boot.service nabblockly.service; do touch "$RACINE/lib/systemd/system/$u"; done
   ln -s /dev/null "$RACINE/etc/systemd/system/nabclockd.service"
   for u in nabweb.service nabboot.service nabz-upgrade-reprise.service; do touch "$RACINE/etc/systemd/system/$u"; done
   echo "  location /static/ { root /opt/nabz/share/nabweb; }" > "$RACINE/etc/nginx/sites-enabled/pynab"
@@ -673,7 +1160,7 @@ lapin_pynab
 refuse "$rp --aide 2>sortie" "retrait : option inconnue refusée"
 verifie "grep -q -- --oui sortie" "retrait : aide"
 refuse "echo non | $rp > sortie" "retrait : « non » refusé"
-verifie "intact && grep -q \"à supprimer\" sortie && grep -q \"/opt/pynab/venv \" sortie" "retrait : aperçu au futur, rien supprimé"
+verifie "intact && grep -q \"à supprimer\" sortie && grep -q \"/opt/pynab (\" sortie" "retrait : aperçu au futur (/opt/pynab entier), rien supprimé"
 refuse "$rp < /dev/null > sortie" "retrait : fin de l entrée refusée"
 verifie "intact && grep -q Abandon sortie" "retrait : fin de l entrée, rien supprimé"
 rm "$RACINE/base-adoptee"
@@ -683,54 +1170,108 @@ touch "$RACINE/base-adoptee"
 echo "  location /static/ { root /opt/pynab/nabweb; }" > "$RACINE/etc/nginx/sites-enabled/pynab"
 refuse "$rp --oui 2>/dev/null" "retrait : site nginx encore sur /opt/pynab refusé"
 verifie "intact" "retrait : site nginx, rien supprimé"
+# Des données encore dans /opt/pynab (déménagement pas fait ou pas fini) : refus.
+for vivante in nabclockd/sounds nabd/choreographies nabchor/etat nabblockly; do
+  lapin_pynab
+  mkdir -p "$RACINE/opt/pynab/$vivante"
+  refuse "$rp --oui 2>sortie" "retrait : donnée vivante /opt/pynab/$vivante refusée"
+  verifie "intact && grep -q \"données encore dans /opt/pynab : /opt/pynab/$vivante\" sortie" \
+    "retrait : /opt/pynab/$vivante nommée, rien supprimé"
+done
+# Un lien à la place d'un dossier de données (jamais déménagé) : refus, avec la même règle que
+# le déménagement.
 lapin_pynab
+mkdir -p "$RACINE/opt/pynab/nabradio"
+ln -s ../nabclockd "$RACINE/opt/pynab/nabradio/sounds"
+refuse "$rp --oui 2>sortie" "retrait : lien à la place d un dossier de données refusé"
+verifie "intact && grep -q \"lien jamais déménagé, à ranger à la main : /opt/pynab/nabradio/sounds\" sortie" \
+  "retrait : lien nommé, rien supprimé"
+# Un lien du dossier des données qui vise encore /opt/pynab : refus.
+lapin_pynab
+ln -s /opt/pynab/nabclockd/models.py "$RACINE/opt/nabz/donnees/nabclockd/sounds/vieux"
+refuse "$rp --oui 2>sortie" "retrait : lien de /opt/nabz/donnees vers /opt/pynab refusé"
+verifie "intact && grep -q \"visent encore /opt/pynab : .*/nabclockd/sounds/vieux\" sortie" \
+  "retrait : lien vers /opt/pynab nommé, rien supprimé"
+# Un lien vers /opt/pynab dans un dossier de nabweb : jamais parcouru, ne bloque pas le retrait.
+lapin_pynab
+mkdir -p "$RACINE/opt/nabz/donnees/nabchor/etat"
+ln -s /opt/pynab/nabclockd/models.py "$RACINE/opt/nabz/donnees/nabchor/etat/piege"
+verifie "$rp --oui > sortie 2>&1 && [ ! -e \$RACINE/opt/pynab ]" \
+  "retrait : un lien posé dans un dossier de nabweb ne le bloque pas"
+# Une mise à jour en cours (son verrou tenu) : refus.
+lapin_pynab
+mkdir -p "$RACINE/run"
+refuse "flock \$RACINE/run/nabz-upgrade.lock $rp --oui 2>sortie" "retrait : mise à jour en cours refusée"
+verifie "intact && grep -q \"mise à jour de nabz est en cours\" sortie" "retrait : mise à jour en cours, rien supprimé"
+# Des données réapparues pendant le retrait (vérifiées encore juste avant de supprimer) : refus.
+lapin_pynab
+cat > "$t/outils/systemctl-donnees" <<FIN
+#!/bin/sh
+if [ "\$1" = daemon-reload ]; then mkdir -p "\$RACINE/opt/pynab/nabclockd/sounds"; fi
+exec "$t/outils/systemctl" "\$@"
+FIN
+chmod 755 "$t/outils/systemctl-donnees"
+refuse "SYSTEMCTL=$t/outils/systemctl-donnees $rp --oui >sortie 2>&1" "retrait : données réapparues avant la suppression refusées"
+verifie "[ -f \$RACINE/opt/pynab/manage.py ] && [ -d \$RACINE/opt/pynab/venv ] && grep -q \"données encore dans /opt/pynab : /opt/pynab/nabclockd/sounds\" sortie" \
+  "retrait : vérifié encore avant de supprimer, /opt/pynab gardé"
+lapin_pynab
+rm -rf "$RACINE/opt/nabz/donnees"
+refuse "$rp --oui 2>sortie" "retrait : sans /opt/nabz/donnees refusé"
+verifie "intact && grep -q \"les données n'ont pas déménagé\" sortie" "retrait : sans dossier des données, rien supprimé"
+lapin_pynab
+mkdir -p "$RACINE/etc/comitup"
+echo "external_callback: /opt/pynab/comitup-callback.sh" > "$RACINE/etc/comitup/exemple.conf"
+echo "# /opt/pynab en commentaire" > "$RACINE/etc/commentaire.conf"
 verifie "echo oui | $rp > sortie" "retrait : « oui » accepté"
-verifie "[ ! -e \$RACINE/opt/pynab/venv ] && [ ! -e \$RACINE/opt/pynab/venv.avant-main ] && [ ! -e \$RACINE/opt/pynab/manage.py ] && [ ! -e \$RACINE/opt/pynab/nabclockd/models.py ] && [ ! -e \$RACINE/opt/pynab/nabweb ]" \
-  "retrait : venv et code Python supprimés"
-verifie "[ -f \$RACINE/opt/pynab/nabclockd/sounds/a.mp3 ] && [ -d \$RACINE/opt/pynab/nabclockd/choreographies ] && [ -d \$RACINE/opt/pynab/nabblockly ]" \
-  "retrait : données et NabBlockly gardées"
+verifie "grep -q \"citent encore /opt/pynab : .*/etc/comitup/exemple.conf\" sortie && ! grep -q commentaire.conf sortie" \
+  "retrait : fichiers de /etc qui citent /opt/pynab signalés (pas les commentaires)"
+verifie "[ ! -e \$RACINE/opt/pynab ]" "retrait : /opt/pynab retiré en entier (code Python et venv)"
+verifie "[ -f \$RACINE/opt/nabz/donnees/nabclockd/sounds/a.mp3 ] && [ -d \$RACINE/opt/nabz/donnees/nabblockly ] && [ -f \$RACINE/lib/systemd/system/nabblockly.service ]" \
+  "retrait : données et NabBlockly (dossier, unité) gardés"
 verifie "[ ! -e \$RACINE/etc/systemd/system/nabclockd.service ] && [ ! -L \$RACINE/etc/systemd/system/nabclockd.service ] && [ ! -e \$RACINE/lib/systemd/system/nabclockd.service ] && [ ! -e \$RACINE/lib/systemd/system/nabweb-boot.service ]" \
   "retrait : unités masquées et nabweb-boot supprimées"
 verifie "[ ! -e \$RACINE/lib/systemd/system/nabweb.service ] && [ -e \$RACINE/etc/systemd/system/nabweb.service ] && grep -q \"reenable nabweb.service\" \$RACINE/appels" \
   "retrait : doublon de /lib retiré, celui de /etc gardé et réactivé"
 verifie "[ ! -e \$RACINE/lib/systemd/system-shutdown/nabboot.py ]" "retrait : nabboot.py supprimé"
 verifie "$rp --oui | grep -q \"Rien à supprimer\"" "retrait : relancé, rien à supprimer"
-# comitup-callback.sh : retiré sans comitup ni nabz-wifi qui l'appelle ; gardé sinon.
+# comitup-callback.sh : retiré avec /opt/pynab sans comitup ni nabz-wifi qui l'appelle ; gardé
+# seul dans /opt/pynab sinon.
 lapin_pynab
 echo x > "$RACINE/opt/pynab/comitup-callback.sh"
-verifie "$rp --oui >/dev/null && [ ! -e \$RACINE/opt/pynab/comitup-callback.sh ]" "retrait : comitup-callback.sh retiré (ni comitup ni nabz-wifi)"
+verifie "$rp --oui >/dev/null && [ ! -e \$RACINE/opt/pynab ]" "retrait : comitup-callback.sh retiré avec /opt/pynab (ni comitup ni nabz-wifi)"
 lapin_pynab
 echo x > "$RACINE/opt/pynab/comitup-callback.sh"
 mkdir -p "$RACINE/etc"
 echo "external_callback: /opt/pynab/comitup-callback.sh" > "$RACINE/etc/nabz-wifi.conf"
-verifie "$rp --oui >/dev/null && [ -f \$RACINE/opt/pynab/comitup-callback.sh ] && [ -f \$RACINE/etc/nabz-wifi.conf ]" \
-  "retrait : comitup-callback.sh gardé, appelé par nabz-wifi"
+verifie "$rp --oui >/dev/null && [ \"\$(ls -A \$RACINE/opt/pynab)\" = comitup-callback.sh ] && [ -f \$RACINE/etc/nabz-wifi.conf ]" \
+  "retrait : comitup-callback.sh gardé seul dans /opt/pynab, appelé par nabz-wifi"
+verifie "$rp --oui | grep -q \"Rien à supprimer\"" "retrait : relancé avec comitup-callback.sh, rien à supprimer"
 lapin_pynab
 echo x > "$RACINE/opt/pynab/comitup-callback.sh"
 mkdir -p "$RACINE/etc" "$RACINE/var/lib/comitup"
 echo "ap_name: Nabaztag-<nnn>" > "$RACINE/etc/comitup.conf"
 echo '{"id": 1234}' > "$RACINE/var/lib/comitup/comitup.json"
-verifie "$rp --oui >/dev/null && [ -f \$RACINE/opt/pynab/comitup-callback.sh ] && [ -f \$RACINE/var/lib/comitup/comitup.json ]" \
+verifie "$rp --oui >/dev/null && [ \"\$(ls -A \$RACINE/opt/pynab)\" = comitup-callback.sh ] && [ -f \$RACINE/var/lib/comitup/comitup.json ]" \
   "retrait : comitup installé, comitup-callback.sh et identifiant du lapin gardés"
 
 # export-public.sh : un faux dépôt ; un .chor binaire avec une adresse privée fait échouer.
 d=$t/exporte
-mkdir -p "$d/outils" "$d/nabz-rs/paquet" "$d/nabd/choreographies"
+mkdir -p "$d/outils" "$d/nabz-rs/paquet" "$d/donnees/nabd/choreographies"
 cp /depot/outils/export-public.sh "$d/outils/"
 echo "name: Release" > "$d/nabz-rs/paquet/github-release.yml"
 echo "version 10.2.3" > "$d/README.md"
-printf '\001\002\377\000chorégraphie propre\000' > "$d/nabd/choreographies/a.chor"
+printf '\001\002\377\000chorégraphie propre\000' > "$d/donnees/nabd/choreographies/a.chor"
 deposer() { git -C "$d" add -A && git -C "$d" -c user.name=essai -c user.email=essai@exemple.invalid commit -q -m essai; }
 git -C "$d" init -q
 deposer
 verifie "sh $d/outils/export-public.sh $t/public1 >/dev/null 2>&1" "export : arbre propre accepté"
 # L'adresse est écrite en morceaux : ce script-ci est exporté et ne doit pas la contenir.
-printf '\001\002\377 adresse 10.%s.30.40 \000' 20 > "$d/nabd/choreographies/b.chor"
+printf '\001\002\377 adresse 10.%s.30.40 \000' 20 > "$d/donnees/nabd/choreographies/b.chor"
 deposer
 refuse "sh $d/outils/export-public.sh $t/public2 >/dev/null 2>sortie" "export : .chor binaire avec motif refusé"
 verifie "grep -q \"b.chor\" sortie && grep -q \"fichiers binaires\" sortie" "export : le .chor est nommé"
-git -C "$d" rm -q nabd/choreographies/b.chor
-touch "$d/nabd/machine-10.$((19 + 1)).30.40"
+git -C "$d" rm -q donnees/nabd/choreographies/b.chor
+touch "$d/donnees/nabd/machine-10.$((19 + 1)).30.40"
 deposer
 refuse "sh $d/outils/export-public.sh $t/public3 >/dev/null 2>sortie" "export : nom de fichier avec motif refusé"
 

@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1417,8 +1417,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabclient"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "nabd-rs"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1443,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "nabtags"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1452,7 +1462,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1486,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "nabz"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1494,6 +1504,7 @@ dependencies = [
  "fastrand",
  "jiff",
  "nabchor",
+ "nabclient",
  "nabtags",
  "quick-xml",
  "reqwest",
@@ -1513,8 +1524,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabz-sudoku"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "fastrand",
+ "futures-util",
+ "http-body-util",
+ "listenfd",
+ "nabchor",
+ "nabclient",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "nabz-wifi"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "askama",
@@ -3653,7 +3686,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "0.1.3"
+version = "1.0.0"
 dependencies = [
  "cc",
 ]

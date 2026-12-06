@@ -7,6 +7,43 @@ versions s'installent depuis la page [Mise à jour](mise-a-jour.md).
 
 [Retour au sommaire](README.md)
 
+## 1.0.0
+
+- **Applications tierces** : un contrat commun pour les programmes qui s'ajoutent au lapin avec
+  leur propre page web (manifeste, unités systemd sans droits, page sous `/applis/<nom>/`
+  protégée par le mot de passe de l'interface, carte générique sur la page Services). Voir
+  [Applications tierces](applications-tierces.md).
+- **Sudoku** : la première, livrée avec nabz et arrêtée par défaut. Grilles à solution unique
+  sur trois niveaux, notes, indices ; le lapin suit la progression sur ses LED, baisse les
+  oreilles à une erreur, fête la victoire, et un appui sur sa tête (pendant qu'une page du jeu
+  est ouverte) révèle une case. Le chronomètre ne compte que le temps de jeu. Voir
+  [Sudoku](sudoku.md).
+- **Sécurité des applications tierces** : nginx ne leur transmet pas le cookie de session,
+  retire leurs cookies et leurs redirections internes, et interdit leur affichage dans un
+  cadre ; leur unité systemd ne voit que ses processus et ne joint en IP que le lapin ; un
+  dossier ou un manifeste en lien symbolique est refusé.
+- **Client nabd partagé** (`nabclient`, employé aussi par nabz) : une ligne de nabd de plus de
+  64 Kio ferme la connexion ; l'état du lapin est suivi d'une connexion à l'autre.
+- **Les données déménagent dans `/opt/nabz/donnees`** : les sons, les chorégraphies (celles des
+  services et celles enregistrées), les tags retenus, les épisodes des podcasts et NabBlockly
+  quittent `/opt/pynab`, où ils étaient mêlés au code Python de pynab. La mise à jour les
+  déménage d'elle-même, une fois, sans les copier (propriétaires et droits gardés) ; rien ne
+  change à l'usage. Prévoir la place libre d'une copie de ces données (souvent 300 Mo ou plus) :
+  la sauvegarde faite par la 0.1.3 en garde une, pour un éventuel retour arrière. Voir
+  [Le déménagement des données](mise-a-jour.md#le-déménagement-des-données).
+  `/etc/pynab` et le site nginx `pynab` gardent leur nom : `/etc/pynab` contient la clé secrète
+  et le mot de passe de l'interface, que `nabweb-rs` lit à ce chemin ; le site nginx de nabz a
+  repris le nom de celui de pynab pour le remplacer, nginx n'acceptant qu'un seul site par
+  défaut (`default_server`).
+- **Retrait de Python** (`retrait-python.sh`) : `/opt/pynab` ne contient plus que du Python, et
+  part en entier (sauf `comitup-callback.sh`, gardé tant que comitup est installé ou que
+  `/etc/nabz-wifi.conf` l'appelle) ; le script refuse tant qu'il y reste une donnée. Voir
+  [Installation](installation.md#retirer-python).
+- **Django quitte le dépôt** : l'ancienne interface et le code Python de pynab n'y servaient
+  plus que de référence ; les essais chargent désormais un instantané figé de la base d'un lapin
+  installé avec pynab. Les sons et chorégraphies du dépôt sont regroupés dans `donnees/`. Rien
+  ne change sur le lapin.
+
 ## 0.1.3
 
 - **Signets des livres interactifs** : un livre laissé avant la fin reprend au début du chapitre

@@ -24,7 +24,7 @@ pub const INFO: &str = "info";
 /// One information service.
 #[allow(async_fn_in_trait)] // used with static dispatch only
 pub trait Info {
-    /// Name of the pynab service (info id of the LEDs, table prefix).
+    /// Name of the service (info id of the LEDs, table prefix).
     const NAME: &'static str;
     /// Delay between two refreshes.
     fn interval() -> SignedDuration;
@@ -134,7 +134,7 @@ pub async fn run<I: Info>(
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let table = format!("{}_config", I::NAME);
-    let mut events = nabd.subscribe();
+    let mut events = nabd.events();
     let mut reason = Reason::Boot;
     loop {
         let (saved_when, saved_kind, settings) = service.settings(&db).await?;

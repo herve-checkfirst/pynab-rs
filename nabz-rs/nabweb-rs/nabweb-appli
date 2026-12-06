@@ -1,0 +1,46 @@
+#!/bin/sh
+# Outil qui démarre ou arrête une application tierce (cartes de la page Services de nabweb-rs,
+# src/pages/applis.rs ; voir docs/applications-tierces.md). Installé dans /usr/local/sbin
+# (installer-paquet.sh), lancé par nabweb-rs avec sudo. La demande arrive sur l'entrée standard
+# (la règle sudo n'accepte aucun argument), une ligne « ACTION NOM » :
+#   echo "start sudoku" | nabweb-appli
+#   start  la socket de l'application écoute, maintenant et à chaque démarrage du lapin (systemd
+#          lance le programme à la première requête) ;
+#   stop   socket et programme arrêtés, plus au démarrage.
+# NOM est celui d'une application installée : son dossier et son manifeste existent, ni l'un ni
+# l'autre n'est un lien symbolique (la même règle que nabweb-rs, src/applis.rs), et sa socket
+# aussi (/opt/nabz/applis/NOM/manifeste.json, /etc/systemd/system/nabz-appli-NOM.socket). Rien
+# d'autre n'est accepté : ni autre action, ni autre unité, ni mot de plus.
+set -eu
+export LC_ALL=C
+APPLIS=/opt/nabz/applis
+UNITES=/etc/systemd/system
+SYSTEMCTL=/bin/systemctl
+refuser() {
+  echo "nabweb-appli : $*" >&2
+  exit 2
+}
+action='' nom='' reste=''
+IFS=' ' read -r action nom reste || true
+[ -z "$reste" ] || refuser "une action et un nom, rien de plus"
+case $nom in
+  '' | [!a-z]* | *[!a-z0-9-]*) refuser "nom invalide : $nom" ;;
+esac
+[ "${#nom}" -le 31 ] || refuser "nom trop long : $nom"
+dossier=$APPLIS/$nom
+if [ -L "$dossier" ] || [ ! -d "$dossier" ] || [ -L "$dossier/manifeste.json" ] ||
+  [ ! -f "$dossier/manifeste.json" ]; then
+  refuser "application tierce inconnue : $nom"
+fi
+[ -f "$UNITES/nabz-appli-$nom.socket" ] || refuser "unité absente : nabz-appli-$nom.socket"
+case $action in
+  start) exec "$SYSTEMCTL" enable --now "nabz-appli-$nom.socket" ;;
+  stop)
+    # Le programme est arrêté même si la désactivation de la socket échoue ; l'échec est rendu.
+    echec=0
+    "$SYSTEMCTL" disable --now "nabz-appli-$nom.socket" || echec=1
+    "$SYSTEMCTL" stop "nabz-appli-$nom.service" || echec=1
+    exit "$echec"
+    ;;
+  *) refuser "action invalide : $action (start ou stop)" ;;
+esac

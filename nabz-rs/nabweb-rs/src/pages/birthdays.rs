@@ -1,5 +1,5 @@
-//! Card of the birthdays (`nabbirthdayd/views.py`, `schedule.py`,
-//! `voice.py`): the list, the singing times, and "Sing now!" (PUT). The
+//! Card of the birthdays (pynab: nabbirthdayd/views.py, schedule.py,
+//! voice.py): the list, the singing times, and "Sing now!" (PUT). The
 //! wishes are said by the message server of the Messages card; nabz prepares
 //! their sounds, the card only shows where they are.
 
@@ -26,7 +26,7 @@ use crate::i18n::{Html, Lang, escapejs, interpolate};
 pub const MAX_TIMES: usize = 8;
 pub const NAME_MAX_LENGTH: usize = 60;
 pub const WISH_MAX_LENGTH: usize = 200;
-/// Longest text of the message server (`nabmessagesd/client.py`).
+/// Longest text of the message server (pynab: nabmessagesd/client.py).
 pub const MESSAGE_MAX_LENGTH: usize = 300;
 pub const DEFAULT_WISH: &str = "Joyeux anniversaire {prénom} !";
 pub const PLACEHOLDER: &str = "{prénom}";
@@ -298,7 +298,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             continue;
         };
         let text = wish_text(&row.name, &row.wish);
-        let ready = voice_file(&app.settings.root, &text).exists();
+        let ready = voice_file(&app.settings.data_dir, &text).exists();
         let age = age_at_next(month, day, row.year, today)
             .filter(|age| *age != 0)
             .map(|age| {
@@ -582,7 +582,7 @@ mod tests {
     fn wishes() {
         assert_eq!(wish_text("Léa", ""), "Joyeux anniversaire Léa !");
         assert_eq!(wish_text("Léa", " Bravo {prénom} "), "Bravo Léa");
-        let file = voice_file(Path::new("/opt/pynab"), "Joyeux anniversaire Léa !");
+        let file = voice_file(Path::new(nabtags::DATA_DIR), "Joyeux anniversaire Léa !");
         assert_eq!(file.extension().and_then(|e| e.to_str()), Some("mp3"));
         assert_eq!(file.file_stem().map(|s| s.len()), Some(16));
     }

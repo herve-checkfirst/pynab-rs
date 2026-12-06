@@ -95,7 +95,7 @@ pub fn rabbit_zone(timezone_file: &std::path::Path) -> TimeZone {
         .unwrap_or_else(TimeZone::system)
 }
 
-/// The `duration` filter of nabweb (`templatetags/duration_filter.py`):
+/// The `duration` filter of nabweb (pynab: nabweb/templatetags/duration_filter.py):
 /// hours and minutes of a number of seconds.
 pub fn duration(lang: Lang, seconds: i64) -> String {
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);

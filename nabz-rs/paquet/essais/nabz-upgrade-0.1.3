@@ -1,0 +1,547 @@
+#!/bin/sh
+# Mise à jour de nabz depuis les versions publiées et signées (releases GitHub), sans Python ni
+# git. Installé en /opt/nabz/bin/nabz-upgrade ; lancé en root par nabweb-upgrade.service (page
+# « Mise à jour » de nabweb-rs), ou à la main. Commandes : voir usage() ci-dessous.
+#
+# installer, dans l'ordre :
+#  0. si une mise à jour précédente a été interrompue (témoin /var/lib/nabz/upgrade-en-cours),
+#     remet d'abord sa sauvegarde ;
+#  1. interroge l'API des releases (dernière version publiée, en HTTPS seulement) ;
+#  2. compare avec la version installée (/opt/nabz/VERSION ; 0.0.0 si absent), puis télécharge
+#     l'archive, SHA256SUMS et SHA256SUMS.sig ;
+#  3. vérifie la signature de SHA256SUMS par la version INSTALLÉE, jamais par l'archive : clé
+#     /opt/nabz/share/nabz-upgrade/signature-versions.pub, vérifiée par
+#     « /opt/nabz/bin/nabweb-rs verify-signature » (Ed25519 ; l'OpenSSL 1.1.1 de Raspbian 11
+#     ne sait pas vérifier une signature Ed25519 en ligne de commande), puis la
+#     somme de l'archive, sa liste (un seul dossier nabz-<version>/, ni lien, ni chemin absolu,
+#     ni « .. »), la déballe, puis vérifie les sommes du contenu et son VERSION ;
+#  4. garde une sauvegarde de la version en place dans /var/backups/nabz-<ancienne> (lisible
+#     par root seul ; les deux dernières sont gardées) ;
+#  5. installe (installer-paquet.sh de l'archive), lance nabweb-rs migrate ;
+#  6. redémarre nabd-rs puis nabz, arrête nabweb (sa socket le relance), recharge nginx,
+#     redémarre nabz-wifi en dernier s'il est activé, puis juge : services actifs à chaque
+#     mesure, sans redémarrage automatique (NRestarts), et l'interface qui répond à une
+#     requête HTTP à travers nginx ;
+#  7. fin : la nouvelle version est en place.
+#
+# nabz-wifi : la mise à jour pose son binaire, son unité et bascule.sh (installer-paquet.sh),
+# mais ne passe JAMAIS de comitup à nabz-wifi d'elle-même (c'est bascule.sh activer, à la
+# main, le lapin connecté). Si nabz-wifi.service est activé, il gère déjà le Wi-Fi : il est
+# redémarré (nouvelle version) et compté dans le contrôle, comme nabd-rs et nabz ; sinon
+# (comitup en place), il n'est ni démarré ni contrôlé. La mise à jour passe souvent par le
+# Wi-Fi :
+#  - nabz-wifi redémarré ne coupe pas la connexion : arrêté, il laisse le réseau tel quel ;
+#    relancé, il trouve la connexion active et ne fait que la surveiller ;
+#  - il est redémarré en dernier, après nginx : une panne de son redémarrage ne retarde pas
+#    les autres ;
+#  - le contrôle ne regarde que les processus (actifs, NRestarts) et l'interface en local
+#    (127.0.0.1), jamais le réseau : une brève reconnexion du Wi-Fi ne fait pas revenir en
+#    arrière. nabz-wifi reste actif pendant une reconnexion ; il n'agit qu'après 30 s sans
+#    connexion (le délai laissé à NetworkManager), et n'arrête nginx (ce qui ferait échouer
+#    la requête) qu'en point d'accès, après la recherche et les essais des réseaux connus en
+#    vue : au plus tôt une bonne trentaine de secondes après une coupure, quand le contrôle
+#    (4 mesures à 5 s d'intervalle, puis la requête) est d'ordinaire fini. Une coupure longue
+#    au même moment peut faire revenir en arrière : c'est sans danger (tout est local).
+#  - un nabz-wifi qui plante en boucle fait revenir en arrière : mieux vaut l'ancien qu'un
+#    lapin qui ne saurait plus ouvrir son point d'accès.
+# Si l'étape 5 ou 6 échoue, retour automatique à la sauvegarde (le schéma de la base reste
+# migré : les migrations ne retirent rien, voir nabweb-rs/README.md).
+# Si elle est interrompue (coupure de courant, signal), le témoin reste : la sauvegarde est
+# remise au lancement suivant, ou au démarrage du lapin (nabz-upgrade-reprise.service).
+# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Mise à jour : sa dernière ligne
+# est l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ». Pas
+# dans /var/log : le RAMlog de DietPi le vide chaque heure et à l'arrêt, alors qu'il sert après
+# une coupure. Ouvert en ajout : un fichier vidé pendant l'écriture ne se remplit pas d'octets
+# nuls.
+#
+# Réglages (facultatifs) : l'adresse de l'API de la dernière version, NABZ_RELEASES_URL dans
+# l'environnement, sinon la ligne « releases_url=… » de /etc/nabz/upgrade.conf, sinon
+# https://api.github.com/repos/herve-checkfirst/pynab-rs/releases/latest
+# Pour les essais à blanc (test-paquet.sh) : RACINE (préfixe des chemins, saute la garde
+# « en root »), SYSTEMCTL, VISUDO, NGINX, CURL, VERIFIER_SIGNATURE (commande : CLÉ FICHIER
+# SIGNATURE, code 0 si valide, 1 sinon), ATTENTE (secondes entre deux mesures
+# des services), MESURES (nombre de mesures), URL_WEB (adresse de l'interface), et la commande
+# interne « comparer A B » (code 0 si la version A est valide et plus récente que B).
+set -eu
+RACINE=${RACINE:-}
+SYSTEMCTL=${SYSTEMCTL:-systemctl}
+NGINX=${NGINX:-nginx}
+CURL=${CURL:-curl}
+VERIFIER_SIGNATURE=${VERIFIER_SIGNATURE:-$RACINE/opt/nabz/bin/nabweb-rs verify-signature}
+ATTENTE=${ATTENTE:-5}
+MESURES=${MESURES:-4}
+URL_WEB=${URL_WEB:-http://127.0.0.1/login}
+export RACINE SYSTEMCTL VISUDO
+# Journal lisible par nabweb (page Mise à jour) ; les sauvegardes sont en 0600 (sauvegarder).
+umask 022
+CONF=$RACINE/etc/nabz/upgrade.conf
+RELEASES_URL=${NABZ_RELEASES_URL:-$(sed -n 's/^[[:space:]]*releases_url[[:space:]]*=[[:space:]]*//p' \
+  "$CONF" 2>/dev/null | tail -n 1)}
+RELEASES_URL=${RELEASES_URL:-https://api.github.com/repos/herve-checkfirst/pynab-rs/releases/latest}
+VERSION_INSTALLEE=$RACINE/opt/nabz/VERSION
+CLE_PUBLIQUE=$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub
+JOURNAL=$RACINE/var/lib/nabz/nabz-upgrade.log
+SAUVEGARDES=$RACINE/var/backups
+TEMOIN=$RACINE/var/lib/nabz/upgrade-en-cours
+VERROU=$RACINE/run/nabz-upgrade.lock
+ETAPES=7
+# Services redémarrés, dans l'ordre (nabz parle à nabd-rs) ; jugés ensuite avec la socket web,
+# et nabz-wifi s'il est activé (voir services()).
+SERVICES="nabd-rs.service nabz.service"
+WIFI=nabz-wifi.service
+# Les seuls dossiers où le retour arrière retire des fichiers (ceux d'installer-paquet.sh), et
+# les seuls fichiers isolés hors de ces dossiers.
+PREFIXES="/opt/nabz/ /etc/systemd/system/ /lib/systemd/system-shutdown/ /etc/nginx/
+/etc/sudoers.d/ /etc/tmpfiles.d/ /usr/local/sbin/"
+FICHIERS="/etc/nabz-wifi.conf"
+ETAPE=0
+ETAPE_TEXTE="Début"
+travail=""
+
+usage() {
+  cat >&2 <<'FIN'
+usage : nabz-upgrade verifier | installer | reprendre
+  verifier   version installée et dernière publiée (sans root, rien n'est changé)
+  installer  met à jour si une version plus récente est publiée (root)
+  reprendre  remet la sauvegarde d'une mise à jour interrompue, s'il y en a une (root ; lancé
+             au démarrage par nabz-upgrade-reprise.service)
+FIN
+}
+
+# Garde commune aux scripts lancés en root ; sautée pour les essais à blanc (RACINE).
+en_root() {
+  if [ -z "$RACINE" ] && [ "$(id -u)" -ne 0 ]; then
+    echo "à lancer en root" >&2
+    exit 1
+  fi
+}
+
+# Une version : trois nombres (le « v » des étiquettes retiré). Refuse le reste. Même règle
+# que fabriquer-paquet.sh.
+version_valide() {
+  case $1 in
+    '' | *[!0-9.]* | .* | *. | *..*) return 1 ;;
+  esac
+  [ "$(echo "$1" | tr -cd . | wc -c)" -eq 2 ]
+}
+
+# Vrai si $1 est plus récente que $2 (deux versions valides).
+plus_recente() {
+  for rang in 1 2 3; do
+    # Zéros en tête retirés : « 08 » est huit, pas de l'octal invalide.
+    a=$(echo "$1" | cut -d. -f$rang | sed 's/^0*//')
+    b=$(echo "$2" | cut -d. -f$rang | sed 's/^0*//')
+    a=${a:-0} b=${b:-0}
+    [ "$a" -gt "$b" ] && return 0
+    [ "$a" -lt "$b" ] && return 1
+  done
+  return 1
+}
+
+# Valeurs d'un champ texte d'un JSON (GitHub l'indente, Forgejo non) : une par ligne. Un champ
+# cité dans un texte (body) a ses guillemets échappés (\") : il n'est pas pris.
+champ_json() {
+  tr ',{}[' '\n\n\n\n' | sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+}
+
+# Le lien de $liens (un par ligne) qui finit par $1, ou rien.
+lien() {
+  echo "$liens" | awk -v fin="$1" 'length($0) >= length(fin) && substr($0, length($0) - length(fin) + 1) == fin' |
+    head -n 1
+}
+
+version_installee() {
+  if [ -f "$VERSION_INSTALLEE" ]; then
+    v=$(tr -d ' \r\n' < "$VERSION_INSTALLEE")
+    if version_valide "$v"; then
+      echo "$v"
+      return
+    fi
+  fi
+  echo 0.0.0
+}
+
+# Refuse une adresse qui n'est pas en HTTPS.
+https_seulement() {
+  case $1 in
+    https://*) ;;
+    *) echo "adresse refusée (HTTPS seulement) : $1" >&2; return 1 ;;
+  esac
+}
+
+# curl en HTTPS seulement, redirections comprises.
+curl_https() {
+  $CURL -fsSL --proto '=https' --proto-redir '=https' "$@"
+}
+
+# Lit la dernière release : fixe DISPONIBLE, URL_ARCHIVE, URL_SOMMES, URL_SIGNATURE.
+derniere_version() {
+  https_seulement "$RELEASES_URL" || return 1
+  reponse=$(curl_https --max-time 60 -H 'Accept: application/vnd.github+json' "$RELEASES_URL") || {
+    echo "API des versions injoignable : $RELEASES_URL" >&2
+    return 1
+  }
+  etiquette=$(echo "$reponse" | champ_json tag_name | head -n 1)
+  DISPONIBLE=${etiquette#v}
+  version_valide "$DISPONIBLE" || {
+    echo "étiquette de version illisible : $etiquette" >&2
+    return 1
+  }
+  liens=$(echo "$reponse" | champ_json browser_download_url)
+  URL_ARCHIVE=$(lien "/nabz-$DISPONIBLE-armv6.tar.gz")
+  URL_SOMMES=$(lien /SHA256SUMS)
+  URL_SIGNATURE=$(lien /SHA256SUMS.sig)
+}
+
+verifier() {
+  installee=$(version_installee)
+  echo "installee=$installee"
+  derniere_version
+  echo "disponible=$DISPONIBLE"
+  if plus_recente "$DISPONIBLE" "$installee"; then
+    echo "etat=nouvelle"
+  else
+    echo "etat=a-jour"
+  fi
+}
+
+etape() {
+  ETAPE=$1 ETAPE_TEXTE=$2
+  echo "$ETAPE_TEXTE - $ETAPE/$ETAPES"
+}
+
+# Une seule mise à jour (ou reprise) à la fois : verrou tenu jusqu'à la fin du script.
+verrouiller() {
+  mkdir -p "$(dirname "$VERROU")"
+  exec 9> "$VERROU"
+  flock -n 9 || {
+    echo "une mise à jour est déjà en cours" >&2
+    exit 1
+  }
+}
+
+# Fin du script, normale, sur erreur (set -e) ou sur signal : le dossier de travail est retiré ;
+# après un échec, une installation interrompue est défaite et la dernière ligne du journal le
+# dit.
+fin() {
+  code=$?
+  set +e
+  trap - EXIT HUP INT TERM
+  if [ -n "$travail" ]; then rm -rf "$travail"; fi
+  if [ "$code" -ne 0 ]; then
+    if [ -f "$TEMOIN" ]; then
+      reprendre redemarrer ||
+        echo "retour arrière impossible : il sera retenté au prochain lancement ou démarrage"
+    fi
+    echo "Échec à l'étape $ETAPE : $ETAPE_TEXTE"
+  fi
+  exit "$code"
+}
+
+# dash ne lance pas le piège EXIT sur un signal : chaque signal sort, ce qui le lance.
+pieges() {
+  trap fin EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+# Retire un chemin remplacé par une version (relatif à RACINE), seulement sous PREFIXES, dans
+# FICHIERS, ou un son ajouté par l'archive (avec ses restes .nouveau et .ancien).
+retirer() {
+  case $1 in
+    '' | / | *'/../'* | */.. | *'/./'* | */.) echo "chemin refusé : « $1 »" >&2; return 1 ;;
+  esac
+  for prefixe in $PREFIXES; do
+    case $1 in
+      "$prefixe"?*) rm -rf "$RACINE$1"; return 0 ;;
+    esac
+  done
+  for fichier in $FICHIERS; do
+    case $1 in
+      "$fichier" | "$fichier.nouveau" | "$fichier.ancien") rm -f "$RACINE$1"; return 0 ;;
+    esac
+  done
+  # Les sons ajoutés par l'archive (paquet/sons-paquet.txt) : des fichiers seulement.
+  case $1 in
+    /opt/pynab/nab*/sounds/*.mp3 | /opt/pynab/nab*/sounds/*.mp3.nouveau | /opt/pynab/nab*/sounds/*.mp3.ancien)
+      rm -f "$RACINE$1"; return 0 ;;
+  esac
+  echo "chemin hors des dossiers de nabz, non retiré : $1" >&2
+  return 1
+}
+
+# Sauvegarde de ce que le paquet $1 va remplacer, et de tout /opt/nabz, dans le dossier $2.
+sauvegarder() {
+  paquet=$1 sauvegarde=$2
+  rm -rf "$sauvegarde"
+  (
+    umask 077
+    mkdir -p "$sauvegarde"
+    "$paquet/installer-paquet.sh" --liste "$paquet" > "$sauvegarde/remplaces"
+    # Chemins relatifs à RACINE (ou à /) : tar les remet en place tels quels.
+    {
+      echo opt/nabz
+      while read -r chemin; do echo "${chemin#/}"; done < "$sauvegarde/remplaces"
+    } | while read -r chemin; do
+      if [ -e "$RACINE/$chemin" ] || [ -L "$RACINE/$chemin" ]; then echo "$chemin"; fi
+    done | sort -u > "$sauvegarde/presents"
+    tar -C "$RACINE/" -cf "$sauvegarde/fichiers.tar" -T "$sauvegarde/presents"
+  )
+}
+
+# Remet la sauvegarde $1 : retire ce que la nouvelle version a posé (restes d'une installation
+# interrompue compris), puis restaure.
+restaurer() {
+  sauvegarde=$1
+  rm -rf "$RACINE/opt/nabz"
+  while read -r chemin; do
+    for reste in "$chemin" "$chemin.nouveau" "$chemin.ancien"; do
+      retirer "$reste" || true
+    done
+  done < "$sauvegarde/remplaces"
+  tar -C "$RACINE/" -xpf "$sauvegarde/fichiers.tar"
+  $SYSTEMCTL daemon-reload
+}
+
+# Si une installation a été interrompue (témoin présent), remet sa sauvegarde, puis, avec
+# « redemarrer », relance les services (ils tournent : ce n'est pas le démarrage du lapin).
+reprendre() {
+  [ -f "$TEMOIN" ] || return 0
+  sauvegarde=$(tr -d '\r\n' < "$TEMOIN")
+  case $sauvegarde in
+    *'/../'* | */..) echo "témoin refusé : $sauvegarde" >&2; return 1 ;;
+    "$SAUVEGARDES"/nabz-?*) ;;
+    *) echo "témoin refusé : $sauvegarde" >&2; return 1 ;;
+  esac
+  [ -f "$sauvegarde/remplaces" ] && [ -f "$sauvegarde/fichiers.tar" ] || {
+    echo "sauvegarde incomplète : $sauvegarde" >&2
+    return 1
+  }
+  echo "Mise à jour interrompue : retour à la sauvegarde $sauvegarde"
+  restaurer "$sauvegarde" || return 1
+  rm -f "$TEMOIN"
+  if [ "${1:-}" = redemarrer ]; then redemarrer || true; fi
+  echo "Sauvegarde $sauvegarde remise"
+}
+
+# nabz-wifi gère-t-il le Wi-Fi ? (Activé : bascule faite ; sinon comitup est en place.)
+wifi_active() {
+  $SYSTEMCTL is-enabled --quiet "$WIFI" 2>/dev/null
+}
+
+# Les services redémarrés et jugés : SERVICES, et nabz-wifi s'il est activé.
+services() {
+  if wifi_active; then echo "$SERVICES $WIFI"; else echo "$SERVICES"; fi
+}
+
+redemarrer() {
+  for service in $SERVICES; do
+    $SYSTEMCTL restart "$service" || true
+  done
+  # nabweb.service tourne peut-être encore : la prochaine requête démarre la nouvelle version.
+  $SYSTEMCTL stop nabweb.service || true
+  if $NGINX -t >/dev/null 2>&1; then
+    $SYSTEMCTL reload nginx.service || true
+  else
+    echo "configuration nginx refusée par nginx -t"
+    return 1
+  fi
+  # En dernier (voir l'en-tête) ; jamais démarré s'il n'est pas activé : pas de bascule ici.
+  if wifi_active; then
+    $SYSTEMCTL restart "$WIFI" || true
+  fi
+}
+
+# Nombre de redémarrages automatiques de chaque service (« nabd-rs.service=0 nabz.service=2 »).
+redemarrages() {
+  for service in $(services); do
+    printf '%s=%s ' "$service" "$($SYSTEMCTL show -p NRestarts --value "$service" || true)"
+  done
+}
+
+# Les services tiennent-ils ? MESURES mesures espacées de ATTENTE secondes : tous actifs à
+# chaque fois, aucun redémarrage automatique entre la première et la dernière ; puis une
+# requête à l'interface à travers nginx (elle démarre nabweb.service), qui doit répondre : la
+# page de connexion, seule ouverte quand un mot de passe protège l'interface (/ répond alors
+# 401, ce qui faisait revenir en arrière une mise à jour saine).
+services_sains() {
+  avant=$(redemarrages)
+  mesure=0
+  while [ "$mesure" -lt "$MESURES" ]; do
+    sleep "$ATTENTE"
+    # « systemctl is-active a b » répond oui si l'un des deux l'est : un par un.
+    for service in $(services) nabweb.socket; do
+      $SYSTEMCTL is-active --quiet "$service" || {
+        echo "$service n'est pas actif"
+        return 1
+      }
+    done
+    mesure=$((mesure + 1))
+  done
+  apres=$(redemarrages)
+  [ "$avant" = "$apres" ] || {
+    echo "un service redémarre en boucle (NRestarts : $avant, puis $apres)"
+    return 1
+  }
+  $CURL -fsS -o /dev/null --max-time 60 "$URL_WEB" || {
+    echo "l'interface web ne répond pas ($URL_WEB)"
+    return 1
+  }
+}
+
+# Refuse l'archive $1 de la version $2 si elle contient autre chose que des fichiers et des
+# dossiers sous nabz-<version>/ (lien symbolique ou dur, chemin absolu, « .. »…).
+archive_saine() {
+  fichier_archive=$1 version_archive=$2
+  # Première colonne de « tar -tv » : le type (- fichier, d dossier, l lien, h lien dur…).
+  types=$(tar -tzvf "$fichier_archive" | cut -c1 | sort -u | tr -d '\n')
+  case $types in
+    *[!d-]*) echo "archive refusée : elle contient autre chose que des fichiers et des dossiers ($types)" >&2; return 1 ;;
+  esac
+  tar -tzf "$fichier_archive" > "$travail/liste"
+  if grep -v "^nabz-$version_archive/" "$travail/liste" | grep -q -v "^nabz-$version_archive\$"; then
+    echo "archive refusée : tout doit être sous nabz-$version_archive/" >&2
+    return 1
+  fi
+  if grep -q -E '(^|/)\.\.(/|$)' "$travail/liste"; then
+    echo "archive refusée : chemin avec « .. »" >&2
+    return 1
+  fi
+}
+
+installer() {
+  en_root
+  verrouiller
+  mkdir -p "$(dirname "$JOURNAL")"
+  : > "$JOURNAL"
+  exec >> "$JOURNAL" 2>&1
+  pieges
+  echo "Mise à jour de nabz, $(date '+%Y-%m-%d %H:%M:%S')"
+  reprendre redemarrer
+
+  etape 1 "Recherche de la dernière version"
+  installee=$(version_installee)
+  derniere_version
+  echo "installée : $installee, publiée : $DISPONIBLE"
+  if ! plus_recente "$DISPONIBLE" "$installee"; then
+    echo "Déjà à jour ($installee)"
+    return 0
+  fi
+  if [ -z "$URL_ARCHIVE" ] || [ -z "$URL_SOMMES" ] || [ -z "$URL_SIGNATURE" ]; then
+    echo "la version $DISPONIBLE n'a pas d'archive nabz-$DISPONIBLE-armv6.tar.gz, de SHA256SUMS ou de SHA256SUMS.sig"
+    return 1
+  fi
+  for url in "$URL_ARCHIVE" "$URL_SOMMES" "$URL_SIGNATURE"; do
+    https_seulement "$url"
+  done
+  [ -f "$CLE_PUBLIQUE" ] || {
+    echo "clé publique absente ($CLE_PUBLIQUE) : impossible de vérifier la signature"
+    return 1
+  }
+
+  etape 2 "Téléchargement de la version $DISPONIBLE"
+  mkdir -p "$RACINE/var/tmp"
+  travail=$(mktemp -d "$RACINE/var/tmp/nabz-upgrade.XXXXXX")
+  archive=nabz-$DISPONIBLE-armv6.tar.gz
+  curl_https --max-time 60 -o "$travail/SHA256SUMS" "$URL_SOMMES"
+  curl_https --max-time 60 -o "$travail/SHA256SUMS.sig" "$URL_SIGNATURE"
+  curl_https --max-time 900 -o "$travail/$archive" "$URL_ARCHIVE"
+
+  etape 3 "Vérification de la signature et des sommes"
+  # Code 1 : signature fausse ; autre code (sous-commande inconnue de clap : 2 ; binaire
+  # absent : 127) : le nabweb-rs installé ne sait pas vérifier. Jamais d'installation sans.
+  # shellcheck disable=SC2086 # une commande et ses arguments
+  if $VERIFIER_SIGNATURE "$CLE_PUBLIQUE" "$travail/SHA256SUMS" "$travail/SHA256SUMS.sig"; then
+    echo "signature de SHA256SUMS vérifiée"
+  else
+    code=$?
+    if [ "$code" -eq 1 ]; then
+      echo "signature de SHA256SUMS fausse : version refusée"
+    else
+      echo "nabweb-rs installé trop ancien (ou absent) pour vérifier la signature (code $code) : installer cette version à la main (installer-paquet.sh)"
+    fi
+    return 1
+  fi
+  # Seule la ligne de l'archive : une archive absente de SHA256SUMS est refusée.
+  grep "  $archive\$" "$travail/SHA256SUMS" > "$travail/somme" || {
+    echo "$archive absente de SHA256SUMS"
+    return 1
+  }
+  (cd "$travail" && sha256sum -c --quiet somme) || {
+    echo "somme SHA256 fausse : archive refusée"
+    return 1
+  }
+  archive_saine "$travail/$archive" "$DISPONIBLE"
+  # En root : ni propriétaires ni droits de l'archive (umask 022).
+  tar -C "$travail" --no-same-owner --no-same-permissions -xzf "$travail/$archive"
+  paquet=$travail/nabz-$DISPONIBLE
+  if [ -n "$(find "$travail" ! -type f ! -type d)" ]; then
+    echo "archive refusée : elle a déposé autre chose que des fichiers et des dossiers"
+    return 1
+  fi
+  (cd "$paquet" && sha256sum -c --quiet SHA256SUMS) || {
+    echo "contenu de l'archive abîmé : refusé"
+    return 1
+  }
+  [ "$(tr -d ' \r\n' < "$paquet/VERSION")" = "$DISPONIBLE" ] || {
+    echo "l'archive n'est pas la version $DISPONIBLE"
+    return 1
+  }
+
+  etape 4 "Sauvegarde de la version $installee"
+  sauvegarde=$SAUVEGARDES/nabz-$installee
+  sauvegarder "$paquet" "$sauvegarde"
+  echo "sauvegarde dans $sauvegarde"
+
+  etape 5 "Installation de la version $DISPONIBLE"
+  # Témoin écrit (et sur disque) avant la première copie : une coupure ensuite sera défaite.
+  mkdir -p "$(dirname "$TEMOIN")"
+  echo "$sauvegarde" > "$TEMOIN.nouveau"
+  mv -f "$TEMOIN.nouveau" "$TEMOIN"
+  sync
+  if "$paquet/installer-paquet.sh" "$paquet" && "$RACINE/opt/nabz/bin/nabweb-rs" migrate; then
+    etape 6 "Redémarrage des services"
+    wifi_active || echo "nabz-wifi non activé (comitup en place) : fichiers posés, pas de" \
+      "bascule (à la main : /opt/nabz/share/nabz-wifi/bascule.sh activer)"
+    if redemarrer && services_sains; then
+      rm -f "$TEMOIN"
+      etape 7 "Version $DISPONIBLE installée"
+      # Les sauvegardes plus anciennes que la précédente sont retirées (place sur la carte SD).
+      ls -1dt "$SAUVEGARDES"/nabz-* 2>/dev/null | tail -n +3 | while read -r vieille; do
+        rm -rf "$vieille"
+      done
+      return 0
+    fi
+  fi
+  echo "retour à la version $installee"
+  restaurer "$sauvegarde"
+  rm -f "$TEMOIN"
+  redemarrer || true
+  if services_sains; then
+    echo "Retour à la version $installee fait"
+  else
+    echo "Retour à la version $installee fait, mais le contrôle des services échoue (voir plus haut)"
+  fi
+  return 1
+}
+
+# Au démarrage du lapin (nabz-upgrade-reprise.service) : les services ne tournent pas encore.
+reprendre_au_demarrage() {
+  en_root
+  [ -f "$TEMOIN" ] || return 0
+  verrouiller
+  mkdir -p "$(dirname "$JOURNAL")"
+  exec >> "$JOURNAL" 2>&1
+  echo "Démarrage du lapin, $(date '+%Y-%m-%d %H:%M:%S')"
+  reprendre
+}
+
+case ${1:-} in
+  verifier) verifier ;;
+  installer) installer ;;
+  reprendre) reprendre_au_demarrage ;;
+  # Interne, pour test-paquet.sh : code 0 si la version $2 est valide et plus récente que $3.
+  comparer) version_valide "${2:-}" && version_valide "${3:-}" && plus_recente "$2" "$3" ;;
+  *) usage; exit 2 ;;
+esac

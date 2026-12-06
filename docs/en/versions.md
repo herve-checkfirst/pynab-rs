@@ -7,6 +7,41 @@ installed from the [Upgrade](mise-a-jour.md) page.
 
 [Back to contents](README.md)
 
+## 1.0.0
+
+- **Third-party applications**: a common contract for programs that add their own web page to
+  the rabbit (manifest, unprivileged systemd units, page under `/applis/<name>/` protected by
+  the interface password, generic card on the Services page). See
+  [Third-party applications](applications-tierces.md).
+- **Sudoku**: the first one, shipped with nabz and stopped by default. Grids with a single
+  solution on three levels, notes, hints; the rabbit follows the progress on its LEDs, lowers its
+  ears at a mistake, celebrates the victory, and a press on its head (while a page of the game
+  is open) reveals a cell. The clock only counts playing time. See [Sudoku](sudoku.md).
+- **Security of the third-party applications**: nginx does not pass them the session cookie,
+  drops their cookies and internal redirects, and forbids framing them; their systemd unit only
+  sees its own processes and can only reach the rabbit over IP; a folder or manifest that is a
+  symbolic link is refused.
+- **Shared nabd client** (`nabclient`, also used by nabz): a line from nabd longer than 64 KiB
+  closes the connection; the rabbit's state is followed from one connection to the next.
+- **The data moves to `/opt/nabz/donnees`**: the sounds, the choreographies (the services' and
+  the saved ones), the remembered tags, the podcast episodes and NabBlockly leave `/opt/pynab`,
+  where they sat among pynab's Python code. The upgrade moves them itself, once, without copying
+  them (owners and permissions are kept); nothing changes in use. Make sure there is enough free
+  space for one copy of this data (often 300 MB or more): the backup made by 0.1.3 includes one,
+  in case of a rollback. See [Moving the data](mise-a-jour.md#moving-the-data).
+  `/etc/pynab` and the `pynab` nginx site keep their names: `/etc/pynab` holds the interface's
+  secret key and password, which `nabweb-rs` reads from that path; the nabz nginx site took
+  over the name of pynab's site in order to replace it, as nginx accepts only one default site
+  (`default_server`).
+- **Removing Python** (`retrait-python.sh`): `/opt/pynab` now only holds Python, and is removed
+  entirely (except `comitup-callback.sh`, kept as long as comitup is installed or
+  `/etc/nabz-wifi.conf` calls it); the script refuses to run while any data is left there.
+  See [Installation](installation.md#removing-python).
+- **Django leaves the repository**: the old interface and pynab's Python code were only kept
+  there for reference; the tests now load a frozen snapshot of the database of a rabbit
+  installed with pynab. The repository's sounds and choreographies are gathered in `donnees/`.
+  Nothing changes on the rabbit.
+
 ## 0.1.3
 
 - **Bookmarks for interactive books**: a book left before its end resumes at the start of

@@ -16,12 +16,14 @@
 #     somme de l'archive, sa liste (un seul dossier nabz-<version>/, ni lien, ni chemin absolu,
 #     ni « .. »), la déballe, puis vérifie les sommes du contenu et son VERSION ;
 #  4. garde une sauvegarde de la version en place dans /var/backups/nabz-<ancienne> (lisible
-#     par root seul ; les deux dernières sont gardées) ;
-#  5. installe (installer-paquet.sh de l'archive), lance nabweb-rs migrate ;
+#     par root seul ; les deux dernières sont gardées), sans les données (ni /opt/nabz/donnees,
+#     ni celles encore dans /opt/pynab : jamais copiées, jamais remises par tar) ;
+#  5. installe (installer-paquet.sh de l'archive : il déménage d'abord les données encore dans
+#     /opt/pynab vers /opt/nabz/donnees), lance nabweb-rs migrate ;
 #  6. redémarre nabd-rs puis nabz, arrête nabweb (sa socket le relance), recharge nginx,
-#     redémarre nabz-wifi en dernier s'il est activé, puis juge : services actifs à chaque
-#     mesure, sans redémarrage automatique (NRestarts), et l'interface qui répond à une
-#     requête HTTP à travers nginx ;
+#     relance le programme des applications tierces qui tournent, redémarre nabz-wifi en
+#     dernier s'il est activé, puis juge : services actifs à chaque mesure, sans redémarrage
+#     automatique (NRestarts), et l'interface qui répond à une requête HTTP à travers nginx ;
 #  7. fin : la nouvelle version est en place.
 #
 # nabz-wifi : la mise à jour pose son binaire, son unité et bascule.sh (installer-paquet.sh),
@@ -45,7 +47,13 @@
 #  - un nabz-wifi qui plante en boucle fait revenir en arrière : mieux vaut l'ancien qu'un
 #    lapin qui ne saurait plus ouvrir son point d'accès.
 # Si l'étape 5 ou 6 échoue, retour automatique à la sauvegarde (le schéma de la base reste
-# migré : les migrations ne retirent rien, voir nabweb-rs/README.md).
+# migré : les migrations ne retirent rien, voir nabweb-rs/README.md). Les données
+# déménagées par l'installation (les lignes /opt/pynab/… de sa liste) reviennent à
+# /opt/pynab, par mv (ramener()), avant que la sauvegarde soit remise : une version 0.1.3 ou
+# antérieure les y attend. En pratique, le déménagement est fait par l'installation que lance
+# le nabz-upgrade de la 0.1.3 (celui qui est sur le lapin) : sa sauvegarde copie ces dossiers
+# (ils sont dans la liste) et son retour arrière les restaure. Ce script-ci ne les ramène que
+# s'il reprend au démarrage une installation coupée après sa propre pose.
 # Si elle est interrompue (coupure de courant, signal), le témoin reste : la sauvegarde est
 # remise au lancement suivant, ou au démarrage du lapin (nabz-upgrade-reprise.service).
 # Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Mise à jour : sa dernière ligne
@@ -63,6 +71,10 @@
 # des services), MESURES (nombre de mesures), URL_WEB (adresse de l'interface), et la commande
 # interne « comparer A B » (code 0 si la version A est valide et plus récente que B).
 set -eu
+# Lancé à la main dans une session SSH de Dropbear, PATH n'a pas /usr/sbin (nginx, visudo…) :
+# ajoutés en fin, pour que les commandes d'essai placées en tête du PATH gardent la main.
+PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+export PATH
 RACINE=${RACINE:-}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
 NGINX=${NGINX:-nginx}
@@ -85,12 +97,17 @@ SAUVEGARDES=$RACINE/var/backups
 TEMOIN=$RACINE/var/lib/nabz/upgrade-en-cours
 VERROU=$RACINE/run/nabz-upgrade.lock
 ETAPES=7
+# Le dossier des données, et celui de pynab, où elles étaient jusqu'à la 0.1.3. Mêmes valeurs
+# dans installer-paquet.sh et retrait-python.sh.
+DONNEES=/opt/nabz/donnees
+DONNEES_PYNAB=/opt/pynab
 # Services redémarrés, dans l'ordre (nabz parle à nabd-rs) ; jugés ensuite avec la socket web,
 # et nabz-wifi s'il est activé (voir services()).
 SERVICES="nabd-rs.service nabz.service"
 WIFI=nabz-wifi.service
 # Les seuls dossiers où le retour arrière retire des fichiers (ceux d'installer-paquet.sh), et
-# les seuls fichiers isolés hors de ces dossiers.
+# les seuls fichiers isolés hors de ces dossiers. Dans le dossier des données, seuls les sons
+# ajoutés par l'archive (voir retirer()).
 PREFIXES="/opt/nabz/ /etc/systemd/system/ /lib/systemd/system-shutdown/ /etc/nginx/
 /etc/sudoers.d/ /etc/tmpfiles.d/ /usr/local/sbin/"
 FICHIERS="/etc/nabz-wifi.conf"
@@ -247,10 +264,17 @@ pieges() {
 }
 
 # Retire un chemin remplacé par une version (relatif à RACINE), seulement sous PREFIXES, dans
-# FICHIERS, ou un son ajouté par l'archive (avec ses restes .nouveau et .ancien).
+# FICHIERS, ou un son ajouté par l'archive (avec ses restes .nouveau et .ancien). Rien
+# d'autre du dossier des données.
 retirer() {
   case $1 in
     '' | / | *'/../'* | */.. | *'/./'* | */.) echo "chemin refusé : « $1 »" >&2; return 1 ;;
+  esac
+  case $1 in
+    # Les sons ajoutés par l'archive (paquet/sons-paquet.txt) : des fichiers seulement.
+    "$DONNEES"/nab*/sounds/*.mp3 | "$DONNEES"/nab*/sounds/*.mp3.nouveau | "$DONNEES"/nab*/sounds/*.mp3.ancien)
+      rm -f "$RACINE$1"; return 0 ;;
+    "$DONNEES" | "$DONNEES"/*) echo "chemin du dossier des données, non retiré : $1" >&2; return 1 ;;
   esac
   for prefixe in $PREFIXES; do
     case $1 in
@@ -262,16 +286,86 @@ retirer() {
       "$fichier" | "$fichier.nouveau" | "$fichier.ancien") rm -f "$RACINE$1"; return 0 ;;
     esac
   done
-  # Les sons ajoutés par l'archive (paquet/sons-paquet.txt) : des fichiers seulement.
-  case $1 in
-    /opt/pynab/nab*/sounds/*.mp3 | /opt/pynab/nab*/sounds/*.mp3.nouveau | /opt/pynab/nab*/sounds/*.mp3.ancien)
-      rm -f "$RACINE$1"; return 0 ;;
-  esac
   echo "chemin hors des dossiers de nabz, non retiré : $1" >&2
   return 1
 }
 
-# Sauvegarde de ce que le paquet $1 va remplacer, et de tout /opt/nabz, dans le dossier $2.
+# Le contenu de /opt/nabz sauf le dossier des données, relatif à RACINE : un chemin par ligne.
+programmes() {
+  for entree in "$RACINE"/opt/nabz/* "$RACINE"/opt/nabz/.[!.]*; do
+    if { [ -e "$entree" ] || [ -L "$entree" ]; } && [ "$entree" != "$RACINE$DONNEES" ]; then
+      echo "${entree#"$RACINE"/}"
+    fi
+  done
+}
+
+# Vrai si l'arbre $1 ne peut être changé que par root et par le propriétaire du dossier de
+# pynab. Même règle dans installer-paquet.sh (voir là-bas), qui sait en plus épargner les
+# dossiers de nabz et nabweb ; ici, seulement pour NabBlockly, qui n'en a pas.
+arbre_sur() {
+  proprietaire=$(stat -c %u "$RACINE$DONNEES_PYNAB" 2>/dev/null || echo 0)
+  [ -z "$(find -P "$1" -xdev -type d \( -perm /022 -o ! \( -user 0 -o -user "$proprietaire" \) \) \
+    -print -quit)" ]
+}
+
+# Réécrit les liens symboliques de l'arbre $1 qui visent $2/… pour viser $3/… (même suite).
+# Même fonction dans installer-paquet.sh (voir là-bas) ; ici, pour le retour de NabBlockly.
+reecrire_liens() {
+  find -P "$1" -xdev -type l -lname "$2/*" -exec sh -ec '
+    de=$1 vers=$2
+    shift 2
+    for lien; do
+      ancienne=$(readlink "$lien")
+      nouvelle=$vers/${ancienne#"$de"/}
+      case $nouvelle in
+        */../* | */.. | */./* | */.)
+          echo "lien laissé tel quel (cible avec « . » ou « .. ») : $lien -> $ancienne" >&2
+          continue
+          ;;
+      esac
+      proprietaire=$(stat -c %u:%g "$lien")
+      ln -sfn "$nouvelle" "$lien"
+      chown -h "$proprietaire" "$lien"
+    done
+  ' sh "$2" "$3" {} +
+}
+
+# Remet dans le dossier de pynab les données que l'installation défaite a déménagées : les
+# lignes /opt/pynab/… de la liste $1 (installer-paquet.sh --liste). Chacune revient du dossier
+# des données par mv si elle y est et que sa place est libre ; les liens absolus de NabBlockly
+# visent de nouveau /opt/pynab. Relancé (reprise après une coupure), il finit le travail ; une
+# place déjà prise garde son contenu, et la donnée reste dans le dossier des données (le
+# journal le dit).
+ramener() {
+  grep "^$DONNEES_PYNAB/." "$1" | while IFS= read -r ancien_chemin; do
+    chemin=${ancien_chemin#"$DONNEES_PYNAB"/}
+    case $chemin in
+      /* | *'/../'* | ../* | */.. | ..) echo "chemin refusé : « $ancien_chemin »" >&2; continue ;;
+    esac
+    source=$RACINE$DONNEES/$chemin cible=$RACINE$ancien_chemin
+    if { [ -e "$source" ] || [ -L "$source" ]; } && [ ! -e "$cible" ] && [ ! -L "$cible" ]; then
+      mkdir -p "$(dirname "$cible")"
+      mv -T "$source" "$cible"
+      echo "ramené : $DONNEES/$chemin -> $ancien_chemin"
+    elif [ -e "$source" ] || [ -L "$source" ]; then
+      echo "$ancien_chemin existe déjà : $DONNEES/$chemin laissé en place"
+    fi
+    if [ "$chemin" = nabblockly ] && [ -d "$cible" ] && [ ! -L "$cible" ] &&
+      [ -n "$(find -P "$cible" -xdev -type l -lname "$DONNEES/*" -print -quit)" ]; then
+      if arbre_sur "$cible"; then
+        reecrire_liens "$cible" "$DONNEES" "$DONNEES_PYNAB"
+      else
+        echo "liens de $ancien_chemin non réécrits : un de ses dossiers est modifiable par un" \
+          "autre que root ou le propriétaire de $DONNEES_PYNAB"
+      fi
+    fi
+  done
+}
+
+# Sauvegarde de ce que le paquet $1 va remplacer, et de /opt/nabz sans le dossier des
+# données, dans le dossier $2. La liste (remplaces) garde les données à déménager (lignes
+# /opt/pynab/…, pour ramener()), mais elles ne sont pas copiées : elles changent de place par
+# mv, et tar, en root, n'a rien à écrire dans des dossiers que nabz et nabweb peuvent modifier.
 sauvegarder() {
   paquet=$1 sauvegarde=$2
   rm -rf "$sauvegarde"
@@ -281,8 +375,10 @@ sauvegarder() {
     "$paquet/installer-paquet.sh" --liste "$paquet" > "$sauvegarde/remplaces"
     # Chemins relatifs à RACINE (ou à /) : tar les remet en place tels quels.
     {
-      echo opt/nabz
-      while read -r chemin; do echo "${chemin#/}"; done < "$sauvegarde/remplaces"
+      programmes
+      grep -v "^$DONNEES_PYNAB/" "$sauvegarde/remplaces" | while read -r chemin; do
+        echo "${chemin#/}"
+      done
     } | while read -r chemin; do
       if [ -e "$RACINE/$chemin" ] || [ -L "$RACINE/$chemin" ]; then echo "$chemin"; fi
     done | sort -u > "$sauvegarde/presents"
@@ -290,17 +386,40 @@ sauvegarder() {
   )
 }
 
-# Remet la sauvegarde $1 : retire ce que la nouvelle version a posé (restes d'une installation
-# interrompue compris), puis restaure.
+# Remet la sauvegarde $1 : ramène les données que la nouvelle version a déménagées, retire ce
+# qu'elle a posé (restes d'une installation interrompue compris), puis restaure. Le dossier
+# des données n'est jamais vidé, et tar n'écrit jamais dans celui de pynab (une sauvegarde
+# faite par une version 0.1.3 ou antérieure en a une copie, plus ancienne que les données
+# ramenées). Les données sont ramenées d'abord : un son que la version défaite avait ajouté ou
+# remplacé dans un dossier déménagé revient avec lui (dans sa nouvelle version), au lieu d'être
+# retiré sans que l'ancienne soit remise. Le programme des applications tierces est arrêté
+# avant tout : il va peut-être disparaître. NabBlockly n'est pas relancé : au démarrage du
+# lapin (seul cas où ce script défait un déménagement), il démarre après la reprise, s'il est
+# activé.
 restaurer() {
   sauvegarde=$1
-  rm -rf "$RACINE/opt/nabz"
+  applis_arreter
+  ramener "$sauvegarde/remplaces"
   while read -r chemin; do
+    case $chemin in "$DONNEES_PYNAB"/*) continue ;; esac
     for reste in "$chemin" "$chemin.nouveau" "$chemin.ancien"; do
       retirer "$reste" || true
     done
   done < "$sauvegarde/remplaces"
-  tar -C "$RACINE/" -xpf "$sauvegarde/fichiers.tar"
+  programmes | while read -r chemin; do rm -rf "$RACINE/$chemin"; done
+  tar -C "$RACINE/" --anchored --exclude="${DONNEES_PYNAB#/}" --exclude="${DONNEES_PYNAB#/}/*" \
+    -xpf "$sauvegarde/fichiers.tar"
+  # Retour à une version 0.1.3 ou antérieure, qui n'a pas de dossier des données : les dossiers
+  # restés vides (créés par l'installation défaite) partent ; ce qui n'est pas vide reste, et le
+  # journal le nomme.
+  if grep -q "^$DONNEES_PYNAB/." "$sauvegarde/remplaces" && [ -d "$RACINE$DONNEES" ]; then
+    find "$RACINE$DONNEES" -mindepth 1 -depth -type d -empty -delete
+    if [ -n "$(ls -A "$RACINE$DONNEES")" ]; then
+      echo "gardé dans $DONNEES (non vide) : $(ls -A "$RACINE$DONNEES" | tr '\n' ' ')"
+    else
+      rmdir "$RACINE$DONNEES"
+    fi
+  fi
   $SYSTEMCTL daemon-reload
 }
 
@@ -325,6 +444,28 @@ reprendre() {
   echo "Sauvegarde $sauvegarde remise"
 }
 
+# Les programmes des applications tierces installées (docs/applications-tierces.md) : leurs sockets
+# restent telles quelles (la requête suivante relance le programme posé).
+applis_services() {
+  for unite in "$RACINE"/etc/systemd/system/nabz-appli-*.service; do
+    if [ -e "$unite" ]; then echo "${unite##*/}"; fi
+  done
+}
+
+applis_arreter() {
+  for service in $(applis_services); do
+    $SYSTEMCTL stop "$service" || true
+  done
+}
+
+# Celles qui tournent sont relancées sur leur nouveau programme ; try-restart ne démarre pas les
+# autres.
+applis_redemarrer() {
+  for service in $(applis_services); do
+    $SYSTEMCTL try-restart "$service" || true
+  done
+}
+
 # nabz-wifi gère-t-il le Wi-Fi ? (Activé : bascule faite ; sinon comitup est en place.)
 wifi_active() {
   $SYSTEMCTL is-enabled --quiet "$WIFI" 2>/dev/null
@@ -347,6 +488,7 @@ redemarrer() {
     echo "configuration nginx refusée par nginx -t"
     return 1
   fi
+  applis_redemarrer
   # En dernier (voir l'en-tête) ; jamais démarré s'il n'est pas activé : pas de bascule ici.
   if wifi_active; then
     $SYSTEMCTL restart "$WIFI" || true

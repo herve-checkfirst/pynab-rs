@@ -1,4 +1,4 @@
-//! Card of Mastodon (`nabmastodond/views.py`, `pairing.py`), on the home
+//! Card of Mastodon (pynab: nabmastodond/views.py, pairing.py), on the home
 //! page: connection of the rabbit's account (OAuth), then "wedding" with
 //! another rabbit by direct messages. nabz listens to the messages.
 //!
@@ -33,9 +33,12 @@ use crate::i18n::{Html, Lang};
 
 const SCOPES: &str = "read write follow push";
 const CALLBACK: &str = "/nabmastodond/oauthcb";
-const PROTOCOL: &str = "https://github.com/nabaztag2018/pynab";
+/// The address of pynab that ends every message: part of the protocol, it
+/// must never change (`docs/protocole-mastodon.md`); also in nabz, which
+/// reads the messages.
+const PAIRING_URL: &str = "https://github.com/nabaztag2018/pynab";
 
-/// Messages of the pairing protocol (ProposalProtocol.md).
+/// Messages of the pairing protocol (`docs/protocole-mastodon.md`).
 fn protocol_message(kind: &str) -> String {
     let text = match kind {
         "proposal" => "Would you accept to be my spouse? (NabPairing Proposal",
@@ -43,7 +46,7 @@ fn protocol_message(kind: &str) -> String {
         "rejection" => "Sorry, I cannot be your spouse right now (NabPairing Rejection",
         _ => "I think we should split. Can we skip the lawyers? (NabPairing Divorce",
     };
-    format!("{text} - {PROTOCOL})")
+    format!("{text} - {PAIRING_URL})")
 }
 
 /// `https://instance/@name` of `name@instance` or `@name@instance`.

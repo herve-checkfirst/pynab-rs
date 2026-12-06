@@ -43,7 +43,13 @@ voir [Reprise après une coupure](#reprise-après-une-coupure).
 La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales et
 nabz-wifi. Elle ne touche ni aux réglages (gardés dans la base), ni aux chorégraphies, ni aux
 sons déjà sur le lapin, sauf les quelques sons ajoutés depuis l'installation (par exemple les
-sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)).
+sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)). Seule exception : la mise à jour
+qui suit la 0.1.3 déménage les données de `/opt/pynab` dans `/opt/nabz/donnees` (voir
+[plus bas](#le-déménagement-des-données)).
+
+Les [applications tierces](applications-tierces.md) livrées avec nabz (le Sudoku) sont posées
+ou mises à jour sans être démarrées : une application arrêtée le reste, une application démarrée
+voit son programme relancé sur la nouvelle version.
 
 ## Des versions signées
 
@@ -75,11 +81,118 @@ alors en rouge la dernière ligne du journal, de la forme « Échec à l'étape 
 Le schéma de la base de données, lui, reste à jour : chaque version garde un schéma que la
 précédente sait lire.
 
+Le dossier des données (`/opt/nabz/donnees` : sons, chorégraphies, tags retenus, épisodes des
+podcasts) n'est ni copié dans la sauvegarde ni touché par le retour arrière : seuls les sons
+ajoutés par la version défaite en sont retirés. Une exception, une seule fois : le
+[déménagement des données](#le-déménagement-des-données), dont la 0.1.3 copie les données et
+qu'elle défait en cas d'échec.
+
+## Le déménagement des données
+
+Jusqu'à la 0.1.3, les données du lapin étaient dans `/opt/pynab`, mêlées au code Python de
+pynab. La mise à jour qui suit la 0.1.3 les déménage dans `/opt/nabz/donnees`, une fois pour
+toutes, au début de l'installation (étape 5) : les sons et chorégraphies de chaque service, les
+chorégraphies enregistrées, les tags retenus, les épisodes des podcasts, et NabBlockly (dont
+l'unité est surchargée pour le nouveau chemin). Rien ne change à l'usage : les mêmes sons, les
+mêmes chorégraphies, les mêmes réglages.
+
+- Chaque dossier est **déplacé**, pas copié (même carte SD : un simple renommage), avec ses
+  droits. Les sons et chorégraphies des services passent à root, comme sur un lapin neuf ;
+  les dossiers de nabz et nabweb (messages reçus, vœux, épisodes, chorégraphies enregistrées,
+  tags retenus) et NabBlockly gardent leur propriétaire. Le code Python reste dans
+  `/opt/pynab`, jusqu'au [retrait de Python](installation.md#retirer-python).
+- Avant de rien changer, l'installation vérifie que chaque destination est libre, que
+  `/opt/pynab` et `/opt/nabz` sont sur le même système de fichiers et que personne d'autre que
+  root et le propriétaire de `/opt/pynab` (dietpi) ne peut modifier les dossiers à déménager
+  (ceux de nabz et nabweb exceptés), NabBlockly compris. Un refus arrête la mise à jour sans
+  rien changer, et le journal dit pourquoi ; avant, `find /opt/pynab/nab*/sounds
+  /opt/pynab/nab*/choreographies /opt/pynab/nabblockly -type d -perm /022` doit être vide.
+- Pendant le déménagement, nabz et l'interface web sont arrêtés (la page de mise à jour ne
+  répond plus quelques secondes), NabBlockly aussi s'il tournait. L'interface repart à la fin
+  de l'installation, nabz à l'étape 6, NabBlockly une fois la mise à jour finie, réussie ou
+  revenue en arrière : il part alors du bon dossier.
+- Le journal signale, sans échouer, un lien qui ne mène plus nulle part dans
+  `/opt/nabz/donnees`, un lien laissé à la place d'un dossier de données (jamais déménagé : à
+  ranger à la main), et `/opt/pynab` encore écrit dans NabBlockly ou dans son unité.
+
+### La sauvegarde de la 0.1.3, et la place qu'elle demande
+
+C'est la version d'avant (0.1.3 ou antérieure) qui fait la sauvegarde et, si besoin, le retour
+arrière : sa sauvegarde **copie** les données à déménager, et son retour arrière (qui vide
+`/opt/nabz`) les remet dans `/opt/pynab` depuis cette copie. Il faut donc de la place libre dans
+`/var/backups` : la taille de ces données et de `/opt/nabz`, plus 64 Mio de marge, souvent
+300 Mo ou plus. Pour mesurer avant de lancer la mise à jour :
+
+```sh
+du -shc /opt/pynab/nab*/sounds /opt/pynab/nab*/choreographies /opt/pynab/nab*/etat \
+  /opt/pynab/nabblockly /opt/nabz 2>/dev/null | tail -n 1
+df -h /var/backups
+```
+
+S'il manque de la place, la mise à jour s'arrête à l'étape 4 sans rien changer (« place
+insuffisante dans /var/backups… » dans le journal) : faire de la place, puis la relancer. La
+copie reste dans `/var/backups/nabz-0.1.3` (le nom porte la version d'avant) : elle part avec la
+rotation des sauvegardes (deux gardées, donc après deux autres mises à jour), ou à la main une
+fois la nouvelle version validée (`rm -rf /var/backups/nabz-0.1.3`).
+
+### Si la mise à jour échoue
+
+- **Une destination déjà prise** (« déménagement refusé : /opt/nabz/donnees/… existe déjà ») :
+  rien n'a bougé. Comparer les deux dossiers (`diff -r /opt/pynab/X /opt/nabz/donnees/X`),
+  garder le bon à l'ancien endroit, ranger l'autre hors de `/opt/nabz/donnees` (par exemple
+  dans `/root`), puis relancer la mise à jour.
+- **« pas sur le même système de fichiers »** : `/opt/nabz` est sur un autre disque ou une autre
+  partition que `/opt/pynab` (un montage fait à la main). Le déménagement n'y copie jamais rien
+  (une copie interrompue serait dangereuse) : remettre `/opt/nabz` sur la même partition, puis
+  relancer.
+- **Un autre échec** (services qui ne repartent pas…) : le lapin revient tout seul à la 0.1.3,
+  données comprises. Pendant ce retour, le journal dit « chemin hors des dossiers de nabz, non
+  retiré » pour chaque dossier de données : c'est attendu (ils sont remis depuis la copie).
+  NabBlockly, s'il tournait, repart ensuite de son ancien dossier.
+
+**Ce qui peut être perdu** : ce qui est écrit dans les données entre la fin de l'installation et
+la fin du contrôle des services (étape 6, une trentaine de secondes : un épisode de podcast
+téléchargé, une chorégraphie enregistrée, un tag retenu), si la mise à jour échoue à ce
+moment-là : le retour arrière de la 0.1.3 remet la copie faite à l'étape 4. Avant, la fenêtre
+se réduit aux quelques secondes entre la fin de cette copie et l'arrêt de nabz et de
+l'interface, au début de l'installation.
+
 ## Reprise après une coupure
 
 Si le courant est coupé, ou le programme interrompu, au milieu d'une installation, le lapin le
 sait (un témoin reste en place). Au démarrage suivant, avant de lancer ses services, il remet la
 sauvegarde de la version d'avant. Il suffit ensuite de relancer la mise à jour.
+
+Pendant le déménagement des données, c'est pareil : la reprise remet les données à leur ancien
+endroit avec le reste (par la copie de la 0.1.3, ou en les déplaçant de nouveau si la nouvelle
+version était déjà posée).
+
+Un défaut de la 0.1.3 : son unité de reprise (`nabz-upgrade-reprise.service`) forme un cycle
+d'ordre avec la socket de l'interface, et systemd en retire alors une tâche au hasard, parfois
+la reprise elle-même (environ une fois sur trois). La version qui suit la 0.1.3 pose une unité
+corrigée ; une coupure avant qu'elle soit posée, au tout début de l'installation, peut encore
+laisser le lapin démarrer sans reprise. Si, après une coupure, la page affiche une étape en
+cours qui n'avance plus, ou si `/var/lib/nabz/upgrade-en-cours` existe encore, lancer la
+reprise à la main, en SSH, en root, puis redémarrer :
+
+```sh
+/opt/nabz/bin/nabz-upgrade reprendre
+reboot
+```
+
+### Dépannage : une coupure pendant le retour arrière de la 0.1.3
+
+Seul cas que le lapin ne sait pas reprendre seul : une coupure **pendant le retour arrière de la
+0.1.3**, entre l'effacement de `/opt/nabz` et la fin de la remise de la sauvegarde. Au
+démarrage, `/opt/nabz/bin/nabz-upgrade` n'existe plus et les services ne partent pas. La
+sauvegarde, elle, est intacte. En SSH, en root :
+
+```sh
+cat /var/lib/nabz/upgrade-en-cours     # le dossier de la sauvegarde, /var/backups/nabz-0.1.3
+tar -C / -xpf /var/backups/nabz-0.1.3/fichiers.tar opt/nabz/bin/nabz-upgrade
+/opt/nabz/bin/nabz-upgrade reprendre   # remet toute la sauvegarde, données comprises
+reboot
+```
 
 ## En ligne de commande
 

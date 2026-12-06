@@ -2,7 +2,7 @@
 """Integration test of nabd-rs over its TCP protocol, without hardware.
 
 Usage: start `nabd-rs run --pidfile /tmp/nabd.pid` (port 10543 free), then
-run this script. It plays the packets of the pynab services and checks the
+run this script. It plays the packets of the services (those of pynab) and checks the
 answers; it prints each check and exits 1 on the first failure.
 """
 

@@ -1,4 +1,5 @@
-//! The pynab services rewritten in Rust (their settings cards stay in pynab).
+//! The services of pynab rewritten in Rust (their settings cards are in
+//! nabweb-rs).
 
 pub mod clock;
 pub mod info;
@@ -15,12 +16,13 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::watch;
 
-/// Where pynab is installed; nabd reads the services' sounds under it.
-pub const PYNAB_DIR: &str = "/opt/pynab";
+/// The data directory: the services' sounds and choreographies, which nabd
+/// reads, and the files nabz writes for it (messages, wishes, episodes).
+pub use nabtags::DATA_DIR;
 
-/// A path under PYNAB_DIR.
-pub fn pynab_path(relative: &str) -> PathBuf {
-    Path::new(PYNAB_DIR).join(relative)
+/// A path under [`DATA_DIR`].
+pub fn data_path(relative: &str) -> PathBuf {
+    Path::new(DATA_DIR).join(relative)
 }
 
 /// Languages of the tags (first byte of their data), as written by the
@@ -94,7 +96,31 @@ pub fn time_until(when: Timestamp, now: Timestamp) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::{birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, podcasts::EPISODES_DIR};
+
+    /// The folders of the data directory where nabz writes are exactly the
+    /// ones its unit lets it write (`ProtectSystem=strict`, then
+    /// `ReadWritePaths`): a folder renamed on one side only would fail on
+    /// the rabbit alone, with a read-only file system.
+    #[test]
+    fn unit_lets_nabz_write_its_folders() {
+        let unit = include_str!("../../nabz.service");
+        let writable: BTreeSet<PathBuf> = unit
+            .lines()
+            .filter_map(|line| line.strip_prefix("ReadWritePaths="))
+            .flat_map(str::split_whitespace)
+            // "-": nabz starts even if the folder is missing.
+            .map(|path| PathBuf::from(path.strip_prefix('-').unwrap_or(path)))
+            .collect();
+        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR]
+            .into_iter()
+            .map(data_path)
+            .collect();
+        assert_eq!(writable, written);
+    }
 
     #[test]
     fn dates_for_nabd() {

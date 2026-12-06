@@ -5,8 +5,10 @@
 //! run is a single transaction, all or nothing: the migrations it applies
 //! and their records are committed together, or none of them. A migration
 //! file must not hold its own `BEGIN` or `COMMIT` (a test checks it). The
-//! first migration is the schema that Django's migrations created
-//! (`0001_django.sql`, made by `reference-django.sh`).
+//! first migration, `0001_django.sql`, is the schema that pynab's Django
+//! migrations created, dumped once before Django left the repository.
+//! `reference-pynab.sql` is a frozen snapshot of the database they created
+//! on a rabbit, which `test-web.sh` has `nabweb-rs migrate` adopt.
 //!
 //! An existing database (a rabbit installed with Django) is adopted: when
 //! `nabz_migrations` does not exist yet (or is empty) and
@@ -373,37 +375,36 @@ pub(crate) mod tests {
             .collect()
     }
 
+    /// The rows of `django_migrations` in the frozen database of a rabbit
+    /// installed with pynab (`migrations/reference-pynab.sql`, the data of
+    /// its `COPY` block: id, app, name, applied, separated by tabs).
+    fn reference_django_migrations() -> Result<BTreeSet<(String, String)>> {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations/reference-pynab.sql");
+        let text = std::fs::read_to_string(&path)?;
+        let block = text
+            .split_once("COPY public.django_migrations (id, app, name, applied) FROM stdin;\n")
+            .and_then(|(_, rest)| rest.split_once("\n\\.\n"))
+            .map(|(rows, _)| rows)
+            .context("reference-pynab.sql: no django_migrations rows")?;
+        block
+            .lines()
+            .map(|row| match row.split('\t').collect::<Vec<_>>().as_slice() {
+                [_, app, name, _] => Ok(((*app).to_owned(), (*name).to_owned())),
+                _ => bail!("reference-pynab.sql: django_migrations row {row:?}"),
+            })
+            .collect()
+    }
+
     #[test]
     fn liste_des_migrations_django() -> Result<()> {
         let expected = expected_django()?;
         assert!(expected.contains(&("nabd".to_owned(), "0002_alter_config_id".to_owned())));
         assert!(expected.contains(&("auth".to_owned(), "0001_initial".to_owned())));
-        // Every application with migrations (nab*/migrations/) is there.
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for entry in std::fs::read_dir(&root)? {
-            let path = entry?.path().join("migrations");
-            if !path.is_dir() {
-                continue;
-            }
-            let app = path
-                .parent()
-                .and_then(|app| app.file_name())
-                .map(|app| app.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            for file in std::fs::read_dir(&path)? {
-                let file = file?.path();
-                let name = file
-                    .file_stem()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                if file.extension().is_some_and(|ext| ext == "py") && name != "__init__" {
-                    assert!(
-                        expected.contains(&(app.clone(), name.clone())),
-                        "{app} {name}"
-                    );
-                }
-            }
-        }
+        // Exactly the migrations of the frozen database of pynab: the one
+        // test-web.sh has nabweb-rs adopt.
+        let reference = reference_django_migrations()?;
+        assert_eq!(expected, reference);
         Ok(())
     }
 

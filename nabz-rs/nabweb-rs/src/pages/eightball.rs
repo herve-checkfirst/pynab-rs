@@ -1,5 +1,5 @@
-//! Card of the magic 8 ball (`nab8balld/views.py`): on or off; its tags
-//! hold a language (`nab8balld/rfid_data.py`).
+//! Card of the magic 8 ball (pynab: nab8balld/views.py): on or off; its
+//! tags hold a language (pynab: nab8balld/rfid_data.py).
 
 use std::collections::HashMap;
 use std::sync::Arc;

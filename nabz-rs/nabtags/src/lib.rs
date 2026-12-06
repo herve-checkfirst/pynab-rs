@@ -10,17 +10,25 @@
 //! change. No input or output here: each program reads and writes the file
 //! its own way.
 //!
-//! Under the root of the services (`/opt/pynab`): `nabtags/etat/tags.json`
+//! Under the data directory ([`DATA_DIR`]): `nabtags/etat/tags.json`
 //! ([`Remembered`]). Only the leaf `etat` belongs to nabweb: `nabtags` stays
 //! root's, otherwise nabweb could put sounds or choreographies there that
 //! nabd (root) would play (nabd-rs/src/resources.rs looks in every folder of
-//! /opt/pynab). nabd-rs reads it bounded (MAX_FILE_BYTES), without following
+//! the data directory). nabd-rs reads it bounded (MAX_FILE_BYTES), without following
 //! a link nor blocking on a pipe; nabweb-rs never writes a larger one
 //! ([`Remembered::fits`]).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+/// The data directory of the rabbit: one folder per service (or other
+/// source of sounds: nabchor, nabpodcastd, nabblockly…) with its sounds and
+/// choreographies, and the files written for nabd (tags, choreographies,
+/// messages, episodes). Defined here only, the crate every program shares:
+/// nabchor, nabd-rs and nabz re-export it, nabweb-rs takes it as the default
+/// of `NABWEB_DATA_DIR`.
+pub const DATA_DIR: &str = "/opt/nabz/donnees";
 
 /// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab): the
 /// number written on a tag, and the name nabd gives the services.
@@ -78,7 +86,7 @@ pub fn shutdown_mode(data: Option<&str>) -> &'static str {
     }
 }
 
-/// The file, relative to the root of the services.
+/// The file, relative to the data directory.
 pub const FILE: &str = "nabtags/etat/tags.json";
 /// Read no further: a larger file is refused.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;

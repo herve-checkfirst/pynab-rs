@@ -32,15 +32,15 @@ réglée pour la météo, ou, sans ville réglée, de l'adresse du lapin.
 | italien (`it_IT`) | riccardo (x_low) | M-AILABS (libre, avec attribution) |
 | portugais (`pt_BR`) | faber (medium) | CC0 |
 
-Les sons anglais sont rangés dans les dossiers sans langue (`nabweatherd/sounds/nabweatherd/`
-et `nabairqualityd/sounds/nabairqualityd/`) : le lapin y cherche un son absent de sa langue.
-Les lapins réglés en anglais américain ou britannique les entendent donc, et ceux réglés en
-japonais aussi, faute de voix japonaise dans Piper.
+Les sons anglais sont rangés dans les dossiers sans langue (`nabweatherd/sounds/nabweatherd/` et
+`nabairqualityd/sounds/nabairqualityd/`, sous `donnees/` dans le dépôt) : le lapin y cherche un
+son absent de sa langue. Les lapins réglés en anglais américain ou britannique les entendent
+donc, et ceux réglés en japonais aussi, faute de voix japonaise dans Piper.
 
 ## Leur installation
 
 Un lapin neuf les reçoit avec les autres sons (archive `nabz-donnees`). Un lapin déjà installé
-les reçoit par la [mise à jour](mise-a-jour.md) : les sons ajoutés depuis l'archive des
-données sont listés dans `nabz-rs/paquet/sons-paquet.txt` et livrés aussi dans l'archive des
-programmes, qui les pose dans `/opt/pynab`. Ils sont sauvegardés et retirés comme le reste si
-la mise à jour revient en arrière.
+les reçoit par la [mise à jour](mise-a-jour.md) : les sons ajoutés depuis l'archive des données
+sont listés dans `nabz-rs/paquet/sons-paquet.txt` et livrés aussi dans l'archive des programmes,
+qui les pose dans le dossier des données, `/opt/nabz/donnees`. Ils sont sauvegardés et retirés
+comme le reste si la mise à jour revient en arrière.

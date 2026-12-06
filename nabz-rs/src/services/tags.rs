@@ -117,7 +117,7 @@ pub fn shutdown_obeyed(since_start: Duration) -> bool {
 /// until nabd goes away.
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
     let started = tokio::time::Instant::now();
-    let mut events = nabd.subscribe();
+    let mut events = nabd.events();
     // No redirection: a webhook could send the request to nabz's own
     // interface (http://127.0.0.1/…) or to the local network.
     let http = reqwest::Client::builder()

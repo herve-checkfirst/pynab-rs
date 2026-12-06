@@ -2,6 +2,7 @@
 //! Django's `nabweb` page by page (see README.md).
 
 mod app;
+mod applis;
 mod auth;
 #[cfg(test)]
 mod catalogs;
@@ -21,6 +22,7 @@ mod server;
 mod services;
 mod settings;
 mod signature;
+mod units;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

@@ -3,7 +3,7 @@
 //! shared with nabz and nabd-rs. No ORM: one module per table family, plain
 //! queries.
 //!
-//! Django's singletons (`nabcommon/singleton_model.py`) are the row `id = 1`,
+//! Django's singletons (pynab: nabcommon/singleton_model.py) are the row `id = 1`,
 //! created with the defaults of the model on first read (`get_or_create`):
 //! the defaults live in Django's models, not in the database, so they are
 //! repeated here.
@@ -59,7 +59,7 @@ pub async fn singleton(db: &Client, insert: &str) -> Result<()> {
     Ok(())
 }
 
-/// Locale of the rabbit (`nabd_config`, `nabd/i18n.py`).
+/// Locale of the rabbit (`nabd_config`; pynab: nabd/i18n.py).
 pub async fn locale(db: &Client) -> Result<String> {
     db.execute(
         "INSERT INTO nabd_config (id, locale) VALUES (1, $1) ON CONFLICT (id) DO NOTHING",

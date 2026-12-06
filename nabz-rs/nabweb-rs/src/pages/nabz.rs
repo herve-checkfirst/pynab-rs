@@ -1,6 +1,6 @@
-//! Tools of the nabz theme (`nabweb/nabz.py`, used by
-//! `static/nabweb/nabz/nabz-outils.js`): speaker volume, sounds of the
-//! rabbit, and the "shut down" NFC tag. Answers: `{"status": "ok", …}` or
+//! Tools of the nabz theme, used by `static/nabweb/nabz/nabz-outils.js`
+//! (pynab: nabweb/nabz.py): speaker volume, sounds of the rabbit, and the
+//! "shut down" NFC tag. Answers: `{"status": "ok", …}` or
 //! `{"status": "error", "message": …}` with an HTTP error code.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -189,7 +189,7 @@ impl SoundsCache {
 
 async fn sounds_of(app: &App, locale: &str, folder: &str) -> Result<Vec<String>, AppError> {
     let (root, locale, folder) = (
-        app.settings.root.clone(),
+        app.settings.data_dir.clone(),
         locale.to_owned(),
         folder.to_owned(),
     );
@@ -251,7 +251,7 @@ pub async fn sounds(
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
     let Some(folder) = query.get("folder") else {
-        let folders = app.sounds.folders(&app.settings.root, &locale).await?;
+        let folders = app.sounds.folders(&app.settings.data_dir, &locale).await?;
         return Ok(json_ok(json!({ "folders": folders })));
     };
     if !valid_sound_path(folder) {

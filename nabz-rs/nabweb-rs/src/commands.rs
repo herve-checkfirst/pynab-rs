@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// Speaker volume (0-100) through tagtagtag-mixerd (`nabweb/nabz.py`).
+/// Speaker volume (0-100) through tagtagtag-mixerd (pynab: nabweb/nabz.py).
 pub const VOLUME_TOOL: &str = "/usr/local/sbin/nabz-volume";
 /// Time zone of the system, read on its standard input (`nabclockd`).
 pub const TIMEZONE_TOOL: &str = "/usr/local/sbin/nabweb-timezone";
@@ -32,6 +32,11 @@ pub const NABBLOCKLY_START: &[&str] = &["/bin/systemctl", "enable", "--now", "na
 pub const NABBLOCKLY_STOP: &[&str] = &["/bin/systemctl", "disable", "--now", "nabblockly.service"];
 /// nabblockly card: restarts nabblockly.
 pub const NABBLOCKLY_RESTART: &[&str] = &["/bin/systemctl", "restart", "nabblockly.service"];
+/// Third-party applications (cards of the Services page): starts or stops
+/// one, the line `start NAME` or `stop NAME` read on its standard input
+/// (the rule takes no argument); the tool checks NAME against the
+/// installed applications.
+pub const APPLI_TOOL: &str = "/usr/local/sbin/nabweb-appli";
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Characters of the error output of a failed command kept in its message
 /// (the end: the reason is usually there).

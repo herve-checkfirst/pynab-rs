@@ -9,7 +9,8 @@
 # Ce qui est exercé : le démarrage de nabd-rs, nabz et nabweb-rs ; dans nabweb-rs, l'empreinte
 # Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256), et une poignée de main TLS
 # (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un serveur openssl local au
-# certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet.
+# certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet. Et
+# nabz-sudoku : le tirage de grilles difficiles (solveur), dont il affiche le temps moyen.
 #
 # Sans qemu-arm, le script l'installe s'il est root avec apt-get (CI), sinon se relance dans
 # l'image de build.sh par Docker.
@@ -41,6 +42,11 @@ for binaire in nabd-rs nabz nabweb-rs; do
   $Q "$DIR/$binaire" --help >/dev/null || echec "$binaire --help (code $?)"
   echo "ok   $binaire démarre"
 done
+
+# Sudoku : dix grilles difficiles, à solution unique, et le temps qu'elles prennent ici.
+$Q "$DIR/nabz-sudoku" generate --level hard --count 10 > "$travail/sudoku" || echec "nabz-sudoku generate"
+[ "$(grep -c ' clues ' "$travail/sudoku")" = 10 ] || echec "nabz-sudoku : $(cat "$travail/sudoku")"
+echo "ok   nabz-sudoku : $(tail -n 1 "$travail/sudoku") (qemu)"
 
 echo "cle-du-test-armv6" > "$travail/cle"
 echo "mot-de-passe-armv6" | $Q "$DIR/nabweb-rs" password --file "$travail/mdp" >/dev/null 2>&1 \

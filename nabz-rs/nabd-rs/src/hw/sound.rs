@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn extensions() {
-        assert_eq!(extension("/opt/pynab/son.m4a"), Some("m4a"));
+        assert_eq!(extension("/opt/nabz/donnees/son.m4a"), Some("m4a"));
         assert_eq!(extension("épisode.flac"), Some("flac"));
         assert_eq!(extension("http://radio/flux"), None);
         assert_eq!(extension("http://radio/flux.mp3?x=1"), None);

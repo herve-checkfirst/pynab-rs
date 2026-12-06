@@ -1,5 +1,5 @@
-//! System page (`NabWebSytemInfoView`, `NabWebHardwareTestView`,
-//! `NabWebShutdownView` of `nabweb/views.py`): the system, nabd and the
+//! System page (pynab: `NabWebSytemInfoView`, `NabWebHardwareTestView`,
+//! `NabWebShutdownView`, nabweb/views.py): the system, nabd and the
 //! hardware, tests of the LEDs and ears, reboot and shutdown. Packets for
 //! nabd are built as JSON, their values taken from fixed lists.
 

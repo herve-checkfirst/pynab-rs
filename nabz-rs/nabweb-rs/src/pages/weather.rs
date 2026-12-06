@@ -1,5 +1,5 @@
-//! Cards of the weather (`nabweatherd/views.py`) and of the air quality
-//! (`nabairqualityd/views.py`), whose station is the closest to the place
+//! Cards of the weather (pynab: nabweatherd/views.py) and of the air quality
+//! (pynab: nabairqualityd/views.py), whose station is the closest to the place
 //! of the weather.
 //!
 //! Places are searched on Météo-France (`?q=`): the autocompletion of the

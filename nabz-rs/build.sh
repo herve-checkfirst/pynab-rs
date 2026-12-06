@@ -4,8 +4,8 @@
 # Usage : ./build.sh [cargo …]
 # (défaut : build --release --workspace --locked --target arm-unknown-linux-musleabihf)
 # Le registre cargo reste dans le volume Docker nabz-cargo, la compilation dans target/.
-# Tout le dépôt est monté : les tests lisent quelques fichiers hors de nabz-rs (migrations
-# Django, __init__.py des applications).
+# Tout le dépôt est monté : les tests lisent quelques fichiers hors de nabz-rs (sons et
+# chorégraphies de donnees/).
 # CARGO_HOME est déplacé hors de l'image : l'éditeur de liens ARM est donc redonné ici.
 # CARGO_BUILD_JOBS, s'il est défini, est transmis (CARGO_BUILD_JOBS=2 ./build.sh …).
 set -eu

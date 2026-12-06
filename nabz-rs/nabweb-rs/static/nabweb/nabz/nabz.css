@@ -1,5 +1,5 @@
-/* Thème nabz : habillage de l'interface pynab, modes jour et nuit.
-   Inclus dans le <head> de nabweb/_base.html, après Bootstrap et nabweb.css.
+/* Thème nabz : habillage de l'interface (gabarits hérités de pynab), modes jour et nuit.
+   Inclus dans le <head> de templates/base.html de nabweb-rs, après Bootstrap et nabweb.css.
    Le thème actif est posé par nabz.js sur <html data-nabz="jour|nuit|psyche">. */
 
 /* ---------- Palette ---------- */
@@ -270,7 +270,7 @@ html[data-nabz] .btn-secondary { background: var(--nabz-surface-2); color: var(-
 html[data-nabz] .btn.disabled { opacity: .45; }
 html[data-nabz] .btn:focus, html[data-nabz] .btn.focus { box-shadow: 0 0 0 4px var(--nabz-accent-soft) !important; }
 
-/* Interrupteurs On/Off de pynab */
+/* Interrupteurs On/Off des cartes (venus de pynab) */
 html[data-nabz] .card .btn.btn-toggle {
   background: var(--nabz-border);
   padding: 0;

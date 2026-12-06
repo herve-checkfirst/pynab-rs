@@ -177,7 +177,7 @@ Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
 Charge : 0.41 / 0.52 / 0.60
-Mémoire : 95 / 427 Mo utilisés
+Mémoire : 70 / 477 Mo utilisés
 Carte SD : 9.8 Go libres sur 14.6
 Température : 48 °C
 Wi-Fi : 90 %
@@ -191,7 +191,7 @@ nabz : 0.2.0
 | État (State) | réveillé (awake), endormi (asleep), en train de jouer (playing), à l'écoute (listening, voice command) or occupé (busy). |
 | Allumé depuis (Up for) | The time since the last start. |
 | Charge (Load) | The average processor load over 1, 5 and 15 minutes. |
-| Mémoire (Memory) | The memory used out of the total memory. |
+| Mémoire (Memory) | The memory used (total memory minus available memory) out of the total memory. |
 | Carte SD (SD card) | The free space on the SD card. |
 | Température (Temperature) | The processor temperature. |
 | Wi-Fi | The quality of the Wi-Fi link. |

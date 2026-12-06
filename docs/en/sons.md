@@ -33,7 +33,8 @@ the weather, or, with no city set, to the rabbit's address.
 | Portuguese (`pt_BR`) | faber (medium) | CC0 |
 
 The English sounds are stored in the folders with no language
-(`nabweatherd/sounds/nabweatherd/` and `nabairqualityd/sounds/nabairqualityd/`): the rabbit
+(`nabweatherd/sounds/nabweatherd/` and `nabairqualityd/sounds/nabairqualityd/`, under `donnees/`
+in the repository): the rabbit
 looks there for a sound missing from its language. Rabbits set to American or British English
 therefore hear them, and so do those set to Japanese, for lack of a Japanese voice in Piper.
 
@@ -41,6 +42,6 @@ therefore hear them, and so do those set to Japanese, for lack of a Japanese voi
 
 A new rabbit receives them with the other sounds (`nabz-donnees` archive). An already installed
 rabbit receives them through the [upgrade](mise-a-jour.md): the sounds added since the data
-archive are listed in `nabz-rs/paquet/sons-paquet.txt` and also shipped in the programs
-archive, which puts them in `/opt/pynab`. They are backed up and removed like the rest if
-the upgrade rolls back.
+archive are listed in `nabz-rs/paquet/sons-paquet.txt` and also shipped in the programs archive,
+which puts them in the data directory, `/opt/nabz/donnees`. They are backed up and removed like
+the rest if the upgrade rolls back.

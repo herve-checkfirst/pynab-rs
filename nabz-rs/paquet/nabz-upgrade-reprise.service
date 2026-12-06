@@ -1,15 +1,22 @@
-# Au démarrage du lapin, avant nginx et les services de nabz, nabz-wifi compris (remplace
-# nabweb-boot.service) :
-#  - recrée /var/log/nginx : DietPi garde /var/log en mémoire (RAMlog), et sans ce dossier
-#    nginx ne démarre pas ;
+# Au démarrage du lapin, avant nginx, les services de nabz (nabz-wifi compris), leurs sockets et
+# NabBlockly (son dossier revient peut-être à sa place) ; remplace nabweb-boot.service :
+#  - recrée /var/log/nginx : DietPi garde /var/log en mémoire (RAMlog, un tmpfs de
+#    /etc/fstab, monté avant local-fs.target), et sans ce dossier nginx ne démarre pas ;
 #  - si une mise à jour a été interrompue (coupure de courant…), remet la sauvegarde de la
 #    version d'avant (nabz-upgrade reprendre : rien à faire sans le témoin
 #    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/lib/nabz/nabz-upgrade.log).
+# Sans les dépendances par défaut : elles la placeraient après basic.target, donc après
+# sockets.target et nabweb.socket, qu'elle doit précéder ; ce cycle faisait supprimer une
+# tâche au hasard par systemd (« ordering cycle »), parfois la reprise elle-même. Tout ce dont
+# elle a besoin est là dès local-fs.target et sysinit.target : /var et /run montés, sh, tar,
+# flock, find, systemctl. Essayé sous systemd 247 par test-systemd.sh.
 # Posée et activée par installer-paquet.sh.
 [Unit]
 Description=Nabaztag: resume an interrupted upgrade, prepare the nginx log directory
-After=local-fs.target
-Before=nginx.service nabboot.service nabd-rs.service nabz.service nabweb.socket nabweb.service nabz-wifi.service
+DefaultDependencies=no
+After=local-fs.target sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target sockets.target nginx.service nabboot.service nabd-rs.service nabz.service nabweb.socket nabweb.service nabz-wifi.service nabblockly.service
 
 [Service]
 Type=oneshot

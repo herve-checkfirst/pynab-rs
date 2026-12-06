@@ -2,8 +2,8 @@
 //!
 //! The rabbit polls the message server at the interval of its settings card,
 //! downloads the ready messages, says them and confirms the delivery. The
-//! card (Django app nabmessagesd) stays in pynab: "Check now" or a new
-//! interval reset `next_poll` and send SIGUSR1 to nabz (systemctl kill).
+//! card (nabweb-rs): "Check now" or a new interval reset `next_poll` and
+//! send SIGUSR1 to nabz (systemctl kill).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,12 +17,12 @@ use tokio_postgres::Client;
 
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
-use crate::services::{expires_in, pynab_path, wait_or_reload};
+use crate::services::{data_path, expires_in, wait_or_reload};
 use crate::voice::{self, Enrolment};
 
-/// Downloaded messages, under PYNAB_DIR; nabd finds them as
-/// `nabmessagesd/received/<id>.mp3`.
-const RECEIVED_DIR: &str = "nabmessagesd/sounds/nabmessagesd/received";
+/// Downloaded messages, under [`DATA_DIR`](crate::services::DATA_DIR); nabd
+/// finds them as `nabmessagesd/received/<id>.mp3`.
+pub const RECEIVED_DIR: &str = "nabmessagesd/sounds/nabmessagesd/received";
 const CHOREOGRAPHY: &str = "urn:x-chor:streaming";
 /// The breaths of the rabbit (as pynab's surprises and Mastodon messages):
 /// one, drawn at random, is played before a message and again after it.
@@ -109,7 +109,7 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<(
         )
         .await?;
         tokio::task::spawn_blocking(|| {
-            remove_old_files(&pynab_path(RECEIVED_DIR), SystemTime::now())
+            remove_old_files(&data_path(RECEIVED_DIR), SystemTime::now())
         })
         .await?;
     }
@@ -127,7 +127,7 @@ async fn poll(
             .await
             .map_err(|error| error.to_string())?;
         messages.truncate(MAX_MESSAGES_PER_POLL);
-        let folder = pynab_path(RECEIVED_DIR);
+        let folder = data_path(RECEIVED_DIR);
         tokio::fs::create_dir_all(&folder)
             .await
             .map_err(|error| error.to_string())?;
@@ -217,7 +217,7 @@ pub async fn say_text(
             }
         }
     }
-    let folder = pynab_path(RECEIVED_DIR);
+    let folder = data_path(RECEIVED_DIR);
     tokio::fs::create_dir_all(&folder).await?;
     let file = format!("annonce-{id}");
     let path = folder.join(format!("{file}.mp3"));
@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn every_breath_exists() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../nabsurprised/sounds")
+            .join("../donnees/nabsurprised/sounds")
             .join(SIGNATURES);
         for number in 1..=SIGNATURE_COUNT {
             let file = folder.join(format!("Respiration{number:02}.mp3"));

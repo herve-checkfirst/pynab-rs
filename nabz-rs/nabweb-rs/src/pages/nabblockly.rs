@@ -1,6 +1,7 @@
 //! Card of nabblockly on the Services page (new, no Django equivalent).
 //! nabblockly is the block programming game of the rabbit (an Erlang
-//! application, `/opt/pynab/nabblockly`, its own repository), served on
+//! application, `/opt/nabz/donnees/nabblockly`, its own repository, moved
+//! there from `/opt/pynab/nabblockly` by the upgrade to 1.0.0), served on
 //! port 8080 by `nabblockly.service`. It is stopped by default, also at
 //! boot; nabz-wifi stops it in access point mode and starts it again
 //! afterwards only if it is enabled.
@@ -9,87 +10,36 @@
 //! starting, stopping and restarting go through `sudo -n` with the exact
 //! rules of `nabweb.sudoers` (`crate::commands`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, State};
-use axum::http::StatusCode;
 use axum::response::Response;
+use serde::Deserialize;
 
-use crate::app::{App, AppError, html, json_error};
+use crate::app::{App, AppError, html};
 use crate::auth::Session;
-use crate::commands::{
-    NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, error_tail, output_of,
-};
+use crate::commands::{NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, error_tail};
 use crate::i18n::{Html, Lang};
+use crate::units::{Unit, unit_state};
 
 const UNIT: &str = "nabblockly.service";
 /// Port of the interface of nabblockly, on the same host as the page.
 const PORT: u16 = 8080;
-const READ_WAIT: Duration = Duration::from_secs(10);
 /// Starting the Erlang application can be slow on a Pi Zero; nginx gives
 /// up after 60 s.
 const ACTION_WAIT: Duration = Duration::from_secs(45);
 
-/// What systemd says of `nabblockly.service`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unit {
-    /// No such unit: nabblockly is not installed on this rabbit.
-    Missing,
-    Installed {
-        running: bool,
-        /// Started at boot.
-        enabled: bool,
-    },
-    /// systemctl did not answer, or the unit cannot be used (masked…).
-    Unknown,
-}
-
-/// Output of `systemctl show --property=LoadState --property=ActiveState
-/// --property=UnitFileState` (pure: tested without systemd). Running is
-/// `active` (or `reloading`): a unit that fails and restarts again and
-/// again (`activating`) is not running. Enabled is what `is-enabled`
-/// answers for a unit with an `[Install]` section, the test of nabz-wifi.
-fn parse_show(show: &str) -> Unit {
-    let value = |key: &str| {
-        show.lines()
-            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-            .map(str::trim)
-            .unwrap_or_default()
-    };
-    match value("LoadState") {
-        "not-found" => Unit::Missing,
-        "loaded" => Unit::Installed {
-            running: matches!(value("ActiveState"), "active" | "reloading"),
-            enabled: value("UnitFileState") == "enabled",
-        },
-        _ => Unit::Unknown,
-    }
-}
-
 async fn unit(app: &App) -> Unit {
-    let systemctl = app.settings.systemctl.to_string_lossy();
-    let show = output_of(
-        &[
-            &systemctl,
-            "show",
-            "--property=LoadState",
-            "--property=ActiveState",
-            "--property=UnitFileState",
-            UNIT,
-        ],
-        READ_WAIT,
-    )
-    .await;
-    parse_show(&show)
+    unit_state(&app.settings.systemctl, UNIT).await
 }
 
 /// A button of the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
     /// Started now and at boot.
     Start,
     /// Stopped now and at boot: its memory is freed.
@@ -97,16 +47,13 @@ enum Action {
     Restart,
 }
 
-impl Action {
-    fn parse(name: &str) -> Option<Action> {
-        match name {
-            "start" => Some(Action::Start),
-            "stop" => Some(Action::Stop),
-            "restart" => Some(Action::Restart),
-            _ => None,
-        }
-    }
+/// The form of a button (its CSRF token is checked before).
+#[derive(Debug, Deserialize)]
+pub struct ActionForm {
+    action: Action,
+}
 
+impl Action {
     /// The command, exactly as the sudo rule names it.
     fn command(self) -> &'static [&'static str] {
         match self {
@@ -116,24 +63,15 @@ impl Action {
         }
     }
 
-    /// Whether the card offers it in this state: nothing without the
-    /// unit; start unless running and enabled, stop if running or enabled,
-    /// restart if running.
+    /// Whether the card offers it in this state (`Unit::can_start`…).
     fn offered(self, unit: Unit) -> bool {
-        let Unit::Installed { running, enabled } = unit else {
-            return false;
-        };
         match self {
-            Action::Start => !(running && enabled),
-            Action::Stop => running || enabled,
-            Action::Restart => running,
+            Action::Start => unit.can_start(),
+            Action::Stop => unit.can_stop(),
+            Action::Restart => unit.can_restart(),
         }
     }
 }
-
-/// Held while an action runs: they run one after the other.
-#[derive(Debug, Default)]
-pub struct ActionLock(tokio::sync::Mutex<()>);
 
 #[derive(Template)]
 #[template(path = "nabblockly/settings.html")]
@@ -141,9 +79,6 @@ struct Settings {
     lang: Lang,
     csrf_token: String,
     unit: Unit,
-    can_start: bool,
-    can_stop: bool,
-    can_restart: bool,
     port: u16,
     error: Option<Html>,
 }
@@ -151,13 +86,9 @@ struct Settings {
 async fn render(app: &App, session: &Session, error: Option<&str>) -> Result<Response, AppError> {
     let card = app.card(session).await?;
     let lang = card.lang;
-    let unit = unit(app).await;
     let settings = Settings {
         csrf_token: card.csrf_token,
-        unit,
-        can_start: Action::Start.offered(unit),
-        can_stop: Action::Stop.offered(unit),
-        can_restart: Action::Restart.offered(unit),
+        unit: unit(app).await,
         port: PORT,
         error: error
             .map(|error| lang.blocktrans("The command failed: %(error)s", [("error", error)])),
@@ -180,16 +111,10 @@ pub async fn settings(
 pub async fn act(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
-    Form(form): Form<HashMap<String, String>>,
+    Form(ActionForm { action }): Form<ActionForm>,
 ) -> Result<Response, AppError> {
-    let Some(action) = form.get("action").and_then(|name| Action::parse(name)) else {
-        return Ok(json_error(
-            StatusCode::BAD_REQUEST,
-            "action: start, stop or restart",
-        ));
-    };
     let error = {
-        let _one_at_a_time = app.nabblockly.0.lock().await;
+        let _one_at_a_time = app.unit_actions.lock().await;
         if action.offered(unit(&app).await) {
             match app
                 .privileged
@@ -213,47 +138,13 @@ pub async fn act(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{TestApp, body_json, body_text};
+    use crate::app::tests::{TestApp, body_text};
+    use crate::units::tests::{MISSING, RUNNING, STOPPED, STOPPED_ENABLED};
     use axum::body::Body;
-    use axum::http::Request;
     use axum::http::header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN};
+    use axum::http::{Request, StatusCode};
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
-
-    const RUNNING: &str = "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n";
-    const STOPPED: &str = "LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\n";
-    /// Stopped by nabz-wifi in access point mode: still enabled.
-    const STOPPED_ENABLED: &str = "LoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\n";
-    /// What systemd answers for a unit that does not exist.
-    const MISSING: &str = "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n";
-
-    #[test]
-    fn etat_de_l_unite() {
-        let installed = |running, enabled| Unit::Installed { running, enabled };
-        assert_eq!(parse_show(RUNNING), installed(true, true));
-        assert_eq!(parse_show(STOPPED), installed(false, false));
-        assert_eq!(parse_show(STOPPED_ENABLED), installed(false, true));
-        assert_eq!(parse_show(MISSING), Unit::Missing);
-        // Any order of the properties.
-        assert_eq!(
-            parse_show("UnitFileState=disabled\nActiveState=active\nLoadState=loaded\n"),
-            installed(true, false)
-        );
-        // Restarting again and again after failures, or failed.
-        assert_eq!(
-            parse_show("LoadState=loaded\nActiveState=activating\nUnitFileState=enabled\n"),
-            installed(false, true)
-        );
-        assert_eq!(
-            parse_show("LoadState=loaded\nActiveState=failed\nUnitFileState=enabled\n"),
-            installed(false, true)
-        );
-        assert_eq!(
-            parse_show("LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n"),
-            Unit::Unknown
-        );
-        assert_eq!(parse_show(""), Unit::Unknown, "no answer of systemctl");
-    }
 
     #[test]
     fn actions_proposees() {
@@ -296,11 +187,12 @@ mod tests {
             line(Action::Restart),
             "/bin/systemctl restart nabblockly.service"
         );
-        assert_eq!(Action::parse("start"), Some(Action::Start));
-        assert_eq!(Action::parse("stop"), Some(Action::Stop));
-        assert_eq!(Action::parse("restart"), Some(Action::Restart));
-        assert_eq!(Action::parse("reload"), None);
-        assert_eq!(Action::parse(""), None);
+        let action = |text: &str| serde_json::from_str::<Action>(text).ok();
+        assert_eq!(action("\"start\""), Some(Action::Start));
+        assert_eq!(action("\"stop\""), Some(Action::Stop));
+        assert_eq!(action("\"restart\""), Some(Action::Restart));
+        assert_eq!(action("\"reload\""), None);
+        assert_eq!(action("\"\""), None);
     }
 
     /// The rules of `nabweb.sudoers` name the commands of the card exactly.
@@ -412,11 +304,7 @@ mod tests {
         let unknown = test
             .post_form("/nabblockly/settings", &[("action", "reload")])
             .await?;
-        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(
-            body_json(unknown).await?["message"],
-            "action: start, stop or restart"
-        );
+        assert!(unknown.status().is_client_error());
         assert_eq!(sudo_log(directory.path()), "");
         Ok(())
     }

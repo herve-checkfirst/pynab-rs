@@ -1,0 +1,104 @@
+#!/bin/sh
+# Test du site nginx du lapin (nginx-site.conf) pour les applications tierces, dans Docker, avec
+# nginx 1.18 (celui de Raspbian 11, avec auth_request) : un faux nabweb-rs (/session : 204 et
+# X-Nabz-Locale avec le cookie « bon », 401 sinon, et seulement en GET) et une fausse application
+# (qui renvoie ce qu'elle reçoit, et essaie de poser un cookie, une redirection interne et sa
+# propre politique de sécurité) sont servis par le même nginx, sur leurs sockets unix. Vérifie :
+# la page de connexion sans session, l'adresse transmise telle quelle, la langue posée par nginx
+# (un en-tête du navigateur est remplacé), le cookie de session non transmis, Set-Cookie et
+# X-Accel-Redirect de l'application ignorés, les deux politiques de sécurité, le POST, la
+# redirection sans barre finale, 502 pour une application absente, les noms refusés (vers
+# nabweb-rs), /applis-session interne.
+#
+#   nabz-rs/nabweb-rs/test-nginx.sh
+set -eu
+NGINX=nginx:1.18@sha256:e90ac5331fe095cea01b121a3627174b2e33e06e83720e9a934c7b8ccc9c55a0
+if [ "${1:-}" != --dedans ]; then
+  ici=$(cd "$(dirname "$0")" && pwd)
+  exec docker run --rm -v "$ici/nginx-site.conf:/site.conf:ro" -v "$ici/test-nginx.sh:/test-nginx.sh:ro" \
+    "$NGINX" sh /test-nginx.sh --dedans
+fi
+
+# ---- Dans le conteneur.
+mkdir -p /etc/nginx/sites
+sed -e 's/listen 80 default_server deferred;/listen 8080;/' -e 's/listen \[::\]:80 default_server;//' \
+  /site.conf > /etc/nginx/sites/site.conf
+cat > /etc/nginx/nginx.conf <<'CONF'
+user www-data;
+error_log /dev/null crit;
+events {}
+http {
+  access_log off;
+  include /etc/nginx/sites/*.conf;
+  server {
+    listen unix:/run/nabweb.sock;
+    location = /session {
+      if ($request_method != GET) { return 405; }
+      if ($cookie_nabweb_session = "bon") { add_header X-Nabz-Locale en_US; return 204; }
+      return 401;
+    }
+    location = /secret { return 200 "secret de nabweb"; }
+    location / { return 200 "nabweb $request_uri"; }
+  }
+  server {
+    listen unix:/run/nabz-appli-essai.sock;
+    location / {
+      add_header Set-Cookie "nabweb_session=pirate; Path=/";
+      add_header Content-Security-Policy "default-src 'self'";
+      return 200 "appli $request_method $request_uri locale=$http_x_nabz_locale cookie=[$http_cookie]";
+    }
+    location = /applis/essai/api/redirection {
+      add_header X-Accel-Redirect /secret;
+      return 200 "pas de redirection interne";
+    }
+  }
+}
+CONF
+nginx -t -q
+nginx
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S /run/nabz-appli-essai.sock ] && break; sleep 0.2; done
+chmod 666 /run/*.sock
+reussis=0
+# demande ATTENDU DESCRIPTION CURL… : la réponse (en-têtes, corps, puis code et redirection)
+# contient ATTENDU.
+demande() {
+  attendu=$1 description=$2
+  shift 2
+  reponse=$(curl -s -i -o - -w ' [%{http_code} %{redirect_url}]' "$@")
+  case $reponse in
+    *"$attendu"*) reussis=$((reussis + 1)); echo "ok   $description" ;;
+    *) echo "ÉCHEC $description : $reponse"; exit 1 ;;
+  esac
+}
+a=http://127.0.0.1:8080
+demande "[303 $a/login]" "sans session : page de connexion" $a/applis/essai/
+demande "appli GET /applis/essai/api/game?x=1 locale=en_US cookie=[] [200" "avec session : adresse telle quelle, langue du lapin" \
+  -b nabweb_session=bon "$a/applis/essai/api/game?x=1"
+demande "appli POST /applis/essai/api/cell" "POST transmis (sous-requête de session en GET)" -b nabweb_session=bon -X POST -d '{}' $a/applis/essai/api/cell
+demande "locale=en_US" "X-Nabz-Locale du navigateur remplacé" -b nabweb_session=bon -H 'X-Nabz-Locale: pirate' $a/applis/essai/
+demande "cookie=[]" "cookie de session non transmis à l'application" -b nabweb_session=bon $a/applis/essai/
+# absent ATTENDU DESCRIPTION CURL… : la réponse (en-têtes compris) ne contient pas ATTENDU.
+absent() {
+  attendu=$1 description=$2
+  shift 2
+  reponse=$(curl -s -i -o - "$@")
+  case $reponse in
+    *"$attendu"*) echo "ÉCHEC $description : $reponse"; exit 1 ;;
+    *) reussis=$((reussis + 1)); echo "ok   $description" ;;
+  esac
+}
+absent "Set-Cookie" "Set-Cookie de l'application retiré" -b nabweb_session=bon $a/applis/essai/
+demande "pas de redirection interne" "X-Accel-Redirect de l'application ignoré" -b nabweb_session=bon \
+  $a/applis/essai/api/redirection
+absent "secret de nabweb" "X-Accel-Redirect : rien de nabweb-rs" -b nabweb_session=bon $a/applis/essai/api/redirection
+demande "Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'" \
+  "politique de nginx ajoutée" -b nabweb_session=bon $a/applis/essai/
+demande "Content-Security-Policy: default-src 'self'" "politique de l'application gardée" -b nabweb_session=bon \
+  $a/applis/essai/
+demande "Content-Security-Policy: frame-ancestors 'none'" "politique de nginx aussi sur une erreur" \
+  -b nabweb_session=bon $a/applis/autre/
+demande "[301 $a/applis/essai/]" "sans barre finale : redirection" -b nabweb_session=bon $a/applis/essai
+demande "[502" "application absente : 502" -b nabweb_session=bon $a/applis/autre/
+demande "nabweb /applis/Essai/ [200" "nom invalide : pas une application" -b nabweb_session=bon $a/applis/Essai/
+demande "[404" "/applis-session interne" $a/applis-session
+echo "$reussis vérifications réussies"

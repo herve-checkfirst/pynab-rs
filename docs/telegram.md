@@ -167,7 +167,7 @@ Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
 Charge : 0.41 / 0.52 / 0.60
-Mémoire : 95 / 427 Mo utilisés
+Mémoire : 70 / 477 Mo utilisés
 Carte SD : 9.8 Go libres sur 14.6
 Température : 48 °C
 Wi-Fi : 90 %
@@ -181,7 +181,7 @@ nabz : 0.2.0
 | État | réveillé, endormi, en train de jouer, à l'écoute (commande vocale) ou occupé. |
 | Allumé depuis | Le temps depuis le dernier démarrage. |
 | Charge | La charge moyenne du processeur sur 1, 5 et 15 minutes. |
-| Mémoire | La mémoire utilisée sur la mémoire totale. |
+| Mémoire | La mémoire utilisée (mémoire totale moins mémoire disponible) sur la mémoire totale. |
 | Carte SD | L'espace libre sur la carte SD. |
 | Température | La température du processeur. |
 | Wi-Fi | La qualité de la liaison Wi-Fi. |

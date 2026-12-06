@@ -134,24 +134,30 @@ revient en arrière en une commande :
 ### Retirer Python
 
 Une fois tout validé, `retrait-python.sh` retire Python, Django, leurs unités et leur
-environnement. Il se trouve dans le dossier déballé de l'archive d'une version (et dans
-`nabz-rs/paquet/` du dépôt). En root :
+environnement, ainsi que tout `/opt/pynab`. Il se trouve dans le dossier déballé de l'archive
+d'une version (et dans `nabz-rs/paquet/` du dépôt). En root :
 
 ```sh
 ./retrait-python.sh          # dit ce qu'il va supprimer, puis demande confirmation
 ./retrait-python.sh --oui    # sans demander
 ```
 
-Il refuse de faire quoi que ce soit si nabz n'est pas installé et actif, si la base n'a pas été
-reprise par nabz (`nabweb-rs migrate`), ou si le serveur web ne sert pas encore l'interface de
-nabz.
+Il refuse de faire quoi que ce soit si nabz n'est pas installé et actif, si une mise à jour est
+en cours, si la base n'a pas été reprise par nabz (`nabweb-rs migrate`), si le serveur web ne
+sert pas encore l'interface de nabz, ou s'il reste une donnée dans `/opt/pynab` (un dossier pas
+encore déménagé, ou un lien à la place d'un dossier de données : à ranger à la main). Il signale
+les fichiers de `/etc` qui citent encore `/opt/pynab`, sans refuser. La première mise à jour faite depuis la 0.1.3
+ou antérieure déménage les sons, les chorégraphies, les tags retenus, les épisodes des podcasts
+et NabBlockly dans `/opt/nabz/donnees` (voir
+[Mises à jour](mise-a-jour.md#le-déménagement-des-données)) : elle doit donc avoir été faite
+avant.
 
 Il garde :
 
-- les sons et chorégraphies (`/opt/pynab/<app>/sounds` et `choreographies`), lus par nabz ;
-- NabBlockly ;
+- les données (`/opt/nabz/donnees`, NabBlockly compris) et l'unité de NabBlockly ;
 - la base de données, la clé et le mot de passe de l'interface ;
-- tout ce dont nabz-wifi se sert, et `comitup-callback.sh` tant que comitup est installé.
+- tout ce dont nabz-wifi se sert, et `comitup-callback.sh` (seul dans `/opt/pynab`) tant que
+  comitup est installé ou que `/etc/nabz-wifi.conf` l'appelle.
 
 Il n'y a pas de retour arrière par ce script : pour revenir à pynab, il faudrait le réinstaller
 (branche `python` du dépôt). C'est pourquoi il ne se lance qu'à la main, une fois tout vérifié.

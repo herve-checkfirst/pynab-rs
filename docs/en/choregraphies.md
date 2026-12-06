@@ -77,13 +77,13 @@ The second card of the page keeps choreographies on the rabbit.
     with another one).
 
 The rabbit keeps at most 100 choreographies. They are in
-`/opt/pynab/nabchor/choreographies/nabchor/`: for each one, the `.chor` file that the rabbit
-plays, its looping version in `boucle/`, and a `.json` file (the title and the timeline) to
-reopen it in the page. The choices of the next card and of the NFC tags (200 at most) are in
-`/opt/pynab/nabchor/etat/usages.json`. nabz upgrades do not touch them. Each
-file is written alongside, forced to the SD card, then renamed: a power cut leaves the old one
-or the new one, never a half-written file. If `usages.json` becomes unreadable, the page says
-so and no longer writes anything over it, so as not to lose the choices.
+`/opt/nabz/donnees/nabchor/choreographies/nabchor/`: for each one, the `.chor` file that the
+rabbit plays, its looping version in `boucle/`, and a `.json` file (the title and the timeline)
+to reopen it in the page. The choices of the next card and of the NFC tags (200 at most) are in
+`/opt/nabz/donnees/nabchor/etat/usages.json`. nabz upgrades do not touch them. Each file is
+written alongside, forced to the SD card, then renamed: a power cut leaves the old one or the
+new one, never a half-written file. If `usages.json` becomes unreadable, the page says so and no
+longer writes anything over it, so as not to lose the choices.
 
 ## When the rabbit dances
 
@@ -130,15 +130,14 @@ Three other ways to have it played:
 ## Technical side
 
 The page sends the model (the length of a tick and the steps, in JSON) to `nabweb-rs`, which
-checks it and translates it into pynab's binary choreography format ("MTL" format: tempo,
-LEDs, ears), then passes it to `nabd-rs` in a command. The looping version ends with an
-unconditional jump to the first step (code 18 of the format). The model, its encoding and
-everything that `nabweb-rs` (which writes) and `nabz` (which reads) must understand the same
-way (names, moments, paths, `usages.json`) are in a small shared library,
-`nabz-rs/nabchor`. The services read `usages.json` at play time
-(`nabz-rs/src/choreographies.rs`); "Choreography" NFC tags carry application number 14,
-specific to nabz. Only the `choreographies/nabchor` and `etat` folders belong to the web
-service: `nabd-rs`, which runs as root, looks for each sound and each choreography in all the
-folders of `/opt/pynab`, and does not follow a link that leads out of it there. The details
-are in [nabz-rs/nabweb-rs/README.en.md](../../nabz-rs/nabweb-rs/README.en.md)
-("Choreographies").
+checks it and translates it into pynab's binary choreography format ("MTL" format: tempo, LEDs,
+ears), then passes it to `nabd-rs` in a command. The looping version ends with an unconditional
+jump to the first step (code 18 of the format). The model, its encoding and everything that
+`nabweb-rs` (which writes) and `nabz` (which reads) must understand the same way (names,
+moments, paths, `usages.json`) are in a small shared library, `nabz-rs/nabchor`. The services
+read `usages.json` at play time (`nabz-rs/src/choreographies.rs`); "Choreography" NFC tags carry
+application number 14, specific to nabz. Only the `choreographies/nabchor` and `etat` folders
+belong to the web service: `nabd-rs`, which runs as root, looks for each sound and each
+choreography in all the folders of `/opt/nabz/donnees`, and does not follow a link that leads
+out of it there. The details are in
+[nabz-rs/nabweb-rs/README.en.md](../../nabz-rs/nabweb-rs/README.en.md) ("Choreographies").

@@ -210,7 +210,7 @@ pub async fn run(
     state: watch::Receiver<Option<String>>,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
-    let mut events = nabd.subscribe();
+    let mut events = nabd.events();
     let mut asleep = state
         .borrow()
         .as_deref()

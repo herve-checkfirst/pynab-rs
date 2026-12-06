@@ -8,7 +8,7 @@
 //!
 //! Tables nabpodcastd_config and nabpodcastd_feed (migration 0004_podcasts
 //! of nabweb-rs); episodes in EPISODES_DIR (a folder of nabz, the only one
-//! of /opt/pynab/nabpodcastd it may write). A check writes on the card the
+//! of the data directory it may write). A check writes on the card the
 //! code of the problem met (`Problem::code`), which nabweb-rs translates.
 
 pub mod feed;
@@ -26,10 +26,10 @@ use tokio::time::Instant;
 use tokio_postgres::Client;
 
 use crate::nabd::{self, Event, Nabd};
-use crate::services::{pynab_path, wait_or_reload};
+use crate::services::{data_path, wait_or_reload};
 
-/// The episodes, one per feed (`<feed id>.<extension>`), as resources of
-/// nabd.
+/// The episodes, one per feed (`<feed id>.<extension>`), under
+/// [`DATA_DIR`](crate::services::DATA_DIR), as resources of nabd.
 pub const EPISODES_DIR: &str = "nabpodcastd/sounds/nabpodcastd/episodes";
 const EPISODES_RESOURCE: &str = "nabpodcastd/episodes";
 const CHECK_EVERY: Duration = Duration::from_secs(3600);
@@ -106,7 +106,7 @@ pub fn episode_file(file: &str) -> Option<PathBuf> {
     let valid = !id.is_empty()
         && id.bytes().all(|byte| byte.is_ascii_digit())
         && feed::EXTENSIONS.contains(&extension);
-    valid.then(|| pynab_path(EPISODES_DIR).join(file))
+    valid.then(|| data_path(EPISODES_DIR).join(file))
 }
 
 /// The mark of an episode in the request_id that plays it: the end of a
@@ -545,7 +545,7 @@ async fn announce(db: &Client, nabd: &Nabd) -> Result<()> {
 /// Runs until nabz stops: the feeds checked every hour or when a card is
 /// saved; the episodes played to their end marked as listened to.
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<()>) -> Result<()> {
-    let folder = pynab_path(EPISODES_DIR);
+    let folder = data_path(EPISODES_DIR);
     let clients = Clients {
         feeds: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::limited(5))
@@ -586,7 +586,7 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<(
 /// The episodes played to their end: listened to. An error is logged, the
 /// listening goes on.
 async fn mark_listened(db: Arc<Client>, nabd: Arc<Nabd>) {
-    let mut events = nabd.subscribe();
+    let mut events = nabd.events();
     while let Some(event) = nabd::next_event(&mut events).await {
         let Event::Response { request_id, status } = event else {
             continue;

@@ -1,7 +1,7 @@
-//! The twin cards of the surprises (`nabsurprised/views.py`) and of the tai
-//! chi (`nabtaichid/views.py`): a frequency, and a button "now" (PUT) that
+//! The twin cards of the surprises (pynab: nabsurprised/views.py) and of the
+//! tai chi (pynab: nabtaichid/views.py): a frequency, and a button "now" (PUT) that
 //! makes nabz play at once. Surprise tags hold a language and a theme
-//! (`nabsurprised/rfid_data.py`); tai chi tags hold nothing.
+//! (pynab: nabsurprised/rfid_data.py); tai chi tags hold nothing.
 
 use std::collections::HashMap;
 use std::sync::Arc;

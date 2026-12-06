@@ -43,7 +43,12 @@ Allow a few minutes. The rabbit stays plugged in during that time; if the power 
 The upgrade replaces the programs, the interface, the voice command model and nabz-wifi. It
 does not touch the settings (kept in the database), the choreographies, or the sounds already
 on the rabbit, except for the few sounds added since installation (for example the weather
-error sounds, see [The added sounds](sons.md)).
+error sounds, see [The added sounds](sons.md)). One exception: the upgrade that follows 0.1.3
+moves the data from `/opt/pynab` to `/opt/nabz/donnees` (see [below](#moving-the-data)).
+
+The [third-party applications](applications-tierces.md) shipped with nabz (the Sudoku) are
+installed or updated without being started: a stopped application stays stopped, and a started
+one has its program restarted on the new version.
 
 ## Signed versions
 
@@ -75,11 +80,118 @@ step n).
 The database schema, for its part, stays up to date: each version keeps a schema that the
 previous one can read.
 
+The data directory (`/opt/nabz/donnees`: sounds, choreographies, remembered tags, podcast
+episodes) is neither copied into the backup nor touched by the rollback: only the sounds added
+by the undone version are removed from it. One exception, once only:
+[moving the data](#moving-the-data), which 0.1.3 copies and undoes if the upgrade fails.
+
+## Moving the data
+
+Up to 0.1.3, the rabbit's data lived in `/opt/pynab`, mixed with pynab's Python code. The
+upgrade that follows 0.1.3 moves it to `/opt/nabz/donnees`, once and for all, at the start of
+the installation (step 5): the sounds and choreographies of each service, the saved
+choreographies, the remembered tags, the podcast episodes, and NabBlockly (whose unit is
+overridden for the new path). Nothing changes in use: the same sounds, the same choreographies,
+the same settings.
+
+- Each folder is **moved**, not copied (same SD card: a plain rename), with its permissions.
+  The sounds and choreographies of the services become root's, as on a new rabbit; the folders
+  of nabz and nabweb (received messages, wishes, episodes, saved choreographies, remembered
+  tags) and NabBlockly keep their owner. The Python code stays in `/opt/pynab` until
+  [Python is removed](installation.md#removing-python).
+- Before changing anything, the installation checks that every destination is free, that
+  `/opt/pynab` and `/opt/nabz` are on the same file system, and that nobody but root and the
+  owner of `/opt/pynab` (dietpi) can modify the folders to move (except those of nabz and
+  nabweb), NabBlockly included. A refusal stops the upgrade without changing anything, and the
+  log says why; beforehand, `find /opt/pynab/nab*/sounds /opt/pynab/nab*/choreographies
+  /opt/pynab/nabblockly -type d -perm /022` must print nothing.
+- During the move, nabz and the web interface are stopped (the upgrade page does not answer for
+  a few seconds), and so is NabBlockly if it was running. The interface comes back at the end
+  of the installation, nabz at step 6, NabBlockly once the upgrade is over, whether it
+  succeeded or rolled back: it then starts from the right folder.
+- The log reports, without failing, a link in `/opt/nabz/donnees` that no longer leads
+  anywhere, a link left in place of a data folder (never moved: to sort out by hand), and
+  `/opt/pynab` still written in NabBlockly or in its unit.
+
+### The 0.1.3 backup, and the space it needs
+
+The previous version (0.1.3 or earlier) makes the backup and, if needed, the rollback: its
+backup **copies** the data to be moved, and its rollback (which empties `/opt/nabz`) puts it back
+in `/opt/pynab` from that copy. So `/var/backups` needs free space: the size of that data and
+of `/opt/nabz`, plus a 64 MiB margin, often 300 MB or more. To measure before starting the
+upgrade:
+
+```sh
+du -shc /opt/pynab/nab*/sounds /opt/pynab/nab*/choreographies /opt/pynab/nab*/etat \
+  /opt/pynab/nabblockly /opt/nabz 2>/dev/null | tail -n 1
+df -h /var/backups
+```
+
+If space is short, the upgrade stops at step 4 without changing anything ("place insuffisante
+dans /var/backups…", not enough space, in the log): free some space, then start it again. The
+copy stays in `/var/backups/nabz-0.1.3` (named after the previous version): it goes with the
+rotation of the backups (two kept, so after two more upgrades), or by hand once the new version
+is validated (`rm -rf /var/backups/nabz-0.1.3`).
+
+### If the upgrade fails
+
+- **A destination already taken** ("déménagement refusé : /opt/nabz/donnees/… existe déjà",
+  move refused, already exists): nothing has moved. Compare the two folders
+  (`diff -r /opt/pynab/X /opt/nabz/donnees/X`), keep the right one in the old place, put the
+  other one outside `/opt/nabz/donnees` (in `/root`, for example), then start the upgrade
+  again.
+- **"pas sur le même système de fichiers"** (not on the same file system): `/opt/nabz` is on
+  another disk or partition than `/opt/pynab` (a mount made by hand). The move never copies
+  there (an interrupted copy would be dangerous): put `/opt/nabz` back on the same partition,
+  then start again.
+- **Any other failure** (services that do not come back…): the rabbit goes back to 0.1.3 by
+  itself, data included. During that rollback, the log says "chemin hors des dossiers de nabz,
+  non retiré" (path outside the nabz folders, not removed) for each data folder: this is
+  expected (they are put back from the copy). NabBlockly, if it was running, then starts again
+  from its old folder.
+
+**What can be lost**: whatever is written to the data between the end of the installation and
+the end of the service check (step 6, about thirty seconds: a downloaded podcast episode, a
+saved choreography, a remembered tag), if the upgrade fails at that moment: the 0.1.3 rollback
+puts back the copy made at step 4. Before that, the window shrinks to the few seconds between
+the end of that copy and the moment nabz and the interface are stopped, at the start of the
+installation.
+
 ## Resuming after a power cut
 
 If the power is cut, or the program interrupted, in the middle of an installation, the rabbit
 knows it (a marker stays in place). At the next startup, before starting its services, it puts
 back the backup of the previous version. You then just have to start the upgrade again.
+
+The same goes for the data move: the resume puts the data back in its old place along with the
+rest (from the 0.1.3 copy, or by moving it again if the new version was already in place).
+
+A flaw of 0.1.3: its resume unit (`nabz-upgrade-reprise.service`) forms an ordering cycle with
+the interface's socket, and systemd then drops a job at random, sometimes the resume itself
+(about one time in three). The version that follows 0.1.3 installs a fixed unit; a power cut
+before it is in place, at the very start of the installation, can still let the rabbit start
+without resuming. If, after a power cut, the page shows a step in progress that no longer
+moves, or if `/var/lib/nabz/upgrade-en-cours` still exists, run the resume by hand, over SSH,
+as root, then restart:
+
+```sh
+/opt/nabz/bin/nabz-upgrade reprendre
+reboot
+```
+
+### Troubleshooting: a power cut during the 0.1.3 rollback
+
+The only case the rabbit cannot resume by itself: a power cut **during the 0.1.3 rollback**,
+between the removal of `/opt/nabz` and the end of the restore. At startup,
+`/opt/nabz/bin/nabz-upgrade` no longer exists and the services do not start. The backup itself
+is intact. Over SSH, as root:
+
+```sh
+cat /var/lib/nabz/upgrade-en-cours     # the backup folder, /var/backups/nabz-0.1.3
+tar -C / -xpf /var/backups/nabz-0.1.3/fichiers.tar opt/nabz/bin/nabz-upgrade
+/opt/nabz/bin/nabz-upgrade reprendre   # puts back the whole backup, data included
+reboot
+```
 
 ## From the command line
 

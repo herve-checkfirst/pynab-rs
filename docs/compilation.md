@@ -45,7 +45,8 @@ cargo build --release --workspace --locked --target arm-unknown-linux-musleabihf
   compilation dans `nabz-rs/target/`. Les compilations suivantes sont bien plus rapides.
 
 Les binaires sortent dans `nabz-rs/target/arm-unknown-linux-musleabihf/release/` : `nabz`,
-`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`.
+`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, et `nabz-sudoku` (le [Sudoku](sudoku.md),
+une [application tierce](applications-tierces.md)).
 
 ### Durée et mémoire
 
@@ -111,10 +112,10 @@ version non signée, ou signée par une autre clé que celle qu'il a.
 ### Ce que fait la CI
 
 À chaque envoi : format, clippy pour la cible ARMv6, tests sur x86_64, compilation ARMv6, essai
-sous qemu, et `ruff check` pour le peu de Python qui reste dans le dépôt (référence Django,
-scripts de test, entraînement du modèle). Sur une étiquette `vX.Y.Z` du dépôt public, le
-workflow de publication (`nabz-rs/paquet/github-release.yml`, placé en
-`.github/workflows/release.yml`) refait les tests, compile, fabrique l'archive et crée une
+sous qemu, et `ruff check` pour le peu de Python qui reste dans le dépôt (scripts de test,
+entraînement du modèle, outils ; Django l'a quitté après la 0.1.3). Sur une étiquette
+`vX.Y.Z` du dépôt public, le workflow de publication (`nabz-rs/paquet/github-release.yml`, placé
+en `.github/workflows/release.yml`) refait les tests, compile, fabrique l'archive et crée une
 release en brouillon ; la signature se fait ensuite hors de la CI.
 
 ## ARMv7 : Raspberry Pi Zero 2 W, Pi 3 et Pi 4 en 32 bits

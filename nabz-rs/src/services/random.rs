@@ -202,7 +202,7 @@ pub async fn run(
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let (table, frequency_column, next_column) = kind.columns();
-    let mut events = nabd.subscribe();
+    let mut events = nabd.events();
     // At boot, and after a voice command or a tag, the saved time is kept.
     let mut keep_saved = true;
     loop {

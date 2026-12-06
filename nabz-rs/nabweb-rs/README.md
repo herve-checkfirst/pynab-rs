@@ -3,9 +3,10 @@
 # nabweb-rs : l'interface web du lapin en Rust
 
 `nabweb-rs` remplace l'interface Django `nabweb` (Django 4.2, Python 3.9, environ 46 Mo en
-mémoire, pile en fin de vie) : c'est l'interface du lapin. Django ne reste dans le dépôt que
-comme référence des migrations de départ (et de l'adoption d'une base faite par Django). La
-comparaison des pages avec celles de Django (parité) a servi au portage ; elle est retirée
+mémoire, pile en fin de vie) : c'est l'interface du lapin. Django a quitté le dépôt après la
+0.1.3 : il n'en reste qu'un instantané figé de la base qu'il créait sur un lapin
+(`migrations/reference-pynab.sql`), pour les essais de l'adoption (voir « Schéma de la base »).
+La comparaison des pages avec celles de Django (parité) a servi au portage ; elle est retirée
 depuis la 0.1.2 : l'Accueil rassemble la configuration générale du lapin, les Services ce
 qu'il fait (`src/services.rs`), et la page Aide est dans le cadre commun.
 
@@ -37,7 +38,11 @@ Pages sans connexion :
 - `/nabmastodond/oauthcb` : le retour de l'instance Mastodon après autorisation. C'est une
   navigation venue d'un autre site : le cookie de session (`SameSite=Strict`) n'est pas
   envoyé. La page vérifie à la place le paramètre OAuth `state`, signé par nabweb-rs quand il
-  a lancé la connexion.
+  a lancé la connexion ;
+- `/session` (GET) : la question de nginx avant de servir une application tierce
+  (`auth_request`, toujours en GET : l'application vérifie elle-même l'origine de ses
+  modifications) ; 204 et la langue du lapin (en-tête `X-Nabz-Locale`) si la requête porte une
+  session, 401 sinon. Voir « Applications tierces » ci-dessous.
 
 Sans mot de passe enregistré, aucune page n'est accessible : la page de connexion indique la
 commande à lancer. C'est voulu (pas de premier mot de passe depuis le réseau).
@@ -82,18 +87,24 @@ vérifie la règle.
 | `src/db.rs` | Connexion PostgreSQL, langue du lapin. |
 | `src/nabd.rs` | Client du protocole nabd. |
 | `src/commands.rs` | Commandes privilégiées (sudo). |
+| `src/units.rs` | État d'une unité systemd (`systemctl show`), pour les cartes de nabblockly et des applications tierces. |
+| `src/applis.rs` | Les manifestes des applications tierces (`/opt/nabz/applis/<nom>/manifeste.json`). |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs cartes (ordre de Django). |
-| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `mqtt` (carte MQTT et Home Assistant), `podcasts` (carte Podcasts et tags de podcast). |
-| `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt`), liste des fuseaux de la carte Horloge. |
+| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (cartes des applications tierces, route `/session`), `mqtt` (carte MQTT et Home Assistant), `podcasts` (carte Podcasts et tags de podcast). |
+| `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la carte Horloge. |
 
-Variables d'environnement (toutes facultatives) : `NABWEB_ROOT` (`/opt/pynab` : les sons des applications), `NABWEB_STATIC` (`/opt/nabz/share/nabweb/static`),
-`NABWEB_DATABASE` (`host=/var/run/postgresql user=pynab dbname=pynab`),
-`NABWEB_SECRET_KEY_FILE` (`/etc/pynab/secret_key`), `NABWEB_PASSWORD_FILE`
-(`/etc/pynab/nabweb-password`), `NABWEB_TIMEZONE_FILE` (`/etc/timezone`), `NABWEB_NABD`
-(`127.0.0.1:10543`), `NABWEB_METEOFRANCE_URL` (tests), `NABWEB_IDLE_EXIT_S` (0 : jamais), `RUST_LOG` (`info`).
+Variables d'environnement (toutes facultatives) : `NABWEB_DATA_DIR` (`/opt/nabz/donnees` : le
+dossier des données, sons et chorégraphies des services, chorégraphies enregistrées, tags
+retenus), `NABWEB_STATIC` (`/opt/nabz/share/nabweb/static`), `NABWEB_DATABASE`
+(`host=/var/run/postgresql user=pynab dbname=pynab`), `NABWEB_SECRET_KEY_FILE`
+(`/etc/pynab/secret_key`), `NABWEB_PASSWORD_FILE` (`/etc/pynab/nabweb-password`),
+`NABWEB_TIMEZONE_FILE` (`/etc/timezone`), `NABWEB_NABD` (`127.0.0.1:10543`),
+`NABWEB_METEOFRANCE_URL` (tests), `NABWEB_IDLE_EXIT_S` (0 : jamais), `RUST_LOG` (`info`).
+`NABWEB_ROOT`, l'ancien nom de `NABWEB_DATA_DIR` (jusqu'à la 0.1.3), est refusé avec un message
+clair : nabweb-rs ne démarre pas plutôt que de servir un autre dossier que nabd et nabz.
 
-`NABWEB_ALLOWED_HOSTS` n'est lue que par Django, gardé comme référence (`nabweb/settings.py`) :
+`NABWEB_ALLOWED_HOSTS` n'était lue que par Django (`nabweb/settings.py`, retiré) :
 les noms du lapin acceptés dans l'en-tête `Host`, en plus de son nom d'hôte, de `.local` et de
 ses adresses, séparés par des virgules (par exemple `NABWEB_ALLOWED_HOSTS=monlapin.example`).
 nabweb-rs ne contrôle pas `Host` : il est derrière nginx, et refuse les modifications dont
@@ -145,12 +156,15 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `migrate` à la fois s'attendent, 30 s au plus : `lock_timeout`) ; un fichier de migration
   ne contient donc ni `BEGIN` ni `COMMIT` (un test le vérifie). Une version notée que le
   binaire ne connaît pas (base migrée par une version plus récente) est signalée ;
-- la première, `0001_django.sql`, est l'état final exact des migrations Django : produite par
-  `migrations/reference-django.sh` (`manage.py migrate` sur une base vide, dans Docker, puis
-  `pg_dump --schema-only` normalisé par `migrations/normaliser-schema.sh`), avec la liste des
-  migrations Django appliquées, `migrations/django_migrations.txt`. `test-web.sh` vérifie que
-  `nabweb-rs migrate` sur une base vide donne le même schéma que Django, hors des tables propres
-  à nabz, dont il vérifie la présence à part ;
+- la première, `0001_django.sql`, est l'état final exact des migrations Django de pynab
+  (`pg_dump --schema-only` normalisé, fait une fois, quand Django était encore dans le dépôt),
+  avec la liste des migrations Django appliquées, `migrations/django_migrations.txt`.
+  `migrations/reference-pynab.sql` est un instantané figé de la base qu'elles créaient sur un
+  lapin (schéma et lignes ; fabrication en tête du fichier) : `test-web.sh` le charge et
+  vérifie que `nabweb-rs migrate` sur une base vide donne le même schéma (pg_dump normalisés
+  par `migrations/normaliser-schema.sh`), hors des tables propres à nabz, dont il vérifie la
+  présence à part ; un test de `src/migrate.rs` vérifie que `django_migrations.txt` et les
+  lignes de `django_migrations` de l'instantané s'accordent ;
 - les migrations suivantes sont celles de nabz, sans modèle Django : `0002_mqtt.sql` (table
   `nabmqttd_config` de la carte MQTT), `0003_bookmarks.sql` (nom `bookmarks`, table
   `nabbookd_bookmark`, les signets des livres), `0004_podcasts.sql` (tables
@@ -285,6 +299,7 @@ Nouveau, sans équivalent Django :
 | Micro | `/micro/` GET (lien depuis la page « Information système », carte Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
 | Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : voir « Chorégraphies » ci-dessous |
 | nabblockly | `/nabblockly/settings` GET (carte, en bas de la page Services) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
+| Applications tierces | `/services/applis/<nom>` GET (une carte par manifeste, en bas de la page Services) ; POST `action=start|stop` (formulaire, jeton CSRF) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (carte de la page Accueil) : voir « MQTT » ci-dessous |
 | Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page NFC |
 | Podcasts | `/nabpodcastd/settings` GET, POST (carte de la page Services) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la carte, texte écrit sur le tag), dans la page NFC : voir « Podcasts » ci-dessous |
@@ -312,16 +327,18 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 | `/choreographies/usages` GET, PUT | La chorégraphie de chaque moment (`{usage, name}`, `name` null : l'habituelle). |
 | `/nabchor/rfid-data` GET, POST | Le tag NFC « Chorégraphie » (`nabchor_uid`, `nabchor_name`), dans la page NFC. |
 
-- **Fichiers** : `<NABWEB_ROOT>/nabchor/choreographies/nabchor/` (`<nom>.chor`, `boucle/<nom>.chor`
-  joué en boucle avec un son, `<nom>.json`) et `<NABWEB_ROOT>/nabchor/etat/usages.json`. Seuls
-  ces deux dossiers appartiennent à nabweb (`installer-paquet.sh`) : nabd (root) cherche les
-  ressources dans tous les dossiers de `/opt/pynab`.
+- **Fichiers** : `<NABWEB_DATA_DIR>/nabchor/choreographies/nabchor/` (`<nom>.chor`,
+  `boucle/<nom>.chor` joué en boucle avec un son, `<nom>.json`) et
+  `<NABWEB_DATA_DIR>/nabchor/etat/usages.json`. Seuls ces deux dossiers appartiennent à nabweb
+  (`installer-paquet.sh`) : nabd (root) cherche les ressources dans tous les dossiers de
+  `/opt/nabz/donnees`.
 - **Écritures** : un verrou (`App::choreographies`) pour toute modification ; chaque fichier
   écrit à côté, synchronisé, renommé, puis le dossier synchronisé. Un `usages.json` illisible
   n'est jamais réécrit (erreur affichée, journal).
 - **Limites** : 100 chorégraphies, 200 tags, corps JSON de 256 Kio, titres sans caractères
   invisibles, uid en hexadécimal et `:`.
-- Le brouillon de la page reste dans le navigateur (`localStorage`). Voir `docs/choregraphies.md`.
+- Le brouillon de la page reste dans le navigateur (`localStorage`). Voir
+  `docs/choregraphies.md`.
 
 ### Tags retenus
 
@@ -331,7 +348,7 @@ retenu par le lapin, par son uid (pynab #419) : `/rfid/remember` POST (`uid`, `p
 `/rfid/forget` POST (`uid`). Le script de la page NFC qui propose « Retenir sur le lapin » et
 « Oublier » est un bloc à part.
 
-- **Fichier** : `<NABWEB_ROOT>/nabtags/etat/tags.json` (crate `nabtags`, qui en décrit le
+- **Fichier** : `<NABWEB_DATA_DIR>/nabtags/etat/tags.json` (crate `nabtags`, qui en décrit le
   contrat), lu par nabd-rs à chaque détection. Seul `etat` appartient à nabweb.
 - **Écritures** : un verrou (`App::remembered_tags`), `write_whole` ; un fichier illisible ou
   invalide n'est jamais réécrit ; un fichier qui dépasserait 64 Kio (que nabd-rs refuserait en
@@ -373,17 +390,17 @@ nabz (SIGUSR1), qui consulte aussitôt les flux.
 - Tags de l'application `nabpodcastd` (16) : le texte écrit est le numéro du podcast (son
   numéro dans la carte), refusé s'il n'y est pas.
 - Les épisodes (`<id>.mp3`, `.m4a`, `.aac`, `.ogg` ou `.flac`) sont dans
-  `/opt/pynab/nabpodcastd/sounds/nabpodcastd/episodes`, écrit par nabz seul (créé par
+  `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, écrit par nabz seul (créé par
   `installer-paquet.sh`) ; nabweb-rs n'y touche pas.
 
 ### nabblockly
 
-nabblockly (jeu de programmation par blocs, application Erlang à part, `/opt/pynab/nabblockly`,
-port 8080) tourne sous `nabblockly.service`. Il est **arrêté par défaut**, y compris au
-démarrage du lapin : rien dans l'installation (`install.sh`, `installer-paquet.sh`,
-`nabz-upgrade`, `retrait-python.sh`) ne l'active, et nabz-wifi ne le relance après le point
-d'accès que s'il est activé (`systemctl is-enabled`). La carte (`src/pages/nabblockly.rs`,
-`templates/nabblockly/settings.html`) :
+nabblockly (jeu de programmation par blocs, application Erlang à part,
+`/opt/nabz/donnees/nabblockly`, port 8080) tourne sous `nabblockly.service`. Il est **arrêté par
+défaut**, y compris au démarrage du lapin : rien dans l'installation (`install.sh`,
+`installer-paquet.sh`, `nabz-upgrade`, `retrait-python.sh`) ne l'active, et nabz-wifi ne le
+relance après le point d'accès que s'il est activé (`systemctl is-enabled`). La carte
+(`src/pages/nabblockly.rs`, `templates/nabblockly/settings.html`) :
 
 - lit son état sans privilège : `/bin/systemctl show --property=LoadState
   --property=ActiveState --property=UnitFileState nabblockly.service` (`LoadState=not-found` :
@@ -408,6 +425,32 @@ Commandes, par `sudo -n`, avec les règles exactes (sans joker) de `nabweb.sudoe
 | Redémarrer | `/bin/systemctl restart nabblockly.service` |
 
 `nabweb-rs check` les vérifie (`sudo -n -l`). La carte est sur la page Services.
+
+### Applications tierces
+
+Le contrat est dans [docs/applications-tierces.md](../../docs/applications-tierces.md). Côté
+nabweb-rs :
+
+- `src/applis.rs` lit les manifestes de `/opt/nabz/applis/*/manifeste.json` (champs exacts,
+  longueurs bornées ; le nom est celui du dossier ; un dossier ou un manifeste en lien
+  symbolique est refusé ; un manifeste invalide est ignoré, avec un message au journal) ;
+- la page Services ajoute, après les services, une carte par application installée
+  (`/services/applis/<nom>`, `src/pages/applis.rs`, `templates/applis/card.html`) : nom et
+  description dans la langue de l'interface (du texte, échappé), version, état de la socket
+  `nabz-appli-<nom>.socket` (lu comme celui de nabblockly, `src/units.rs`), Démarrer et
+  Arrêter (une action à la fois, verrou partagé avec nabblockly ; le script des boutons, commun
+  aux deux cartes, est dans `templates/services.html`), lien « Ouvrir <nom> » vers
+  `/applis/<nom>/` ;
+- Démarrer et Arrêter passent par `sudo -n /usr/local/sbin/nabweb-appli`, la demande
+  (`start <nom>` ou `stop <nom>`) sur l'entrée standard ; règle sans argument dans
+  `nabweb.sudoers`, vérifiée par `nabweb-rs check`. L'outil (fichier `nabweb-appli` de ce
+  dossier) refuse toute autre action, un nom invalide, un mot de plus, un dossier ou un
+  manifeste en lien symbolique, une application sans manifeste ou sans socket ; à l'arrêt, il
+  arrête le programme même si la désactivation de la socket échoue ;
+- `/session` répond à l'`auth_request` de nginx (`nginx-site.conf`), qui sert `/applis/<nom>/`
+  depuis `/run/nabz-appli-<nom>.sock` et répond 303 vers `/login` sur 401 ; nginx ne transmet
+  pas le cookie de session à l'application, retire ses `Set-Cookie`, ignore ses `X-Accel-*` et
+  ajoute `frame-ancestors 'none'`. Le cookie de session a `Path=/` : il couvre `/applis/`. `test-nginx.sh` essaie ce site dans nginx 1.18 (Docker).
 
 ## Plan
 
@@ -464,21 +507,23 @@ cd nabz-rs
 ./build.sh test --workspace --target x86_64-unknown-linux-gnu   # tests sans base
 nabweb-rs/test-web.sh                                          # avec base, schéma et adoption
 nabweb-rs/test-bascule.sh                                      # bascule et retour, à blanc
+nabweb-rs/test-nginx.sh                                        # site nginx des applications tierces
 ./test-armv6.sh                                                # binaires ARMv6 sous qemu (arm1176)
 ```
 
-`test-web.sh` (Docker, images épinglées) crée un PostgreSQL jetable, y applique les migrations
-Django du dépôt, lance les tests Rust marqués `#[ignore]` (ceux qui demandent la base : ceux de
-nabweb-rs, et ceux de nabz dont le nom contient `postgres`, voir `nabz-rs/src/testdb.rs`), joue
-`nabweb-rs migrate` (base neuve, puis adoption de la base de Django) sur PostgreSQL 15 et sur
-PostgreSQL 13, celui du lapin. Les pages sont testées en Rust (faux nabd, faux `nabz-upgrade`) ;
+`test-web.sh` (Docker, images épinglées) crée deux PostgreSQL jetables, 15 et 13 (celui du
+lapin), et charge dans chacun la base de référence `migrations/reference-pynab.sql` (voir
+« Schéma de la base ») ; il lance sur PostgreSQL 15 les tests Rust marqués `#[ignore]` (ceux qui
+demandent la base : ceux de nabweb-rs, et ceux de nabz dont le nom contient `postgres`, voir
+`nabz-rs/src/testdb.rs`), puis joue `nabweb-rs migrate` sur les deux (base neuve, puis adoption
+de la base de référence). Les pages sont testées en Rust (faux nabd, faux `nabz-upgrade`) ;
 jusqu'à la 0.1.1, `parite.py` les comparait aussi à celles de Django. Les appels aux services de
-l'Internet (Météo-France, Mastodon, Telegram, serveur de messages) sont testés côté Rust avec de
-faux serveurs : Django les ferait vraiment. Toute page portée y ajoute ses lignes.
+l'Internet (Météo-France, Mastodon, Telegram, serveur de messages) sont testés avec de faux
+serveurs. Toute page portée y ajoute ses lignes.
 
 En développement, sans systemd :
 
 ```sh
-NABWEB_SECRET_KEY_FILE=clé NABWEB_PASSWORD_FILE=mdp NABWEB_ROOT=.. NABWEB_STATIC=nabweb-rs/static \
+NABWEB_SECRET_KEY_FILE=clé NABWEB_PASSWORD_FILE=mdp NABWEB_DATA_DIR=../donnees NABWEB_STATIC=nabweb-rs/static \
   target/x86_64-unknown-linux-gnu/debug/nabweb-rs serve --listen 127.0.0.1:8000
 ```

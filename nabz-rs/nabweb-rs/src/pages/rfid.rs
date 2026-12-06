@@ -1,5 +1,5 @@
-//! NFC tags page (`NabWebRfidView`, `NabWebRfidReadView`,
-//! `NabWebRfidWriteView` of `nabweb/views.py`): reading a tag through
+//! NFC tags page (pynab: `NabWebRfidView`, `NabWebRfidReadView`,
+//! `NabWebRfidWriteView`, nabweb/views.py): reading a tag through
 //! nabd's interactive mode, then writing it. The answers keep Django's
 //! form, read by the page's script: always 200, `status` ok, timeout or
 //! error.
@@ -112,7 +112,7 @@ const NOT_WRITTEN: &str = "The remembered tags could not be written on the rabbi
 /// The file, read whole; absent: no tag remembered; unreadable or invalid:
 /// None (nothing must overwrite it).
 async fn remembered(app: &App) -> Option<nabtags::Remembered> {
-    let path = app.settings.root.join(nabtags::FILE);
+    let path = app.settings.data_dir.join(nabtags::FILE);
     match tokio::fs::read_to_string(&path).await {
         Ok(text) => {
             let parsed = nabtags::Remembered::parse(&text);
@@ -149,7 +149,7 @@ async fn change_remembered(
         return axum::Json(json!({"status": "error", "message": lang.gettext(TOO_LARGE)}))
             .into_response();
     };
-    let written = write_whole(app.settings.root.join(nabtags::FILE), text).await;
+    let written = write_whole(app.settings.data_dir.join(nabtags::FILE), text).await;
     match written {
         Ok(()) => axum::Json(json!({"status": "ok"})).into_response(),
         Err(error) => {

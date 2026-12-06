@@ -16,7 +16,7 @@ use super::schedule;
 
 pub const DEFAULT_WISH: &str = "Joyeux anniversaire {prénom} !";
 pub const PLACEHOLDER: &str = "{prénom}";
-/// Synthesized wishes, under PYNAB_DIR.
+/// Synthesized wishes, under [`DATA_DIR`](crate::services::DATA_DIR).
 pub const VOICES_DIR: &str = "nabbirthdayd/sounds/nabbirthdayd/voices";
 /// A synthesis refused by the server is tried again after this delay (the
 /// failure may be temporary).

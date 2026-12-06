@@ -1,9 +1,9 @@
 //! Telegram bot of the rabbit (replaces the Python daemon nabtelegramd).
 //!
 //! The bot polls Telegram (long polling: nothing to open on the network).
-//! Its settings card stays in pynab (Django app nabtelegramd): token,
-//! pairing code and accounts are read from its tables; the card signals a
-//! change with SIGUSR1 (systemctl kill, nabcommon/services.py).
+//! Its settings card is in nabweb-rs: token, pairing code and accounts are
+//! read from its tables; the card signals a change with SIGUSR1
+//! (systemctl kill).
 
 pub mod api;
 pub mod bot;

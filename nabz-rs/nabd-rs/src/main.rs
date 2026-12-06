@@ -157,8 +157,16 @@ async fn run(pidfile: &Path) -> Result<()> {
         ears,
         sound: Sound::default(),
         locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
-        base: PathBuf::from(resources::BASE),
+        data_dir: PathBuf::from(resources::DATA_DIR),
     };
+    // Without it nabd still runs, but plays no sound nor choreography of
+    // the services: say why at once.
+    if !hw.data_dir.is_dir() {
+        tracing::error!(
+            "data directory {} missing: no sound nor choreography of the services",
+            resources::DATA_DIR
+        );
+    }
     nabd::leds_boot(&leds, 2);
     // PostgreSQL may start after nabd: try for a minute.
     let locale = Arc::clone(&hw.locale);

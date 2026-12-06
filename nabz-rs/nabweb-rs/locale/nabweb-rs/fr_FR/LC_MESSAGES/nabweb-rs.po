@@ -790,3 +790,36 @@ msgstr "Le dernier épisode est en Opus, que le lapin ne sait pas jouer."
 
 msgid "The episode could not be saved on the SD card."
 msgstr "L'épisode n'a pas pu être enregistré sur la carte SD."
+
+# Cards of the third-party applications (pages/applis.rs, templates/applis/card.html). "Start",
+# "Stop", "starts with the rabbit"… are above (nabblockly card). Context: an application,
+# feminine in French.
+msgid "This application is not fully installed: its socket unit (%(unit)s) is missing."
+msgstr "Cette application n'est pas entièrement installée : son unité de socket (%(unit)s) manque."
+
+msgid "The state of this application cannot be read."
+msgstr "Impossible de lire l'état de cette application."
+
+msgctxt "third-party application"
+msgid "Started"
+msgstr "Démarrée"
+
+msgctxt "third-party application"
+msgid "Stopped"
+msgstr "Arrêtée"
+
+msgid "Open %(title)s"
+msgstr "Ouvrir %(title)s"
+
+msgid "(opens in a new tab)"
+msgstr "(s'ouvre dans un nouvel onglet)"
+
+msgid "It will also start with the rabbit. Its program only runs while it is used, and stops after a while without use."
+msgstr "Elle démarrera aussi avec le lapin. Son programme ne tourne que quand on s'en sert, et s'arrête après un moment sans usage."
+
+msgid "The application no longer starts with the rabbit, and its memory is freed."
+msgstr "L'application ne démarre plus avec le lapin, et sa mémoire est libérée."
+
+# Pendant une mise à jour (gabarit base.html).
+msgid "Please wait while upgrading nabz…"
+msgstr "Mise à jour de nabz en cours, patientez…"

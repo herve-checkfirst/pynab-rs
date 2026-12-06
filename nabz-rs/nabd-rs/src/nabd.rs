@@ -1555,7 +1555,7 @@ impl Nabd {
         }
         // Remembered by the rabbit (pynab #419): wins over what the tag
         // holds, on detection and on removal (the same application).
-        let remembered = remembered_tag(&self.hw.base, &uid);
+        let remembered = remembered_tag(&self.hw.data_dir, &uid);
         let picture = match &remembered {
             Some(tag) => Some(tag.picture),
             None => detection.data.as_ref().map(|data| data.picture),
@@ -1701,10 +1701,10 @@ fn tag_feedback(state: State, playing: bool) -> bool {
 /// read at each detection and removal: small and bounded, never through a
 /// link, never blocking on a pipe (nabweb owns its folder; nabd is root, and
 /// one thread for everything). Unreadable or invalid: none, logged.
-fn remembered_tag(base: &std::path::Path, uid: &str) -> Option<nabtags::Tag> {
+fn remembered_tag(data_dir: &std::path::Path, uid: &str) -> Option<nabtags::Tag> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
-    let path = base.join(nabtags::FILE);
+    let path = data_dir.join(nabtags::FILE);
     let file = match std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(

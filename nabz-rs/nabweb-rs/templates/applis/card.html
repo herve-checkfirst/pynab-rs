@@ -1,0 +1,46 @@
+{#- Card of a third-party application (pages/applis.rs), built from its manifest: the same for
+    every application. Title and description are text of the manifest, escaped. Its buttons are
+    handled by the script of the Services page (services.html, class unit-card). #}
+<div class="card unit-card" id="appli-{{ name }}-settings">
+  <form action="/services/applis/{{ name }}">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ title }} <small class="text-secondary">{{ version }}</small></h5>
+    </div>
+    <div class="card-body">
+      <p>{{ description }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+      {% match unit %}
+      {% when Unit::Missing %}
+      <p class="mb-0 text-danger">{{ missing }}</p>
+      {% when Unit::Unknown %}
+      <p class="mb-0 text-danger">{{ lang.t("The state of this application cannot be read.") }}</p>
+      {% when Unit::Installed { running, enabled } %}
+      <p class="mb-0">
+        {% if running %}<strong>{{ lang.pt("third-party application", "Started") }}</strong>{% else %}<strong>{{ lang.pt("third-party application", "Stopped") }}</strong>{% endif %}
+        · <span class="text-secondary">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
+      </p>
+      {%- if running %}
+      <p class="mt-2 mb-0"><a class="appli-link" href="/applis/{{ name }}/" target="_blank" rel="noopener noreferrer">{{ open }}<span class="sr-only"> {{ lang.t("(opens in a new tab)") }}</span></a></p>
+      {%- endif %}
+      {% endmatch %}
+    </div>
+    {%- if unit.can_start() || unit.can_stop() %}
+    <div class="card-footer">
+      {%- if unit.can_start() %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-primary action-button" data-action="start">{{ lang.t("Start") }}</button>
+        <small class="form-text text-secondary">{{ lang.t("It will also start with the rabbit. Its program only runs while it is used, and stops after a while without use.") }}</small>
+      </div>
+      {%- endif %}
+      {%- if unit.can_stop() %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-outline-primary action-button" data-action="stop">{{ lang.t("Stop") }}</button>
+        <small class="form-text text-secondary">{{ lang.t("The application no longer starts with the rabbit, and its memory is freed.") }}</small>
+      </div>
+      {%- endif %}
+    </div>
+    {%- endif %}
+  </form>
+</div>

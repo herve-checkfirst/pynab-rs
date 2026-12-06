@@ -67,7 +67,7 @@ Run the first-password command again as root on the rabbit,
 | Page (menu) | Contents |
 |---|---|
 | Home | The rabbit's general settings: "Language and password", Clock (time zone, bedtime, wake-up), and its links with the outside world: Messages (registration with the message server), Telegram, MQTT and Home Assistant. |
-| Services | What the rabbit does, one card per service: weather, air quality, tai chi, moods, magic 8-ball, books, IFTTT, podcasts, birthdays, Mastodon (rabbit marriage), nabblockly. The radio and the webhook are set tag by tag, on the NFC page. |
+| Services | What the rabbit does, one card per service: weather, air quality, tai chi, moods, magic 8-ball, books, IFTTT, podcasts, birthdays, Mastodon (rabbit marriage), nabblockly, then one card per installed [third-party application](applications-tierces.md) (the Sudoku). The radio and the webhook are set tag by tag, on the NFC page. |
 | NFC | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). |
 | Choreographies | Compose a dance of the LEDs and ears, see it in the page and play it on the rabbit. |
 | System information | The rabbit, its system and its hardware; tests of the LEDs and ears; **Reboot** and **Shutdown** buttons; the link to the Microphone page. |
@@ -88,16 +88,18 @@ New or redone pages and cards, each described separately:
 - **Podcasts card**: see [Podcasts](podcasts.md).
 - **MQTT and Home Assistant card**: see [MQTT](mqtt.md).
 - **nabblockly card**: see below.
+- **Cards of the third-party applications**: see below.
 
 ## nabblockly
 
 nabblockly is a block programming game, like Scratch: from a browser, you put blocks together
 to move the rabbit's ears, make it speak and light up its LEDs. It is a separate application
-(in `/opt/pynab/nabblockly`), which serves its own page on port 8080 of the rabbit. When it
+(in `/opt/nabz/donnees/nabblockly`), which serves its own page on port 8080 of the rabbit. When it
 runs, it takes about 30 MB of the rabbit's memory, which has only 477 MB: this is why **it is
 stopped by default**, including at the rabbit's startup.
 
-The **nabblockly** card, on the Services page, shows its state: **Running** or **Stopped**, and
+The **nabblockly** card, on the Services page, shows its state: **Running** (the program is
+running) or **Stopped**, and
 whether or not it starts with the rabbit. Stopped and not starting with the rabbit is the
 normal state.
 
@@ -117,6 +119,15 @@ When the rabbit opens its Wi-Fi access point (see [Wi-Fi](wifi.md)), nabz-wifi s
 nabblockly; it starts it again once the rabbit is reconnected, only if it had been started by
 the card (enabled at startup).
 
+## Third-party applications
+
+Each installed [third-party application](applications-tierces.md) (the [Sudoku](sudoku.md),
+shipped with nabz) has its own card on the Services page, built from its manifest: name,
+description and version, state, **Start** and **Stop** buttons and, once started, an **Open
+<name>** link (new tab). Its state reads **Started** or **Stopped**, rather than "Running" as for
+nabblockly: *Started* means that its socket is listening, the program itself only running while
+someone uses it. Start and Stop go through the `nabweb-appli` tool (sudo), which checks the name
+against the installed applications.
 
 ## Other changes
 
@@ -140,4 +151,4 @@ The details are in [nabz-rs/nabweb-rs/README.en.md](../../nabz-rs/nabweb-rs/READ
   against cross-site requests).
 - The interface runs under a user of its own, without administrative rights; its few privileged
   actions (volume, time zone, reloading services, upgrade, password, starting and stopping
-  nabblockly) go through limited sudo rules.
+  nabblockly and the third-party applications) go through limited sudo rules.

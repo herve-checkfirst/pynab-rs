@@ -12,7 +12,9 @@ nabz is a Rust rewrite of [pynab](https://github.com/nabaztag2018/pynab), the so
 brings the rabbit to life on its Raspberry Pi. The rabbit does the same things as with pynab
 (clock, weather, air quality, tai chi, moods, radio, NFC tags, magic 8-ball, books, Mastodon
 marriage…), with a few extra features, for a fraction of the memory: the Pi Zero W has only
-477 MB, and pynab took about 350 MB of it, with the swap full; nabz takes about 60 MB.
+477 MB, and pynab took about 350 MB of it, with the swap full; with nabz, the rabbit uses about
+70 MB (the figure shown by the `/etat` command of [Telegram](telegram.md): total memory minus
+available memory).
 
 ## What changes compared with pynab
 
@@ -29,6 +31,8 @@ marriage…), with a few extra features, for a fraction of the memory: the Pi Ze
 - **New services**: a Telegram bot, messages read aloud by the rabbit, birthdays,
   podcasts.
 - **More robust Wi-Fi**: `nabz-wifi` replaces comitup.
+- **Third-party applications**, with their own page behind the password of the interface: the
+  first one is a [Sudoku](sudoku.md) the rabbit plays along with.
 - **Signed upgrades**, with an automatic return to the previous version if something goes
   wrong, and recovery after a power cut.
 - **Fixes** for pynab defects, listed at the bottom of this page.
@@ -52,6 +56,8 @@ marriage…), with a few extra features, for a fraction of the memory: the Pi Ze
 | Upgrades | A page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
 | Installation | Install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
 | Startup | The LEDs at startup and shutdown, detection of the NFC or RFID reader. | [Startup](demarrage.md) |
+| Sudoku | A sudoku in the browser, which the rabbit plays along with: progress LEDs, ears lowered at a mistake, a dance at the victory, a hint by a press on its head. | [Sudoku](sudoku.md) |
+| Third-party applications | The contract of the programs added to the rabbit with their own page (manifest, units without privileges, password of the interface), and how to install one. | [Third-party applications](applications-tierces.md) |
 | Building | Build the programs yourself, for the Pi Zero W (ARMv6) and beyond. | [Building](compilation.md) |
 
 ## The rabbit's programs
@@ -64,6 +70,7 @@ marriage…), with a few extra features, for a fraction of the memory: the Pi Ze
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
 | `nabz-upgrade` | Upgrading from the published versions. |
+| `nabz-sudoku` | The [Sudoku](sudoku.md), first [third-party application](applications-tierces.md), stopped by default. |
 
 ## Fixes compared with pynab
 
@@ -105,3 +112,5 @@ from Django").
 - [Repository README](../../README.en.md): overview, hardware, branches.
 - [nabz-rs/README.en.md](../../nabz-rs/README.en.md): the Rust programs, publishing versions.
 - [PROTOCOL.en.md](../../PROTOCOL.en.md): the protocol between `nabd-rs` and the services.
+- [The Mastodon marriage protocol](protocole-mastodon.md): the messages two rabbits exchange to
+  get married and move their ears together, shared with pynab.

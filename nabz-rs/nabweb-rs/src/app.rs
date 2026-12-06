@@ -26,17 +26,24 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    birthdays, books, choreographies, clock, eightball, frequency, help, home, login, mastodon,
-    messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, system, tags, telegram, upgrade,
-    weather,
+    applis, birthdays, books, choreographies, clock, eightball, frequency, help, home, login,
+    mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, system, tags, telegram,
+    upgrade, weather,
 };
 use crate::settings::Settings;
 
 /// Pages reachable without logging in: the login page, the shutdown
-/// webhook of the NFC tag, which only answers the rabbit itself, and the
+/// webhook of the NFC tag, which only answers the rabbit itself, the
 /// return from a Mastodon instance (a navigation from another site: the
-/// session cookie is not sent), which checks its OAuth state.
-const PUBLIC_PATHS: [&str; 3] = ["/login", "/nabz/shutdown", "/nabmastodond/oauthcb"];
+/// session cookie is not sent), which checks its OAuth state, and the
+/// question of nginx for the third-party applications, which answers
+/// whether there is a session.
+const PUBLIC_PATHS: [&str; 4] = [
+    "/login",
+    "/nabz/shutdown",
+    "/nabmastodond/oauthcb",
+    "/session",
+];
 /// Largest form read to find its CSRF token (Django's
 /// DATA_UPLOAD_MAX_MEMORY_SIZE).
 const FORM_LIMIT: usize = 2_621_440;
@@ -55,8 +62,9 @@ pub struct App {
     pub http: reqwest::Client,
     /// The last version published (Upgrade page).
     pub releases: upgrade::ReleaseCache,
-    /// One action of the nabblockly card at a time.
-    pub nabblockly: nabblockly::ActionLock,
+    /// Held while an action of the cards of nabblockly and of the
+    /// third-party applications runs: they run one after the other.
+    pub unit_actions: tokio::sync::Mutex<()>,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
@@ -73,7 +81,7 @@ impl App {
             sounds: nabz::SoundsCache::default(),
             http: crate::http::client(),
             releases: upgrade::ReleaseCache::default(),
-            nabblockly: nabblockly::ActionLock::default(),
+            unit_actions: tokio::sync::Mutex::new(()),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             settings,
@@ -115,6 +123,12 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(home::index).post(home::set_locale))
         .route("/services/", get(home::services))
+        // New in nabweb-rs: the third-party applications.
+        .route(
+            "/services/applis/{name}",
+            get(applis::card).post(applis::act),
+        )
+        .route("/session", get(applis::session))
         // Django's APPEND_SLASH.
         .route(
             "/services",
@@ -648,7 +662,11 @@ pub mod tests {
 
     pub struct TestApp {
         pub app: Arc<App>,
+        /// The data directory, and the other files of the rabbit.
         pub directory: tempfile::TempDir,
+        /// The password, apart from the data directory as on the rabbit
+        /// (`/etc/pynab`).
+        _secrets: tempfile::TempDir,
         /// Session cookie of the browser of the test.
         cookie: String,
     }
@@ -656,8 +674,10 @@ pub mod tests {
     impl TestApp {
         pub fn new(adjust: impl FnOnce(&mut Settings)) -> anyhow::Result<TestApp> {
             let directory = tempfile::tempdir()?;
+            let secrets = tempfile::tempdir()?;
             let mut settings = Settings {
-                root: directory.path().to_owned(),
+                data_dir: directory.path().to_owned(),
+                password_file: secrets.path().join("password"),
                 static_dir: directory.path().join("static"),
                 database: "host=/nonexistent user=pynab dbname=pynab".into(),
                 timezone_file: directory.path().join("timezone"),
@@ -668,11 +688,12 @@ pub mod tests {
                 ..Settings::default()
             };
             adjust(&mut settings);
-            let auth = auth_with_password(directory.path())?;
+            let auth = auth_with_password(secrets.path())?;
             let cookie = auth.new_session(jiff::Timestamp::now().as_second())?;
             Ok(TestApp {
                 app: Arc::new(App::new(settings, auth)),
                 directory,
+                _secrets: secrets,
                 cookie,
             })
         }
@@ -893,7 +914,7 @@ pub mod tests {
     #[tokio::test]
     async fn login_page_without_password() -> anyhow::Result<()> {
         let test = TestApp::new(|_| {})?;
-        std::fs::remove_file(test.directory.path().join("password"))?;
+        std::fs::remove_file(&test.app.settings.password_file)?;
         let page = test
             .send(Request::get("/login").body(Body::empty())?)
             .await?;

@@ -330,18 +330,17 @@ Le slot `"support"` peut être:
 Si `"formatted"`, le paquet contient des slots supplémentaires `"picture"`, `"app"` et `"data"` décrivant le contenu du tag.
 
 Propre à nabd-rs : un tag **retenu par le lapin** (fichier `nabtags/etat/tags.json` sous
-`/opt/pynab`, écrit par la page NFC, voir la crate `nabtags`) porte `"remembered": true`, et ses
-`"picture"`, `"app"` et `"data"` sont ceux du fichier, quel que soit son `"support"`, à la
-détection comme au retrait ; ils passent avant ce que le tag contient. Le type d'événement suit
-(`rfid/<app>`, ou `rfid/*` sans `"app"` ni `"data"` si l'application retenue est `none`). Aux
-tags de l'application `nabshutdown` (numéro 15, propre à nabz), nabz répond par un paquet
+`/opt/nabz/donnees`, écrit par la page NFC, voir la crate `nabtags`) porte `"remembered": true`,
+et ses `"picture"`, `"app"` et `"data"` sont ceux du fichier, quel que soit son `"support"`, à
+la détection comme au retrait ; ils passent avant ce que le tag contient. Le type d'événement
+suit (`rfid/<app>`, ou `rfid/*` sans `"app"` ni `"data"` si l'application retenue est `none`).
+Aux tags de l'application `nabshutdown` (numéro 15, propre à nabz), nabz répond par un paquet
 `shutdown` (mode `reboot` si leur donnée vaut `"reboot"`, `shutdown` sinon), sauf dans la minute
 qui suit son démarrage. Aux tags de l'application `nabpodcastd` (numéro 16, propre à nabz), nabz
 répond par un paquet `command` qui joue le dernier épisode du podcast dont leur donnée est le
 numéro du podcast (son numéro dans la carte). À un tag dont la cible manque (radio sans flux,
 webhook sans URL, chorégraphie non enregistrée, podcast retiré ou sans épisode), nabz répond,
-quelle que soit l'application, par un paquet `command` qui joue le son d'échec
-`nabd/abort.wav`.
+quelle que soit l'application, par un paquet `command` qui joue le son d'échec `nabd/abort.wav`.
 
 ## Paquets `response`
 

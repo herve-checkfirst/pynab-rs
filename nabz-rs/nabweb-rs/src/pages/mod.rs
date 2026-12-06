@@ -1,6 +1,7 @@
 //! The pages and their JSON views, one module per Django view module (or
 //! per family of twin cards).
 
+pub mod applis;
 pub mod birthdays;
 pub mod books;
 pub mod choreographies;

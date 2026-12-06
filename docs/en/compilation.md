@@ -45,7 +45,8 @@ cargo build --release --workspace --locked --target arm-unknown-linux-musleabihf
   `nabz-rs/target/`. Subsequent builds are much faster.
 
 The binaries come out in `nabz-rs/target/arm-unknown-linux-musleabihf/release/`: `nabz`,
-`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`.
+`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, and `nabz-sudoku` (the [Sudoku](sudoku.md), a
+[third-party application](applications-tierces.md)).
 
 ### Time and memory
 
@@ -111,11 +112,11 @@ unsigned release, or one signed with a key other than the one it has.
 ### What the CI does
 
 On every push: format, clippy for the ARMv6 target, tests on x86_64, ARMv6 build, test under
-qemu, and `ruff check` for the little Python left in the repository (Django reference, test
-scripts, model training). On a `vX.Y.Z` tag of the public repository, the release workflow
-(`nabz-rs/paquet/github-release.yml`, placed as `.github/workflows/release.yml`) reruns the
-tests, builds, makes the archive and creates a draft release; signing is then done outside
-the CI.
+qemu, and `ruff check` for the little Python left in the repository (test scripts, model
+training, tools; Django left it after 0.1.3). On a `vX.Y.Z` tag of the public repository, the
+release workflow (`nabz-rs/paquet/github-release.yml`, placed as
+`.github/workflows/release.yml`) reruns the tests, builds, makes the archive and creates a draft
+release; signing is then done outside the CI.
 
 ## ARMv7: Raspberry Pi Zero 2 W, Pi 3 and Pi 4 in 32 bits
 

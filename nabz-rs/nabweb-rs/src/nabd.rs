@@ -1,5 +1,5 @@
 //! Requests to nabd (PROTOCOL.md): one JSON packet per line on TCP, as
-//! `nabcommon/services.py` does for Django. Error messages are the same:
+//! Django did (pynab: nabcommon/services.py). Error messages are the same:
 //! the pages show them.
 
 use std::fmt;

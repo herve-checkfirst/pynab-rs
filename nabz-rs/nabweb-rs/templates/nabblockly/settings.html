@@ -1,5 +1,6 @@
-{#- Card of nabblockly (pages/nabblockly.rs): new, no Django equivalent. #}
-<div class="card" id="nabblockly-settings">
+{#- Card of nabblockly (pages/nabblockly.rs): new, no Django equivalent. Its buttons are handled
+    by the script of the Services page (services.html, class unit-card). #}
+<div class="card unit-card" id="nabblockly-settings">
   <form action="/nabblockly/settings">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <div class="card-header">
@@ -25,21 +26,21 @@
       {%- endif %}
       {% endmatch %}
     </div>
-    {%- if can_start || can_stop || can_restart %}
+    {%- if unit.can_start() || unit.can_stop() || unit.can_restart() %}
     <div class="card-footer">
-      {%- if can_start %}
+      {%- if unit.can_start() %}
       <div class="mb-2">
         <button type="button" class="btn btn-primary action-button" data-action="start">{{ lang.t("Start") }}</button>
         <small class="form-text text-secondary">{{ lang.t("nabblockly then also starts with the rabbit. It may take a minute to answer.") }}</small>
       </div>
       {%- endif %}
-      {%- if can_stop %}
+      {%- if unit.can_stop() %}
       <div class="mb-2">
         <button type="button" class="btn btn-outline-primary action-button" data-action="stop">{{ lang.t("Stop") }}</button>
         <small class="form-text text-secondary">{{ lang.t("nabblockly no longer starts with the rabbit, and its memory is freed.") }}</small>
       </div>
       {%- endif %}
-      {%- if can_restart %}
+      {%- if unit.can_restart() %}
       <div class="mb-2">
         <button type="button" class="btn btn-outline-primary action-button" data-action="restart">{{ lang.t("Restart") }}</button>
         <small class="form-text text-secondary">{{ lang.t("If nabblockly no longer answers.") }}</small>
@@ -50,30 +51,9 @@
   </form>
   <script type="text/javascript">
   $(function() {
-    var card = $('#nabblockly-settings');
-    var form = card.find('form');
-    var url = form.attr('action');
-    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
-    var ajaxError = card.find('.ajax-error');
-    var link = card.find('a.nabblockly-link');
+    // The address is the host of this page, port of nabblockly.
+    var link = $('#nabblockly-settings a.nabblockly-link');
     link.attr('href', 'http://' + window.location.hostname + ':' + link.data('port') + '/');
-    card.find('button.action-button').on('click', function() {
-      // One action at a time: the buttons wait for the answer.
-      card.find('button').prop('disabled', true);
-      ajaxError.addClass('d-none');
-      $.ajax({
-        url: url,
-        method: "POST",
-        data: {csrfmiddlewaretoken: csrf, action: $(this).data('action')},
-        success: function (html) {
-          card.replaceWith(html);
-        },
-        error: function () {
-          card.find('button').prop('disabled', false);
-          ajaxError.removeClass('d-none');
-        }
-      });
-    });
   });
   </script>
 </div>

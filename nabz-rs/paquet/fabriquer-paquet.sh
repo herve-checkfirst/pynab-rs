@@ -11,11 +11,14 @@
 # Écrit dans SORTIE :
 #   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin, share (dont la
 #                                 clé publique des versions, et bascule.sh et la configuration
-#                                 par défaut de nabz-wifi), systemd, systemd-shutdown, nginx,
-#                                 sbin, sudoers, scripts, pynab (les sons de sons-paquet.txt),
-#                                 VERSION, SHA256SUMS du contenu)
-#   nabz-donnees-VERSION.tar.gz   les sons et chorégraphies (<app>/sounds, <app>/choreographies,
-#                                 à déballer dans /opt/pynab), pour un lapin neuf seulement
+#                                 par défaut de nabz-wifi), applis (les applications tierces
+#                                 livrées avec nabz : manifeste et programme), systemd (dont
+#                                 la surcharge de nabblockly.service), systemd-shutdown,
+#                                 nginx, sbin, sudoers, scripts, donnees (les sons de
+#                                 sons-paquet.txt), VERSION, SHA256SUMS du contenu)
+#   nabz-donnees-VERSION.tar.gz   les sons et chorégraphies du dossier donnees/ du dépôt
+#                                 (<service>/sounds, <service>/choreographies, à déballer dans
+#                                 /opt/nabz/donnees), pour un lapin neuf seulement
 #   SHA256SUMS                    les sommes des deux archives (signées ensuite hors de la CI,
 #                                 par signer-version.sh)
 # Les archives sont reproductibles (ordre, dates et propriétaires fixés). Employé par la CI
@@ -31,7 +34,7 @@
 # lapin, et nabd-rs, sans modèle, désactive les commandes vocales.
 #
 # Les sons ajoutés depuis l'archive des données (sons-paquet.txt, ou le fichier SONS_PAQUET)
-# sont aussi dans celle des programmes : une mise à jour les pose dans /opt/pynab.
+# sont aussi dans celle des programmes : une mise à jour les pose dans /opt/nabz/donnees.
 set -eu
 ici=$(cd "$(dirname "$0")" && pwd)
 nabz_rs=$(dirname "$ici")
@@ -66,6 +69,19 @@ for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi; do
   cp "$binaires/$binaire" "$p/bin/"
 done
 cp "$ici/nabz-upgrade" "$p/bin/"
+# Chaque application tierce : son dossier (/opt/nabz/applis/<nom> : manifeste et programme) et
+# ses unités (socket et service, arrêtées par défaut).
+# Ce sont les dossiers de nabz-rs/applis qui ont un manifeste (docs/applications-tierces.md) ;
+# programme nabz-<nom>.
+for manifeste in "$nabz_rs"/applis/*/manifeste.json; do
+  appli=${manifeste%/manifeste.json}
+  appli=${appli##*/}
+  [ -x "$binaires/nabz-$appli" ] || { echo "binaire absent : $binaires/nabz-$appli (./build.sh)" >&2; exit 1; }
+  mkdir -p "$p/applis/$appli"
+  cp "$binaires/nabz-$appli" "$nabz_rs/applis/$appli/manifeste.json" "$p/applis/$appli/"
+  cp "$nabz_rs/applis/$appli/nabz-appli-$appli.socket" "$nabz_rs/applis/$appli/nabz-appli-$appli.service" \
+    "$p/systemd/"
+done
 cp -R "$nabz_rs/nabweb-rs/static" "$p/share/nabweb/static"
 # Les deux fichiers du modèle, ou aucun.
 if [ -f "$modele_kws/kws-v1.onnx" ] && [ -f "$modele_kws/kws-v1.json" ]; then
@@ -86,28 +102,33 @@ cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$ici/nabz-upgrade-reprise.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$p/systemd/"
+# NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).
+mkdir -p "$p/systemd/nabblockly.service.d"
+cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
 cp "$nabz_rs/nabd-rs/nabboot.shutdown" "$p/systemd-shutdown/nabboot"
 cp "$nabz_rs/nabweb-rs/nginx-site.conf" "$p/nginx/nabz"
-cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" "$p/sbin/"
+cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" \
+  "$nabz_rs/nabweb-rs/nabweb-appli" "$p/sbin/"
 cp "$nabz_rs/nabweb-rs/nabweb.sudoers" "$p/sudoers/nabweb"
 cp "$nabz_rs/nabweb-rs/nabweb-password.sudoers" "$p/sudoers/nabweb-password"
 cp "$nabz_rs/nabweb-rs/nabweb-volume.sudoers" "$p/sudoers/nabweb-volume"
-# Sons ajoutés depuis l'archive des données (sons-paquet.txt) : dans pynab/, au chemin
-# qu'ils auront sous /opt/pynab.
+# Sons ajoutés depuis l'archive des données (sons-paquet.txt) : dans donnees/, au même chemin
+# que dans le dépôt ; posés dans /opt/nabz/donnees.
 grep -v -e '^#' -e '^$' "$sons_paquet" | while read -r son; do
   case $son in
-    nab*/sounds/*.mp3) ;;
+    donnees/nab*/sounds/*.mp3) ;;
     *) echo "sons-paquet.txt : chemin refusé : $son" >&2; exit 1 ;;
   esac
   case $son in *..* | *' '*) echo "sons-paquet.txt : chemin refusé : $son" >&2; exit 1 ;; esac
   [ -f "$depot/$son" ] || { echo "sons-paquet.txt : son absent : $son" >&2; exit 1; }
-  mkdir -p "$p/pynab/$(dirname "$son")"
-  cp "$depot/$son" "$p/pynab/$son"
+  mkdir -p "$p/$(dirname "$son")"
+  cp "$depot/$son" "$p/$son"
 done
 cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/postgresql-nabz.conf" "$p/"
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
-chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-wifi/bascule.sh"
+chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-wifi/bascule.sh" \
+  "$p"/applis/*/nabz-*
 (cd "$p" && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z |
   xargs -0 sha256sum > SHA256SUMS)
 
@@ -120,15 +141,15 @@ archiver() { # DOSSIER ARCHIVE NOM…
 mkdir -p "$sortie"
 archiver "$travail" "$sortie/$nom-armv6.tar.gz" "$nom"
 archives=$nom-armv6.tar.gz
-# Les données des applications, telles que le dépôt les range (chemins de /opt/pynab) ;
-# SANS_DONNEES=1 les saute (essais : 250 Mo de sons).
+# Les données des services, telles que le dépôt les range dans donnees/ (chemins de
+# /opt/nabz/donnees) ; SANS_DONNEES=1 les saute (essais : 250 Mo de sons).
 if [ "${SANS_DONNEES:-}" != 1 ]; then
-  donnees=$(cd "$depot" && for d in nab*/sounds nab*/choreographies; do
+  donnees=$(cd "$depot/donnees" && for d in nab*/sounds nab*/choreographies; do
     if [ -d "$d" ]; then echo "$d"; fi
   done)
-  [ -n "$donnees" ] || { echo "aucune donnée (nab*/sounds, nab*/choreographies) dans $depot" >&2; exit 1; }
+  [ -n "$donnees" ] || { echo "aucune donnée (donnees/nab*/sounds, donnees/nab*/choreographies) dans $depot" >&2; exit 1; }
   # shellcheck disable=SC2086 # une liste de dossiers sans espaces
-  archiver "$depot" "$sortie/nabz-donnees-$version.tar.gz" $donnees
+  archiver "$depot/donnees" "$sortie/nabz-donnees-$version.tar.gz" $donnees
   archives="$archives nabz-donnees-$version.tar.gz"
 fi
 # shellcheck disable=SC2086

@@ -1,4 +1,4 @@
-//! Interactive books (`nabbookd/views.py`, `nabbookd/rfid_data.py`): a
+//! Interactive books (pynab: nabbookd/views.py, rfid_data.py): a
 //! card without settings, and tags holding `voice/isbn`, the books being
 //! the folders of `nabbookd/sounds/nabbookd/books/`.
 
@@ -133,7 +133,7 @@ pub async fn rfid_data(
     let tag = query.get("data").and_then(|data| parse_tag(data));
     let form = RfidData {
         lang: Lang::of_locale(&locale),
-        books: list_books(&app.settings.root, tag),
+        books: list_books(&app.settings.data_dir, tag),
     };
     html(&form, &locale)
 }
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn books_of_the_repository() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../donnees");
         let books = list_books(&root, Some(("nabaztag", "9782070548064")));
         let first = books.first();
         assert_eq!(first.map(|book| book.isbn.as_str()), Some("9782070548064"));

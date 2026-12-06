@@ -2,8 +2,8 @@
 //!
 //! On each birthday, at the times of its settings card, the rabbit says the
 //! wish (prepared in advance by the message server) and sings. The card
-//! (Django app nabbirthdayd) stays in pynab: a change, or "Sing now!",
-//! sends SIGUSR1 to nabz (systemctl kill).
+//! (nabweb-rs): a change, or "Sing now!", sends SIGUSR1 to nabz
+//! (systemctl kill).
 
 pub mod schedule;
 pub mod wishes;
@@ -20,7 +20,7 @@ use tokio_postgres::Client;
 
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
-use crate::services::{pynab_path, wait_or_reload};
+use crate::services::{data_path, wait_or_reload};
 use crate::voice::{self, Synthesis, VoiceError};
 use schedule::Birthday;
 use wishes::{Action, Wish};
@@ -181,7 +181,7 @@ async fn perform(
         schedule::local_instant(date, jiff::civil::Time::constant(23, 59, 59, 0), zone)
             .unwrap_or(when);
     let expiration = moment(end_of_day.max(when + 60));
-    let mut audio = wishes::wish_sounds(names, wishes, date, &pynab_path(wishes::VOICES_DIR));
+    let mut audio = wishes::wish_sounds(names, wishes, date, &data_path(wishes::VOICES_DIR));
     audio.push(BIRTHDAY_SONG.to_owned());
     tracing::info!(?names, "happy birthday");
     let mut packet = json!({
@@ -214,14 +214,14 @@ async fn prepare(db: &Client, http: &reqwest::Client) -> Result<Option<Duration>
     let wishes = read_wishes(db).await?;
     let texts: Vec<String> = wishes.iter().map(Wish::text).collect();
     tokio::task::spawn_blocking(move || {
-        wishes::remove_unused_files(&pynab_path(wishes::VOICES_DIR), &texts)
+        wishes::remove_unused_files(&data_path(wishes::VOICES_DIR), &texts)
     })
     .await?;
     let enrolment = crate::db::enrolment(db).await;
     if !enrolment.enrolled() {
         return Ok(Some(RETRY_DELAY)); // the rabbit may be enrolled meanwhile
     }
-    let folder = &pynab_path(wishes::VOICES_DIR);
+    let folder = &data_path(wishes::VOICES_DIR);
     let now = Timestamp::now();
     let mut delays = Vec::new();
     for mut wish in wishes {

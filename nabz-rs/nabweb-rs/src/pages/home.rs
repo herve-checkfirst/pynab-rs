@@ -1,5 +1,5 @@
-//! Home and Services pages (`NabWebView`, `NabWebServicesView` of
-//! `nabweb/views.py`): the settings cards are loaded by the page itself.
+//! Home and Services pages (pynab: `NabWebView`, `NabWebServicesView`,
+//! nabweb/views.py): the settings cards are loaded by the page itself.
 //!
 //! New in nabweb-rs, the card of the language also changes the password of
 //! the interface: nabweb-rs cannot write its file (`/etc/pynab`), so it
@@ -51,7 +51,9 @@ struct Index {
 #[template(path = "services.html")]
 struct Services {
     page: Page,
-    services: Vec<&'static str>,
+    /// Addresses of the cards: the services, then the third-party
+    /// applications installed (`crate::applis`).
+    cards: Vec<String>,
 }
 
 pub async fn index(
@@ -232,9 +234,15 @@ pub async fn services(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
+    let services = cards_of(CardPage::Services)
+        .into_iter()
+        .map(|service| format!("/{service}/settings"));
+    let applis = crate::applis::installed(&app.settings.applis_dir)
+        .into_iter()
+        .map(|appli| format!("/services/applis/{}", appli.name));
     let services = Services {
         page: app.page(&locale, &session, "/services/"),
-        services: cards_of(CardPage::Services),
+        cards: services.chain(applis).collect(),
     };
     html(&services, &locale)
 }
@@ -263,7 +271,7 @@ mod tests {
     /// where nabweb-rs reads the password.
     fn with_fake_tool() -> anyhow::Result<TestApp> {
         TestApp::new(|settings| {
-            let file = settings.root.join("password");
+            let file = settings.password_file.clone();
             settings.sudo = vec![
                 "sh".to_owned(),
                 "-c".to_owned(),
@@ -331,7 +339,7 @@ mod tests {
             change_password(&test.app, fields(PASSWORD, NEW, NEW)).await,
             Ok(PasswordChange::Changed)
         );
-        let hash = std::fs::read_to_string(test.directory.path().join("password"))?;
+        let hash = std::fs::read_to_string(&test.app.settings.password_file)?;
         assert!(
             hash.starts_with("$argon2id$") && hash.ends_with('\n'),
             "{hash}"
@@ -467,7 +475,7 @@ mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn password_in_the_language_card() -> anyhow::Result<()> {
         let test = TestApp::with_database(|settings| {
-            let file = settings.root.join("password");
+            let file = settings.password_file.clone();
             settings.sudo = vec![
                 "sh".to_owned(),
                 "-c".to_owned(),

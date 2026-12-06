@@ -2,7 +2,7 @@
 //! UID of the tag (`json_data_base`, a JSON object `{uid: value}`), the tag
 //! itself holding `DATA_IN_LOCAL_DB`: IFTTT (event name, with a settings
 //! card for the key), radio (stream URL) and webhook (URL to call)
-//! (`nabiftttd`, `nabradio`, `nabwebhook`: views.py, rfid_data.py).
+//! (pynab: views.py and rfid_data.py of nabiftttd, nabradio, nabwebhook).
 
 use std::collections::HashMap;
 use std::sync::Arc;

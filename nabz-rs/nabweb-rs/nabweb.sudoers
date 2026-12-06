@@ -15,3 +15,7 @@ nabweb ALL=(root) NOPASSWD: /bin/systemctl disable --now nabblockly.service
 nabweb ALL=(root) NOPASSWD: /bin/systemctl restart nabblockly.service
 # Fuseau horaire (carte Horloge) : sur l'entrée standard, vérifié par l'outil.
 nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-timezone ""
+# Applications tierces (cartes de la page Services, src/pages/applis.rs) : démarrer ou arrêter,
+# « start NOM » ou « stop NOM » sur l'entrée standard ; l'outil vérifie NOM contre les
+# applications installées. Sans argument : un joker accepterait des espaces et des arguments.
+nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-appli ""

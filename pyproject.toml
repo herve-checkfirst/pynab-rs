@@ -1,6 +1,7 @@
-# Le Python qui reste : l'interface Django, gardée comme référence (test-web.sh,
-# reference-django.sh), nabz-rs/nabweb-rs/parite.py et nabz-rs/kws/entrainer.py.
-# ruff vérifie seulement (ruff check) : le code Django garde le style de black.
+# Le Python qui reste, hors du lapin : nabz-rs/kws/entrainer.py (entraînement des commandes
+# vocales), nabz-rs/nabd-rs/tests/protocole.py (essai du protocole de nabd-rs) et
+# outils/sons-erreur.py. nabz-voix a sa propre configuration (nabz-voix/pyproject.toml).
+# La CI lance ruff check.
 [tool.ruff]
 line-length = 79
 target-version = "py39"

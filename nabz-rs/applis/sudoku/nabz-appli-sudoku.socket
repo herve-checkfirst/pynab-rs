@@ -1,0 +1,18 @@
+# Socket du Sudoku, application tierce de nabz (docs/applications-tierces.md, docs/sudoku.md) :
+# nginx y envoie /applis/sudoku/ (nginx-site.conf de nabweb-rs) ; la première connexion démarre
+# nabz-appli-sudoku.service, qui reçoit la socket (LISTEN_FDS).
+#
+# Droits : seul nginx (www-data) peut s'y connecter ; le programme n'en a pas besoin, il reçoit
+# la socket déjà ouverte de systemd. Arrêtée et désactivée par défaut : la carte de la page
+# Services l'active (nabweb-appli start sudoku) ou la désactive (stop).
+[Unit]
+Description=Nabaztag Sudoku socket (third-party application)
+
+[Socket]
+ListenStream=/run/nabz-appli-sudoku.sock
+SocketUser=www-data
+SocketGroup=www-data
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

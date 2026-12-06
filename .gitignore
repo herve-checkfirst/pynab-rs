@@ -10,7 +10,6 @@ target/
 *.key
 .env
 .env.*
-local_settings.py
 
 # Enregistrements de voix et prises du micro : jamais dans le dépôt (vie privée).
 *.raw
@@ -19,8 +18,7 @@ local_settings.py
 # Entraînement des commandes vocales : poids intermédiaires (le modèle livré est en .onnx).
 *.pt
 
-# Python : l'interface Django gardée comme référence (test-web.sh), parite.py,
-# kws/entrainer.py.
+# Python : kws/entrainer.py, nabd-rs/tests/protocole.py, outils/sons-erreur.py, nabz-voix.
 __pycache__/
 *.py[cod]
 .venv/

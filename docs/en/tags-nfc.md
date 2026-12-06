@@ -71,8 +71,10 @@ shows "Remembered by the rabbit" in the state of such a tag, and the **Forget** 
 it. The rabbit sees the remembered tag the same way when it is put down and when it is taken
 away.
 
-The rabbit remembers 200 tags at most. They are kept in `/opt/pynab/nabtags/etat/tags.json`
-(backed up with the rest of `/opt/pynab`); a remembered tag only works on that rabbit.
+The rabbit remembers 200 tags at most. They are kept in
+`/opt/nabz/donnees/nabtags/etat/tags.json`, with the rabbit's other data, which upgrades do not
+touch (except, once, [moving the data](mise-a-jour.md#moving-the-data) after 0.1.3); a
+remembered tag only works on that rabbit.
 
 The technical details are in the `nabz-rs/nabtags` crate and in
 [PROTOCOL.en.md](../../PROTOCOL.en.md) (`rfid_event` packets, `remembered` field).

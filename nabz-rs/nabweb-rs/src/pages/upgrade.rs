@@ -302,7 +302,11 @@ async fn upgrade_log(app: &App) -> String {
 
 /// GET `/upgrade/now`: the step of the upgrade in progress (the last line
 /// of its log), done, or failed (with the last line of its log, which
-/// nabz-upgrade ends with the failure).
+/// nabz-upgrade ends with the failure). It reads the log and asks systemd,
+/// never the database: during an upgrade, the new nabweb-rs may answer it
+/// before `nabweb-rs migrate` has run (installer-paquet.sh starts
+/// nabweb.socket again as it exits), and serving never changes the schema
+/// (only `nabweb-rs migrate` does).
 pub async fn progress(State(app): State<Arc<App>>) -> Response {
     let body = match state(&app).await {
         UpgradeState::Running => json!({"status": "ok", "message": last_log_line(&app).await}),

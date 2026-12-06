@@ -5,7 +5,7 @@ pub mod ears;
 pub mod leds;
 pub mod sound;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use ears::Ears;
@@ -20,14 +20,16 @@ pub struct Hardware {
     pub sound: Sound,
     /// Locale of the rabbit (fr_FR…), for the sounds and choreographies.
     pub locale: Arc<RwLock<String>>,
-    pub base: PathBuf,
+    /// Where the sounds and choreographies are looked for
+    /// ([`crate::resources::DATA_DIR`] on the rabbit).
+    pub data_dir: PathBuf,
 }
 
 impl Hardware {
     /// Hardware of the tests: no LED strip, no ear device, resources in
-    /// `base`.
+    /// `data_dir`.
     #[cfg(test)]
-    pub fn for_tests(base: &Path) -> Hardware {
+    pub fn for_tests(data_dir: &std::path::Path) -> Hardware {
         let (moved, _) = tokio::sync::mpsc::unbounded_channel();
         Hardware {
             leds: Leds::start(leds::NoDriver),
@@ -35,7 +37,7 @@ impl Hardware {
             // Never the test binary as a decoder: every sound fails.
             sound: Sound::with_programs(&["false"], &["false"]),
             locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
-            base: base.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
         }
     }
 
@@ -48,7 +50,7 @@ impl Hardware {
 
     /// A sound or a choreography of the services.
     pub fn find(&self, kind: &str, resource: &str) -> Option<PathBuf> {
-        crate::resources::find(Path::new(&self.base), kind, &self.locale(), resource)
+        crate::resources::find(&self.data_dir, kind, &self.locale(), resource)
     }
 
     /// Location of a sound to play (URL as is), None if not found.

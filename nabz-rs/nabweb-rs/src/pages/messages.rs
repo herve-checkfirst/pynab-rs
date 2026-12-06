@@ -1,7 +1,7 @@
-//! Card of the messages (`nabmessagesd/views.py`): enrolment on a voice
-//! server, poll interval, messages written to other rabbits,
-//! last messages received. Client of the server: `nabmessagesd/client.py`
-//! (the server speaks French: texte, nom, jeton…).
+//! Card of the messages (pynab: nabmessagesd/views.py): enrolment on a voice
+//! server, poll interval, messages written to other rabbits, last messages
+//! received. Client of the server (pynab: nabmessagesd/client.py); the
+//! server speaks French (texte, nom, jeton…).
 
 use std::collections::HashMap;
 use std::net::IpAddr;

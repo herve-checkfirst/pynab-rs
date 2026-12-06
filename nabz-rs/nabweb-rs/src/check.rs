@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use crate::auth::Auth;
 use crate::commands::{
-    NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL, RELOAD, TIMEZONE_TOOL,
-    VOLUME_TOOL,
+    APPLI_TOOL, NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL, RELOAD,
+    TIMEZONE_TOOL, VOLUME_TOOL,
 };
 use crate::db::Database;
 use crate::nabd::Nabd;
@@ -59,6 +59,7 @@ fn sudo_commands() -> Vec<(Vec<&'static str>, &'static str)> {
         (vec![VOLUME_TOOL], VOLUME_RULE),
         (vec![VOLUME_TOOL, "50"], VOLUME_RULE),
         (vec![TIMEZONE_TOOL], NABWEB_RULES),
+        (vec![APPLI_TOOL], NABWEB_RULES),
         (vec![PASSWORD_TOOL], PASSWORD_RULE),
     ]
 }
@@ -203,7 +204,7 @@ mod tests {
         )
         .await?;
         let settings = Settings {
-            root: root.to_owned(),
+            data_dir: root.to_owned(),
             static_dir: root.join("static"),
             database: "host=/nonexistent user=pynab dbname=pynab".into(),
             secret_key_file: root.join("key"),

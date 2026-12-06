@@ -1,8 +1,8 @@
-/* Thème nabz : outils ajoutés à l'interface pynab (vues nabweb /nabz/…, voir nabweb/nabz.py).
+/* Thème nabz : outils ajoutés à l'interface (routes /nabz/… de nabweb-rs, src/pages/nabz.rs).
    - Accueil : réglage du volume, écoute des sons du lapin.
    - Page NFC : comment créer un tag « Éteindre le lapin ».
    Code et textes en français, non traduits : c'est le thème personnel d'une famille, à
-   l'écart de la convention de pynab (code en anglais, interface traduite). Les vues
+   l'écart de la convention de l'interface (code en anglais, textes traduits). Les vues
    répondent selon la convention de nabweb : {status, message} ; seuls les textes
    affichés sont en français. */
 (function () {

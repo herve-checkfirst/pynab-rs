@@ -12,18 +12,18 @@ use serde_json::{Value, json};
 
 pub use nabchor::Usage;
 
-use crate::services::pynab_path;
+use crate::services::DATA_DIR;
 
-/// The saved choreographies, under the root of the services.
+/// The saved choreographies, under the data directory.
 pub struct Library {
-    /// `/opt/pynab` on the rabbit.
-    services_root: PathBuf,
+    /// [`DATA_DIR`](crate::services::DATA_DIR) on the rabbit.
+    data_dir: PathBuf,
 }
 
 impl Default for Library {
     fn default() -> Library {
         Library {
-            services_root: pynab_path(""),
+            data_dir: PathBuf::from(DATA_DIR),
         }
     }
 }
@@ -39,19 +39,19 @@ pub fn command(choreography: &str, expiration: &str) -> Value {
 
 impl Library {
     #[cfg(test)]
-    pub fn at(services_root: &std::path::Path) -> Library {
+    pub fn at(data_dir: &std::path::Path) -> Library {
         Library {
-            services_root: services_root.to_owned(),
+            data_dir: data_dir.to_owned(),
         }
     }
 
     fn folder(&self) -> PathBuf {
-        self.services_root.join(LIBRARY)
+        self.data_dir.join(LIBRARY)
     }
 
     /// usages.json; absent or unreadable: nothing chosen (logged).
     async fn usages(&self) -> Usages {
-        let path = self.services_root.join(USAGES);
+        let path = self.data_dir.join(USAGES);
         match tokio::fs::read_to_string(&path).await {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
                 tracing::warn!(%error, "usages.json of the choreographies unreadable");

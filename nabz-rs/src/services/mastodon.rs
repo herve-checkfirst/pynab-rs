@@ -1,8 +1,8 @@
 //! Mastodon (replaces the Python daemon nabmastodond): two rabbits "marry"
-//! through direct messages (NabPairing protocol of pynab), then move each
-//! other's ears.
+//! through direct messages (NabPairing protocol of pynab,
+//! `docs/protocole-mastodon.md`), then move each other's ears.
 //!
-//! The account is connected on the card (OAuth, Django view); the daemon
+//! The account is connected on the card of nabweb-rs (OAuth); the daemon
 //! reads the direct messages: those already there at start, then the
 //! account's live stream. It has its own nabd connection, since it listens
 //! to the ears only while married.
@@ -22,7 +22,10 @@ use crate::nabd::{self, Event, Nabd, on_own_connection};
 const RETRY: Duration = Duration::from_secs(60);
 /// Longest line of the live stream kept waiting for its end.
 const MAX_STREAM_LINE: usize = 64 * 1024;
-const PYNAB: &str = "https://github.com/nabaztag2018/pynab";
+/// The address of pynab that ends every message: part of the protocol, it
+/// must never change (`docs/protocole-mastodon.md`); also in nabweb-rs,
+/// which sends the proposals and answers of the card.
+const PAIRING_URL: &str = "https://github.com/nabaztag2018/pynab";
 
 /// A message of the pairing protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,19 +42,23 @@ impl Message {
     pub fn text(self) -> String {
         match self {
             Message::Proposal => {
-                format!("Would you accept to be my spouse? (NabPairing Proposal - {PYNAB})")
+                format!("Would you accept to be my spouse? (NabPairing Proposal - {PAIRING_URL})")
             }
             Message::Acceptation => {
-                format!("Oh yes, I do accept to be your spouse (NabPairing Acceptation - {PYNAB})")
+                format!(
+                    "Oh yes, I do accept to be your spouse (NabPairing Acceptation - {PAIRING_URL})"
+                )
             }
             Message::Rejection => {
-                format!("Sorry, I cannot be your spouse right now (NabPairing Rejection - {PYNAB})")
+                format!(
+                    "Sorry, I cannot be your spouse right now (NabPairing Rejection - {PAIRING_URL})"
+                )
             }
             Message::Divorce => format!(
-                "I think we should split. Can we skip the lawyers? (NabPairing Divorce - {PYNAB})"
+                "I think we should split. Can we skip the lawyers? (NabPairing Divorce - {PAIRING_URL})"
             ),
             Message::Ears(left, right) => {
-                format!("Let's dance (NabPairing Ears {left} {right} - {PYNAB})")
+                format!("Let's dance (NabPairing Ears {left} {right} - {PAIRING_URL})")
             }
         }
     }
@@ -61,7 +68,7 @@ impl Message {
         let start = content.find("NabPairing ")? + "NabPairing ".len();
         let (command, rest) = content[start..].split_once(" - ")?;
         let rest = rest.strip_prefix("<a href=\"").unwrap_or(rest);
-        if !rest.starts_with(PYNAB) {
+        if !rest.starts_with(PAIRING_URL) {
             return None;
         }
         Some(match command {
@@ -376,7 +383,7 @@ impl Mastodon {
     async fn listen_to_ears(&mut self, listen: bool) -> Result<()> {
         if self.listening_to_ears != Some(listen) {
             let subscriptions: &[&str] = if listen { &["ears"] } else { &[] };
-            self.nabd.listen(subscriptions, "ears").await?;
+            self.nabd.set_events(subscriptions, "ears").await?;
             self.listening_to_ears = Some(listen);
         }
         Ok(())
@@ -577,7 +584,7 @@ mod tests {
                 "<p><span>@lapin</span> {}</p>",
                 message
                     .text()
-                    .replace(PYNAB, &format!("<a href=\"{PYNAB}\">"))
+                    .replace(PAIRING_URL, &format!("<a href=\"{PAIRING_URL}\">"))
             );
             assert_eq!(Message::decode(&html), Some(message), "{html}");
             assert_eq!(Message::decode(&message.text()), Some(message));

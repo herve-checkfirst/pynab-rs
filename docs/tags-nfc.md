@@ -68,8 +68,11 @@ bouton **Retenir sur le lapin** sert aussi pour un tag inscriptible que l'on pr�
 « Retenu par le lapin » dans l'état d'un tel tag, et le bouton **Oublier** l'efface. Le lapin
 voit le tag retenu de la même façon quand on le pose et quand on le retire.
 
-Le lapin retient 200 tags au plus. Ils sont gardés dans `/opt/pynab/nabtags/etat/tags.json`
-(sauvegardé avec le reste de `/opt/pynab`) ; un tag retenu ne marche que sur ce lapin-là.
+Le lapin retient 200 tags au plus. Ils sont gardés dans
+`/opt/nabz/donnees/nabtags/etat/tags.json`, avec les autres données du lapin, que les mises à
+jour ne touchent pas (sauf, une fois, le
+[déménagement des données](mise-a-jour.md#le-déménagement-des-données) qui suit la 0.1.3) ; un
+tag retenu ne marche que sur ce lapin-là.
 
 Le détail technique est dans la crate `nabz-rs/nabtags` et dans [PROTOCOL.md](../PROTOCOL.md)
 (paquets `rfid_event`, champ `remembered`).

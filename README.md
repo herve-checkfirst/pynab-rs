@@ -15,7 +15,10 @@ pour une fraction de la mémoire :
 |---|---|---|
 | nabd (matériel, protocole) | 157 Mo avec la voix, 18 Mo sans | **2,3 Mo** (`nabd-rs`) |
 | Les services (horloge, météo, radio…) | ≈ 239 Mo, 14 processus | **4 Mo**, un processus (`nabz`) |
-| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 60 Mo** |
+| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 70 Mo** |
+
+La RAM utilisée est la valeur qu'affiche la commande `/etat` du bot [Telegram](docs/telegram.md) :
+la mémoire totale moins la mémoire disponible.
 
 **La documentation pour les propriétaires de lapins est dans [docs/](docs/README.md)** :
 interface web et mot de passe, réglage du micro, Telegram, commandes vocales, messages,
@@ -36,6 +39,9 @@ est la base f-laurens d'origine.
   ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)), podcasts
   ([docs](docs/podcasts.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
+- **Applications tierces** : des programmes qui s'ajoutent au lapin avec leur propre page,
+  protégée par le mot de passe de l'interface, à commencer par un **Sudoku** auquel le lapin joue
+  ([docs](docs/applications-tierces.md), [Sudoku](docs/sudoku.md)).
 - **Mises à jour signées** depuis les versions publiées, avec retour arrière automatique et
   reprise après une coupure ([docs](docs/mise-a-jour.md)).
 - Corrections faites au passage (bugs de pynab) : la météo de demain annonce le maximum de
@@ -58,6 +64,7 @@ est la base f-laurens d'origine.
 | `nabboot.service` | Rust (`nabd-rs boot`) | Les LED au démarrage et à l'arrêt, le pilote du lecteur NFC. |
 | `nabz-upgrade` | sh | La mise à jour depuis les versions publiées et signées, avec retour arrière automatique. |
 | PostgreSQL | | Les réglages, partagés par `nabweb-rs` (qui écrit) et `nabz` (qui lit). |
+| `nabz-sudoku` | Rust | Le [Sudoku](docs/sudoku.md), première [application tierce](docs/applications-tierces.md) : page sous `/applis/sudoku/`, protégée par le mot de passe de l'interface, sans droits (`DynamicUser`), arrêtée par défaut, démarrée depuis la page Services. |
 | NabBlockly | Erlang | Programmation des chorégraphies par blocs ([dépôt séparé](https://github.com/pguyot/nabblockly), port 8080). |
 
 Quand on enregistre une carte de réglages, `nabweb-rs` écrit dans PostgreSQL puis envoie
@@ -69,11 +76,14 @@ services.
 | Dossier | Contenu |
 |---|---|
 | `docs/` | La documentation pour les propriétaires de lapins. |
-| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `ws281x-sys/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
-| `nab*/sounds`, `nab*/choreographies` | Les sons et chorégraphies des services, installés dans `/opt/pynab/<app>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
-| `nab*/`, `nabweb/`, `nabcommon/`, `manage.py`, `requirements.txt` | L'ancienne interface Django, gardée **seulement comme référence** : ses migrations sont la source de la base de départ du schéma (`nabz-rs/nabweb-rs/migrations/reference-django.sh`), et `nabz-rs/nabweb-rs/test-web.sh` s'en sert pour vérifier qu'un lapin installé avec pynab est adopté. L'interface de nabz ne la suit plus depuis la 0.1.2. Rien de tout cela ne va sur le lapin. |
-| `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), tant que comitup est installé ; `nabz-wifi` fait lui-même ce qu'il faisait. |
-| `PROTOCOL.md` | Le protocole JSON entre `nabd-rs` et les services. |
+| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `ws281x-sys/`), les applications tierces (`applis/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
+| `donnees/` | Les sons et chorégraphies des services (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installés dans le dossier des données du lapin, `/opt/nabz/donnees/<service>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
+| `nabz-voix/` | Le serveur de messages (Python, Docker) : il transforme les textes en parole pour le service Messages. Voir [nabz-voix/README.md](nabz-voix/README.md). |
+| `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), gardé sur le lapin tant que comitup est installé ou que `/etc/nabz-wifi.conf` l'appelle ; `nabz-wifi` fait lui-même ce qu'il faisait. |
+| `PROTOCOL.md`, `PROTOCOL.en.md` | Le protocole JSON entre `nabd-rs` et les services. |
+| `pyproject.toml` | La configuration de `ruff` pour le Python qui reste hors du lapin. |
+| `outils/` | Les outils du dépôt : export du dépôt public (`export-public.sh`), génération des sons d'erreur (`sons-erreur.py`). Absent du dépôt public. |
+| `.forgejo/` | La CI de la forge privée (vérification à chaque envoi, versions). Absente du dépôt public, qui a la sienne. |
 
 ## Matériel
 
@@ -96,7 +106,8 @@ La carte Maker Faire 2018 (sans micro ni NFC) n'a pas été testée.
 - **Lapin installé avec pynab** : le passage se fait pièce par pièce, chacune avec son retour
   (voir [docs/installation.md](docs/installation.md) et [nabz-rs/README.md](nabz-rs/README.md),
   « Déployer ») ; une fois tout validé, `retrait-python.sh` retire Python, Django et leurs
-  unités, en gardant les données.
+  unités (tout `/opt/pynab`), en gardant les données, qu'une mise à jour depuis la 0.1.3 ou
+  antérieure a déménagées dans `/opt/nabz/donnees`.
 
 ## Compiler et tester
 
@@ -109,8 +120,9 @@ cd nabz-rs
 ./build.sh clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
 ./build.sh fmt --all
 ./test-armv6.sh                                         # binaires ARMv6 sous qemu (arm1176)
-nabweb-rs/test-web.sh                                   # base, schéma, adoption d'une base Django
+nabweb-rs/test-web.sh                                   # base, schéma, adoption d'une base de pynab
 nabweb-rs/test-bascule.sh                               # bascule de l'interface, à blanc
+nabweb-rs/test-nginx.sh                                 # site nginx des applications tierces (nginx 1.18)
 nabz-wifi/test-bascule.sh                               # bascule du Wi-Fi, à blanc
 paquet/test-paquet.sh                                   # archive et mise à jour, à blanc
 ```
@@ -122,8 +134,11 @@ d'autres Raspberry Pi.
 
 `nabz-rs/nabd-rs/tests/protocole.py` vérifie le protocole contre un `nabd-rs` lancé sur le
 serveur, sans matériel. La CI vérifie chaque envoi : format, clippy, tests, compilation ARMv6 et
-essai sous qemu côté Rust ; `ruff check` pour le Python qui reste (référence Django,
-`nabz-rs/kws/entrainer.py`). Les tests Django ont été retirés avec le Python du lapin.
+essai sous qemu côté Rust ; `ruff check` pour le Python qui reste (`nabz-rs/kws/entrainer.py`,
+`protocole.py`, `outils/`). Django et le code Python de pynab ont quitté le dépôt après la 0.1.3 :
+dans les essais (`test-web.sh`), un instantané figé de la base que Django créait sur un lapin
+les remplace (`nabz-rs/nabweb-rs/migrations/reference-pynab.sql`) ; la branche `python` les
+garde.
 
 ## Branches
 

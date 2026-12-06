@@ -127,7 +127,7 @@ pub async fn eightball(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Resu
                     } else {
                         &["asr/nab8balld", "rfid/nab8balld"]
                     };
-                    nabd.listen(subscriptions, "idle-button").await
+                    nabd.set_events(subscriptions, "idle-button").await
                 }
             };
             let enabled = |db: Arc<Client>| async move {
@@ -177,7 +177,7 @@ pub async fn eightball(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Resu
 
 // ---------- Interactive books ----------
 
-/// Audio books, under PYNAB_DIR.
+/// Audio books, under [`DATA_DIR`](super::DATA_DIR).
 const BOOKS_DIR: &str = "nabbookd/sounds/nabbookd/books";
 /// The usual introduction of a book.
 const INTRO: (&str, &str) = ("nabbookd/intro.mp3", "nabbookd/intro.chor");
@@ -398,7 +398,7 @@ async fn leave(nabd: &Nabd, abort_sound: bool) -> Result<BookState> {
         nabd.send(&crate::actions::abort_packet(&super::expires_in(1)))
             .await?;
     }
-    nabd.listen(&["rfid/nabbookd"], "idle").await?;
+    nabd.set_events(&["rfid/nabbookd"], "idle").await?;
     Ok(BookState::Idle)
 }
 
@@ -550,7 +550,7 @@ async fn book_step(
 /// announced, starts again from the beginning).
 pub async fn books(db: Arc<Client>) -> Result<()> {
     on_own_connection(&["rfid/nabbookd"], |nabd, mut events| async move {
-        let books = &super::pynab_path(BOOKS_DIR);
+        let books = &super::data_path(BOOKS_DIR);
         let bookmarks = Bookmarks::Database(db);
         let mut state = BookState::Idle;
         let mut book = Book {

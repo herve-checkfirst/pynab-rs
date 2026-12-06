@@ -13,8 +13,9 @@ nabz est une réécriture en Rust de [pynab](https://github.com/nabaztag2018/pyn
 qui fait vivre le lapin sur son Raspberry Pi. Le lapin fait les mêmes choses qu'avec pynab
 (horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, boule magique, livres,
 mariage par Mastodon…), avec quelques fonctions en plus, pour une fraction de la mémoire : le
-Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; nabz en occupe
-environ 60 Mo.
+Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; sous nabz, le lapin
+en utilise environ 70 Mo (la valeur qu'affiche la commande `/etat` de [Telegram](telegram.md) :
+mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
@@ -31,6 +32,8 @@ environ 60 Mo.
 - **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les
   anniversaires, les podcasts.
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
+- **Des applications tierces**, avec leur propre page derrière le mot de passe de l'interface :
+  la première est un [Sudoku](sudoku.md) auquel le lapin joue avec vous.
 - **Des mises à jour signées**, avec retour automatique à la version précédente en cas de
   problème, et reprise après une coupure de courant.
 - **Des corrections** de défauts de pynab, listées en bas de cette page.
@@ -54,6 +57,8 @@ environ 60 Mo.
 | Mises à jour | Une page pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
 | Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |
+| Sudoku | Un sudoku dans le navigateur, auquel le lapin joue avec vous : LED de progression, oreilles baissées à une erreur, danse à la victoire, indice par un appui sur sa tête. | [Sudoku](sudoku.md) |
+| Applications tierces | Le contrat des programmes qui s'ajoutent au lapin avec leur propre page (manifeste, unités sans droits, mot de passe de l'interface), et comment en installer une. | [Applications tierces](applications-tierces.md) |
 | Compilation | Compiler soi-même les programmes, pour le Pi Zero W (ARMv6) et au-delà. | [Compilation](compilation.md) |
 
 ## Les programmes du lapin
@@ -66,6 +71,7 @@ environ 60 Mo.
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
 | `nabz-upgrade` | La mise à jour depuis les versions publiées. |
+| `nabz-sudoku` | Le [Sudoku](sudoku.md), première [application tierce](applications-tierces.md), arrêté par défaut. |
 
 ## Corrections par rapport à pynab
 
@@ -108,3 +114,5 @@ Django »).
 - [README du dépôt](../README.md) : présentation, matériel, branches.
 - [nabz-rs/README.md](../nabz-rs/README.md) : les programmes Rust, la publication des versions.
 - [PROTOCOL.md](../PROTOCOL.md) : le protocole entre `nabd-rs` et les services.
+- [Le protocole du mariage par Mastodon](protocole-mastodon.md) : les messages qu'échangent deux
+  lapins pour se marier et bouger leurs oreilles ensemble, communs avec pynab.

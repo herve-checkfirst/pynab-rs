@@ -4,7 +4,7 @@
 //! read the same names, usages and paths. No input or output here: each
 //! program reads and writes the files its own way.
 //!
-//! Under the root of the services (`/opt/pynab`), written by nabweb-rs:
+//! Under the data directory ([`DATA_DIR`]), written by nabweb-rs:
 //! - `nabchor/choreographies/nabchor/<name>.chor`, played by nabd as the
 //!   resource `nabchor/<name>.chor`; `<name>.json`, its title and model
 //!   ([`Saved`]); `boucle/<name>.chor`, the same played in a loop, for the
@@ -14,7 +14,7 @@
 //! Only these two leaves belong to nabweb: `nabchor` and
 //! `nabchor/choreographies` stay root's, otherwise nabweb could put sounds or
 //! choreographies there that nabd (root) would play for other services
-//! (nabd-rs/src/resources.rs looks in every folder of /opt/pynab).
+//! (nabd-rs/src/resources.rs looks in every folder of the data directory).
 
 pub mod chor;
 
@@ -23,12 +23,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use chor::Choreography;
+pub use nabtags::DATA_DIR;
 
-/// The library, relative to the root of the services.
+/// The library, relative to the data directory.
 pub const LIBRARY: &str = "nabchor/choreographies/nabchor";
 /// Looped versions, in the library.
 pub const LOOPED: &str = "boucle";
-/// The usages, relative to the root of the services.
+/// The usages, relative to the data directory.
 pub const USAGES: &str = "nabchor/etat/usages.json";
 pub const MAX_NAME: usize = 40;
 pub const MAX_TITLE: usize = 60;

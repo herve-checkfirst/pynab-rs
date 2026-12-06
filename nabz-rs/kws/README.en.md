@@ -267,8 +267,8 @@ systemctl restart nabd-rs                     # the files are looked up at start
 ```
 
 The sounds `asr/listen.mp3`, `asr/acquired.mp3` and `asr/failed/*.mp3` are pynab's
-(`/opt/pynab/nabd/sounds/`), already on the rabbit. To change the model, replace `kws.onnx` and
-`kws.json` together (the classes must match the outputs): nabz-kws rereads them at each
-listening, without restarting nabd-rs. The restart is only needed at the first installation:
-nabd-rs looks for the files only at its startup, and without them leaves the long press to the
-services.
+(`/opt/nabz/donnees/nabd/sounds/`), already on the rabbit. To change the model, replace
+`kws.onnx` and `kws.json` together (the classes must match the outputs): nabz-kws rereads them
+at each listening, without restarting nabd-rs. The restart is only needed at the first
+installation: nabd-rs looks for the files only at its startup, and without them leaves the long
+press to the services.

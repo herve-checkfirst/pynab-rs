@@ -1,4 +1,4 @@
-//! Card of the clock (`nabclockd/views.py`): wake up and sleep times (one
+//! Card of the clock (pynab: nabclockd/views.py): wake up and sleep times (one
 //! set, or one per day), chime, sounds, time zone of the system; and the
 //! data of its NFC tags (sleep or wake up).
 
@@ -21,7 +21,7 @@ use crate::commands::TIMEZONE_TOOL;
 use crate::i18n::Lang;
 
 /// Time zones offered: `pytz.common_timezones` of pytz 2024.1, the version
-/// of `requirements.txt`.
+/// of pynab's `requirements.txt`.
 const TIMEZONES: &str = include_str!("../../data/common_timezones.txt");
 
 /// Days of the week: column suffix, id of the fields, label.
@@ -360,7 +360,7 @@ pub async fn save(
 }
 
 /// Action of a tag, from its data: one byte, 1 to wake up, else sleep
-/// (`nabclockd/rfid_data.py`).
+/// (pynab: nabclockd/rfid_data.py).
 fn tag_action(data: &str) -> &'static str {
     match data.as_bytes().first() {
         Some(1) => "wakeup",

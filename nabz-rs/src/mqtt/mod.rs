@@ -374,7 +374,7 @@ impl Session {
         mut messages: mpsc::Receiver<Message>,
         reload: &mut watch::Receiver<()>,
     ) -> Result<()> {
-        let mut events = self.nabd.subscribe();
+        let mut events = self.nabd.events();
         let mut online = false;
         let mut choreographies: Vec<String> = Vec::new();
         let mut podcasts: Vec<String> = Vec::new();

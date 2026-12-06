@@ -133,24 +133,29 @@ acting, and rolls back in one command:
 ### Removing Python
 
 Once everything is validated, `retrait-python.sh` removes Python, Django, their units and their
-environment. It is in the unpacked folder of a release archive (and in `nabz-rs/paquet/` in the
-repository). As root:
+environment, along with all of `/opt/pynab`. It is in the unpacked folder of a release archive (and
+in `nabz-rs/paquet/` in the repository). As root:
 
 ```sh
 ./retrait-python.sh          # says what it will delete, then asks for confirmation
 ./retrait-python.sh --oui    # without asking
 ```
 
-It refuses to do anything if nabz is not installed and active, if the database has not been
-taken over by nabz (`nabweb-rs migrate`), or if the web server does not yet serve the nabz
-interface.
+It refuses to do anything if nabz is not installed and active, if an upgrade is running, if the
+database has not been taken over by nabz (`nabweb-rs migrate`), if the web server does not yet
+serve the nabz interface, or if some data is left in `/opt/pynab` (a folder not moved yet, or a
+link in place of a data folder: to sort out by hand). It reports the files in `/etc` that still
+mention `/opt/pynab`, without refusing. The first upgrade from 0.1.3 or earlier
+moves the sounds, the choreographies, the remembered tags, the podcast episodes and NabBlockly
+to `/opt/nabz/donnees` (see [Upgrades](mise-a-jour.md#moving-the-data)), so it must be done
+first.
 
 It keeps:
 
-- the sounds and choreographies (`/opt/pynab/<app>/sounds` and `choreographies`), read by nabz;
-- NabBlockly;
+- the data (`/opt/nabz/donnees`, NabBlockly included) and the NabBlockly unit;
 - the database, the key and the interface password;
-- everything nabz-wifi uses, and `comitup-callback.sh` as long as comitup is installed.
+- everything nabz-wifi uses, and `comitup-callback.sh` (alone in `/opt/pynab`) as long as
+  comitup is installed or `/etc/nabz-wifi.conf` calls it.
 
 There is no rollback through this script: to go back to pynab, you would have to reinstall it
 (`python` branch of the repository). That is why it is only run by hand, once everything has

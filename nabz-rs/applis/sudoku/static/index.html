@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Sudoku</title>
+<link rel="icon" href="lapin.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<!-- Not deferred: it sets the theme before the first paint, then waits for the page. -->
+<script src="app.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a class="back" href="/services/" data-t-label="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span data-t="services"></span></a>
+    <div class="brand">
+      <svg class="rabbit" viewBox="0 0 80 104" aria-hidden="true">
+        <defs><linearGradient id="rabbit-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="body-1"/><stop offset="1" class="body-2"/></linearGradient></defs>
+        <g class="ear ear-left"><ellipse cx="29" cy="24" rx="7.5" ry="21" transform="rotate(-14 29 42)"/></g>
+        <g class="ear ear-right"><ellipse cx="51" cy="24" rx="7.5" ry="21" transform="rotate(16 51 42)"/></g>
+        <path class="body" d="M13 98 C11 66 22 45 40 45 C58 45 69 66 67 98 Z" fill="url(#rabbit-body)"/>
+        <ellipse class="shadow" cx="40" cy="99" rx="29" ry="4"/>
+        <circle class="led nose" id="led-nose" cx="40" cy="58" r="3.4"/>
+        <circle class="led" id="led-left" cx="31" cy="80" r="3.2"/>
+        <circle class="led" id="led-center" cx="40" cy="84" r="3.2"/>
+        <circle class="led" id="led-right" cx="49" cy="80" r="3.2"/>
+      </svg>
+      <h1>Sudoku</h1>
+    </div>
+    <span class="presence" id="presence" role="status"><span class="dot" aria-hidden="true"></span><span id="presence-text"></span></span>
+  </header>
+
+  <section class="status" aria-label="" data-t-label="status">
+    <span class="chip level" id="level"></span>
+    <span class="chip timer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/></svg><span class="sr-only" data-t="time"></span><span id="timer">0:00</span></span>
+    <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-t-label="progress">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <span class="progress-text" id="progress-text">0 %</span>
+  </section>
+
+  <main class="play">
+    <div class="board-frame">
+      <div class="board" id="board" role="group" data-t-label="grid"></div>
+    </div>
+
+    <section class="controls">
+      <div class="tools">
+        <button type="button" class="tool" id="notes" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+          <span data-t="notes"></span><span class="switch" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="tool" id="hint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+          <span data-t="hint"></span>
+        </button>
+        <button type="button" class="tool" id="new">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-t="newGame"></span>
+        </button>
+      </div>
+      <div class="pad" id="pad">
+        <button type="button" class="key erase" id="erase" data-t-label="erase">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7 6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>
+        </button>
+      </div>
+      <p class="tip" id="tip"></p>
+    </section>
+  </main>
+</div>
+
+<div class="sr-only" id="announce" aria-live="polite"></div>
+<div class="toast" id="toast" role="alert" hidden></div>
+<button type="button" class="paused" id="paused" hidden></button>
+
+<dialog class="sheet" id="new-dialog" aria-labelledby="new-title">
+  <h2 id="new-title" data-t="newGame"></h2>
+  <p class="sheet-text" data-t="chooseLevel"></p>
+  <div class="levels">
+    <button type="button" class="level-choice" data-level="easy"><strong data-t="easy"></strong><small data-t="easyText"></small></button>
+    <button type="button" class="level-choice" data-level="medium"><strong data-t="medium"></strong><small data-t="mediumText"></small></button>
+    <button type="button" class="level-choice" data-level="hard"><strong data-t="hard"></strong><small data-t="hardText"></small></button>
+  </div>
+  <p class="drawing" id="drawing" hidden><span class="spinner" aria-hidden="true"></span><span data-t="drawing"></span></p>
+  <button type="button" class="cancel" id="new-cancel" data-t="cancel"></button>
+</dialog>
+
+<div class="victory" id="victory" hidden>
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+  <div class="victory-card" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+    <svg class="trophy" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>
+    <h2 id="victory-title" data-t="bravo"></h2>
+    <p id="victory-text"></p>
+    <div class="victory-actions">
+      <button type="button" class="primary" id="victory-new" data-t="newGame"></button>
+      <button type="button" class="cancel" id="victory-close" data-t="admire"></button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

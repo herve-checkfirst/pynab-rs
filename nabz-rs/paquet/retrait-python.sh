@@ -1,5 +1,6 @@
 #!/bin/sh
-# Retire Python et Django d'un lapin passé à nabz (Rust), quand tout marche sans eux. En root.
+# Retire Python et Django d'un lapin passé à nabz (Rust), quand tout marche sans eux. En root,
+# depuis le dossier déballé de l'archive de nabz (il se sert d'installer-paquet.sh, à côté).
 # À lancer à la main, une fois, après validation : rien ne le lance automatiquement.
 # Commandes : voir usage() ci-dessous.
 #
@@ -8,30 +9,47 @@
 #    nabd-rs), nabweb-boot (remplacé par nabz-upgrade-reprise), l'interface Django
 #    (nabweb.service de /lib), nabboot et la mise à jour de pynab de /lib (remplacés par ceux
 #    de /etc), et le script d'arrêt nabboot.py ;
-#  - /opt/pynab/venv et /opt/pynab/venv.avant-main ;
-#  - le code Python de /opt/pynab : tout, sauf les données.
+#  - /opt/pynab en entier : après la 0.1.3, les données (sons, chorégraphies, tags retenus,
+#    épisodes, NabBlockly) ont déménagé dans /opt/nabz/donnees (installer-paquet.sh) ; il n'y
+#    reste que le code Python de pynab, ses venv (venv, venv.avant-main) et ses scripts.
 # Garde :
-#  - les sons et chorégraphies (/opt/pynab/<app>/sounds et choreographies), lus par nabd-rs,
-#    nabz et nabweb-rs ;
-#  - NabBlockly (/opt/pynab/nabblockly) ;
-#  - comitup-callback.sh tant que comitup est installé, ou que /etc/nabz-wifi.conf l'appelle
-#    (external_callback ; nabz-wifi fait déjà ce qu'il faisait, il n'en a pas besoin sinon) ;
-#  - tout ce dont nabz-wifi se sert : rien sous /opt/pynab hors des chorégraphies du nez
-#    (nabd/choreographies, jouées par nabd-rs), ni /var/lib/comitup (identifiant du lapin,
-#    repris par nabz-wifi), ni NetworkManager ;
+#  - comitup-callback.sh, seul dans /opt/pynab, tant que comitup est installé ou que
+#    /etc/nabz-wifi.conf l'appelle (external_callback ; sinon nabz-wifi n'en a pas besoin, il
+#    fait déjà ce que le script faisait) : /etc/comitup.conf l'appelle à ce chemin ;
+#  - tout ce dont nabz-wifi se sert : /var/lib/comitup (identifiant du lapin, repris par
+#    nabz-wifi), NetworkManager ;
+#  - l'unité de NabBlockly (/lib/systemd/system/nabblockly.service, surchargée par nabz) ;
 #  - la base PostgreSQL (tables django_* et auth_* comprises), /etc/pynab (clé, mot de passe).
 # Refuse si nabz n'est pas installé et actif (nabd-rs, nabz, interface et reprise de /etc),
-# si la base n'a pas été adoptée par nabweb-rs migrate (version 1 dans nabz_migrations), ou
-# si le site nginx ne sert pas les statiques de /opt/nabz/share/nabweb.
+# si la base n'a pas été adoptée par nabweb-rs migrate (version 1 dans nabz_migrations), si
+# le site nginx ne sert pas les statiques de /opt/nabz/share/nabweb, si une mise à jour tourne
+# (même verrou que nabz-upgrade, tenu jusqu'à la fin), s'il reste une donnée vivante dans
+# /opt/pynab (installer-paquet.sh --donnees-pynab : la même règle que le déménagement ; un
+# dossier pas encore déménagé, ou un lien à la place d'un dossier de données, jamais
+# déménagé, à ranger à la main), ou si un lien de /opt/nabz/donnees (hors des dossiers que
+# nabz et nabweb écrivent) vise encore /opt/pynab.
+# Les données vivantes sont vérifiées une seconde fois juste avant de supprimer. Les fichiers
+# de /etc qui citent encore /opt/pynab sont signalés (sans refus).
 #
 # Retour arrière : aucun par ce script ; réinstaller pynab (branche python) au besoin.
 # À blanc (test-paquet.sh) : RACINE (préfixe des chemins, saute la garde « en root »),
 # SYSTEMCTL, PSQL.
 set -eu
+# Lancé à la main dans une session SSH de Dropbear, PATH n'a pas /usr/sbin (nginx, visudo…) :
+# ajoutés en fin, pour que les commandes d'essai placées en tête du PATH gardent la main.
+PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+export PATH
 RACINE=${RACINE:-}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
 PSQL=${PSQL:-psql}
-PYNAB=$RACINE/opt/pynab
+export RACINE
+ICI=$(cd "$(dirname "$0")" && pwd)
+# Le dossier des données, et celui de pynab. Mêmes valeurs dans installer-paquet.sh et
+# nabz-upgrade.
+DONNEES=/opt/nabz/donnees
+DONNEES_PYNAB=/opt/pynab
+# Le verrou de nabz-upgrade.
+VERROU=$RACINE/run/nabz-upgrade.lock
 # Les unités de pynab remplacées (démons, nabd, nabweb-boot), sans suffixe.
 REMPLACEES="nabtelegramd nabmessagesd nabbirthdayd nabclockd nabweatherd nabairqualityd nabtaichid
 nabsurprised nabradio nabwebhook nabiftttd nab8balld nabbookd nabmastodond nabd nabweb-boot"
@@ -55,6 +73,18 @@ if [ -z "$RACINE" ] && [ "$(id -u)" -ne 0 ]; then
   echo "à lancer en root" >&2
   exit 1
 fi
+[ -x "$ICI/installer-paquet.sh" ] || {
+  echo "installer-paquet.sh absent de $ICI : lancer retrait-python.sh depuis le dossier déballé" \
+    "de l'archive de nabz (rien n'est supprimé)" >&2
+  exit 1
+}
+# Pas de mise à jour pendant le retrait, ni de retrait pendant une mise à jour.
+mkdir -p "$(dirname "$VERROU")"
+exec 9> "$VERROU"
+flock -n 9 || {
+  echo "une mise à jour de nabz est en cours : rien n'est supprimé (relancer après)" >&2
+  exit 1
+}
 
 # Garde-fous : la relève en Rust est en place.
 for service in nabd-rs.service nabz.service; do
@@ -79,7 +109,38 @@ grep -q -E '^[^#]*/opt/nabz/share/nabweb' "$RACINE"/etc/nginx/sites-enabled/* 2>
   echo "le site nginx ne sert pas /opt/nabz/share/nabweb/static : rien n'est supprimé" >&2
   exit 1
 }
-
+# Plus aucune donnée vivante sous /opt/pynab (voir l'en-tête). Refuse (code 1) sinon.
+verifier_donnees() {
+  [ -d "$RACINE$DONNEES" ] || {
+    echo "$DONNEES absent : les données n'ont pas déménagé (mettre nabz à jour d'abord) ; rien" \
+      "n'est supprimé" >&2
+    return 1
+  }
+  # Appelée dans un « || » : set -e n'y agit pas, chaque échec est traité ici.
+  vivantes=$("$ICI/installer-paquet.sh" --donnees-pynab) || {
+    echo "installer-paquet.sh --donnees-pynab a échoué : rien n'est supprimé" >&2
+    return 1
+  }
+  dossiers=$(echo "$vivantes" | sed -n "s|^dossier |$DONNEES_PYNAB/|p" | tr '\n' ' ')
+  liens=$(echo "$vivantes" | sed -n "s|^lien |$DONNEES_PYNAB/|p" | tr '\n' ' ')
+  [ -z "$dossiers" ] || {
+    echo "données encore dans $DONNEES_PYNAB : $dossiers; le déménagement vers $DONNEES n'est pas" \
+      "fait (mettre nabz à jour, ou les ranger à la main) : rien n'est supprimé" >&2
+    return 1
+  }
+  [ -z "$liens" ] || {
+    echo "lien jamais déménagé, à ranger à la main : $liens; rien n'est supprimé" >&2
+    return 1
+  }
+  # Seulement hors des dossiers de nabz et nabweb (installer-paquet.sh ne les parcourt pas) :
+  # un de ces services ne peut pas bloquer le retrait.
+  renvois=$(echo "$vivantes" | sed -n "s|^renvoi |$DONNEES/|p" | tr '\n' ' ')
+  [ -z "$renvois" ] || {
+    echo "liens de $DONNEES qui visent encore $DONNEES_PYNAB : $renvois; rien n'est supprimé" >&2
+    return 1
+  }
+}
+verifier_donnees || exit 1
 # Les listes, un chemin par ligne.
 listes=$(mktemp -d)
 trap 'rm -rf "$listes"' EXIT
@@ -110,8 +171,6 @@ done
 
 a_supprimer() { if [ -e "$1" ] || [ -L "$1" ]; then echo "$1" >> "$chemins"; fi; }
 a_supprimer "$RACINE/lib/systemd/system-shutdown/nabboot.py"
-a_supprimer "$PYNAB/venv"
-a_supprimer "$PYNAB/venv.avant-main"
 # comitup-callback.sh sert-il encore ? (comitup installé, ou appelé par nabz-wifi.)
 comitup=0
 if [ -e "$RACINE/usr/share/comitup" ] || [ -e "$RACINE/etc/comitup.conf" ]; then comitup=1; fi
@@ -119,29 +178,12 @@ if grep -q -E '^[[:space:]]*external_callback[[:space:]]*:.*comitup-callback\.sh
   "$RACINE/etc/nabz-wifi.conf" 2>/dev/null; then
   comitup=1
 fi
-if [ -d "$PYNAB" ]; then
-  for entree in "$PYNAB"/* "$PYNAB"/.[!.]*; do
-    [ -e "$entree" ] || [ -L "$entree" ] || continue
-    case ${entree##*/} in
-      nabblockly | venv | venv.avant-main) ;;
-      comitup-callback.sh) [ $comitup -eq 1 ] || a_supprimer "$entree" ;;
-      nab*)
-        # Une application avec des données : elles restent, le reste part. Sans données
-        # (nabweb, nabcommon…), elle part entière.
-        if [ ! -L "$entree" ] && { [ -d "$entree/sounds" ] || [ -d "$entree/choreographies" ]; }; then
-          for contenu in "$entree"/* "$entree"/.[!.]*; do
-            [ -e "$contenu" ] || [ -L "$contenu" ] || continue
-            case ${contenu##*/} in
-              sounds | choreographies) ;;
-              *) a_supprimer "$contenu" ;;
-            esac
-          done
-        else
-          a_supprimer "$entree"
-        fi
-        ;;
-      *) a_supprimer "$entree" ;;
-    esac
+# /opt/pynab en entier, ou tout son contenu sauf comitup-callback.sh s'il sert encore.
+if [ $comitup -eq 0 ] || [ ! -e "$RACINE$DONNEES_PYNAB/comitup-callback.sh" ]; then
+  a_supprimer "$RACINE$DONNEES_PYNAB"
+elif [ -d "$RACINE$DONNEES_PYNAB" ] && [ ! -L "$RACINE$DONNEES_PYNAB" ]; then
+  for entree in "$RACINE$DONNEES_PYNAB"/* "$RACINE$DONNEES_PYNAB"/.[!.]*; do
+    [ "${entree##*/}" = comitup-callback.sh ] || a_supprimer "$entree"
   done
 fi
 
@@ -157,9 +199,16 @@ echo "Fichiers et dossiers à supprimer :"
 while IFS= read -r chemin; do
   echo "  $chemin ($(du -sh "$chemin" 2>/dev/null | cut -f1))"
 done < "$chemins"
-gardes="$PYNAB/*/sounds, $PYNAB/*/choreographies, $PYNAB/nabblockly"
-if [ $comitup -eq 1 ]; then gardes="$gardes, $PYNAB/comitup-callback.sh"; fi
+gardes="les données ($DONNEES)"
+if [ $comitup -eq 1 ] && [ -e "$RACINE$DONNEES_PYNAB/comitup-callback.sh" ]; then
+  gardes="$gardes, $DONNEES_PYNAB/comitup-callback.sh (comitup installé, ou appelé par"
+  gardes="$gardes /etc/nabz-wifi.conf)"
+fi
 echo "Seront gardés : $gardes, la base, /etc/pynab."
+cites=$(grep -rlsI -E "^[^#]*$DONNEES_PYNAB" "$RACINE/etc" | tr '\n' ' ' || true)
+if [ -n "$cites" ]; then
+  echo "À vérifier : ces fichiers de /etc citent encore $DONNEES_PYNAB : $cites"
+fi
 if [ $confirme -eq 0 ]; then
   printf "Supprimer ? Taper « oui » pour confirmer : "
   reponse=""
@@ -184,5 +233,7 @@ while IFS= read -r nom; do
 done < "$doublons_lib"
 $SYSTEMCTL daemon-reload
 while IFS= read -r nom; do $SYSTEMCTL reenable "$nom" < /dev/null; done < "$reactiver"
+# Une dernière fois, juste avant de supprimer.
+verifier_donnees || exit 1
 while IFS= read -r chemin; do rm -rf "$chemin"; done < "$chemins"
 echo "Python et Django retirés. Place libre : $(df -h "$RACINE/opt" | tail -n 1 | awk '{print $4}')"

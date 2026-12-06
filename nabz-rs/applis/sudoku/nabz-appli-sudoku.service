@@ -1,0 +1,64 @@
+# Sudoku, application tierce de nabz (docs/sudoku.md) : démarré à la première requête par
+# nabz-appli-sudoku.socket, il s'arrête après NABZ_SUDOKU_IDLE_EXIT_S secondes sans requête de
+# la page (la socket reste : la requête suivante le relance). Programme et manifeste dans
+# /opt/nabz/applis/sudoku, posés par le paquet de nabz (installer-paquet.sh). Pas de section
+# [Install] : c'est la socket qui est activée.
+#
+# Sans droits : un utilisateur créé par systemd pour lui seul (DynamicUser), qui ne peut écrire
+# que la partie, dans /var/lib/nabz-appli-sudoku (StateDirectory, STATE_DIRECTORY ; avec
+# DynamicUser, le dossier est en fait /var/lib/private/nabz-appli-sudoku, et
+# /var/lib/nabz-appli-sudoku un lien vers lui). Il parle à nabd sur 127.0.0.1:10543 (le lapin
+# joue avec) et se reconnecte si nabd redémarre ; le jeu marche sans lui.
+#
+# C'est le modèle des unités d'une application tierce (docs/applications-tierces.md).
+[Unit]
+Description=Nabaztag Sudoku (third-party application)
+Requires=nabz-appli-sudoku.socket
+After=nabz-appli-sudoku.socket nabd-rs.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/opt/nabz/applis/sudoku/nabz-sudoku serve
+Environment=NABZ_SUDOKU_IDLE_EXIT_S=1200
+# Arrêt pour inactivité : sortie normale, pas de redémarrage.
+Restart=on-failure
+RestartSec=1
+DynamicUser=yes
+StateDirectory=nabz-appli-sudoku
+UMask=0077
+# Durcissement, plus strict que celui de nabz.service ; DynamicUser ajoute ProtectHome,
+# RemoveIPC, RestrictSUIDSGID.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# systemd 247 et noyau 5.8 au moins (le lapin : 247 et 5.15) : il ne voit que ses processus.
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+# Le réseau IP : nabd seulement (127.0.0.1:10543). Filtre BPF : sans sa prise en charge par le
+# noyau, systemd le signale dans le journal et démarre le service sans filtre.
+IPAddressAllow=localhost
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# Essayés sur le lapin (systemd 247, noyau 5.15, musl ARMv6) : le programme démarre par sa
+# socket, joint nabd et tire ses grilles avec ce filtre et cet espace de noms utilisateur.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+PrivateUsers=yes
+# Quelques Mo en jeu ; la génération d'une grille n'en ajoute presque pas.
+MemoryMax=32M
+TasksMax=8

@@ -156,7 +156,7 @@ pub async fn stop(State(app): State<Arc<App>>) -> Response {
 // ---- Files.
 
 fn library(app: &App) -> PathBuf {
-    app.settings.root.join(LIBRARY)
+    app.settings.data_dir.join(LIBRARY)
 }
 
 fn json_file(folder: &Path, name: &str) -> PathBuf {
@@ -216,7 +216,7 @@ async fn saved(folder: PathBuf) -> std::io::Result<Vec<(String, Saved)>> {
 /// usages.json: absent, nothing chosen; unreadable, an error (and nothing
 /// is written over it: the choices would be lost).
 async fn read_usages(app: &App) -> Result<Usages, ()> {
-    let path = app.settings.root.join(USAGES);
+    let path = app.settings.data_dir.join(USAGES);
     match tokio::fs::read_to_string(&path).await {
         Ok(text) => serde_json::from_str(&text).map_err(|error| {
             tracing::error!(%error, path = %path.display(), "usages.json unreadable");
@@ -245,7 +245,7 @@ async fn change_usages(
 ) -> Result<(), Unchanged> {
     let mut usages = read_usages(app).await.map_err(|()| Unchanged::Unreadable)?;
     change(&mut usages).map_err(Unchanged::Refused)?;
-    let path = app.settings.root.join(USAGES);
+    let path = app.settings.data_dir.join(USAGES);
     if let Some(folder) = path.parent() {
         tokio::fs::create_dir_all(folder)
             .await

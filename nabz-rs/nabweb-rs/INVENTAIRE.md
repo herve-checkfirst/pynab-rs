@@ -1,9 +1,10 @@
 # Inventaire de l'interface web Django (nabweb) — spécification du portage en Rust
 
 > Inventaire de l'interface Django telle qu'elle était au moment du portage : spécification
-> de nabweb-rs, gardée telle quelle. Depuis, Django n'est plus sur le lapin ; les fichiers cités
-> (`install.sh`, `nabweb/systemd/`, `nabweb/sudoers`, `upgrade.sh`, les tests Django) ont été
-> retirés ou déplacés dans `nabz-rs/`.
+> de nabweb-rs, gardée telle quelle comme histoire. Django n'est plus ni sur le lapin ni dans
+> le dépôt (retiré après la 0.1.3) : les fichiers cités (`nabweb/`, `nab*/views.py`,
+> `nabcommon/`, `install.sh`, `upgrade.sh`, les tests Django…) se lisent dans la branche
+> `python` ou dans l'historique git.
 
 Objet : décrire exactement ce que fait aujourd'hui l'interface web Django du lapin
 (`nabweb` et les cartes des services `nab*/`), pour la réécrire en Rust (axum + askama)

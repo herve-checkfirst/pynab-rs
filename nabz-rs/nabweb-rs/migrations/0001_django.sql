@@ -1,6 +1,7 @@
--- Base de départ : le schéma créé par les migrations Django du dépôt (pg_dump --schema-only
--- normalisé), produit par reference-django.sh. Ne pas modifier à la main : les changements
--- du schéma vont dans les migrations suivantes (0002_…).
+-- Base de départ : le schéma que créaient les migrations Django de pynab (pg_dump
+-- --schema-only normalisé), produit une fois par reference-django.sh, retiré du dépôt avec
+-- Django après la 0.1.3 ; test-web.sh vérifie qu'il donne le schéma de reference-pynab.sql.
+-- Ne pas modifier : les changements du schéma vont dans les migrations suivantes (0002_…).
 CREATE TABLE public.auth_group (
     id integer NOT NULL,
     name character varying(150) NOT NULL
