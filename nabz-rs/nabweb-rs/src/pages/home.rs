@@ -51,8 +51,9 @@ struct Index {
 #[template(path = "services.html")]
 struct Services {
     page: Page,
-    /// Addresses of the cards: the services, then the third-party
-    /// applications installed (`crate::applis`).
+    /// Addresses of the cards: the services, the third-party applications
+    /// installed (`crate::applis`), the installation from an address
+    /// (`pages/externes.rs`).
     cards: Vec<String>,
 }
 
@@ -237,12 +238,22 @@ pub async fn services(
     let services = cards_of(CardPage::Services)
         .into_iter()
         .map(|service| format!("/{service}/settings"));
-    let applis = crate::applis::installed(&app.settings.applis_dir)
+    let folders = crate::applis::Folders::of(&app.settings);
+    let mut names: Vec<crate::applis::AppliName> = crate::applis::installed(&folders)
         .into_iter()
-        .map(|appli| format!("/services/applis/{}", appli.name));
+        .map(|appli| appli.name)
+        .chain(crate::applis::incomplete(&folders))
+        .collect();
+    names.sort();
+    let applis = names
+        .into_iter()
+        .map(|name| format!("/services/applis/{name}"));
     let services = Services {
         page: app.page(&locale, &session, "/services/"),
-        cards: services.chain(applis).collect(),
+        cards: services
+            .chain(applis)
+            .chain(std::iter::once("/services/externes".to_owned()))
+            .collect(),
     };
     html(&services, &locale)
 }
@@ -545,8 +556,11 @@ mod tests {
             .skip(1)
             .filter_map(|rest| rest.split_once('/').map(|(service, _)| service))
             .collect();
-        let expected = crate::services::cards_of(crate::services::CardPage::Services);
+        let mut expected = crate::services::cards_of(crate::services::CardPage::Services);
+        // Then the card of the installation from an address.
+        expected.push("services");
         assert_eq!(cards, expected);
+        assert!(page.contains("data-url=\"/services/externes\""));
         assert!(page.contains("<title>Nabaztag configuration :: Services</title>"));
         // The general settings are on the Home page.
         let home = body_text(test.get("/").await?).await?;

@@ -158,6 +158,7 @@ async fn run(pidfile: &Path) -> Result<()> {
         sound: Sound::default(),
         locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
         data_dir: PathBuf::from(resources::DATA_DIR),
+        power: hw::Power::SYSTEM,
     };
     // Without it nabd still runs, but plays no sound nor choreography of
     // the services: say why at once.
@@ -216,8 +217,10 @@ async fn run(pidfile: &Path) -> Result<()> {
         }
     });
     tracing::info!(model = model_name, "nabd ready");
-    let result = nabd::listen(daemon, listener).await;
+    let applis = nabd::applis_listener(Path::new(nabclient::APPLIS_SOCKET));
+    let result = nabd::listen(daemon, listener, applis).await;
     let _ = std::fs::remove_file(pidfile);
+    let _ = std::fs::remove_file(nabclient::APPLIS_SOCKET);
     result
 }
 

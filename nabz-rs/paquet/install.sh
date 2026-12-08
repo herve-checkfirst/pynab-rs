@@ -181,11 +181,18 @@ echo "== PostgreSQL"
 # nabz (nabz.service), nabweb (nabweb.service) et root (nabd-rs, nabweb-rs migrate) se
 # connectent par la socket locale (/var/run/postgresql) au rôle pynab : authentification
 # « peer » par la carte nabz, en tête de pg_hba.conf (la première ligne qui convient
-# s'applique ; les autres bases et rôles gardent la règle de Debian).
+# s'applique ; les autres bases et rôles gardent la règle de Debian). La base pynab, et
+# pynab_restore, celle d'une restauration de nabzctl en cours (le dump y est joué en pynab, par
+# nabweb). La ligne d'une installation d'avant (pynab seule) est complétée.
+regle='local   pynab,pynab_restore   pynab   peer map=nabz'
 for conf in /etc/postgresql/*/main; do
-  if ! grep -q -E '^local[[:space:]]+pynab[[:space:]]+pynab[[:space:]]+peer[[:space:]]+map=nabz' \
+  if grep -q -E '^local[[:space:]]+pynab[[:space:]]+pynab[[:space:]]+peer[[:space:]]+map=nabz$' \
     "$conf/pg_hba.conf"; then
-    sed -i.orig '1i local   pynab   pynab   peer map=nabz' "$conf/pg_hba.conf"
+    sed -i.orig -E "s/^local[[:space:]]+pynab[[:space:]]+pynab[[:space:]]+peer[[:space:]]+map=nabz\$/$regle/" \
+      "$conf/pg_hba.conf"
+  elif ! grep -q -E '^local[[:space:]]+pynab,pynab_restore[[:space:]]+pynab[[:space:]]+peer[[:space:]]+map=nabz' \
+    "$conf/pg_hba.conf"; then
+    sed -i.orig "1i $regle" "$conf/pg_hba.conf"
   fi
   for utilisateur in nabz nabweb root; do
     grep -q -E "^nabz[[:space:]]+${utilisateur}[[:space:]]+pynab\$" "$conf/pg_ident.conf" ||

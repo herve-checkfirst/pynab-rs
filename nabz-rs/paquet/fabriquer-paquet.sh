@@ -9,13 +9,15 @@
 #   SORTIE    dossier des archives (défaut : target/paquet)
 #
 # Écrit dans SORTIE :
-#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin, share (dont la
-#                                 clé publique des versions, et bascule.sh et la configuration
-#                                 par défaut de nabz-wifi), applis (les applications tierces
-#                                 livrées avec nabz : manifeste et programme), systemd (dont
-#                                 la surcharge de nabblockly.service), systemd-shutdown,
-#                                 nginx, sbin, sudoers, scripts, donnees (les sons de
-#                                 sons-paquet.txt), VERSION, SHA256SUMS du contenu)
+#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl),
+#                                 share (dont la clé publique des versions, bascule.sh et la
+#                                 configuration par défaut de nabz-wifi, et le resolv.conf des
+#                                 services tiers), applis (les
+#                                 applications tierces livrées avec nabz : manifeste et
+#                                 programme), systemd (dont la surcharge de nabblockly.service),
+#                                 systemd-shutdown, nginx, sbin (dont le lanceur de nabzctl),
+#                                 sudoers, scripts, donnees (les sons de sons-paquet.txt),
+#                                 VERSION, SHA256SUMS du contenu)
 #   nabz-donnees-VERSION.tar.gz   les sons et chorégraphies du dossier donnees/ du dépôt
 #                                 (<service>/sounds, <service>/choreographies, à déballer dans
 #                                 /opt/nabz/donnees), pour un lapin neuf seulement
@@ -61,10 +63,10 @@ nom=nabz-$version
 travail=$(mktemp -d)
 trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
-mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/systemd" \
-  "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers"
+mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
+  "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers"
 
-for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi; do
+for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
   cp "$binaires/$binaire" "$p/bin/"
 done
@@ -83,6 +85,9 @@ for manifeste in "$nabz_rs"/applis/*/manifeste.json; do
     "$p/systemd/"
 done
 cp -R "$nabz_rs/nabweb-rs/static" "$p/share/nabweb/static"
+# Les résolveurs DNS des services tiers (publics, fixes) : leur /etc/resolv.conf, monté en
+# lecture seule par l'unité que nabz écrit (applis::SERVICE_RESOLVER).
+cp "$nabz_rs/nabweb-rs/applis-resolv.conf" "$p/share/applis/resolv.conf"
 # Les deux fichiers du modèle, ou aucun.
 if [ -f "$modele_kws/kws-v1.onnx" ] && [ -f "$modele_kws/kws-v1.json" ]; then
   mkdir -p "$p/share/kws"
@@ -101,7 +106,7 @@ cp "$nabz_rs/nabz-wifi/bascule.sh" "$nabz_rs/nabz-wifi/nabz-wifi.conf" "$p/share
 cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/nabboot.service" \
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$ici/nabz-upgrade-reprise.service" \
-  "$nabz_rs/nabz-wifi/nabz-wifi.service" "$p/systemd/"
+  "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" "$p/systemd/"
 # NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).
 mkdir -p "$p/systemd/nabblockly.service.d"
 cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
@@ -109,6 +114,8 @@ cp "$nabz_rs/nabd-rs/nabboot.shutdown" "$p/systemd-shutdown/nabboot"
 cp "$nabz_rs/nabweb-rs/nginx-site.conf" "$p/nginx/nabz"
 cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" \
   "$nabz_rs/nabweb-rs/nabweb-appli" "$p/sbin/"
+# nabzctl dans le PATH de root et de sudo : un script qui lance /opt/nabz/bin/nabzctl.
+cp "$nabz_rs/nabzctl/nabzctl.sh" "$p/sbin/nabzctl"
 cp "$nabz_rs/nabweb-rs/nabweb.sudoers" "$p/sudoers/nabweb"
 cp "$nabz_rs/nabweb-rs/nabweb-password.sudoers" "$p/sudoers/nabweb-password"
 cp "$nabz_rs/nabweb-rs/nabweb-volume.sudoers" "$p/sudoers/nabweb-volume"

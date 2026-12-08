@@ -63,6 +63,9 @@
     </div>
   </div>
   <div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10 col-md-10 mb-3" id="ssh-place" data-url="/system-info/ssh"></div>
+  </div>
+  <div class="row justify-content-center">
     <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
       <div class="card">
         <div class="card-header">
@@ -227,4 +230,12 @@
       });
     });
   </script>
+  <script type="text/javascript">
+    $(function() {
+      $.get($('#ssh-place').data('url'), function(data) {
+        $('#ssh-place').html(data);
+      });
+    });
+  </script>
+  {% include "unit-card-script.html" %}
 {% endblock %}

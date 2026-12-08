@@ -230,6 +230,10 @@ etape() {
 # Une seule mise à jour (ou reprise) à la fois : verrou tenu jusqu'à la fin du script.
 verrouiller() {
   mkdir -p "$(dirname "$VERROU")"
+  # À root seul (0600), celui d'une version d'avant (0644) compris : un autre utilisateur ne
+  # peut ni l'ouvrir ni le tenir. nabzctl restore le prend aussi (même mode).
+  (umask 077 && : >> "$VERROU")
+  chmod 600 "$VERROU"
   exec 9> "$VERROU"
   flock -n 9 || {
     echo "une mise à jour est déjà en cours" >&2
@@ -395,7 +399,8 @@ sauvegarder() {
 # retiré sans que l'ancienne soit remise. Le programme des applications tierces est arrêté
 # avant tout : il va peut-être disparaître. NabBlockly n'est pas relancé : au démarrage du
 # lapin (seul cas où ce script défait un déménagement), il démarre après la reprise, s'il est
-# activé.
+# activé. Remise une version d'avant la 1.2.0, les applications installées depuis une adresse
+# sont arrêtées et désactivées (applis_externes_desactiver).
 restaurer() {
   sauvegarde=$1
   applis_arreter
@@ -421,6 +426,39 @@ restaurer() {
     fi
   fi
   $SYSTEMCTL daemon-reload
+  restauree=$(version_installee)
+  if plus_recente 1.2.0 "$restauree"; then
+    applis_externes_desactiver
+  fi
+}
+
+# Les applications installées depuis une adresse (/opt/nabz-applis, docs/applications-tierces.md)
+# arrêtées et désactivées, laissées installées : une version d'avant la 1.2.0, remise par un retour
+# arrière, ne les connaît pas (ni carte ni outil pour les arrêter). Une nouvelle mise à jour les
+# retrouve, et la page Services les redémarre.
+applis_externes_desactiver() {
+  for dossier in "$RACINE"/opt/nabz-applis/*; do
+    [ -d "$dossier" ] || continue
+    nom=${dossier##*/}
+    for unite in "nabz-appli-$nom.socket" "nabz-appli-$nom.service"; do
+      if [ -e "$RACINE/etc/systemd/system/$unite" ]; then
+        $SYSTEMCTL disable --now "$unite" || true
+        echo "$unite arrêtée et désactivée (version d'avant la 1.2.0)"
+      fi
+    done
+  done
+}
+
+# Le verrou de l'outil des applications (nabweb-appli, docs/applications-tierces.md) : une
+# installation depuis une adresse en cours finit avant que nabweb-rs, l'outil et les unités ne
+# changent ; aucune ne commence pendant la mise à jour. Tenu jusqu'à la fin du script.
+verrouiller_applis() {
+  mkdir -p "$RACINE/opt/nabz-applis"
+  exec 8> "$RACINE/opt/nabz-applis/.verrou"
+  flock -w 600 8 || {
+    echo "une action sur une application tierce ne finit pas (verrou de /opt/nabz-applis)"
+    return 1
+  }
 }
 
 # Si une installation a été interrompue (témoin présent), remet sa sauvegarde, puis, avec
@@ -444,11 +482,15 @@ reprendre() {
   echo "Sauvegarde $sauvegarde remise"
 }
 
-# Les programmes des applications tierces installées (docs/applications-tierces.md) : leurs sockets
-# restent telles quelles (la requête suivante relance le programme posé).
+# Les programmes des applications tierces livrées avec nabz (docs/applications-tierces.md, celles
+# de /opt/nabz/applis) : leurs sockets restent telles quelles (la requête suivante relance le
+# programme posé). Celles installées depuis une adresse (/opt/nabz-applis) ne changent pas avec
+# nabz : ni arrêtées, ni relancées.
 applis_services() {
   for unite in "$RACINE"/etc/systemd/system/nabz-appli-*.service; do
-    if [ -e "$unite" ]; then echo "${unite##*/}"; fi
+    nom=${unite##*/nabz-appli-}
+    nom=${nom%.service}
+    if [ -e "$unite" ] && [ -d "$RACINE/opt/nabz/applis/$nom" ]; then echo "${unite##*/}"; fi
   done
 }
 
@@ -637,6 +679,7 @@ installer() {
   echo "sauvegarde dans $sauvegarde"
 
   etape 5 "Installation de la version $DISPONIBLE"
+  verrouiller_applis
   # Témoin écrit (et sur disque) avant la première copie : une coupure ensuite sera défaite.
   mkdir -p "$(dirname "$TEMOIN")"
   echo "$sauvegarde" > "$TEMOIN.nouveau"

@@ -7,5 +7,5 @@
     "fr": "Des grilles à solution unique, sur trois niveaux, à jouer dans le navigateur. Le lapin joue avec : ses LED suivent la progression, il baisse les oreilles à une erreur, fête la victoire, et un appui sur sa tête révèle une case.",
     "en": "Grids with a single solution, on three levels, to play in the browser. The rabbit plays along: its LEDs follow the progress, it lowers its ears at a mistake, celebrates the victory, and a press on its head reveals a cell."
   },
-  "version": "1.0.0"
+  "version": "1.2.0"
 }

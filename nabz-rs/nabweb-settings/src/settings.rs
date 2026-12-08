@@ -40,9 +40,15 @@ pub struct Settings {
     /// (no variable: tests only). The privileged commands keep
     /// `/bin/systemctl`, the path of the sudo rules.
     pub systemctl: PathBuf,
-    /// Folders of the third-party applications, `<name>/manifeste.json`
-    /// (no variable: tests only; see `crate::applis`).
+    /// Folders of the third-party applications delivered with nabz,
+    /// `<name>/manifeste.json` (no variable: tests only; see the module
+    /// `applis` of nabweb-rs).
     pub applis_dir: PathBuf,
+    /// The third-party applications installed from an address in the
+    /// interface: their folders, their keys, their settings and the log of
+    /// the tool (no variable: tests only; see the module
+    /// `externes` of nabweb-rs).
+    pub external: crate::ExternalPaths,
     /// nabd (`NABWEB_NABD`).
     pub nabd: String,
     /// Stop after this long without requests (`NABWEB_IDLE_EXIT_S`, 0:
@@ -63,7 +69,12 @@ impl Default for Settings {
         Settings {
             data_dir: PathBuf::from(nabtags::DATA_DIR),
             static_dir: PathBuf::from("/opt/nabz/share/nabweb/static"),
-            database: "host=/var/run/postgresql user=pynab dbname=pynab".to_owned(),
+            database: format!(
+                "host={} user={} dbname={}",
+                crate::DATABASE_SOCKET,
+                crate::DATABASE_ROLE,
+                crate::DATABASE
+            ),
             secret_key_file: PathBuf::from("/etc/pynab/secret_key"),
             password_file: PathBuf::from("/etc/pynab/nabweb-password"),
             timezone_file: PathBuf::from("/etc/timezone"),
@@ -72,7 +83,8 @@ impl Default for Settings {
             upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
             old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
             systemctl: PathBuf::from("/bin/systemctl"),
-            applis_dir: PathBuf::from("/opt/nabz/applis"),
+            applis_dir: PathBuf::from(crate::NABZ_APPLIS_DIR),
+            external: crate::ExternalPaths::default(),
             nabd: "127.0.0.1:10543".to_owned(),
             idle_exit: None,
             sudo: vec!["sudo".to_owned(), "-n".to_owned()],
@@ -90,7 +102,7 @@ impl Settings {
     }
 
     /// Defaults, replaced by the variables `var` gives (empty: unset).
-    fn from_vars(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Settings> {
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Settings> {
         let mut settings = Settings::default();
         let var = |name: &str| var(name).filter(|value| !value.is_empty());
         // The data directory was `NABWEB_ROOT` (/opt/pynab) up to 0.1.3: an

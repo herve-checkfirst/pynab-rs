@@ -87,10 +87,14 @@ checks the rule.
 | `src/nabd.rs` | nabd protocol client. |
 | `src/commands.rs` | Privileged commands (sudo). |
 | `src/units.rs` | State of a systemd unit (`systemctl show`), for the cards of nabblockly and of the third-party applications. |
-| `src/applis.rs` | The manifests of the third-party applications (`/opt/nabz/applis/<name>/manifeste.json`). |
+| `src/applis.rs` | The third-party applications: manifests (`/opt/nabz/applis/<name>/manifeste.json`, `/opt/nabz-applis/<name>/…`), the unit written by nabz for an application installed from an address and the check of the units (`external_unit`, `check_units`). |
+| `src/externes.rs` | The applications installed from an address: paths, settings, format of a publication, verification (`verify`, `admit`, shared with the tool), `verify-appli`. |
+| `src/fetch.rs` | Downloading a publication: HTTPS only, addresses of the rabbit, link-local and (unless the setting allows it) of the local network refused. |
+| `src/appli_tool.rs` | The root tool `nabweb-rs appli-tool` (run by `nabweb-appli`): start, stop, install, uninstall, put back in order, SSH, settings. |
+| `src/ssh.rs` | The SSH server of the rabbit: units looked for, open connections (card and tool). |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their cards (Django's order). |
-| `src/pages/` | One page or card per module: `home`, `login`, `nabz`, `clock`, `eightball` (magic 8-ball), `frequency` (surprises and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (cards of the third-party applications, route `/session`), `mqtt` (MQTT and Home Assistant card), `podcasts` (Podcasts card and podcast tags). |
+| `src/pages/` | One page or card per module: `home`, `login`, `nabz`, `clock`, `eightball` (magic 8-ball), `frequency` (surprises and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (cards of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH card of the System information page), `tool_log` (log of the tool in the cards), `mqtt` (MQTT and Home Assistant card), `podcasts` (Podcasts card and podcast tags). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock card. |
 
 Environment variables (all optional): `NABWEB_DATA_DIR` (`/opt/nabz/donnees`: the data
@@ -124,6 +128,18 @@ puts them in `/opt/nabz/share/nabweb/static` and `/etc/nginx/sites-enabled/pynab
 Going back to the old site, which serves `/opt/pynab/nabweb/static`: possible only before
 `retrait-python.sh`, which deletes those files (it refuses to do so as long as the nginx site
 does not serve `/opt/nabz/share/nabweb`).
+
+## Third-party applications: checking a publication, root tool
+
+- `nabweb-rs verify-appli FOLDER` checks the publication of a third-party application in
+  `FOLDER` (`SHA256SUMS`, `SHA256SUMS.sig`, `auteur.pub` and the archive) as the rabbit does
+  before installing it, and shows what would be written, units included. For authors: see
+  [Publishing an application](../../docs/en/applications-tierces.md#publishing-an-application).
+- `nabweb-rs appli-tool ACTION [ARGUMENT]` (hidden): run as root by the `nabweb-appli` tool
+  (sudo, then `systemd-run` in a unit of its own) for `start`, `stop`, `install`, `reinstall`,
+  `uninstall`, `ssh`, `install_from_address` and `private_addresses`, and by
+  `nabz-upgrade-reprise.service` for `recover-all` at boot; fixed paths, nothing read from the
+  environment (`src/appli_tool.rs`).
 
 ## Release signatures
 
@@ -298,7 +314,8 @@ New, with no Django equivalent:
 | Microphone | `/micro/` GET (link from the "System information" page, Hardware card); `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON): recordings and microphone setting by nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), judged by the `kws` library (see `kws/README.en.md`, "Setting the microphone") |
 | Choreographies | `/choreographies/` GET (menu) and its JSON routes: see "Choreographies" below |
 | nabblockly | `/nabblockly/settings` GET (card, at the bottom of the Services page); POST `action=start|stop|restart` (form, CSRF token): see "nabblockly" below |
-| Third-party applications | `/services/applis/<name>` GET (one card per manifest, at the bottom of the Services page); POST `action=start|stop` (form, CSRF token); `/session` (for nginx): see "Third-party applications" below |
+| Third-party applications | `/services/applis/<name>` GET (one card per manifest, at the bottom of the Services page); POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (form, CSRF token); `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` ("Install from an address" card; the password asked again to allow and install); `/session` (for nginx): see "Third-party applications" below |
+| SSH | `/system-info/ssh` GET (card of the System information page), POST `action=enable\|disable\|confirm-disable\|cancel` (the password asked again to enable) |
 | MQTT | `/nabmqttd/settings` GET, POST (card of the Home page): see "MQTT" below |
 | "Shut down the rabbit" tag | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode`: `shutdown` or `reboot`, the text written on the tag), in the NFC page |
 | Podcasts | `/nabpodcastd/settings` GET, POST (card of the Services page); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number on the card, the text written on the tag), in the NFC page: see "Podcasts" below |
@@ -434,18 +451,30 @@ the side of nabweb-rs:
   refused; an invalid manifest is ignored, with a message in the log);
 - the Services page adds, after the services, one card per installed application
   (`/services/applis/<name>`, `src/pages/applis.rs`, `templates/applis/card.html`): name and
-  description in the language of the interface (text, escaped), version, state of the socket
-  `nabz-appli-<name>.socket` (read as that of nabblockly, `src/units.rs`), Start and Stop (one
-  action at a time, lock shared with nabblockly; the script of the buttons, shared by both
-  cards, is in `templates/services.html`), "Open <name>" link to `/applis/<name>/`;
-- Start and Stop go through `sudo -n /usr/local/sbin/nabweb-appli`, the request (`start <name>`
-  or `stop <name>`) on the standard input; rule without argument in `nabweb.sudoers`, checked
-  by `nabweb-rs check`. The tool (file `nabweb-appli` of this folder) refuses any other
-  action, an invalid name, an extra word, a folder or manifest that is a symbolic link, an
-  application without manifest or without socket; on stop, it stops the program even if
-  disabling the socket fails;
+  description in the language of the interface (text, escaped), version, type, state of its
+  main unit (the socket of a page, the service unit of a service; read as that of nabblockly,
+  `src/units.rs`), Start and Stop (one
+  action at a time, lock shared with nabblockly; the script of the buttons, shared by the
+  cards with buttons, is in `templates/unit-card-script.html`), "Open <name>" link to `/applis/<name>/`;
+- Start, Stop and Uninstall go through `sudo -n /usr/local/sbin/nabweb-appli`
+  (`Privileged::appli_tool`), the request (`start <name>`, `stop <name>`…) on the standard
+  input; rule without argument in `nabweb.sudoers`, checked by `nabweb-rs check`. The script
+  (file `nabweb-appli` of this folder) only filters the words (a known action, a valid name,
+  nothing more) and runs `nabweb-rs appli-tool` through `systemd-run`; the tool refuses an
+  application without manifest or without main unit, a folder or manifest that is a symbolic
+  link; on stop, it stops the program even if a disabling fails;
+- the applications installed from an address (`src/externes.rs`: format of the publication,
+  checks, settings; `src/fetch.rs`: HTTPS download, private addresses refused;
+  `src/pages/externes.rs`: the card; `src/appli_tool.rs`: the root tool): in `/opt/nabz-applis`,
+  services without a page (a page would be served from the same origin as the interface), their
+  service unit written by nabz (`applis::external_unit`), never a socket; their card also shows
+  the author, the
+  fingerprint of their key and Uninstall; the actions that give rights ask for the password
+  again (`Auth::confirm`, 5 minutes per session);
 - `/session` answers the `auth_request` of nginx (`nginx-site.conf`), which serves
   `/applis/<name>/` from `/run/nabz-appli-<name>.sock` and answers 303 to `/login` on 401;
+  nginx gives it the name of the application (`X-Nabz-Appli`): 403 if it is not delivered with
+  nabz;
   nginx does not pass the session cookie to the application, drops its `Set-Cookie`, ignores
   its `X-Accel-*` and adds `frame-ancestors 'none'`. The session cookie has `Path=/`: it covers
   `/applis/`. `test-nginx.sh` tries this site in nginx

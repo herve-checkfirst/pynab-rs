@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "applis/sudoku", "kws", "nabchor", "nabclient", "nabd-rs", "nabtags", "nabweb-rs", "nabz-wifi", "ws281x-sys"]
+members = [".", "applis/sudoku", "exemples/clignote", "kws", "nabchor", "nabclient", "nabd-rs", "nabtags", "nabweb-rs", "nabweb-settings", "nabz-wifi", "nabzctl", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
 [workspace.package]
@@ -47,7 +47,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.0.0"
+version = "1.2.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"

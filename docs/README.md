@@ -59,6 +59,7 @@ mémoire totale moins mémoire disponible).
 | Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |
 | Sudoku | Un sudoku dans le navigateur, auquel le lapin joue avec vous : LED de progression, oreilles baissées à une erreur, danse à la victoire, indice par un appui sur sa tête. | [Sudoku](sudoku.md) |
 | Applications tierces | Le contrat des programmes qui s'ajoutent au lapin avec leur propre page (manifeste, unités sans droits, mot de passe de l'interface), et comment en installer une. | [Applications tierces](applications-tierces.md) |
+| nabzctl | Le lapin en ligne de commande, à la place de pynab_cli : état, oreilles, paquets du protocole, services, journaux, volume, sauvegarde et restauration. | [nabzctl](nabzctl.md) |
 | Compilation | Compiler soi-même les programmes, pour le Pi Zero W (ARMv6) et au-delà. | [Compilation](compilation.md) |
 
 ## Les programmes du lapin
@@ -71,6 +72,7 @@ mémoire totale moins mémoire disponible).
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
 | `nabz-upgrade` | La mise à jour depuis les versions publiées. |
+| `nabzctl` | L'[administration en ligne de commande](nabzctl.md), sauvegarde et restauration comprises. |
 | `nabz-sudoku` | Le [Sudoku](sudoku.md), première [application tierce](applications-tierces.md), arrêté par défaut. |
 
 ## Corrections par rapport à pynab

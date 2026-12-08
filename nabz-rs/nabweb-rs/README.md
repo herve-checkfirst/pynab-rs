@@ -88,10 +88,14 @@ vérifie la règle.
 | `src/nabd.rs` | Client du protocole nabd. |
 | `src/commands.rs` | Commandes privilégiées (sudo). |
 | `src/units.rs` | État d'une unité systemd (`systemctl show`), pour les cartes de nabblockly et des applications tierces. |
-| `src/applis.rs` | Les manifestes des applications tierces (`/opt/nabz/applis/<nom>/manifeste.json`). |
+| `src/applis.rs` | Les applications tierces : manifestes (`/opt/nabz/applis/<nom>/manifeste.json`, `/opt/nabz-applis/<nom>/…`), unité écrite par nabz pour une application installée depuis une adresse et contrôle des unités (`external_unit`, `check_units`). |
+| `src/externes.rs` | Les applications installées depuis une adresse : chemins, réglages, format d'une publication, vérification (`verify`, `admit`, partagée avec l'outil), `verify-appli`. |
+| `src/fetch.rs` | Le téléchargement d'une publication : HTTPS seulement, adresses du lapin, du lien local et (sauf réglage) du réseau local refusées. |
+| `src/appli_tool.rs` | L'outil root `nabweb-rs appli-tool` (lancé par `nabweb-appli`) : démarrer, arrêter, installer, désinstaller, remettre en ordre, SSH, réglages. |
+| `src/ssh.rs` | Le serveur SSH du lapin : unités cherchées, connexions ouvertes (carte et outil). |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs cartes (ordre de Django). |
-| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (cartes des applications tierces, route `/session`), `mqtt` (carte MQTT et Home Assistant), `podcasts` (carte Podcasts et tags de podcast). |
+| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (cartes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (carte SSH de la page Information système), `tool_log` (journal de l'outil dans les cartes), `mqtt` (carte MQTT et Home Assistant), `podcasts` (carte Podcasts et tags de podcast). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la carte Horloge. |
 
 Variables d'environnement (toutes facultatives) : `NABWEB_DATA_DIR` (`/opt/nabz/donnees` : le
@@ -125,6 +129,18 @@ les pose dans `/opt/nabz/share/nabweb/static` et `/etc/nginx/sites-enabled/pynab
 Retour à l'ancien site, qui sert `/opt/pynab/nabweb/static` : possible seulement avant
 `retrait-python.sh`, qui supprime ces fichiers (il refuse de le faire tant que le site nginx ne
 sert pas `/opt/nabz/share/nabweb`).
+
+## Applications tierces : vérifier une publication, outil root
+
+- `nabweb-rs verify-appli DOSSIER` vérifie la publication d'une application tierce dans
+  `DOSSIER` (`SHA256SUMS`, `SHA256SUMS.sig`, `auteur.pub` et l'archive) comme le lapin avant de
+  l'installer, et affiche ce qui serait posé, unités comprises. Pour les auteurs : voir
+  [Publier une application](../../docs/applications-tierces.md#publier-une-application).
+- `nabweb-rs appli-tool ACTION [ARGUMENT]` (cachée) : lancée en root par l'outil
+  `nabweb-appli` (sudo, puis `systemd-run` dans une unité à elle) pour `start`, `stop`,
+  `install`, `reinstall`, `uninstall`, `ssh`, `install_from_address` et `private_addresses`, et
+  par `nabz-upgrade-reprise.service` pour `recover-all` au démarrage ; chemins fixes, rien de lu
+  dans l'environnement (`src/appli_tool.rs`).
 
 ## Signature des versions
 
@@ -299,7 +315,8 @@ Nouveau, sans équivalent Django :
 | Micro | `/micro/` GET (lien depuis la page « Information système », carte Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
 | Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : voir « Chorégraphies » ci-dessous |
 | nabblockly | `/nabblockly/settings` GET (carte, en bas de la page Services) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
-| Applications tierces | `/services/applis/<nom>` GET (une carte par manifeste, en bas de la page Services) ; POST `action=start|stop` (formulaire, jeton CSRF) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
+| Applications tierces | `/services/applis/<nom>` GET (une carte par manifeste, en bas de la page Services) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (carte « Installer depuis une adresse » ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
+| SSH | `/system-info/ssh` GET (carte de la page Information système), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) |
 | MQTT | `/nabmqttd/settings` GET, POST (carte de la page Accueil) : voir « MQTT » ci-dessous |
 | Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page NFC |
 | Podcasts | `/nabpodcastd/settings` GET, POST (carte de la page Services) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la carte, texte écrit sur le tag), dans la page NFC : voir « Podcasts » ci-dessous |
@@ -436,19 +453,30 @@ nabweb-rs :
   symbolique est refusé ; un manifeste invalide est ignoré, avec un message au journal) ;
 - la page Services ajoute, après les services, une carte par application installée
   (`/services/applis/<nom>`, `src/pages/applis.rs`, `templates/applis/card.html`) : nom et
-  description dans la langue de l'interface (du texte, échappé), version, état de la socket
-  `nabz-appli-<nom>.socket` (lu comme celui de nabblockly, `src/units.rs`), Démarrer et
+  description dans la langue de l'interface (du texte, échappé), version, type, état de son
+  unité principale (la socket d'une page, l'unité de service d'un service ; lu comme celui de
+  nabblockly, `src/units.rs`), Démarrer et
   Arrêter (une action à la fois, verrou partagé avec nabblockly ; le script des boutons, commun
-  aux deux cartes, est dans `templates/services.html`), lien « Ouvrir <nom> » vers
+  aux cartes à boutons, est dans `templates/unit-card-script.html`), lien « Ouvrir <nom> » vers
   `/applis/<nom>/` ;
-- Démarrer et Arrêter passent par `sudo -n /usr/local/sbin/nabweb-appli`, la demande
-  (`start <nom>` ou `stop <nom>`) sur l'entrée standard ; règle sans argument dans
-  `nabweb.sudoers`, vérifiée par `nabweb-rs check`. L'outil (fichier `nabweb-appli` de ce
-  dossier) refuse toute autre action, un nom invalide, un mot de plus, un dossier ou un
-  manifeste en lien symbolique, une application sans manifeste ou sans socket ; à l'arrêt, il
-  arrête le programme même si la désactivation de la socket échoue ;
+- Démarrer, Arrêter et Désinstaller passent par `sudo -n /usr/local/sbin/nabweb-appli`
+  (`Privileged::appli_tool`), la demande (`start <nom>`, `stop <nom>`…) sur l'entrée standard ;
+  règle sans argument dans `nabweb.sudoers`, vérifiée par `nabweb-rs check`. Le script (fichier
+  `nabweb-appli` de ce dossier) ne fait que filtrer les mots (action connue, nom valide, rien de
+  plus) et lance `nabweb-rs appli-tool` par `systemd-run` ; l'outil refuse une application sans
+  manifeste ou sans unité principale, un dossier ou un manifeste en lien symbolique ; à l'arrêt,
+  il arrête le programme même si une désactivation échoue ;
+- les applications installées depuis une adresse (`src/externes.rs` : format de la
+  publication, vérifications, réglages ; `src/fetch.rs` : téléchargement en HTTPS, adresses
+  privées refusées ; `src/pages/externes.rs` : la carte ; `src/appli_tool.rs` : l'outil root) :
+  dans `/opt/nabz-applis`, des services sans page (une page serait servie sur la même origine
+  que l'interface), leur unité de service écrite par nabz (`applis::external_unit`), jamais de
+  socket ; leur carte
+  a en plus l'auteur, l'empreinte de sa clé et Désinstaller ; les actions qui donnent des
+  droits redemandent le mot de passe (`Auth::confirm`, 5 minutes par session) ;
 - `/session` répond à l'`auth_request` de nginx (`nginx-site.conf`), qui sert `/applis/<nom>/`
-  depuis `/run/nabz-appli-<nom>.sock` et répond 303 vers `/login` sur 401 ; nginx ne transmet
+  depuis `/run/nabz-appli-<nom>.sock` et répond 303 vers `/login` sur 401 ; nginx lui donne le
+  nom de l'application (`X-Nabz-Appli`) : 403 si elle n'est pas livrée avec nabz ; nginx ne transmet
   pas le cookie de session à l'application, retire ses `Set-Cookie`, ignore ses `X-Accel-*` et
   ajoute `frame-ancestors 'none'`. Le cookie de session a `Path=/` : il couvre `/applis/`. `test-nginx.sh` essaie ce site dans nginx 1.18 (Docker).
 

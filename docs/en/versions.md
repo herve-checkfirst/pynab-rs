@@ -7,13 +7,82 @@ installed from the [Upgrade](mise-a-jour.md) page.
 
 [Back to contents](README.md)
 
+## 1.2.0
+
+- **Services**: a third-party application can be a **service** that runs all the time (field
+  `"type": "service"` of the manifest, web page optional), besides pages like the Sudoku. Same
+  sandbox (dynamic user, read-only system, PostgreSQL out of reach…), with the Internet over IPv4
+  but neither the local network, nor the loopback (SSH, nginx, PostgreSQL over TCP: nabd is reached
+  through its Unix socket `/run/nabd-applis.sock`), nor IPv6, and a limited restart after a failure;
+  names resolve through fixed public resolvers, Quad9 (`9.9.9.9`, `149.112.112.112`) and
+  Cloudflare (`1.1.1.1`), in a `resolv.conf` delivered by nabz: the rabbit's DNS server (the
+  router, or a local resolver) is on the local network or the loopback, both closed to a service,
+  so its DNS queries go neither through the router nor through a local filter (AdGuard Home,
+  Pi-hole); stopped by default, started and stopped from its card. Pages are no longer restarted
+  in a loop when their program fails (their socket starts them again). See [Third-party
+  applications](applications-tierces.md).
+- **Install from an address** (Services page, forbidden by default, allowed with a warning and the
+  password of the interface; refused while PostgreSQL trusts every local connection): the `https://`
+  address of a publication signed by its author (Ed25519, the format of nabz releases), that of a
+  **service without a page** only (a page is served from the same origin as the interface, where its
+  JavaScript could read the settings and act on behalf of the user: pages are kept for the
+  applications delivered with nabz, and nginx only serves those); everything is checked before
+  anything is written (signature, archive, paths, manifest, static ARMv6 program, addresses of the
+  rabbit and of the local network refused); confirmation screen with the fingerprint of the key,
+  kept at the first installation (an update signed by another key, or older, is refused; a new
+  installation with another key after an uninstallation is flagged); installation by the
+  `nabweb-appli` tool, in a unit of its own, unit written by nabz; put back in order at boot after a
+  cut; complete uninstallation. The password is asked again for the actions that give rights (the
+  page of a delivered application is served from the same origin as the interface). For authors:
+  `nabz-rs/exemples/publier-appli.sh` (signing), `nabweb-rs verify-appli` (checking as the rabbit
+  does) and the example service `nabz-rs/exemples/clignote`. PostgreSQL in "trust" is checked again
+  at every installation and every start of such an application; the publication waiting is forgotten
+  when a new check starts; the addresses of the rabbit's interfaces (its address on the local
+  network, its public IPv6) are refused as a source, even with the local network allowed. See
+  [Installing from an address](applications-tierces.md#installing-from-an-address) and [Publishing
+  an application](applications-tierces.md#publishing-an-application).
+- **SSH**: a card on the System information page shows the rabbit's SSH server (Dropbear, a SysV
+  script, or OpenSSH) and enables it (the password asked again) or disables it, with a
+  confirmation if an SSH connection is open. See [The web interface](interface-web.md).
+- **nabd `info` packets**: the documentation of the protocol is fixed (reported by an author of a
+  third-party service): `tempo` counts **tens of milliseconds** (as pynab), not milliseconds;
+  colours are `rrggbb` (nabd-rs also accepts `#rrggbb` and `0xrrggbb`, exactly 6 digits), `null` or
+  `""` for off, neither a 0-15 palette nor names. nabd-rs now **refuses** an invalid colour with a
+  `MalformedPacket` error answer, instead of silently showing it black; a huge tempo no longer holds
+  the infos; the infos of a service go when its connection closes; one connection holds 64 infos at
+  most. nabd-rs also listens on the Unix socket `/run/nabd-applis.sock`, for the third-party
+  services. See [PROTOCOL.en.md](../../PROTOCOL.en.md).
+- nabz upgrades: the applications installed from an address are neither stopped nor restarted,
+  an installation in progress finishes first (lock); a version that delivers an application of
+  the same name as one installed from an address is refused; a rollback to a version before
+  1.2.0 stops and disables these applications (they stay installed). `nabweb.service` has a
+  memory cap (`MemoryMax=96M`).
+
+- **`nabzctl`**, the rabbit from the command line, in place of the scripts of pynab_cli: state
+  and hardware (`state`), events (`monitor`), tests of the ears and LEDs, sleep and wake-up,
+  ears, files of packets of the protocol (those of pynab_cli accepted as they are), reboot and
+  shutdown; on the rabbit, or from another computer through SSH (`--host`), without opening the
+  port of nabd. As root on the rabbit: the services of nabz (status, start, stop, restart, in the
+  right order), their logs, the volume. See [nabzctl](nabzctl.md).
+- **Complete backup and restoration** (`nabzctl backup`, `nabzctl restore`): the database, the
+  folders written by the services (saved choreographies, remembered tags, messages, wishes,
+  podcast episodes) and the settings (key and password of the interface, Wi-Fi access point) in
+  one archive, checked whole before anything is touched; a failure halfway puts everything back
+  as it was, the old database is kept. A power failure during a restoration is undone at the next
+  start, before the services (`nabzctl recover`). The dump is played by the owner of the
+  database, never as the administrator. A backup of a newer nabz is refused (unless `--force`). A
+  dump of pynab (`backup_pynab_db`) can be restored too: to move from pynab to nabz keeping its
+  settings. The archive holds the secrets of the rabbit: keep it safe.
+- Installation of a new rabbit: the "peer" rule of PostgreSQL covers `pynab_restore` too, the
+  database of a restoration of nabzctl in progress.
+
 ## 1.0.0
 
 - **Third-party applications**: a common contract for programs that add their own web page to
   the rabbit (manifest, unprivileged systemd units, page under `/applis/<name>/` protected by
   the interface password, generic card on the Services page). See
   [Third-party applications](applications-tierces.md).
-- **Sudoku**: the first one, shipped with nabz and stopped by default. Grids with a single
+- **Sudoku**: the first one, delivered with nabz and stopped by default. Grids with a single
   solution on three levels, notes, hints; the rabbit follows the progress on its LEDs, lowers its
   ears at a mistake, celebrates the victory, and a press on its head (while a page of the game
   is open) reveals a cell. The clock only counts playing time. See [Sudoku](sudoku.md).

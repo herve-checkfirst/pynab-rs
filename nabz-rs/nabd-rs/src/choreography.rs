@@ -527,6 +527,55 @@ mod tests {
         assert_eq!(&chor[..6], &[0, 7, 0, 255, 0, 255]);
     }
 
+    /// A LED strip that records the colours it is given.
+    struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<(usize, leds::Rgb)>>>);
+
+    impl leds::Driver for Recorder {
+        fn set(&mut self, led: usize, colour: leds::Rgb) {
+            if let Ok(mut colours) = self.0.lock() {
+                colours.push((led, colour));
+            }
+        }
+        fn show(&mut self) {}
+    }
+
+    /// The command of the example service clignote (exemples/clignote: its
+    /// literal `BLINK_URI`, which its tests compare to what it sends), played
+    /// by nabd's player: the three LEDs of the body yellow then off, six
+    /// times, in 3 s; neither the nose, nor the bottom LED, nor the ears.
+    #[tokio::test(start_paused = true)]
+    async fn clignote_blinks() -> anyhow::Result<()> {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../exemples/clignote/src/main.rs");
+        let source = std::fs::read_to_string(source)?;
+        let uri = source
+            .split_once("const BLINK_URI: &str = \"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(uri, _)| uri)
+            .ok_or_else(|| anyhow::anyhow!("no BLINK_URI in clignote"))?;
+        assert!(uri.starts_with(DATA_MTL), "{uri}");
+        let base = tempfile::tempdir()?;
+        let mut hw = Hardware::for_tests(base.path());
+        let colours = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        hw.leds = leds::Leds::start(Recorder(std::sync::Arc::clone(&colours)));
+        let start = Instant::now();
+        Player::new(hw.clone()).play(uri).await;
+        assert_eq!(start.elapsed(), Duration::from_secs(3));
+        // Every colour given to the strip before the end.
+        hw.leds.close();
+        let yellow = (0xff, 0xcc, 0x00);
+        let flash = [yellow, (0, 0, 0)]
+            .map(|colour| [leds::RIGHT, leds::CENTER, leds::LEFT].map(|led| (led, colour)));
+        let expected: Vec<(usize, leds::Rgb)> =
+            std::iter::repeat_n(flash, 6).flatten().flatten().collect();
+        let played = colours
+            .lock()
+            .map_err(|_| anyhow::anyhow!("recorder poisoned"))?
+            .clone();
+        assert_eq!(played, expected);
+        Ok(())
+    }
+
     #[test]
     fn files_too_large_are_not_read() -> std::io::Result<()> {
         let folder = tempfile::tempdir()?;

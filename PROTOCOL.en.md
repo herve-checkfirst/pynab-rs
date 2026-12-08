@@ -28,6 +28,8 @@
 ## Introduction
 
 nabd is a TCP/IP server and interfaces with the service daemons this way. It listens on port 10543, on 127.0.0.1 only.
+
+nabd-rs also listens, with the same protocol, on the Unix socket `/run/nabd-applis.sock` (open to every program of the rabbit, as the port is): this is how the third-party services installed from an address reach it, their unit closing the loopback to them ([third-party applications](docs/en/applications-tierces.md#security)). `nc -U /run/nabd-applis.sock` talks to it as `nc` does to the port.
 Each packet is on one line (CRLF), encoded in JSON. Each packet includes a "type" slot.
 
 ## Examples
@@ -55,6 +57,9 @@ This packet file can then be sent to the nabd process to be applied:
 ```
 cat mes_commandes.json | nc -4 -w 5 -v localhost 10543
 ```
+
+With nabz, `nabzctl send mes_commandes.json` does the same, checks the file before sending
+anything, and shows the answers (see [nabzctl](docs/en/nabzctl.md)).
 
 ## `state` packets
 
@@ -84,19 +89,30 @@ The `"request_id"` slot is optional and is returned in the response.
 
 The `"info_id"` slot, required, identifies the info. This is the sequence that is changed. `info_id` is a string.
 
+One connection holds at most **64 infos** (nabd-rs): one more is refused (`MalformedPacket`); replacing or removing one is still possible.
+
 The `"animation"` slot, optional, gives the visual animation. If it is absent, the info is removed. If it is present, it is an object:
 
 `{"tempo":tempo, "colors":colors}`
 
-`tempo` is in ms.
-`colors` is a __[__ list __]__ of LED colours:
+`tempo` is the length of each step of the animation, in **tens of milliseconds** (a number: `25`
+= 250 ms), as pynab reads it and as nabd-rs reads it.
+`colors` is a __[__ list __]__ of steps, one object per step for the LED colours:
 
 `{"left":color,"center":color,"right":color}`
 
-All slots are optional (`{}` = all LEDs are off).
-`color` can be:
--  a number from 0 to 15 representing a value in the original palette (0 = black, 15 = orange)
--  a string representing the colour in HTML format ('#' followed by 3 bytes in hex) or a symbolic name
+For nabd-rs, the three slots are optional: a missing LED, `null` or `""` is off (`{}` = all LEDs
+are off). `color` is a string: `rrggbb`, 1 to 6 hexadecimal digits (`"ff8000"`: orange;
+`"00000"`: off), or exactly 6 digits after `#` or `0x` (`"#ff8000"`, `"0xff8000"`; `"#fff"` is not
+white: it is refused). Numbers (the old 0 to 15 palette) and colour names are not supported.
+nabd-rs refuses the packet (error answer `MalformedPacket`) if `colors` is not a list of objects
+or if a colour is in none of these formats.
+
+pynab reads each colour with Python's `int(colour, 16)`: `null` and `""` are off there too, but an
+LED missing from the object (missing key), `#rrggbb` or a string it cannot read raise an error
+there; it accepts, on the other hand, forms that nabd-rs refuses (spaces around, `_` between the
+digits, a sign, more than 6 digits). **For a service that works with both pynab and nabz: the three
+LEDs in every step, each one `rrggbb` without `#`, or `""` for off.**
 
 ## `ears` packets
 

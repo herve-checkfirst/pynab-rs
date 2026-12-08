@@ -12,6 +12,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use nabclient::colours::{OFF, led_colour};
+
 use crate::choreography::{Choreographer, STREAMING_URN};
 use crate::hw::{Hardware, ears, leds};
 
@@ -96,19 +98,10 @@ pub async fn play_message(
     played
 }
 
-/// Colour of an info step: "rrggbb" (or "0xrrggbb"); off if absent.
+/// Colour of an info step; off if absent (the packet was checked by
+/// `nabclient::colours::check_info_colours`).
 fn info_colour(value: Option<&Value>) -> leds::Rgb {
-    let parsed = value
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .and_then(|text| u32::from_str_radix(text.trim_start_matches("0x"), 16).ok());
-    match parsed {
-        Some(rgb) => {
-            let [_, r, g, b] = rgb.to_be_bytes();
-            (r, g, b)
-        }
-        None => (0, 0, 0),
-    }
+    led_colour(value).unwrap_or(OFF)
 }
 
 /// Steps of an info animation: colours of the left, center, right LEDs.
@@ -130,17 +123,24 @@ pub fn info_steps(colors: &Value) -> Vec<[leds::Rgb; 3]> {
         .unwrap_or_default()
 }
 
+/// The length of a step of an info, from its tempo (in 10 ms): between
+/// INFO_MIN_STEP and INFO_LOOP_LENGTH, whatever the number (negative, NaN,
+/// infinite or huge: one step, or the shortest one).
+fn info_step(tempo: Option<f64>) -> Duration {
+    let seconds = tempo.unwrap_or(0.0) / 100.0;
+    if seconds.is_nan() {
+        return INFO_MIN_STEP;
+    }
+    Duration::try_from_secs_f64(seconds.clamp(0.0, INFO_LOOP_LENGTH.as_secs_f64()))
+        .unwrap_or(INFO_MIN_STEP)
+        .clamp(INFO_MIN_STEP, INFO_LOOP_LENGTH)
+}
+
 /// Plays an info animation (tempo: in 10 ms) for 15 s, or until
 /// `notify`; returns whether it was notified.
 pub async fn play_info(hw: &Hardware, animation: &Value, notify: &Notify) -> bool {
     let steps = info_steps(animation.get("colors").unwrap_or(&Value::Null));
-    let tempo = animation
-        .get("tempo")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let step_length = Duration::try_from_secs_f64(tempo / 100.0)
-        .unwrap_or(INFO_MIN_STEP)
-        .max(INFO_MIN_STEP);
+    let step_length = info_step(animation.get("tempo").and_then(Value::as_f64));
     let end = Instant::now() + INFO_LOOP_LENGTH;
     let mut index = 0;
     let mut notified = false;
@@ -153,10 +153,11 @@ pub async fn play_info(hw: &Hardware, animation: &Value, notify: &Notify) -> boo
                 hw.leds.set(led, *colour);
             }
         }
+        let left = end.saturating_duration_since(Instant::now());
         let wait = if steps.is_empty() {
-            end.saturating_duration_since(Instant::now())
+            left
         } else {
-            step_length
+            step_length.min(left)
         };
         tokio::select! {
             () = notify.notified() => {
@@ -240,17 +241,92 @@ mod tests {
 
     #[test]
     fn info_colours() {
-        let steps = info_steps(
-            &json!([{"left": "ff0000", "center": "", "right": null}, {"center": "0x00ff10"}]),
-        );
+        let steps = info_steps(&json!([
+            {"left": "ff0000", "center": "#00ff10", "right": null},
+            {"left": "", "center": "0x00ff10", "right": "00000"}
+        ]));
         assert_eq!(
             steps,
             vec![
-                [(255, 0, 0), (0, 0, 0), (0, 0, 0)],
+                [(255, 0, 0), (0, 255, 16), (0, 0, 0)],
                 [(0, 0, 0), (0, 255, 16), (0, 0, 0)]
             ]
         );
         assert!(info_steps(&json!("nope")).is_empty());
+    }
+
+    /// A step lasts between INFO_MIN_STEP and INFO_LOOP_LENGTH, whatever
+    /// the tempo.
+    #[test]
+    fn pas_des_infos() {
+        assert_eq!(info_step(Some(25.0)), Duration::from_millis(250));
+        for tempo in [
+            None,
+            Some(0.0),
+            Some(-5.0),
+            Some(f64::NAN),
+            Some(f64::NEG_INFINITY),
+        ] {
+            assert_eq!(info_step(tempo), INFO_MIN_STEP, "{tempo:?}");
+        }
+        for tempo in [
+            Some(1e10),
+            Some(f64::INFINITY),
+            Some(f64::MAX),
+            Some(2000.0),
+        ] {
+            assert_eq!(info_step(tempo), INFO_LOOP_LENGTH, "{tempo:?}");
+        }
+    }
+
+    /// An info of a huge tempo gives the hand back after INFO_LOOP_LENGTH
+    /// (it held the idle loop for ever).
+    #[tokio::test(start_paused = true)]
+    async fn info_au_tempo_enorme() -> anyhow::Result<()> {
+        let base = tempfile::tempdir()?;
+        let hw = Hardware::for_tests(base.path());
+        let notify = Notify::new();
+        let animation = json!({"tempo": 1e10, "colors": [{"left": "ff0000"}, {}]});
+        let started = Instant::now();
+        let played =
+            tokio::time::timeout(INFO_LOOP_LENGTH * 2, play_info(&hw, &animation, &notify)).await;
+        assert_eq!(played, Ok(false));
+        assert!(started.elapsed() <= INFO_LOOP_LENGTH + INFO_MIN_STEP);
+        Ok(())
+    }
+
+    /// The colours that nabz and the applications of this repository write
+    /// in their infos (literals `"left": "…"`…) are accepted. Those they
+    /// compute are checked where they are computed, against the same rule
+    /// (`nabclient::colours`): `colours_acceptees_par_nabd` in nabz's air
+    /// quality and in the Sudoku.
+    #[test]
+    fn couleurs_de_nabz_acceptees() -> std::io::Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut found = 0;
+        for file in [
+            "src/services/info/weather.rs",
+            "src/services/info/airquality.rs",
+            "src/podcasts/mod.rs",
+        ] {
+            let text = std::fs::read_to_string(root.join(file))?;
+            for led in ["\"left\"", "\"center\"", "\"right\""] {
+                for after in text.split(led).skip(1) {
+                    let after = after.trim_start_matches([':', ' ']);
+                    let Some(literal) = after.strip_prefix('"') else {
+                        continue;
+                    };
+                    let colour = literal.split('"').next().unwrap_or_default();
+                    assert!(
+                        nabclient::colours::parse_info_colour(colour).is_some(),
+                        "{file}: {colour:?}"
+                    );
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 100, "{found} colours");
+        Ok(())
     }
 
     #[test]

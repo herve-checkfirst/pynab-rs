@@ -40,25 +40,47 @@ impl std::fmt::Display for BodyError {
     }
 }
 
-/// Reads the whole body, at most `max` bytes.
+/// Reads the whole body, at most `max` bytes, in a buffer of the length
+/// announced (no copy as it grows: the archives of the applications are
+/// up to 16 MiB). Without a length, the buffer starts small and never
+/// holds more than `max` bytes ([`append_bounded`]).
 pub async fn read_limited(
     response: &mut reqwest::Response,
     max: usize,
 ) -> Result<Vec<u8>, BodyError> {
-    if response
-        .content_length()
-        .is_some_and(|length| usize::try_from(length).map_or(true, |length| length > max))
-    {
-        return Err(BodyError::TooLarge);
-    }
-    let mut body = Vec::new();
+    let announced = match response.content_length() {
+        Some(length) => usize::try_from(length)
+            .ok()
+            .filter(|length| *length <= max)
+            .ok_or(BodyError::TooLarge)?,
+        None => max.min(UNANNOUNCED_START),
+    };
+    let mut body = Vec::with_capacity(announced);
     while let Some(chunk) = response.chunk().await.map_err(|_| BodyError::Interrupted)? {
-        if body.len() + chunk.len() > max {
-            return Err(BodyError::TooLarge);
-        }
-        body.extend_from_slice(&chunk);
+        append_bounded(&mut body, &chunk, max)?;
     }
     Ok(body)
+}
+
+/// First buffer of a body whose length is not announced.
+const UNANNOUNCED_START: usize = 64 * 1024;
+
+/// Appends `chunk` to `body` if the whole stays within `max` bytes; the
+/// buffer doubles as it grows, but never beyond `max` (a `Vec` left to
+/// itself would double a body of just over 8 MiB to 32 MiB: more than the
+/// limit of 16, and than nabweb.service may take).
+fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], max: usize) -> Result<(), BodyError> {
+    let needed = body
+        .len()
+        .checked_add(chunk.len())
+        .filter(|needed| *needed <= max)
+        .ok_or(BodyError::TooLarge)?;
+    if needed > body.capacity() {
+        let wanted = needed.max(body.capacity().saturating_mul(2)).min(max);
+        body.reserve_exact(wanted - body.len());
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
 }
 
 /// A JSON answer of at most MAX_JSON_BYTES.
@@ -82,6 +104,32 @@ pub mod tests {
             let _ = axum::serve(listener, routes).await;
         });
         Ok(address)
+    }
+
+    /// A body without announced length: its buffer never holds more than
+    /// the limit, however it comes (here, a chunk of a MiB at a time up to
+    /// 16 MiB, the largest archive), and one byte more is refused.
+    #[test]
+    fn tampon_borne() {
+        let max = 16 << 20;
+        let chunk = vec![0u8; 1 << 20];
+        let mut body = Vec::with_capacity(UNANNOUNCED_START);
+        for _ in 0..16 {
+            assert_eq!(append_bounded(&mut body, &chunk, max), Ok(()));
+            assert!(body.capacity() <= max, "{}", body.capacity());
+        }
+        assert_eq!(body.len(), max);
+        assert_eq!(
+            append_bounded(&mut body, b"x", max),
+            Err(BodyError::TooLarge)
+        );
+        assert_eq!(body.len(), max);
+        // Small chunks: the buffer still doubles (no copy per chunk).
+        let mut body = Vec::new();
+        for _ in 0..1000 {
+            assert_eq!(append_bounded(&mut body, &[1; 100], max), Ok(()));
+        }
+        assert!(body.capacity() < 2 * body.len() + 100);
     }
 
     #[tokio::test]

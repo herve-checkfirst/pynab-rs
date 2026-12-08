@@ -447,7 +447,7 @@ mod tests {
         Ok(())
     }
 
-    fn adjust(directory: &Path) -> impl FnOnce(&mut crate::settings::Settings) {
+    fn adjust(directory: &Path) -> impl FnOnce(&mut nabweb_settings::Settings) {
         let directory = directory.to_owned();
         move |settings| {
             settings.upgrade_tool = directory.join("nabz-upgrade");

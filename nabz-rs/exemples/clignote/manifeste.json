@@ -1,0 +1,13 @@
+{
+  "type": "service",
+  "title": {
+    "fr": "Clignote",
+    "en": "Blink"
+  },
+  "description": {
+    "fr": "Exemple de service : un double appui sur la tête du lapin fait clignoter ses LED en jaune quelques secondes. Il ne prend ni le micro, ni les oreilles, ni les tags.",
+    "en": "Example of a service: a double press on the head of the rabbit makes its LEDs blink yellow for a few seconds. It takes neither the microphone, nor the ears, nor the tags."
+  },
+  "version": "1.0.1",
+  "author": "nabz"
+}

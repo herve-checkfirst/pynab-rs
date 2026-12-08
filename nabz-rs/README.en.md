@@ -2,7 +2,7 @@
 
 # nabz-rs: the Nabaztag daemons in Rust
 
-Cargo workspace of ten crates:
+Cargo workspace of thirteen crates:
 
 | Crate | Binary | Role |
 |---|---|---|
@@ -13,8 +13,11 @@ Cargo workspace of ten crates:
 | `nabz-wifi` | `nabz-wifi` | Wi-Fi, replacing comitup: networks known to NetworkManager, otherwise access point and captive portal; see [nabz-wifi/README.en.md](nabz-wifi/README.en.md). |
 | `nabchor` | | The choreographies of the Choreographies page: model, MTL encoding, and the file contract between nabweb-rs (which writes) and nabz (which reads); no I/O. |
 | `nabtags` | | The NFC tags shared by nabd-rs, nabz and nabweb-rs: the application table (including `nabchor`, 14, `nabshutdown`, 15, and `nabpodcastd`, 16, specific to nabz), the shutdown mode, the uid, and the tags remembered by the rabbit (file contract between nabweb-rs, which writes, and nabd-rs, which reads); no I/O. |
-| `nabclient` | | The client of the nabd protocol (taken out of nabz, which uses it), and `Link`, a connection taken up again when nabd restarts, for the third-party applications. |
+| `nabclient` | | The client of the nabd protocol (taken out of nabz, which uses it), `Link`, a connection taken up again when nabd restarts, for the third-party applications, `Packets` and `script`, the packets as they are and the files of packets (nabzctl), and `colours`, the rule of the colours of the infos (shared with nabd-rs). |
+| `nabzctl` | `nabzctl` | The administration of the rabbit from the command line, in place of pynab_cli: packets of the protocol (through `nabclient`, or from a PC through `ssh -W`), services, logs, volume, backup and restoration (database, folders written by the services, settings); see [docs/en/nabzctl.md](../docs/en/nabzctl.md) and [nabzctl](#nabzctl) below. |
+| `nabweb-settings` | | The settings of nabweb-rs that nabzctl shares, without input nor output: paths, database, volume tool. |
 | `applis/sudoku` | `nabz-sudoku` | The [Sudoku](../docs/en/sudoku.md), first [third-party application](../docs/en/applications-tierces.md): generator and solver written for nabz, embedded web page, the rabbit plays along. |
+| `exemples/clignote` | `nabz-clignote` | The example service of a [third-party application](../docs/en/applications-tierces.md#publishing-an-application) installed from an address: stays `idle` and, at a double press on the head, sends a command whose choreography makes the LEDs blink yellow for 3 s (not an info: nabd shows those in turn); its unit, as nabz writes it, in `unites/`; published by `exemples/publier-appli.sh`. |
 | `ws281x-sys` | | The C LED driver (rpi_ws281x, commit 4b41a83) behind a small facade; the only `unsafe` code. |
 
 Why: each Python daemon weighed 11 to 47 MB (Python, Django, a PostgreSQL connection), and
@@ -161,7 +164,14 @@ workflows of the forge's CI (`ci.yaml` and `release.yaml`).
 ./build.sh clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
 ./build.sh fmt --all
 ./test-armv6.sh                                         # ARMv6 binaries under qemu-arm -cpu arm1176
+nabweb-rs/test-web.sh                                   # nabweb-rs with PostgreSQL 15 and 13
+nabzctl/test-sauvegarde.sh                              # backup and restoration, PostgreSQL 15 and 13
+paquet/test-paquet.sh && paquet/test-systemd.sh         # the package, dry, then under a real systemd
 ```
+
+The images of PostgreSQL (15 and 13, that of the rabbit) are pinned by digest in
+`nabweb-rs/test-web.sh` and `nabzctl/test-sauvegarde.sh`, **to be changed together**; their psql
+must know `\restrict` (13.22 and 15.14 at least), with which nabzctl opens a restoration.
 
 `test-armv6.sh` runs the binaries under emulation of the Pi Zero's processor (ARMv6, no
 NEON): startup, Argon2 password, login to nabweb-rs, TLS handshake (ring) against a local
@@ -184,6 +194,144 @@ Logs: `RUST_LOG` sets those of `nabz` and `nabd-rs` (`tracing` syntax, for examp
 `nabd_rs=debug`; `info` by default), to be placed in the unit (`Environment=`) or on the
 command line.
 
+## nabzctl
+
+What [docs/en/nabzctl.md](../docs/en/nabzctl.md) does not tell the owner of the rabbit: the format
+of the archive, the steps of the restoration and what protects them, the tests.
+
+**The archive** (`nabzctl/src/archive.rs`): a tar with GNU headers (a long name in a
+`././@LongLink` member), compressed with gzip, holding regular files only:
+`database/pynab.sql` (the `pg_dump` as SQL, without owners nor privileges),
+`data/<folder>/…` (the folders written by the services, `WRITTEN_FOLDERS`, each file with its
+permissions, 0755 at most), `settings/<name>` (the settings, `SETTINGS`), and last
+`manifest.json`: format (`nabzctl-backup`, version 1), version of nabz, date (UTC, RFC 3339),
+folders saved, size and SHA-256 of every file. When read, in raw mode: long name bounded
+(4 KiB), PAX header, link, folder or device refused, path checked (neither absolute, nor `..`,
+nor `.`, nor control character, 16 levels at most under a known folder), text from the archive
+sanitized before it is shown, decompressed size bounded. `WRITTEN_FOLDERS` is the copy of the
+folders that the end of `installer-paquet.sh` creates with another owner than root; the test
+`dossiers_ecrits_de_l_installation` compares them, and compares those of nabz with the
+`ReadWritePaths` of `nabz.service`.
+
+**The restoration** (`restore.rs`, `database.rs`, `files.rs`), in this order:
+
+1. lock of `nabz-upgrade` (`/run/nabz-upgrade.lock`, 0600, one try); source refused if another
+   user than root can change it; first reading, whole (sums, paths, content of the settings:
+   Argon2 hash, JSON, `key: value` or `key = value` lines; SQL filtered), bounded by the free
+   space of the disks; version of nabz compared with that of the rabbit; free space;
+2. recovery of an interrupted restoration (see below);
+3. from here on, SIGINT, SIGTERM and SIGHUP set a flag instead of killing nabzctl; second
+   reading: each folder written beside (`<name>.nabzctl-new`, 0700 while written, each file
+   bounded by its size in the manifest), owners set at the end; the dump goes from the archive
+   to psql without a copy; then, loaded or not, what it may have set with dynamic SQL is reset
+   by the administrator (`ALTER DATABASE … RESET ALL`, connections allowed, `ALTER ROLE pynab
+   IN DATABASE … RESET ALL` on `pynab`, `pynab_restore` and `pynab_before_restore`, `ALTER ROLE
+   pynab RESET ALL`: pg_dump writes none of them, nor does the installation of nabz or of
+   pynab); the services stopped, no connection to `pynab` left; flag set: given up, nothing
+   changed;
+4. the witness: a random token (16 bytes of `/dev/urandom`) written to
+   `/var/lib/nabzctl/restoration` (0600, folders of root alone), synced with its folder; the
+   swap, one transaction of the administrator: `COMMENT ON DATABASE pynab_restore IS 'nabzctl:
+   restoration not finished <token>'`, `pynab_before_restore` → `pynab_discarded` (nothing is
+   dropped before the end: `DROP DATABASE` is no part of a transaction), `pynab` →
+   `pynab_before_restore`, `pynab_restore` → `pynab` (refused: nothing changed, the witness and
+   what was prepared beside are removed); then each folder and setting (`target` →
+   `.nabzctl-old`, or a mark `.nabzctl-absent` if there was none; `.nabzctl-new` → `target`);
+   then `nabweb-rs migrate`. A failure: each folder goes back (`target` → `.nabzctl-discard`,
+   `.nabzctl-old` → `target`, synced, then `.nabzctl-discard` removed), then the database, then
+   the file of the witness;
+5. the comment is cleared (connected to the database `postgres`), then the file of the witness
+   (the restoration is done), then `pynab_discarded` is dropped, then the old folders are
+   removed (renamed `.nabzctl-discard` first) and the services started again.
+
+The witness is not the comment alone: the dump is played by the owner of the databases, who can
+write that comment with dynamic SQL (`EXECUTE 'COMMENT ON DATA' || 'BASE …'`); were it enough,
+`nabzctl recover` would take the database in service for that of a cut restoration, and drop
+it. No service can write the file of root, nor guess its token.
+
+A cut anywhere leaves a state that `nabzctl recover` can finish, in the direction the witness
+gives: the file and the same token on `pynab`, a cut after the swap, a complete way back
+(services stopped, old folders and settings put back, `pynab` → `pynab_restore` dropped,
+`pynab_before_restore` → `pynab`, `pynab_discarded` → `pynab_before_restore`, file removed);
+the file alone, a cut before the swap or after the comment was cleared, the leftovers are
+removed (in both cases, no folder waits to go back), as is a `pynab_discarded` left by a
+restoration done; the comment alone, nothing (said, nothing removed). A witness file that is
+not of root alone, or without a token, is refused. A place with a folder above it no longer of
+root alone (`check_parents`) is skipped and reported: what is beside could be a link put by a
+service; during a way back, the database and the witness then wait (refused, to run again once
+the permissions are right). If clearing the witness fails at the end, the old folders stay
+beside: `recover` can still go either way. Never "the target exists, so the old one goes"
+during a way back. A removal cut leaves
+only a `.nabzctl-discard`, never a half-emptied folder under a name that matters.
+`renameat2(RENAME_EXCHANGE)` was left aside: between the exchange and the next rename, the old
+content would bear the name `.nabzctl-new`, and a recovery could no longer tell which to keep.
+`nabzctl-reprise.service` runs `nabzctl recover` at boot, after PostgreSQL and the recovery of
+an upgrade, before nabd-rs, nabz, nabweb.service and NabBlockly (not before nabweb.socket: a
+cycle); the services it starts again are started without waiting (`--no-block`).
+
+**The SQL**: the administrator of PostgreSQL (psql run as `postgres`) plays only the statements
+of nabzctl. The dump is played by a psql connected as the role `pynab`, run as `nabweb` (never
+root), opened by `\restrict` and a random key (32 hexadecimal digits, from `/dev/urandom`):
+psql then runs none of its own commands. pg_dump runs as `nabweb` too. Both start without the
+environment of root: `PATH`, the language (`LANG`, `LANGUAGE`, `LC_*`) and their `PG*` only.
+Every program started by nabzctl runs in a session of
+its own (`setsid`: no terminal, so no TIOCSTI); the database and the role go through
+`PGDATABASE` and `PGUSER`, never as arguments. The filter (`database::filter`) follows the
+lexicon of psql (strings, identifiers, dollar quotes, comments, over several lines) and judges
+whole statements: it drops the statements on a database and the `\connect`, `\restrict` and
+`\unrestrict` of pg_dump, refuses any other command of psql (even in the middle of a line), the
+changes of role or of session, `set_config` (but the `search_path` of pg_dump), the statements on
+roles, the word `DATABASE` anywhere else, a COPY other than `FROM stdin`,
+`standard_conforming_strings` other than `on`, in the bodies of functions too; a `$` or an `E'`
+right after a number opens a string, as for psql. A safeguard: dynamic SQL (`EXECUTE 'ALTER
+DATA' || 'BASE …'`) gets round it; the guarantee comes from the role, `\restrict`, the witness
+of root and the reset of the settings.
+
+**The dry run**: `NABZCTL_RACINE` (another folder than `/`) prefixes every path and enables the
+variables `NABZCTL_SYSTEMCTL`, `NABZCTL_JOURNALCTL`, `NABZCTL_PSQL`, `NABZCTL_PSQL_OWNER`,
+`NABZCTL_PG_DUMP`, `NABZCTL_MIGRATE`, `NABZCTL_COUPURE` (a point where nabzctl kills itself with
+SIGKILL) and `NABWEB_*`; without it, they are ignored.
+
+**`--host`**: `ssh -W 127.0.0.1:10543 -- HOST` rather than `ssh -L` (no local port to choose) or
+`nc` on the rabbit. The name is checked (letters, digits, `.-_:`, one `@`, never a leading dash),
+then given after `--`. ssh stays in the process group of the terminal, so that it can ask for a
+password; Ctrl+C reaches it too, and `monitor` does not count a connection lost at the same time
+as a failure.
+
+**`volume`**: the `nabz-volume` tool of tagtagtag-mixerd, as the Services page. `mixer.conf` is
+not written: nabd-rs writes the microphone there, and two writers would lose each other's
+changes.
+
+**The tests**:
+
+- `cargo test -p nabzctl`: the filter (the cases of the review: `SELECT 1; \! id`, `SET  ROLE`,
+  `SET` then `ROLE` on two lines, `/**/SET ROLE`, `set_config('role'…)`, `DO $$ … RESET ROLE …
+  $$`, COPY in a comment or a string followed by `\!`…), the archive (truncated, damaged,
+  hostile paths, links, PAX, name too long, too deep, invalid setting), the services (unit
+  absent, `activating`), backup and restoration with a fake PostgreSQL with states
+  (`tests/faux/psql`: one database per folder), the recovery under witness, the comment alone
+  or of another token (no effect), the swap refused (nothing changes, `pynab_before_restore`
+  kept), the version, the lock;
+- `nabzctl/tests/coupures.rs`: the binary killed (SIGKILL) once the witness file is written
+  (before the swap), after the swap of the databases, between two folders, before migrate,
+  during the way back, between clearing the comment and removing the file, before dropping
+  `pynab_discarded` (with a database kept by the restoration before, also given back by a way
+  back), during the clean-up, then `recover` or a new restoration; a witness comment without a
+  file; SIGINT during the preparation (given up), SIGTERM, SIGHUP and SIGINT after the swap
+  (normal end);
+- `nabzctl/test-sauvegarde.sh`: end to end against PostgreSQL 15 (rule `peer map=nabz` of
+  install.sh, the dump played by the user `nabweb`) and 13 (`trust`, as a rabbit installed with
+  pynab), reference database of a pynab rabbit migrated; database, files and settings compared;
+  cuts and `recover`; the dump of pynab_cli; a dump trapped with dynamic SQL (a fake witness on
+  the database in service, read only, a timeout of one millisecond for `pynab`): settings
+  cleared, the fake witness without effect on `recover`;
+- `paquet/test-systemd.sh`: `nabzctl-reprise.service` under a real systemd 247, without an
+  ordering cycle, done before nabd-rs and nabz;
+- nabd-rs replays the 22 files of pynab_cli (resources present, answers, ears, sleep).
+
+Only on the rabbit: the real `systemctl` and accounts `postgres`, `nabweb` and `nabz`, the free
+space of the SD card, the time taken on a Pi Zero, Dropbear for `--host`.
+
 ## Publishing a release, updating the rabbit
 
 The rabbit updates itself from the published and signed releases of the public repository,
@@ -191,9 +339,9 @@ without Python, git or token. The files are in `paquet/`:
 
 | File | Role |
 |---|---|
-| `fabriquer-paquet.sh VERSION` | The archive `nabz-VERSION-armv6.tar.gz` (folder `nabz-VERSION/`: `bin/` the binaries (`nabz-wifi` included) and `nabz-upgrade`, `share/nabweb/static`, `share/kws`, `share/nabz-upgrade/signature-versions.pub`, `share/nabz-wifi/` (`bascule.sh` and `nabz-wifi.conf`, the default configuration), `systemd/` the units (`nabz-wifi.service` included, and `nabblockly.service.d/nabz.conf`, the override of NabBlockly's unit for its new folder), `systemd-shutdown/nabboot`, `nginx/nabz`, `applis/` the third-party applications (each folder `nabz-rs/applis/<name>` that has a manifest: manifest and program `nabz-<name>`, their units in `systemd/`), `sbin/` the tools (`nabweb-appli` included), `sudoers/`, `donnees/` the sounds added since the data archive (`sons-paquet.txt`), the installation scripts, `VERSION`, `SHA256SUMS` of the contents), `nabz-donnees-VERSION.tar.gz` (sounds and choreographies of the repository's `donnees/`, unpacked into `/opt/nabz/donnees` on a new rabbit) and `SHA256SUMS` of both. Reproducible. Fails without the public key (`signature-versions.pub`). The voice command model (`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is optional, as it is absent from the public repository: without it, no `share/kws` in the archive ("paquet sans commandes vocales"), and the update keeps the model already installed on the rabbit. |
-| `installer-paquet.sh` | Installs the contents of an unpacked archive: the sudo rules are checked by visudo first, each file is written next to its destination then renamed into place, `VERSION` last; the volume rule is installed only if `/usr/local/sbin/nabz-volume` is owned by root alone; `/etc/nabz-wifi.conf` (600) only if it does not exist yet, never overwritten. Enables `nabz-upgrade-reprise.service` and nothing else: neither nabz-wifi nor the third-party applications, which are installed stopped. First, it **moves the data** still in `/opt/pynab` (rabbits up to 0.1.3) to the data directory `/opt/nabz/donnees`: the `sounds`, `choreographies` and `etat` folders of each `nab*/`, and the whole of `nabblockly`, each with `mv` (atomic, permissions kept). Everything is checked before anything is stopped or moved: same file system, no destination already there (nothing is overwritten), folders to move (NabBlockly included) modifiable only by root and the owner of `/opt/pynab`. Root never walks the folders that nabz and nabweb write (received messages, wishes, episodes, `nabchor/`, `nabtags/`). nabz and nabweb (service and socket) are stopped during the move, and NabBlockly too if it is running; nabweb's socket is started again (`--no-block`) when the script exits, whether it succeeded or not, nabz by the caller, and NabBlockly by a transient unit (`systemd-run … flock /run/nabz-upgrade.lock systemctl start --no-block nabblockly.service`) that waits for the end of the upgrade, 0.1.3 rollback included: it then starts from the right folder. Only the absolute links of NabBlockly's release are rewritten (`find -P -xdev … -exec`), and only if some are left; the sounds and choreographies of the services become root's (as root only); a link that leads nowhere, a link left in place of a data folder (never moved) and `/opt/pynab` still written in NabBlockly are reported in the log, without control characters. When run again, it picks up where it stopped. The Python code stays. It also creates the folders written by nabz and nabweb (the only list, which the `ReadWritePaths` of `nabz.service` match). `--liste` lists the paths it replaces or creates, and the data to move at their current location (`/opt/pynab/…`), after checking that `/var/backups` has room to copy them (the backup of a `nabz-upgrade` of 0.1.3 or earlier copies them, and its rollback restores them); `--donnees-pynab` lists the live data still in `/opt/pynab` (for `retrait-python.sh`). |
-| `nabz-upgrade` | The update (POSIX sh, as root, run by `nabweb-upgrade.service`): latest release via the API (HTTPS only), comparison with `/opt/nabz/VERSION`, download, **signature** of `SHA256SUMS` checked by the installed `nabweb-rs` and public key (`verify-signature`), archive checksum, archive refused if it contains a link, an absolute path or `..`, checksums of the contents, backup of the current version in `/var/backups/nabz-<old>` (readable by root only; the last two are kept; the data directory `/opt/nabz/donnees` is left out, and the rollback never empties it), installation, `nabweb-rs migrate`, restart of nabd-rs then nabz, nabweb stopped (its socket starts it again on demand), `nginx -t` and reload, then, last, nabz-wifi if it is enabled (never a switch from comitup: see below); then 20 s of monitoring (4 checks): nabd-rs, nabz, nabz-wifi if enabled, and `nabweb.socket` must be active at every check, without any automatic restart (`NRestarts`), and a request to `http://127.0.0.1/` through nginx must get an answer. Otherwise, it rolls back to the backup automatically: the data moved by the installation is first moved back to `/opt/pynab` with `mv` (`ramener`), NabBlockly's links rewritten back, and `tar` never writes in `/opt/pynab`. In practice, the upgrade that follows 0.1.3 is run by the `nabz-upgrade` of 0.1.3, which does not know about the move: its backup copies the listed data, and its rollback (which empties `/opt/nabz`) restores that copy; this script only moves data back when, at boot, it resumes an installation cut off after it was itself put in place. A marker (`/var/lib/nabz/upgrade-en-cours`) covers an interrupted installation (power cut, signal): the backup is restored at the next run or at boot (`nabz-upgrade reprendre`, via `nabz-upgrade-reprise.service`). Only one runs at a time (lock `/run/nabz-upgrade.lock`). Log: `/var/lib/nabz/nabz-upgrade.log` (outside `/var/log`, which DietPi's RAMlog empties every hour; opened in append mode), ending with "Échec à l'étape n : …" after a failure. `nabz-upgrade verifier` (without root) gives the installed version and the latest published one (Upgrade page). |
+| `fabriquer-paquet.sh VERSION` | The archive `nabz-VERSION-armv6.tar.gz` (folder `nabz-VERSION/`: `bin/` the binaries (`nabz-wifi` and `nabzctl` included) and `nabz-upgrade`, `share/nabweb/static`, `share/kws`, `share/nabz-upgrade/signature-versions.pub`, `share/nabz-wifi/` (`bascule.sh` and `nabz-wifi.conf`, the default configuration), `share/applis/resolv.conf` (the public DNS resolvers of the third-party services), `systemd/` the units (`nabz-wifi.service` included, and `nabblockly.service.d/nabz.conf`, the override of NabBlockly's unit for its new folder), `systemd-shutdown/nabboot`, `nginx/nabz`, `applis/` the third-party applications (each folder `nabz-rs/applis/<name>` that has a manifest: manifest and program `nabz-<name>`, their units in `systemd/`), `sbin/` the tools (`nabweb-appli` included, and `nabzctl`, which runs `/opt/nabz/bin/nabzctl`), `sudoers/`, `donnees/` the sounds added since the data archive (`sons-paquet.txt`), the installation scripts, `VERSION`, `SHA256SUMS` of the contents), `nabz-donnees-VERSION.tar.gz` (sounds and choreographies of the repository's `donnees/`, unpacked into `/opt/nabz/donnees` on a new rabbit) and `SHA256SUMS` of both. Reproducible. Fails without the public key (`signature-versions.pub`). The voice command model (`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is optional, as it is absent from the public repository: without it, no `share/kws` in the archive ("paquet sans commandes vocales"), and the update keeps the model already installed on the rabbit. |
+| `installer-paquet.sh` | Installs the contents of an unpacked archive: the sudo rules are checked by visudo first, each file is written next to its destination then renamed into place, `VERSION` last; the volume rule is installed only if `/usr/local/sbin/nabz-volume` is owned by root alone; `/etc/nabz-wifi.conf` (600) only if it does not exist yet, never overwritten. Enables `nabz-upgrade-reprise.service` and `nabzctl-reprise.service`, nothing else: neither nabz-wifi nor the third-party applications, which are installed stopped. First, it **moves the data** still in `/opt/pynab` (rabbits up to 0.1.3) to the data directory `/opt/nabz/donnees`: the `sounds`, `choreographies` and `etat` folders of each `nab*/`, and the whole of `nabblockly`, each with `mv` (atomic, permissions kept). Everything is checked before anything is stopped or moved: same file system, no destination already there (nothing is overwritten), folders to move (NabBlockly included) modifiable only by root and the owner of `/opt/pynab`. Root never walks the folders that nabz and nabweb write (received messages, wishes, episodes, `nabchor/`, `nabtags/`). nabz and nabweb (service and socket) are stopped during the move, and NabBlockly too if it is running; nabweb's socket is started again (`--no-block`) when the script exits, whether it succeeded or not, nabz by the caller, and NabBlockly by a transient unit (`systemd-run … flock /run/nabz-upgrade.lock systemctl start --no-block nabblockly.service`) that waits for the end of the upgrade, 0.1.3 rollback included: it then starts from the right folder. Only the absolute links of NabBlockly's release are rewritten (`find -P -xdev … -exec`), and only if some are left; the sounds and choreographies of the services become root's (as root only); a link that leads nowhere, a link left in place of a data folder (never moved) and `/opt/pynab` still written in NabBlockly are reported in the log, without control characters. When run again, it picks up where it stopped. The Python code stays. It also creates the folders written by nabz and nabweb (the only list of the package, which the `ReadWritePaths` of `nabz.service` and the `WRITTEN_FOLDERS` of nabzctl match, compared by a test). `--liste` lists the paths it replaces or creates, and the data to move at their current location (`/opt/pynab/…`), after checking that `/var/backups` has room to copy them (the backup of a `nabz-upgrade` of 0.1.3 or earlier copies them, and its rollback restores them); `--donnees-pynab` lists the live data still in `/opt/pynab` (for `retrait-python.sh`). |
+| `nabz-upgrade` | The update (POSIX sh, as root, run by `nabweb-upgrade.service`): latest release via the API (HTTPS only), comparison with `/opt/nabz/VERSION`, download, **signature** of `SHA256SUMS` checked by the installed `nabweb-rs` and public key (`verify-signature`), archive checksum, archive refused if it contains a link, an absolute path or `..`, checksums of the contents, backup of the current version in `/var/backups/nabz-<old>` (readable by root only; the last two are kept; the data directory `/opt/nabz/donnees` is left out, and the rollback never empties it), installation, `nabweb-rs migrate`, restart of nabd-rs then nabz, nabweb stopped (its socket starts it again on demand), `nginx -t` and reload, then, last, nabz-wifi if it is enabled (never a switch from comitup: see below); then 20 s of monitoring (4 checks): nabd-rs, nabz, nabz-wifi if enabled, and `nabweb.socket` must be active at every check, without any automatic restart (`NRestarts`), and a request to `http://127.0.0.1/` through nginx must get an answer. Otherwise, it rolls back to the backup automatically: the data moved by the installation is first moved back to `/opt/pynab` with `mv` (`ramener`), NabBlockly's links rewritten back, and `tar` never writes in `/opt/pynab`. In practice, the upgrade that follows 0.1.3 is run by the `nabz-upgrade` of 0.1.3, which does not know about the move: its backup copies the listed data, and its rollback (which empties `/opt/nabz`) restores that copy; this script only moves data back when, at boot, it resumes an installation cut off after it was itself put in place. A marker (`/var/lib/nabz/upgrade-en-cours`) covers an interrupted installation (power cut, signal): the backup is restored at the next run or at boot (`nabz-upgrade reprendre`, via `nabz-upgrade-reprise.service`). Only one runs at a time (lock `/run/nabz-upgrade.lock`, root's alone, which `nabzctl restore` takes too). Log: `/var/lib/nabz/nabz-upgrade.log` (outside `/var/log`, which DietPi's RAMlog empties every hour; opened in append mode), ending with "Échec à l'étape n : …" after a failure. `nabz-upgrade verifier` (without root) gives the installed version and the latest published one (Upgrade page). |
 | `nabz-upgrade-reprise.service` | At boot (without the default dependencies, which made an ordering cycle with `nabweb.socket`; see `test-systemd.sh`), before nginx, the services (nabz-wifi included), their sockets and NabBlockly: recreates `/var/log/nginx` (DietPi's RAMlog) and restores the backup of an interrupted update. Replaces `nabweb-boot.service`. |
 | `signer-version.sh vX.Y.Z` | On the publisher's PC: signs and publishes the CI draft (see "Release signing"). |
 | `signature-versions.pub` | The releases' public key (Ed25519, PEM), shipped in the archive. |
@@ -357,7 +505,8 @@ Rollback: delete `"$D/nabz.conf"` and `systemctl restart postgresql`.
 ### PostgreSQL: from "trust" to "peer" on an existing rabbit
 
 `install.sh` sets new rabbits' access to "peer": only the system users nabz, nabweb and root
-(map `nabz` in `pg_ident.conf`) get into the `pynab` role, through the local socket, as nabz,
+(map `nabz` in `pg_ident.conf`) get into the `pynab` role, in the databases `pynab` and
+`pynab_restore` (that of a restoration of nabzctl in progress), through the local socket, as nabz,
 nabd-rs and nabweb-rs do (`host=/var/run/postgresql user=pynab dbname=pynab`). A rabbit
 installed with pynab is in `local all all trust`. To switch it to "peer" (not done
 automatically, to be done by hand once Python is removed, as root):
@@ -365,7 +514,7 @@ automatically, to be done by hand once Python is removed, as root):
 ```sh
 H=$(ls /etc/postgresql/*/main/pg_hba.conf); I=$(ls /etc/postgresql/*/main/pg_ident.conf)
 cp "$H" "$H.trust"
-sed -i '1i local   pynab   pynab   peer map=nabz' "$H"
+sed -i '1i local   pynab,pynab_restore   pynab   peer map=nabz' "$H"
 printf 'nabz nabz pynab\nnabz nabweb pynab\nnabz root pynab\n' >> "$I"
 sed -i -E 's/^(local +all +all +)trust$/\1peer/' "$H"
 systemctl reload postgresql

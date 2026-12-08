@@ -11,11 +11,11 @@ use std::time::Duration;
 use crate::auth::Auth;
 use crate::commands::{
     APPLI_TOOL, NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL, RELOAD,
-    TIMEZONE_TOOL, VOLUME_TOOL,
+    TIMEZONE_TOOL,
 };
 use crate::db::Database;
 use crate::nabd::Nabd;
-use crate::settings::Settings;
+use nabweb_settings::{Settings, volume};
 
 /// Socket of `nabweb.socket`, where nginx sends the requests.
 const SOCKET: &str = "/run/nabweb.sock";
@@ -56,8 +56,8 @@ fn sudo_commands() -> Vec<(Vec<&'static str>, &'static str)> {
         (NABBLOCKLY_START.to_vec(), NABWEB_RULES),
         (NABBLOCKLY_STOP.to_vec(), NABWEB_RULES),
         (NABBLOCKLY_RESTART.to_vec(), NABWEB_RULES),
-        (vec![VOLUME_TOOL], VOLUME_RULE),
-        (vec![VOLUME_TOOL, "50"], VOLUME_RULE),
+        (vec![volume::TOOL], VOLUME_RULE),
+        (vec![volume::TOOL, "50"], VOLUME_RULE),
         (vec![TIMEZONE_TOOL], NABWEB_RULES),
         (vec![APPLI_TOOL], NABWEB_RULES),
         (vec![PASSWORD_TOOL], PASSWORD_RULE),
@@ -194,7 +194,10 @@ mod tests {
         let sudo = root.join("sudo");
         std::fs::write(
             &sudo,
-            format!("#!/bin/sh\ncase \"$*\" in *{VOLUME_TOOL}*) exit 1;; esac\nexit 0\n"),
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *{}*) exit 1;; esac\nexit 0\n",
+                volume::TOOL
+            ),
         )?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755))?;

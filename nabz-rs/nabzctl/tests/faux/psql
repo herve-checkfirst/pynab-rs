@@ -1,0 +1,106 @@
+#!/bin/sh
+# Faux psql des tests de nabzctl : un PostgreSQL à états dans le dossier $1 (une base = un
+# dossier $1/bases/<nom>, son contenu dans « contenu », son commentaire dans « commentaire »).
+#  - sans PGUSER (l'administrateur) : joue, ligne par ligne, les seules instructions que
+#    nabzctl envoie (database.rs) ; une transaction (BEGIN … COMMIT) est jouée en entier au
+#    COMMIT, ou pas du tout ;
+#  - PGUSER=pynab : charge son entrée dans la base PGDATABASE (après le \restrict de nabzctl).
+# Une base citée dans $1/connectees refuse d'être renommée ; $1/connexions donne les connexions
+# à pynab. Tout ce qui est lu est noté dans $1/psql.log.
+set -eu
+r=$1
+b=$r/bases
+mkdir -p "$b"
+echec() {
+  echo "ERROR: $*" >&2
+  exit 3
+}
+if [ -n "${PGUSER:-}" ]; then
+  [ "$PGUSER" = pynab ] || echec "rôle $PGUSER"
+  [ -d "$b/$PGDATABASE" ] || echec "pas de base $PGDATABASE"
+  entree=$(cat)
+  printf '%s\n--\n' "$entree" >> "$r/psql.log"
+  case $entree in
+    '\restrict '*) ;;
+    *) echec "entrée sans \\restrict" ;;
+  esac
+  printf '%s\n' "$entree" | sed 1d >> "$b/$PGDATABASE/contenu"
+  if grep -q 'ERREUR SQL' "$b/$PGDATABASE/contenu"; then echec "erreur dans le dump"; fi
+  exit 0
+fi
+entree=$(cat)
+printf '%s\n--\n' "$entree" >> "$r/psql.log"
+nom() { printf '%s' "$1" | sed -n "s/.*datname = '\([^']*\)'.*/\1/p"; }
+transaction=""
+jouer() {
+  ligne=$1
+  case $ligne in
+    "SELECT 1 FROM pg_database WHERE"*) [ ! -d "$b/$(nom "$ligne")" ] || echo 1 ;;
+    "SELECT usename"*) cat "$r/connexions" 2>/dev/null || true ;;
+    "SELECT shobj_description"*) cat "$b/$(nom "$ligne")/commentaire" 2>/dev/null || true ;;
+    "SELECT pg_encoding_to_char"*) echo 'UTF8|C|C' ;;
+    "DROP DATABASE IF EXISTS "*)
+      base=${ligne#DROP DATABASE IF EXISTS }
+      rm -rf "$b/${base%;}"
+      ;;
+    "CREATE DATABASE "*)
+      base=${ligne#CREATE DATABASE }
+      base=${base%% *}
+      [ ! -d "$b/$base" ] || echec "la base $base existe"
+      mkdir "$b/$base"
+      : > "$b/$base/contenu"
+      ;;
+    "COMMENT ON DATABASE "*" IS NULL;")
+      base=${ligne#COMMENT ON DATABASE }
+      rm -f "$b/${base%% *}/commentaire"
+      ;;
+    "COMMENT ON DATABASE "*)
+      base=${ligne#COMMENT ON DATABASE }
+      texte=${base#* IS \'}
+      base=${base%% *}
+      [ -d "$b/$base" ] || echec "pas de base $base"
+      printf '%s\n' "${texte%\';}" > "$b/$base/commentaire"
+      ;;
+    # Réglages remis à zéro : rien à faire ici, la ligne est notée dans psql.log.
+    "ALTER DATABASE "*" RESET ALL;" | "ALTER DATABASE "*" WITH "*";" | "ALTER ROLE pynab "*"RESET ALL;")
+      base=${ligne#ALTER DATABASE }
+      case $ligne in "ALTER DATABASE "*) [ -d "$b/${base%% *}" ] || echec "pas de base ${base%% *}" ;; esac
+      ;;
+    "ALTER DATABASE "*" RENAME TO "*)
+      de=${ligne#ALTER DATABASE }
+      vers=${de#* RENAME TO }
+      de=${de%% *}
+      vers=${vers%;}
+      [ -d "$b/$de" ] || echec "pas de base $de"
+      [ ! -d "$b/$vers" ] || echec "la base $vers existe"
+      ! grep -qx "$de" "$r/connectees" 2>/dev/null || echec "la base $de est employée"
+      mv "$b/$de" "$b/$vers"
+      ;;
+    "") ;;
+    *) echec "instruction inconnue : $ligne" ;;
+  esac
+}
+printf '%s\n' "$entree" | while IFS= read -r ligne; do
+  case $ligne in
+    BEGIN\;) transaction=oui; rm -rf "$r/bases.tx"; cp -a "$b" "$r/bases.tx" ;;
+    COMMIT\;)
+      # Jouée sur une copie : remise en place d'un coup, ou rien.
+      vrai=$b
+      b=$r/bases.tx
+      while IFS= read -r instruction; do jouer "$instruction"; done < "$r/transaction"
+      rm -rf "$vrai.ancien" "$r/transaction"
+      mv "$vrai" "$vrai.ancien"
+      mv "$b" "$vrai"
+      rm -rf "$vrai.ancien"
+      b=$vrai
+      transaction=""
+      ;;
+    *)
+      if [ -n "$transaction" ]; then
+        printf '%s\n' "$ligne" >> "$r/transaction"
+      else
+        jouer "$ligne"
+      fi
+      ;;
+  esac
+done

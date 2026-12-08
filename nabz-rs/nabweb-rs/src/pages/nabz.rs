@@ -16,8 +16,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::app::{App, AppError, json_error, json_ok};
-use crate::commands::VOLUME_TOOL;
 use crate::nabd::NabdError;
+use nabweb_settings::volume;
 
 const SOUND_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
 /// nabd answers a command at the end of the sound: the answer is not
@@ -30,15 +30,6 @@ const SHUTDOWN_MODES: [&str; 2] = ["shutdown", "reboot"];
 const LOCAL_ADDRESSES: [&str; 2] = ["127.0.0.1", "::1"];
 /// Listing the folders reads every sound (seconds on a Pi Zero).
 const FOLDERS_CACHE: Duration = Duration::from_secs(600);
-
-/// Volume printed by nabz-volume (0-100).
-pub fn parse_volume(output: &str) -> Option<u8> {
-    let digits = output.trim();
-    if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    digits.parse().ok().filter(|volume| *volume <= 100)
-}
 
 /// A sound or a folder of sounds as nabd names them (`app/…/file.mp3`),
 /// never outside the sounds (no `..`).
@@ -208,10 +199,10 @@ fn json_body(body: &[u8]) -> Map<String, Value> {
 /// reboot), or None if the tool is missing, stuck or fails.
 async fn run_volume_tool(app: &App, value: Option<u8>) -> Option<u8> {
     let value = value.map(|value| value.to_string());
-    let mut command = vec![VOLUME_TOOL];
+    let mut command = vec![volume::TOOL];
     command.extend(value.as_deref());
     match app.privileged.run(&command, None).await {
-        Ok(output) => parse_volume(&output),
+        Ok(output) => volume::parse(&output),
         Err(error) => {
             tracing::warn!("volume: {error:#}");
             None
@@ -358,16 +349,6 @@ mod tests {
     use crate::nabd::tests::fake_nabd;
     use axum::body::Body;
     use axum::extract::Request;
-
-    #[test]
-    fn volumes() {
-        assert_eq!(parse_volume("42\n"), Some(42));
-        assert_eq!(parse_volume(" 100 "), Some(100));
-        assert_eq!(parse_volume("101"), None);
-        assert_eq!(parse_volume("0042"), None);
-        assert_eq!(parse_volume("-1"), None);
-        assert_eq!(parse_volume(""), None);
-    }
 
     #[test]
     fn sound_paths() {

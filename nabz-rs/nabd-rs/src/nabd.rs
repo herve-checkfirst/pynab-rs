@@ -29,8 +29,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -52,6 +52,9 @@ const DEFAULT_RFID_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LINE: usize = 1 << 20;
 /// Lines waiting to be written to a service, at most.
 const OUTGOING_CAPACITY: usize = 256;
+/// Most infos one connection may hold: a service that sends ever new
+/// `info_id`s cannot fill the memory of nabd (refused: `MalformedPacket`).
+const MAX_INFOS_PER_CONNECTION: usize = 64;
 const CYAN: leds::Rgb = (0, 255, 255);
 const MAGENTA: leds::Rgb = (255, 0, 255);
 const WHITE: leds::Rgb = (255, 255, 255);
@@ -351,13 +354,25 @@ struct Interactive {
     cancel: CancellationToken,
 }
 
+/// An info animation set by a service.
+#[derive(Clone)]
+struct Info {
+    id: String,
+    /// The connection that set it last.
+    owner: ConnectionId,
+    animation: Value,
+}
+
 struct Shared {
     state: State,
     connections: BTreeMap<ConnectionId, Connection>,
     interactive: Option<Interactive>,
     queue: VecDeque<Queued>,
-    /// Info animations by id, in arrival order (kept across connections).
-    info: Vec<(String, Value)>,
+    /// Info animations by id, in arrival order, with the connection that
+    /// set each one: removed when that connection closes (a service that
+    /// stops takes its infos with it; one that reconnects sends them
+    /// again).
+    info: Vec<Info>,
     /// Ear positions in idle mode.
     ears: [Option<u8>; 2],
     playing: Option<Playing>,
@@ -685,7 +700,7 @@ impl Nabd {
             }
             drop(idle);
             if state == State::Idle && !info.is_empty() {
-                for (_, animation) in &info {
+                for Info { animation, .. } in &info {
                     if perform::play_info(&self.hw, animation, &self.wake).await {
                         break;
                     }
@@ -1016,25 +1031,66 @@ impl Nabd {
                 }
                 Some(_) => {}
             }
-            if !fields.contains_key("colors") {
+            let Some(colors) = fields.get("colors") else {
                 return Err("Missing required colors slot in animation");
-            }
+            };
+            nabclient::colours::check_info_colours(colors)?;
             Ok((id, Some(animation.clone())))
         })();
         match checked {
             Err(message) => self.respond(Some(&packet), malformed(message), connection),
             Ok((id, animation)) => {
-                {
+                let full = {
                     let mut shared = self.shared();
-                    let position = shared.info.iter().position(|(known, _)| *known == id);
+                    let position = shared.info.iter().position(|info| info.id == id);
+                    let held = |shared: &Shared| {
+                        shared
+                            .info
+                            .iter()
+                            .filter(|info| info.owner == connection)
+                            .count()
+                    };
                     match (animation, position) {
-                        (Some(animation), Some(index)) => shared.info[index].1 = animation,
-                        (Some(animation), None) => shared.info.push((id, animation)),
+                        (Some(animation), Some(index)) => {
+                            // Taken over: one more for this connection.
+                            if shared.info[index].owner != connection
+                                && held(&shared) >= MAX_INFOS_PER_CONNECTION
+                            {
+                                true
+                            } else {
+                                shared.info[index] = Info {
+                                    id,
+                                    owner: connection,
+                                    animation,
+                                };
+                                false
+                            }
+                        }
+                        (Some(animation), None) => {
+                            if held(&shared) >= MAX_INFOS_PER_CONNECTION {
+                                true
+                            } else {
+                                shared.info.push(Info {
+                                    id,
+                                    owner: connection,
+                                    animation,
+                                });
+                                false
+                            }
+                        }
                         (None, Some(index)) => {
                             shared.info.remove(index);
+                            false
                         }
-                        (None, None) => {}
+                        (None, None) => false,
                     }
+                };
+                if full {
+                    let message = format!(
+                        "Too many infos for this connection ({MAX_INFOS_PER_CONNECTION} at most)"
+                    );
+                    self.respond(Some(&packet), malformed(&message), connection);
+                    return;
                 }
                 self.respond(Some(&packet), status("ok"), connection);
                 self.wake.notify_one();
@@ -1609,7 +1665,8 @@ impl Nabd {
             .ears
             .move_both(SLEEP_EAR_POSITION, SLEEP_EAR_POSITION)
             .await;
-        let command = if reboot { "/sbin/reboot" } else { "/sbin/halt" };
+        let power = self.hw.power;
+        let command = if reboot { power.reboot } else { power.halt };
         tracing::info!(command, "system command");
         if let Err(error) = tokio::process::Command::new(command).status().await {
             tracing::error!(%error, command, "system command");
@@ -1618,9 +1675,14 @@ impl Nabd {
 
     // ---- Connections.
 
-    pub async fn serve(self: Arc<Self>, stream: TcpStream) {
+    /// Serves one connection: TCP (127.0.0.1:10543), or the Unix socket of
+    /// the third-party services (`nabclient::APPLIS_SOCKET`).
+    pub async fn serve<S>(self: Arc<Self>, stream: S)
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
         let connection = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (reader, mut writer) = stream.into_split();
+        let (reader, mut writer) = tokio::io::split(stream);
         let (sender, mut outgoing) = mpsc::channel::<String>(OUTGOING_CAPACITY);
         tokio::spawn(async move {
             while let Some(line) = outgoing.recv().await {
@@ -1683,6 +1745,12 @@ impl Nabd {
             shared
                 .queue
                 .retain(|queued| queued.connection != connection || is_sleep(&queued.packet));
+            // Its infos go with it.
+            let infos = shared.info.len();
+            shared.info.retain(|info| info.owner != connection);
+            if shared.info.len() != infos {
+                self.wake.notify_one();
+            }
             shared.interactive_connection() == Some(connection)
         };
         if was_interactive {
@@ -1804,18 +1872,57 @@ async fn internet_connection() -> bool {
     false
 }
 
-/// Listens to the services until SIGTERM or SIGINT.
-pub async fn listen(nabd: Arc<Nabd>, listener: TcpListener) -> Result<()> {
+/// The Unix socket of the third-party services (`nabclient::APPLIS_SOCKET`):
+/// their units close the loopback to them (no other local port, SSH or
+/// PostgreSQL among them), this is how they reach nabd. Open to every
+/// program of the rabbit, as the TCP port is. `None` (logged) if it cannot
+/// be made: nabd serves on TCP all the same.
+pub fn applis_listener(path: &std::path::Path) -> Option<UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
+    // A socket left by a previous run, or nothing.
+    let _ = std::fs::remove_file(path);
+    let made = UnixListener::bind(path).and_then(|listener| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
+        Ok(listener)
+    });
+    match made {
+        Ok(listener) => Some(listener),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "socket of the third-party services");
+            None
+        }
+    }
+}
+
+/// Listens to the services until SIGTERM or SIGINT: on TCP, and on the
+/// Unix socket of the third-party services if there is one.
+pub async fn listen(
+    nabd: Arc<Nabd>,
+    listener: TcpListener,
+    applis: Option<UnixListener>,
+) -> Result<()> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     loop {
+        let from_applis = async {
+            match &applis {
+                Some(applis) => applis.accept().await.map(|(stream, _)| stream),
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     tokio::spawn(Arc::clone(&nabd).serve(stream));
                 }
                 Err(error) => tracing::warn!(%error, "accept"),
+            },
+            accepted = from_applis => match accepted {
+                Ok(stream) => {
+                    tokio::spawn(Arc::clone(&nabd).serve(stream));
+                }
+                Err(error) => tracing::warn!(%error, "accept (third-party services)"),
             },
             _ = terminate.recv() => return Ok(()),
             _ = interrupt.recv() => return Ok(()),
@@ -1853,20 +1960,23 @@ mod tests {
             let base = tempfile::tempdir()?;
             let micro =
                 crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
-            Daemon::start_full(kws, micro, base).await
+            Daemon::start_full(kws, micro, base, None).await
         }
 
+        /// The sounds and choreographies in `data_dir` instead of an empty
+        /// folder.
         async fn start_full(
             kws: Option<Kws>,
             micro: Micro,
             base: tempfile::TempDir,
+            data_dir: Option<&std::path::Path>,
         ) -> Result<Daemon> {
             let model = Model {
                 name: "",
                 sound_card: String::new(),
             };
             let nabd = Nabd::build(
-                Hardware::for_tests(base.path()),
+                Hardware::for_tests(data_dir.unwrap_or(base.path())),
                 None,
                 model,
                 None,
@@ -2109,6 +2219,163 @@ mod tests {
         Ok(())
     }
 
+    /// The infos of a connection that closes are removed (pynab kept them
+    /// for ever: a service stopped left its LEDs on); those of the other
+    /// connections stay, and an info taken over by another connection
+    /// stays with it.
+    #[tokio::test]
+    async fn infos_d_une_connexion_fermee_retirees() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let info = |id: &str| {
+            json!({
+                "type": "info", "request_id": id, "info_id": id,
+                "animation": {"tempo": 25, "colors": [{"left": "ff0000"}]},
+            })
+        };
+        let ids = || -> Vec<String> {
+            daemon
+                .nabd
+                .shared()
+                .info
+                .iter()
+                .map(|info| info.id.clone())
+                .collect()
+        };
+        let mut kept = Service::connect(&daemon).await?;
+        kept.send(info("meteo")).await?;
+        kept.response("meteo").await?;
+        let mut gone = Service::connect(&daemon).await?;
+        gone.send(info("clignote")).await?;
+        gone.response("clignote").await?;
+        // Taken over by the other connection: it stays with that one.
+        gone.send(info("meteo")).await?;
+        gone.response("meteo").await?;
+        kept.send(info("meteo")).await?;
+        kept.response("meteo").await?;
+        assert_eq!(ids(), ["meteo", "clignote"]);
+        drop(gone);
+        daemon.wait_connections(1).await?;
+        assert_eq!(ids(), ["meteo"]);
+        drop(kept);
+        daemon.wait_connections(0).await?;
+        assert!(ids().is_empty());
+        Ok(())
+    }
+
+    /// The Unix socket of the third-party services: made open to all (a
+    /// socket left there replaced), served as the TCP port is.
+    #[tokio::test]
+    async fn socket_des_services_tiers() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let daemon = Daemon::start().await?;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("nabd-applis.sock");
+        std::fs::write(&path, "")?;
+        let listener = applis_listener(&path).context("listener")?;
+        let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o666);
+        let served = Arc::clone(&daemon.nabd);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(Arc::clone(&served).serve(stream));
+            }
+        });
+        let (reader, mut writer) = tokio::net::UnixStream::connect(&path).await?.into_split();
+        let mut lines = BufReader::new(reader).lines();
+        let greeting = tokio::time::timeout(PATIENCE, lines.next_line())
+            .await??
+            .context("closed")?;
+        assert_eq!(serde_json::from_str::<Value>(&greeting)?["type"], "state");
+        writer
+            .write_all(b"{\"type\":\"info\",\"request_id\":\"u\",\"info_id\":\"unix\",\"animation\":{\"tempo\":25,\"colors\":[{\"left\":\"ff0000\"}]}}\r\n")
+            .await?;
+        let answer = tokio::time::timeout(PATIENCE, lines.next_line())
+            .await??
+            .context("closed")?;
+        assert_eq!(serde_json::from_str::<Value>(&answer)?["status"], "ok");
+        // A folder that does not exist: no socket, nabd goes on.
+        assert!(applis_listener(&directory.path().join("absent/x.sock")).is_none());
+        Ok(())
+    }
+
+    /// A connection holds MAX_INFOS_PER_CONNECTION infos at most: one more
+    /// is refused (`MalformedPacket`), nothing changed; one replaced or
+    /// removed is still accepted, and another connection is not limited.
+    #[tokio::test]
+    async fn infos_bornees_par_connexion() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let info = |id: &str| {
+            json!({
+                "type": "info", "request_id": id, "info_id": id,
+                "animation": {"tempo": 25, "colors": [{"left": "ff0000"}]},
+            })
+        };
+        let mut greedy = Service::connect(&daemon).await?;
+        for index in 0..MAX_INFOS_PER_CONNECTION {
+            let id = format!("i{index}");
+            greedy.send(info(&id)).await?;
+            assert_eq!(greedy.response(&id).await?["status"], "ok", "{id}");
+        }
+        greedy.send(info("de-trop")).await?;
+        let refused = greedy.response("de-trop").await?;
+        assert_eq!(refused["status"], "error");
+        assert_eq!(refused["class"], "MalformedPacket");
+        assert_eq!(daemon.nabd.shared().info.len(), MAX_INFOS_PER_CONNECTION);
+        // Replaced, removed then added again: accepted.
+        greedy.send(info("i0")).await?;
+        assert_eq!(greedy.response("i0").await?["status"], "ok");
+        greedy
+            .send(json!({"type": "info", "request_id": "retrait", "info_id": "i1"}))
+            .await?;
+        assert_eq!(greedy.response("retrait").await?["status"], "ok");
+        greedy.send(info("de-trop")).await?;
+        assert_eq!(greedy.response("de-trop").await?["status"], "ok");
+        // Taking over the info of another connection counts too.
+        let mut other = Service::connect(&daemon).await?;
+        other.send(info("autre")).await?;
+        assert_eq!(other.response("autre").await?["status"], "ok");
+        greedy.send(info("autre")).await?;
+        assert_eq!(greedy.response("autre").await?["class"], "MalformedPacket");
+        Ok(())
+    }
+
+    /// The colours of an info: `rrggbb`, `#rrggbb`, `0xrrggbb`, or off
+    /// (`null`, `""`); anything else is refused (`MalformedPacket`), not
+    /// shown black.
+    #[tokio::test]
+    async fn couleurs_des_infos() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        let info = |id: &str, colour: Value| {
+            json!({
+                "type": "info", "request_id": id, "info_id": "essai",
+                "animation": {"tempo": 25, "colors": [{"left": colour, "center": "00ff00"}]},
+            })
+        };
+        for (id, colour) in [
+            ("nu", json!("ff0000")),
+            ("diese", json!("#ff0000")),
+            ("prefixe", json!("0xff0000")),
+            ("nul", Value::Null),
+            ("vide", json!("")),
+        ] {
+            service.send(info(id, colour)).await?;
+            assert_eq!(service.response(id).await?["status"], "ok", "{id}");
+        }
+        for (id, colour) in [
+            ("palette", json!(15)),
+            ("nom", json!("orange")),
+            ("trop-long", json!("1000000")),
+            ("court", json!("#fff")),
+        ] {
+            service.send(info(id, colour)).await?;
+            let answer = service.response(id).await?;
+            assert_eq!(answer["status"], "error", "{id}");
+            assert_eq!(answer["class"], "MalformedPacket", "{id}");
+        }
+        Ok(())
+    }
+
     /// A service subscribed to the voice commands and the button.
     async fn voice_listener(daemon: &Daemon) -> Result<Service> {
         let mut service = Service::connect(daemon).await?;
@@ -2326,7 +2593,7 @@ mod tests {
     async fn slow_takes(delay: &str) -> Result<Daemon> {
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake_slow(base.path(), delay)?;
-        Daemon::start_full(None, micro, base).await
+        Daemon::start_full(None, micro, base, None).await
     }
 
     #[tokio::test]
@@ -2605,6 +2872,124 @@ mod tests {
             .context("no connection")?;
         closing.cancel();
         daemon.wait_connections(0).await
+    }
+
+    /// The packet files of pynab_cli (`nabaztag -c`, copied in
+    /// nabzctl/tests/pynab_cli), played as `nabzctl send` plays them, with
+    /// the sounds and choreographies of the repository: every sound and
+    /// choreography they name exists; every packet is answered; every
+    /// answer is `ok`, but the commands, whose sounds the test hardware
+    /// cannot play (SoundError: the packet was accepted, the sound not
+    /// played), and gestalt, answered with the state. The shutdown of reboot.json and shutdown.json runs `true`
+    /// (see `Hardware::for_tests`). Then the effect of ears.json, and of
+    /// the sleep and wakeup of nabzctl.
+    #[tokio::test]
+    async fn fichiers_de_pynab_cli() -> Result<()> {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let folder = manifest.join("../nabzctl/tests/pynab_cli");
+        let data_dir = manifest.join("../../donnees");
+        let mut files: Vec<_> = std::fs::read_dir(&folder)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<std::io::Result<_>>()?;
+        files.retain(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        });
+        files.sort();
+        assert_eq!(files.len(), 22, "{}", folder.display());
+        let start = || async {
+            let base = tempfile::tempdir()?;
+            let micro =
+                crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+            Daemon::start_full(None, micro, base, Some(&data_dir)).await
+        };
+        for file in &files {
+            let name = file.display();
+            let script = nabclient::script::parse(&std::fs::read_to_string(file)?)?;
+            for packet in script.iter().filter(|packet| packet["type"] == "command") {
+                for item in packet["sequence"].as_array().into_iter().flatten() {
+                    let audio: Vec<&str> = match &item["audio"] {
+                        Value::String(audio) => vec![audio],
+                        Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
+                        _ => Vec::new(),
+                    };
+                    for audio in audio {
+                        let found = crate::resources::find(
+                            &data_dir,
+                            "sounds",
+                            crate::config::DEFAULT_LOCALE,
+                            audio,
+                        );
+                        assert!(found.is_some(), "{name}: sound {audio} not found");
+                    }
+                    if let Some(chor) = item["choreography"].as_str()
+                        && !chor.starts_with("urn:x-chor:")
+                        && !chor.starts_with("data:")
+                    {
+                        let found = crate::resources::find(
+                            &data_dir,
+                            "choreographies",
+                            crate::config::DEFAULT_LOCALE,
+                            chor,
+                        );
+                        assert!(found.is_some(), "{name}: choreography {chor} not found");
+                    }
+                }
+            }
+            // A rabbit of its own for each file: reboot.json stops it.
+            let daemon = start().await?;
+            let mut packets = nabclient::Packets::connect(&daemon.address.to_string()).await?;
+            if file.ends_with("ears.json") {
+                // Away from where ears.json ends, to see it move them.
+                packets
+                    .send(&json!({"type": "ears", "left": 7, "right": 9}))
+                    .await?;
+            }
+            let outcome = tokio::time::timeout(
+                Duration::from_secs(120),
+                nabclient::script::play(&mut packets, &script, None, |_| {}),
+            )
+            .await??;
+            assert!(
+                outcome.unanswered.is_empty(),
+                "{name}: {:?}",
+                outcome.unanswered
+            );
+            assert_eq!(outcome.responses.len(), script.len(), "{name}");
+            // Answers come in their order of execution, a request_id
+            // may be shared by several packets: each answer is judged
+            // alone. With a status: ok, or a sound not played (only a
+            // command plays sounds); without: the state (gestalt).
+            for response in &outcome.responses {
+                match response.get("status") {
+                    Some(status) => assert!(
+                        status == "ok" || response["class"] == "SoundError",
+                        "{name}: refused: {response}"
+                    ),
+                    None => assert!(response["state"].is_string(), "{name}: {response}"),
+                }
+            }
+            if file.ends_with("ears.json") {
+                assert_eq!(daemon.nabd.shared().ears, [Some(0), Some(0)], "{name}");
+            }
+        }
+        // nabzctl sleep and wakeup.
+        let daemon = start().await?;
+        let mut packets = nabclient::Packets::connect(&daemon.address.to_string()).await?;
+        for (packet, state) in [("sleep", State::Asleep), ("wakeup", State::Idle)] {
+            let script = vec![json!({"type": packet, "request_id": packet})];
+            let outcome =
+                nabclient::script::play(&mut packets, &script, Some(PATIENCE), |_| {}).await?;
+            assert_eq!(outcome.responses.len(), 1, "{packet}");
+            assert_eq!(outcome.responses[0]["status"], "ok", "{packet}");
+            // nabd answers, then changes its state.
+            let deadline = tokio::time::Instant::now() + PATIENCE;
+            while daemon.nabd.state() != state && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!(daemon.nabd.state(), state, "{packet}");
+        }
+        Ok(())
     }
 
     #[test]

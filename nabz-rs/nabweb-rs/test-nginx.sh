@@ -1,14 +1,17 @@
 #!/bin/sh
 # Test du site nginx du lapin (nginx-site.conf) pour les applications tierces, dans Docker, avec
 # nginx 1.18 (celui de Raspbian 11, avec auth_request) : un faux nabweb-rs (/session : 204 et
-# X-Nabz-Locale avec le cookie « bon », 401 sinon, et seulement en GET) et une fausse application
+# X-Nabz-Locale avec le cookie « bon » pour les applications livrées « essai » et « autre », 403
+# pour une autre, 401 sans le cookie, et seulement en GET) et une fausse application
 # (qui renvoie ce qu'elle reçoit, et essaie de poser un cookie, une redirection interne et sa
 # propre politique de sécurité) sont servis par le même nginx, sur leurs sockets unix. Vérifie :
 # la page de connexion sans session, l'adresse transmise telle quelle, la langue posée par nginx
 # (un en-tête du navigateur est remplacé), le cookie de session non transmis, Set-Cookie et
 # X-Accel-Redirect de l'application ignorés, les deux politiques de sécurité, le POST, la
-# redirection sans barre finale, 502 pour une application absente, les noms refusés (vers
-# nabweb-rs), /applis-session interne.
+# redirection sans barre finale, 502 pour une application absente, 403 pour une application
+# non livrée avec nabz (nom normalisé par nginx, en-tête du navigateur remplacé), les noms
+# refusés (vers nabweb-rs), /applis-session interne ; l'installation depuis une adresse va à nabweb-rs, attendue
+# plus longtemps que le délai par défaut (60 s).
 #
 #   nabz-rs/nabweb-rs/test-nginx.sh
 set -eu
@@ -34,8 +37,11 @@ http {
     listen unix:/run/nabweb.sock;
     location = /session {
       if ($request_method != GET) { return 405; }
-      if ($cookie_nabweb_session = "bon") { add_header X-Nabz-Locale en_US; return 204; }
-      return 401;
+      if ($cookie_nabweb_session != "bon") { return 401; }
+      # Livrées avec nabz : essai et autre (absente) ; les autres, 403.
+      if ($http_x_nabz_appli !~ "^(essai|autre)$") { return 403; }
+      add_header X-Nabz-Locale en_US;
+      return 204;
     }
     location = /secret { return 200 "secret de nabweb"; }
     location / { return 200 "nabweb $request_uri"; }
@@ -99,6 +105,18 @@ demande "Content-Security-Policy: frame-ancestors 'none'" "politique de nginx au
   -b nabweb_session=bon $a/applis/autre/
 demande "[301 $a/applis/essai/]" "sans barre finale : redirection" -b nabweb_session=bon $a/applis/essai
 demande "[502" "application absente : 502" -b nabweb_session=bon $a/applis/autre/
+demande "[403" "application non livrée avec nabz : refusée" -b nabweb_session=bon $a/applis/externe/
+demande "[403" "nom normalisé par nginx avant /session" -b nabweb_session=bon --path-as-is \
+  $a/applis/essai/../externe/
+demande "[403" "X-Nabz-Appli du navigateur remplacé" -b nabweb_session=bon -H 'X-Nabz-Appli: essai' \
+  $a/applis/externe/
 demande "nabweb /applis/Essai/ [200" "nom invalide : pas une application" -b nabweb_session=bon $a/applis/Essai/
 demande "[404" "/applis-session interne" $a/applis-session
+demande "nabweb /services/externes [200" "installation depuis une adresse : vers nabweb-rs" \
+  -b nabweb_session=bon -X POST -d 'action=check' $a/services/externes
+if nginx -T 2>/dev/null | sed -n '/location = \/services\/externes/,/}/p' | grep -q 'proxy_read_timeout 240s;'; then
+  reussis=$((reussis + 1)); echo "ok   installation depuis une adresse : attendue 240 s"
+else
+  echo "ÉCHEC installation depuis une adresse : proxy_read_timeout"; exit 1
+fi
 echo "$reussis vérifications réussies"

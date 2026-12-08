@@ -2,6 +2,7 @@
 //! Django's `nabweb` page by page (see README.md).
 
 mod app;
+mod appli_tool;
 mod applis;
 mod auth;
 #[cfg(test)]
@@ -10,6 +11,8 @@ mod check;
 mod commands;
 mod dates;
 mod db;
+mod externes;
+mod fetch;
 mod files;
 mod http;
 mod i18n;
@@ -20,8 +23,8 @@ mod pages;
 mod po;
 mod server;
 mod services;
-mod settings;
 mod signature;
+mod ssh;
 mod units;
 
 use std::net::SocketAddr;
@@ -62,6 +65,26 @@ enum Command {
         /// The 64 raw bytes of the signature (`openssl pkeyutl -sign -rawin`).
         signature: PathBuf,
     },
+    /// Verify the publication of a third-party application in FOLDER
+    /// (SHA256SUMS, SHA256SUMS.sig, auteur.pub and the archive) as the
+    /// rabbit does before installing it, and show what would be installed.
+    /// Reads no settings.
+    VerifyAppli {
+        /// The folder of the publication.
+        folder: PathBuf,
+    },
+    /// Run as root by the tool nabweb-appli (sudo, systemd-run): start,
+    /// stop, install or uninstall a third-party application, switch SSH or
+    /// a setting; `recover-all` at boot (docs/applications-tierces.md).
+    /// Reads no settings.
+    #[command(hide = true)]
+    AppliTool {
+        /// start, stop, install, reinstall, uninstall, recover-all, ssh,
+        /// install_from_address or private_addresses.
+        action: String,
+        /// A name, on/off or yes/no; none for recover-all.
+        argument: Option<String>,
+    },
     /// Set the password of the interface (as root on the rabbit).
     Password {
         /// Hash file (default: NABWEB_PASSWORD_FILE, else /etc/pynab/nabweb-password).
@@ -78,14 +101,22 @@ fn main() -> Result<()> {
         )
         .init();
     // The settings are read only by the commands that use them:
-    // verify-signature runs with nothing configured (nabz-upgrade).
-    let settings = settings::Settings::from_env;
+    // verify-signature runs with nothing configured (nabz-upgrade), and so
+    // do verify-appli and appli-tool (as root: nothing from the
+    // environment).
+    let settings = nabweb_settings::Settings::from_env;
     match Cli::parse().command {
         Some(Command::VerifySignature {
             key,
             file,
             signature,
         }) => signature::run(&key, &file, &signature),
+        Some(Command::VerifyAppli { folder }) => externes::verify_folder(&folder),
+        // Its exit code, its error written without panicking (its outputs
+        // may be closed).
+        Some(Command::AppliTool { action, argument }) => {
+            std::process::exit(appli_tool::main(&action, argument.as_deref()))
+        }
         Some(Command::Password { file }) => {
             auth::set_password(&file.unwrap_or(settings()?.password_file))
         }
@@ -102,7 +133,7 @@ fn main() -> Result<()> {
     }
 }
 
-fn run(settings: settings::Settings, listen: Option<SocketAddr>) -> Result<()> {
+fn run(settings: nabweb_settings::Settings, listen: Option<SocketAddr>) -> Result<()> {
     let auth = auth::Auth::load(&settings.secret_key_file, &settings.password_file)?;
     if auth.password_hash().is_none() {
         tracing::warn!("no password set: run `nabweb-rs password`");

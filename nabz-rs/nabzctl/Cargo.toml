@@ -1,0 +1,41 @@
+[package]
+name = "nabzctl"
+version = "1.2.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Outil d'administration du Nabaztag en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# env: --host from NABZCTL_HOST.
+clap = { workspace = true, features = ["env"] }
+fastrand.workspace = true
+# Compression of the backups: already in Cargo.lock (tract), pure Rust.
+flate2 = "1"
+# The date of a backup (UTC, no time zone database needed).
+jiff.workspace = true
+nabclient = { path = "../nabclient" }
+# The settings of nabweb-rs (secret key, password, database, data directory,
+# volume tool), without nabweb-rs itself.
+nabweb-settings = { path = "../nabweb-settings" }
+# fs: the walk of the written folders without following links, free space,
+# the lock; process: the effective user, the cut of the tests (SIGKILL).
+rustix = { workspace = true, features = ["fs", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+# The signals caught during a restoration (a flag, not the death of nabzctl).
+signal-hook = { version = "0.3", default-features = false }
+# The backups; already in Cargo.lock (tract). Without xattr: neither saved
+# nor restored.
+tar = { version = "0.4", default-features = false }
+# The private folder and file of a backup being written.
+tempfile.workspace = true
+# process: ssh (--host); the workspace already gives signal (Ctrl+C of monitor),
+# time, macros and io-util.
+tokio = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

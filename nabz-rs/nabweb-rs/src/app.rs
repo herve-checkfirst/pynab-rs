@@ -26,11 +26,11 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, birthdays, books, choreographies, clock, eightball, frequency, help, home, login,
-    mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, system, tags, telegram,
-    upgrade, weather,
+    applis, birthdays, books, choreographies, clock, eightball, externes, frequency, help, home,
+    login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, ssh, system, tags,
+    telegram, upgrade, weather,
 };
-use crate::settings::Settings;
+use nabweb_settings::Settings;
 
 /// Pages reachable without logging in: the login page, the shutdown
 /// webhook of the NFC tag, which only answers the rabbit itself, the
@@ -62,9 +62,17 @@ pub struct App {
     pub http: reqwest::Client,
     /// The last version published (Upgrade page).
     pub releases: upgrade::ReleaseCache,
-    /// Held while an action of the cards of nabblockly and of the
-    /// third-party applications runs: they run one after the other.
+    /// Held while an action of the cards that start and stop units runs
+    /// (nabblockly, the third-party applications, the installation from an
+    /// address, SSH): one after the other, the state read before an action
+    /// still true when it runs.
     pub unit_actions: tokio::sync::Mutex<()>,
+    /// A publication of a third-party application verified, waiting for
+    /// its confirmation (Services page); no await while it is held.
+    pub pending_install: std::sync::Mutex<Option<externes::Pending>>,
+    /// One verification of a publication at a time (up to 48 MiB in
+    /// memory on a rabbit of 512 MiB).
+    pub verifying: tokio::sync::Semaphore,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
@@ -82,6 +90,8 @@ impl App {
             http: crate::http::client(),
             releases: upgrade::ReleaseCache::default(),
             unit_actions: tokio::sync::Mutex::new(()),
+            pending_install: std::sync::Mutex::new(None),
+            verifying: tokio::sync::Semaphore::new(1),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             settings,
@@ -104,6 +114,18 @@ impl App {
         })
     }
 
+    /// Language and CSRF token of a card that reads nothing of the
+    /// database (installation from an address, SSH): the locale of the
+    /// rabbit, French if the database does not answer.
+    pub async fn card_without_database(&self, session: &Session) -> Card {
+        let locale = page_locale(self).await;
+        Card {
+            lang: Lang::of_locale(&locale),
+            csrf_token: self.auth.csrf_token(session),
+            locale,
+        }
+    }
+
     /// What the base template needs.
     pub fn page(&self, locale: &str, session: &Session, path: &'static str) -> Page {
         let root = &self.settings.static_dir;
@@ -123,12 +145,18 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(home::index).post(home::set_locale))
         .route("/services/", get(home::services))
-        // New in nabweb-rs: the third-party applications.
+        // Not in Django's nabweb: the third-party applications (nabz 1.0),
+        // installing one from an address and SSH (nabz 1.2).
         .route(
             "/services/applis/{name}",
             get(applis::card).post(applis::act),
         )
         .route("/session", get(applis::session))
+        .route(
+            "/services/externes",
+            get(externes::card).post(externes::act),
+        )
+        .route("/system-info/ssh", get(ssh::card).post(ssh::act))
         // Django's APPEND_SLASH.
         .route(
             "/services",

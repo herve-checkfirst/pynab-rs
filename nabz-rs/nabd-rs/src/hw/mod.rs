@@ -23,6 +23,23 @@ pub struct Hardware {
     /// Where the sounds and choreographies are looked for
     /// ([`crate::resources::DATA_DIR`] on the rabbit).
     pub data_dir: PathBuf,
+    /// What a `shutdown` packet runs.
+    pub power: Power,
+}
+
+/// The programs that halt and reboot the system (`shutdown` packet).
+#[derive(Debug, Clone, Copy)]
+pub struct Power {
+    pub halt: &'static str,
+    pub reboot: &'static str,
+}
+
+impl Power {
+    /// Those of the rabbit.
+    pub const SYSTEM: Power = Power {
+        halt: "/sbin/halt",
+        reboot: "/sbin/reboot",
+    };
 }
 
 impl Hardware {
@@ -38,6 +55,11 @@ impl Hardware {
             sound: Sound::with_programs(&["false"], &["false"]),
             locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
             data_dir: data_dir.to_path_buf(),
+            // Never the machine of the tests.
+            power: Power {
+                halt: "true",
+                reboot: "true",
+            },
         }
     }
 

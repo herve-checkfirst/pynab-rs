@@ -1,0 +1,24 @@
+{#- Card of an application installed from an address whose update was cut (pages/applis.rs,
+    applis::incomplete): its previous version is kept aside; the next boot puts it back. Its
+    buttons are handled by the script of the Services page (class unit-card). #}
+<div class="card unit-card" id="appli-{{ name }}-settings">
+  <form action="/services/applis/{{ name }}">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title"><code>{{ name }}</code></h5>
+    </div>
+    <div class="card-body">
+      <p class="text-danger">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+      {%- if confirm %}
+      <div class="alert alert-warning mb-0" role="alert">
+        <button type="button" class="btn btn-danger action-button" data-action="confirm-uninstall">{{ lang.t("Uninstall") }}</button>
+        <button type="button" class="btn btn-outline-secondary action-button" data-action="cancel">{{ lang.t("Cancel") }}</button>
+      </div>
+      {%- else %}
+      <button type="button" class="btn btn-outline-danger action-button" data-action="uninstall">{{ lang.t("Uninstall") }}</button>
+      {%- endif %}
+    </div>
+  </form>
+</div>

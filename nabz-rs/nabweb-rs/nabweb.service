@@ -22,3 +22,7 @@ ExecStart=/opt/nabz/bin/nabweb-rs serve
 # Arrêt pour inactivité : sortie normale, pas de redémarrage.
 Restart=on-failure
 RestartSec=1
+# Mémoire : la vérification d'une publication (installation depuis une adresse) en prend le plus,
+# jusqu'à une soixantaine de Mio (archive de 16 Mio et son contenu de 32 Mio au plus ; mesuré :
+# 44 Mio pour une archive de 15 Mo) ; l'outil root (nabweb-appli) tourne dans une unité à lui.
+MemoryMax=96M

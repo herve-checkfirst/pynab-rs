@@ -1,5 +1,6 @@
 {#- The Services page: the cards of what the rabbit does (services.rs, CardPage::Services), then
-    those of the third-party applications installed (applis.rs). #}
+    those of the third-party applications installed (applis.rs), then the installation from an
+    address (externes.rs). #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Services") }}{% endblock %}
 {% block content %}
@@ -20,30 +21,7 @@
           $(element).html(data);
         });
       });
-      // The buttons of the cards that start and stop a unit (nabblockly, the third-party
-      // applications): one action at a time, the card answered replaces the card.
-      $(document).on('click', '.unit-card button.action-button', function() {
-        var card = $(this).closest('.unit-card');
-        var form = card.find('form');
-        var ajaxError = card.find('.ajax-error');
-        card.find('button').prop('disabled', true);
-        ajaxError.addClass('d-none');
-        $.ajax({
-          url: form.attr('action'),
-          method: "POST",
-          data: {
-            csrfmiddlewaretoken: form.find('input[name="csrfmiddlewaretoken"]').val(),
-            action: $(this).data('action')
-          },
-          success: function (html) {
-            card.replaceWith(html);
-          },
-          error: function () {
-            card.find('button').prop('disabled', false);
-            ajaxError.removeClass('d-none');
-          }
-        });
-      });
     });
   </script>
+  {% include "unit-card-script.html" %}
 {% endblock %}

@@ -80,6 +80,9 @@ fi
 }
 # Pas de mise à jour pendant le retrait, ni de retrait pendant une mise à jour.
 mkdir -p "$(dirname "$VERROU")"
+# À root seul (0600), comme le font nabz-upgrade et nabzctl.
+(umask 077 && : >> "$VERROU")
+chmod 600 "$VERROU"
 exec 9> "$VERROU"
 flock -n 9 || {
   echo "une mise à jour de nabz est en cours : rien n'est supprimé (relancer après)" >&2

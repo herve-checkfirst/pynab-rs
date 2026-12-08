@@ -61,7 +61,9 @@ pub fn parse_show(show: &str) -> Unit {
     }
 }
 
-/// The state of `unit`, asked to `systemctl`.
+/// The state of `unit`, asked to `systemctl`. A unit generated from a SysV
+/// script (Dropbear on the rabbit: `UnitFileState=generated`) is enabled
+/// if `systemctl is-enabled` says so (through `systemd-sysv-install`).
 pub async fn unit_state(systemctl: &std::path::Path, unit: &str) -> Unit {
     let systemctl = systemctl.to_string_lossy();
     let show = output_of(
@@ -76,7 +78,22 @@ pub async fn unit_state(systemctl: &std::path::Path, unit: &str) -> Unit {
         READ_WAIT,
     )
     .await;
-    parse_show(&show)
+    match parse_show(&show) {
+        Unit::Installed { running, .. } if is_generated(&show) => {
+            let answer = output_of(&[&systemctl, "is-enabled", unit], READ_WAIT).await;
+            Unit::Installed {
+                running,
+                enabled: answer == "enabled",
+            }
+        }
+        state => state,
+    }
+}
+
+/// Whether the output of `systemctl show` is of a generated unit.
+fn is_generated(show: &str) -> bool {
+    show.lines()
+        .any(|line| line.trim() == "UnitFileState=generated")
 }
 
 #[cfg(test)]
@@ -117,6 +134,10 @@ pub mod tests {
             Unit::Unknown
         );
         assert_eq!(parse_show(""), Unit::Unknown, "no answer of systemctl");
+        // A SysV script (Dropbear on the rabbit): is-enabled decides.
+        let generated = "LoadState=loaded\nActiveState=active\nUnitFileState=generated\n";
+        assert_eq!(parse_show(generated), installed(true, false));
+        assert!(is_generated(generated) && !is_generated(RUNNING));
     }
 
     #[test]

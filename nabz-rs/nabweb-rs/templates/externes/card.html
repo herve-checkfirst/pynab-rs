@@ -1,0 +1,96 @@
+{#- Card "Install from an address" of the Services page (pages/externes.rs). Everything that
+    comes from the publication (texts of the manifest, paths, address) is escaped. Its buttons
+    are handled by unit-card-script.html: the fields of the form go with the action. #}
+<div class="card unit-card" id="externes-settings">
+  <form action="/services/externes">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="card-header">
+      <h5 class="card-title">{{ lang.t("Install from an address") }}</h5>
+    </div>
+    <div class="card-body">
+      <p>{{ lang.t("Services written by others for the rabbit, signed by their author.") }}</p>
+      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+      <p class="d-none unit-card-wait"><span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> {{ lang.t("Please wait…") }}</p>
+      {%- if !settings.install_from_address %}
+      <div class="alert alert-warning" role="alert">
+        <p>{{ lang.t("Forbidden by default. A service installed from an address runs on the rabbit under a user of its own, without access to the files of the rabbit, its database, nor its local network; but it can use the rabbit through nabd (ears, LEDs, sounds, NFC tags, its settings, even switch it off) and the Internet.") }}</p>
+        <p>{{ lang.t("Only services, without web page: a page would be shown in this interface, as you are, and could do there whatever you can. The pages (the Sudoku) are delivered with nabz.") }}</p>
+        <p class="mb-0">{{ lang.t("Only install what comes from someone you trust: the signature proves that an update comes from the author of the first installation, not that the application is harmless.") }}</p>
+      </div>
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="understood" id="externes-understood">
+        <label class="form-check-label" for="externes-understood">{{ lang.t("I understand the risk.") }}</label>
+      </div>
+      {%- if password_asked %}
+      <div class="form-group">
+        <label for="externes-password">{{ lang.t("Password of the interface (asked again for the actions that give rights):") }}</label>
+        <input type="password" class="form-control" name="password" id="externes-password" autocomplete="current-password" maxlength="1024">
+      </div>
+      {%- endif %}
+      <button type="button" class="btn btn-primary action-button" data-action="allow-install-from-address">{{ lang.t("Allow installation from an address") }}</button>
+      {%- else %}
+      {% match stage %}
+      {% when Stage::Address %}
+      <div class="form-group">
+        <label for="externes-address">{{ lang.t("Address of the publication (https://…, the folder of SHA256SUMS):") }}</label>
+        <input type="url" class="form-control" name="address" id="externes-address" value="{{ address }}" maxlength="500" placeholder="https://">
+      </div>
+      <button type="button" class="btn btn-primary action-button" data-action="check">{{ lang.t("Check") }}</button>
+      {% when Stage::Confirm(summary) %}
+      <input type="hidden" name="token" value="{{ summary.token }}">
+      <input type="hidden" name="address" value="{{ summary.source }}">
+      <h6>{{ summary.title }} <small class="text-secondary">{{ summary.version }}</small></h6>
+      <p>{{ summary.description }}</p>
+      <dl class="row small">
+        <dt class="col-sm-4">{{ lang.t("Name") }}</dt><dd class="col-sm-8"><code>{{ summary.name }}</code></dd>
+        <dt class="col-sm-4">{{ lang.t("Type") }}</dt><dd class="col-sm-8">{{ lang.t(summary.kind) }}</dd>
+        <dt class="col-sm-4">{{ lang.t("Author") }}</dt><dd class="col-sm-8">{% if let Some(author) = summary.author %}{{ author }}{% else %}—{% endif %}{% if let Some(homepage) = summary.homepage %} · <a href="{{ homepage }}" target="_blank" rel="noopener noreferrer nofollow">{{ homepage }}</a>{% endif %}</dd>
+        <dt class="col-sm-4">{{ lang.t("Version") }}</dt><dd class="col-sm-8">{{ summary.version }}{% if let Some(installed) = summary.update %} ({{ lang.t("update of the installed version") }} {{ installed }}){% endif %}</dd>
+        <dt class="col-sm-4">{{ lang.t("Fingerprint of the key of the author") }}</dt>
+        <dd class="col-sm-8"><code>{{ summary.fingerprint }}</code><br>
+          {% if summary.key_warning %}<span class="text-warning">{{ summary.key_message }}</span>{% else %}<span class="text-success">{{ summary.key_message }}</span>{% endif %}</dd>
+        <dt class="col-sm-4">{{ lang.t("Source") }}</dt><dd class="col-sm-8"><code>{{ summary.source }}</code></dd>
+        <dt class="col-sm-4">{{ lang.t("Files") }}</dt>
+        <dd class="col-sm-8"><code>{{ summary.folder }}/</code> ({{ summary.total }})
+          <ul class="mb-0">{% for file in summary.files %}<li><code>{{ file.path }}</code> {{ file.size }}</li>{% endfor %}</ul></dd>
+        <dt class="col-sm-4">{{ lang.t("Units") }}</dt>
+        <dd class="col-sm-8">{% for unit in summary.units %}<code>{{ unit }}</code> {% endfor %}<br>{{ lang.t("Written by nabz: its own user, no rights on the rest of the system.") }}</dd>
+      </dl>
+      {%- if summary.not_newer %}
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="any_version" id="externes-any-version">
+        <label class="form-check-label" for="externes-any-version">{{ lang.t("This version is not newer than the installed one: install it all the same.") }}</label>
+      </div>
+      {%- endif %}
+      <button type="button" class="btn btn-danger action-button" data-action="install">{{ lang.t("Install") }}</button>
+      <button type="button" class="btn btn-outline-secondary action-button" data-action="cancel">{{ lang.t("Cancel") }}</button>
+      {% when Stage::Installed(message) %}
+      <div class="alert alert-success" role="alert">{{ message }}</div>
+      <a class="btn btn-primary" href="/services/">{{ lang.t("Reload the page") }}</a>
+      {% endmatch %}
+      {%- if password_asked %}
+      <div class="form-group">
+        <label for="externes-password">{{ lang.t("Password of the interface (asked again for the actions that give rights):") }}</label>
+        <input type="password" class="form-control" name="password" id="externes-password" autocomplete="current-password" maxlength="1024">
+      </div>
+      {%- endif %}
+      {%- endif %}
+      {%- if !log.is_empty() %}
+      <details class="mt-3 small"><summary>{{ lang.t("Log") }}</summary>
+        <ul class="list-unstyled mb-0">{% for line in log %}<li><span class="text-secondary">{{ line.when }}</span> <strong>{{ line.event }}</strong> {{ line.detail }}</li>{% endfor %}</ul></details>
+      {%- endif %}
+    </div>
+    {%- if settings.install_from_address %}
+    <div class="card-footer small">
+      {%- if settings.private_addresses %}
+      <button type="button" class="btn btn-sm btn-outline-secondary action-button" data-action="forbid-private-addresses">{{ lang.t("Forbid the addresses of the local network") }}</button>
+      {%- else %}
+      <button type="button" class="btn btn-sm btn-outline-secondary action-button" data-action="allow-private-addresses">{{ lang.t("Allow the addresses of the local network") }}</button>
+      {%- endif %}
+      <button type="button" class="btn btn-sm btn-outline-secondary action-button" data-action="forbid-install-from-address">{{ lang.t("Forbid installation from an address") }}</button>
+      <small class="form-text text-secondary">{{ lang.t("Forbidden, the applications installed stay as they are; they can still be stopped or uninstalled. Allowing the local network (never the rabbit itself) asks for the password.") }}</small>
+    </div>
+    {%- endif %}
+  </form>
+</div>

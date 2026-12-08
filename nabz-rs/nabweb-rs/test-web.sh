@@ -16,6 +16,8 @@
 # tests Rust ont leurs faux nabd, sans systemd. Les conteneurs PostgreSQL sont retirés avec
 # leur volume (docker rm -v), même après un échec.
 set -eu
+# PostgreSQL 15, puis 13 : mêmes empreintes dans nabzctl/test-sauvegarde.sh, à changer ensemble
+# (leur psql doit connaître \restrict : 15.14 et 13.22 au moins).
 POSTGRES=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
 # La version du lapin (Raspbian 11) : le schéma y est joué aussi.
 POSTGRES13=postgres:13-alpine@sha256:fb9065b6e3e213bdc07edd372a5b2a26245840b7fb65d1fd8b6700106d51805c

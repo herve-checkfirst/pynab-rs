@@ -1,0 +1,38 @@
+{#- Script of the cards that act through a button (class unit-card: nabblockly, the third-party
+    applications, the installation from an address on the Services page, SSH on the System page):
+    one action at a time, the fields of the form of the card sent with the action, the card
+    answered replaces the card (also when it is answered with an error status). Included by services.html and system-info.html. #}
+  <script type="text/javascript">
+    $(function() {
+      // Enter in a field of such a card does nothing: its buttons act.
+      $(document).on('submit', '.unit-card form', function(event) {
+        event.preventDefault();
+      });
+      $(document).on('click', '.unit-card button.action-button', function() {
+        var card = $(this).closest('.unit-card');
+        var form = card.find('form');
+        var ajaxError = card.find('.ajax-error');
+        card.find('button').prop('disabled', true);
+        card.find('.unit-card-wait').removeClass('d-none');
+        ajaxError.addClass('d-none');
+        $.ajax({
+          url: form.attr('action'),
+          method: "POST",
+          data: form.serialize() + '&action=' + encodeURIComponent($(this).data('action')),
+          success: function (html) {
+            card.replaceWith(html);
+          },
+          error: function (xhr) {
+            // A card refused (403: installation from an address forbidden) says why itself.
+            if ((xhr.getResponseHeader('Content-Type') || '').indexOf('text/html') === 0) {
+              card.replaceWith(xhr.responseText);
+              return;
+            }
+            card.find('button').prop('disabled', false);
+            card.find('.unit-card-wait').addClass('d-none');
+            ajaxError.removeClass('d-none');
+          }
+        });
+      });
+    });
+  </script>

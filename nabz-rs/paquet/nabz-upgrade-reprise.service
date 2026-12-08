@@ -4,12 +4,16 @@
 #    /etc/fstab, monté avant local-fs.target), et sans ce dossier nginx ne démarre pas ;
 #  - si une mise à jour a été interrompue (coupure de courant…), remet la sauvegarde de la
 #    version d'avant (nabz-upgrade reprendre : rien à faire sans le témoin
-#    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/lib/nabz/nabz-upgrade.log).
+#    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/lib/nabz/nabz-upgrade.log) ;
+#  - remet en ordre les applications installées depuis une adresse qu'une coupure a laissées à
+#    moitié installées, mises à jour ou désinstallées (nabweb-rs appli-tool recover-all, journal
+#    /var/lib/nabz/nabweb-appli.log ; « - » : une version d'avant la 1.2.0, remise par la reprise,
+#    ne connaît pas cette commande).
 # Sans les dépendances par défaut : elles la placeraient après basic.target, donc après
 # sockets.target et nabweb.socket, qu'elle doit précéder ; ce cycle faisait supprimer une
 # tâche au hasard par systemd (« ordering cycle »), parfois la reprise elle-même. Tout ce dont
-# elle a besoin est là dès local-fs.target et sysinit.target : /var et /run montés, sh, tar,
-# flock, find, systemctl. Essayé sous systemd 247 par test-systemd.sh.
+# elle a besoin est là dès local-fs.target et sysinit.target : /var, /opt et /run montés, sh,
+# tar, flock, find, systemctl. Essayé sous systemd 247 par test-systemd.sh.
 # Posée et activée par installer-paquet.sh.
 [Unit]
 Description=Nabaztag: resume an interrupted upgrade, prepare the nginx log directory
@@ -23,6 +27,7 @@ Type=oneshot
 User=root
 ExecStart=/bin/mkdir -p /var/log/nginx
 ExecStart=/opt/nabz/bin/nabz-upgrade reprendre
+ExecStart=-/opt/nabz/bin/nabweb-rs appli-tool recover-all
 
 [Install]
 WantedBy=multi-user.target

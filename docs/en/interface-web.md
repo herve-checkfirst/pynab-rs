@@ -67,16 +67,27 @@ Run the first-password command again as root on the rabbit,
 | Page (menu) | Contents |
 |---|---|
 | Home | The rabbit's general settings: "Language and password", Clock (time zone, bedtime, wake-up), and its links with the outside world: Messages (registration with the message server), Telegram, MQTT and Home Assistant. |
-| Services | What the rabbit does, one card per service: weather, air quality, tai chi, moods, magic 8-ball, books, IFTTT, podcasts, birthdays, Mastodon (rabbit marriage), nabblockly, then one card per installed [third-party application](applications-tierces.md) (the Sudoku). The radio and the webhook are set tag by tag, on the NFC page. |
+| Services | What the rabbit does, one card per service: weather, air quality, tai chi, moods, magic 8-ball, books, IFTTT, podcasts, birthdays, Mastodon (rabbit marriage), nabblockly, then one card per installed [third-party application](applications-tierces.md) (the Sudoku), and the **Install from an address** card (forbidden by default). The radio and the webhook are set tag by tag, on the NFC page. |
 | NFC | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). |
 | Choreographies | Compose a dance of the LEDs and ears, see it in the page and play it on the rabbit. |
-| System information | The rabbit, its system and its hardware; tests of the LEDs and ears; **Reboot** and **Shutdown** buttons; the link to the Microphone page. |
+| System information | The rabbit, its system and its hardware; the **SSH** card (state of the SSH server, **Enable SSH**, **Disable SSH**); tests of the LEDs and ears; **Reboot** and **Shutdown** buttons; the link to the Microphone page. |
 | Upgrade | The installed version, the latest published one, and the button to upgrade. |
 | Help | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED, and the links to the documentation and the repository. |
 
 New or redone pages and cards, each described separately:
 
 - **Choreographies**: see [Choreographies](choregraphies.md).
+- **SSH** (System information page): the state of the rabbit's SSH server (**Started** or
+  **Stopped**, starts with the rabbit or not), from the units systemd loads: `dropbear.service`
+  (on the rabbit, a SysV script, whose start at boot `systemctl is-enabled` tells), or OpenSSH
+  (`ssh.socket`, `ssh.service`); a masked unit is left aside. The **Enable SSH** (started, and at
+  boot; the password of the interface is asked again) and **Disable SSH** (stopped, and no longer
+  at boot) buttons go through the `nabweb-appli` tool (sudo); the card shows the end of its log.
+  Without SSH, the interface is the only way into the rabbit. Disabling while an SSH connection
+  is open (port 22) asks for confirmation: it may stay open, but nobody can connect again before
+  SSH is enabled here.
+- **Install from an address** (Services page): see [Third-party
+  applications](applications-tierces.md#installing-from-an-address).
 - **Microphone**: from "System information", "Hardware" card, **Check and set the microphone**
   button (shown only if the sound card has an input). See [Microphone](micro.md).
 - **Upgrade**: see [Upgrades](mise-a-jour.md). A badge in the menu flags a new version.
@@ -122,7 +133,7 @@ the card (enabled at startup).
 ## Third-party applications
 
 Each installed [third-party application](applications-tierces.md) (the [Sudoku](sudoku.md),
-shipped with nabz) has its own card on the Services page, built from its manifest: name,
+delivered with nabz) has its own card on the Services page, built from its manifest: name,
 description and version, state, **Start** and **Stop** buttons and, once started, an **Open
 <name>** link (new tab). Its state reads **Started** or **Stopped**, rather than "Running" as for
 nabblockly: *Started* means that its socket is listening, the program itself only running while

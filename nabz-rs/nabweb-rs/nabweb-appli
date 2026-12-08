@@ -1,46 +1,58 @@
 #!/bin/sh
-# Outil qui démarre ou arrête une application tierce (cartes de la page Services de nabweb-rs,
-# src/pages/applis.rs ; voir docs/applications-tierces.md). Installé dans /usr/local/sbin
-# (installer-paquet.sh), lancé par nabweb-rs avec sudo. La demande arrive sur l'entrée standard
-# (la règle sudo n'accepte aucun argument), une ligne « ACTION NOM » :
+# Outil des applications tierces et de SSH pour l'interface (cartes de la page Services et de
+# la page Information système de nabweb-rs : src/pages/applis.rs, externes.rs, ssh.rs ; voir
+# docs/applications-tierces.md). Installé dans /usr/local/sbin (installer-paquet.sh), lancé par
+# nabweb-rs avec sudo. La demande arrive sur l'entrée standard (la règle sudo n'accepte aucun
+# argument), une ligne « ACTION ARGUMENT » :
 #   echo "start sudoku" | nabweb-appli
-#   start  la socket de l'application écoute, maintenant et à chaque démarrage du lapin (systemd
-#          lance le programme à la première requête) ;
-#   stop   socket et programme arrêtés, plus au démarrage.
-# NOM est celui d'une application installée : son dossier et son manifeste existent, ni l'un ni
-# l'autre n'est un lien symbolique (la même règle que nabweb-rs, src/applis.rs), et sa socket
-# aussi (/opt/nabz/applis/NOM/manifeste.json, /etc/systemd/system/nabz-appli-NOM.socket). Rien
-# d'autre n'est accepté : ni autre action, ni autre unité, ni mot de plus.
+#   start NOM, stop NOM            une application installée : son unité principale (la socket
+#                                  d'une page, le service d'un service) démarrée et activée, ou
+#                                  arrêtée et désactivée ;
+#   install NOM, reinstall NOM     une application depuis une adresse : la publication suit la
+#                                  ligne sur l'entrée standard (reinstall : même version ou plus
+#                                  ancienne, demandé exprès) ;
+#   uninstall NOM                  une application installée depuis une adresse : tout est retiré ;
+#   ssh on|off                     le serveur SSH démarré et activé, ou arrêté et désactivé ;
+#   install_from_address yes|no, private_addresses yes|no   les réglages.
+# Ce script ne fait que filtrer les mots : NOM suit la règle des noms (celle de nabweb-rs,
+# src/applis.rs, et de nginx), rien d'autre n'est accepté (ni autre action, ni mot de plus). Le
+# travail est fait par « nabweb-rs appli-tool ACTION ARGUMENT » (en Rust, à chemins fixes : il
+# vérifie que NOM est installé), qui reçoit le reste de l'entrée standard (read lit l'entrée
+# octet par octet jusqu'à la fin de la ligne, sans rien prendre de plus). Il est lancé par
+# systemd-run dans une unité passagère à lui : hors du groupe de nabweb.service, il finit ce
+# qu'il a commencé même si nabweb-rs s'arrête (mise à jour de nabz, délai dépassé) ; --pipe lui
+# passe l'entrée et les sorties, --wait rend son code de sortie. Ces deux options demandent le
+# bus système (D-Bus, là pour NetworkManager) : sans lui, l'outil est lancé directement.
 set -eu
 export LC_ALL=C
-APPLIS=/opt/nabz/applis
-UNITES=/etc/systemd/system
-SYSTEMCTL=/bin/systemctl
+NABWEB_RS=/opt/nabz/bin/nabweb-rs
+SYSTEMD_RUN=/usr/bin/systemd-run
+BUS=/run/dbus/system_bus_socket
 refuser() {
-  echo "nabweb-appli : $*" >&2
+  echo "nabweb-appli: $*" >&2
   exit 2
 }
-action='' nom='' reste=''
-IFS=' ' read -r action nom reste || true
-[ -z "$reste" ] || refuser "une action et un nom, rien de plus"
-case $nom in
-  '' | [!a-z]* | *[!a-z0-9-]*) refuser "nom invalide : $nom" ;;
-esac
-[ "${#nom}" -le 31 ] || refuser "nom trop long : $nom"
-dossier=$APPLIS/$nom
-if [ -L "$dossier" ] || [ ! -d "$dossier" ] || [ -L "$dossier/manifeste.json" ] ||
-  [ ! -f "$dossier/manifeste.json" ]; then
-  refuser "application tierce inconnue : $nom"
-fi
-[ -f "$UNITES/nabz-appli-$nom.socket" ] || refuser "unité absente : nabz-appli-$nom.socket"
+nom_valide() {
+  case $1 in
+    '' | [!a-z]* | *[!a-z0-9-]*) refuser "invalid name: $1" ;;
+  esac
+  [ "${#1}" -le 31 ] || refuser "name too long: $1"
+}
+action='' argument='' reste=''
+IFS=' ' read -r action argument reste || true
+[ -z "$reste" ] || refuser "one action and one argument, nothing more"
 case $action in
-  start) exec "$SYSTEMCTL" enable --now "nabz-appli-$nom.socket" ;;
-  stop)
-    # Le programme est arrêté même si la désactivation de la socket échoue ; l'échec est rendu.
-    echec=0
-    "$SYSTEMCTL" disable --now "nabz-appli-$nom.socket" || echec=1
-    "$SYSTEMCTL" stop "nabz-appli-$nom.service" || echec=1
-    exit "$echec"
+  start | stop | install | reinstall | uninstall) nom_valide "$argument" ;;
+  ssh)
+    case $argument in on | off) ;; *) refuser "on or off, not: $argument" ;; esac
     ;;
-  *) refuser "action invalide : $action (start ou stop)" ;;
+  install_from_address | private_addresses)
+    case $argument in yes | no) ;; *) refuser "yes or no, not: $argument" ;; esac
+    ;;
+  *) refuser "invalid action: $action (start, stop, install, reinstall, uninstall, ssh, install_from_address or private_addresses)" ;;
 esac
+if [ -S "$BUS" ]; then
+  exec "$SYSTEMD_RUN" --unit="nabz-appli-outil-$$" --description="nabweb-appli $action $argument" \
+    --wait --pipe --collect --quiet -- "$NABWEB_RS" appli-tool "$action" "$argument"
+fi
+exec "$NABWEB_RS" appli-tool "$action" "$argument"

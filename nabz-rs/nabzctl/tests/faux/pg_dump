@@ -1,0 +1,6 @@
+#!/bin/sh
+# Faux pg_dump des tests de nabzctl : le contenu de la base PGDATABASE du faux psql (dossier $1),
+# en rôle pynab.
+set -eu
+[ "${PGUSER:-}" = pynab ] || { echo "rôle ${PGUSER:-}" >&2; exit 1; }
+cat "$1/bases/$PGDATABASE/contenu"

@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "nabclient"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1428,7 +1428,7 @@ dependencies = [
 
 [[package]]
 name = "nabd-rs"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1438,6 +1438,7 @@ dependencies = [
  "i2cdev",
  "jiff",
  "kws",
+ "nabclient",
  "nabtags",
  "rustix",
  "serde_json",
@@ -1453,7 +1454,7 @@ dependencies = [
 
 [[package]]
 name = "nabtags"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1462,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1471,6 +1472,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "fastrand",
+ "flate2",
  "form_urlencoded",
  "getrandom 0.4.3",
  "hmac",
@@ -1480,12 +1482,14 @@ dependencies = [
  "listenfd",
  "nabchor",
  "nabtags",
+ "nabweb-settings",
  "reqwest",
  "ring",
  "rustix",
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "tokio",
  "tokio-postgres",
@@ -1495,8 +1499,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabweb-settings"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "nabtags",
+]
+
+[[package]]
 name = "nabz"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1524,8 +1536,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabz-clignote"
+version = "1.0.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "nabchor",
+ "nabclient",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "nabz-sudoku"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1547,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-wifi"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "askama",
@@ -1567,6 +1593,27 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "zbus",
+]
+
+[[package]]
+name = "nabzctl"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "fastrand",
+ "flate2",
+ "jiff",
+ "nabclient",
+ "nabweb-settings",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "tar",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2512,6 +2559,16 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
 
 [[package]]
 name = "signal-hook-registry"
@@ -3686,7 +3743,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "cc",
 ]

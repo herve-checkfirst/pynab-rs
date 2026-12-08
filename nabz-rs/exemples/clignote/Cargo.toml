@@ -1,0 +1,24 @@
+[package]
+name = "nabz-clignote"
+version = "1.0.1"
+edition.workspace = true
+rust-version.workspace = true
+description = "Exemple de service tiers de nabz : en attente, il fait clignoter le lapin à un double appui sur sa tête"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+nabchor = { path = "../../nabchor" }
+nabclient = { path = "../../nabclient" }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+# Decodes the data: URI of the choreography in the tests.
+base64 = "0.22"
+
+[lints]
+workspace = true

@@ -25,6 +25,9 @@
 #    arrière qui gardent le modèle installé ;
 #  - applications tierces (le Sudoku) : dossier, unités, outil sudo posés, rien d'activé ni de
 #    démarré ; programme relancé seulement s'il tourne ; arrêté puis retiré au retour arrière ;
+#    une application installée depuis une adresse : ni touchée par une mise à jour, arrêtée et
+#    désactivée (gardée) par un retour à une version d'avant la 1.2.0 ; une version qui livre
+#    une application du même nom refusée sans rien changer ;
 #  - déménagement des données de /opt/pynab vers /opt/nabz/donnees, depuis un lapin en 0.1.3
 #    dont le nabz-upgrade est celui de la 0.1.3 (essais/nabz-upgrade-0.1.3, tel que publié),
 #    le vrai chemin : propriétaires, droits et liens gardés (sons des services à root), liens
@@ -91,7 +94,7 @@ openssl genpkey -algorithm ed25519 -out autre.pem 2>/dev/null
 # à jour (coupure de courant) si « migrate-coupe » existe, est lent si « migrate-lent »
 # existe).
 mkdir binaires
-for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
+for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
 cat > binaires/nabweb-rs <<'FIN'
 #!/bin/sh
 if [ "$1" = verify-signature ]; then
@@ -137,11 +140,15 @@ contenu() { tar -tzf $archive | grep -qx "nabz-0.2.0/$1"; }
 verifie "contenu share/nabweb/static/nabweb/nabz/nabz.css" "statiques dans l archive"
 verifie "contenu SHA256SUMS" "sommes du contenu"
 verifie "contenu share/nabz-upgrade/signature-versions.pub" "clé publique dans l archive"
+verifie "tar -xzOf $archive nabz-0.2.0/share/applis/resolv.conf | cmp -s - /depot/nabz-rs/nabweb-rs/applis-resolv.conf && tar -tzvf $archive nabz-0.2.0/share/applis/resolv.conf | grep -q '^-rw-r--r--'" \
+  "resolv.conf des services tiers dans l archive (0644)"
 verifie "contenu systemd/nabz-upgrade-reprise.service && ! tar -tzf $archive | grep -q nabweb-boot" \
   "unité de reprise (plus de nabweb-boot)"
 verifie "contenu install.sh && contenu retrait-python.sh && contenu installer-paquet.sh && contenu postgresql-nabz.conf" \
   "scripts d installation dans l archive"
 verifie "contenu sudoers/nabweb-volume" "règle sudo du volume à part"
+verifie "contenu bin/nabzctl && contenu sbin/nabzctl && contenu systemd/nabzctl-reprise.service" \
+  "nabzctl dans l archive : programme, son lanceur pour sbin, son unité de reprise"
 verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des commandes vocales dans l archive"
 verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu share/nabz-wifi/bascule.sh && contenu share/nabz-wifi/nabz-wifi.conf" \
   "nabz-wifi dans l archive : binaire, unité, bascule.sh, configuration"
@@ -162,6 +169,10 @@ mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
+verifie "grep -qx /opt/nabz/share/applis liste" \
+  "installer-paquet.sh --liste : le resolv.conf des services tiers (sauvegardé, retiré au retour)"
+verifie "grep -qx /opt/nabz/bin/nabzctl liste && grep -qx /usr/local/sbin/nabzctl liste && grep -qx /etc/systemd/system/nabzctl-reprise.service liste" \
+  "installer-paquet.sh --liste : nabzctl et son unité de reprise (sauvegardés, retirés au retour)"
 verifie "grep -qx /opt/nabz/applis/sudoku liste && grep -qx /etc/systemd/system/nabz-appli-sudoku.socket liste && grep -qx /usr/local/sbin/nabweb-appli liste" \
   "installer-paquet.sh --liste : les chemins du Sudoku (sauvegardés, retirés au retour)"
 verifie "grep -qx /opt/nabz/donnees/nabweatherd/sounds/de_DE/nabweatherd/no-data-error.mp3 liste" \
@@ -385,7 +396,26 @@ lapin() {
   SON_ANCIEN=$RACINE/opt/nabz/donnees/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3
   mkdir -p "$(dirname "$SON_ANCIEN")"
   echo "ancien son" > "$SON_ANCIEN"
+  # Un service installé depuis une adresse (docs/applications-tierces.md) : ni arrêté, ni
+  # relancé, ni retiré par une mise à jour de nabz ou son retour arrière.
+  mkdir -p "$RACINE/opt/nabz-applis/potager"
+  echo '{}' > "$RACINE/opt/nabz-applis/potager/manifeste.json"
+  echo "service du potager" > "$RACINE/etc/systemd/system/nabz-appli-potager.service"
   forge_neuve
+}
+# Le service installé depuis une adresse est intact, et nabz-upgrade n'y a pas touché.
+potager_intact() {
+  [ -f "$RACINE/opt/nabz-applis/potager/manifeste.json" ] &&
+    grep -qx "service du potager" "$RACINE/etc/systemd/system/nabz-appli-potager.service" &&
+    ! grep -q nabz-appli-potager "$RACINE/appels"
+}
+# Revenu à une version d'avant la 1.2.0, qui ne le connaît pas : arrêté et désactivé, ses fichiers
+# gardés.
+potager_desactive() {
+  [ -f "$RACINE/opt/nabz-applis/potager/manifeste.json" ] &&
+    grep -qx "service du potager" "$RACINE/etc/systemd/system/nabz-appli-potager.service" &&
+    grep -qx "systemctl disable --now nabz-appli-potager.service" "$RACINE/appels" &&
+    journal | grep -q "nabz-appli-potager.service arrêtée et désactivée"
 }
 journal() { cat "$RACINE/var/lib/nabz/nabz-upgrade.log"; }
 version() { tr -d ' \r\n' < "$RACINE/opt/nabz/VERSION"; }
@@ -425,6 +455,8 @@ verifie "installe" "installer : VERSION 0.2.0, journal 7/7"
 verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/nabz-upgrade ]" "binaires installés"
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
 verifie "cmp -s \$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub cle.pub" "clé publique installée"
+verifie "cmp -s \$RACINE/opt/nabz/share/applis/resolv.conf /depot/nabz-rs/nabweb-rs/applis-resolv.conf && [ \$(stat -c %a \$RACINE/opt/nabz/share/applis/resolv.conf) = 644 ]" \
+  "resolv.conf des services tiers installé (0644), celui que leur unité monte"
 verifie "grep -qx verify-signature \$RACINE/appels" "signature vérifiée par le nabweb-rs installé"
 verifie "[ ! -e \$RACINE/opt/pynab ] && ! journal | grep -q -e déménagé -e \"arrêtés pendant\" && ! grep -q -e \"stop nabz.service\" -e \"stop nabweb.socket\" -e \"stop nabblockly\" \$RACINE/appels" \
   "données déjà déménagées : rien à déplacer, aucun service arrêté par l installation"
@@ -442,10 +474,14 @@ verifie "[ ! -e \$RACINE/etc/sudoers.d/nabweb-volume ] && journal | grep -q \"r�
 verifie "[ -z \"\$(find \$RACINE -name \"*.nouveau\" -o -name \"*.ancien\")\" ]" "aucun reste .nouveau ni .ancien"
 verifie "grep -qx migrate \$RACINE/appels" "nabweb-rs migrate lancé"
 verifie "grep -q \"systemctl enable nabz-upgrade-reprise.service\" \$RACINE/appels" "unité de reprise activée"
+verifie "grep -q \"systemctl enable nabzctl-reprise.service\" \$RACINE/appels && [ -f \$RACINE/etc/systemd/system/nabzctl-reprise.service ]" \
+  "unité de reprise des restaurations de nabzctl posée et activée"
+verifie "[ \"\$(stat -c %a \$RACINE/run/nabz-upgrade.lock)\" = 600 ]" "verrou des mises à jour à root seul (0600)"
 verifie "[ -x \$RACINE/opt/nabz/applis/sudoku/nabz-sudoku ] && [ -f \$RACINE/opt/nabz/applis/sudoku/manifeste.json ] && [ -f \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ -x \$RACINE/usr/local/sbin/nabweb-appli ]" \
   "Sudoku installé : dossier, programme, unités, outil sudo"
 verifie "! grep -E \"systemctl (enable|start) nabz-appli\" \$RACINE/appels && grep -q \"try-restart nabz-appli-sudoku.service\" \$RACINE/appels" \
   "Sudoku ni activé ni démarré ; relancé seulement s il tourne (try-restart)"
+verifie "potager_intact" "service installé depuis une adresse : ni relancé ni touché"
 verifie "grep -E \"restart (nabd-rs|nabz)\" \$RACINE/appels | tr \"\\n\" \" \" | grep -q \"restart nabd-rs.service systemctl restart nabz.service\"" \
   "nabd-rs redémarré avant nabz"
 verifie "grep -q \"show -p NRestarts --value nabz.service\" \$RACINE/appels && [ \$(grep -c \"is-active --quiet nabz.service\" \$RACINE/appels) -eq 3 ]" \
@@ -630,6 +666,16 @@ verifie "[ ! -e \$RACINE/etc/systemd/system/nabboot.service ] && [ ! -e \$RACINE
   "retour : fichiers nouveaux retirés"
 verifie "grep -q \"systemctl stop nabz-appli-sudoku.service\" \$RACINE/appels && [ ! -e \$RACINE/opt/nabz/applis ] && [ ! -e \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ ! -e \$RACINE/usr/local/sbin/nabweb-appli ]" \
   "retour : Sudoku arrêté puis retiré (absent de la 0.1.0)"
+verifie "potager_desactive" "retour à la 0.1.0 : service installé depuis une adresse arrêté et désactivé, gardé"
+# Une application livrée par la nouvelle version a le nom d'une application installée depuis une
+# adresse : installer-paquet.sh refuse, rien n'est installé, l'application reste.
+lapin
+mkdir -p "$RACINE/opt/nabz-applis/sudoku"
+echo '{}' > "$RACINE/opt/nabz-applis/sudoku/manifeste.json"
+refuse "$up installer" "Sudoku déjà installé depuis une adresse : échec"
+verifie "revenu && journal | grep -q \"l'application sudoku, livrée par cette version de nabz, est déjà installée depuis une adresse\" && [ -f \$RACINE/opt/nabz-applis/sudoku/manifeste.json ] && [ ! -e \$RACINE/opt/nabz/applis/sudoku ]" \
+  "nom pris par une application installée depuis une adresse : retour à la 0.1.0, elle reste"
+verifie "[ -f \$RACINE/opt/nabz-applis/.verrou ]" "verrou des applications pris par la mise à jour"
 lapin
 touch "$RACINE/en-boucle"
 refuse "$up installer" "service qui redémarre en boucle : échec"
@@ -673,7 +719,7 @@ verifie "grep -E \"systemctl (restart|reload|stop) \" \$RACINE/appels | tail -n 
   "nabz-wifi redémarré en dernier, après nginx"
 verifie "[ \$(grep -c \"is-active --quiet nabz-wifi.service\" \$RACINE/appels) -eq 3 ] && grep -q \"show -p NRestarts --value nabz-wifi.service\" \$RACINE/appels" \
   "nabz-wifi compté dans le contrôle (trois mesures, NRestarts)"
-verifie "! grep -E \"enable|disable|comitup\" \$RACINE/appels | grep -v -e \"is-enabled\" -e \"enable nabz-upgrade-reprise.service\"" \
+verifie "! grep -E \"enable|disable|comitup\" \$RACINE/appels | grep -v -e \"is-enabled\" -e \"enable nabz-upgrade-reprise.service\" -e \"enable nabzctl-reprise.service\"" \
   "nabz-wifi activé : ni activation, ni désactivation, comitup pas touché"
 lapin_wifi
 touch "$RACINE/en-panne"

@@ -46,7 +46,7 @@ on the rabbit, except for the few sounds added since installation (for example t
 error sounds, see [The added sounds](sons.md)). One exception: the upgrade that follows 0.1.3
 moves the data from `/opt/pynab` to `/opt/nabz/donnees` (see [below](#moving-the-data)).
 
-The [third-party applications](applications-tierces.md) shipped with nabz (the Sudoku) are
+The [third-party applications](applications-tierces.md) delivered with nabz (the Sudoku) are
 installed or updated without being started: a stopped application stays stopped, and a started
 one has its program restarted on the new version.
 

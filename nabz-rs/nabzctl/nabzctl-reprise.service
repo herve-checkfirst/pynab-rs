@@ -1,0 +1,25 @@
+# Au démarrage du lapin, une restauration de nabzctl coupée (coupure de courant…) après
+# l'échange des bases est défaite avant que les services ne partent sur un état mélangé :
+# « nabzctl recover » remet l'ancienne base et les anciens dossiers et réglages (rien à faire
+# sans le témoin sur la base pynab, ni sans restes à côté ; voir docs/nabzctl.md).
+#  - Après PostgreSQL (le témoin est dans la base) et après la reprise d'une mise à jour
+#    (qui remet peut-être une version sans nabzctl : l'unité est alors sautée).
+#  - Avant nabd-rs, nabz, nabweb.service et NabBlockly. Pas avant nabweb.socket : la socket
+#    est dans sockets.target, avant basic.target, donc avant PostgreSQL ; ce serait un cycle.
+#    Une requête à l'interface pendant la reprise attend sa fin (nabweb.service vient après).
+#  - Les services qu'elle relance le sont sans attendre (--no-block) : ils attendent qu'elle
+#    ait fini.
+# Posée et activée par installer-paquet.sh ; essayée sous systemd 247 par test-systemd.sh.
+[Unit]
+Description=Nabaztag: undo a restoration of nabzctl interrupted by a power failure
+ConditionPathExists=/opt/nabz/bin/nabzctl
+After=postgresql.service nabz-upgrade-reprise.service
+Before=nabd-rs.service nabz.service nabweb.service nabblockly.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/bin/nabzctl recover
+
+[Install]
+WantedBy=multi-user.target

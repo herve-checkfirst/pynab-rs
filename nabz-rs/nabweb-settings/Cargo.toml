@@ -1,0 +1,18 @@
+[package]
+name = "nabweb-settings"
+version = "1.2.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Réglages de nabweb-rs partagés avec nabzctl : chemins, base de données, outil du volume ; sans entrées-sorties"
+license.workspace = true
+publish.workspace = true
+
+# Sans entrées-sorties (hormis les variables d'environnement) : nabweb-rs et nabzctl les lisent
+# chacun à sa façon.
+[dependencies]
+anyhow.workspace = true
+# The data directory of the rabbit (nabtags::DATA_DIR).
+nabtags = { path = "../nabtags" }
+
+[lints]
+workspace = true

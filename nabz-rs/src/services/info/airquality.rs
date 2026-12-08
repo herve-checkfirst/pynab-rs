@@ -240,6 +240,21 @@ impl Info for AirQuality {
 mod tests {
     use super::*;
 
+    /// The colours computed for the LEDs are those nabd-rs accepts
+    /// (`nabclient::colours`, test `couleurs_de_nabz_acceptees` of
+    /// nabd-rs for the literal ones).
+    #[test]
+    fn couleurs_acceptees_par_nabd() {
+        for level in 0..3 {
+            let animation = animation(level);
+            assert_eq!(
+                nabclient::colours::check_info_colours(&animation["colors"]),
+                Ok(()),
+                "{animation}"
+            );
+        }
+    }
+
     #[test]
     fn levels() {
         assert_eq!(level(Some(20.0)), 2);

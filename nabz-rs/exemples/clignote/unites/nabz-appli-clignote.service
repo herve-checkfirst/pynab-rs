@@ -1,0 +1,57 @@
+# Written by nabz (nabweb-appli install) for /opt/nabz-applis/clignote: not to be edited,
+# replaced when the application is installed again, removed when it is uninstalled
+# (docs/applications-tierces.md).
+[Unit]
+Description=Nabaztag third-party service clignote
+Wants=network-online.target
+After=network-online.target nabd-rs.service
+# Restarted after a failure, five times in five minutes at most.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/opt/nabz-applis/clignote/nabz-clignote
+Restart=on-failure
+RestartSec=10
+StateDirectory=nabz-appli-clignote
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+PrivateUsers=yes
+InaccessiblePaths=-/run/postgresql -/var/run/postgresql
+InaccessiblePaths=-/run/avahi-daemon -/var/run/avahi-daemon
+InaccessiblePaths=-/run/dbus -/var/run/dbus
+TimeoutStopSec=10s
+# IP: the Internet in IPv4 only; neither the rabbit itself (nabd: its Unix
+# socket, /run/nabd-applis.sock) nor the local network.
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=localhost 10/8 172.16/12 192.168/16 100.64/10 fc00::/7 link-local multicast
+# DNS: fixed public resolvers (the rabbit's own are on the local network or
+# the loopback).
+BindReadOnlyPaths=/opt/nabz/share/applis/resolv.conf:/etc/resolv.conf
+MemoryMax=64M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

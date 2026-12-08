@@ -1,17 +1,25 @@
 //! The third-party applications (`crate::applis`) in nabweb-rs:
 //! - their cards on the Services page, one per installed application
 //!   (`/services/applis/<name>`): name and description in the language of
-//!   the interface, state of the socket unit, Start and Stop, link to the
-//!   page; starting and stopping go through `sudo -n` to the tool
-//!   `nabweb-appli`, which checks the name against the installed
-//!   applications (`commands::APPLI_TOOL`, rule of `nabweb.sudoers`);
+//!   the interface, kind, author, state of its main unit (the socket of a
+//!   page, the service of a service), Start and Stop, link to its page;
+//!   for one installed from an address, the fingerprint of the key of its
+//!   author and Uninstall (asked twice). Starting, stopping and
+//!   uninstalling go through `sudo -n` to the tool `nabweb-appli`
+//!   (`Privileged::appli_tool`, rule of `nabweb.sudoers`), which checks the
+//!   name against the installed applications (`crate::appli_tool`); an
+//!   application whose installation was cut (`applis::incomplete`) has a
+//!   card that says so, and offers Uninstall;
 //! - the route `/session`, which nginx asks before serving `/applis/…`
 //!   (`auth_request`, always a GET): 204 with the locale of the rabbit if
-//!   the request carries a session, 401 otherwise (nginx then sends to the
-//!   login page).
+//!   the request carries a session and the application asked (header
+//!   `X-Nabz-Appli`) is delivered with nabz, 401 without session (nginx
+//!   then sends to the login page), 403 for any other application: one
+//!   installed from an address has no web page (`crate::applis`).
 //!
-//! Started means the socket listens: systemd starts the program at the
-//! first request, and the program stops by itself once idle.
+//! A page started means its socket listens: systemd starts the program at
+//! the first request, and the program stops by itself once idle. A
+//! service started runs all the time, and starts with the rabbit.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,26 +32,35 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::app::{App, AppError, html, json_error, page_locale};
-use crate::applis::{self, Appli};
+use crate::applis::{self, Appli, AppliName, Kind, Origin};
 use crate::auth::Session;
-use crate::commands::{APPLI_TOOL, error_tail};
 use crate::i18n::{Html, Lang};
 use crate::units::{Unit, unit_state};
 
 /// The locale of the rabbit, given to the applications by nginx.
 pub const LOCALE_HEADER: &str = "x-nabz-locale";
-/// Starting a socket is quick; stopping waits for the program to end.
-const ACTION_WAIT: Duration = Duration::from_secs(30);
+/// The application whose page nginx is asked for (`/applis/<name>/`),
+/// set by nginx on its subrequest to `/session`.
+pub const APPLI_HEADER: &str = "x-nabz-appli";
+/// Starting a socket is quick; stopping waits for the program to end, and
+/// so does uninstalling.
+const ACTION_WAIT: Duration = Duration::from_secs(60);
 
 /// A button of the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Action {
-    /// The socket listens now and at boot: the program starts at the first
-    /// request.
+    /// A page: its socket listens now and at boot, the program starts at
+    /// the first request. A service: it runs now and at boot.
     Start,
-    /// Socket and program stopped, and no longer at boot.
+    /// Stopped, and no longer at boot.
     Stop,
+    /// Installed from an address: asks to confirm.
+    Uninstall,
+    /// Installed from an address: uninstalled (units, folder, state, key).
+    ConfirmUninstall,
+    /// The question of Uninstall answered no: the card again.
+    Cancel,
 }
 
 /// The form of a button (its CSRF token is checked before).
@@ -53,20 +70,26 @@ pub struct ActionForm {
 }
 
 impl Action {
-    /// The line read by `nabweb-appli` on its standard input.
-    fn request(self, name: &applis::AppliName) -> String {
+    /// The line read by `nabweb-appli` on its standard input, if the
+    /// action runs it.
+    fn request(self, name: &AppliName) -> Option<String> {
         let action = match self {
             Action::Start => "start",
             Action::Stop => "stop",
+            Action::ConfirmUninstall => "uninstall",
+            Action::Uninstall | Action::Cancel => return None,
         };
-        format!("{action} {name}\n")
+        Some(format!("{action} {name}"))
     }
 
-    /// Whether the card offers it in this state.
-    fn offered(self, unit: Unit) -> bool {
+    /// Whether the card of an application of this origin offers it, in
+    /// this state of its main unit.
+    fn offered(self, origin: Origin, unit: Unit) -> bool {
         match self {
             Action::Start => unit.can_start(),
             Action::Stop => unit.can_stop(),
+            Action::Uninstall | Action::ConfirmUninstall => origin == Origin::External,
+            Action::Cancel => true,
         }
     }
 }
@@ -80,11 +103,44 @@ struct Card {
     title: String,
     description: String,
     version: String,
+    service: bool,
+    /// Its web page, at `/applis/<name>/`.
+    web: bool,
+    author: Option<String>,
+    homepage: Option<String>,
+    /// Installed from an address: the fingerprint of the key of its
+    /// author (empty if it cannot be read), and Uninstall offered.
+    external: Option<String>,
+    /// Page, service, or service with a web page (msgid).
+    kind: &'static str,
     unit: Unit,
     /// "This application is not fully installed: …", with its unit.
     missing: Html,
     /// "Open <title>".
     open: Html,
+    /// Uninstall asked: the question.
+    confirm: Option<Html>,
+    error: Option<Html>,
+}
+
+/// After an uninstallation: what is left of the card.
+#[derive(Template)]
+#[template(path = "applis/uninstalled.html")]
+struct Uninstalled {
+    name: String,
+    message: Html,
+}
+
+/// An application installed from an address whose installation was cut
+/// (`applis::incomplete`): the restart of the rabbit repairs it, or it can
+/// be uninstalled.
+#[derive(Template)]
+#[template(path = "applis/incomplete.html")]
+struct Incomplete {
+    lang: Lang,
+    csrf_token: String,
+    name: String,
+    confirm: bool,
     error: Option<Html>,
 }
 
@@ -92,23 +148,50 @@ async fn render(
     app: &App,
     session: &Session,
     appli: Appli,
+    confirm: bool,
     error: Option<&str>,
 ) -> Result<Response, AppError> {
     let card = app.card(session).await?;
     let lang = card.lang;
-    let socket_unit = appli.name.socket_unit();
-    let unit = unit_state(&app.settings.systemctl, &socket_unit).await;
+    let main_unit = appli.main_unit();
+    let unit = unit_state(&app.settings.systemctl, &main_unit).await;
     let title = appli.manifest.title.of(lang).to_owned();
+    let service = appli.manifest.kind == Kind::Service;
     let page = Card {
         csrf_token: card.csrf_token,
-        missing: lang.blocktrans(
-            "This application is not fully installed: its socket unit (%(unit)s) is missing.",
-            [("unit", socket_unit.as_str())],
-        ),
+        missing: if service {
+            lang.blocktrans(
+                "This application is not fully installed: its service unit (%(unit)s) is missing.",
+                [("unit", main_unit.as_str())],
+            )
+        } else {
+            lang.blocktrans(
+                "This application is not fully installed: its socket unit (%(unit)s) is missing.",
+                [("unit", main_unit.as_str())],
+            )
+        },
         open: lang.blocktrans("Open %(title)s", [("title", title.as_str())]),
+        confirm: confirm.then(|| {
+            lang.blocktrans(
+                "Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten.",
+                [("title", title.as_str())],
+            )
+        }),
+        external: (appli.origin == Origin::External).then(|| {
+            crate::externes::kept_key(&app.settings.external, &appli.name)
+                .ok()
+                .flatten()
+                .map(|key| key.fingerprint())
+                .unwrap_or_default()
+        }),
+        kind: crate::pages::externes::kind_message(appli.manifest.kind, appli.manifest.web),
         title,
         description: appli.manifest.description.of(lang).to_owned(),
         name: appli.name.to_string(),
+        service,
+        web: appli.manifest.has_page(),
+        author: appli.manifest.author,
+        homepage: appli.manifest.homepage,
         version: appli.manifest.version,
         unit,
         error: error
@@ -118,15 +201,52 @@ async fn render(
     html(&page, &card.locale)
 }
 
-/// An installed application (none: logged).
-fn installed(app: &App, name: &str) -> Option<Appli> {
-    applis::read(&app.settings.applis_dir, name)
-        .inspect_err(|error| tracing::warn!("third-party application: {error}"))
-        .ok()
+/// What a card is about.
+enum Shown {
+    Installed(Appli),
+    /// Installed from an address, its installation cut.
+    Incomplete(AppliName),
+}
+
+/// An installed application, or one installed from an address whose
+/// installation was cut; none: logged.
+fn shown(app: &App, name: &str) -> Option<Shown> {
+    match applis::find(&applis::Folders::of(&app.settings), name) {
+        Ok(appli) => Some(Shown::Installed(appli)),
+        Err(error) => {
+            let incomplete = AppliName::parse(name).filter(|name| {
+                applis::incomplete(&applis::Folders::of(&app.settings)).contains(name)
+            });
+            if incomplete.is_none() {
+                tracing::warn!(error, "third-party application");
+            }
+            incomplete.map(Shown::Incomplete)
+        }
+    }
 }
 
 fn not_installed() -> Response {
     json_error(StatusCode::NOT_FOUND, "No such third-party application.")
+}
+
+async fn render_incomplete(
+    app: &App,
+    session: &Session,
+    name: AppliName,
+    confirm: bool,
+    error: Option<&str>,
+) -> Result<Response, AppError> {
+    let card = app.card(session).await?;
+    let lang = card.lang;
+    let page = Incomplete {
+        lang,
+        csrf_token: card.csrf_token,
+        name: name.to_string(),
+        confirm,
+        error: error
+            .map(|error| lang.blocktrans("The command failed: %(error)s", [("error", error)])),
+    };
+    html(&page, &card.locale)
 }
 
 /// GET: the card.
@@ -135,55 +255,93 @@ pub async fn card(
     Extension(session): Extension<Session>,
     Path(name): Path<String>,
 ) -> Result<Response, AppError> {
-    match installed(&app, &name) {
-        Some(appli) => render(&app, &session, appli, None).await,
+    match shown(&app, &name) {
+        Some(Shown::Installed(appli)) => render(&app, &session, appli, false, None).await,
+        Some(Shown::Incomplete(name)) => render_incomplete(&app, &session, name, false, None).await,
         None => Ok(not_installed()),
     }
 }
 
-/// POST `action=start|stop`: runs it if the card offers it in the current
-/// state (nothing otherwise), then answers the card again, with the error
-/// of the command if it failed.
+/// POST `action=start|stop|uninstall|confirm-uninstall|cancel`: runs it if
+/// the card offers it in the current state (nothing otherwise), then
+/// answers the card again, with the error of the command if it failed.
 pub async fn act(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
     Path(name): Path<String>,
     Form(ActionForm { action }): Form<ActionForm>,
 ) -> Result<Response, AppError> {
-    let Some(appli) = installed(&app, &name) else {
+    let Some(shown) = shown(&app, &name) else {
         return Ok(not_installed());
+    };
+    let (appli_name, origin, main_unit) = match &shown {
+        Shown::Installed(appli) => (appli.name.clone(), appli.origin, Some(appli.main_unit())),
+        Shown::Incomplete(name) => (name.clone(), Origin::External, None),
     };
     let error = {
         let _one_at_a_time = app.unit_actions.lock().await;
-        let unit = unit_state(&app.settings.systemctl, &appli.name.socket_unit()).await;
-        if action.offered(unit) {
-            let request = action.request(&appli.name);
-            match app
+        let unit = match &main_unit {
+            Some(unit) => unit_state(&app.settings.systemctl, unit).await,
+            None => Unit::Missing,
+        };
+        match action.request(&appli_name) {
+            Some(request) if action.offered(origin, unit) => app
                 .privileged
-                .output(&[APPLI_TOOL], Some(&request), ACTION_WAIT)
+                .appli_tool(&request, Vec::new(), ACTION_WAIT)
                 .await
-            {
-                Ok(output) if output.status.success() => None,
-                Ok(output) => Some(error_tail(&output.stderr)),
-                Err(error) => Some(format!("{error:#}")),
-            }
-        } else {
-            None
+                .err(),
+            _ => None,
         }
     };
     if let Some(error) = &error {
-        tracing::warn!(?action, name, "third-party application: {error}");
+        tracing::warn!(?action, name, error, "third-party application");
     }
-    render(&app, &session, appli, error.as_deref()).await
+    let uninstall_offered = origin == Origin::External;
+    match (action, shown) {
+        (Action::ConfirmUninstall, shown) if uninstall_offered && error.is_none() => {
+            tracing::info!(name, "third-party application uninstalled");
+            let lang = crate::app::page_lang(&app).await;
+            let title = match &shown {
+                Shown::Installed(appli) => appli.manifest.title.of(lang).to_owned(),
+                Shown::Incomplete(name) => name.to_string(),
+            };
+            let page = Uninstalled {
+                name: appli_name.to_string(),
+                message: lang.blocktrans("%(title)s is uninstalled.", [("title", title.as_str())]),
+            };
+            html(&page, &page_locale(&app).await)
+        }
+        (_, Shown::Incomplete(name)) => {
+            let confirm = action == Action::Uninstall;
+            render_incomplete(&app, &session, name, confirm, error.as_deref()).await
+        }
+        (Action::Uninstall, Shown::Installed(appli)) => {
+            render(&app, &session, appli, uninstall_offered, None).await
+        }
+        (_, Shown::Installed(appli)) => {
+            render(&app, &session, appli, false, error.as_deref()).await
+        }
+    }
 }
 
 /// `/session`: 204 and the locale of the rabbit if the request carries a
-/// session, 401 otherwise. Public (`app::PUBLIC_PATHS`): it only tells
-/// whether there is a session.
+/// session and asks for the page of an application delivered with nabz
+/// (`APPLI_HEADER`), 401 without session, 403 otherwise. Public
+/// (`app::PUBLIC_PATHS`): it only tells whether there is a session.
 pub async fn session(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     let now = jiff::Timestamp::now().as_second();
     if app.auth.session(&headers, now).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let delivered = headers
+        .get(APPLI_HEADER)
+        .and_then(|name| name.to_str().ok())
+        .and_then(AppliName::parse)
+        .is_some_and(|name| {
+            applis::read(&app.settings.applis_dir, name.as_str(), Origin::Nabz).is_ok()
+        });
+    if !delivered {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     // A locale that is not a valid header (the interface never writes one)
@@ -219,80 +377,139 @@ mod tests {
         Ok(())
     }
 
-    /// The tool of this folder, its paths moved into `directory`:
-    /// applications in `applis/`, units in `units/`, systemctl writing its
-    /// arguments to `systemctl.log` (and failing on `disable` if the file
-    /// `disable-fails` exists).
+    /// The tool of this folder, its paths moved into `directory`: a fake
+    /// systemd-run writing its options to `systemd-run.log` and running
+    /// what follows `--`; a fake nabweb-rs writing its arguments and its
+    /// standard input to `nabweb-rs.log` and `nabweb-rs.input`, and doing
+    /// what `appli-tool start|stop sudoku` does with the fake systemctl
+    /// (the real one is tested in `appli_tool`).
     fn tool(directory: &FilePath) -> anyhow::Result<std::path::PathBuf> {
         let source = std::fs::read_to_string(
             FilePath::new(env!("CARGO_MANIFEST_DIR")).join("nabweb-appli"),
         )?;
         let dir = directory.display();
         let moved = source
-            .replace("APPLIS=/opt/nabz/applis", &format!("APPLIS='{dir}/applis'"))
             .replace(
-                "UNITES=/etc/systemd/system",
-                &format!("UNITES='{dir}/units'"),
+                "SYSTEMD_RUN=/usr/bin/systemd-run",
+                &format!("SYSTEMD_RUN='{dir}/systemd-run'"),
             )
             .replace(
-                "SYSTEMCTL=/bin/systemctl",
-                &format!("SYSTEMCTL='{dir}/systemctl'"),
+                "NABWEB_RS=/opt/nabz/bin/nabweb-rs",
+                &format!("NABWEB_RS='{dir}/nabweb-rs'"),
+            )
+            .replace(
+                "BUS=/run/dbus/system_bus_socket",
+                &format!("BUS='{dir}/bus'"),
             );
-        assert_ne!(moved, source, "paths of the tool");
+        assert_eq!(
+            moved.matches(&*dir.to_string()).count(),
+            3,
+            "paths of the tool"
+        );
         let path = directory.join("nabweb-appli");
         executable(&path, &moved)?;
         executable(
-            &directory.join("systemctl"),
+            &directory.join("systemd-run"),
             &format!(
                 "#!/bin/sh\n\
-                 echo \"$*\" >> '{dir}/systemctl.log'\n\
-                 case \"$1\" in disable) [ ! -e '{dir}/disable-fails' ];; esac\n"
+                 while [ \"$1\" != -- ]; do echo \"$1\" >> '{dir}/systemd-run.log'; shift; done\n\
+                 shift\n\
+                 exec \"$@\"\n"
+            ),
+        )?;
+        executable(
+            &directory.join("nabweb-rs"),
+            &format!(
+                "#!/bin/sh\n\
+                 echo \"$*\" >> '{dir}/nabweb-rs.log'\n\
+                 cat > '{dir}/nabweb-rs.input'\n\
+                 case \"$2 $3\" in\n\
+                 'start sudoku') [ ! -x '{dir}/systemctl' ] || \
+                 exec '{dir}/systemctl' enable --now nabz-appli-sudoku.socket;;\n\
+                 'stop sudoku') [ ! -x '{dir}/systemctl' ] || {{ '{dir}/systemctl' disable --now \
+                 nabz-appli-sudoku.socket && exec '{dir}/systemctl' stop nabz-appli-sudoku.service; }};;\n\
+                 esac\n"
             ),
         )?;
         std::fs::create_dir_all(directory.join("applis/sudoku"))?;
         std::fs::write(directory.join("applis/sudoku/manifeste.json"), SUDOKU)?;
-        std::fs::create_dir_all(directory.join("units"))?;
-        std::fs::write(directory.join("units/nabz-appli-sudoku.socket"), "")?;
         Ok(path)
     }
 
-    /// Runs the tool with `input`: exit code, systemctl's calls.
-    fn run_tool(directory: &FilePath, input: &str) -> anyhow::Result<(i32, String)> {
+    /// Runs the tool with `input`: its exit code, and the arguments
+    /// nabweb-rs received ("" if it was not run).
+    fn run_tool(directory: &FilePath, input: &[u8]) -> anyhow::Result<(i32, String)> {
         use std::io::Write;
-        let _ = std::fs::remove_file(directory.join("systemctl.log"));
+        let _ = std::fs::remove_file(directory.join("nabweb-rs.log"));
         let mut child = std::process::Command::new(directory.join("nabweb-appli"))
             .stdin(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()?;
-        child
-            .stdin
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("stdin"))?
-            .write_all(input.as_bytes())?;
+        {
+            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("stdin"))?;
+            // A refused request is not read whole.
+            let _ = stdin.write_all(input);
+        }
         let status = child.wait()?;
-        let log = std::fs::read_to_string(directory.join("systemctl.log")).unwrap_or_default();
+        let log = std::fs::read_to_string(directory.join("nabweb-rs.log")).unwrap_or_default();
         Ok((status.code().unwrap_or(-1), log))
     }
 
+    /// The script only checks the words, and hands the request to
+    /// `nabweb-rs appli-tool` through systemd-run, in a unit of its own (the
+    /// system bus there), the rest of the standard input untouched (a
+    /// publication: bytes of any value).
     #[test]
     fn outil_nabweb_appli() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         tool(directory.path())?;
-        let run = |input: &str| run_tool(directory.path(), input);
+        // Without the system bus: run directly.
         assert_eq!(
-            run("start sudoku\n")?,
-            (0, "enable --now nabz-appli-sudoku.socket\n".to_owned())
+            run_tool(directory.path(), b"stop potager\n")?,
+            (0, "appli-tool stop potager\n".to_owned())
         );
-        assert_eq!(
-            run("stop sudoku\n")?,
+        assert!(!directory.path().join("systemd-run.log").exists());
+        let _bus = std::os::unix::net::UnixListener::bind(directory.path().join("bus"))?;
+        let run = |input: &str| run_tool(directory.path(), input.as_bytes());
+        for (request, expected) in [
+            ("start sudoku\n", "appli-tool start sudoku\n"),
+            ("stop potager-2\n", "appli-tool stop potager-2\n"),
+            ("uninstall clignote\n", "appli-tool uninstall clignote\n"),
+            ("reinstall clignote\n", "appli-tool reinstall clignote\n"),
+            ("ssh off\n", "appli-tool ssh off\n"),
             (
-                0,
-                "disable --now nabz-appli-sudoku.socket\nstop nabz-appli-sudoku.service\n"
-                    .to_owned()
-            )
+                "install_from_address yes\n",
+                "appli-tool install_from_address yes\n",
+            ),
+            (
+                "private_addresses no\n",
+                "appli-tool private_addresses no\n",
+            ),
+            // Without a final newline, as well.
+            ("start sudoku", "appli-tool start sudoku\n"),
+        ] {
+            assert_eq!(run(request)?, (0, expected.to_owned()), "{request:?}");
+        }
+        let options = std::fs::read_to_string(directory.path().join("systemd-run.log"))?;
+        for option in ["--wait", "--pipe", "--collect", "--quiet"] {
+            assert!(options.lines().any(|line| line == option), "{option}");
+        }
+        assert!(
+            options
+                .lines()
+                .any(|line| line.starts_with("--unit=nabz-appli-outil-"))
         );
-        // Without a final newline, as well.
-        assert_eq!(run("start sudoku")?.0, 0);
+        let payload: Vec<u8> = (0..=255u8).cycle().take(70_000).collect();
+        let mut input = b"install clignote\n".to_vec();
+        input.extend_from_slice(&payload);
+        assert_eq!(
+            run_tool(directory.path(), &input)?,
+            (0, "appli-tool install clignote\n".to_owned())
+        );
+        assert_eq!(
+            std::fs::read(directory.path().join("nabweb-rs.input"))?,
+            payload
+        );
         let long = format!("start a{}\n", "b".repeat(31));
         for refused in [
             "",
@@ -306,62 +523,60 @@ mod tests {
             "start -sudoku\n",
             "start sudoku;reboot\n",
             "start su\tdoku\n",
-            "start echecs\n",
+            "install ../etc\n",
+            "install\n",
+            "uninstall clignote extra\n",
+            "uninstall -rf\n",
+            "ssh\n",
+            "ssh maybe\n",
+            "ssh on now\n",
+            "ssh yes\n",
+            "install_from_address on\n",
+            "private_addresses\n",
+            "external on\n",
+            "recover-all\n",
+            "reboot now\n",
             long.as_str(),
         ] {
             assert_eq!(run(refused)?, (2, String::new()), "{refused:?}");
         }
-        // disable fails (a unit file in a bad state): the program is
-        // stopped all the same, and the failure told.
-        std::fs::write(directory.path().join("disable-fails"), "")?;
-        assert_eq!(
-            run("stop sudoku\n")?,
-            (
-                1,
-                "disable --now nabz-appli-sudoku.socket\nstop nabz-appli-sudoku.service\n"
-                    .to_owned()
-            )
-        );
-        std::fs::remove_file(directory.path().join("disable-fails"))?;
-        // A folder or a manifest that is a symbolic link: refused, as
-        // nabweb-rs refuses it (crate::applis).
-        let applis = directory.path().join("applis");
-        std::os::unix::fs::symlink(applis.join("sudoku"), applis.join("lien"))?;
-        std::fs::write(directory.path().join("units/nabz-appli-lien.socket"), "")?;
-        assert_eq!(run("start lien\n")?, (2, String::new()));
-        std::fs::create_dir(applis.join("echecs"))?;
-        std::os::unix::fs::symlink(
-            applis.join("sudoku/manifeste.json"),
-            applis.join("echecs/manifeste.json"),
-        )?;
-        std::fs::write(directory.path().join("units/nabz-appli-echecs.socket"), "")?;
-        assert_eq!(run("start echecs\n")?, (2, String::new()));
-        // A manifest without its socket unit, or the other way round.
-        std::fs::remove_file(directory.path().join("units/nabz-appli-sudoku.socket"))?;
-        assert_eq!(run("start sudoku\n")?, (2, String::new()));
-        std::fs::write(directory.path().join("units/nabz-appli-sudoku.socket"), "")?;
-        std::fs::remove_file(directory.path().join("applis/sudoku/manifeste.json"))?;
-        assert_eq!(run("stop sudoku\n")?, (2, String::new()));
         Ok(())
     }
 
     #[test]
     fn demandes_a_l_outil() -> anyhow::Result<()> {
-        let sudoku = applis::AppliName::parse("sudoku").ok_or_else(|| anyhow::anyhow!("name"))?;
-        assert_eq!(Action::Start.request(&sudoku), "start sudoku\n");
-        assert_eq!(Action::Stop.request(&sudoku), "stop sudoku\n");
+        let sudoku = AppliName::parse("sudoku").ok_or_else(|| anyhow::anyhow!("name"))?;
+        assert_eq!(
+            Action::Start.request(&sudoku).as_deref(),
+            Some("start sudoku")
+        );
+        assert_eq!(
+            Action::Stop.request(&sudoku).as_deref(),
+            Some("stop sudoku")
+        );
+        assert_eq!(Action::Uninstall.request(&sudoku), None, "asks first");
+        assert_eq!(
+            Action::ConfirmUninstall.request(&sudoku).as_deref(),
+            Some("uninstall sudoku")
+        );
         let action = |text: &str| serde_json::from_str::<Action>(text).ok();
         assert_eq!(action("\"start\""), Some(Action::Start));
         assert_eq!(action("\"stop\""), Some(Action::Stop));
+        assert_eq!(
+            action("\"confirm-uninstall\""),
+            Some(Action::ConfirmUninstall)
+        );
         assert_eq!(action("\"restart\""), None);
         assert_eq!(action("\"Start\""), None);
         let stopped = Unit::Installed {
             running: false,
             enabled: false,
         };
-        assert!(Action::Start.offered(stopped));
-        assert!(!Action::Stop.offered(stopped));
-        assert!(!Action::Start.offered(Unit::Missing));
+        assert!(Action::Start.offered(Origin::Nabz, stopped));
+        assert!(!Action::Stop.offered(Origin::Nabz, stopped));
+        assert!(!Action::Start.offered(Origin::Nabz, Unit::Missing));
+        assert!(!Action::ConfirmUninstall.offered(Origin::Nabz, stopped));
+        assert!(Action::ConfirmUninstall.offered(Origin::External, Unit::Missing));
         Ok(())
     }
 
@@ -371,7 +586,8 @@ mod tests {
         let rules = std::fs::read_to_string(
             FilePath::new(env!("CARGO_MANIFEST_DIR")).join("nabweb.sudoers"),
         )?;
-        let rule = format!("nabweb ALL=(root) NOPASSWD: {APPLI_TOOL} \"\"");
+        let tool = crate::commands::APPLI_TOOL;
+        let rule = format!("nabweb ALL=(root) NOPASSWD: {tool} \"\"");
         assert!(rules.lines().any(|line| line == rule), "{rule}");
         assert!(!rules.contains("nabweb-appli *"));
         Ok(())
@@ -404,19 +620,21 @@ mod tests {
             &directory.join("sudo"),
             &format!(
                 "#!/bin/sh\n\
-                 [ \"$*\" = '{APPLI_TOOL}' ] || {{ echo \"sudo: not allowed: $*\" >&2; exit 1; }}\n\
-                 exec '{dir}/nabweb-appli'\n"
+                 [ \"$*\" = '{tool}' ] || {{ echo \"sudo: not allowed: $*\" >&2; exit 1; }}\n\
+                 exec '{dir}/nabweb-appli'\n",
+                tool = crate::commands::APPLI_TOOL
             ),
         )?;
         Ok(())
     }
 
-    fn adjust(directory: &FilePath) -> impl FnOnce(&mut crate::settings::Settings) {
+    fn adjust(directory: &FilePath) -> impl FnOnce(&mut nabweb_settings::Settings) {
         let directory = directory.to_owned();
         move |settings| {
             settings.systemctl = directory.join("systemctl");
             settings.sudo = vec![directory.join("sudo").to_string_lossy().into_owned()];
             settings.applis_dir = directory.join("applis");
+            settings.external = crate::externes::tests::paths_in(&directory);
         }
     }
 
@@ -471,16 +689,47 @@ mod tests {
     }
 
     /// `/session`: 204 with a session, 401 without; a GET only (nginx's
-    /// subrequest); no database: the default locale.
+    /// subrequest); no database: the default locale. Only for an
+    /// application delivered with nabz: 403 for one installed from an
+    /// address (even a page left there), an unknown one, or none named.
     #[tokio::test]
     async fn route_de_session() -> anyhow::Result<()> {
-        let test = TestApp::new(|_| {})?;
+        let directory = tempfile::tempdir()?;
+        let external = directory.path().join("externes/vitrine");
+        std::fs::create_dir_all(&external)?;
+        std::fs::write(external.join("manifeste.json"), SUDOKU)?;
+        std::fs::create_dir_all(directory.path().join("applis/sudoku"))?;
+        std::fs::write(
+            directory.path().join("applis/sudoku/manifeste.json"),
+            SUDOKU,
+        )?;
+        let test = TestApp::new(adjust(directory.path()))?;
         let (cookie, _) = test.login()?;
+        let asked = |appli: Option<&str>| {
+            let mut request = Request::get("/session")
+                .header(HOST, "lapin.local")
+                .header(COOKIE, &cookie);
+            if let Some(appli) = appli {
+                request = request.header(APPLI_HEADER, appli);
+            }
+            request.body(Body::empty())
+        };
+        for refused in [
+            None,
+            Some("vitrine"),
+            Some("absente"),
+            Some("../applis/sudoku"),
+        ] {
+            let response = test.send(asked(refused)?).await?;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{refused:?}");
+            assert!(response.headers().get(LOCALE_HEADER).is_none());
+        }
         let ask = |method: &str, cookie: Option<&str>, origin: Option<&str>| {
             let mut request = Request::builder()
                 .method(method)
                 .uri("/session")
-                .header(HOST, "lapin.local");
+                .header(HOST, "lapin.local")
+                .header(APPLI_HEADER, "sudoku");
             if let Some(cookie) = cookie {
                 request = request.header(COOKIE, cookie);
             }
@@ -599,6 +848,118 @@ mod tests {
         assert!(
             services.contains("data-url=\"/services/applis/sudoku\""),
             "{services}"
+        );
+        Ok(())
+    }
+
+    /// An application installed from an address: its author, the
+    /// fingerprint of its key, Uninstall asked twice, through the tool.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn carte_d_une_appli_externe() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        installed(directory.path(), STOPPED)?;
+        let potager = directory.path().join("externes/potager");
+        std::fs::create_dir_all(&potager)?;
+        std::fs::write(
+            potager.join("manifeste.json"),
+            crate::applis::tests::SERVICE,
+        )?;
+        let author = crate::externes::tests::Author::new(3)?;
+        std::fs::create_dir_all(directory.path().join("cles"))?;
+        std::fs::write(directory.path().join("cles/potager.pub"), author.pem())?;
+        let dir = directory.path().display();
+        executable(
+            &directory.path().join("systemctl"),
+            &format!(
+                "#!/bin/sh\n\
+                 case \"$*\" in\n\
+                 'show --property=LoadState --property=ActiveState --property=UnitFileState nabz-appli-potager.service') printf '{STOPPED}';;\n\
+                 *) echo \"$*\" >> '{dir}/systemctl.log';;\n\
+                 esac\n"
+            ),
+        )?;
+        let test = &english(directory.path()).await?;
+        let card = body_text(test.get("/services/applis/potager").await?).await?;
+        assert!(card.contains("Garden"), "{card}");
+        assert!(card.contains("Mireille Lapin"), "{card}");
+        assert!(
+            card.contains("href=\"https://potager.example/lapin\""),
+            "{card}"
+        );
+        let print = author.public().fingerprint();
+        assert!(card.contains(&print), "{card}");
+        assert!(card.contains("data-action=\"uninstall\""), "{card}");
+        assert!(card.contains("data-action=\"start\""), "{card}");
+        // Uninstall: asked first, nothing run.
+        let asked = body_text(
+            test.post_form("/services/applis/potager", &[("action", "uninstall")])
+                .await?,
+        )
+        .await?;
+        assert!(asked.contains("Uninstall Garden?"), "{asked}");
+        assert!(
+            asked.contains("data-action=\"confirm-uninstall\""),
+            "{asked}"
+        );
+        assert!(!directory.path().join("nabweb-rs.log").exists());
+        let done = body_text(
+            test.post_form(
+                "/services/applis/potager",
+                &[("action", "confirm-uninstall")],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(done.contains("Garden is uninstalled."), "{done}");
+        assert_eq!(
+            std::fs::read_to_string(directory.path().join("nabweb-rs.log"))?,
+            "appli-tool uninstall potager\n"
+        );
+        // The Sudoku, of nabz, cannot be uninstalled.
+        let sudoku = body_text(
+            test.post_form(
+                "/services/applis/sudoku",
+                &[("action", "confirm-uninstall")],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(!sudoku.contains("uninstalled"), "{sudoku}");
+        assert!(!sudoku.contains("data-action=\"uninstall\""), "{sudoku}");
+        // An update cut (the previous version aside): its card says so, and
+        // offers Uninstall; the Services page lists it.
+        std::fs::create_dir_all(directory.path().join("externes/.coupee.ancien"))?;
+        let services = body_text(test.get("/services/").await?).await?;
+        assert!(
+            services.contains("data-url=\"/services/applis/coupee\""),
+            "{services}"
+        );
+        let cut = body_text(test.get("/services/applis/coupee").await?).await?;
+        assert!(cut.contains("not fully installed"), "{cut}");
+        assert!(cut.contains("data-action=\"uninstall\""), "{cut}");
+        let asked = body_text(
+            test.post_form("/services/applis/coupee", &[("action", "uninstall")])
+                .await?,
+        )
+        .await?;
+        assert!(
+            asked.contains("data-action=\"confirm-uninstall\""),
+            "{asked}"
+        );
+        std::fs::remove_file(directory.path().join("nabweb-rs.log"))?;
+        let done = body_text(
+            test.post_form(
+                "/services/applis/coupee",
+                &[("action", "confirm-uninstall")],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(done.contains("coupee is uninstalled."), "{done}");
+        assert_eq!(
+            std::fs::read_to_string(directory.path().join("nabweb-rs.log"))?,
+            "appli-tool uninstall coupee\n"
         );
         Ok(())
     }

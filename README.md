@@ -22,7 +22,7 @@ la mémoire totale moins la mémoire disponible.
 
 **La documentation pour les propriétaires de lapins est dans [docs/](docs/README.md)** :
 interface web et mot de passe, réglage du micro, Telegram, commandes vocales, messages,
-anniversaires, podcasts, Wi-Fi, mises à jour, installation, compilation.
+anniversaires, podcasts, Wi-Fi, mises à jour, installation, `nabzctl`, compilation.
 
 La branche `python` garde le fork Python tel qu'il était avant le passage en Rust ; `release`
 est la base f-laurens d'origine.
@@ -44,6 +44,10 @@ est la base f-laurens d'origine.
   ([docs](docs/applications-tierces.md), [Sudoku](docs/sudoku.md)).
 - **Mises à jour signées** depuis les versions publiées, avec retour arrière automatique et
   reprise après une coupure ([docs](docs/mise-a-jour.md)).
+- **`nabzctl`**, le lapin en ligne de commande à la place des scripts de pynab_cli : état,
+  oreilles, paquets du protocole, services, journaux, volume, sauvegarde et restauration
+  complètes (base, données, réglages), y compris depuis un dump de pynab
+  ([docs](docs/nabzctl.md)).
 - Corrections faites au passage (bugs de pynab) : la météo de demain annonce le maximum de
   demain ; le tai chi et les humeurs sont planifiés dès le démarrage ; aqicn.org est interrogé en
   HTTPS ; la boule magique rend la main après 10 s ; la palette 7 des chorégraphies ne plante
@@ -63,6 +67,7 @@ est la base f-laurens d'origine.
 | `nabz-wifi` | Rust | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès `Nabaztag-<nnn>` et portail. |
 | `nabboot.service` | Rust (`nabd-rs boot`) | Les LED au démarrage et à l'arrêt, le pilote du lecteur NFC. |
 | `nabz-upgrade` | sh | La mise à jour depuis les versions publiées et signées, avec retour arrière automatique. |
+| `nabzctl` | Rust | Le lapin en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration ([docs](docs/nabzctl.md)). |
 | PostgreSQL | | Les réglages, partagés par `nabweb-rs` (qui écrit) et `nabz` (qui lit). |
 | `nabz-sudoku` | Rust | Le [Sudoku](docs/sudoku.md), première [application tierce](docs/applications-tierces.md) : page sous `/applis/sudoku/`, protégée par le mot de passe de l'interface, sans droits (`DynamicUser`), arrêtée par défaut, démarrée depuis la page Services. |
 | NabBlockly | Erlang | Programmation des chorégraphies par blocs ([dépôt séparé](https://github.com/pguyot/nabblockly), port 8080). |
@@ -76,7 +81,7 @@ services.
 | Dossier | Contenu |
 |---|---|
 | `docs/` | La documentation pour les propriétaires de lapins. |
-| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `ws281x-sys/`), les applications tierces (`applis/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
+| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), les applications tierces (`applis/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
 | `donnees/` | Les sons et chorégraphies des services (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installés dans le dossier des données du lapin, `/opt/nabz/donnees/<service>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
 | `nabz-voix/` | Le serveur de messages (Python, Docker) : il transforme les textes en parole pour le service Messages. Voir [nabz-voix/README.md](nabz-voix/README.md). |
 | `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), gardé sur le lapin tant que comitup est installé ou que `/etc/nabz-wifi.conf` l'appelle ; `nabz-wifi` fait lui-même ce qu'il faisait. |

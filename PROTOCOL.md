@@ -28,6 +28,8 @@
 ## Introduction
 
 nabd est un serveur TCP/IP et s'interface ainsi avec les démons des services. Il écoute sur le port 10543, sur 127.0.0.1 seulement.
+
+nabd-rs écoute aussi, avec le même protocole, sur la socket Unix `/run/nabd-applis.sock` (ouverte à tout programme du lapin, comme le port) : c'est par elle que les services tiers installés depuis une adresse le joignent, leur unité leur fermant la boucle locale ([applications tierces](docs/applications-tierces.md#sécurité)). `nc -U /run/nabd-applis.sock` y parle comme `nc` au port.
 Chaque paquet est sur une ligne (CRLF), encodée en JSON. Chaque paquet comprend un slot "type".
 
 ## Exemples
@@ -55,6 +57,9 @@ Ensuite, ce fichier de paquets peut-être envoyé au processus nabd pour être a
 ```
 cat mes_commandes.json | nc -4 -w 5 -v localhost 10543
 ```
+
+Avec nabz, `nabzctl send mes_commandes.json` fait de même, vérifie le fichier avant d'envoyer
+quoi que ce soit, et affiche les réponses (voir [nabzctl](docs/nabzctl.md)).
 
 ## Paquets `state`
 
@@ -84,19 +89,31 @@ Le slot `"request_id"` est optionnel et est retourné dans la réponse.
 
 Le slot `"info_id"`, requis, indique l'identification de l'info. C'est cette séquence qui est modifiée. `info_id` est une chaîne.
 
+Une connexion pose au plus **64 infos** (nabd-rs) : une info de plus est refusée (`MalformedPacket`) ; en remplacer ou en retirer une reste possible.
+
 Le slot `"animation"`, optionnel, indique l'animation visuelle. S'il est absent, l'info est supprimée. S'il est présent, c'est un objet:
 
 `{"tempo":tempo, "colors":colors}`
 
-`tempo` est en ms.
-`colors` est une __[__ liste __]__ pour les couleurs des leds :
+`tempo` est la durée de chaque pas de l'animation, en **dizaines de millisecondes** (un nombre :
+`25` = 250 ms), comme le lit pynab et comme le lit nabd-rs.
+`colors` est une __[__ liste __]__ de pas, un objet par pas pour les couleurs des leds :
 
 `{"left":color,"center":color,"right":color}`
 
-Tous les slots sont optionnels (`{}` = toutes les leds sont éteintes).
-`color` peut être :
--  un nombre de 0 à 15 représentant une valeur dans la palette originale (0 = noir, 15 = orange)
--  un texte représentant la couleur au format HTML ('#' suivi de 3 octets en hexa) ou symbolique
+Pour nabd-rs, les trois slots sont optionnels : une led absente, `null` ou `""` est éteinte
+(`{}` = toutes les leds sont éteintes). `color` est un texte : `rrggbb`, de 1 à 6 chiffres
+hexadécimaux (`"ff8000"` : orange ; `"00000"` : éteinte), ou exactement 6 chiffres après `#` ou
+`0x` (`"#ff8000"`, `"0xff8000"` ; `"#fff"` n'est pas du blanc : il est refusé). Les nombres
+(l'ancienne palette 0 à 15) et les noms de couleur ne sont pas pris en charge. nabd-rs refuse le
+paquet (réponse d'erreur `MalformedPacket`) si `colors` n'est pas une liste d'objets ou si une
+couleur n'est dans aucun de ces formats.
+
+pynab lit chaque couleur avec `int(couleur, 16)` de Python : `null` et `""` y sont éteintes aussi,
+mais une led absente de l'objet (clé manquante), `#rrggbb` ou un texte qu'il ne sait pas lire y
+provoquent une erreur ; il accepte en revanche des formes que nabd-rs refuse (espaces autour, `_`
+entre les chiffres, signe, plus de 6 chiffres). **Pour un service qui marche avec pynab et avec
+nabz : les trois leds dans chaque pas, chacune `rrggbb` sans `#`, ou `""` pour éteinte.**
 
 ## Paquets `ears`
 

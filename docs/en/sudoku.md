@@ -3,7 +3,7 @@
 # The Sudoku
 
 A game of sudoku in the browser, on a phone or a computer, that the rabbit plays along with. It
-is the first [third-party application](applications-tierces.md) of nabz: shipped with nabz, and
+is the first [third-party application](applications-tierces.md) of nabz: delivered with nabz, and
 stopped by default.
 
 [Back to contents](README.md)

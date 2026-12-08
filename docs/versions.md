@@ -7,6 +7,78 @@ versions s'installent depuis la page [Mise à jour](mise-a-jour.md).
 
 [Retour au sommaire](README.md)
 
+## 1.2.0
+
+- **Services** : une application tierce peut être un **service** qui tourne en continu (champ
+  `"type": "service"` du manifeste, page web facultative), en plus des pages comme le Sudoku. Même
+  bac à sable (utilisateur dynamique, système en lecture seule, PostgreSQL hors de portée…), avec
+  Internet en IPv4 mais ni le réseau local, ni la boucle locale (SSH, nginx, PostgreSQL en TCP :
+  nabd est joint par sa socket Unix `/run/nabd-applis.sock`), ni IPv6, et un redémarrage limité
+  après une panne ; les noms se résolvent par des résolveurs publics fixes, Quad9 (`9.9.9.9`,
+  `149.112.112.112`) et Cloudflare (`1.1.1.1`), dans un `resolv.conf` livré par nabz : le serveur
+  DNS du lapin (la box, ou un résolveur local) est sur le réseau local ou la boucle locale,
+  fermés à un service, et ses requêtes DNS ne passent donc ni par la box ni par un filtre local
+  (AdGuard Home, Pi-hole) ; arrêté par défaut, démarré et arrêté depuis sa carte. Les pages ne
+  sont plus relancées en boucle quand leur programme échoue (leur socket les relance). Voir
+  [Applications tierces](applications-tierces.md).
+- **Installer depuis une adresse** (page Services, interdite par défaut, à autoriser avec un
+  avertissement et le mot de passe de l'interface ; refusé tant que PostgreSQL fait confiance à
+  toute connexion locale) : l'adresse `https://` d'une publication signée par son auteur (Ed25519,
+  le format des versions de nabz), celle d'un **service sans page** seulement (une page est servie
+  sur la même origine que l'interface, où son JavaScript pourrait lire les réglages et agir au nom
+  de l'utilisateur : les pages restent réservées aux applications livrées avec nabz, et nginx ne
+  sert que celles-là) ; tout est vérifié avant d'écrire quoi que ce soit (signature, archive,
+  chemins, manifeste, programme ARMv6 statique, adresses du lapin et du réseau local refusées) ;
+  écran de confirmation avec l'empreinte de la clé, retenue à la première installation (une mise à
+  jour signée par une autre clé, ou plus ancienne, est refusée ; une réinstallation avec une autre
+  clé après désinstallation est signalée) ; installation par l'outil `nabweb-appli`, dans une unité
+  à lui, unité écrite par nabz ; remise en ordre au démarrage après une coupure ; désinstallation
+  complète. Le mot de passe est redemandé pour les actions qui donnent des droits (la page d'une
+  application livrée est servie sur la même origine que l'interface). Pour les auteurs :
+  `nabz-rs/exemples/publier-appli.sh` (signer), `nabweb-rs verify-appli` (vérifier comme le lapin)
+  et le service d'exemple `nabz-rs/exemples/clignote`. PostgreSQL en « trust » est revérifié à
+  chaque installation et à chaque démarrage d'une telle application ; la publication en attente est
+  oubliée au début d'une nouvelle vérification ; les adresses des interfaces du lapin (son adresse
+  sur le réseau local, son IPv6 publique) sont refusées comme source, même avec le réseau local
+  permis. Voir [Installer depuis une adresse](applications-tierces.md#installer-depuis-une-adresse)
+  et [Publier une application](applications-tierces.md#publier-une-application).
+- **SSH** : une carte sur la page Information système montre le serveur SSH du lapin (Dropbear,
+  script SysV, ou OpenSSH) et l'active (mot de passe redemandé) ou le désactive, avec une
+  confirmation si une connexion SSH est ouverte. Voir [L'interface web](interface-web.md).
+- **Paquets `info` de nabd** : la documentation du protocole est corrigée (signalé par une autrice
+  de service tiers) : `tempo` compte des **dizaines de millisecondes** (comme pynab), pas des
+  millisecondes ; les couleurs sont `rrggbb` (nabd-rs accepte aussi `#rrggbb` et `0xrrggbb`, à 6
+  chiffres exactement), `null` ou `""` pour éteinte, ni palette 0-15 ni noms. nabd-rs **refuse**
+  désormais une couleur invalide par une réponse d'erreur `MalformedPacket`, au lieu de l'afficher
+  en noir sans rien dire ; un tempo démesuré ne bloque plus les infos ; les infos d'un service
+  partent quand sa connexion se ferme ; une connexion pose au plus 64 infos. nabd-rs écoute aussi
+  sur la socket Unix `/run/nabd-applis.sock`, pour les services tiers. Voir
+  [PROTOCOL.md](../PROTOCOL.md).
+- Mises à jour de nabz : les applications installées depuis une adresse ne sont ni arrêtées ni
+  relancées, une installation en cours finit avant (verrou) ; une version qui livre une
+  application du même nom qu'une application installée depuis une adresse est refusée ; un
+  retour arrière vers une version d'avant la 1.2.0 arrête et désactive ces applications (elles
+  restent installées). `nabweb.service` a un plafond de mémoire (`MemoryMax=96M`).
+
+- **`nabzctl`**, le lapin en ligne de commande, à la place des scripts de pynab_cli : état et
+  matériel (`state`), événements (`monitor`), tests des oreilles et des LED, sommeil et réveil,
+  oreilles, fichiers de paquets du protocole (ceux de pynab_cli acceptés tels quels),
+  redémarrage et arrêt ; sur le lapin, ou depuis un autre ordinateur par SSH (`--host`), sans
+  ouvrir le port de nabd. En root sur le lapin : les services de nabz (état, démarrage, arrêt,
+  redémarrage, dans le bon ordre), leurs journaux, le volume. Voir [nabzctl](nabzctl.md).
+- **Sauvegarde et restauration complètes** (`nabzctl backup`, `nabzctl restore`) : la base, les
+  dossiers écrits par les services (chorégraphies enregistrées, tags retenus, messages, vœux,
+  épisodes des podcasts) et les réglages (clé et mot de passe de l'interface, point d'accès Wi-Fi)
+  dans une seule archive, vérifiée en entier avant de toucher à quoi que ce soit ; un échec au
+  milieu remet tout comme avant, l'ancienne base est gardée. Une coupure de courant pendant une
+  restauration est défaite au démarrage suivant, avant les services (`nabzctl recover`). Le dump
+  est joué par le propriétaire de la base, jamais en administrateur. Une sauvegarde d'un nabz plus
+  récent est refusée (sauf `--force`). Un dump de pynab (`backup_pynab_db`) se restaure aussi :
+  pour passer de pynab à nabz en gardant ses réglages. L'archive contient les secrets du lapin :
+  la garder à l'abri.
+- Installation d'un lapin neuf : la règle « peer » de PostgreSQL couvre aussi `pynab_restore`, la
+  base d'une restauration de nabzctl en cours.
+
 ## 1.0.0
 
 - **Applications tierces** : un contrat commun pour les programmes qui s'ajoutent au lapin avec

@@ -21,7 +21,7 @@ bot: total memory minus available memory.
 
 **Documentation for rabbit owners is in [docs/en/](docs/en/README.md)**: web interface and
 password, microphone tuning, Telegram, voice commands, messages, birthdays, podcasts, Wi-Fi,
-upgrades, installation, building.
+upgrades, installation, `nabzctl`, building.
 
 The `python` branch keeps the Python fork as it was before the switch to Rust; `release` is the
 original f-laurens base.
@@ -43,6 +43,9 @@ original f-laurens base.
   ([docs](docs/en/applications-tierces.md), [Sudoku](docs/en/sudoku.md)).
 - **Signed upgrades** from published releases, with automatic rollback and resumption after a
   power cut ([docs](docs/en/mise-a-jour.md)).
+- **`nabzctl`**, the rabbit from the command line in place of the scripts of pynab_cli: state,
+  ears, packets of the protocol, services, logs, volume, complete backup and restoration
+  (database, data, settings), from a dump of pynab too ([docs](docs/en/nabzctl.md)).
 - Fixes made along the way (pynab bugs): tomorrow's weather announces tomorrow's maximum; tai chi
   and moods are scheduled right from startup; aqicn.org is queried over HTTPS; the magic 8-ball
   hands control back after 10 s; choreography palette 7 no longer crashes; a pending sleep
@@ -61,6 +64,7 @@ original f-laurens base.
 | `nabz-wifi` | Rust | Wi-Fi, replacing comitup: networks known to NetworkManager, otherwise a `Nabaztag-<nnn>` access point and portal. |
 | `nabboot.service` | Rust (`nabd-rs boot`) | The LEDs at boot and shutdown, the NFC reader driver. |
 | `nabz-upgrade` | sh | Upgrades from published, signed releases, with automatic rollback. |
+| `nabzctl` | Rust | The rabbit from the command line (replaces pynab_cli): nabd protocol, services, logs, volume, backup and restoration ([docs](docs/en/nabzctl.md)). |
 | PostgreSQL | | The settings, shared by `nabweb-rs` (which writes) and `nabz` (which reads). |
 | `nabz-sudoku` | Rust | The [Sudoku](docs/en/sudoku.md), first [third-party application](docs/en/applications-tierces.md): page under `/applis/sudoku/`, protected by the interface password, without privileges (`DynamicUser`), stopped by default, started from the Services page. |
 | NabBlockly | Erlang | Block programming of choreographies ([separate repository](https://github.com/pguyot/nabblockly), port 8080). |
@@ -73,7 +77,7 @@ When a settings card is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUS
 | Directory | Contents |
 |---|---|
 | `docs/` | Documentation for rabbit owners. |
-| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `ws281x-sys/`), the third-party applications (`applis/`) and `paquet/` (release archive, installation, upgrade, Python removal). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
+| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), the third-party applications (`applis/`) and `paquet/` (release archive, installation, upgrade, Python removal). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
 | `donnees/` | The services' sounds and choreographies (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installed in the rabbit's data directory, `/opt/nabz/donnees/<service>/` (read by `nabd-rs`, `nabz` and `nabweb-rs`). |
 | `nabz-voix/` | The message server (Python, Docker): it turns texts into speech for the Messages service. See [nabz-voix/README.en.md](nabz-voix/README.en.md). |
 | `comitup-callback.sh` | The comitup (Wi-Fi) callback, kept on the rabbit as long as comitup is installed or `/etc/nabz-wifi.conf` calls it; `nabz-wifi` now does its job itself. |

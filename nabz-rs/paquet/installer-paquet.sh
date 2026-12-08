@@ -41,7 +41,8 @@
 #
 # Ne démarre ni n'arrête aucun service (c'est l'affaire de l'appelant), sauf pendant le
 # déménagement (voir plus haut). Recharge systemd et active nabz-upgrade-reprise.service
-# (reprise d'une mise à jour interrompue, au démarrage).
+# (reprise d'une mise à jour interrompue, au démarrage) et nabzctl-reprise.service (retour
+# arrière d'une restauration de nabzctl interrompue, au démarrage).
 # Les règles sudo sont vérifiées par visudo avant toute copie : une règle refusée arrête tout.
 # Chaque fichier est écrit à côté (CIBLE.nouveau) puis renommé : jamais de fichier à moitié
 # copié. Pour /etc/sudoers.d, ce nom contient un point : sudo l'ignore ; visudo le vérifie
@@ -79,8 +80,10 @@ DONNEES_PYNAB=/opt/pynab
 # Place gardée en plus de la copie des données dans /var/backups (verifier_place()) : 64 Mio.
 MARGE_KO=65536
 # Les dossiers du dossier des données écrits par nabz et nabweb : root ne les parcourt jamais
-# (parcourir()), un de ces services pourrait y remplacer un dossier par un lien. Ce sont aussi
-# les dossiers créés à la fin, et les ReadWritePaths de nabz.service.
+# (parcourir()), un de ces services pourrait y remplacer un dossier par un lien. Ce sont les
+# dossiers créés à la fin (leurs feuilles, qui n'appartiennent pas à root, sont aussi les
+# dossiers sauvegardés par nabzctl : WRITTEN_FOLDERS de nabzctl/src/archive.rs), ou leurs
+# parents.
 EPARGNES="nabchor nabtags nabmessagesd/sounds/nabmessagesd/received
 nabbirthdayd/sounds/nabbirthdayd/voices nabpodcastd/sounds/nabpodcastd/episodes"
 # Le verrou de nabz-upgrade (celui de la 0.1.3 compris), tenu pendant toute une mise à jour.
@@ -373,8 +376,8 @@ FIN
 
 # Une ligne par fichier de l'archive : source (dans l'archive), destination, droits, et
 # « si-absente » pour un fichier posé seulement s'il n'existe pas. Les fichiers statiques, le
-# modèle, la clé publique, share/nabz-wifi et les applications tierces sont des dossiers,
-# remplacés en entier. VERSION n'y est pas : il est posé à part, en dernier. Le modèle des
+# modèle, la clé publique, share/nabz-wifi, share/applis et les applications tierces sont des
+# dossiers, remplacés en entier. VERSION n'y est pas : il est posé à part, en dernier. Le modèle des
 # commandes vocales (share/kws) est facultatif : absent de l'archive, celui du lapin est gardé
 # tel quel.
 destinations() {
@@ -385,6 +388,8 @@ destinations() {
   echo "share/nabz-upgrade /opt/nabz/share/nabz-upgrade -"
   echo "share/nabz-wifi /opt/nabz/share/nabz-wifi -"
   echo "share/nabz-wifi/nabz-wifi.conf /etc/nabz-wifi.conf 600 si-absente"
+  # Le resolv.conf des services tiers (monté par leur unité : sans lui, ils ne démarrent pas).
+  echo "share/applis /opt/nabz/share/applis -"
   # Applications tierces : un dossier chacune (manifeste et programme), remplacé en entier.
   for d in "$paquet"/applis/*; do
     if [ -d "$d" ]; then echo "applis/${d##*/} /opt/nabz/applis/${d##*/} -"; fi
@@ -438,6 +443,24 @@ if [ -z "$RACINE" ] && [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 paquet=$1
+
+# Une application que cette version livre (/opt/nabz/applis/NOM) a peut-être le nom d'une
+# application installée depuis une adresse (/opt/nabz-applis/NOM, ou sa version d'avant gardée
+# par une mise à jour coupée) : refus, rien n'est installé. La désinstaller passe par l'outil de
+# l'interface (nabweb-appli, journalisé), qui prend le verrou que nabz-upgrade tient pendant toute
+# la mise à jour : l'utilisateur la désinstalle (page Services), puis relance la mise à jour.
+for appli in "$paquet"/applis/*; do
+  [ -d "$appli" ] || continue
+  nom=${appli##*/}
+  for chemin in "$RACINE/opt/nabz-applis/$nom" "$RACINE/opt/nabz-applis/.$nom.ancien"; do
+    if [ -e "$chemin" ] || [ -L "$chemin" ]; then
+      echo "l'application $nom, livrée par cette version de nabz, est déjà installée depuis une" \
+        "adresse ($chemin) : désinstallez-la (page Services), puis relancez l'installation ;" \
+        "rien n'est installé" >&2
+      exit 1
+    fi
+  done
+done
 
 for regle in "$paquet"/sudoers/*; do
   if ! $VISUDO -c -q -f "$regle"; then
@@ -495,8 +518,10 @@ destinations "$paquet" | while read -r source destination droits condition; do
     mv -f "$cible.nouveau" "$cible"
   fi
 done
-# Les dossiers écrits par nabz et nabweb, et leurs parents (à root), la seule liste (les
-# ReadWritePaths de nabz.service, et normaliser_proprietaires(), en dépendent). Créés s'ils
+# Les dossiers écrits par nabz et nabweb, et leurs parents (à root), la seule liste du paquet
+# (les ReadWritePaths de nabz.service, normaliser_proprietaires() et EPARGNES en dépendent ;
+# nabzctl en garde une copie, WRITTEN_FOLDERS de nabzctl/src/archive.rs, que le test
+# dossiers_ecrits_de_l_installation compare à cette boucle). Créés s'ils
 # manquent, jamais vidés ; un propriétaire changé à la main est remis. À blanc (RACINE), sans
 # changer de propriétaire.
 #  - Messages reçus et vœux synthétisés : écrits par nabz, joués par nabd-rs.
@@ -529,4 +554,5 @@ sync
 # Avant la relance de NabBlockly (piège EXIT) : son unité surchargée vise le nouveau dossier.
 $SYSTEMCTL daemon-reload
 $SYSTEMCTL enable nabz-upgrade-reprise.service
+$SYSTEMCTL enable nabzctl-reprise.service
 echo "nabz $(tr -d ' \r\n' < "$paquet/VERSION") installé"

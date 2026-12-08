@@ -8,6 +8,11 @@
 //!   no longer matches).
 //! - The CSRF token, derived from the session nonce: the pages send it as
 //!   Django's did (`csrfmiddlewaretoken` field or `X-CSRFToken` header).
+//! - The password given again: the actions that give rights on the rabbit
+//!   (installing from an address, its settings, SSH) ask for it, since a
+//!   page of a third-party application is served on the same origin and
+//!   could act with the session (but not know the password). Right, it
+//!   opens a window of `CONFIRMATION_WINDOW` for that session, kept here.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -29,6 +34,8 @@ const FAILED_LOGIN_DELAY: Duration = Duration::from_secs(1);
 pub const MINIMUM_PASSWORD_CHARS: usize = 8;
 /// A longer password is refused: its hash would only cost time.
 pub const MAXIMUM_PASSWORD_CHARS: usize = 1024;
+/// How long a password given again opens the actions that give rights.
+pub const CONFIRMATION_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -47,6 +54,9 @@ pub struct Auth {
     /// One change of the password at a time (home page): the check of the
     /// current one, the hash and the writing of the new one.
     pub changes: tokio::sync::Mutex<()>,
+    /// The sessions that gave the password again, and when (see
+    /// [`Auth::confirm`]).
+    confirmed: std::sync::Mutex<Vec<(String, std::time::Instant)>>,
 }
 
 impl Auth {
@@ -57,6 +67,7 @@ impl Auth {
             password_file: password_file.to_owned(),
             attempts: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
+            confirmed: std::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -144,6 +155,39 @@ impl Auth {
 
     pub fn csrf_valid(&self, session: &Session, token: &str) -> bool {
         self.verify("csrf", &session.nonce, token)
+    }
+
+    /// Whether `session` gave the password again less than
+    /// CONFIRMATION_WINDOW ago (the expired ones are forgotten).
+    pub fn recently_confirmed(&self, session: &Session) -> bool {
+        let Ok(mut confirmed) = self.confirmed.lock() else {
+            return false;
+        };
+        confirmed.retain(|(_, at)| at.elapsed() < CONFIRMATION_WINDOW);
+        confirmed.iter().any(|(nonce, _)| *nonce == session.nonce)
+    }
+
+    /// An action that gives rights, for `session`: allowed if the session
+    /// gave the password again recently, or if `password` is the password
+    /// (checked as at the login, a wrong one delayed); then the window of
+    /// the session opens.
+    pub async fn confirm(&self, session: &Session, password: Option<&str>) -> bool {
+        if self.recently_confirmed(session) {
+            return true;
+        }
+        let Some(password) = password.filter(|password| !password.is_empty()) else {
+            return false;
+        };
+        if password.chars().count() > MAXIMUM_PASSWORD_CHARS
+            || !self.check_password(password.to_owned()).await
+        {
+            return false;
+        }
+        if let Ok(mut confirmed) = self.confirmed.lock() {
+            confirmed.retain(|(nonce, _)| *nonce != session.nonce);
+            confirmed.push((session.nonce.clone(), std::time::Instant::now()));
+        }
+        true
     }
 
     /// Is this the password? A wrong one holds the next attempts a while.
@@ -340,6 +384,33 @@ pub mod tests {
         // No cookie, garbage.
         assert!(auth.session(&HeaderMap::new(), now).is_none());
         assert!(auth.session(&with_cookie("a:b:c:d")?, now).is_none());
+        Ok(())
+    }
+
+    /// The password given again opens the actions that give rights for
+    /// this session only.
+    #[tokio::test]
+    async fn confirmation_par_mot_de_passe() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let auth = auth_with_password(directory.path())?;
+        let now = jiff::Timestamp::now().as_second();
+        let first = auth
+            .session(&with_cookie(&auth.new_session(now)?)?, now)
+            .context("session")?;
+        let second = auth
+            .session(&with_cookie(&auth.new_session(now)?)?, now)
+            .context("session")?;
+        assert!(!auth.recently_confirmed(&first));
+        assert!(!auth.confirm(&first, None).await);
+        assert!(!auth.confirm(&first, Some("")).await);
+        assert!(!auth.confirm(&first, Some("wrong password")).await);
+        assert!(!auth.recently_confirmed(&first));
+        assert!(auth.confirm(&first, Some(PASSWORD)).await);
+        assert!(auth.recently_confirmed(&first));
+        // Then without the password, for this session only.
+        assert!(auth.confirm(&first, None).await);
+        assert!(!auth.recently_confirmed(&second));
+        assert!(!auth.confirm(&second, None).await);
         Ok(())
     }
 

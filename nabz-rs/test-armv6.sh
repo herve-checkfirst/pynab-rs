@@ -6,11 +6,13 @@
 #
 #   nabz-rs/test-armv6.sh [dossier des binaires]   (défaut : target/arm-unknown-linux-musleabihf/release)
 #
-# Ce qui est exercé : le démarrage de nabd-rs, nabz et nabweb-rs ; dans nabweb-rs, l'empreinte
-# Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256), et une poignée de main TLS
-# (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un serveur openssl local au
-# certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet. Et
-# nabz-sudoku : le tirage de grilles difficiles (solveur), dont il affiche le temps moyen.
+# Ce qui est exercé : le démarrage de nabd-rs, nabz, nabweb-rs et nabzctl ; dans nabweb-rs,
+# l'empreinte Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256), et une poignée
+# de main TLS (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un serveur openssl
+# local au certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet.
+# Et nabz-sudoku : le tirage de grilles difficiles (solveur), dont il affiche le temps moyen. Et
+# le service d'exemple nabz-clignote, publié par exemples/publier-appli.sh et vérifié par
+# « nabweb-rs verify-appli » (ARMv6 accepté, un programme x86 refusé).
 #
 # Sans qemu-arm, le script l'installe s'il est root avec apt-get (CI), sinon se relance dans
 # l'image de build.sh par Docker.
@@ -38,7 +40,7 @@ nettoyer() {
 trap nettoyer EXIT
 echec() { echo "ÉCHEC : $*" >&2; exit 1; }
 
-for binaire in nabd-rs nabz nabweb-rs; do
+for binaire in nabd-rs nabz nabweb-rs nabzctl; do
   $Q "$DIR/$binaire" --help >/dev/null || echec "$binaire --help (code $?)"
   echo "ok   $binaire démarre"
 done
@@ -47,6 +49,42 @@ done
 $Q "$DIR/nabz-sudoku" generate --level hard --count 10 > "$travail/sudoku" || echec "nabz-sudoku generate"
 [ "$(grep -c ' clues ' "$travail/sudoku")" = 10 ] || echec "nabz-sudoku : $(cat "$travail/sudoku")"
 echo "ok   nabz-sudoku : $(tail -n 1 "$travail/sudoku") (qemu)"
+
+# Le service d'exemple, et sa publication signée (publier-appli.sh), vérifiée comme le lapin la
+# vérifie avant de l'installer (signature Ed25519, archive, programme ARMv6 : en-tête ELF et
+# attributs) ; le même service avec un programme x86 est refusé.
+$Q "$DIR/nabz-clignote" --version >/dev/null || echec "nabz-clignote --version"
+echo "ok   nabz-clignote démarre"
+openssl genpkey -algorithm ed25519 -out "$travail/cle-appli.pem" 2>/dev/null
+for programme in "$DIR/nabz-clignote" /bin/true; do
+  rm -rf "$travail/appli" "$travail/publication"
+  mkdir -p "$travail/appli/clignote"
+  cp exemples/clignote/manifeste.json "$travail/appli/clignote/"
+  cp "$programme" "$travail/appli/clignote/nabz-clignote"
+  NABZ_CLE_APPLI="$travail/cle-appli.pem" exemples/publier-appli.sh "$travail/appli/clignote" "$travail/publication" \
+    >/dev/null || echec "publier-appli.sh"
+  if $Q "$DIR/nabweb-rs" verify-appli "$travail/publication" >"$travail/verification" 2>&1; then
+    [ "$programme" != /bin/true ] || echec "programme x86 accepté par verify-appli"
+    grep -qx "type: service" "$travail/verification" || echec "verify-appli : $(cat "$travail/verification")"
+  else
+    [ "$programme" = /bin/true ] || echec "verify-appli : $(tail -3 "$travail/verification")"
+    grep -q "program: not" "$travail/verification" || echec "x86 : $(tail -3 "$travail/verification")"
+  fi
+done
+echo "ok   publication de nabz-clignote signée, vérifiée (ARMv6 accepté, x86 refusé)"
+# Une page, ou un service avec une page : refusés par publier-appli.sh (le lapin les refuserait).
+for manifeste in "$(sed '/"type"/d' exemples/clignote/manifeste.json)" \
+  "$(sed 's/"type": "service",/"type": "service", "web": true,/' exemples/clignote/manifeste.json)"; do
+  rm -rf "$travail/appli" "$travail/publication"
+  mkdir -p "$travail/appli/clignote"
+  printf '%s\n' "$manifeste" > "$travail/appli/clignote/manifeste.json"
+  cp "$DIR/nabz-clignote" "$travail/appli/clignote/"
+  if NABZ_CLE_APPLI="$travail/cle-appli.pem" exemples/publier-appli.sh "$travail/appli/clignote" \
+    "$travail/publication" >/dev/null 2>&1; then
+    echec "publier-appli.sh : page acceptée"
+  fi
+done
+echo "ok   publier-appli.sh refuse une page"
 
 echo "cle-du-test-armv6" > "$travail/cle"
 echo "mot-de-passe-armv6" | $Q "$DIR/nabweb-rs" password --file "$travail/mdp" >/dev/null 2>&1 \

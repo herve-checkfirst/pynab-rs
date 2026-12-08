@@ -58,6 +58,7 @@ available memory).
 | Startup | The LEDs at startup and shutdown, detection of the NFC or RFID reader. | [Startup](demarrage.md) |
 | Sudoku | A sudoku in the browser, which the rabbit plays along with: progress LEDs, ears lowered at a mistake, a dance at the victory, a hint by a press on its head. | [Sudoku](sudoku.md) |
 | Third-party applications | The contract of the programs added to the rabbit with their own page (manifest, units without privileges, password of the interface), and how to install one. | [Third-party applications](applications-tierces.md) |
+| nabzctl | The rabbit from the command line, in place of pynab_cli: state, ears, packets of the protocol, services, logs, volume, backup and restoration. | [nabzctl](nabzctl.md) |
 | Building | Build the programs yourself, for the Pi Zero W (ARMv6) and beyond. | [Building](compilation.md) |
 
 ## The rabbit's programs
@@ -70,6 +71,7 @@ available memory).
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
 | `nabz-upgrade` | Upgrading from the published versions. |
+| `nabzctl` | The [administration from the command line](nabzctl.md), backup and restoration included. |
 | `nabz-sudoku` | The [Sudoku](sudoku.md), first [third-party application](applications-tierces.md), stopped by default. |
 
 ## Fixes compared with pynab

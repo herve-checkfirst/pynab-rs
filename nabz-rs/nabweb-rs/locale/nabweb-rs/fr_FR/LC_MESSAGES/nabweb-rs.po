@@ -823,3 +823,312 @@ msgstr "L'application ne démarre plus avec le lapin, et sa mémoire est libér�
 # Pendant une mise à jour (gabarit base.html).
 msgid "Please wait while upgrading nabz…"
 msgstr "Mise à jour de nabz en cours, patientez…"
+
+# Applications tierces de type service, et installées depuis une adresse (pages/applis.rs,
+# templates/applis/card.html, incomplete.html). Une application : féminin.
+msgid "This application is not fully installed: its service unit (%(unit)s) is missing."
+msgstr "Cette application n'est pas entièrement installée : son unité de service (%(unit)s) manque."
+
+msgid "This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it."
+msgstr "Cette application n'est pas entièrement installée : une mise à jour a été interrompue. Redémarrez le lapin pour remettre la version d'avant, ou désinstallez-la."
+
+msgid "It runs all the time once started."
+msgstr "Elle tourne en continu une fois démarrée."
+
+msgid "Author:"
+msgstr "Auteur :"
+
+msgid "Project page"
+msgstr "Page du projet"
+
+msgid "Installed from an address; fingerprint of the key of its author:"
+msgstr "Installée depuis une adresse ; empreinte de la clé de son auteur :"
+
+msgid "It runs now and will also start with the rabbit."
+msgstr "Elle tourne dès maintenant, et démarrera aussi avec le lapin."
+
+msgid "It no longer runs nor starts with the rabbit: the rabbit does what it did without it."
+msgstr "Elle ne tourne plus et ne démarre plus avec le lapin : le lapin fait ce qu'il faisait sans elle."
+
+msgid "Uninstall"
+msgstr "Désinstaller"
+
+msgid "Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten."
+msgstr "Désinstaller %(title)s ? Son programme, ses unités et ce qu'elle gardait sur le lapin sont effacés, et la clé de son auteur est oubliée."
+
+msgid "%(title)s is uninstalled."
+msgstr "%(title)s est désinstallée."
+
+# Installation depuis une adresse (pages/externes.rs, templates/externes/card.html). Les mots des
+# réglages : « Autoriser » et « Interdire ».
+msgid "Install from an address"
+msgstr "Installer depuis une adresse"
+
+msgid "Services written by others for the rabbit, signed by their author."
+msgstr "Des services écrits par d'autres pour le lapin, signés par leur auteur."
+
+msgid "Please wait…"
+msgstr "Patientez…"
+
+msgid "Forbidden by default. A service installed from an address runs on the rabbit under a user of its own, without access to the files of the rabbit, its database, nor its local network; but it can use the rabbit through nabd (ears, LEDs, sounds, NFC tags, its settings, even switch it off) and the Internet."
+msgstr "Interdite par défaut. Un service installé depuis une adresse tourne sur le lapin sous un utilisateur à lui, sans accès aux fichiers du lapin, à sa base de données ni à son réseau local ; mais il peut se servir du lapin par nabd (oreilles, LED, sons, tags NFC, ses réglages, jusqu'à l'éteindre) et d'Internet."
+
+msgid "Only services, without web page: a page would be shown in this interface, as you are, and could do there whatever you can. The pages (the Sudoku) are delivered with nabz."
+msgstr "Des services seulement, sans page web : une page serait affichée dans cette interface, en votre nom, et pourrait y faire tout ce que vous pouvez. Les pages (le Sudoku) sont livrées avec nabz."
+
+msgid "Only install what comes from someone you trust: the signature proves that an update comes from the author of the first installation, not that the application is harmless."
+msgstr "N'installez que ce qui vient de quelqu'un de confiance : la signature prouve qu'une mise à jour vient de l'auteur de la première installation, pas que l'application est inoffensive."
+
+msgid "I understand the risk."
+msgstr "J'ai compris le risque."
+
+msgid "Password of the interface (asked again for the actions that give rights):"
+msgstr "Mot de passe de l'interface (redemandé pour les actions qui donnent des droits) :"
+
+msgid "Give the password of the interface to confirm."
+msgstr "Donnez le mot de passe de l'interface pour confirmer."
+
+msgid "Allow installation from an address"
+msgstr "Autoriser l'installation depuis une adresse"
+
+msgid "Forbid installation from an address"
+msgstr "Interdire l'installation depuis une adresse"
+
+msgid "Installation from an address is forbidden: allow it first."
+msgstr "L'installation depuis une adresse est interdite : autorisez-la d'abord."
+
+msgid "Tick the box to say that you understood the risk."
+msgstr "Cochez la case pour dire que vous avez compris le risque."
+
+msgid "Address of the publication (https://…, the folder of SHA256SUMS):"
+msgstr "Adresse de la publication (https://…, le dossier de SHA256SUMS) :"
+
+msgid "Check"
+msgstr "Vérifier"
+
+msgid "Another publication is being checked: try again in a moment."
+msgstr "Une autre publication est en cours de vérification : réessayez dans un moment."
+
+msgid "Type"
+msgstr "Type"
+
+msgid "Web page"
+msgstr "Page web"
+
+msgid "Service"
+msgstr "Service"
+
+msgid "Service with a web page"
+msgstr "Service avec une page web"
+
+msgid "Author"
+msgstr "Auteur"
+
+msgid "update of the installed version"
+msgstr "mise à jour de la version installée"
+
+msgid "This version is not newer than the installed one: install it all the same."
+msgstr "Cette version n'est pas plus récente que celle installée : l'installer quand même."
+
+msgid "Fingerprint of the key of the author"
+msgstr "Empreinte de la clé de l'auteur"
+
+msgid "The key kept at the first installation."
+msgstr "La clé retenue à la première installation."
+
+msgid "A new key: it will be kept, and only it will be accepted for the updates. Compare its fingerprint with the one the author publishes."
+msgstr "Une nouvelle clé : elle sera retenue, et seule elle sera acceptée pour les mises à jour. Comparez son empreinte avec celle que publie l'auteur."
+
+msgid "The key of the application of this name uninstalled before: the same author."
+msgstr "La clé de l'application de ce nom désinstallée auparavant : le même auteur."
+
+msgid "Beware: an application of this name was installed before with another key (fingerprint %(fingerprint)s). This one may not come from the same author. Install it only if the author told you that their key changed."
+msgstr "Attention : une application de ce nom a été installée auparavant avec une autre clé (empreinte %(fingerprint)s). Celle-ci ne vient peut-être pas du même auteur. Ne l'installez que si l'auteur vous a dit que sa clé avait changé."
+
+msgid "Source"
+msgstr "Source"
+
+msgid "Files"
+msgstr "Fichiers"
+
+msgid "%(size)s MiB"
+msgstr "%(size)s Mio"
+
+msgid "%(size)s KiB"
+msgstr "%(size)s Kio"
+
+msgid "%(size)s bytes"
+msgstr "%(size)s o"
+
+msgid "Units"
+msgstr "Unités"
+
+msgid "Written by nabz: its own user, no rights on the rest of the system."
+msgstr "Écrites par nabz : son propre utilisateur, aucun droit sur le reste du système."
+
+msgid "Install"
+msgstr "Installer"
+
+msgid "Reload the page"
+msgstr "Recharger la page"
+
+msgid "Log"
+msgstr "Journal"
+
+msgid "Forbid the addresses of the local network"
+msgstr "Interdire les adresses du réseau local"
+
+msgid "Allow the addresses of the local network"
+msgstr "Autoriser les adresses du réseau local"
+
+msgid "Forbidden, the applications installed stay as they are; they can still be stopped or uninstalled. Allowing the local network (never the rabbit itself) asks for the password."
+msgstr "Interdite, les applications installées restent telles quelles ; on peut toujours les arrêter ou les désinstaller. Autoriser le réseau local (jamais le lapin lui-même) demande le mot de passe."
+
+msgid "%(title)s is installed, stopped: start it from its card (reload the page)."
+msgstr "%(title)s est installée, arrêtée : démarrez-la depuis sa carte (rechargez la page)."
+
+msgid "%(title)s is updated and started again."
+msgstr "%(title)s est mise à jour et relancée."
+
+msgid "%(title)s is updated, still stopped."
+msgstr "%(title)s est mise à jour, toujours arrêtée."
+
+msgid "The installation failed: %(error)s"
+msgstr "L'installation a échoué : %(error)s"
+
+msgid "This verification is no longer valid: check the address again."
+msgstr "Cette vérification n'est plus valable : vérifiez de nouveau l'adresse."
+
+msgid "This is not a valid address: https://…, 500 characters at most, without user, query or fragment."
+msgstr "Ce n'est pas une adresse valable : https://…, 500 caractères au plus, sans utilisateur, requête ni fragment."
+
+msgid "Only https:// addresses are accepted, redirections included."
+msgstr "Seules les adresses https:// sont acceptées, redirections comprises."
+
+msgid "%(host)s is an address of the local network or of the rabbit: refused (the local network can be allowed below, never the rabbit itself)."
+msgstr "%(host)s est une adresse du réseau local ou du lapin : refusée (le réseau local peut être autorisé ci-dessous, jamais le lapin lui-même)."
+
+msgid "Too many redirections."
+msgstr "Trop de redirections."
+
+msgid "%(file)s: the server answered %(status)s."
+msgstr "%(file)s : le serveur a répondu %(status)s."
+
+msgid "%(file)s is too large."
+msgstr "%(file)s est trop gros."
+
+msgid "The download failed: the server cannot be reached, or did not answer in time."
+msgstr "Le téléchargement a échoué : le serveur est injoignable, ou n'a pas répondu à temps."
+
+msgid "SHA256SUMS is not as expected (one line: the sum and the name of the archive)."
+msgstr "SHA256SUMS n'est pas comme attendu (une ligne : la somme et le nom de l'archive)."
+
+msgid "auteur.pub is not an Ed25519 public key."
+msgstr "auteur.pub n'est pas une clé publique Ed25519."
+
+msgid "The signature (SHA256SUMS.sig) is not valid: the publication is not signed by the key given with it."
+msgstr "La signature (SHA256SUMS.sig) n'est pas valable : la publication n'est pas signée par la clé donnée avec elle."
+
+msgid "This application is installed with another key of its author: an update signed by another key is refused. Uninstall it first if you trust the new key."
+msgstr "Cette application est installée avec une autre clé de son auteur : une mise à jour signée par une autre clé est refusée. Désinstallez-la d'abord si vous avez confiance dans la nouvelle clé."
+
+msgid "The key kept for this application cannot be read."
+msgstr "La clé retenue pour cette application est illisible."
+
+msgid "The archive does not match its sum in SHA256SUMS."
+msgstr "L'archive ne correspond pas à sa somme dans SHA256SUMS."
+
+msgid "The publication is too large."
+msgstr "La publication est trop grosse."
+
+msgid "The archive cannot be read (a gzip tar is expected), or holds too many files."
+msgstr "L'archive est illisible (un tar gzip est attendu), ou contient trop de fichiers."
+
+msgid "The archive is refused: only plain files and folders, at safe paths."
+msgstr "L'archive est refusée : seulement des fichiers et des dossiers ordinaires, à des chemins sûrs."
+
+msgid "The archive must hold one folder, named after the application."
+msgstr "L'archive doit contenir un seul dossier, au nom de l'application."
+
+msgid "The archive is not named after the application and its version."
+msgstr "L'archive ne porte pas le nom de l'application et de sa version."
+
+msgid "The manifest of the application is missing or invalid."
+msgstr "Le manifeste de l'application est absent ou invalide."
+
+msgid "The program of the application is missing from the archive."
+msgstr "Le programme de l'application manque dans l'archive."
+
+msgid "The program is not built for the rabbit (static ARMv6 program, hard float)."
+msgstr "Le programme n'est pas compilé pour le lapin (programme statique ARMv6, flottants matériels)."
+
+msgid "An application of this name is delivered with nabz: this one cannot replace it."
+msgstr "Une application de ce nom est livrée avec nabz : celle-ci ne peut pas la remplacer."
+
+msgid "An application installed from an address can only be a service, without web page: its page would be served with the interface, where it could read your settings and act in your name."
+msgstr "Une application installée depuis une adresse ne peut être qu'un service, sans page web : sa page serait servie avec l'interface, où elle pourrait lire vos réglages et agir en votre nom."
+
+# Journal de l'outil nabweb-appli dans les cartes (pages/tool_log.rs) : ce qui s'est passé.
+# Une application : féminin.
+msgctxt "log of the tool"
+msgid "Installed"
+msgstr "Installée"
+
+msgctxt "log of the tool"
+msgid "Updated"
+msgstr "Mise à jour"
+
+msgctxt "log of the tool"
+msgid "Uninstalled"
+msgstr "Désinstallée"
+
+msgctxt "log of the tool"
+msgid "Started"
+msgstr "Démarrée"
+
+msgctxt "log of the tool"
+msgid "Stopped"
+msgstr "Arrêtée"
+
+msgctxt "log of the tool"
+msgid "Repaired"
+msgstr "Réparée"
+
+msgctxt "log of the tool"
+msgid "Refused"
+msgstr "Refusé"
+
+msgctxt "log of the tool"
+msgid "Setting"
+msgstr "Réglage"
+
+msgctxt "log of the tool"
+msgid "SSH"
+msgstr "SSH"
+
+# Carte SSH de la page Information système (pages/ssh.rs, templates/ssh/card.html). « starts with
+# the rabbit »… sont plus haut. Un serveur : masculin.
+msgid "No SSH server found on the rabbit (dropbear.service, ssh.socket, ssh.service)."
+msgstr "Aucun serveur SSH trouvé sur le lapin (dropbear.service, ssh.socket, ssh.service)."
+
+msgctxt "SSH server"
+msgid "Started"
+msgstr "Démarré"
+
+msgctxt "SSH server"
+msgid "Stopped"
+msgstr "Arrêté"
+
+msgid "SSH lets you act on the rabbit from a computer, with the password of its system user. Without it, this interface is the only way in: if it stops answering, only the SD card can be repaired."
+msgstr "SSH permet d'agir sur le lapin depuis un ordinateur, avec le mot de passe de son utilisateur système. Sans lui, cette interface est le seul accès : si elle ne répond plus, il ne reste qu'à réparer la carte SD."
+
+msgid "%(count)s SSH connection is open: it may stay open, but nobody can connect again until SSH is enabled here. Disable SSH?"
+msgid_plural "%(count)s SSH connections are open: they may stay open, but nobody can connect again until SSH is enabled here. Disable SSH?"
+msgstr[0] "%(count)s connexion SSH est ouverte : elle restera peut-être ouverte, mais personne ne pourra plus se connecter tant que SSH ne sera pas réactivé ici. Désactiver SSH ?"
+msgstr[1] "%(count)s connexions SSH sont ouvertes : elles resteront peut-être ouvertes, mais personne ne pourra plus se connecter tant que SSH ne sera pas réactivé ici. Désactiver SSH ?"
+
+msgid "Enable SSH"
+msgstr "Activer SSH"
+
+msgid "Disable SSH"
+msgstr "Désactiver SSH"

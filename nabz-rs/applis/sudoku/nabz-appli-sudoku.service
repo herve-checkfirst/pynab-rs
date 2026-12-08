@@ -21,9 +21,11 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStart=/opt/nabz/applis/sudoku/nabz-sudoku serve
 Environment=NABZ_SUDOKU_IDLE_EXIT_S=1200
-# Arrêt pour inactivité : sortie normale, pas de redémarrage.
-Restart=on-failure
-RestartSec=1
+# Arrêt pour inactivité ou échec : pas de redémarrage par systemd (un programme qui échoue au
+# démarrage tournerait en boucle) ; la requête suivante le relance par sa socket.
+Restart=no
+# Arrêté vite : rien à finir (la partie est écrite à chaque coup).
+TimeoutStopSec=10s
 DynamicUser=yes
 StateDirectory=nabz-appli-sudoku
 UMask=0077
@@ -59,6 +61,15 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 PrivateUsers=yes
+# La socket de PostgreSQL hors de portée : le lapin fait confiance à toute connexion locale
+# (« local all all trust » dans pg_hba.conf).
+InaccessiblePaths=-/run/postgresql -/var/run/postgresql
+# La socket d'avahi-daemon (mDNS) hors de portée aussi : elle donnerait les noms et les adresses
+# du réseau local (libnss-mdns l'ouvre par /var/run, un lien vers /run).
+InaccessiblePaths=-/run/avahi-daemon -/var/run/avahi-daemon
+# Le bus système D-Bus aussi (avahi-daemon, NetworkManager… y répondent) ; l'utilisateur
+# dynamique n'en a pas besoin (nss-systemd, par varlink).
+InaccessiblePaths=-/run/dbus -/var/run/dbus
 # Quelques Mo en jeu ; la génération d'une grille n'en ajoute presque pas.
 MemoryMax=32M
 TasksMax=8

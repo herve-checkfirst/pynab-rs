@@ -9,8 +9,6 @@ use anyhow::{Context, Result, bail};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// Speaker volume (0-100) through tagtagtag-mixerd (pynab: nabweb/nabz.py).
-pub const VOLUME_TOOL: &str = "/usr/local/sbin/nabz-volume";
 /// Time zone of the system, read on its standard input (`nabclockd`).
 pub const TIMEZONE_TOOL: &str = "/usr/local/sbin/nabweb-timezone";
 /// Password of the interface: its Argon2id hash read on the standard input,
@@ -32,10 +30,10 @@ pub const NABBLOCKLY_START: &[&str] = &["/bin/systemctl", "enable", "--now", "na
 pub const NABBLOCKLY_STOP: &[&str] = &["/bin/systemctl", "disable", "--now", "nabblockly.service"];
 /// nabblockly card: restarts nabblockly.
 pub const NABBLOCKLY_RESTART: &[&str] = &["/bin/systemctl", "restart", "nabblockly.service"];
-/// Third-party applications (cards of the Services page): starts or stops
-/// one, the line `start NAME` or `stop NAME` read on its standard input
-/// (the rule takes no argument); the tool checks NAME against the
-/// installed applications.
+/// The tool of the third-party applications and of SSH (cards of the
+/// Services and System information pages): the line `ACTION ARGUMENT` read
+/// on its standard input (the rule takes no argument), then what the
+/// action needs (a publication); see `nabweb-appli` and `crate::appli_tool`.
 pub const APPLI_TOOL: &str = "/usr/local/sbin/nabweb-appli";
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Characters of the error output of a failed command kept in its message
@@ -72,7 +70,19 @@ impl Privileged {
     pub async fn output(
         &self,
         command: &[&str],
-        input: Option<&str>,
+        input: Option<&[u8]>,
+        wait: Duration,
+    ) -> Result<Output> {
+        self.output_of_pieces(command, input.map(|input| vec![input.to_vec()]), wait)
+            .await
+    }
+
+    /// [`Privileged::output`], the input given in pieces, written one after
+    /// the other and freed once written.
+    async fn output_of_pieces(
+        &self,
+        command: &[&str],
+        input: Option<Vec<Vec<u8>>>,
         wait: Duration,
     ) -> Result<Output> {
         let words: Vec<&str> = self
@@ -81,12 +91,37 @@ impl Privileged {
             .map(String::as_str)
             .chain(command.iter().copied())
             .collect();
-        spawn(&words, input, wait).await
+        spawn_with_pieces(&words, input, wait).await
+    }
+
+    /// A request to the tool of the third-party applications
+    /// ([`APPLI_TOOL`]): the line `request`, then `pieces` (a publication,
+    /// `externes::encode`). Its failure, as the cards show it: the end of
+    /// its error output, or why it could not run in time.
+    pub async fn appli_tool(
+        &self,
+        request: &str,
+        pieces: Vec<Vec<u8>>,
+        wait: Duration,
+    ) -> std::result::Result<(), String> {
+        let mut input = Vec::with_capacity(pieces.len() + 1);
+        input.push(format!("{request}\n").into_bytes());
+        input.extend(pieces);
+        match self
+            .output_of_pieces(&[APPLI_TOOL], Some(input), wait)
+            .await
+        {
+            Ok(output) if output.status.success() => Ok(()),
+            Ok(output) => Err(error_tail(&output.stderr)),
+            Err(error) => Err(format!("{error:#}")),
+        }
     }
 
     /// Standard output of a command, if it succeeds in time.
     pub async fn run(&self, command: &[&str], input: Option<&str>) -> Result<String> {
-        let output = self.output(command, input, TIMEOUT).await?;
+        let output = self
+            .output(command, input.map(str::as_bytes), TIMEOUT)
+            .await?;
         if !output.status.success() {
             bail!("{command:?}: {}", error_tail(&output.stderr));
         }
@@ -102,8 +137,20 @@ impl Privileged {
     }
 }
 
-/// Runs `words` (program and arguments), stopped after `wait`.
-pub async fn spawn(words: &[&str], input: Option<&str>, wait: Duration) -> Result<Output> {
+/// Runs `words` (program and arguments), `input` on its standard input,
+/// stopped after `wait`. A program that does not read all of its input
+/// (it refused the request) is judged on its status, not on the write.
+pub async fn spawn(words: &[&str], input: Option<&[u8]>, wait: Duration) -> Result<Output> {
+    spawn_with_pieces(words, input.map(|input| vec![input.to_vec()]), wait).await
+}
+
+/// [`spawn`], the input given in pieces: each one is freed once written,
+/// before the program ends.
+async fn spawn_with_pieces(
+    words: &[&str],
+    input: Option<Vec<Vec<u8>>>,
+    wait: Duration,
+) -> Result<Output> {
     let (program, arguments) = words.split_first().context("empty command")?;
     let mut child = Command::new(program)
         .args(arguments)
@@ -117,13 +164,23 @@ pub async fn spawn(words: &[&str], input: Option<&str>, wait: Duration) -> Resul
         .kill_on_drop(true)
         .spawn()
         .with_context(|| format!("{words:?}"))?;
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        stdin.write_all(input.as_bytes()).await?;
-    }
-    tokio::time::timeout(wait, child.wait_with_output())
-        .await
-        .with_context(|| format!("{words:?}: too long"))?
-        .with_context(|| format!("{words:?}"))
+    let stdin = child.stdin.take();
+    let write = async move {
+        if let (Some(pieces), Some(mut stdin)) = (input, stdin) {
+            for piece in pieces {
+                if stdin.write_all(&piece).await.is_err() {
+                    break;
+                }
+            }
+            // Closed at the end of this block: the program reads its end.
+        }
+    };
+    let ((), output) = tokio::time::timeout(wait, async {
+        tokio::join!(write, child.wait_with_output())
+    })
+    .await
+    .with_context(|| format!("{words:?}: too long"))?;
+    output.with_context(|| format!("{words:?}"))
 }
 
 /// Standard output of an unprivileged command without the final spaces,
@@ -159,6 +216,36 @@ mod tests {
         );
         let failure = shell.run(&["echo oops >&2; exit 3"], None).await;
         assert!(format!("{failure:?}").contains("oops"));
+        // A program that refuses before reading a large input: its status.
+        let refusal = shell
+            .output(&["exit 2"], Some(&vec![b'x'; 1 << 20]), TIMEOUT)
+            .await?;
+        assert_eq!(refusal.status.code(), Some(2));
+        // The tool: its line, then the pieces; its failure, the end of its
+        // error output.
+        let tool = Privileged::new(&[
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "cat > \"$0.entree\"; echo refusé >&2; exit 1".to_owned(),
+        ]);
+        let directory = tempfile::tempdir()?;
+        let input = directory.path().join("outil");
+        let tool = Privileged {
+            prefix: tool
+                .prefix
+                .iter()
+                .cloned()
+                .chain([input.to_string_lossy().into_owned()])
+                .collect(),
+        };
+        let refused = tool
+            .appli_tool("install x", vec![b"a".to_vec(), b"bc".to_vec()], TIMEOUT)
+            .await;
+        assert_eq!(refused, Err("refusé".to_owned()));
+        assert_eq!(
+            std::fs::read(directory.path().join("outil.entree"))?,
+            b"install x\nabc"
+        );
         let missing = Privileged::new(&["/nonexistent/sudo".to_owned()]);
         assert!(missing.run(&["true"], None).await.is_err());
         Ok(())

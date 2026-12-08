@@ -1,0 +1,29 @@
+#!/bin/sh
+# Faux systemctl des tests de nabzctl, dans le dossier $1 : note ses actions (pas les questions)
+# dans $1/appels ; une unité est active tant que $1/actifs/<unité> existe, activée tant que
+# $1/actives/<unité> existe ; une unité citée dans $1/absentes n'existe pas (stop sort en 5,
+# comme systemctl) ; « stop » d'une unité citée dans $1/tenaces la laisse active.
+r=$1
+shift
+# L'unité : le dernier argument.
+for unite; do :; done
+absente() { grep -qx "$unite" "$r/absentes" 2>/dev/null; }
+case $1 in
+  show)
+    if absente; then echo LoadState=not-found; else echo LoadState=loaded; fi
+    if [ -e "$r/actifs/$unite" ]; then echo ActiveState=active; else echo ActiveState=inactive; fi
+    ;;
+  is-enabled)
+    if [ -e "$r/actives/$unite" ]; then etat=enabled code=0; else etat=disabled code=1; fi
+    [ "$2" = --quiet ] || echo $etat
+    exit $code
+    ;;
+  start) echo "$*" >> "$r/appels"; mkdir -p "$r/actifs"; touch "$r/actifs/$unite" ;;
+  stop)
+    echo "$*" >> "$r/appels"
+    if absente; then echo "Unit $unite not loaded." >&2; exit 5; fi
+    grep -qx "$unite" "$r/tenaces" 2>/dev/null || rm -f "$r/actifs/$unite"
+    ;;
+  try-restart) echo "$*" >> "$r/appels" ;;
+  *) exit 1 ;;
+esac

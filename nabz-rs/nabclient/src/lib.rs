@@ -1,6 +1,8 @@
 //! Client of the protocol of nabd (nabd-rs, or pynab's nabd), the daemon
 //! that drives the rabbit: JSON packets, one per line, on 127.0.0.1:10543
-//! (PROTOCOL.md at the root of the repository).
+//! ([`ADDRESS`]), or on the Unix socket of the third-party services
+//! ([`APPLIS_SOCKET`], nabd-rs only) (PROTOCOL.md at the root of the
+//! repository).
 //!
 //! Shared by nabz and the third-party applications
 //! (docs/applications-tierces.md):
@@ -8,19 +10,31 @@
 //!   away (nabz lets systemd restart it);
 //! - [`Link`]: a connection kept open, connected again after nabd stops or
 //!   restarts, for the applications whose web page must keep working
-//!   without the rabbit.
+//!   without the rabbit;
+//! - [`Packets`]: the packets themselves, over any byte stream (a TCP
+//!   connection, or the standard input and output of `ssh -W`), for the
+//!   tools that show what nabd answers (nabzctl), and [`script`]: a file of
+//!   packets played to nabd.
+
+pub mod colours;
 
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+};
+use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 
 /// Address of nabd, on the rabbit itself.
 pub const ADDRESS: &str = "127.0.0.1:10543";
+/// The Unix socket of nabd-rs for the third-party services installed from
+/// an address (docs/applications-tierces.md): their units close the
+/// loopback to them, this is how they reach nabd. Give it as the address:
+/// an address starting with `/` is a Unix socket.
+pub const APPLIS_SOCKET: &str = "/run/nabd-applis.sock";
 /// Events kept for a service slow to read (the oldest are lost beyond).
 const EVENTS_CAPACITY: usize = 64;
 /// Packets of a [`Link`] waiting to be written.
@@ -28,6 +42,8 @@ const OUTGOING_CAPACITY: usize = 16;
 /// A longer line from nabd ends the connection (nabd-rs answers in a few
 /// hundred bytes; a line without end would grow without bound).
 pub const MAX_LINE: usize = 64 * 1024;
+
+pub mod script;
 
 /// What nabd tells the services.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,7 +111,7 @@ pub type RabbitState = watch::Receiver<Option<String>>;
 
 /// Sending side of the connection, shared by the services.
 pub struct Nabd {
-    writer: Mutex<OwnedWriteHalf>,
+    writer: Mutex<AnyWriter>,
     events: broadcast::Sender<Event>,
 }
 
@@ -121,10 +137,9 @@ impl Nabd {
         events: broadcast::Sender<Event>,
         state: watch::Sender<Option<String>>,
     ) -> Result<(Nabd, Reader)> {
-        let stream = TcpStream::connect(address)
+        let (reader, writer) = open(address)
             .await
             .with_context(|| format!("connection to nabd ({address})"))?;
-        let (reader, writer) = stream.into_split();
         let nabd = Nabd {
             writer: Mutex::new(writer),
             events: events.clone(),
@@ -175,7 +190,7 @@ impl Nabd {
 
 /// Reading side: hands the events to the services until nabd goes away.
 pub struct Reader {
-    reader: OwnedReadHalf,
+    reader: AnyReader,
     state: watch::Sender<Option<String>>,
     events: broadcast::Sender<Event>,
 }
@@ -187,20 +202,12 @@ impl Reader {
         let mut reader = BufReader::new(self.reader);
         let mut line = Vec::new();
         loop {
-            line.clear();
-            let limit = u64::try_from(MAX_LINE + 1).unwrap_or(u64::MAX);
-            let read = (&mut reader)
-                .take(limit)
-                .read_until(b'\n', &mut line)
-                .await
-                .context("reading from nabd")?;
-            if read == 0 {
+            if !read_line(&mut reader, &mut line).await? {
                 bail!("nabd closed the connection");
             }
-            if line.len() > MAX_LINE {
-                bail!("line from nabd longer than {MAX_LINE} bytes");
-            }
-            let Ok(packet) = serde_json::from_slice::<Value>(&line) else {
+            let packet = serde_json::from_slice::<Value>(&line);
+            line.clear();
+            let Ok(packet) = packet else {
                 tracing::warn!("invalid packet from nabd");
                 continue;
             };
@@ -213,6 +220,122 @@ impl Reader {
             // No receiver yet is not an error.
             let _ = self.events.send(event);
         }
+    }
+}
+
+/// Reads the rest of a line from nabd into `line`, its end of line
+/// included: `Ok(false)` when the stream ends first, an error beyond
+/// [`MAX_LINE`] bytes, or when the stream ends in the middle of a line. What was read stays in `line` if the future is
+/// dropped: calling again goes on with the same line (cancel safe), and the
+/// caller clears `line` once it is used.
+async fn read_line<R: AsyncBufRead + Unpin>(reader: &mut R, line: &mut Vec<u8>) -> Result<bool> {
+    loop {
+        if line.len() > MAX_LINE {
+            bail!("line from nabd longer than {MAX_LINE} bytes");
+        }
+        if line.ends_with(b"\n") {
+            return Ok(true);
+        }
+        let room = u64::try_from(MAX_LINE + 1 - line.len()).unwrap_or(u64::MAX);
+        let read = (&mut *reader)
+            .take(room)
+            .read_until(b'\n', line)
+            .await
+            .context("reading from nabd")?;
+        if read == 0 {
+            if !line.is_empty() {
+                line.clear();
+                bail!("nabd closed the connection in the middle of a packet");
+            }
+            return Ok(false);
+        }
+    }
+}
+
+/// The packets exchanged with nabd, as they are: for the tools that show
+/// what nabd answers, over a TCP connection ([`Packets::connect`]) or any
+/// other byte stream (the standard input and output of `ssh -W`).
+pub struct Packets<R, W> {
+    reader: BufReader<R>,
+    writer: W,
+    /// The line being read (see `read_line`).
+    line: Vec<u8>,
+}
+
+/// Any byte stream read, or written.
+pub type AnyReader = Box<dyn AsyncRead + Unpin + Send>;
+pub type AnyWriter = Box<dyn AsyncWrite + Unpin + Send>;
+
+impl Packets<AnyReader, AnyWriter> {
+    /// Connects to nabd at `address` (nabd greets with a `state` packet).
+    pub async fn connect(address: &str) -> Result<Self> {
+        let (reader, writer) = open(address)
+            .await
+            .with_context(|| format!("connection to nabd ({address}): is nabd-rs running?"))?;
+        Ok(Packets::new(reader, writer))
+    }
+}
+
+/// A connection to nabd: a Unix socket if `address` is a path (starting
+/// with `/`, as [`APPLIS_SOCKET`]), else TCP (`host:port`, as [`ADDRESS`]).
+async fn open(address: &str) -> std::io::Result<(AnyReader, AnyWriter)> {
+    if address.starts_with('/') {
+        let (reader, writer) = UnixStream::connect(address).await?.into_split();
+        Ok((Box::new(reader), Box::new(writer)))
+    } else {
+        let (reader, writer) = TcpStream::connect(address).await?.into_split();
+        Ok((Box::new(reader), Box::new(writer)))
+    }
+}
+
+/// Writes a packet (one line).
+async fn send_on<W: AsyncWrite + Unpin>(writer: &mut W, packet: &Value) -> Result<()> {
+    let mut line = serde_json::to_vec(packet)?;
+    line.extend_from_slice(b"\r\n");
+    writer.write_all(&line).await.context("writing to nabd")?;
+    writer.flush().await.context("writing to nabd")?;
+    Ok(())
+}
+
+/// The next packet from nabd (see [`Packets::receive`]).
+async fn receive_on<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    line: &mut Vec<u8>,
+) -> Result<Option<Value>> {
+    loop {
+        if !read_line(reader, line).await? {
+            return Ok(None);
+        }
+        let text = std::mem::take(line);
+        if text.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        return serde_json::from_slice(&text)
+            .context("invalid packet from nabd")
+            .map(Some);
+    }
+}
+
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Packets<R, W> {
+    pub fn new(reader: R, writer: W) -> Self {
+        Packets {
+            reader: BufReader::new(reader),
+            writer,
+            line: Vec::new(),
+        }
+    }
+
+    /// Writes a packet (one line).
+    pub async fn send(&mut self, packet: &Value) -> Result<()> {
+        send_on(&mut self.writer, packet).await
+    }
+
+    /// The next packet from nabd, `None` once nabd closed the connection;
+    /// an error for a line that is not JSON or longer than [`MAX_LINE`],
+    /// or cut by the end of the connection. Cancel safe: a packet half read
+    /// when the future is dropped is read whole by the next call.
+    pub async fn receive(&mut self) -> Result<Option<Value>> {
+        receive_on(&mut self.reader, &mut self.line).await
     }
 }
 
@@ -489,6 +612,38 @@ mod tests {
         Ok(())
     }
 
+    /// An address starting with `/` is a Unix socket (that of the
+    /// third-party services, APPLIS_SOCKET): the link and the packets
+    /// go through it as through TCP.
+    #[tokio::test]
+    async fn socket_unix() -> Result<()> {
+        assert!(APPLIS_SOCKET.starts_with('/'));
+        let directory = std::env::temp_dir().join(format!("nabclient-unix-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("nabd.sock");
+        let _ = std::fs::remove_file(&path);
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        let address = path.to_string_lossy().into_owned();
+        let link = Link::spawn(&address, &["button"], Duration::from_millis(50));
+        let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await??;
+        let mut lines = BufReader::new(stream).lines();
+        let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+            .await??
+            .context("closed")?;
+        assert_eq!(
+            serde_json::from_str::<Value>(&line)?,
+            json!({"type": "mode", "mode": "idle", "events": ["button"]})
+        );
+        until(&mut link.connected(), true).await?;
+        let (packets, accepted) = tokio::join!(Packets::connect(&address), listener.accept());
+        packets?;
+        accepted?;
+        let missing = directory.join("absent.sock");
+        assert!(Packets::connect(&missing.to_string_lossy()).await.is_err());
+        std::fs::remove_dir_all(&directory)?;
+        Ok(())
+    }
+
     /// No nabd at all: the link keeps trying, and sends nothing.
     #[tokio::test]
     async fn link_without_nabd() -> Result<()> {
@@ -513,7 +668,7 @@ mod tests {
     /// A line longer than MAX_LINE ends the connection, a shorter one is
     /// read whole.
     #[tokio::test]
-    async fn lignes_trop_longues() -> Result<()> {
+    async fn lines_too_long() -> Result<()> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?.to_string();
         let (connected, accepted) = tokio::join!(Nabd::connect(&address, &[]), listener.accept());

@@ -234,6 +234,24 @@ mod tests {
         ["left", "center", "right"].map(|led| colours[led].as_str().unwrap_or("?").to_owned())
     }
 
+    /// The colours of the progress are those nabd-rs accepts
+    /// (`nabclient::colours`), whatever the progress.
+    #[test]
+    fn couleurs_acceptees_par_nabd() {
+        for progress in [f64::NAN, -1.0, 0.0, 0.33, 1.0, 2.0] {
+            let info = progress_info(progress);
+            assert_eq!(
+                nabclient::colours::check_info_colours(&info["animation"]["colors"]),
+                Ok(()),
+                "{progress}: {info}"
+            );
+        }
+        assert_eq!(
+            nabclient::colours::parse_info_colour(&info_colour(GREEN)),
+            Some(GREEN)
+        );
+    }
+
     #[test]
     fn progression() {
         assert_eq!(leds(&progress_info(0.0)), ["000000", "000000", "000000"]);

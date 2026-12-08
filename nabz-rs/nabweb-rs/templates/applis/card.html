@@ -1,6 +1,6 @@
 {#- Card of a third-party application (pages/applis.rs), built from its manifest: the same for
-    every application. Title and description are text of the manifest, escaped. Its buttons are
-    handled by the script of the Services page (services.html, class unit-card). #}
+    every application. Title, description, author and address are text of the manifest, escaped.
+    Its buttons are handled by the script of the Services page (services.html, class unit-card). #}
 <div class="card unit-card" id="appli-{{ name }}-settings">
   <form action="/services/applis/{{ name }}">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
@@ -9,6 +9,12 @@
     </div>
     <div class="card-body">
       <p>{{ description }}</p>
+      <p class="small text-secondary">
+        {{ lang.t(kind) }}.{% if service %} {{ lang.t("It runs all the time once started.") }}{% endif %}
+        {%- if let Some(author) = author %} {{ lang.t("Author:") }} {{ author }}.{% endif %}
+        {%- if let Some(homepage) = homepage %} <a href="{{ homepage }}" target="_blank" rel="noopener noreferrer nofollow">{{ lang.t("Project page") }}<span class="sr-only"> {{ lang.t("(opens in a new tab)") }}</span></a>{% endif %}
+        {%- if let Some(fingerprint) = external %}<br>{{ lang.t("Installed from an address; fingerprint of the key of its author:") }} <code>{{ fingerprint }}</code>{% endif %}
+      </p>
       {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
       <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
       {% match unit %}
@@ -21,23 +27,43 @@
         {% if running %}<strong>{{ lang.pt("third-party application", "Started") }}</strong>{% else %}<strong>{{ lang.pt("third-party application", "Stopped") }}</strong>{% endif %}
         · <span class="text-secondary">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
       </p>
-      {%- if running %}
+      {%- if running && web %}
       <p class="mt-2 mb-0"><a class="appli-link" href="/applis/{{ name }}/" target="_blank" rel="noopener noreferrer">{{ open }}<span class="sr-only"> {{ lang.t("(opens in a new tab)") }}</span></a></p>
       {%- endif %}
       {% endmatch %}
+      {%- if let Some(confirm) = confirm %}
+      <div class="alert alert-warning mt-3 mb-0" role="alert">
+        <p>{{ confirm }}</p>
+        <button type="button" class="btn btn-danger action-button" data-action="confirm-uninstall">{{ lang.t("Uninstall") }}</button>
+        <button type="button" class="btn btn-outline-secondary action-button" data-action="cancel">{{ lang.t("Cancel") }}</button>
+      </div>
+      {%- endif %}
     </div>
-    {%- if unit.can_start() || unit.can_stop() %}
+    {%- if unit.can_start() || unit.can_stop() || (external.is_some() && confirm.is_none()) %}
     <div class="card-footer">
       {%- if unit.can_start() %}
       <div class="mb-2">
         <button type="button" class="btn btn-primary action-button" data-action="start">{{ lang.t("Start") }}</button>
+        {%- if service %}
+        <small class="form-text text-secondary">{{ lang.t("It runs now and will also start with the rabbit.") }}</small>
+        {%- else %}
         <small class="form-text text-secondary">{{ lang.t("It will also start with the rabbit. Its program only runs while it is used, and stops after a while without use.") }}</small>
+        {%- endif %}
       </div>
       {%- endif %}
       {%- if unit.can_stop() %}
       <div class="mb-2">
         <button type="button" class="btn btn-outline-primary action-button" data-action="stop">{{ lang.t("Stop") }}</button>
+        {%- if service %}
+        <small class="form-text text-secondary">{{ lang.t("It no longer runs nor starts with the rabbit: the rabbit does what it did without it.") }}</small>
+        {%- else %}
         <small class="form-text text-secondary">{{ lang.t("The application no longer starts with the rabbit, and its memory is freed.") }}</small>
+        {%- endif %}
+      </div>
+      {%- endif %}
+      {%- if external.is_some() && confirm.is_none() %}
+      <div class="mb-2">
+        <button type="button" class="btn btn-outline-danger action-button" data-action="uninstall">{{ lang.t("Uninstall") }}</button>
       </div>
       {%- endif %}
     </div>
