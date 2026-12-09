@@ -46,7 +46,9 @@
 use std::io::{BufRead, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 pub use nabweb_settings::{DATABASE, DATABASE_ROLE};
@@ -111,23 +113,135 @@ fn errors_of(child: &mut Child) -> std::thread::JoinHandle<String> {
 }
 
 /// `pg_dump` of the database of nabz into `output`: plain SQL, without
-/// owners nor privileges; run as [`DATABASE_ACCOUNT`], connected as the
-/// owner of the database.
-pub fn dump(system: &System, output: std::fs::File) -> Result<()> {
+/// owners nor privileges, and without the comings and goings of the welcome
+/// by phone ([`without_presence`]); run as [`DATABASE_ACCOUNT`], connected
+/// as the owner of the database. `interrupted` set meanwhile (a signal,
+/// [`system::catch_signals`]): pg_dump is stopped ([`stop`]), and the dump
+/// fails.
+pub fn dump(system: &System, output: std::fs::File, interrupted: &AtomicBool) -> Result<()> {
     let account = system.account(DATABASE_ACCOUNT)?;
     let mut command = system.command_as(&system.programs.pg_dump, account)?;
     connecting_as_owner(&mut command, DATABASE);
     let mut child = command
         .args(["--no-owner", "--no-privileges"])
-        .stdout(output)
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .context("running pg_dump")?;
     let errors = errors_of(&mut child);
-    let status = child.wait()?;
+    let stdout = child.stdout.take().context("pg_dump without output")?;
+    // Copied by a thread: this one watches the flag meanwhile, pg_dump
+    // possibly silent for long.
+    let (written, status) = std::thread::scope(|scope| {
+        let copying = scope.spawn(move || {
+            let mut output = std::io::BufWriter::new(output);
+            without_presence(std::io::BufReader::new(stdout), &mut output)
+                .and_then(|()| output.flush().map_err(Into::into))
+        });
+        let status = wait_unless_interrupted(&mut child, interrupted);
+        // pg_dump ended or stopped: its output closed, the copy ends.
+        let written = copying
+            .join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the copy of the dump panicked")));
+        (written, status)
+    });
     let errors = errors.join().unwrap_or_default();
+    let status = status?;
     ensure!(status.success(), "pg_dump failed ({status}): {errors}");
+    written.context("writing the dump")?;
     Ok(())
+}
+
+/// How often [`wait_unless_interrupted`] looks at its child and the flag.
+const WATCH: Duration = Duration::from_millis(50);
+/// How long [`stop`] gives a child after SIGTERM, before SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// The end of `child`; or, `interrupted` set first, `child` stopped and an
+/// error.
+fn wait_unless_interrupted(child: &mut Child, interrupted: &AtomicBool) -> Result<ExitStatus> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if interrupted.load(Ordering::SeqCst) {
+            stop(child);
+            bail!("interrupted");
+        }
+        std::thread::sleep(WATCH);
+    }
+}
+
+/// SIGTERM to `child` (not reaped yet: its pid is still its own), SIGKILL
+/// if it is still there after [`STOP_GRACE`]; then reaped.
+fn stop(child: &mut Child) {
+    let pid = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw);
+    if let Some(pid) = pid {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
+    let deadline = Instant::now() + STOP_GRACE;
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(WATCH);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The table of the phones of the welcome by phone, as pg_dump copies it.
+const PRESENCE_COPY: &[u8] = b"COPY public.nabpresenced_phone (";
+
+/// Copies a plain dump from `input` to `output`, the rows of the phones of
+/// the welcome by phone without their state nor its times: `state`
+/// unknown, `state_at` and `last_seen` empty (nabpresence::status). Their
+/// first name, address and greeting stay: they are settings. A backup thus
+/// never keeps when someone came or went.
+pub fn without_presence(mut input: impl BufRead, output: &mut impl Write) -> Result<()> {
+    let mut line = Vec::new();
+    // In the rows of the table: the columns to empty, and their values.
+    let mut emptied: Option<Vec<(usize, &[u8])>> = None;
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if let Some(columns) = &emptied {
+            if line == b"\\.\n" {
+                emptied = None;
+            } else {
+                let body = line.strip_suffix(b"\n").unwrap_or(&line);
+                let mut fields: Vec<&[u8]> = body.split(|byte| *byte == b'\t').collect();
+                for (index, value) in columns {
+                    if let Some(field) = fields.get_mut(*index) {
+                        *field = value;
+                    }
+                }
+                output.write_all(&fields.join(&b'\t'))?;
+                output.write_all(b"\n")?;
+                continue;
+            }
+        } else if let Some(rest) = line.strip_prefix(PRESENCE_COPY) {
+            let names = rest.split(|byte| *byte == b')').next().unwrap_or_default();
+            let columns = names
+                .split(|byte| *byte == b',')
+                .enumerate()
+                .filter_map(|(index, name)| {
+                    let value: &[u8] = match name.trim_ascii() {
+                        b"state" => b"unknown",
+                        b"state_at" | b"last_seen" => b"\\N",
+                        _ => return None,
+                    };
+                    Some((index, value))
+                })
+                .collect();
+            emptied = Some(columns);
+        }
+        output.write_all(&line)?;
+    }
 }
 
 /// psql of the administrator on `database`, `sql` (statements of nabzctl
@@ -157,6 +271,34 @@ pub fn query(system: &System, database: &str, sql: &str) -> Result<String> {
     );
     written.context("writing to psql")?;
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// The size of the database of nabz on the disk, in bytes: more than its
+/// dump in SQL (indexes, free space of the tables).
+pub fn size(system: &System) -> Result<u64> {
+    let text = query(
+        system,
+        DATABASE,
+        "SELECT pg_database_size(current_database());",
+    )?;
+    text.trim()
+        .parse()
+        .with_context(|| format!("size of the database: {text:?}"))
+}
+
+/// `sql` on the table of the phones of the welcome by phone, if the
+/// database has it (a version before it has not), in one line.
+fn on_presence(sql: &str) -> String {
+    format!(
+        "DO $$ BEGIN IF to_regclass('public.nabpresenced_phone') IS NOT NULL THEN {sql}; \
+         END IF; END $$;"
+    )
+}
+
+/// After a restoration: no state of the welcome by phone is restored (they
+/// were true when the backup was made, not now).
+pub fn forget_presence(system: &System) -> Result<()> {
+    query(system, DATABASE, &on_presence(nabpresence::status::FORGET)).map(drop)
 }
 
 /// A SQL string literal.
@@ -1104,6 +1246,36 @@ mod tests {
         // Inside an identifier, `$` and `E'` open nothing.
         let kept = "SELECT a$b, xE'\\', 'x';\nSELECT 1;\n";
         assert_eq!(filtered(kept)?, kept);
+        Ok(())
+    }
+
+    /// The phones of the welcome by phone go into a backup without their
+    /// state nor its times; every other line as it is.
+    #[test]
+    fn dump_without_presence() -> Result<()> {
+        let dump = "CREATE TABLE public.nabpresenced_phone (id integer);\n\
+            COPY public.nabpresenced_phone (id, name, address, greeting, state, state_at, last_seen) FROM stdin;\n\
+            1\tAlice\tAA:BB:CC:DD:EE:01\ttaichi\tpresent\t2026-12-08 18:02:00+01\t2026-12-08 18:02:00+01\n\
+            2\tBruno\tAA:BB:CC:DD:EE:02\tears-and-lights\tabsent\t2026-12-08 07:45:00+01\t\\N\n\
+            \\.\n\
+            COPY public.nabpodcastd_feed (id, name, checked_at) FROM stdin;\n\
+            3\tPompon\t2026-12-08 18:02:00+01\n\
+            \\.\n";
+        let mut output = Vec::new();
+        without_presence(dump.as_bytes(), &mut output)?;
+        let output = String::from_utf8(output)?;
+        assert_eq!(
+            output,
+            "CREATE TABLE public.nabpresenced_phone (id integer);\n\
+            COPY public.nabpresenced_phone (id, name, address, greeting, state, state_at, last_seen) FROM stdin;\n\
+            1\tAlice\tAA:BB:CC:DD:EE:01\ttaichi\tunknown\t\\N\t\\N\n\
+            2\tBruno\tAA:BB:CC:DD:EE:02\tears-and-lights\tunknown\t\\N\t\\N\n\
+            \\.\n\
+            COPY public.nabpodcastd_feed (id, name, checked_at) FROM stdin;\n\
+            3\tPompon\t2026-12-08 18:02:00+01\n\
+            \\.\n"
+        );
+        assert!(!output.contains("2026-12-08 07:45"));
         Ok(())
     }
 }

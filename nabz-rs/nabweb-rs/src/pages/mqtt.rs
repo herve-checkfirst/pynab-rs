@@ -218,13 +218,13 @@ pub async fn save(
     let config = match checked(&form) {
         Ok(config) => config,
         Err(msgid) => {
-            return render(&app, &session, Some(lang.gettext(msgid).to_owned()), false).await;
+            return render(&app, &session, Some(lang.t(msgid).to_owned()), false).await;
         }
     };
     let password = form.get("password").map_or("", String::as_str);
     if password.chars().count() > 256 || password.chars().any(char::is_control) {
         let error = lang
-            .gettext("The password is too long or holds control characters.")
+            .t("The password is too long or holds control characters.")
             .to_owned();
         return render(&app, &session, Some(error), false).await;
     }

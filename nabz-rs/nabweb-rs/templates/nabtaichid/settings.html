@@ -1,79 +1,28 @@
-{#- Port of nabtaichid/templates/nabtaichid/settings.html. #}
-<div class="card" id="nabtaichid-settings">
-  <form action="/nabtaichid/settings">
+{#- The card of the tai chi (pages/frequency.rs): how often, and now. #}
+<details class="service" id="nabtaichid" data-card="/nabtaichid/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Tai chi") }}</span><span class="summary-text">{% if config.taichi_frequency == 0 %}{{ lang.pt("Tai chi frequency", "Not at all") }}{% else if config.taichi_frequency <= 50 %}{{ lang.pt("Tai chi frequency", "Somewhat...") }}{% else if config.taichi_frequency <= 125 %}{{ lang.pt("Tai chi frequency", "A lot...") }}{% else %}{{ lang.pt("Tai chi frequency", "Like crazy...") }}{% endif %}</span></span>
+    {% if config.taichi_frequency > 0 %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <form class="service-body" action="/nabtaichid/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("Tai chi") }}</h5>
-    </div>
-    <div class="card-body">
-      <div class="form-group row">
-        <label for="taichiSelect" class="col-6 col-form-label">{{ lang.t("Tai chi Frequency") }}</label>
-        <div class="col-6">
-          <select name="taichi_frequency" id="taichiSelect">
-            <option value="50"{% if config.taichi_frequency == 50 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Somewhat...") }}</option>
-            <option value="125"{% if config.taichi_frequency == 125 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "A lot...") }}</option>
-            <option value="250"{% if config.taichi_frequency == 250 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Like crazy...") }}</option>
-            <option value="0"{% if config.taichi_frequency == 0 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Not at all") }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-group row">
-        <div class="offset-sm-6 col-sm-6">
-          <button type="button" class="btn btn-primary now-button">{{ lang.t("Practice Tai chi now!") }}</button>
-        </div>
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <div class="setting">
+      <div><label for="taichiSelect">{{ lang.t("Tai chi Frequency") }}</label></div>
+      <div class="field">
+        <select name="taichi_frequency" id="taichiSelect">
+          <option value="50"{% if config.taichi_frequency == 50 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Somewhat...") }}</option>
+          <option value="125"{% if config.taichi_frequency == 125 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "A lot...") }}</option>
+          <option value="250"{% if config.taichi_frequency == 250 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Like crazy...") }}</option>
+          <option value="0"{% if config.taichi_frequency == 0 %} selected{% endif %}>{{ lang.pt("Tai chi frequency", "Not at all") }}</option>
+        </select>
       </div>
     </div>
-    <div class="card-footer">
-      <div class="row mb-2">
-        <div class="col-12">
-          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
-          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ lang.t("Reset") }}</button>
-        </div>
-      </div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-put="/nabtaichid/settings" data-done="{{ lang.t("Tai chi requested.") }}">{{ lang.t("Practice Tai chi now!") }}</button>
+      <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+      <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>
   </form>
-  <script type="text/javascript">
-  $(function() {
-    var form = $('#nabtaichid-settings form');
-    var saveBtn = form.find('button.save-button');
-    var resetBtn = form.find('button.reset-button');
-    var nowBtn = form.find('button.now-button');
-    var url = form.attr('action');
-    form.find('select').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.on('submit', function() {
-      var formdata = form.serialize();
-      $.ajax({
-        url: url,
-        method: "POST",
-        data: formdata,
-        success: function (data) {
-          $("#nabtaichid-settings").replaceWith(data);
-        }
-      });
-      return false;
-    });
-    resetBtn.on("click", function() {
-      $.get(url, function(data) {
-        $("#nabtaichid-settings").replaceWith(data);
-      });
-    });
-    nowBtn.on("click", function() {
-      nowBtn.addClass('disabled');
-      $.ajax({
-        url: url,
-        beforeSend: function (xhr, settings) {
-          xhr.setRequestHeader("X-CSRFToken", form.find('input[name="csrfmiddlewaretoken"]').val());
-        },
-        method: "PUT",
-        success: function (data) {
-          nowBtn.removeClass('disabled');
-        }
-      });
-      return false;
-    });
-  });
-  </script>
-</div>
+</details>

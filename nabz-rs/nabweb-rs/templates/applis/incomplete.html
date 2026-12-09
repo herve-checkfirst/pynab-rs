@@ -1,24 +1,29 @@
-{#- Card of an application installed from an address whose update was cut (pages/applis.rs,
+{#- The card of an application installed from an address whose update was cut (pages/applis.rs,
     applis::incomplete): its previous version is kept aside; the next boot puts it back. Its
-    buttons are handled by the script of the Services page (class unit-card). #}
-<div class="card unit-card" id="appli-{{ name }}-settings">
-  <form action="/services/applis/{{ name }}">
+    buttons are sent with the form (nabz.js: data-action). #}
+<details class="service" id="appli-{{ name }}" data-card="/services/applis/{{ name }}" open>
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name"><code>{{ name }}</code></span><span class="summary-text">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</span></span>
+    <span class="tag warn">{{ lang.t("needs attention") }}</span>
+  </summary>
+  <form class="service-body" action="/services/applis/{{ name }}">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title"><code>{{ name }}</code></h5>
-    </div>
-    <div class="card-body">
-      <p class="text-danger">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</p>
-      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
-      {%- if confirm %}
-      <div class="alert alert-warning mb-0" role="alert">
-        <button type="button" class="btn btn-danger action-button" data-action="confirm-uninstall">{{ lang.t("Uninstall") }}</button>
-        <button type="button" class="btn btn-outline-secondary action-button" data-action="cancel">{{ lang.t("Cancel") }}</button>
+    <p class="alert warn">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {%- if let Some(confirm) = confirm %}
+    <div class="alert warn" role="alert">
+      <p>{{ confirm }}</p>
+      <div class="form-actions">
+        <button type="button" class="btn" data-action="cancel">{{ lang.t("Cancel") }}</button>
+        <button type="button" class="btn danger" data-action="confirm-uninstall">{{ lang.t("Uninstall") }}</button>
       </div>
-      {%- else %}
-      <button type="button" class="btn btn-outline-danger action-button" data-action="uninstall">{{ lang.t("Uninstall") }}</button>
-      {%- endif %}
     </div>
+    {%- else %}
+    <div class="form-actions left">
+      <button type="button" class="btn danger" data-action="uninstall">{{ lang.t("Uninstall") }}</button>
+    </div>
+    {%- endif %}
   </form>
-</div>
+</details>

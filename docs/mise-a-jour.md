@@ -2,18 +2,20 @@
 
 # Les mises à jour
 
-La page **Mise à jour** de l'interface web installe la dernière version publiée de nabz. Elle
-remplace celle de pynab, qui mettait à jour des dépôts git sur le lapin : il n'y a plus ni git ni
-Python sur le lapin, seulement des versions publiées, signées et vérifiées.
+La section **Mise à jour** de la page **Système** de l'interface web installe la dernière
+version publiée de nabz. Elle remplace la page de pynab, qui mettait à jour des dépôts git sur
+le lapin : il n'y a plus ni git ni Python sur le lapin, seulement des versions publiées, signées
+et vérifiées.
 
 [Retour au sommaire](README.md)
 
-## La page Mise à jour
+## La mise à jour dans l'interface
 
-Elle affiche :
+Page **Système**, section **Mise à jour** (l'ancienne adresse `/upgrade/` y mène). Elle
+affiche :
 
 - la « Version installée » ;
-- la « Dernière version publiée », avec un badge « Nouvelle » ou « À jour » ;
+- la dernière version publiée (« La version … est disponible »), ou « À jour » ;
 - la date de la dernière vérification ;
 - le « Journal de la dernière mise à jour », s'il y en a eu une.
 
@@ -21,11 +23,13 @@ La dernière version publiée est vérifiée au plus une fois par jour (toutes l
 une erreur). **Vérifier maintenant** redemande tout de suite. Sans accès à Internet, la page le
 dit : « Les versions publiées ne peuvent pas être lues. Pas de connexion à internet ? »
 
-Dans le menu, un badge sur « Mise à jour » signale une nouvelle version, sur toutes les pages.
+Dans le menu, une pastille sur « Système » signale une nouvelle version (son numéro), sur toutes
+les pages.
 
 ## Mettre à jour
 
-1. Cliquez sur **Mettre à jour**.
+1. Cliquez sur **Mettre à jour** (le bouton n'apparaît que si une version plus récente est
+   publiée), puis confirmez.
 2. La fenêtre « Mise à jour en cours » montre l'étape en cours, sur sept :
    1. recherche de la dernière version ;
    2. téléchargement ;
@@ -40,8 +44,9 @@ Dans le menu, un badge sur « Mise à jour » signale une nouvelle version, sur 
 Comptez quelques minutes. Le lapin reste branché pendant ce temps ; si le courant est coupé,
 voir [Reprise après une coupure](#reprise-après-une-coupure).
 
-La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales et
-nabz-wifi. Elle ne touche ni aux réglages (gardés dans la base), ni aux chorégraphies, ni aux
+La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales,
+nabz-wifi et nabz-bt (le Bluetooth de l'[accueil par le téléphone](accueil.md) : elle ne
+l'active jamais, voir la préparation du Bluetooth). Elle ne touche ni aux réglages (gardés dans la base), ni aux chorégraphies, ni aux
 sons déjà sur le lapin, sauf les quelques sons ajoutés depuis l'installation (par exemple les
 sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)). Seule exception : la mise à jour
 qui suit la 0.1.3 déménage les données de `/opt/pynab` dans `/opt/nabz/donnees` (voir
@@ -107,7 +112,7 @@ mêmes chorégraphies, les mêmes réglages.
   (ceux de nabz et nabweb exceptés), NabBlockly compris. Un refus arrête la mise à jour sans
   rien changer, et le journal dit pourquoi ; avant, `find /opt/pynab/nab*/sounds
   /opt/pynab/nab*/choreographies /opt/pynab/nabblockly -type d -perm /022` doit être vide.
-- Pendant le déménagement, nabz et l'interface web sont arrêtés (la page de mise à jour ne
+- Pendant le déménagement, nabz et l'interface web sont arrêtés (la page Système ne
   répond plus quelques secondes), NabBlockly aussi s'il tournait. L'interface repart à la fin
   de l'installation, nabz à l'étape 6, NabBlockly une fois la mise à jour finie, réussie ou
   revenue en arrière : il part alors du bon dossier.
@@ -204,7 +209,8 @@ En SSH sur le lapin :
 ```
 
 Le journal complet est dans `/var/lib/nabz/nabz-upgrade.log` (`/var/log/nabz-upgrade.log`
-jusqu'à la 0.1.1). Une seule mise à jour tourne à la fois.
+jusqu'à la 0.1.1). Une seule mise à jour tourne à la fois, et l'interface la refuse pendant
+qu'une sauvegarde se télécharge.
 
 Par défaut, le lapin cherche les versions du dépôt public (github.com/herve-checkfirst/pynab-rs).
 Une autre source, en HTTPS, se règle dans `/etc/nabz/upgrade.conf`, par une ligne
@@ -213,7 +219,7 @@ Une autre source, en HTTPS, se règle dans `/etc/nabz/upgrade.conf`, par une lig
 ## La première version signée
 
 Un lapin passé de pynab à nabz avant l'arrivée des versions signées doit installer la première
-à la main ; les suivantes passent par la page. La marche à suivre est dans
+à la main ; les suivantes passent par la page Système. La marche à suivre est dans
 [nabz-rs/README.md](../nabz-rs/README.md), « Première mise en place sur le lapin ».
 
 Le détail technique (contenu de l'archive, publication et signature d'une version) est dans

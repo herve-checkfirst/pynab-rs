@@ -18,7 +18,7 @@ use crate::auth::Session;
 use crate::dates;
 use crate::db;
 use crate::http::json_limited;
-use crate::i18n::{Html, Lang, escapejs, interpolate};
+use crate::i18n::{Html, Lang, interpolate};
 
 /// Same alphabet as the codes of the message server: no 0/O, 1/I/L.
 const PAIRING_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -101,6 +101,9 @@ pub struct Account {
     paired_at: String,
 }
 
+/// The bot of a saved token whose name Telegram has not given yet.
+const BOT_WITHOUT_NAME: &str = "Bot set up, name not known yet";
+
 #[derive(Template)]
 #[template(path = "nabtelegramd/settings.html")]
 struct Settings {
@@ -113,7 +116,6 @@ struct Settings {
     pairing_code: Option<String>,
     pairing_help: Html,
     pairing_validity: Html,
-    confirm_text: Html,
 }
 
 async fn render(app: &App, session: &Session, error: Option<String>) -> Result<Response, AppError> {
@@ -154,10 +156,16 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         csrf_token: card.csrf_token,
         error,
         config: Config { token },
-        bot: lang.blocktrans(
-            "Bot: <a href=\"https://t.me/%(name)s\" target=\"_blank\" rel=\"noopener noreferrer\">@%(name)s</a>",
-            name,
-        ),
+        // Its name comes from Telegram once the token is saved: unknown, the
+        // bot is said without it (never "Bot: @").
+        bot: if bot_username.is_empty() {
+            Html(lang.t(BOT_WITHOUT_NAME).to_owned())
+        } else {
+            lang.blocktrans(
+                "Bot: <a href=\"https://t.me/%(name)s\" target=\"_blank\" rel=\"noopener noreferrer\">@%(name)s</a>",
+                name,
+            )
+        },
         accounts,
         pairing_help: lang.blocktrans(
             "On the phone, open <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">this link</a> \
@@ -169,7 +177,6 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             "Valid %(minutes)s minutes, for one account.",
             [("minutes", PAIRING_MINUTES.to_string().as_str())],
         ),
-        confirm_text: escapejs(lang.gettext("Confirm?")),
         lang,
     };
     html(&settings, &card.locale)
@@ -188,8 +195,7 @@ async fn act(
     lang: Lang,
     form: &HashMap<String, String>,
 ) -> Result<Result<(), String>, AppError> {
-    let refuse =
-        |msgid: &str, values: &[(&str, &str)]| Err(interpolate(lang.gettext(msgid), values));
+    let refuse = |msgid: &str, values: &[(&str, &str)]| Err(interpolate(lang.t(msgid), values));
     ensure(db).await?;
     match form.get("action").map_or("", String::as_str) {
         "token" => {
@@ -338,6 +344,20 @@ mod tests {
         )
         .await?;
         assert!(card.contains("@LapinBot</a>"), "{card}");
+        // A token whose bot name is not known: the bot said without it.
+        db.execute("UPDATE nabtelegramd_config SET bot_username = ''", &[])
+            .await?;
+        let unnamed = body_text(test.get("/nabtelegramd/settings").await?).await?;
+        assert!(
+            unnamed.contains("Bot set up, name not known yet"),
+            "{unnamed}"
+        );
+        assert!(!unnamed.contains("@</a>"), "{unnamed}");
+        db.execute(
+            "UPDATE nabtelegramd_config SET bot_username = 'LapinBot'",
+            &[],
+        )
+        .await?;
         let card = body_text(
             test.post_form("/nabtelegramd/settings", &[("action", "pair")])
                 .await?,
@@ -352,7 +372,7 @@ mod tests {
         .await?;
         let card = body_text(test.get("/nabtelegramd/settings").await?).await?;
         assert!(
-            card.contains("Élise <small class=\"text-secondary\">· 5 March 2026</small>"),
+            card.contains("Élise <span class=\"note\">· 5 March 2026</span>"),
             "{card}"
         );
         test.post_form("/nabtelegramd/settings", &[("action", "forget")])

@@ -404,12 +404,12 @@ impl<R: Read> Read for Limited<R> {
 }
 
 /// Counts what is read, for the progress of a long read.
-struct Counting<R> {
+struct CountingReader<R> {
     inner: R,
     count: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
-impl<R: Read> Read for Counting<R> {
+impl<R: Read> Read for CountingReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let read = self.inner.read(buffer)?;
         self.count.set(self.count.get().saturating_add(read as u64));
@@ -472,7 +472,7 @@ pub fn read(
     mut file: impl FnMut(&Member, &str, u32, &mut dyn Read) -> Result<()>,
 ) -> Result<Manifest> {
     let count = std::rc::Rc::new(std::cell::Cell::new(0));
-    let counting = Counting {
+    let counting = CountingReader {
         inner: from_start(backup)?,
         count: count.clone(),
     };

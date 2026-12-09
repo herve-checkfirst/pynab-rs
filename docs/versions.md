@@ -3,9 +3,40 @@
 # Les versions
 
 Ce que change chaque version publiée de nabz, de la plus récente à la plus ancienne. Les
-versions s'installent depuis la page [Mise à jour](mise-a-jour.md).
+versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la page Système.
 
 [Retour au sommaire](README.md)
+
+## 1.3.0
+
+- **Accueil par le téléphone** (ligne du même nom, page Services ; désactivé par défaut) : le
+  lapin reconnaît le retour des personnes de la maison à leur téléphone, par Bluetooth, sans
+  appairage (Remote Name Request sur l'adresse classique du téléphone ; seule la réponse compte,
+  le nom du téléphone n'est jamais gardé ni journalisé), et les accueille après une absence d'au
+  moins 30 minutes (réglable), hors heures calmes : oreilles et lumières, tai chi, un son, ou
+  une chorégraphie enregistrée, au choix pour chaque personne. Une demande à la fois, 2 s
+  d'appel au plus, espacées : le Wi-Fi partage l'antenne. Option : dormir quand tout le monde
+  est parti, se réveiller au premier retour. Un petit démon, `nabz-bt`, est seul à toucher la
+  puce (utilisateur dynamique, une seule capacité, démarré à la demande, réservé à nabz). Le
+  Bluetooth se prépare une fois, à la main (`/opt/nabz/share/nabz-bt/activer-bluetooth.sh`, puis
+  redémarrage) : la mise à jour n'active rien. Voir [Accueil par le téléphone](accueil.md).
+  Cadence radio constante (chaque téléphone toutes les 60 s ± 15 %, comptées depuis le début de
+  chaque demande, qu'il soit là ou non ; 6 téléphones au plus), départ après trois ratés de
+  suite (2 à 3 minutes). Vie privée : rien d'une personne n'est journalisé, aucun état n'est
+  gardé plus de 24 heures en base, les sauvegardes n'en gardent aucun, pas d'historique.
+- **Nouvelle interface web**, refaite sans bibliothèque (plus de jQuery, Bootstrap ni Popper) :
+  pages Lapin, Services, Connexions, Tags NFC et Système, chaque service sur une ligne qui se
+  déplie ; thèmes clair, sombre et Psyché ; polices embarquées (rien n'est chargé d'un site
+  externe, sauf l'avatar Mastodon) ; lisible sur téléphone. Les traductions sont échappées par
+  défaut. Voir [L'interface web](interface-web.md).
+- **Sauvegarde depuis le navigateur** : bouton **Télécharger une sauvegarde…** de la page
+  Système (mot de passe redemandé). L'archive est celle de `nabzctl backup`, produite au fil de
+  l'eau (`nabzctl backup -`) ; une sauvegarde annulée ne laisse rien sur la carte SD, et une
+  mise à jour attend la fin d'une sauvegarde. L'archive contient les secrets du lapin, dont la
+  clé des sessions : à garder privée (si elle est perdue, changer le mot de passe de
+  l'interface). La restauration reste en ligne de commande (`nabzctl restore`).
+- **sudo** : les commandes que nabweb lance par sudo ont un environnement et un PATH fixés
+  (`Defaults:nabweb env_reset, secure_path`) ; nabzctl n'utilise plus le PATH reçu.
 
 ## 1.2.0
 

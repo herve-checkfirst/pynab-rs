@@ -1,0 +1,10 @@
+{#- Applies the theme chosen in this browser before the first paint: #nabz=<theme> in the
+    address, else localStorage "nabz-theme" (written by the choice of the brand bar, nabz.js
+    "Theme"), set as data-theme, which nabz.js then reads alone. #}
+<script>
+  try {
+    var theme = (/[#&]nabz=(\w+)/.exec(location.hash) || [])[1] || localStorage.getItem("nabz-theme");
+    theme = { jour: "light", nuit: "dark" }[theme] || theme;
+    if (theme === "light" || theme === "dark" || theme === "psyche") document.documentElement.setAttribute("data-theme", theme);
+  } catch (e) { /* no storage: the theme of the device */ }
+</script>

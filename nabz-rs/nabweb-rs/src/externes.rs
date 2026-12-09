@@ -133,7 +133,7 @@ impl Settings {
 
     pub fn render(self) -> String {
         let mut text = String::from(
-            "# Applications installées depuis une adresse (page Services de l'interface) ;\n\
+            "# Applications installées depuis une adresse (page Connexions de l'interface) ;\n\
              # écrit par nabweb-appli, voir docs/applications-tierces.md.\n",
         );
         for setting in Setting::ALL {

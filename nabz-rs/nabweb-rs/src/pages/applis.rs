@@ -31,7 +31,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
-use crate::app::{App, AppError, html, json_error, page_locale};
+use crate::app::{App, AppError, html, json_error, page_lang, page_locale};
 use crate::applis::{self, Appli, AppliName, Kind, Origin};
 use crate::auth::Session;
 use crate::i18n::{Html, Lang};
@@ -140,7 +140,8 @@ struct Incomplete {
     lang: Lang,
     csrf_token: String,
     name: String,
-    confirm: bool,
+    /// The question of the confirmation of its uninstallation, asked.
+    confirm: Option<Html>,
     error: Option<Html>,
 }
 
@@ -171,12 +172,7 @@ async fn render(
             )
         },
         open: lang.blocktrans("Open %(title)s", [("title", title.as_str())]),
-        confirm: confirm.then(|| {
-            lang.blocktrans(
-                "Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten.",
-                [("title", title.as_str())],
-            )
-        }),
+        confirm: confirm.then(|| uninstall_question(lang, &title)),
         external: (appli.origin == Origin::External).then(|| {
             crate::externes::kept_key(&app.settings.external, &appli.name)
                 .ok()
@@ -225,8 +221,19 @@ fn shown(app: &App, name: &str) -> Option<Shown> {
     }
 }
 
-fn not_installed() -> Response {
-    json_error(StatusCode::NOT_FOUND, "No such third-party application.")
+/// What the card asks before an uninstallation.
+fn uninstall_question(lang: Lang, title: &str) -> Html {
+    lang.blocktrans(
+        "Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten.",
+        [("title", title)],
+    )
+}
+
+async fn not_installed(app: &App) -> Response {
+    json_error(
+        StatusCode::NOT_FOUND,
+        page_lang(app).await.t("No such third-party application."),
+    )
 }
 
 async fn render_incomplete(
@@ -238,11 +245,12 @@ async fn render_incomplete(
 ) -> Result<Response, AppError> {
     let card = app.card(session).await?;
     let lang = card.lang;
+    let name = name.to_string();
     let page = Incomplete {
         lang,
         csrf_token: card.csrf_token,
-        name: name.to_string(),
-        confirm,
+        confirm: confirm.then(|| uninstall_question(lang, &name)),
+        name,
         error: error
             .map(|error| lang.blocktrans("The command failed: %(error)s", [("error", error)])),
     };
@@ -258,7 +266,7 @@ pub async fn card(
     match shown(&app, &name) {
         Some(Shown::Installed(appli)) => render(&app, &session, appli, false, None).await,
         Some(Shown::Incomplete(name)) => render_incomplete(&app, &session, name, false, None).await,
-        None => Ok(not_installed()),
+        None => Ok(not_installed(&app).await),
     }
 }
 
@@ -272,7 +280,7 @@ pub async fn act(
     Form(ActionForm { action }): Form<ActionForm>,
 ) -> Result<Response, AppError> {
     let Some(shown) = shown(&app, &name) else {
-        return Ok(not_installed());
+        return Ok(not_installed(&app).await);
     };
     let (appli_name, origin, main_unit) = match &shown {
         Shown::Installed(appli) => (appli.name.clone(), appli.origin, Some(appli.main_unit())),
@@ -678,7 +686,8 @@ mod tests {
         assert_eq!(invalid.status(), StatusCode::NOT_FOUND);
         assert_eq!(
             body_json(unknown).await?["message"],
-            "No such third-party application."
+            // No database: the default language of the rabbit, French.
+            "Application tierce inconnue."
         );
         let restart = test.post_form(uri, &[("action", "restart")]).await?;
         assert!(restart.status().is_client_error());
@@ -846,7 +855,7 @@ mod tests {
         assert!(french.contains("Ouvrir Sudoku du lapin"), "{french}");
         let services = body_text(test.get("/services/").await?).await?;
         assert!(
-            services.contains("data-url=\"/services/applis/sudoku\""),
+            services.contains("data-card=\"/services/applis/sudoku\""),
             "{services}"
         );
         Ok(())
@@ -928,12 +937,12 @@ mod tests {
         assert!(!sudoku.contains("uninstalled"), "{sudoku}");
         assert!(!sudoku.contains("data-action=\"uninstall\""), "{sudoku}");
         // An update cut (the previous version aside): its card says so, and
-        // offers Uninstall; the Services page lists it.
+        // offers Uninstall; the Connections page lists it.
         std::fs::create_dir_all(directory.path().join("externes/.coupee.ancien"))?;
-        let services = body_text(test.get("/services/").await?).await?;
+        let connections = body_text(test.get("/connections/").await?).await?;
         assert!(
-            services.contains("data-url=\"/services/applis/coupee\""),
-            "{services}"
+            connections.contains("data-card=\"/services/applis/coupee\""),
+            "{connections}"
         );
         let cut = body_text(test.get("/services/applis/coupee").await?).await?;
         assert!(cut.contains("not fully installed"), "{cut}");
@@ -947,6 +956,15 @@ mod tests {
             asked.contains("data-action=\"confirm-uninstall\""),
             "{asked}"
         );
+        // As the other cards: the question, then Cancel, then Uninstall.
+        let question = asked.find("<div class=\"alert warn\" role=\"alert\">");
+        let cancel = asked.find("data-action=\"cancel\"");
+        let uninstall = asked.find("data-action=\"confirm-uninstall\"");
+        assert!(
+            question.is_some() && question < cancel && cancel < uninstall,
+            "{asked}"
+        );
+        assert!(asked.contains("Uninstall coupee?"), "{asked}");
         std::fs::remove_file(directory.path().join("nabweb-rs.log"))?;
         let done = body_text(
             test.post_form(

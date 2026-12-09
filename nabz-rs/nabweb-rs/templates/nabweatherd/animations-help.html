@@ -1,31 +1,20 @@
-{#- Port of nabweatherd/templates/nabweatherd/animations_help.html. #}
+{#- The animations of the weather, a page of the help (port of nabweatherd's animations_help.html). #}
 {% extends "base.html" %}
-
 {% block subtitle %}{{ page.lang.t("Weather") }}{% endblock %}
 {% block content %}
-     <div class="row justify-content-center">
-      <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-        <div class="card" id="nabweatherd-animations">
-          <div class="card-header">
-            <h5 class="card-title">{{ page.lang.t("The weather forecast visual animations") }}</h5>
-          </div>
-
-          <div class="card-body">
-            <table class="table">
-              <tr>
-                <td>{{ page.lang.t("Sunshine") }}<img class="img-fluid" src="/static/nabweb/images/soleil.gif"></td>
-                <td>{{ page.lang.t("Rain") }}<img class="img-fluid" src="/static/nabweb/images/pluie.gif"></td>
-                <td>{{ page.lang.t("Cloudy") }}<img class="img-fluid" src="/static/nabweb/images/nuages.gif"></td>
-              </tr>
-              <tr>
-                <td>{{ page.lang.t("Thunderstorm") }}<img class="img-fluid" src="/static/nabweb/images/orage.gif"></td>
-                <td>{{ page.lang.t("Snow") }}<img class="img-fluid" src="/static/nabweb/images/neige.gif"></td>
-                <td>{{ page.lang.t("Rain alert") }}<img class="img-fluid" src="/static/nabweb/images/pluie1h.gif"></td>
-              </tr>
-            </table>
-          </div>
-
-        </div>
-     </div>
+  <div class="page-head">
+    <h1>{{ page.lang.t("Weather") }}</h1>
+    <p class="note"><a href="/help/">{{ page.lang.t("Help") }}</a></p>
+  </div>
+  <section class="section" id="nabweatherd-animations">
+    <h2>{{ page.lang.t("The weather forecast visual animations") }}</h2>
+    <div class="gallery">
+      <figure><img src="/static/nabweb/images/soleil.gif" alt=""><figcaption>{{ page.lang.t("Sunshine") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/pluie.gif" alt=""><figcaption>{{ page.lang.t("Rain") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/nuages.gif" alt=""><figcaption>{{ page.lang.t("Cloudy") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/orage.gif" alt=""><figcaption>{{ page.lang.t("Thunderstorm") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/neige.gif" alt=""><figcaption>{{ page.lang.t("Snow") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/pluie1h.gif" alt=""><figcaption>{{ page.lang.t("Rain alert") }}</figcaption></figure>
     </div>
+  </section>
 {% endblock %}

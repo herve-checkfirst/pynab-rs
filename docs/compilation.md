@@ -45,8 +45,9 @@ cargo build --release --workspace --locked --target arm-unknown-linux-musleabihf
   compilation dans `nabz-rs/target/`. Les compilations suivantes sont bien plus rapides.
 
 Les binaires sortent dans `nabz-rs/target/arm-unknown-linux-musleabihf/release/` : `nabz`,
-`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, et `nabz-sudoku` (le [Sudoku](sudoku.md),
-une [application tierce](applications-tierces.md)).
+`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, `nabz-bt` (le Bluetooth de
+l'[accueil par le téléphone](accueil.md)) et `nabz-sudoku` (le [Sudoku](sudoku.md), une
+[application tierce](applications-tierces.md)).
 
 ### Durée et mémoire
 
@@ -105,7 +106,8 @@ nabz-rs/paquet/fabriquer-paquet.sh 0.2.0
 - `SHA256SUMS` : les sommes des deux archives.
 
 Les archives sont reproductibles : mêmes sources, mêmes archives. Une version installable par la
-page Mise à jour doit en plus être signée (`SHA256SUMS.sig`) avec la clé de l'auteur : voir
+section Mise à jour de la page Système doit en plus être signée (`SHA256SUMS.sig`) avec la clé
+de l'auteur : voir
 [nabz-rs/README.md](../nabz-rs/README.md), « Signature des versions ». Un lapin refuse une
 version non signée, ou signée par une autre clé que celle qu'il a.
 
@@ -134,7 +136,7 @@ Rien n'est configuré ni essayé pour ces cartes.
 - **Le matériel** : nabz n'a été essayé qu'avec un Pi Zero W. Les pilotes du noyau (son,
   oreilles, lecteur), la carte TagTagTag et le pilote des LED (qui dépend du modèle de Pi) n'ont
   pas été essayés sur une autre carte.
-- **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la page Mise à jour
+- **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la section Mise à jour de la page Système
   télécharge toujours `nabz-X.Y.Z-armv6.tar.gz`.
 
 ## AArch64 : système 64 bits

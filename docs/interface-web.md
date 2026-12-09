@@ -2,10 +2,16 @@
 
 # L'interface web
 
-L'interface web sert à régler le lapin depuis un navigateur : langue, services, tags NFC,
-micro, chorégraphies, mise à jour. Elle reprend les pages et les cartes de pynab, réécrites en
-Rust (`nabweb-rs`), avec quelques nouveautés : un mot de passe, la page Micro, la page
-Chorégraphies, la page Mise à jour refaite, et les cartes des nouveaux services.
+L'interface web sert à régler le lapin depuis un navigateur : son état, ses horaires et sa
+voix, ses services, ses tags NFC, ses chorégraphies, ses connexions, son système. Elle reprend
+les réglages de pynab, réécrits en Rust (`nabweb-rs`), avec quelques nouveautés : un mot de
+passe, la page Micro, la page Chorégraphies, et les réglages des nouveaux services.
+
+Depuis nabz 1.4, l'interface a sa propre feuille de style, sans bibliothèque (plus de
+Bootstrap ni de jQuery) : un panneau d'appareil,
+des réglages en lignes fines, un seul accent orange pour les actions. Elle s'affiche aussi bien
+sur un téléphone que sur un ordinateur, et ne charge rien d'Internet (ses polices, Overpass et
+Overpass Mono, sont servies par le lapin).
 
 [Retour au sommaire](README.md)
 
@@ -43,16 +49,13 @@ au hasard. Le bouton « Déconnexion » est en haut à droite.
 
 ### Changer le mot de passe
 
-Sur l'accueil, carte **Langue et mot de passe** :
+Page **Système**, section **Accès**, ligne **Mot de passe de l'interface** :
 
 1. « Mot de passe actuel » : le mot de passe en usage ;
 2. « Nouveau mot de passe » et « Confirmez le nouveau mot de passe » : deux fois le nouveau ;
-3. **Enregistrer**.
+3. **Changer le mot de passe**.
 
-Laissez ces champs vides pour garder le mot de passe : la même carte règle la langue, et le
-navigateur remplit parfois tout seul le mot de passe actuel, qui est alors ignoré.
-
-Les refus s'affichent dans la carte : « Le mot de passe actuel est faux. », « Le nouveau mot de
+Les refus s'affichent sous le formulaire : « Le mot de passe actuel est faux. », « Le nouveau mot de
 passe et sa confirmation diffèrent. », ou un mot de passe trop court ou trop long. Le
 changement ferme toutes les sessions ouvertes, sur tous les appareils : la page de connexion
 s'ouvre avec le message « Le mot de passe a été changé : connectez-vous avec le nouveau. »
@@ -62,46 +65,86 @@ s'ouvre avec le message « Le mot de passe a été changé : connectez-vous avec
 Relancez en root sur le lapin la commande du premier mot de passe,
 `/opt/nabz/bin/nabweb-rs password` : elle remplace l'ancien.
 
+## Le cadre
+
+En haut, le nom du lapin sur le réseau, le choix du **thème** et **Déconnexion**. Le thème :
+**Comme l'appareil** (clair ou sombre selon le réglage de l'ordinateur ou du téléphone, par
+défaut), **Clair**, **Sombre**, ou **Psyché** (l'habillage années 70 de nabz, avec son décor).
+Le choix est gardé par le navigateur ; `#nabz=psyche` à la fin de l'adresse l'impose pour une
+visite.
+
+À gauche (en haut sur un téléphone), le menu. Des pastilles y signalent ce qui attend : à côté
+de **Système**, une nouvelle version publiée (son numéro), ou « ! » si les versions publiées ne
+peuvent pas être lues ; à côté de **Services**, le nombre de services à vérifier (l'accueil par
+le téléphone allumé avec un problème de Bluetooth, les messages enrôlés dont la dernière relève
+a échoué).
+
 ## Les pages
 
-| Page (menu) | Contenu |
-|---|---|
-| Accueil | La configuration générale du lapin : « Langue et mot de passe », Horloge (fuseau, coucher, réveil), et ses liens avec l'extérieur : Messages (inscription au serveur de messages), Telegram, MQTT et Home Assistant. |
-| Services | Ce que fait le lapin, une carte par service : météo, qualité de l'air, tai chi, humeurs, boule magique, livres, IFTTT, podcasts, anniversaires, Mastodon (mariage de lapins), nabblockly, puis une carte par [application tierce](applications-tierces.md) installée (le Sudoku), et la carte **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page NFC. |
-| NFC | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). |
-| Chorégraphies | Composer une danse des LED et des oreilles, la voir dans la page et la jouer sur le lapin. |
-| Information système | Le lapin, son système et son matériel ; la carte **SSH** (état du serveur SSH, **Activer SSH**, **Désactiver SSH**) ; tests des LED et des oreilles ; boutons **Redémarrer** et **Arrêter** ; le lien vers la page Micro. |
-| Mise à jour | La version installée, la dernière publiée, et le bouton pour mettre à jour. |
-| Aide | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
+| Page (menu) | Adresse | Contenu |
+|---|---|---|
+| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, écoute des sons du lapin). |
+| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par familles : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur (Gourou, accueil par le téléphone), l'interrupteur lui-même ; un clic ouvre la ligne sur ses réglages. |
+| Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
+| Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
+| Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
+| Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation). |
+| Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
 
-Pages et cartes nouvelles ou refaites, chacune décrite à part :
+Les anciennes adresses restent valables : `/upgrade/` mène à la section Mise à jour de la page
+Système (`/system-info/#upgrade`). Une ligne de service s'ouvre directement par son adresse, par
+exemple `/services/#nabpresenced` pour l'accueil par le téléphone.
+
+Pages et réglages nouveaux ou refaits, chacun décrit à part :
 
 - **Chorégraphies** : voir [Chorégraphies](choregraphies.md).
-- **SSH** (page Information système) : l'état du serveur SSH du lapin (**Démarré** ou
+- **SSH** (page Système, section Accès) : l'état du serveur SSH du lapin (**Démarré** ou
   **Arrêté**, démarre ou non avec le lapin), à partir des unités que systemd charge :
   `dropbear.service` (sur le lapin, un script SysV, dont `systemctl is-enabled` dit s'il démarre
   avec le lapin), ou OpenSSH (`ssh.socket`, `ssh.service`) ; une unité masquée est laissée de
   côté. Les boutons **Activer SSH** (démarré, et au démarrage du lapin ; le mot de passe de
   l'interface est redemandé) et **Désactiver SSH** (arrêté, et plus au démarrage) passent par
-  l'outil `nabweb-appli` (sudo) ; la carte montre la fin de son journal. Sans SSH, l'interface
+  l'outil `nabweb-appli` (sudo) ; la ligne montre la fin de son journal. Sans SSH, l'interface
   est le seul accès au lapin. Désactiver alors qu'une connexion SSH est ouverte (port 22)
   demande confirmation : elle reste peut-être ouverte, mais personne ne pourra se reconnecter
   avant de réactiver SSH ici.
-- **Installer depuis une adresse** (page Services) : voir [Applications
+- **Installer depuis une adresse** (page Connexions) : voir [Applications
   tierces](applications-tierces.md#installer-depuis-une-adresse).
-- **Micro** : depuis « Information système », carte « Matériel », bouton **Vérifier et régler
-  le micro** (affiché seulement si la carte son a une entrée). Voir [Micro](micro.md).
-- **Mise à jour** : voir [Mises à jour](mise-a-jour.md). Un badge dans le menu signale une
+- **Sauvegarde** (page Système, section Sauvegarde) : **Télécharger une sauvegarde…** ouvre une
+  fenêtre qui redemande le mot de passe de l'interface ; **Télécharger** et le navigateur reçoit
+  `nabz-sauvegarde-AAAAMMJJ-HHMM.tar.gz` (date et heure du lapin), l'archive de
+  [`nabzctl backup`](nabzctl.md#sauvegarder) : réglages, chorégraphies, tags retenus, messages,
+  épisodes des podcasts. Le téléchargement commence une fois la base copiée (une minute ou plus
+  sur un Pi Zero) ; l'archive est envoyée à mesure qu'elle s'écrit, sans jamais être écrite sur
+  la carte SD : seule la copie de la base y passe (dans `/var/backups`), retirée à la fin, aussi
+  quand le téléchargement est abandonné (elle ne reste qu'après un arrêt brutal de nabzctl ; la
+  sauvegarde suivante la retire). Une
+  sauvegarde à la fois ; une mise à jour est refusée pendant qu'une sauvegarde se télécharge. Un
+  refus (mot de passe faux, autre sauvegarde, mise à jour ou restauration en cours, échec de
+  nabzctl) renvoie à la page Système avec le message ; le détail d'un échec est dans le journal
+  de l'interface (`journalctl -u nabweb`). Un échec en cours d'envoi fait échouer le
+  téléchargement : jamais d'archive tronquée qui aurait l'air bonne. **L'archive contient vos
+  jetons et mots de passe, et de quoi ouvrir une session sur l'interface (la clé des sessions et
+  l'empreinte du mot de passe) : gardez-la en lieu sûr.** Si elle est perdue ou partagée,
+  changez le mot de passe de l'interface : cela ferme toutes les sessions. Pour la restaurer,
+  copiez-la sur le lapin (il n'a ni scp ni sftp : par exemple
+  `ssh nabaztag.local 'cat > FICHIER' < FICHIER`) puis, en SSH :
+  `sudo install -m 600 FICHIER /root/` et `sudo nabzctl restore /root/FICHIER` (voir
+  [Restaurer](nabzctl.md#restaurer)).
+- **Micro** : depuis la page Système, section Matériel, bouton **Micro…** (affiché seulement si
+  la carte son a une entrée). Voir [Micro](micro.md).
+- **Mise à jour** : voir [Mises à jour](mise-a-jour.md). Une pastille dans le menu signale une
   nouvelle version.
-- **Carte Telegram** : voir [Telegram](telegram.md).
-- **Carte Messages** : voir [Messages](messages.md). Des dix derniers messages reçus, la carte
+- **Telegram** : voir [Telegram](telegram.md).
+- **Messages** : voir [Messages](messages.md). Des dix derniers messages reçus, la ligne
   montre les trois plus récents ; les autres sont repliés sous « Messages plus anciens », qui
   s'ouvre d'un clic.
-- **Carte Anniversaires** : voir [Anniversaires](anniversaires.md).
-- **Carte Podcasts** : voir [Podcasts](podcasts.md).
-- **Carte MQTT et Home Assistant** : voir [MQTT](mqtt.md).
-- **Carte nabblockly** : voir ci-dessous.
-- **Cartes des applications tierces** : voir ci-dessous.
+- **Anniversaires** : voir [Anniversaires](anniversaires.md).
+- **Podcasts** : voir [Podcasts](podcasts.md).
+- **Accueil par le téléphone** : voir [Accueil par le téléphone](accueil.md).
+- **MQTT et Home Assistant** : voir [MQTT](mqtt.md).
+- **nabblockly** : voir ci-dessous.
+- **Applications tierces** : voir ci-dessous.
 
 ## nabblockly
 
@@ -111,7 +154,7 @@ LED. C'est une application à part (dans `/opt/nabz/donnees/nabblockly`), qui se
 le port 8080 du lapin. Quand il tourne, il occupe environ 30 Mo de la mémoire du lapin, qui
 n'en a que 477 Mo : c'est pourquoi **il est arrêté par défaut**, y compris au démarrage du lapin.
 
-La carte **nabblockly**, sur la page Services, montre son état : **En marche** (le programme
+La ligne **nabblockly**, sur la page Connexions, montre son état : **En marche** (le programme
 tourne) ou
 **Arrêté**, et s'il démarre ou non avec le lapin. Arrêté et sans démarrage avec le lapin est
 l'état normal.
@@ -125,33 +168,34 @@ l'état normal.
 Quand il est en marche, le lien **Ouvrir nabblockly** ouvre sa page dans un nouvel onglet, à la
 même adresse que l'interface, port 8080 (par exemple `http://nabaztag.local:8080/`).
 
-Si le lapin n'a pas nabblockly (une installation neuve peut ne pas l'avoir), la carte dit
+Si le lapin n'a pas nabblockly (une installation neuve peut ne pas l'avoir), la ligne dit
 « nabblockly n'est pas installé sur ce lapin » et n'a aucun bouton.
 
 Quand le lapin ouvre son point d'accès Wi-Fi (voir [Wi-Fi](wifi.md)), nabz-wifi arrête
 nabblockly ; il le relance une fois le lapin reconnecté, seulement s'il était démarré par la
-carte (activé au démarrage).
+ligne (activé au démarrage).
 
 ## Les applications tierces
 
-Chaque [application tierce](applications-tierces.md) installée (le [Sudoku](sudoku.md), livré
-avec nabz) a sa carte sur la page Services, construite à partir de son manifeste : nom,
+Chaque [application tierce](applications-tierces.md) installée a sa ligne, construite à partir
+de son manifeste : sur la page Services (famille Jeux et surprises) pour celles livrées avec
+nabz (le [Sudoku](sudoku.md)), sur la page Connexions pour celles installées depuis une adresse : nom,
 description et version, état, boutons **Démarrer** et **Arrêter**, et, quand elle est démarrée,
-le lien **Ouvrir <nom>** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non
+le lien **`Ouvrir <nom affiché>`** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non
 « En marche » comme nabblockly : *Démarrée* veut dire que sa socket écoute, son programme ne
 tournant que pendant qu'on s'en sert. Démarrer et arrêter passent par l'outil `nabweb-appli`
 (sudo), qui vérifie le nom contre les applications installées.
 
 ## Les autres changements
 
-Les cartes de pynab sont reprises telles quelles. Quelques comportements changent, tous dans le
+Les réglages de pynab sont repris, dans le nouveau style. Quelques comportements changent, tous dans le
 sens de la prudence :
 
 - une valeur invalide (une heure hors `HH:MM`, une langue hors de la liste, un champ manquant)
   est refusée sans rien enregistrer, au lieu d'une erreur ou d'un enregistrement faux ;
-- l'enregistrement d'une carte ne réécrit plus les valeurs tenues par les services eux-mêmes
+- l'enregistrement d'un réglage ne réécrit plus les valeurs tenues par les services eux-mêmes
   (prochaine exécution, dernière relève…) ;
-- dans la carte Météo, les noms de lieux avec une apostrophe ne cassent plus la recherche ;
+- dans les réglages de la météo, les noms de lieux avec une apostrophe ne cassent plus la recherche ;
 - la liste des livres est triée.
 
 Le détail est dans [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md), « Différences
@@ -165,5 +209,6 @@ voulues avec Django ».
   contre les requêtes intersites).
 - L'interface tourne sous un utilisateur à elle, sans droits d'administration ; ses quelques
   actions privilégiées (volume, fuseau horaire, rechargement des services, mise à jour, mot de
-  passe, démarrage et arrêt de nabblockly et des applications tierces) passent par des règles sudo
-  limitées.
+  passe, démarrage et arrêt de nabblockly et des applications tierces, sauvegarde) passent par des
+  règles sudo limitées, aux mots figés : celle de la sauvegarde ne permet que
+  `/opt/nabz/bin/nabzctl backup -`.

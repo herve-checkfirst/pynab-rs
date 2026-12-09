@@ -2,6 +2,7 @@
 //! per family of twin cards).
 
 pub mod applis;
+pub mod backup;
 pub mod birthdays;
 pub mod books;
 pub mod choreographies;
@@ -19,6 +20,7 @@ pub mod mqtt;
 pub mod nabblockly;
 pub mod nabz;
 pub mod podcasts;
+pub mod presence;
 pub mod rfid;
 pub mod ssh;
 pub mod system;

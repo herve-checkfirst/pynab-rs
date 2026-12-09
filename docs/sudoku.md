@@ -10,9 +10,10 @@ nabz, arrêtée par défaut.
 
 ## Démarrer
 
-Page **Services**, carte **Sudoku**, bouton **Démarrer**, puis **Ouvrir Sudoku** (ou directement
-`http://<lapin>/applis/sudoku/`). La page demande le mot de passe de l'interface. Le programme ne
-se lance qu'à la première visite et s'arrête après 20 minutes sans action sur la page ;
+Page **Services**, famille **Jeux et surprises**, ligne **Sudoku**, bouton **Démarrer**, puis
+**Ouvrir Sudoku** (ou directement `http://<lapin>/applis/sudoku/`). La page demande le mot de
+passe de l'interface. Le programme ne se lance qu'à la première visite et s'arrête après
+20 minutes sans action sur la page ;
 **Arrêter** le retire tout à fait (et il ne démarre plus avec le lapin).
 
 ## Le jeu

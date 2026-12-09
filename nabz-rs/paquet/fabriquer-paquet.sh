@@ -9,11 +9,12 @@
 #   SORTIE    dossier des archives (défaut : target/paquet)
 #
 # Écrit dans SORTIE :
-#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl),
-#                                 share (dont la clé publique des versions, bascule.sh et la
-#                                 configuration par défaut de nabz-wifi, et le resolv.conf des
-#                                 services tiers), applis (les
-#                                 applications tierces livrées avec nabz : manifeste et
+#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl et
+#                                 nabz-bt), share (dont la clé publique des versions, bascule.sh
+#                                 et la configuration par défaut de nabz-wifi, le resolv.conf des
+#                                 services tiers, et nabz-bt : activer-bluetooth.sh et sa règle
+#                                 udev), applis (les applications tierces livrées avec nabz :
+#                                 manifeste et
 #                                 programme), systemd (dont la surcharge de nabblockly.service),
 #                                 systemd-shutdown, nginx, sbin (dont le lanceur de nabzctl),
 #                                 sudoers, scripts, donnees (les sons de sons-paquet.txt),
@@ -64,9 +65,10 @@ travail=$(mktemp -d)
 trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
 mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
+  "$p/share/nabz-bt" \
   "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers"
 
-for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl; do
+for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
   cp "$binaires/$binaire" "$p/bin/"
 done
@@ -106,7 +108,11 @@ cp "$nabz_rs/nabz-wifi/bascule.sh" "$nabz_rs/nabz-wifi/nabz-wifi.conf" "$p/share
 cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/nabboot.service" \
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$ici/nabz-upgrade-reprise.service" \
-  "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" "$p/systemd/"
+  "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
+  "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"
+# Présence Bluetooth (accueil par le téléphone) : le script lancé à la main, une fois, pour
+# préparer le Bluetooth, et la règle udev qu'il pose ; jamais lancé par l'installation.
+cp "$nabz_rs/nabz-bt/activer-bluetooth.sh" "$nabz_rs/nabz-bt/99-nabz-serial1.rules" "$p/share/nabz-bt/"
 # NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).
 mkdir -p "$p/systemd/nabblockly.service.d"
 cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
@@ -135,6 +141,7 @@ cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/p
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
 chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-wifi/bascule.sh" \
+  "$p/share/nabz-bt/activer-bluetooth.sh" \
   "$p"/applis/*/nabz-*
 (cd "$p" && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z |
   xargs -0 sha256sum > SHA256SUMS)

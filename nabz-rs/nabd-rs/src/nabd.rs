@@ -195,6 +195,16 @@ fn interactive_events(packet: &Packet) -> Vec<String> {
         .unwrap_or_else(|| vec!["ears".to_owned(), "button".to_owned()])
 }
 
+/// The `request_id` of the greetings of the welcome by phone (nabz,
+/// src/presence/greeting.rs): their packets are never logged, even at debug
+/// level, as a greeting dates the return of someone.
+const PRIVATE_REQUEST: &str = "nabpresenced";
+
+/// Whether a packet may be written to the log.
+fn loggable(packet: &Packet) -> bool {
+    packet.get("request_id").and_then(Value::as_str) != Some(PRIVATE_REQUEST)
+}
+
 fn is_sleep(packet: &Packet) -> bool {
     packet.get("type").and_then(Value::as_str) == Some("sleep")
 }
@@ -902,7 +912,9 @@ impl Nabd {
     // ---- Packets.
 
     async fn process_packet(self: &Arc<Self>, packet: Packet, connection: ConnectionId) {
-        tracing::debug!(?packet, "packet from service");
+        if loggable(&packet) {
+            tracing::debug!(?packet, "packet from service");
+        }
         let kind = packet.get("type").cloned().unwrap_or_default();
         match kind.as_str().unwrap_or_default() {
             "info" => self.process_info(packet, connection),
@@ -3007,5 +3019,18 @@ mod tests {
         assert_eq!(hex_bytes("0476aB"), Some(vec![0x04, 0x76, 0xAB]));
         assert_eq!(hex_bytes("047"), None);
         assert_eq!(hex_bytes("zz"), None);
+    }
+
+    #[test]
+    fn greetings_of_the_welcome_are_not_logged() {
+        let packet = |request: &str| {
+            json!({"type": "command", "request_id": request, "sequence": []})
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert!(!loggable(&packet("nabpresenced")));
+        assert!(loggable(&packet("nabclockd")));
+        assert!(loggable(&Packet::new()));
     }
 }

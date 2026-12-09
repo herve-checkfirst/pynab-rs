@@ -4,14 +4,14 @@
 
 Un tag NFC posé sur le nez du lapin déclenche une action : dire la météo, lancer une radio, jouer
 une chorégraphie, endormir le lapin… Le tag porte le numéro de son application, une image et
-parfois une donnée (par exemple le mode d'extinction). On le configure dans la page **NFC** de
+parfois une donnée (par exemple le mode d'extinction). On le configure dans la page **Tags NFC** de
 l'interface web.
 
 [Retour au sommaire](README.md)
 
 ## Configurer un tag
 
-1. Page **NFC**, cliquez sur **Configurer un tag**, puis posez le tag sous le nez du lapin quand
+1. Page **Tags NFC**, cliquez sur **Configurer un tag**, puis posez le tag sous le nez du lapin quand
    il devient rouge.
 2. La page affiche la technologie du tag, son identifiant (UID) et son état.
 3. Choisissez l'image et l'application, puis les réglages de l'application s'il y en a.
@@ -34,7 +34,7 @@ En plus de celles de pynab :
 | Éteindre le lapin | Éteint ou redémarre le lapin, proprement. | « Éteindre » ou « Redémarrer » |
 | Podcast | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)). | Le podcast |
 
-Le tag « Éteindre le lapin » fait la même chose que les boutons de la page Information système
+Le tag « Éteindre le lapin » fait la même chose que les boutons de la page Système
 ou qu'un triple clic sur le bouton de la tête. Il n'est pas suivi dans la minute qui suit le
 démarrage du programme des services (au démarrage du lapin, ou après une mise à jour) : un tag oublié sur le nez ne l'éteint pas, ni ne le fait redémarrer en
 boucle. Attendez au moins dix secondes après l'extinction avant de débrancher le lapin.

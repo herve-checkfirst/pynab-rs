@@ -1,6 +1,6 @@
 {#- Table of a check of the microphone (pages/micro.rs), inserted by the script of micro.html. #}
-<div class="table-responsive">
-  <table class="table table-sm">
+<div class="scroll">
+  <table class="table">
     <thead>
       <tr>
         <th scope="col">{{ lang.t("Channel") }}</th>
@@ -16,7 +16,7 @@
       <tr><th scope="row">{{ lang.t("Voice peak (dBFS)") }}</th>{% for channel in channels %}<td>{{ channel.peak }}</td>{% endfor %}</tr>
       <tr><th scope="row">{{ lang.t("Saturation of the voice") }}</th>{% for channel in channels %}<td>{{ channel.speech_clipped }}</td>{% endfor %}</tr>
       <tr><th scope="row">{{ lang.t("Voice above the noise (dB)") }}</th>{% for channel in channels %}<td>{{ channel.snr }}</td>{% endfor %}</tr>
-      <tr><th scope="row">{{ lang.t("Verdict") }}</th>{% for channel in channels %}<td><span class="badge badge-{{ channel.verdict.colour }}">{{ lang.t(channel.verdict.label) }}</span><br><small class="text-{{ channel.verdict.colour }}">{{ lang.t(channel.verdict.explanation) }}</small></td>{% endfor %}</tr>
+      <tr><th scope="row">{{ lang.t("Verdict") }}</th>{% for channel in channels %}<td><span class="tag {{ channel.verdict.colour }}">{{ lang.t(channel.verdict.label) }}</span><br><small class="note">{{ lang.t(channel.verdict.explanation) }}</small></td>{% endfor %}</tr>
     </tbody>
   </table>
 </div>

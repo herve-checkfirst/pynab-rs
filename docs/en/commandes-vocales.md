@@ -32,7 +32,7 @@ In exchange, you have to say one of the words in the list below, not just any se
 
 | You say | The rabbit |
 |---|---|
-| "dis-moi", "dis-moi lapin" (tell me, tell me rabbit) | answers like the magic 8-ball. |
+| "dis-moi", "dis-moi lapin" (tell me, tell me rabbit) | answers like the Magic 8 Ball. |
 | "dodo", "au dodo !" (sleep, off to bed!) | goes to sleep. |
 | "quelle heure", "quelle heure est-il ?" (what time, what time is it?) | tells the time. |
 | "météo", "la météo" (weather, the weather) | gives today's weather. |

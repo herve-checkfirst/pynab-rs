@@ -1,11 +1,10 @@
-{#- Port of nabwebhook/templates/nabwebhook/rfid-data.html. #}
-<!-- {{ lang.t("Webhook") }} -->
-{{ lang.t("When Nabaztag sees that NFC tag, it will call the URL specified below to trigger whatever you need.") }}
-<p>
-<div class="form-group row">
-  <label for="webhook_url" class="col-6 col-form-label">{{ lang.t("URL to be called:") }}</label>
-  <div class="col-6">
-    <input id="webhook_url" name="webhook_url" type="text" class="form-control" value="{{ webhook_url }}" placeholder="">
-    <input id="webhook_uid" name="webhook_uid" type="hidden" class="form-control" value="{{ webhook_uid }}">
+{#- The data of a tag of the webhook (NFC tags page): the address to call, kept by the rabbit
+    by the UID of the tag (pages/tags.rs; pynab: nabwebhook/templates/nabwebhook/rfid-data.html). #}
+<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it calls the address given below, to trigger whatever you need.") }}</p>
+<div class="setting">
+  <div><label for="webhook_url">{{ lang.t("Address to call") }}</label></div>
+  <div class="field">
+    <input id="webhook_url" name="webhook_url" type="url" class="data grow" value="{{ webhook_url }}">
+    <input id="webhook_uid" name="webhook_uid" type="hidden" value="{{ webhook_uid }}">
   </div>
 </div>

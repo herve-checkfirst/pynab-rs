@@ -99,7 +99,7 @@ hand.
 The volume tool `/usr/local/sbin/nabz-volume` (from tagtagtag-sound) is not part of this
 repository: without it, the interface's volume setting is unavailable.
 
-Later updates go through the Upgrade page: see [Updates](mise-a-jour.md).
+Later updates go through the Upgrade section of the System page: see [Upgrades](mise-a-jour.md).
 
 ## Moving a rabbit from pynab to nabz
 

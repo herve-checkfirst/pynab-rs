@@ -19,8 +19,33 @@ use crate::app::{App, AppError, html, json_error};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
+use crate::pages::podcasts::valid_url;
 
 pub const IN_LOCAL_DB: &str = "DATA_IN_LOCAL_DB";
+
+/// The value of `field` in the form of a tag, one of `allowed`; else the
+/// refusal. A form sent before its rows were loaded (NFC tags page) has
+/// none: no default would be written on the tag.
+pub fn chosen<'a>(
+    form: &'a HashMap<String, String>,
+    field: &str,
+    allowed: &[&str],
+) -> Result<&'a str, NotChosen> {
+    match form.get(field) {
+        Some(value) if allowed.contains(&value.as_str()) => Ok(value),
+        _ => Err(NotChosen(format!("{field}: one of {}", allowed.join(", ")))),
+    }
+}
+
+/// A field of a tag missing or unknown: answered 400, with what it takes.
+#[derive(Debug)]
+pub struct NotChosen(String);
+
+impl IntoResponse for NotChosen {
+    fn into_response(self) -> Response {
+        json_error(StatusCode::BAD_REQUEST, &self.0)
+    }
+}
 
 /// An application with a `json_data_base` (and a text column defaulting to
 /// "", unused by the tags).
@@ -121,7 +146,7 @@ async fn render_ifttt(app: &App, session: &Session) -> Result<Response, AppError
         lang: card.lang,
         csrf_token: card.csrf_token,
         config: IftttConfig {
-            ifttt_key: key.unwrap_or_else(|| "None".to_owned()),
+            ifttt_key: key.unwrap_or_default(),
         },
     };
     html(&settings, &card.locale)
@@ -174,18 +199,24 @@ pub async fn ifttt_rfid_data(
     html(&form, &locale)
 }
 
-/// POST `ifttt_uid`, `event_name` (spaces become `_`; absent: the UID).
+/// POST `ifttt_uid`, `event_name` (spaces become `_`), both required: a
+/// form sent before its rows were loaded is refused, as by [`chosen`]
+/// (Django failed without the UID, and took the UID for a missing event).
 pub async fn ifttt_rfid_serialize(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    // Django failed (500) without the UID.
-    let Some(uid) = form.get("ifttt_uid") else {
-        return Ok(json_error(StatusCode::BAD_REQUEST, "ifttt_uid: missing"));
-    };
+    let uid = form.get("ifttt_uid").filter(|uid| !uid.is_empty());
     let event = form
         .get("event_name")
-        .map_or_else(|| uid.clone(), |event| event.replace(' ', "_"));
+        .map(|event| event.trim().replace(' ', "_"))
+        .filter(|event| !event.is_empty());
+    let (Some(uid), Some(event)) = (uid, event) else {
+        return Ok(json_error(
+            StatusCode::BAD_REQUEST,
+            "ifttt_uid and event_name: missing",
+        ));
+    };
     set_value(&app, &IFTTT, uid, &event).await?;
     Ok(axum::Json(json!({ "data": IN_LOCAL_DB })).into_response())
 }
@@ -212,7 +243,7 @@ pub async fn radio_rfid_data(
     html(&form, &locale)
 }
 
-/// POST `radio_uid` (absent: ""), `streaming_url` (absent: the UID).
+/// POST `radio_uid`, `streaming_url` (http or https): see [`save_url`].
 pub async fn radio_rfid_serialize(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
@@ -242,6 +273,7 @@ pub async fn webhook_rfid_data(
     html(&form, &locale)
 }
 
+/// POST `webhook_uid`, `webhook_url` (http or https): see [`save_url`].
 pub async fn webhook_rfid_serialize(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
@@ -249,6 +281,9 @@ pub async fn webhook_rfid_serialize(
     save_url(&app, &WEBHOOK, &form, "webhook_uid", "webhook_url").await
 }
 
+/// The address of a tag, saved under its UID; both required, the address
+/// on the web ([`valid_url`]), else 400 (Django saved an empty UID, and
+/// the UID for a missing address).
 async fn save_url(
     app: &App,
     tags: &LocalTags,
@@ -256,9 +291,15 @@ async fn save_url(
     uid_field: &str,
     url_field: &str,
 ) -> Result<Response, AppError> {
-    let uid = form.get(uid_field).cloned().unwrap_or_default();
-    let url = form.get(url_field).cloned().unwrap_or_else(|| uid.clone());
-    set_value(app, tags, &uid, &url).await?;
+    let uid = form.get(uid_field).filter(|uid| !uid.is_empty());
+    let url = form.get(url_field).filter(|url| valid_url(url));
+    let (Some(uid), Some(url)) = (uid, url) else {
+        return Ok(json_error(
+            StatusCode::BAD_REQUEST,
+            &format!("{uid_field} and {url_field} (http or https): missing or wrong"),
+        ));
+    };
+    set_value(app, tags, uid, url).await?;
     Ok(axum::Json(json!({ "data": IN_LOCAL_DB })).into_response())
 }
 
@@ -273,9 +314,7 @@ mod tests {
         let test = TestApp::with_database(|_| {}).await?;
         let form = body_text(test.get("/nabradio/rfid-data").await?).await?;
         assert!(
-            form.contains(
-                "name=\"radio_uid\" type=\"hidden\" class=\"form-control\" value=\"None\""
-            ),
+            form.contains("name=\"radio_uid\" type=\"hidden\" value=\"None\""),
             "{form}"
         );
         let fields = [
@@ -287,8 +326,11 @@ mod tests {
             body_json(answer).await?,
             json!({"data": "DATA_IN_LOCAL_DB"})
         );
-        test.post_form("/nabradio/rfid-data", &[("radio_uid", "d0:03")])
-            .await?;
+        let fields = [
+            ("radio_uid", "d0:03"),
+            ("streaming_url", "https://radio.example/flux"),
+        ];
+        test.post_form("/nabradio/rfid-data", &fields).await?;
         let form = body_text(test.get("/nabradio/rfid-data?uid=d0:02").await?).await?;
         assert!(
             form.contains("value=\"http://radio.example/fip.mp3\""),
@@ -301,7 +343,7 @@ mod tests {
         let saved: Value = serde_json::from_str(&row.try_get::<_, String>(0)?)?;
         assert_eq!(
             saved,
-            json!({"d0:02": "http://radio.example/fip.mp3", "d0:03": "d0:03"})
+            json!({"d0:02": "http://radio.example/fip.mp3", "d0:03": "https://radio.example/flux"})
         );
 
         let fields = [("ifttt_uid", "d0:04"), ("event_name", "my keys")];
@@ -320,9 +362,98 @@ mod tests {
         assert!(card.contains("value=\"abc\""), "{card}");
         let form = body_text(test.get("/nabwebhook/rfid-data?uid=unknown").await?).await?;
         assert!(
-            form.contains("name=\"webhook_url\" type=\"text\" class=\"form-control\" value=\"\""),
+            form.contains("name=\"webhook_url\" type=\"url\" class=\"data grow\" value=\"\""),
             "{form}"
         );
+        Ok(())
+    }
+
+    /// The tags of the radio, the webhook and IFTTT: the UID, the address
+    /// (http or https) or the event missing, refused before anything is
+    /// written (no database here).
+    #[tokio::test]
+    async fn radio_webhook_sans_champs_refuses() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        for (url, fields) in [
+            ("/nabradio/rfid-data", &[("radio_uid", "d0:02")][..]),
+            (
+                "/nabradio/rfid-data",
+                &[("streaming_url", "https://radio.example/flux")][..],
+            ),
+            (
+                "/nabradio/rfid-data",
+                &[
+                    ("radio_uid", ""),
+                    ("streaming_url", "https://radio.example/flux"),
+                ][..],
+            ),
+            (
+                "/nabradio/rfid-data",
+                &[
+                    ("radio_uid", "d0:02"),
+                    ("streaming_url", "javascript:alert(1)"),
+                ][..],
+            ),
+            (
+                "/nabradio/rfid-data",
+                &[
+                    ("radio_uid", "d0:02"),
+                    ("streaming_url", "file:///etc/passwd"),
+                ][..],
+            ),
+            ("/nabwebhook/rfid-data", &[("webhook_uid", "d0:02")][..]),
+            (
+                "/nabwebhook/rfid-data",
+                &[
+                    ("webhook_uid", "d0:02"),
+                    ("webhook_url", "ftp://serveur.example/"),
+                ][..],
+            ),
+            ("/nabiftttd/rfid-data", &[("ifttt_uid", "d0:02")][..]),
+            (
+                "/nabiftttd/rfid-data",
+                &[("ifttt_uid", "d0:02"), ("event_name", " ")][..],
+            ),
+            ("/nabiftttd/rfid-data", &[("event_name", "cles")][..]),
+        ] {
+            let refused = test.post_form(url, fields).await?;
+            assert_eq!(
+                refused.status(),
+                StatusCode::BAD_REQUEST,
+                "{url} {fields:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// The tags of the clock, the weather, the magic 8 ball and the
+    /// surprise: a form without its fields (sent before its rows were
+    /// loaded) or with an unknown value is refused, no default written.
+    #[tokio::test]
+    async fn tags_sans_leurs_champs() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        for (url, fields, data) in [
+            ("/nabclockd/rfid-data", &[("type", "wakeup")][..], "\u{1}"),
+            (
+                "/nabweatherd/rfid-data",
+                &[("type", "tomorrow")][..],
+                "\u{2}",
+            ),
+            ("/nab8balld/rfid-data", &[("lang", "fr_FR")][..], "\u{1}"),
+            (
+                "/nabsurprised/rfid-data",
+                &[("lang", "default"), ("type", "carrot")][..],
+                "\u{0}\u{1}",
+            ),
+        ] {
+            let written = test.post_form(url, fields).await?;
+            assert_eq!(body_json(written).await?, json!({ "data": data }), "{url}");
+            let empty = test.post_form(url, &[]).await?;
+            assert_eq!(empty.status(), StatusCode::BAD_REQUEST, "{url}");
+            let unknown: Vec<(&str, &str)> = fields.iter().map(|(name, _)| (*name, "x")).collect();
+            let unknown = test.post_form(url, &unknown).await?;
+            assert_eq!(unknown.status(), StatusCode::BAD_REQUEST, "{url}");
+        }
         Ok(())
     }
 }

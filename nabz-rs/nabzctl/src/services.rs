@@ -1,5 +1,6 @@
 //! The services of nabz, in their order of start: nabd-rs first (the others
-//! talk to it), nabz, the web interface (its socket, which starts nabweb-rs
+//! talk to it), nabz-bt if its socket is installed (the Bluetooth of the
+//! welcome by phone, which nabz asks), nabz, the web interface (its socket, which starts nabweb-rs
 //! at the first request), NabBlockly if its unit is installed, the
 //! third-party applications (their socket), nabz-wifi last if its unit is
 //! installed, as nabz-upgrade restarts it last (stopped, it leaves the
@@ -57,19 +58,25 @@ impl Service {
 
 /// The name of nabz-wifi (left running by a restoration: the network stays).
 pub const WIFI: &str = "nabz-wifi";
+/// The name of nabz-bt (socket and service: the welcome by phone).
+pub const BLUETOOTH: &str = "nabz-bt";
 
 /// The services of the rabbit, in their order of start.
 pub fn services(system: &System) -> Vec<Service> {
-    let mut services = vec![
-        Service::Unit("nabd-rs".to_owned()),
-        Service::Unit("nabz".to_owned()),
-        Service::Socket("nabweb".to_owned()),
-    ];
     let installed = |unit: &str| {
         ["/etc/systemd/system", "/lib/systemd/system"]
             .iter()
             .any(|folder| system.path(Path::new(folder).join(unit)).is_file())
     };
+    let mut services = vec![Service::Unit("nabd-rs".to_owned())];
+    // The Bluetooth daemon of the welcome by phone, before nabz which asks
+    // it; installed by every package, its socket enabled only once Bluetooth
+    // is set up (activer-bluetooth.sh).
+    if installed("nabz-bt.socket") {
+        services.push(Service::Socket(BLUETOOTH.to_owned()));
+    }
+    services.push(Service::Unit("nabz".to_owned()));
+    services.push(Service::Socket("nabweb".to_owned()));
     if installed("nabblockly.service") {
         services.push(Service::Unit("nabblockly".to_owned()));
     }
@@ -417,6 +424,23 @@ pub mod tests {
         );
         let without = System::dry_run(Path::new("/nonexistent"));
         assert_eq!(named(&services(&without)), ["nabd-rs", "nabz", "nabweb"]);
+        Ok(())
+    }
+
+    /// nabz-bt (the welcome by phone) when its socket is installed: before
+    /// nabz, which asks it; stopped socket first.
+    #[test]
+    fn nabz_bt_si_installe() -> Result<()> {
+        let (folder, system) = rabbit()?;
+        let root = folder.path();
+        std::fs::write(root.join("etc/systemd/system/nabz-bt.socket"), "")?;
+        let all = services(&system);
+        assert_eq!(&named(&all)[..3], ["nabd-rs", "nabz-bt", "nabz"]);
+        set(root, "actifs", &["nabz-bt.service"])?;
+        let stopped = active(&system, &all)?;
+        assert_eq!(names(&stopped), "nabz-bt");
+        stop(&system, &stopped)?;
+        assert_eq!(calls(root), ["stop nabz-bt.socket", "stop nabz-bt.service"]);
         Ok(())
     }
 

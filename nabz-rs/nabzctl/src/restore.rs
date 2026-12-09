@@ -40,7 +40,6 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -114,7 +113,7 @@ fn warn(message: impl std::fmt::Display) {
 /// Restores `file` on the rabbit; what is done goes to `out`.
 pub fn restore(system: &System, file: &Path, options: Options, out: &mut dyn Write) -> Result<()> {
     system.require_root()?;
-    let _lock = lock(system)?;
+    let _lock = crate::system::upgrade_lock(system)?;
     let mut places = places(system)?;
     let source = open_source(system, file)?;
     let checked =
@@ -136,7 +135,7 @@ pub fn restore(system: &System, file: &Path, options: Options, out: &mut dyn Wri
     let recovered = recover_locked(system, &mut places, out)?;
 
     // From here on, a signal does not kill nabzctl (see the module).
-    let interrupted = catch_signals()?;
+    let interrupted = system::catch_signals()?;
     let all = restored_services(system);
     // What ran, or what a recovery above stopped: started again at the end.
     let mut running = recovered.unwrap_or_default();
@@ -236,7 +235,7 @@ pub fn restore(system: &System, file: &Path, options: Options, out: &mut dyn Wri
 /// waiting for them: at boot (nabzctl-reprise.service), they wait for it.
 pub fn recover(system: &System, out: &mut dyn Write) -> Result<()> {
     system.require_root()?;
-    let _lock = lock(system)?;
+    let _lock = crate::system::upgrade_lock(system)?;
     let mut places = places(system)?;
     let Some(stopped) = recover_locked(system, &mut places, out)? else {
         writeln!(out, "no interrupted restoration")?;
@@ -366,20 +365,6 @@ fn start_again(system: &System, all: &[Service], running: &[Service], out: &mut 
     }
 }
 
-/// SIGINT, SIGTERM and SIGHUP set the flag returned instead of killing
-/// nabzctl.
-fn catch_signals() -> Result<Arc<AtomicBool>> {
-    let flag = Arc::new(AtomicBool::new(false));
-    for signal in [
-        signal_hook::consts::SIGINT,
-        signal_hook::consts::SIGTERM,
-        signal_hook::consts::SIGHUP,
-    ] {
-        signal_hook::flag::register(signal, Arc::clone(&flag)).context("catching the signals")?;
-    }
-    Ok(flag)
-}
-
 /// Step 3: everything written beside, the dump loaded beside, the services
 /// stopped; `staged` gets the places written, `running` the services
 /// stopped. Nothing in place is changed.
@@ -505,6 +490,7 @@ fn apply(
             .status()
             .context("running nabweb-rs migrate")?;
         ensure!(status.success(), "nabweb-rs migrate failed ({status})");
+        database::forget_presence(system)?;
         Ok(())
     })();
     match applied {
@@ -548,29 +534,6 @@ fn go_back(
         "could not put everything back ({}): nabzctl recover finishes it",
         back.join("; ")
     ))
-}
-
-/// The lock of nabz-upgrade (`flock` of /run/nabz-upgrade.lock, 0600),
-/// held until the end: no upgrade, and no other restoration, meanwhile.
-fn lock(system: &System) -> Result<File> {
-    let path = system.path("/run/nabz-upgrade.lock");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(&path)
-        .with_context(|| format!("opening {}", path.display()))?;
-    // Made by an older nabz-upgrade, readable by all.
-    rustix::fs::fchmod(&file, rustix::fs::Mode::from_raw_mode(0o600))?;
-    if rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_err() {
-        bail!("an upgrade or another restoration is running: try again once it is over");
-    }
-    Ok(file)
 }
 
 /// Opens the file to restore: a regular file that no other user than root

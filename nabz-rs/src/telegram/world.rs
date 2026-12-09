@@ -32,7 +32,7 @@ impl RealWorld {
         if enrolment.enrolled() {
             Ok(enrolment)
         } else {
-            Err("Ce lapin n'est pas enrôlé sur un serveur de messages (carte Messages de sa page d'accueil).".to_owned())
+            Err("Ce lapin n'est pas enrôlé sur un serveur de messages (ligne Messages de la page Services du lapin).".to_owned())
         }
     }
 }
@@ -86,7 +86,7 @@ impl World for RealWorld {
         crate::actions::say_weather(&self.db, &self.nabd)
             .await
             .map_err(|refusal| match refusal {
-                WeatherRefusal::NoPlace => "La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du lapin.".to_owned(),
+                WeatherRefusal::NoPlace => "La météo n'est pas réglée : choisis une ville dans la ligne Météo de la page Services du lapin.".to_owned(),
                 WeatherRefusal::Unreadable => "Je n'arrive pas à lire les réglages de la météo du lapin.".to_owned(),
             })
     }

@@ -37,6 +37,16 @@ impl Unit {
     pub fn can_restart(self) -> bool {
         matches!(self, Unit::Installed { running: true, .. })
     }
+
+    /// Installed and running (the summary line of a card).
+    pub fn is_running(self) -> bool {
+        matches!(self, Unit::Installed { running: true, .. })
+    }
+
+    /// Installed, its state read.
+    pub fn is_installed(self) -> bool {
+        matches!(self, Unit::Installed { .. })
+    }
 }
 
 /// Output of `systemctl show --property=LoadState --property=ActiveState

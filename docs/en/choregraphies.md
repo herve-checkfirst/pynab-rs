@@ -10,7 +10,7 @@ play it.
 
 ## The page
 
-It is in the interface menu, between "NFC" and "System information". It shows:
+It is in the interface menu, between "NFC tags" and "Connections". It shows:
 
 - a colour **palette**, with "Other colour" to choose any colour, "off" and
   "Unchanged";
@@ -58,7 +58,7 @@ position and the LEDs to their animation (weather, air quality...).
 
 ## My choreographies
 
-The second card of the page keeps choreographies on the rabbit.
+The second section of the page keeps choreographies on the rabbit.
 
 - **Save**: give a title (from 1 to 60 characters); the name for the services fills itself in
   from the title ("Fête de Noël" gives `fete-de-noel`), and can be
@@ -79,7 +79,7 @@ The second card of the page keeps choreographies on the rabbit.
 The rabbit keeps at most 100 choreographies. They are in
 `/opt/nabz/donnees/nabchor/choreographies/nabchor/`: for each one, the `.chor` file that the
 rabbit plays, its looping version in `boucle/`, and a `.json` file (the title and the timeline)
-to reopen it in the page. The choices of the next card and of the NFC tags (200 at most) are in
+to reopen it in the page. The choices of the next section and of the NFC tags (200 at most) are in
 `/opt/nabz/donnees/nabchor/etat/usages.json`. nabz upgrades do not touch them. Each file is
 written alongside, forced to the SD card, then renamed: a power cut leaves the old one or the
 new one, never a half-written file. If `usages.json` becomes unreadable, the page says so and no
@@ -87,7 +87,7 @@ longer writes anything over it, so as not to lose the choices.
 
 ## When the rabbit dances
 
-The third card chooses, for each moment, a saved choreography, or keeps the service's usual
+The third section chooses, for each moment, a saved choreography, or keeps the service's usual
 choreography:
 
 | Moment | With a sound | Usually |
@@ -108,7 +108,7 @@ choreography keeps its moments.
 
 Three other ways to have it played:
 
-- **an NFC tag**: in the NFC page, put a tag down, choose the application "Choreography",
+- **an NFC tag**: in the **NFC tags** page, put a tag down, choose the application "Choreography",
   then the choreography, and write the tag. The rabbit plays it every time it sees that tag;
 - **Telegram**: `/danse` offers the saved choreographies, one button each (see
   [Telegram](telegram.md));

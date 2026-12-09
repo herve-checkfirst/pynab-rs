@@ -50,14 +50,14 @@ systemctl stop nabz nabd-rs
 systemctl start nabd-rs nabz
 ```
 
-Depuis l'interface web, la page « Information système » propose aussi un test des LED et des
+Depuis l'interface web, la page « Système » propose aussi un test des LED et des
 oreilles, sans rien arrêter.
 
 ## Éteindre le lapin
 
 - Triple clic sur le bouton : le lapin s'éteint, même pendant la radio (pynab l'ignorait
   pendant la radio).
-- Depuis l'interface web : page « Information système », bouton **Arrêter**.
+- Depuis l'interface web : page « Système », section « Alimentation », bouton **Éteindre**.
 - Depuis Telegram : `/eteindre` (voir [Telegram](telegram.md)).
 
 Une fois éteint, on le rallume en le débranchant puis en le rebranchant.

@@ -1,44 +1,36 @@
-{#- Login page: no menu (its links need a session), the theme of the other pages. #}
+{#- Login page: no menu (its links need a session). Two states: the password is set (the form),
+    or not yet (the command to run on the rabbit). #}
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="{{ lang.code() }}">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <link rel="shortcut icon" href="/static/nabweb/favicon/favicon.ico"/>
-    <link rel="stylesheet" href="/static/nabweb/css/bootstrap.min.css">
-    <link rel="stylesheet" type="text/css" href="/static/nabweb/css/nabweb.css">
-    <link rel="stylesheet" href="{{ nabz_css }}">
-    <title>{{ lang.t("Nabaztag configuration") }} :: {{ lang.t("Log in") }}</title>
+    {% include "head.html" %}
+    <title>{{ lang.t("Log in") }} · nabz</title>
   </head>
   <body>
-    <header class="navbar navbar-light bg-light">
-      <span class="navbar-brand mb-0 h1">{{ lang.t("Nabaztag configuration") }}</span>
-    </header>
-    <div class="container mt-5" style="max-width: 26rem">
-      <div class="card">
+    <main class="login">
+      <div class="login-box">
+        <header>
+          <b>nabz</b>
+          <span class="note">{{ lang.t("The rabbit") }} <span class="data">{{ hostname }}</span></span>
+        </header>
+        {% if changed %}<div class="alert ok" role="status">{{ lang.t("The password has been changed: log in with the new one.") }}</div>{% endif %}
+        {% if password_set %}
         <form method="post" action="/login">
-          <div class="card-header">
-            <h5 class="card-title">{{ lang.t("Log in") }}</h5>
-          </div>
-          <div class="card-body">
-            {% if changed %}<div class="alert alert-success" role="alert">{{ lang.t("The password has been changed: log in with the new one.") }}</div>{% endif %}
-            {% if password_set %}
-            <div class="form-group">
-              <label for="password">{{ lang.t("Password") }}</label>
-              <input type="password" class="form-control{% if failed %} is-invalid{% endif %}" id="password" name="password" autocomplete="current-password" required autofocus>
-              {% if failed %}<div class="invalid-feedback">{{ lang.t("Wrong password.") }}</div>{% endif %}
-            </div>
-            {% else %}
-            <p>{{ lang.t("No password is set yet. On the rabbit, as root, run: <code>nabweb-rs password</code>") }}</p>
-            {% endif %}
-          </div>
-          {% if password_set %}
-          <div class="card-footer">
-            <button type="submit" class="btn btn-primary float-right">{{ lang.t("Log in") }}</button>
-          </div>
-          {% endif %}
+          <label for="password">{{ lang.t("Interface password") }}
+            <input type="password" id="password" name="password" autocomplete="current-password" required autofocus{% if failed %} aria-invalid="true" aria-describedby="password-error"{% endif %}>
+          </label>
+          {% if failed %}<p class="alert bad" id="password-error" role="alert">{{ lang.t("Wrong password.") }}</p>{% endif %}
+          <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Log in") }}</button></div>
         </form>
+        {% else %}
+        <section>
+          <h2>{{ lang.t("Choose a password") }}</h2>
+          <p>{{ lang.t("Nobody can set this rabbit from the network yet. To choose the password of this interface, connect to the rabbit with SSH and run, as root:") }}</p>
+          <pre>nabweb-rs password</pre>
+          <p class="note">{{ lang.t("Then reload this page. Without SSH, the SD card is prepared from a computer: see the documentation, “Installation”.") }}</p>
+        </section>
+        {% endif %}
       </div>
-    </div>
+    </main>
   </body>
 </html>

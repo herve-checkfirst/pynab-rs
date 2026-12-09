@@ -1,27 +1,17 @@
-{#- The Services page: the cards of what the rabbit does (services.rs, CardPage::Services), then
-    those of the third-party applications installed (applis.rs), then the installation from an
-    address (externes.rs). #}
+{#- The Services page: what the rabbit does by itself, by family (services.rs), one line per
+    service, opened to set it; the applications delivered with nabz (the Sudoku) with the games.
+    The cards load in their place (nabz.js). #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Services") }}{% endblock %}
 {% block content %}
-  {% for card in cards %}
-    {% if loop.index0 % 2 == 0 %}
-    <div class="row">
-    {% endif %}
-      <div class="settings col-md-6 mb-3" data-url="{{ card }}"></div>
-    {% if loop.index0 % 2 != 0 || loop.last %}
-    </div>
-    {% endif %}
+  <div class="page-head">
+    <h1>{{ page.lang.t("Services") }}</h1>
+    <p class="note">{{ page.lang.t("What the rabbit does by itself. Open a row to see its settings.") }}</p>
+  </div>
+  {% for family in families %}
+  <section class="family">
+    <h2>{{ page.lang.t(family.title) }}</h2>
+    {% for card in family.cards %}{% include "card-place.html" %}{% endfor %}
+  </section>
   {% endfor %}
-  <script type="text/javascript">
-    $(function() {
-      $("div.settings").each(function(index, element) {
-        var url = $(element).data('url');
-        $.get(url, function(data) {
-          $(element).html(data);
-        });
-      });
-    });
-  </script>
-  {% include "unit-card-script.html" %}
 {% endblock %}

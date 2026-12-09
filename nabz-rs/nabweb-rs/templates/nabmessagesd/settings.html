@@ -1,187 +1,103 @@
-{#- Port of nabmessagesd/templates/nabmessagesd/settings.html. #}
-<div class="card" id="nabmessagesd-settings">
-  <form action="/nabmessagesd/settings">
-    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("Messages") }}</h5>
-    </div>
-    <div class="card-body">
-      <p>{{ lang.t("The rabbit fetches the messages written for it on a message server, and says them with its voice.") }}</p>
-      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-      {% if let Some(notice) = notice %}<div class="alert alert-success py-2" role="status">{{ notice }}</div>{% endif %}
-      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+{#- The card of the voice messages (pages/messages.rs): the enrolment on a message server, the
+    check interval, a message to write to a rabbit, the last messages received. #}
+<details class="service" id="nabmessagesd" data-card="/nabmessagesd/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Messages") }}</span><span class="summary-text">{% if config.enrolled %}{{ enrolled_as }}{% else %}{{ lang.t("Not enrolled") }}{% endif %}</span></span>
+    {% if config.enrolled && !config.last_error.is_empty() %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% else if config.enrolled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <div class="service-body">
+    <p class="note intro">{{ lang.t("The rabbit fetches the messages written for it on a message server, and says them with its voice.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(notice) = notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
 
-      {% if config.enrolled %}
-      <p class="mb-2">
-        {{ enrolled_as }}
-        <button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline forget-button">{{ lang.t("Forget this server") }}</button>
-      </p>
-      <p class="mb-3"><small class="text-secondary">
-        {% if let Some(last_check) = last_check %}{{ last_check }}{% endif %}
-        {% if !config.last_error.is_empty() %}<span class="text-danger">{{ config.last_error }}</span>{% endif %}
-      </small></p>
-      <div class="form-group row">
-        <label for="messagesInterval" class="col-6 col-form-label">{{ lang.t("Check every (minutes)") }}</label>
-        <div class="col-6"><input type="number" min="{{ poll_minutes_min }}" max="{{ poll_minutes_max }}" class="form-control" id="messagesInterval" name="poll_minutes" value="{{ config.poll_minutes }}"></div>
+    {% if config.enrolled %}
+    <div class="setting">
+      <div>
+        <span class="label">{{ enrolled_as }}</span>
+        <p class="note">{% if let Some(last_check) = last_check %}{{ last_check }}{% endif %}
+          {% if !config.last_error.is_empty() %}<span class="bad">{{ config.last_error }}</span>{% endif %}</p>
       </div>
-      <h6 class="mt-3">{{ lang.t("Write to a rabbit") }}</h6>
-      {% if let Some(rabbits_error) = rabbits_error %}
-      <p><small class="text-danger">{{ rabbits_error }}</small></p>
-      {% else %}
-      <div class="form-group row">
-        <label for="messagesRecipient" class="col-4 col-form-label">{{ lang.t("To") }}</label>
-        <div class="col-8">
+      <div class="field">
+        <button type="button" class="btn" data-put="/nabmessagesd/settings" data-done="{{ lang.t("Check requested.") }}">{{ lang.pt("messages", "Check now") }}</button>
+        <button type="button" class="btn danger" data-action="forget" data-confirm="{{ lang.t("Forget this server?") }}">{{ lang.t("Forget this server") }}</button>
+      </div>
+    </div>
+    <form action="/nabmessagesd/settings" data-card-form data-action="interval" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div><label for="messagesInterval">{{ lang.t("Check every (minutes)") }}</label></div>
+      <div class="field">
+        <input type="number" min="{{ poll_minutes_min }}" max="{{ poll_minutes_max }}" class="short" id="messagesInterval" name="poll_minutes" value="{{ config.poll_minutes }}">
+        <button type="submit" class="btn">{{ lang.t("Save") }}</button>
+      </div>
+    </form>
+
+    <h3>{{ lang.t("Write to a rabbit") }}</h3>
+    {% if let Some(rabbits_error) = rabbits_error %}
+    <p class="note bad">{{ rabbits_error }}</p>
+    {% else %}
+    <form action="/nabmessagesd/settings" data-card-form data-action="send">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><label for="messagesRecipient">{{ lang.t("To") }}</label></div>
+        <div class="field">
           <select id="messagesRecipient" name="recipient">
             <option value="{{ all_rabbits }}">{{ lang.t("All rabbits") }}</option>
             {% for rabbit in rabbits %}<option value="{{ rabbit.id }}">{{ rabbit.name }}{% if rabbit.this_rabbit %} ({{ lang.t("this rabbit") }}){% endif %}</option>{% endfor %}
           </select>
         </div>
       </div>
-      <div class="form-group row">
-        <span class="col-4 col-form-label">{{ lang.t("Tone") }}</span>
-        <div class="col-8 pt-2">
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Tone") }}</span></div>
+        <div class="field choices">
           {% for tone in tones %}
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="radio" name="tone" id="messagesTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.is_normal() %} checked{% endif %}>
-            <label class="form-check-label" for="messagesTone-{{ tone.as_str() }}">{{ lang.t(tone.label()) }}</label>
-          </div>
+          <label class="check"><input type="radio" name="tone" id="messagesTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.is_normal() %} checked{% endif %}>{{ lang.t(tone.label()) }}</label>
           {% endfor %}
         </div>
       </div>
-      <div class="form-group">
-        <textarea class="form-control" id="messagesText" name="text" rows="3" maxlength="{{ message_max_length }}" placeholder="{{ lang.t("Your message, said with the rabbit's voice…") }}"></textarea>
-        <small class="form-text text-secondary"><span class="message-count">0</span> / {{ message_max_length }}</small>
+      <div class="setting wide">
+        <textarea id="messagesText" name="text" rows="3" maxlength="{{ message_max_length }}" placeholder="{{ lang.t("Your message, said with the rabbit's voice…") }}" aria-label="{{ lang.t("Message") }}"></textarea>
+        <p class="note"><span data-count-of="text">0</span> / {{ message_max_length }}</p>
       </div>
-      <div class="text-right mb-2">
-        <button type="button" class="btn btn-primary send-button">{{ lang.t("Send") }}</button>
-      </div>
-      {% endif %}
-      {% if !shown.is_empty() %}
-      <h6 class="mt-3">{{ lang.t("Last messages") }}</h6>
-      {#- The latest ones are shown; the older ones open on a click, so that the card stays short. #}
-      <ul class="list-unstyled mb-0">
-        {% for message in shown %}{% include "nabmessagesd/received.html" %}{% endfor %}
+      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Send") }}</button></div>
+    </form>
+    {% endif %}
+
+    {% if !shown.is_empty() %}
+    <h3>{{ lang.t("Last messages") }}</h3>
+    {#- The latest ones are shown; the older ones open on a click, so that the card stays short. #}
+    <ul class="lines">
+      {% for message in shown %}{% include "nabmessagesd/received.html" %}{% endfor %}
+    </ul>
+    {% if !older.is_empty() %}
+    <details class="older-messages">
+      <summary class="note">{{ lang.t("Older messages") }} ({{ older.len() }})</summary>
+      <ul class="lines">
+        {% for message in older %}{% include "nabmessagesd/received.html" %}{% endfor %}
       </ul>
-      {% if !older.is_empty() %}
-      <details class="older-messages border-top pt-1">
-        <summary class="text-secondary small">{{ lang.t("Older messages") }} ({{ older.len() }})</summary>
-        <ul class="list-unstyled mb-0">
-          {% for message in older %}{% include "nabmessagesd/received.html" %}{% endfor %}
-        </ul>
-      </details>
-      {% endif %}
-      {% endif %}
-      {% else %}
-      <p>{{ lang.t("To enrol this rabbit, ask the server administrator for a one-time code.") }}</p>
-      <div class="form-group row">
-        <label for="messagesServer" class="col-4 col-form-label">{{ lang.t("Server") }}</label>
-        <div class="col-8"><input type="url" class="form-control" id="messagesServer" name="server_url" value="{{ config.server_url }}" placeholder="https://voice.example.org"></div>
+    </details>
+    {% endif %}
+    {% endif %}
+
+    {% else %}
+    <form action="/nabmessagesd/settings" data-card-form data-action="enrol">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <p class="note">{{ lang.t("To enrol this rabbit, ask the server administrator for a one-time code.") }}</p>
+      <div class="setting">
+        <div><label for="messagesServer">{{ lang.t("Server") }}</label></div>
+        <div class="field"><input type="url" id="messagesServer" name="server_url" value="{{ config.server_url }}" placeholder="https://voice.example.org" class="data grow"></div>
       </div>
-      <div class="form-group row">
-        <label for="messagesCode" class="col-4 col-form-label">{{ lang.t("Code") }}</label>
-        <div class="col-8"><input type="text" class="form-control" id="messagesCode" name="code" placeholder="NABZ-XXXX-XXXX-XXXX" autocomplete="off" minlength="{{ code_min_length }}"></div>
+      <div class="setting">
+        <div><label for="messagesCode">{{ lang.t("Code") }}</label></div>
+        <div class="field"><input type="text" id="messagesCode" name="code" placeholder="NABZ-XXXX-XXXX-XXXX" autocomplete="off" minlength="{{ code_min_length }}" class="data grow"></div>
       </div>
-      <div class="form-group row">
-        <label for="messagesName" class="col-4 col-form-label">{{ lang.t("Rabbit name") }}</label>
-        <div class="col-8"><input type="text" class="form-control" id="messagesName" name="rabbit_name" maxlength="{{ rabbit_name_max_length }}" value="{{ config.rabbit_name }}"></div>
+      <div class="setting">
+        <div><label for="messagesName">{{ lang.t("Rabbit name") }}</label></div>
+        <div class="field"><input type="text" id="messagesName" name="rabbit_name" maxlength="{{ rabbit_name_max_length }}" value="{{ config.rabbit_name }}" class="grow"></div>
       </div>
-      {% endif %}
-    </div>
-    <div class="card-footer">
-      <div class="row mb-2">
-        <div class="col-12">
-          {% if config.enrolled %}
-          <button type="button" class="btn btn-primary now-button">{{ lang.t("Check now") }}</button>
-          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
-          {% else %}
-          <button type="submit" class="btn btn-primary float-right enrol-button">{{ lang.t("Enrol") }}</button>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-  </form>
-  
-  <script type="text/javascript">
-  $(function() {
-    var card = $('#nabmessagesd-settings');
-    var form = card.find('form');
-    var url = form.attr('action');
-    var csrf = form.find('input[name="csrfmiddlewaretoken"]').val();
-    var ajaxError = card.find('.ajax-error');
-    var enrolled = {% if config.enrolled %}true{% else %}false{% endif %};
-    function showAjaxError() {
-      ajaxError.removeClass('d-none');
-    }
-    function send(data) {
-      data.csrfmiddlewaretoken = csrf;
-      ajaxError.addClass('d-none');
-      form.find('button').addClass('disabled');
-      $.ajax({
-        url: url,
-        method: "POST",
-        data: data,
-        success: function (html) {
-          card.replaceWith(html);
-        },
-        error: function () {
-          form.find('button').removeClass('disabled');
-          showAjaxError();
-        }
-      });
-    }
-    var text = form.find('textarea[name="text"]');
-    text.on('input', function() {
-      form.find('.message-count').text(text.val().length);
-    });
-    form.find('button.send-button').on('click', function() {
-      send({
-        action: 'send',
-        recipient: form.find('select[name="recipient"]').val(),
-        tone: form.find('input[name="tone"]:checked').val(),
-        text: text.val()
-      });
-    });
-    form.find('input[name="poll_minutes"]').on('input', function() {
-      form.find('button.save-button').removeClass('disabled');
-    });
-    form.on('submit', function() {
-      if (enrolled) {
-        send({action: 'interval', poll_minutes: form.find('input[name="poll_minutes"]').val()});
-      } else {
-        send({
-          action: 'enrol',
-          server_url: form.find('input[name="server_url"]').val(),
-          code: form.find('input[name="code"]').val(),
-          rabbit_name: form.find('input[name="rabbit_name"]').val()
-        });
-      }
-      return false;
-    });
-    form.find('button.forget-button').on('click', function() {
-      var btn = $(this);
-      if (!btn.data('confirm')) {
-        btn.data('confirm', true).text('{{ confirm_text }}');
-        return;
-      }
-      send({action: 'forget'});
-    });
-    var nowBtn = form.find('button.now-button');
-    nowBtn.on('click', function() {
-      nowBtn.addClass('disabled');
-      ajaxError.addClass('d-none');
-      $.ajax({
-        url: url,
-        beforeSend: function (xhr) {
-          xhr.setRequestHeader("X-CSRFToken", csrf);
-        },
-        method: "PUT",
-        error: showAjaxError,
-        complete: function () {
-          nowBtn.removeClass('disabled');
-        }
-      });
-      return false;
-    });
-  });
-  </script>
-</div>
+      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Enrol") }}</button></div>
+    </form>
+    {% endif %}
+  </div>
+</details>

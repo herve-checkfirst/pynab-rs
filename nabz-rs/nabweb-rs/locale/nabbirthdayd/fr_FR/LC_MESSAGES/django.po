@@ -112,8 +112,8 @@ msgstr "essai"
 msgid "Before the song, it says the wish with its voice."
 msgstr "Avant la chanson, il dit le vœu avec sa voix."
 
-msgid "To hear the wish with its voice before the song, enrol the rabbit in the Messages card."
-msgstr "Pour qu'il dise le vœu avec sa voix avant la chanson, enrôlez le lapin dans la carte Messages."
+msgid "To hear the wish with its voice before the song, enrol the rabbit in the Messages row."
+msgstr "Pour qu'il dise le vœu avec sa voix avant la chanson, enrôlez le lapin dans la ligne Messages."
 
 msgid "Wish ready"
 msgstr "Vœu prêt"

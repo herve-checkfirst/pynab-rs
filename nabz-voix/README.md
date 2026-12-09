@@ -107,7 +107,7 @@ son `.onnx` et son `.onnx.json` dans un dossier `voix/`, l'ajouter aux volumes
    ```
    docker exec nabz-voix nabz-voix code --nom "Lapin de Léa"
    ```
-2. Sur le lapin, carte **Messages** de la page Services : l'adresse du serveur, le code, puis
+2. Sur le lapin, ligne **Messages** de la page Services : l'adresse du serveur, le code, puis
    **Enrôler**.
 3. Le lapin reçoit son jeton (256 bits). Le serveur n'en garde que l'empreinte SHA-256, comme
    pour le code. Le code est alors consommé.

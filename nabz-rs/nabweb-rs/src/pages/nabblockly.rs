@@ -1,4 +1,4 @@
-//! Card of nabblockly on the Services page (new, no Django equivalent).
+//! Row of nabblockly on the Connections page (new, no Django equivalent).
 //! nabblockly is the block programming game of the rabbit (an Erlang
 //! application, `/opt/nabz/donnees/nabblockly`, its own repository, moved
 //! there from `/opt/pynab/nabblockly` by the upgrade to 1.0.0), served on
@@ -337,7 +337,7 @@ mod tests {
         assert!(stopped.contains("data-action=\"start\""), "{stopped}");
         assert!(!stopped.contains("data-action=\"stop\""), "{stopped}");
         assert!(!stopped.contains("data-action=\"restart\""), "{stopped}");
-        assert!(!stopped.contains("class=\"nabblockly-link\""), "{stopped}");
+        assert!(!stopped.contains("nabblockly-link"), "{stopped}");
         assert!(stopped.contains("about 30 MB"), "{stopped}");
 
         state(RUNNING)?;
@@ -348,7 +348,7 @@ mod tests {
         assert!(!running.contains("data-action=\"start\""), "{running}");
         assert!(running.contains("data-action=\"stop\""), "{running}");
         assert!(running.contains("data-action=\"restart\""), "{running}");
-        assert!(running.contains("class=\"nabblockly-link\""), "{running}");
+        assert!(running.contains("nabblockly-link"), "{running}");
         assert!(running.contains("data-port=\"8080\""), "{running}");
 
         state(STOPPED_ENABLED)?;

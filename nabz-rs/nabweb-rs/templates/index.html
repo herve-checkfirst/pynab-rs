@@ -1,103 +1,80 @@
-{#- The Home page: the general settings of the rabbit (language and password, then the cards of services.rs, CardPage::Home). #}
+{#- The Rabbit page: the state of the rabbit and quick actions, its clock (the card of
+    nabclockd), its voice (language, volume, sounds). #}
 {% extends "base.html" %}
-{% block subtitle %}{{ page.lang.t("Home") }}{% endblock %}
+{% block subtitle %}{{ page.lang.t("Rabbit") }}{% endblock %}
 {% block content %}
-  <div class="jumbotron">
-    <div class="container">
-      <h1 class="display-5">{{ page.lang.t("Nabaztag configuration") }}</h1>
-      <p class="lead">{{ page.lang.t("You are currently connected to your rabbit.") }}</p>
-      <hr class="my-4">
-      <p>{{ page.lang.t("This page holds the general settings of the rabbit: its language and password, its clock, and its links with the outside world (message server, Telegram, MQTT and Home Assistant).") }}</p>
-      <p>{{ page.lang.t("What the rabbit does is set in <a href='/services/'>Services</a>; its <a href='/rfid/'>NFC tags</a>, <a href='/choreographies/'>choreographies</a>, system and <a href='/upgrade/'>upgrades</a> have their own pages, in the bar above. The <a href='/help/'>Help</a> explains the rest.") }}</p>
-    </div>
+  <div class="page-head">
+    <h1>{{ page.lang.t("Rabbit") }}</h1>
+    <p class="note">{{ page.lang.t("What it does right now, its hours and its voice.") }}</p>
   </div>
-  <div class="row">
-    <div class="col-md-6 mb-3">
-      <div class="card" id="language-settings">
-        <form method="post" action="/">
-          <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
-          <div class="card-header">
-            <h5 class="card-title">{{ page.lang.t("Language and password") }}</h5>
-          </div>
-          <div class="card-body">
-            <p>{{ page.lang.t("The language is used by services with recorded sounds. U.S. English and British English are based on distinct voices.") }}</p>
-            <div class="form-group row">
-              <label for="localeSel" class="col-6 col-form-label">{{ page.lang.t("Language") }}</label>
-              <div class="col-6">
-                <select name="locale" id="localeSel">
-                  {% for locale in locales %}
-                  <option value="{{ locale.code }}" {% if locale.selected %}selected{% endif %}>{{ locale.name }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-            </div>
-            <hr>
-            <p>{{ page.lang.t("To change the password of this interface, give the current one, then the new one twice. Leave these fields empty to keep it. The change ends every open session: you will log in again.") }}</p>
-            {% if let Some(error) = password_error %}
-            <div class="alert alert-danger" role="alert">{{ error }}</div>
-            {% endif %}
-            <div class="form-group row">
-              <label for="currentPassword" class="col-6 col-form-label">{{ page.lang.t("Current password") }}</label>
-              <div class="col-6">
-                <input type="password" class="form-control" id="currentPassword" name="current_password" autocomplete="current-password">
-              </div>
-            </div>
-            <div class="form-group row">
-              <label for="newPassword" class="col-6 col-form-label">{{ page.lang.t("New password") }}</label>
-              <div class="col-6">
-                <input type="password" class="form-control" id="newPassword" name="new_password" autocomplete="new-password">
-              </div>
-            </div>
-            <div class="form-group row">
-              <label for="confirmPassword" class="col-6 col-form-label">{{ page.lang.t("Confirm the new password") }}</label>
-              <div class="col-6">
-                <input type="password" class="form-control" id="confirmPassword" name="confirm_password" autocomplete="new-password">
-              </div>
-            </div>
-          </div>
-          <div class="card-footer">
-            <div class="row mb-2">
-              <div class="col-12">
-                <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ page.lang.t("Save") }}</button>
-                <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ page.lang.t("Reset") }}</button>
-              </div>
-            </div>
-          </div>
-        </form>
+
+  <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}">
+    {% let rabbit_label = state.description.as_str() %}
+    {% include "rabbit.html" %}
+    <div class="status-lines">
+      <div class="status-title"><span class="light{% if !state.known %} unknown{% else if state.asleep %} asleep{% endif %}" aria-hidden="true"></span><span data-state-label>{{ state.label }}</span></div>
+      <dl class="measures">
+        <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
+        <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>
+        <div><dt>{{ page.lang.t("Ears") }}</dt><dd data-ears>{% if let Some(ears) = state.ears %}{{ ears[0] }} · {{ ears[1] }}{% else %}—{% endif %}</dd></div>
+        <div><dt>{{ page.lang.t("Volume") }}</dt><dd data-volume-shown>…</dd></div>
+        {% if let Some(names) = at_home %}<div><dt>{{ page.lang.t("At home") }}</dt><dd>{{ names }}</dd></div>{% endif %}
+      </dl>
+      <div class="actions">
+        <button class="btn primary" type="button" data-sleep="{{ !state.asleep }}"
+                data-sleep-label="{{ page.lang.t("Put to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Put to sleep") }}{% endif %}</button>
+        <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Tai chi requested.") }}">{{ page.lang.t("Tai chi") }}</button>
+        <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Surprise requested.") }}">{{ page.lang.t("Surprise") }}</button>
+        <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("Weather requested.") }}">{{ page.lang.t("Tell the weather") }}</button>
       </div>
     </div>
-  {% for service in services %}
-    {% if loop.index % 2 == 0 %}
-    <div class="row">
-    {% endif %}
-      <div class="settings col-md-6 mb-3" data-url="/{{ service }}/settings"></div>
-    {% if loop.index % 2 != 0 || loop.last %}
+  </div>
+
+  <section class="section" id="{{ clock.id }}" data-card="{{ clock.url }}" data-pending>
+    <h2>{{ clock.title }}</h2>
+    <p class="note intro">{{ page.lang.t("Loading…") }}</p>
+  </section>
+
+  <section class="section" id="voice">
+    <h2>{{ page.lang.t("Voice") }}</h2>
+    <form method="post" action="/" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div>
+        <label for="locale">{{ page.lang.t("Language") }}</label>
+        <p class="note">{{ page.lang.t("The language of the recorded sounds and of the voice commands. U.S. English and British English have distinct voices.") }}</p>
+      </div>
+      <div class="field">
+        <select name="locale" id="locale">
+          {% for locale in locales %}
+          <option value="{{ locale.code }}"{% if locale.selected %} selected{% endif %}>{{ locale.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn">{{ page.lang.t("Save") }}</button>
+      </div>
+    </form>
+    <div class="setting">
+      <div>
+        <label for="volume">{{ page.lang.t("Volume") }}</label>
+        <p class="note">{{ page.lang.t("The volume of the speaker, kept after a restart.") }}</p>
+      </div>
+      <div class="field">
+        <input type="range" id="volume" min="0" max="100" step="5" disabled class="grow">
+        <output id="volume-value" class="data" for="volume">…</output>
+        <button type="button" class="btn small" id="volume-test">{{ page.lang.t("Test") }}</button>
+      </div>
     </div>
-    {% endif %}
-  {% endfor %}
-  <script type="text/javascript">
-  $(function() {
-    var form = $('#language-settings form');
-    var saveBtn = form.find('button.save-button');
-    var resetBtn = form.find('button.reset-button');
-    form.find('select').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    $("div.settings").each(function(index, element) {
-      var url = $(element).data('url');
-      $.get(url, function(data) {
-        $(element).html(data);
-      });
-    });
-  });
-  </script>
-  <script type="text/javascript">
-  $(function() {
-    var form = $('#language-settings form');
-    form.find('input[type=password]').on('input', function() {
-      form.find('button.save-button, button.reset-button').removeClass('disabled');
-    });
-  });
-  </script>
+    <div class="setting">
+      <div>
+        <label for="sound-folders">{{ page.lang.t("The rabbit's sounds") }}</label>
+        <p class="note">{{ page.lang.t("Listen to the sounds it uses, service by service: they play on the rabbit itself.") }}</p>
+      </div>
+      <div class="field stack">
+        <div class="field">
+          <select id="sound-folders" disabled><option value="">{{ page.lang.t("Choose a folder") }}</option></select>
+          <button type="button" class="btn" id="sound-random" disabled>{{ page.lang.t("At random") }}</button>
+        </div>
+        <div class="field" id="sound-list"></div>
+      </div>
+    </div>
+  </section>
 {% endblock %}

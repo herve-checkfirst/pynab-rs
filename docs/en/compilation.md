@@ -45,7 +45,8 @@ cargo build --release --workspace --locked --target arm-unknown-linux-musleabihf
   `nabz-rs/target/`. Subsequent builds are much faster.
 
 The binaries come out in `nabz-rs/target/arm-unknown-linux-musleabihf/release/`: `nabz`,
-`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, and `nabz-sudoku` (the [Sudoku](sudoku.md), a
+`nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, `nabz-bt` (the Bluetooth of the
+[welcome by phone](accueil.md)) and `nabz-sudoku` (the [Sudoku](sudoku.md), a
 [third-party application](applications-tierces.md)).
 
 ### Time and memory
@@ -105,7 +106,7 @@ From the binaries in `target/arm-unknown-linux-musleabihf/release/`, the script 
 - `SHA256SUMS`: the checksums of the two archives.
 
 The archives are reproducible: same sources, same archives. A release installable through the
-Upgrade page must also be signed (`SHA256SUMS.sig`) with the author's key: see
+Upgrade section of the System page must also be signed (`SHA256SUMS.sig`) with the author's key: see
 [nabz-rs/README.en.md](../../nabz-rs/README.en.md), "Release signing". A rabbit refuses an
 unsigned release, or one signed with a key other than the one it has.
 
@@ -134,7 +135,7 @@ Nothing is configured or tried for these boards.
 - **The hardware**: nabz has only been tried with a Pi Zero W. The kernel drivers (sound, ears,
   reader), the TagTagTag board and the LED driver (which depends on the Pi model) have not
   been tried on another board.
-- **The published archives and the upgrade** only know ARMv6: the Upgrade page always
+- **The published archives and the upgrade** only know ARMv6: the Upgrade section of the System page always
   downloads `nabz-X.Y.Z-armv6.tar.gz`.
 
 ## AArch64: 64-bit system

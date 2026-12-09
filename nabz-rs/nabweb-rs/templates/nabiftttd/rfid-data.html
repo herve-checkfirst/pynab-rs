@@ -1,13 +1,10 @@
-{#- Port of nabiftttd/templates/nabiftttd/rfid-data.html. #}
-
-
-      {{ lang.t("When Nabaztag sees that NFC tag, an event will be triggered on If This Then That (make sure, you already configured the service <a href='/services'>here</a>).") }}
-	  <p>
-      
-<div class="form-group row">
-        <label for="event_name" class="col-6 col-form-label">{{ lang.t("Give this tag a name (and use this name as the event name on your IFTTT applet)") }}</label>
-        <div class="col-6">
-          <input id="event_name" name="event_name" type="text" class="form-control" value="{{ event_name }}" placeholder="{{ lang.t("Example : MyKeys (no space)") }}">
-		  <input id="ifttt_uid" name="ifttt_uid" type="hidden" class="form-control" value="{{ ifttt_uid }}">
-        </div>
-      </div>
+{#- The data of a tag of IFTTT (NFC tags page): the name of the event, kept by the rabbit by
+    the UID of the tag (pages/tags.rs; pynab: nabiftttd/templates/nabiftttd/rfid-data.html). #}
+<p class="note intro">{{ lang.t_html("When the rabbit sees this NFC tag, it triggers an event on If This Then That (set the service up first, on the <a href='/connections/#nabiftttd'>Connections</a> page).") }}</p>
+<div class="setting">
+  <div><label for="event_name">{{ lang.t("Give this tag a name (and use this name as the event name on your IFTTT applet)") }}</label></div>
+  <div class="field">
+    <input id="event_name" name="event_name" type="text" class="grow" value="{{ event_name }}" placeholder="{{ lang.t("Example : MyKeys (no space)") }}">
+    <input id="ifttt_uid" name="ifttt_uid" type="hidden" value="{{ ifttt_uid }}">
+  </div>
+</div>

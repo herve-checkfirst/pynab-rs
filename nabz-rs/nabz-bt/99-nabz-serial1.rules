@@ -1,0 +1,4 @@
+# nabz : la règle de 99-com.rules (raspberrypi-sys-mods) est trop longue pour l'udev de
+# systemd 247 (Raspbian 11) : tronquée, elle échoue. Sur le Pi Zero W, ttyAMA0 (PL011) est
+# l'UART de la puce Bluetooth : serial1, qu'attend hciuart.service.
+KERNEL=="ttyAMA0", SYMLINK+="serial1"

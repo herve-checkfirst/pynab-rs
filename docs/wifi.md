@@ -90,7 +90,7 @@ Le nom du point d'accès se règle de même, avec `ap_name` (par défaut `Nabazt
 ## Installation et passage depuis comitup
 
 - **Lapin neuf** installé par `install.sh` : nabz-wifi est en place d'emblée, sans comitup.
-- **Lapin mis à jour** par la page Mise à jour : chaque version contient nabz-wifi, mais la mise
+- **Lapin mis à jour** par la section Mise à jour de la page Système : chaque version contient nabz-wifi, mais la mise
   à jour ne passe **jamais** d'elle-même de comitup à nabz-wifi. Elle pose les fichiers ; si
   nabz-wifi est déjà activé, elle le met à jour et le redémarre sans couper le Wi-Fi.
 - **Passer de comitup à nabz-wifi**, le lapin **connecté** au Wi-Fi (la commande refuse

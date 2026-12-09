@@ -1,97 +1,64 @@
-{#- The frame of every page: head, navigation bar, upgrade modal. #}
+{#- The frame of every page: brand bar (name of the rabbit, theme, log out), menu with its
+    badges (nabz.js), the page, the confirmation dialog. #}
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="{{ page.lang.code() }}">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <link rel="shortcut icon" href="/static/nabweb/favicon/favicon.ico"/>
-    <link rel="stylesheet" href="/static/nabweb/css/bootstrap.min.css">
-    <link rel="stylesheet/less" type="text/css" href="/static/nabweb/css/bootstrap-button-toggle.less">
-    <link rel="stylesheet" type="text/css" href="/static/nabweb/css/bootstrap4-clockpicker.min.css">
-    <link rel="stylesheet" type="text/css" href="/static/nabweb/css/nabweb.css">
-    <title>{{ page.lang.t("Nabaztag configuration") }} :: {% block subtitle %}{% endblock %}</title>
-    <script src="/static/nabweb/js/jquery-3.3.1.min.js"></script>
-    <script src="/static/nabweb/js/popper.min.js"></script>
-    <script src="/static/nabweb/js/bootstrap.min.js"></script>
-    <script src="/static/nabweb/js/less.min.js"></script>
-    <script src="/static/nabweb/js/bootstrap4-clockpicker.min.js"></script>
-    <script src="/static/nabweb/js/jquery.bootstrap-growl.min.js"></script>
-
-    <script src="/static/nabweb/js/bootstrap-autocomplete-2.3.7.min.js"></script>
-
+    {% let statics = page.statics %}
+    {% include "head.html" %}
+    <title>{% block subtitle %}{% endblock %} · nabz</title>
     <meta name="csrf-token" content="{{ page.csrf_token }}">
-    <link rel="stylesheet" href="{{ page.nabz_css }}">
-    <link rel="stylesheet" href="{{ page.nabz_psyche_css }}">
-    <script src="{{ page.nabz_js }}"></script>
-    <script src="{{ page.nabz_tools_js }}" defer></script>
+    {% block head %}{% endblock %}
   </head>
-  <body>
-    <header class="navbar navbar-expand-lg navbar-light bg-light">
-      <span class="navbar-brand mb-0 h1">{{ page.lang.t("Nabaztag configuration") }}</span>
-      <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="navbarSupportedContent">
-        <ul class="navbar-nav mr-auto">
-          <li><a class="nav-link{% if page.path == "/" %} active{% endif %}" href="{% if page.path == "/" %}#{% else %}/{% endif %}">{{ page.lang.t("Home") }}{% if page.path == "/" %} <span class="sr-only">{{ page.lang.t("(current)") }}{% endif %}</span></a></li>
-          <li><a class="nav-link{% if page.path == "/services/" %} active{% endif %}" href="{% if page.path == "/services/" %}#{% else %}/services/{% endif %}">{{ page.lang.t("Services") }}{% if page.path == "/services/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link{% if page.path == "/rfid/" %} active{% endif %}" href="{% if page.path == "/rfid/" %}#{% else %}/rfid/{% endif %}">{{ page.lang.t("NFC") }}{% if page.path == "/rfid/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link{% if page.path == "/choreographies/" %} active{% endif %}" href="{% if page.path == "/choreographies/" %}#{% else %}/choreographies/{% endif %}">{{ page.lang.t("Choreographies") }}{% if page.path == "/choreographies/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link{% if page.path == "/system-info/" %} active{% endif %}" href="{% if page.path == "/system-info/" %}#{% else %}/system-info/{% endif %}">{{ page.lang.t("System Information") }}{% if page.path == "/system-info/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link upgrade-link{% if page.path == "/upgrade/" %} active{% endif %}" href="{% if page.path == "/upgrade/" %}#{% else %}/upgrade/{% endif %}">{{ page.lang.t("Upgrade") }} <span class="badge badge-info"></span>{% if page.path == "/upgrade/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-          <li><a class="nav-link{% if page.path.starts_with("/help/") %} active{% endif %}" href="{% if page.path == "/help/" %}#{% else %}/help/{% endif %}">{{ page.lang.t("Help") }}{% if page.path == "/help/" %}  <span class="sr-only">{{ page.lang.t("(current)") }}</span>{% endif %}</a></li>
-        </ul>
-        <ul class="nav navbar-nav navbar-right">
-          <li><form method="post" action="/logout" class="form-inline"><input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}"><button type="submit" class="btn btn-link nav-link">{{ page.lang.t("Log out") }}</button></form></li>
-          <li><a class="nav-link pull-right" href="https://github.com/herve-checkfirst/pynab-rs" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><img src="/static/nabweb/images/GitHub-Mark-32px.png" title="GitHub" width="20" height="20" /></a></li>
-        </ul>
-      </div>
-    </header>
-    <div class="container-fluid mt-3">
-        {% block content %}{% endblock %}
-    </div>
-    <div class="modal fade upgrade-modal" tabindex="-1" role="dialog" aria-labelledby="update-modal-title" aria-hidden="true">
-      <div class="modal-dialog" role="document">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="update-modal-title">{{ page.lang.t("Upgrading") }}</h5>
-          </div>
-          <div class="modal-body">
-            <p>{{ page.lang.t("Please wait while upgrading nabz…") }}</p>
-            <div class="progress">
-              <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="width: 100%"></div>
-            </div>
-          </div>
+  <body data-text-unreachable="{{ page.lang.t("Could not reach the rabbit. Please try again.") }}"
+        data-text-server-error="{{ page.lang.t("Unknown server error") }}"
+        data-text-confirm="{{ page.lang.t("Confirm") }}"
+        data-text-upgrade-available="{{ page.lang.t("A new version is available.") }}"
+        data-text-releases-unknown="{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}"
+        data-text-service-problem="{{ page.lang.t("A service needs attention.") }}"
+        data-text-playing="{{ page.lang.t("Playing: %(sound)s") }}"
+        data-text-volume-unavailable="{{ page.lang.t("Volume unavailable") }}">
+    <div class="frame">
+      <header class="brand">
+        <b>nabz</b><span class="host data">{{ page.hostname }}</span>
+        <div class="brand-tools">
+          <label for="theme-choice" class="note">{{ page.lang.t("Theme") }}</label>
+          <select id="theme-choice">
+            <option value="auto">{{ page.lang.t("Like the device") }}</option>
+            <option value="light">{{ page.lang.t("Light") }}</option>
+            <option value="dark">{{ page.lang.t("Dark") }}</option>
+            <option value="psyche">Psyché</option>
+          </select>
+          <form method="post" action="/logout">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+            <button type="submit" class="link-button">{{ page.lang.t("Log out") }}</button>
+          </form>
         </div>
-      </div>
+      </header>
+      <nav class="menu" aria-label="{{ page.lang.t("Pages") }}">
+        <ul>
+          <li><a href="/"{% if page.is_current("/") %} aria-current="page"{% endif %}>{{ page.lang.t("Rabbit") }}</a></li>
+          <li><a href="/services/"{% if page.is_current("/services/") %} aria-current="page"{% endif %}>{{ page.lang.t("Services") }} <span class="badge" id="badge-services" hidden></span></a></li>
+          <li><a href="/rfid/"{% if page.is_current("/rfid/") %} aria-current="page"{% endif %}>{{ page.lang.t("NFC tags") }}</a></li>
+          <li><a href="/choreographies/"{% if page.is_current("/choreographies/") %} aria-current="page"{% endif %}>{{ page.lang.t("Choreographies") }}</a></li>
+          <li class="menu-group">{{ page.lang.t("Settings") }}</li>
+          <li><a href="/connections/"{% if page.is_current("/connections/") %} aria-current="page"{% endif %}>{{ page.lang.t("Connections") }}</a></li>
+          <li><a href="/system-info/"{% if page.is_current("/system-info/") %} aria-current="page"{% endif %}>{{ page.lang.t("System") }} <span class="badge" id="badge-upgrade" hidden></span></a></li>
+          <li><a href="/help/"{% if page.is_current("/help/") %} aria-current="page"{% endif %}>{{ page.lang.t("Help") }}</a></li>
+        </ul>
+      </nav>
+      <main>
+        {% block content %}{% endblock %}
+      </main>
     </div>
-    <script type="text/javascript">
-      $(function() {
-        var upgradeBadge = $("a.upgrade-link span.badge");
-        $.ajax({
-          url: "/upgrade/status",
-          contentType: 'application/json',
-          method: "GET",
-          success: function (data) {
-            if (data.status == 'ok') {
-              if (data.newer) {
-                upgradeBadge.text('1');
-              }
-            } else {
-              upgradeBadge.text('!');
-              upgradeBadge.removeClass('badge-info');
-              upgradeBadge.addClass('badge-danger');
-              upgradeBadge.attr('title', data.message || '{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}');
-            }
-          },
-          error: function (data) {
-            upgradeBadge.text('!');
-            upgradeBadge.removeClass('badge-info');
-            upgradeBadge.addClass('badge-danger');
-            upgradeBadge.attr('title', '{{ page.lang.t("Unknown server error") }}');
-          }
-        });
-      });
-    </script>
+    <dialog id="confirm-dialog">
+      <form method="dialog">
+        <h2 data-question></h2>
+        <p class="note" data-explanation hidden></p>
+        <div class="form-actions">
+          <button type="submit" class="btn" value="cancel">{{ page.lang.t("Cancel") }}</button>
+          <button type="submit" class="btn primary" value="ok"></button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
-use crate::app::{App, AppError, html, nabz_static};
+use crate::app::{App, AppError, Statics, hostname, html};
 use crate::auth::{expired_session_cookie, session_cookie};
 use crate::i18n::{DEFAULT_LOCALE, Lang};
 
@@ -17,10 +17,13 @@ use crate::i18n::{DEFAULT_LOCALE, Lang};
 #[template(path = "login.html")]
 struct Login {
     lang: Lang,
-    nabz_css: String,
+    statics: Statics,
+    /// Name of the rabbit on the network (not its version: the page is
+    /// public).
+    hostname: String,
     password_set: bool,
     failed: bool,
-    /// Back from a change of the password (home page).
+    /// Back from a change of the password (System page).
     changed: bool,
 }
 
@@ -32,7 +35,8 @@ async fn render(app: &App, failed: bool, changed: bool) -> Result<Response, AppE
     };
     let login = Login {
         lang: Lang::of_locale(&locale),
-        nabz_css: nabz_static(&app.settings.static_dir, "nabweb/nabz/nabz.css"),
+        statics: Statics::of(&app.settings.static_dir),
+        hostname: hostname(),
         password_set: app.auth.password_hash().is_some(),
         failed,
         changed,

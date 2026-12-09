@@ -8,7 +8,8 @@
 #  - verifier, et la lecture du JSON des releases (GitHub, Forgejo compact, texte piégé,
 #    étiquettes) ; HTTPS imposé ;
 #  - installer : sauvegarde (0600, deux gardées), installation, migrate, ordre des
-#    redémarrages, règle sudo du volume selon l'outil ;
+#    redémarrages, règle sudo du volume selon l'outil, celle de la sauvegarde (mots figés),
+#    règles de l'archive acceptées par le vrai visudo ;
 #  - nabz-wifi : fichiers posés, /etc/nabz-wifi.conf posée si absente et jamais écrasée,
 #    redémarré (en dernier) et contrôlé seulement s'il est activé, jamais de bascule depuis
 #    comitup, retour arrière (avec ou sans configuration d'avant) ;
@@ -47,6 +48,10 @@
 #    lien vers /opt/pynab reste, ou qu'une mise à jour tourne ; données vérifiées encore juste
 #    avant de supprimer ; /opt/pynab retiré en entier, sauf comitup-callback.sh si nabz-wifi
 #    ou comitup l'appelle ; fichiers de /etc qui citent /opt/pynab signalés) ;
+#  - nabz-bt (présence Bluetooth) : binaire, unités, activer-bluetooth.sh posés, rien d'activé
+#    ni de démarré ; arrêté puis retiré au retour arrière, socket relancée si la version remise
+#    l'a et qu'elle est activée ; activer-bluetooth.sh à blanc (ordre, liste noire mise de côté,
+#    règle udev, idempotence, refus si config.txt coupe le Bluetooth) ;
 #  - export-public.sh : un .chor binaire avec un motif interdit fait échouer l'export.
 #
 #   nabz-rs/paquet/test-paquet.sh
@@ -94,7 +99,7 @@ openssl genpkey -algorithm ed25519 -out autre.pem 2>/dev/null
 # à jour (coupure de courant) si « migrate-coupe » existe, est lent si « migrate-lent »
 # existe).
 mkdir binaires
-for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
+for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl nabz-bt; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
 cat > binaires/nabweb-rs <<'FIN'
 #!/bin/sh
 if [ "$1" = verify-signature ]; then
@@ -138,6 +143,10 @@ archive=forge/nabz-0.2.0-armv6.tar.gz
 verifie "[ -f $archive ] && grep -q \"  nabz-0.2.0-armv6.tar.gz\$\" forge/SHA256SUMS" "archive et SHA256SUMS"
 contenu() { tar -tzf $archive | grep -qx "nabz-0.2.0/$1"; }
 verifie "contenu share/nabweb/static/nabweb/nabz/nabz.css" "statiques dans l archive"
+verifie "contenu share/nabweb/static/nabweb/nabz/nabz.js && ! tar -tzf $archive | grep -q -i -E 'jquery|bootstrap|popper|less(\.min)?\.js|nabz-outils'" \
+  "plus de jQuery, Bootstrap, Popper, less.js ni nabz-outils.js dans les statiques"
+verifie "contenu share/nabweb/static/nabweb/nabz/polices/OFL-Overpass.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DMSans.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DynaPuff.txt" \
+  "licence OFL de chaque police livrée"
 verifie "contenu SHA256SUMS" "sommes du contenu"
 verifie "contenu share/nabz-upgrade/signature-versions.pub" "clé publique dans l archive"
 verifie "tar -xzOf $archive nabz-0.2.0/share/applis/resolv.conf | cmp -s - /depot/nabz-rs/nabweb-rs/applis-resolv.conf && tar -tzvf $archive nabz-0.2.0/share/applis/resolv.conf | grep -q '^-rw-r--r--'" \
@@ -147,12 +156,19 @@ verifie "contenu systemd/nabz-upgrade-reprise.service && ! tar -tzf $archive | g
 verifie "contenu install.sh && contenu retrait-python.sh && contenu installer-paquet.sh && contenu postgresql-nabz.conf" \
   "scripts d installation dans l archive"
 verifie "contenu sudoers/nabweb-volume" "règle sudo du volume à part"
+verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'Defaults:nabweb env_reset, secure_path=\"/usr/sbin:/usr/bin:/sbin:/bin\"'" \
+  "règles sudo de nabweb : environnement remis à zéro, PATH fixé"
+# Le vrai visudo de l'image, sur les règles de l'archive (l'installation les vérifie aussi).
+verifie "mkdir regles && tar -C regles -xzf $archive nabz-0.2.0/sudoers && refusees=0 && for r in regles/nabz-0.2.0/sudoers/*; do /usr/sbin/visudo -c -q -f \$r || refusees=1; done && [ \$refusees = 0 ]" \
+  "règles sudo de l archive acceptées par visudo"
 verifie "contenu bin/nabzctl && contenu sbin/nabzctl && contenu systemd/nabzctl-reprise.service" \
   "nabzctl dans l archive : programme, son lanceur pour sbin, son unité de reprise"
 verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des commandes vocales dans l archive"
 verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu share/nabz-wifi/bascule.sh && contenu share/nabz-wifi/nabz-wifi.conf" \
   "nabz-wifi dans l archive : binaire, unité, bascule.sh, configuration"
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-wifi/bascule.sh | grep -q '^-rwxr-xr-x'" "bascule.sh exécutable dans l archive"
+verifie "contenu bin/nabz-bt && contenu systemd/nabz-bt.socket && contenu systemd/nabz-bt.service && contenu share/nabz-bt/99-nabz-serial1.rules && tar -tzvf $archive nabz-0.2.0/share/nabz-bt/activer-bluetooth.sh | grep -q '^-rwxr-xr-x'" \
+  "nabz-bt dans l archive : binaire, unités, activer-bluetooth.sh (exécutable) et sa règle udev"
 verifie "contenu applis/sudoku/manifeste.json && contenu systemd/nabz-appli-sudoku.socket && contenu systemd/nabz-appli-sudoku.service && contenu sbin/nabweb-appli" \
   "Sudoku dans l archive : manifeste, unités, outil sudo"
 verifie "tar -tzvf $archive nabz-0.2.0/applis/sudoku/nabz-sudoku | grep -q '^-rwxr-xr-x'" "programme du Sudoku exécutable dans l archive"
@@ -169,6 +185,8 @@ mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
+verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q udev liste" \
+  "installer-paquet.sh --liste : les chemins de nabz-bt (sauvegardés, retirés au retour), pas de règle udev"
 verifie "grep -qx /opt/nabz/share/applis liste" \
   "installer-paquet.sh --liste : le resolv.conf des services tiers (sauvegardé, retiré au retour)"
 verifie "grep -qx /opt/nabz/bin/nabzctl liste && grep -qx /usr/local/sbin/nabzctl liste && grep -qx /etc/systemd/system/nabzctl-reprise.service liste" \
@@ -446,6 +464,9 @@ installe() { [ "$(version)" = 0.2.0 ] && journal | tail -n 1 | grep -q "7/7"; }
 mettre_a_jour() { $up installer || { echo "ÉCHEC de la mise à jour, journal :"; journal; exit 1; }; }
 
 lapin
+# Un reste de l'ancienne interface (avant nabz 1.4) : les statiques sont remplacés en entier.
+mkdir -p "$RACINE/opt/nabz/share/nabweb/static/nabweb/js"
+echo ancien > "$RACINE/opt/nabz/share/nabweb/static/nabweb/js/jquery-3.3.1.min.js"
 $up verifier > sortie
 verifie "grep -qx installee=0.1.0 sortie && grep -qx disponible=0.2.0 sortie && grep -qx etat=nouvelle sortie" \
   "verifier : 0.1.0 installée, 0.2.0 publiée"
@@ -454,6 +475,7 @@ mettre_a_jour
 verifie "installe" "installer : VERSION 0.2.0, journal 7/7"
 verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/nabz-upgrade ]" "binaires installés"
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
+verifie "[ ! -e \$RACINE/opt/nabz/share/nabweb/static/nabweb/js ]" "anciens statiques (jQuery) retirés"
 verifie "cmp -s \$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub cle.pub" "clé publique installée"
 verifie "cmp -s \$RACINE/opt/nabz/share/applis/resolv.conf /depot/nabz-rs/nabweb-rs/applis-resolv.conf && [ \$(stat -c %a \$RACINE/opt/nabz/share/applis/resolv.conf) = 644 ]" \
   "resolv.conf des services tiers installé (0644), celui que leur unité monte"
@@ -469,6 +491,9 @@ verifie "[ -f \$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf ] && gr
 verifie "grep -q nabweb.sock \$RACINE/etc/nginx/sites-enabled/pynab" "site nginx remplacé"
 verifie "[ -x \$RACINE/lib/systemd/system-shutdown/nabboot ]" "crochet d arrêt de nabboot"
 verifie "[ \"\$(stat -c %a \$RACINE/etc/sudoers.d/nabweb)\" = 440 ]" "règles sudo en 0440"
+# La sauvegarde de la page Système : une règle, aux mots figés, la seule qui nomme nabzctl.
+verifie "grep -qxF 'nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabzctl backup -' \$RACINE/etc/sudoers.d/nabweb && [ \"\$(grep -v '^#' \$RACINE/etc/sudoers.d/nabweb | grep -c nabzctl)\" = 1 ]" \
+  "règle sudo de la sauvegarde posée : nabzctl backup -, rien d autre de nabzctl"
 verifie "[ ! -e \$RACINE/etc/sudoers.d/nabweb-volume ] && journal | grep -q \"règle sudo du volume non posée\"" \
   "sans nabz-volume : pas de règle du volume"
 verifie "[ -z \"\$(find \$RACINE -name \"*.nouveau\" -o -name \"*.ancien\")\" ]" "aucun reste .nouveau ni .ancien"
@@ -506,6 +531,10 @@ verifie "[ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabpodcastd) = 755 ] && [ \$(
   "podcasts : dossier des épisodes créé en 0755 (à nabz sur le lapin ; à blanc, sans propriétaire)"
 verifie "! grep -E \"nabz-wifi|comitup\" \$RACINE/appels | grep -v \"is-enabled --quiet nabz-wifi.service\"" \
   "comitup en place : nabz-wifi ni démarré, ni activé, ni contrôlé ; comitup pas touché"
+verifie "[ -x \$RACINE/opt/nabz/bin/nabz-bt ] && [ -f \$RACINE/etc/systemd/system/nabz-bt.socket ] && [ -x \$RACINE/opt/nabz/share/nabz-bt/activer-bluetooth.sh ] && [ ! -e \$RACINE/etc/udev ]" \
+  "nabz-bt : binaire, unités et activer-bluetooth.sh posés ; pas de règle udev"
+verifie "! grep -E \"systemctl (enable|start|mask).*(nabz-bt|bluetooth|hciuart)\" \$RACINE/appels && grep -qx \"systemctl stop nabz-bt.service\" \$RACINE/appels" \
+  "nabz-bt : rien d activé ni démarré par la mise à jour ; un nabz-bt qui tourne est arrêté (sa socket relance le nouveau)"
 verifie "journal | grep -q \"nabz-wifi non activé (comitup en place) : fichiers posés, pas de\"" \
   "comitup en place : le journal le dit"
 
@@ -732,6 +761,27 @@ touch "$RACINE/en-panne"
 refuse "$up installer" "comitup en place, services en panne : échec"
 verifie "revenu && [ ! -e \$RACINE/etc/nabz-wifi.conf ] && [ ! -e \$RACINE/etc/systemd/system/nabz-wifi.service ] && [ ! -e \$RACINE/opt/nabz/bin/nabz-wifi ] && ! grep -q \"restart nabz-wifi\" \$RACINE/appels" \
   "retour sous comitup : fichiers de nabz-wifi retirés, configuration posée retirée, rien redémarré"
+verifie "[ ! -e \$RACINE/opt/nabz/bin/nabz-bt ] && [ ! -e \$RACINE/etc/systemd/system/nabz-bt.socket ] && [ ! -e \$RACINE/opt/nabz/share/nabz-bt ] && grep -qx \"systemctl stop nabz-bt.socket nabz-bt.service\" \$RACINE/appels && ! grep -q \"start nabz-bt\" \$RACINE/appels" \
+  "retour à une version sans nabz-bt : socket et service arrêtés, fichiers retirés, rien relancé"
+# Retour à une version qui a nabz-bt, sa socket activée (activer-bluetooth.sh) : relancée.
+lapin
+echo ancien-bt > "$RACINE/opt/nabz/bin/nabz-bt"
+echo ancienne-socket > "$RACINE/etc/systemd/system/nabz-bt.socket"
+touch "$RACINE/active-nabz-bt.socket" "$RACINE/en-panne"
+refuse "$up installer" "nabz-bt activé, services en panne : échec"
+verifie "revenu && grep -qx ancien-bt \$RACINE/opt/nabz/bin/nabz-bt && grep -qx ancienne-socket \$RACINE/etc/systemd/system/nabz-bt.socket && grep -E \"nabz-bt.socket\" \$RACINE/appels | tail -n 1 | grep -qx \"systemctl restart --no-block nabz-bt.socket\"" \
+  "retour à une version avec nabz-bt activé : anciens fichiers, socket relancée"
+# Mise à jour réussie, socket de nabz-bt activée (après un retour arrière qui l'avait laissée
+# arrêtée, par exemple) : nabz-bt arrêté avant le redémarrage de nabz, socket relancée.
+lapin
+echo ancien-bt > "$RACINE/opt/nabz/bin/nabz-bt"
+echo ancienne-socket > "$RACINE/etc/systemd/system/nabz-bt.socket"
+touch "$RACINE/active-nabz-bt.socket"
+mettre_a_jour
+verifie "installe && grep -qx \"systemctl restart --no-block nabz-bt.socket\" \$RACINE/appels" \
+  "mise à jour, socket de nabz-bt activée : relancée"
+verifie "[ \$(grep -nx 'systemctl stop nabz-bt.service' \$RACINE/appels | tail -n 1 | cut -d: -f1) -lt \$(grep -nx 'systemctl restart nabz.service' \$RACINE/appels | tail -n 1 | cut -d: -f1) ]" \
+  "mise à jour : nabz-bt arrêté avant le redémarrage de nabz"
 
 # Sans modèle des commandes vocales (absent du dépôt public) : paquet sans share/kws, et la
 # mise à jour garde le modèle installé.
@@ -801,7 +851,9 @@ touch "$RACINE/curl-lent"
 $up installer &
 upgrade=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$RACINE/curl.pid" ] && break; sleep 1; done
-refuse "$up installer 2>sortie" "deux mises à jour à la fois : la seconde refuse"
+code=0
+$up installer 2>sortie || code=$?
+verifie "[ $code -eq 75 ]" "deux mises à jour à la fois : la seconde refuse (code 75)"
 verifie "grep -q \"déjà en cours\" sortie && journal | grep -q \"Téléchargement\"" "la seconde n'a pas touché au journal"
 kill -TERM "$upgrade" "$(cat "$RACINE/curl.pid")"
 code=0
@@ -1299,6 +1351,91 @@ echo "ap_name: Nabaztag-<nnn>" > "$RACINE/etc/comitup.conf"
 echo '{"id": 1234}' > "$RACINE/var/lib/comitup/comitup.json"
 verifie "$rp --oui >/dev/null && [ \"\$(ls -A \$RACINE/opt/pynab)\" = comitup-callback.sh ] && [ -f \$RACINE/var/lib/comitup/comitup.json ]" \
   "retrait : comitup installé, comitup-callback.sh et identifiant du lapin gardés"
+
+# activer-bluetooth.sh à blanc (NABZ_ESSAI=1) : unités présentes, paquets (apt-get update d'abord),
+# bluetoothd masqué avant eux, liste noire de DietPi mise de côté (jamais effacée), règle udev
+# seulement si le Bluetooth est sur ttyAMA0, unités activées ; relancé, il ne refait rien ; un
+# apt-get en échec rappelle comment rendre bluetoothd, puis une relance réussit ; refus si
+# config.txt coupe le Bluetooth (disable-bt, miniuart-bt) hors section, avertissement dans une
+# section ; refus sans les unités de nabz-bt.
+rm -rf "$t/bt" && mkdir -p "$t/bt/outils" "$t/bt/share"
+# Comme dans /opt/nabz/share/nabz-bt : le script et sa règle côte à côte.
+cp /depot/nabz-rs/nabz-bt/activer-bluetooth.sh /depot/nabz-rs/nabz-bt/99-nabz-serial1.rules "$t/bt/share/"
+ab=$t/bt/share/activer-bluetooth.sh
+B=$t/bt/racine
+printf '#!/bin/sh\necho "systemctl $*" >> "$RACINE_ESSAI/appels"\n' > "$t/bt/outils/systemctl"
+cat > "$t/bt/outils/apt-get" <<'FIN'
+#!/bin/sh
+echo "apt-get $*" >> "$RACINE_ESSAI/appels"
+[ ! -e "$RACINE_ESSAI/apt-en-panne" ] || exit 100
+case $1 in install) touch "$RACINE_ESSAI/paquets-installes" ;; esac
+FIN
+printf '#!/bin/sh\n[ -e "$RACINE_ESSAI/paquets-installes" ] && echo "install ok installed"\n' > "$t/bt/outils/dpkg-query"
+chmod 755 "$t/bt/outils"/*
+lapin_bt() {
+  rm -rf "$B"
+  mkdir -p "$B/etc/modprobe.d" "$B/boot" "$B/etc/systemd/system" "$B/proc/device-tree/aliases"
+  echo "blacklist hci_uart" > "$B/etc/modprobe.d/dietpi-disable_bluetooth.conf"
+  echo "dtparam=audio=on" > "$B/boot/config.txt"
+  touch "$B/etc/systemd/system/nabz-bt.socket" "$B/etc/systemd/system/nabz-bt.service"
+  printf '/soc/serial@7e201000\000' > "$B/proc/device-tree/aliases/serial1"
+}
+activer() {
+  NABZ_ESSAI=1 RACINE_ESSAI=$B SYSTEMCTL_ESSAI=$t/bt/outils/systemctl APT_GET_ESSAI=$t/bt/outils/apt-get \
+    DPKG_QUERY_ESSAI=$t/bt/outils/dpkg-query sh "$ab" > "$t/bt/sortie" 2>&1
+}
+lapin_bt
+verifie "activer && grep -q reboot \$t/bt/sortie" "activer-bluetooth.sh : réussi, redémarrage annoncé"
+verifie "grep -E 'mask bluetooth.service|apt-get' \$B/appels | tr '\\n' ' ' | grep -q '^systemctl mask bluetooth.service apt-get update -q apt-get install -y --no-install-recommends  *bluez bluez-firmware pi-bluetooth'" \
+  "activer-bluetooth.sh : bluetoothd masqué, puis apt-get update, puis les paquets"
+verifie "[ ! -e \$B/etc/modprobe.d/dietpi-disable_bluetooth.conf ] && grep -qx 'blacklist hci_uart' \$B/var/lib/nabz/bluetooth/dietpi-disable_bluetooth.conf" \
+  "activer-bluetooth.sh : liste noire de DietPi mise de côté, pas effacée"
+verifie "cmp -s \$B/etc/udev/rules.d/99-nabz-serial1.rules /depot/nabz-rs/nabz-bt/99-nabz-serial1.rules && [ \$(stat -c %a \$B/etc/udev/rules.d/99-nabz-serial1.rules) = 644 ]" \
+  "activer-bluetooth.sh : règle udev serial1 posée (0644), le Bluetooth étant sur ttyAMA0"
+verifie "grep -qx 'systemctl enable hciuart.service' \$B/appels && grep -qx 'systemctl enable nabz-bt.socket' \$B/appels" \
+  "activer-bluetooth.sh : hciuart et la socket de nabz-bt activés"
+: > "$B/appels"
+verifie "activer && ! grep -q apt-get \$B/appels && grep -q 'Paquets déjà installés' \$t/bt/sortie && [ \$(ls \$B/var/lib/nabz/bluetooth | wc -l) = 1 ] && ! grep -q 'Règle udev posée' \$t/bt/sortie" \
+  "activer-bluetooth.sh relancé : rien de refait"
+echo "blacklist btbcm" > "$B/etc/modprobe.d/dietpi-disable_bluetooth.conf"
+verifie "activer && [ \$(ls \$B/var/lib/nabz/bluetooth | wc -l) = 2 ] && grep -qx 'blacklist hci_uart' \$B/var/lib/nabz/bluetooth/dietpi-disable_bluetooth.conf" \
+  "activer-bluetooth.sh : liste noire remise par DietPi, mise de côté à son tour, la première gardée"
+# apt-get en panne : échec qui rappelle unmask ; la relance, apt réparé, réussit.
+lapin_bt
+touch "$B/apt-en-panne"
+refuse "activer" "activer-bluetooth.sh : apt-get en panne, échec"
+verifie "grep -q 'systemctl unmask bluetooth.service' \$t/bt/sortie && ! grep -q 'enable nabz-bt' \$B/appels" \
+  "activer-bluetooth.sh : l'échec rappelle comment rendre bluetoothd, rien d'activé"
+rm "$B/apt-en-panne"
+verifie "activer && grep -qx 'systemctl enable nabz-bt.socket' \$B/appels" "activer-bluetooth.sh : relancé, apt réparé, réussi"
+# Le Bluetooth ailleurs que sur ttyAMA0 : pas de règle udev, un avertissement.
+lapin_bt
+printf '/soc/serial@7e215040\000' > "$B/proc/device-tree/aliases/serial1"
+verifie "activer && [ ! -e \$B/etc/udev/rules.d/99-nabz-serial1.rules ] && grep -q 'pas sur ttyAMA0' \$t/bt/sortie" \
+  "activer-bluetooth.sh : Bluetooth hors de ttyAMA0, pas de règle udev, signalé"
+# config.txt : refus hors section (disable-bt, pi3-miniuart-bt), avertissement dans une section.
+for ligne in dtoverlay=disable-bt dtoverlay=pi3-miniuart-bt " dtoverlay=miniuart-bt"; do
+  lapin_bt
+  printf 'dtparam=audio=on\n%s\n[pi4]\narm_boost=1\n' "$ligne" > "$B/boot/config.txt"
+  refuse "activer" "activer-bluetooth.sh : config.txt avec « $ligne » : refus"
+  verifie "! grep -q 'mask' \$B/appels 2>/dev/null && [ -e \$B/etc/modprobe.d/dietpi-disable_bluetooth.conf ] && grep -q 'rien n.est changé' \$t/bt/sortie" \
+    "activer-bluetooth.sh : « $ligne », rien de changé"
+done
+lapin_bt
+printf 'dtparam=audio=on\n[pi4]\ndtoverlay=disable-bt\n[all]\n' > "$B/boot/config.txt"
+verifie "activer && grep -q 'dans une section' \$t/bt/sortie" \
+  "activer-bluetooth.sh : disable-bt dans une section [pi4] : avertissement, pas de refus"
+# Sans les unités de nabz-bt : refus.
+lapin_bt
+rm "$B/etc/systemd/system/nabz-bt.service"
+refuse "activer" "activer-bluetooth.sh : unité de nabz-bt absente : refus"
+verifie "[ ! -e \$B/appels ] && grep -q 'nabz-bt.service absent' \$t/bt/sortie" \
+  "activer-bluetooth.sh : unité absente, rien de changé"
+# Sans NABZ_ESSAI=1, les variables d'essai sont ignorées : il regarde le vrai /etc du conteneur,
+# où nabz-bt n'est pas installé, et s'arrête là, sans rien changer.
+lapin_bt
+verifie "! RACINE_ESSAI=$B SYSTEMCTL_ESSAI=true sh \$ab > \$t/bt/sortie 2>&1 && grep -qx '/etc/systemd/system/nabz-bt.socket absent .*' \$t/bt/sortie && [ ! -e \$B/appels ]" \
+  "activer-bluetooth.sh : variables d'essai ignorées sans NABZ_ESSAI=1"
 
 # export-public.sh : un faux dépôt ; un .chor binaire avec une adresse privée fait échouer.
 d=$t/exporte

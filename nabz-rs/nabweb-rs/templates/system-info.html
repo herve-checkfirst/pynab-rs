@@ -1,241 +1,168 @@
-{#- Port of nabweb/templates/nabweb/system-info/index.html. #}
+{#- The System page: the upgrade, the state of the computer and of nabd, the hardware and its
+    tests, the access (SSH, password of the interface), the backup (download, and how to restore it),
+    reboot and shutdown. #}
 {% extends "base.html" %}
-{% block subtitle %}{{ page.lang.t("System information") }}{% endblock %}
+{% block subtitle %}{{ page.lang.t("System") }}{% endblock %}
 {% block content %}
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card">
-        <div class="card-header">
-          {% if os.variant == "Raspberry Pi" %}
-          <h5 class="card-title"><a class="help-link" href='https://www.raspberrypi.com/software/operating-systems/#raspberry-pi-os' target='_blank' rel='noopener noreferrer'>{{ os_title }}</a></h5>
-          {% else if os.variant == "DietPi" %}
-          <h5 class="card-title"><a class="help-link" href=https://dietpi.com target='_blank' rel='noopener noreferrer'>{{ os_title }}</a></h5>
-          {% else %}
-          <h5 class="card-title">{{ os_title }}</h5>
-          {% endif %}
-        </div>
-        <div class="card-body">
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("Version") }}</dt>
-            <dd class="col-sm-8">{{ os.version }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Hostname") }}</dt>
-            <dd class="col-sm-8">{{ os.hostname }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("IP address") }}</dt>
-            <dd class="col-sm-8">{{ os.address }}</dd>
-            {% if !os.network.is_empty() %}
-            {% if os.variant == "Raspberry Pi" %}
-            <dt class="col-sm-4"><a class="help-link" href='https://www.raspberrypi.com/documentation/computers/configuration.html#setting-up-a-headless-raspberry-pi' target='_blank' rel='noopener noreferrer'>{{ page.lang.t("Wireless network") }}</a></dt>
-            {% else %}
-            <dt class="col-sm-4">{{ page.lang.t("Wireless network") }}</dt>
-            {% endif %}
-            <dd class="col-sm-8">{{ os.network }}</dd>
-            {% endif %}
-            <dt class="col-sm-4">{{ page.lang.t("Uptime") }}</dt>
-            <dd class="col-sm-8">{{ os.uptime }}</dd>
-            {% if os.variant == "Raspberry Pi" %}
-            <dt class="col-sm-4"><a class="help-link" href='https://www.raspberrypi.com/documentation/computers/remote-access.html#ssh' target='_blank' rel='noopener noreferrer'>{{ page.lang.t("SSH (Secure shell)") }}</a></dt>
-            {% else %}
-            <dt class="col-sm-4">{{ page.lang.t("SSH (Secure shell)") }}</dt>
-            {% endif %}
-            <dd class="col-sm-8">{% if os.ssh == "sshwarn" %}<span class="text-danger">{{ page.lang.t("Enabled with default password") }}</span>{% else %}{% if os.ssh == "active" %}{{ page.lang.t("Enabled") }}{% else %}{{ page.lang.t("Disabled") }}{% endif %}{% endif %}</dd>
-          </dl>
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("Maintenance") }}</dt>
-            <dd class="col-sm-8">
-                <button id="button-reboot" data-toggle="modal" data-target="#confirm-reboot" data-shutdown-url="/system-info/shutdown/reboot" class="btn btn-warning">{{ page.lang.t("Reboot") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-                <button id="button-shutdown" data-toggle="modal" data-target="#confirm-shutdown" data-shutdown-url="/system-info/shutdown/shutdown" class="btn btn-danger">{{ page.lang.t("Shutdown") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-            </dd>
-          </dl>
-          <dl class="row" id="rebootMessageRow" style="display:none">
-            <dt class="col-sm-4"></dt>
-            <dd class="col-sm-8">
-	    <code>{{ page.lang.t("<b>Reboot is in progress!</b>") }}</code>
-            </dd>
-          </dl>
-          <dl class="row" id="shutdownMessageRow" style="display:none">
-            <dt class="col-sm-4"></dt>
-            <dd class="col-sm-8">
-	    <code>{{ page.lang.t("<b>Shutdown is in progress!</b>") }}<BR>{{ page.lang.t("Please wait at least 10 seconds before unplugging the power cable.") }}</code>
-            </dd>
-          </dl>
-        </div>
+  <div class="page-head">
+    <h1>{{ page.lang.t("System") }}</h1>
+    <p class="note">{{ page.lang.t("The rabbit's computer, its upgrades and its access.") }}</p>
+  </div>
+
+  <section class="section" id="upgrade">
+    <h2>{{ page.lang.t("Upgrade") }}{% if let Some(last_check) = upgrade.last_check %} <small>{{ page.lang.t("Last check:") }} {{ last_check }}</small>{% endif %}</h2>
+    <div class="setting">
+      <div>
+        {% match upgrade.release %}
+        {% when Some(Release::Known { latest, newer }) %}
+        <span class="label">{% if newer %}{{ page.lang.blocktrans("Version %(version)s is available", [("version", latest.as_str())]) }}{% else %}{{ page.lang.t("Up to date") }} <span class="data">{{ latest }}</span>{% endif %}</span>
+        {% when Some(Release::Unknown(message)) %}
+        <span class="label warn">{% if let Some(message) = message %}{{ message }}{% else %}{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}{% endif %}</span>
+        {% when None %}
+        <span class="label">{{ page.lang.t("Checking the published versions…") }}</span>
+        {% endmatch %}
+        <p class="note">{{ page.lang.t("Installed version:") }} <span class="data">{% if upgrade.installed.is_empty() %}{{ page.lang.t("unknown") }}{% else %}{{ upgrade.installed }}{% endif %}</span>.
+          {{ page.lang.t("The rabbit downloads the published version, checks it, keeps a copy of the installed one, and goes back to it by itself if the services do not start again.") }}</p>
+      </div>
+      <div class="field">
+        {% if upgrade.release.as_ref().is_some_and(Release::newer) %}
+        <button type="button" class="btn primary" id="upgrade-start"
+                data-confirm="{{ page.lang.t("Upgrade the rabbit now?") }}"
+                data-confirm-note="{{ page.lang.t("This may take a while. Do not restart the rabbit before the end.") }}">{{ page.lang.t("Upgrade now") }}</button>
+        {% endif %}
+        <button type="button" class="btn" data-post="/upgrade/checknow" data-then="reload">{{ page.lang.t("Check now") }}</button>
       </div>
     </div>
-  </div>
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3" id="ssh-place" data-url="/system-info/ssh"></div>
-  </div>
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card">
-        <div class="card-header">
-          <h5 class="card-title">{{ page.lang.t("Nabd daemon") }}</h5>
-        </div>
-        <div class="card-body">
-          {% if let Some(error) = nabd.error %}
-          <div class="alert alert-danger" role="alert">
-            {{ error }}
-          </div>
-          {% else %}
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("State") }}</dt>
-            <dd class="col-sm-8">{{ nabd.state }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Uptime") }}</dt>
-            <dd class="col-sm-8">{{ nabd.uptime }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Clients (including website)") }}</dt>
-            <dd class="col-sm-8">{{ nabd.connections }}</dd>
-          </dl>
-          {% endif %}
-        </div>
+    {% if !upgrade.log.is_empty() %}
+    <details class="setting wide">
+      <summary class="note">{{ page.lang.t("Log of the last upgrade") }}</summary>
+      <pre>{{ upgrade.log }}</pre>
+    </details>
+    {% endif %}
+    <dialog id="upgrade-dialog" data-done="{{ page.lang.t("Upgrade finished, reloading page") }}" data-failed="{{ page.lang.t("The upgrade failed") }}" data-restarting="{{ page.lang.t("Web server is restarting") }}">
+      <h2>{{ page.lang.t("Upgrade in progress") }}</h2>
+      <div class="progress indeterminate"><div></div></div>
+      <p data-upgrade-status role="status">…</p>
+    </dialog>
+  </section>
+
+  <section class="section" id="state">
+    <h2>{{ page.lang.t("State") }}</h2>
+    <dl class="facts">
+      <dt>{{ page.lang.t("Hostname") }}</dt><dd>{{ os.hostname }}</dd>
+      <dt>{{ page.lang.t("IP address") }}</dt><dd>{{ os.address }}</dd>
+      {% if !os.network.is_empty() %}<dt>{{ page.lang.t("Wireless network") }}</dt><dd>{{ os.network }}</dd>{% endif %}
+      <dt>{{ page.lang.pt("system", "Uptime") }}</dt><dd>{{ os.uptime }}</dd>
+      <dt>{{ page.lang.t("System") }}</dt><dd>{% if !os.variant.is_empty() %}{{ os.variant }} · {% endif %}{{ os.version }}</dd>
+      <dt>{{ page.lang.t("Computer") }}</dt><dd>{{ computer }}</dd>
+      <dt>{{ page.lang.t("Nabd daemon") }}</dt>
+      {% if let Some(error) = nabd.error %}<dd class="bad">{{ error }}</dd>{% else %}<dd><span class="ok">{{ nabd.state }}</span> · {{ nabd.uptime }} · {{ page.lang.t("Clients (including website)") }} {{ nabd.connections }}</dd>{% endif %}
+    </dl>
+  </section>
+
+  <section class="section" id="hardware">
+    <h2>{{ page.lang.t("Hardware") }}</h2>
+    {% if nabd.error.is_none() %}
+    <dl class="facts">
+      <dt>{{ page.lang.t("HAT board") }}</dt><dd>{{ nabd.model }}</dd>
+      <dt>{{ page.lang.t("Sound card") }}</dt><dd>{{ nabd.sound_card }}</dd>
+      <dt>{{ page.lang.t("Sound input") }}</dt><dd class="text">{% if nabd.sound_input %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+      <dt>{{ page.lang.t("Left ear") }}</dt><dd>{{ nabd.left_ear_status }}</dd>
+      <dt>{{ page.lang.t("Right ear") }}</dt><dd>{{ nabd.right_ear_status }}</dd>
+      <dt>{{ page.lang.t("RFID or NFC") }}</dt><dd class="text">{% if nabd.rfid %}<span class="ok">{{ page.lang.t("Yes") }}</span>{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+    </dl>
+    {% endif %}
+    <div class="setting">
+      <div>
+        <span class="label">{{ page.lang.t("Hardware test") }}</span>
+        <p class="note">{{ page.lang.t("Moves the ears, or runs the colours through the LEDs.") }}</p>
+      </div>
+      <div class="field">
+        <button type="button" class="btn" data-post="/system-info/test/ears" data-done="{{ page.lang.t("Test finished.") }}">{{ page.lang.t("Ears") }}</button>
+        <button type="button" class="btn" data-post="/system-info/test/leds" data-done="{{ page.lang.t("Test finished.") }}">{{ page.lang.t("LEDs") }}</button>
+        {% if nabd.sound_input %}<a class="btn" href="/micro/">{{ page.lang.t("Microphone…") }}</a>{% endif %}
       </div>
     </div>
-  </div>
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card">
-        <div class="card-header">
-          <h5 class="card-title">{{ page.lang.t("Hardware") }}</h5>
-        </div>
-        <div class="card-body">
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("Computer") }}</dt>
-            <dd class="col-sm-8">{{ computer }}</dd>
-          </dl>
-          {% if let Some(error) = nabd.error %}
-          <div class="alert alert-danger" role="alert">
-            {{ error }}
-          </div>
-          {% else %}
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("Hat card") }}</dt>
-            <dd class="col-sm-8">{{ nabd.model }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Sound card") }}</dt>
-            <dd class="col-sm-8">{{ nabd.sound_card }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Sound input") }}</dt>
-            <dd class="col-sm-8">{% if nabd.sound_input %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
-            {% if nabd.sound_input %}
-            <dt class="col-sm-4">{{ page.lang.t("Microphone") }}</dt>
-            <dd class="col-sm-8"><a class="btn btn-outline-secondary btn-sm" href="/micro/">{{ page.lang.t("Check and set the microphone") }}</a></dd>
-            {% endif %}
-            <dt class="col-sm-4">{{ page.lang.t("Left ear") }}</dt>
-            <dd class="col-sm-8">{{ nabd.left_ear_status }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("Right ear") }}</dt>
-            <dd class="col-sm-8">{{ nabd.right_ear_status }}</dd>
-            <dt class="col-sm-4">{{ page.lang.t("RFID or NFC") }}</dt>
-            <dd class="col-sm-8">{% if nabd.rfid %}{{ page.lang.t("Yes") }}{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
-          </dl>
-          {% endif %}
-          <dl class="row">
-            <dt class="col-sm-4">{{ page.lang.t("Hardware test") }}</dt>
-            <dd class="col-sm-8">
-                <button data-test-url="/system-info/test/leds" class="btn btn-outline-secondary btn-sm hardware-test-button">{{ page.lang.t("LEDs") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-                <button data-test-url="/system-info/test/ears" class="btn btn-outline-secondary btn-sm hardware-test-button">{{ page.lang.t("Ears") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button></dd>
-          </dl>
-        </div>
+  </section>
+
+  <section class="section" id="access">
+    <h2>{{ page.lang.t("Access") }}</h2>
+    <div data-card="/system-info/ssh" data-pending>
+      <div class="setting"><div><span class="label">{{ page.lang.t("SSH (Secure shell)") }}</span></div><div class="field note">{{ page.lang.t("Loading…") }}</div></div>
+    </div>
+    <form method="post" action="/system-info/password" class="setting" id="password">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div>
+        <span class="label">{{ page.lang.t("Interface password") }}</span>
+        <p class="note">{{ page.lang.t("Give the current one, then the new one twice. The change ends every open session: you will log in again.") }}</p>
+      </div>
+      <div class="field stack">
+        {% if let Some(error) = password_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
+        <label for="currentPassword" class="note">{{ page.lang.t("Current password") }}</label>
+        <input type="password" id="currentPassword" name="current_password" autocomplete="current-password" required>
+        <label for="newPassword" class="note">{{ page.lang.t("New password") }}</label>
+        <input type="password" id="newPassword" name="new_password" autocomplete="new-password" required>
+        <label for="confirmPassword" class="note">{{ page.lang.t("Confirm the new password") }}</label>
+        <input type="password" id="confirmPassword" name="confirm_password" autocomplete="new-password" required>
+        <button type="submit" class="btn">{{ page.lang.t("Change the password") }}</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="section" id="backup">
+    <h2>{{ page.lang.t("Backup") }}</h2>
+    <div class="setting">
+      <div>
+        <span class="label">{{ page.lang.t("Download a backup") }}</span>
+        <p class="note">{{ page.lang.t("The settings of the rabbit and of its services, its saved choreographies, its remembered tags, its messages and its podcast episodes, in one archive.") }}</p>
+        <p class="note warn">{{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place. If it is lost or shared, change the interface password (that ends every session).") }}</p>
+      </div>
+      <div class="field stack">
+        {% if let Some(error) = backup_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
+        <button type="button" class="btn" data-dialog="backup-dialog">{{ page.lang.t("Download a backup…") }}</button>
+        <p class="note" role="status" data-download-started="backup-dialog" hidden>{{ page.lang.t("The backup is being prepared: the download starts in a moment. To download another one, reload the page.") }}</p>
       </div>
     </div>
-  </div>
-  <div class="modal fade" id="confirm-reboot" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog" role="document">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">{{ page.lang.t("Reboot") }}</h5>
-          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span>
-          </button>
+    <div class="setting">
+      <div>
+        <span class="label">{{ page.lang.t("Restore a backup") }}</span>
+        <p class="note">{{ page.lang.t("Copy the archive onto the rabbit, then type over SSH (FILE: the name of the archive). nabzctl checks it and asks for confirmation; the services stop for a moment.") }}</p>
+      </div>
+      <pre>sudo install -m 600 {{ page.lang.pt("command", "FILE") }} /root/
+sudo nabzctl restore /root/{{ page.lang.pt("command", "FILE") }}</pre>
+    </div>
+    <dialog id="backup-dialog">
+      <form method="post" action="/system-info/backup#backup" data-download>
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+        <h2>{{ page.lang.t("Download a backup") }}</h2>
+        <p class="note">{{ page.lang.t("Give the interface password again.") }} {{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place. If it is lost or shared, change the interface password (that ends every session).") }}</p>
+        <div class="field stack">
+          <label for="backupPassword" class="note">{{ page.lang.t("Interface password") }}</label>
+          <input type="password" id="backupPassword" name="password" autocomplete="current-password" required>
         </div>
-        <div class="modal-body">
-		{{ page.lang.t("You are about to <b>reboot</b> the Raspberry Pi Linux system.") }}<BR>{{ page.lang.t("Do you want to proceed?") }}
+        <div class="form-actions">
+          <button type="button" class="btn" data-close>{{ page.lang.t("Cancel") }}</button>
+          <button type="submit" class="btn primary">{{ page.lang.t("Download") }}</button>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("Cancel") }}</button>
-          <button type="button" id="button-reboot-confirm" class="btn btn-primary os-shutdown-button" data-dismiss="modal">{{ page.lang.t("Reboot") }}</button>
-        </div>
+      </form>
+    </dialog>
+  </section>
+
+  <section class="section" id="power">
+    <h2>{{ page.lang.t("Power") }}</h2>
+    <div class="setting">
+      <div>
+        <span class="label">{{ page.lang.t("Reboot or shut down the rabbit") }}</span>
+        <p class="note">{{ page.lang.t("Wait at least 10 seconds before unplugging the power cable.") }}</p>
+      </div>
+      <div class="field">
+        <button type="button" class="btn" data-post="/system-info/shutdown/reboot"
+                data-confirm="{{ page.lang.t("Reboot the rabbit?") }}" data-confirm-note="{{ page.lang.t("The rabbit cannot be reached for a minute or so.") }}"
+                data-done="{{ page.lang.t("Rebooting.") }}">{{ page.lang.t("Reboot") }}</button>
+        <button type="button" class="btn danger" data-post="/system-info/shutdown/shutdown"
+                data-confirm="{{ page.lang.t("Shut the rabbit down?") }}" data-confirm-note="{{ page.lang.t("Wait at least 10 seconds before unplugging the power cable.") }}"
+                data-done="{{ page.lang.t("Shutting down.") }}">{{ page.lang.t("Shut down") }}</button>
       </div>
     </div>
-  </div>
-  <div class="modal fade" id="confirm-shutdown" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog" role="document">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">{{ page.lang.t("Shutdown") }}</h5>
-          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span>
-          </button>
-        </div>
-        <div class="modal-body">
-		{{ page.lang.t("You are about to <b>shutdown</b> the Raspberry Pi Linux system.") }}<BR>{{ page.lang.t("Do you want to proceed?") }}
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("Cancel") }}</button>
-          <button type="button" id="button-shutdown-confirm" class="btn btn-primary os-shutdown-button" data-dismiss="modal">{{ page.lang.t("Shutdown") }}</button>
-        </div>
-      </div>
-    </div>
-  </div>
-  <script type="text/javascript">
-    $(function() {
-      $(".hardware-test-button").each(function(i, btn) {
-        $(btn).on("click", function() {
-            $(btn).addClass("disabled");
-            $(btn).find(".spinner").removeClass("d-none");
-            $.ajax({
-              url: $(btn).data("test-url"),
-              beforeSend: function (xhr, settings) {
-                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
-              },
-              dataType: 'json',
-              type: "POST",
-              success: function (data) {
-                $(btn).removeClass("disabled");
-                $(btn).find(".spinner").addClass("d-none");
-              },
-              error: function (data) {
-                $(btn).removeClass("disabled");
-                $(btn).find(".spinner").addClass("d-none");
-              }
-            });
-        });
-      });
-      $(".os-shutdown-button").each(function(i, btn) {
-        $(btn).on("click", function() {
-            if ($(btn).attr("id") == 'button-reboot-confirm') {
-              var origButton = $("#button-reboot")
-              $("#rebootMessageRow").show();
-              $("#shutdownMessageRow").hide();
-            } else {
-              var origButton = $("#button-shutdown")
-              $("#shutdownMessageRow").show();
-              $("#rebootMessageRow").hide();
-            }
-            origButton.addClass("disabled");
-            origButton.find(".spinner").removeClass("d-none");
-            $.ajax({
-              url: origButton.data("shutdown-url"),
-              beforeSend: function (xhr, settings) {
-                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
-              },
-              dataType: 'json',
-              type: "POST",
-              success: function (data) {
-                origButton.removeClass("disabled");
-                origButton.find(".spinner").addClass("d-none");
-              },
-              error: function (data) {
-                origButton.removeClass("disabled");
-                origButton.find(".spinner").addClass("d-none");
-              }
-            });
-        });
-      });
-    });
-  </script>
-  <script type="text/javascript">
-    $(function() {
-      $.get($('#ssh-place').data('url'), function(data) {
-        $('#ssh-place').html(data);
-      });
-    });
-  </script>
-  {% include "unit-card-script.html" %}
+  </section>
 {% endblock %}

@@ -118,7 +118,7 @@ pub fn duration(lang: Lang, seconds: i64) -> String {
     };
     let mut values = values.into_iter();
     let mut text = String::new();
-    for (index, part) in lang.gettext(message).split("{}").enumerate() {
+    for (index, part) in lang.t(message).split("{}").enumerate() {
         if index > 0 {
             text.push_str(
                 &values

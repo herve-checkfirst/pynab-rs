@@ -1,4 +1,4 @@
-# Mise à jour de nabz lancée par la page Mise à jour de nabweb-rs (par sudo : règle
+# Mise à jour de nabz lancée par la page Système de nabweb-rs (section Mise à jour) (par sudo : règle
 # « systemctl start --no-block nabweb-upgrade.service » de nabweb.sudoers) : hors de
 # l'interface, elle survit à son redémarrage. nabz-upgrade télécharge la dernière version
 # publiée, vérifie sa signature et ses sommes, l'installe et revient en arrière si les

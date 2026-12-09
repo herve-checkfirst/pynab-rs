@@ -18,7 +18,7 @@ use crate::app::{App, AppError, html, json_error, json_ok};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
-use crate::pages::eightball::{tag_data, tag_language, tag_language_byte};
+use crate::pages::eightball::{TAG_LANGUAGES, tag_data, tag_language, tag_language_byte};
 
 /// A service with a frequency (table `<service>_config`).
 struct Kind {
@@ -182,16 +182,18 @@ pub async fn surprise_rfid_data(
     html(&form, &locale)
 }
 
-pub async fn surprise_rfid_serialize(
-    Form(form): Form<HashMap<String, String>>,
-) -> axum::Json<serde_json::Value> {
-    let language = tag_language_byte(form.get("lang").map_or("default", String::as_str));
-    let theme = form
-        .get("type")
-        .and_then(|theme| THEMES.iter().position(|known| known == theme))
+pub async fn surprise_rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Response {
+    let chosen = |field, allowed: &[&str]| crate::pages::tags::chosen(&form, field, allowed);
+    let (language, theme) = match (chosen("lang", &TAG_LANGUAGES), chosen("type", &THEMES)) {
+        (Ok(language), Ok(theme)) => (language, theme),
+        (Err(refused), _) | (_, Err(refused)) => return refused.into_response(),
+    };
+    let theme = THEMES
+        .iter()
+        .position(|known| *known == theme)
         .and_then(|index| u8::try_from(index).ok())
         .unwrap_or(0);
-    axum::Json(json!({ "data": tag_data(&[language, theme]) }))
+    axum::Json(json!({ "data": tag_data(&[tag_language_byte(language), theme]) })).into_response()
 }
 
 #[derive(Template)]

@@ -346,7 +346,7 @@ The `"support"` slot can be:
 If `"formatted"`, the packet contains additional `"picture"`, `"app"` and `"data"` slots describing the tag's contents.
 
 Specific to nabd-rs: a tag **remembered by the rabbit** (file `nabtags/etat/tags.json` under
-`/opt/nabz/donnees`, written by the NFC page, see the `nabtags` crate) carries `"remembered":
+`/opt/nabz/donnees`, written by the NFC tags page, see the `nabtags` crate) carries `"remembered":
 true`, and its `"picture"`, `"app"` and `"data"` are those of the file, whatever its
 `"support"`, on detection as on removal; they take precedence over what the tag contains. The
 event type follows (`rfid/<app>`, or `rfid/*` without `"app"` or `"data"` if the remembered
@@ -354,7 +354,7 @@ application is `none`). nabz answers tags of the `nabshutdown` application (numb
 to nabz) with a `shutdown` packet (`reboot` mode if their data is `"reboot"`, `shutdown`
 otherwise), except in the minute following its startup. It answers tags of the `nabpodcastd`
 application (number 16, specific to nabz) with a `command` packet that plays the latest episode
-of the podcast whose number is their data (the podcast's number, its number on the card). nabz
+of the podcast whose number is their data (the podcast's number, its number on the row). nabz
 answers a tag whose target is missing (radio without a stream, webhook without a URL,
 choreography not saved, podcast removed or without an episode), whatever the application, with a
 `command` packet that plays the failure sound `nabd/abort.wav`.

@@ -793,6 +793,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hci-sys"
+version = "1.3.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1166,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1407,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1418,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "nabclient"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1428,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "nabd-rs"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1453,8 +1460,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabpresence"
+version = "1.3.0"
+dependencies = [
+ "nabchor",
+]
+
+[[package]]
 name = "nabtags"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1463,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1474,6 +1488,7 @@ dependencies = [
  "fastrand",
  "flate2",
  "form_urlencoded",
+ "futures-util",
  "getrandom 0.4.3",
  "hmac",
  "http-body-util",
@@ -1481,6 +1496,7 @@ dependencies = [
  "kws",
  "listenfd",
  "nabchor",
+ "nabpresence",
  "nabtags",
  "nabweb-settings",
  "reqwest",
@@ -1500,7 +1516,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-settings"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "nabtags",
@@ -1508,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "nabz"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1517,6 +1533,7 @@ dependencies = [
  "jiff",
  "nabchor",
  "nabclient",
+ "nabpresence",
  "nabtags",
  "quick-xml",
  "reqwest",
@@ -1536,6 +1553,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nabz-bt"
+version = "1.3.0"
+dependencies = [
+ "anyhow",
+ "hci-sys",
+ "listenfd",
+ "nabpresence",
+ "rustix",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
 name = "nabz-clignote"
 version = "1.0.1"
 dependencies = [
@@ -1551,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-sudoku"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1573,7 +1604,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-wifi"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "askama",
@@ -1597,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "nabzctl"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1605,6 +1636,7 @@ dependencies = [
  "flate2",
  "jiff",
  "nabclient",
+ "nabpresence",
  "nabweb-settings",
  "rustix",
  "serde",
@@ -3743,7 +3775,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "cc",
 ]

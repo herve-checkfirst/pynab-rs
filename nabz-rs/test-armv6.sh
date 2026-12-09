@@ -6,7 +6,7 @@
 #
 #   nabz-rs/test-armv6.sh [dossier des binaires]   (défaut : target/arm-unknown-linux-musleabihf/release)
 #
-# Ce qui est exercé : le démarrage de nabd-rs, nabz, nabweb-rs et nabzctl ; dans nabweb-rs,
+# Ce qui est exercé : le démarrage de nabd-rs, nabz, nabweb-rs, nabzctl et nabz-bt ; dans nabweb-rs,
 # l'empreinte Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256), et une poignée
 # de main TLS (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un serveur openssl
 # local au certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet.
@@ -44,6 +44,13 @@ for binaire in nabd-rs nabz nabweb-rs nabzctl; do
   $Q "$DIR/$binaire" --help >/dev/null || echec "$binaire --help (code $?)"
   echo "ok   $binaire démarre"
 done
+
+# nabz-bt : démarre ; sans la socket de systemd, il refuse proprement (pas de panique ni de
+# SIGILL), sans toucher au Bluetooth.
+$Q "$DIR/nabz-bt" --version | grep -q '^nabz-bt ' || echec "nabz-bt --version"
+if $Q "$DIR/nabz-bt" > "$travail/nabz-bt" 2>&1; then echec "nabz-bt sans socket de systemd : accepté"; fi
+grep -q "nabz-bt.socket" "$travail/nabz-bt" || echec "nabz-bt sans socket : $(cat "$travail/nabz-bt")"
+echo "ok   nabz-bt démarre, et refuse sans la socket de systemd"
 
 # Sudoku : dix grilles difficiles, à solution unique, et le temps qu'elles prennent ici.
 $Q "$DIR/nabz-sudoku" generate --level hard --count 10 > "$travail/sudoku" || echec "nabz-sudoku generate"

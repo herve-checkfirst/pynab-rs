@@ -24,13 +24,17 @@
 //!                        key, password), as nabweb-rs reads them
 //!
 //! Every program runs in a session of its own ([`System::command`]),
-//! without the terminal of nabzctl.
+//! without the terminal of nabzctl. On the rabbit, the programs are found
+//! in a fixed PATH ([`RABBIT_PATH`]), whatever the PATH nabzctl was given;
+//! in a dry run, in that PATH (the tests put their own programs first).
 
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, bail, ensure};
 use nabweb_settings::Settings;
@@ -207,10 +211,8 @@ impl System {
     /// A command of `argv` (a program and its first arguments), in a
     /// session of its own (`setsid`): without the terminal of nabzctl, it
     /// can neither read it nor push characters into it (TIOCSTI), nor get
-    /// the Ctrl+C meant for nabzctl. In a root session of Dropbear, PATH
-    /// lacks the sbin folders: added at the end, as the scripts of the
-    /// package do, so that the commands of the tests found first keep their
-    /// place. Standard input closed, unless the caller gives one.
+    /// the Ctrl+C meant for nabzctl. PATH: see [`System::programs_path`].
+    /// Standard input closed, unless the caller gives one.
     pub fn command(&self, argv: &[String]) -> Result<Command> {
         ensure!(!argv.is_empty(), "empty command");
         let mut command = self.program(&["setsid".to_owned()])?;
@@ -218,14 +220,29 @@ impl System {
         Ok(command)
     }
 
-    /// A command of `argv` in the session of nabzctl, PATH completed as by
+    /// A command of `argv` in the session of nabzctl, PATH as for
     /// [`System::command`]: only for a program that takes the place of
     /// nabzctl (`exec`), and so its terminal.
     pub fn program(&self, argv: &[String]) -> Result<Command> {
         let (program, arguments) = argv.split_first().context("empty command")?;
         let mut command = Command::new(program);
-        command.args(arguments).env("PATH", programs_path());
+        // Set in the command, PATH is also where the program is looked for.
+        command.args(arguments).env("PATH", self.programs_path());
         Ok(command)
+    }
+
+    /// The PATH of the programs run. On the rabbit, [`RABBIT_PATH`]: the
+    /// PATH of a caller never chooses what root runs (sudo resets it too,
+    /// `secure_path` of `nabweb.sudoers`). In a dry run, the PATH of
+    /// nabzctl, the sbin folders at the end (a root session of Dropbear
+    /// lacks them), so that the programs of the tests found first keep
+    /// their place.
+    fn programs_path(&self) -> String {
+        if self.is_dry_run() {
+            dry_run_path(&std::env::var("PATH").unwrap_or_default())
+        } else {
+            RABBIT_PATH.to_owned()
+        }
     }
 
     /// [`System::command`] as the account `account`, from `/` (the folder of
@@ -234,7 +251,7 @@ impl System {
     /// caller adds the `PG*` it wants.
     pub fn command_as(&self, argv: &[String], account: Owner) -> Result<Command> {
         let mut command = self.command(argv)?;
-        command.env_clear().env("PATH", programs_path());
+        command.env_clear().env("PATH", self.programs_path());
         for (name, value) in std::env::vars_os() {
             let language = name.to_str().is_some_and(|name| {
                 name == "LANG" || name == "LANGUAGE" || name.starts_with("LC_")
@@ -260,12 +277,24 @@ impl System {
     }
 }
 
-/// The PATH of the programs run: that of nabzctl, the sbin folders at the
-/// end (see [`System::command`]).
-fn programs_path() -> String {
-    let path = std::env::var("PATH").unwrap_or_default();
-    format!("{path}:/usr/local/sbin:/usr/sbin:/sbin")
+/// SIGINT, SIGTERM and SIGHUP set the flag returned instead of killing
+/// nabzctl: a restoration or a backup then stops cleanly, its temporary
+/// files removed.
+pub fn catch_signals() -> Result<Arc<AtomicBool>> {
+    let flag = Arc::new(AtomicBool::new(false));
+    for signal in [
+        signal_hook::consts::SIGINT,
+        signal_hook::consts::SIGTERM,
+        signal_hook::consts::SIGHUP,
+    ] {
+        signal_hook::flag::register(signal, Arc::clone(&flag)).context("catching the signals")?;
+    }
+    Ok(flag)
 }
+
+/// The PATH of the programs run on the rabbit (setsid, systemctl,
+/// journalctl, psql, pg_dump): the `secure_path` of `nabweb.sudoers`.
+pub const RABBIT_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// The id (third field) of `name` in /etc/passwd or /etc/group.
 fn account_id(file: &str, name: &str) -> Result<u32> {
@@ -298,6 +327,65 @@ pub fn free_space(folder: &Path) -> io::Result<u64> {
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
+/// How many times [`upgrade_lock`] tries the lock, and the pause between
+/// two tries: a second in all.
+const LOCK_TRIES: u32 = 20;
+const LOCK_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+/// The exit code of nabzctl when the lock of nabz-upgrade is held
+/// (`EX_TEMPFAIL` of sysexits.h: try again later); sudo passes it on, and
+/// the backup of the web interface tells it from a failure by it.
+pub const EXIT_LOCK_HELD: u8 = 75;
+
+/// The lock of nabz-upgrade is held: an upgrade, a restoration or another
+/// backup is running ([`EXIT_LOCK_HELD`]).
+#[derive(Debug)]
+pub struct LockHeld;
+
+impl std::fmt::Display for LockHeld {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "an upgrade, a restoration or a backup is running: try again once it is over",
+        )
+    }
+}
+
+impl std::error::Error for LockHeld {}
+
+/// The lock of nabz-upgrade (`flock` of /run/nabz-upgrade.lock, 0600),
+/// held until the file is dropped: no upgrade, restoration or other backup
+/// meanwhile (`nabzctl restore` and `nabzctl backup` take it, as
+/// nabz-upgrade). Held by another: [`LockHeld`].
+pub fn upgrade_lock(system: &System) -> Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = system.path("/run/nabz-upgrade.lock");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    // Made by an older nabz-upgrade, readable by all.
+    rustix::fs::fchmod(&file, rustix::fs::Mode::from_raw_mode(0o600))?;
+    // Tried again for a second: a process forked by another thread holds a
+    // copy of the descriptor until its exec (O_CLOEXEC closes it only
+    // then), so a lock just released can still look held for a moment.
+    for _ in 0..LOCK_TRIES {
+        match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => return Ok(file),
+            Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(LOCK_PAUSE),
+            Err(error) => {
+                return Err(error).with_context(|| format!("locking {}", path.display()));
+            }
+        }
+    }
+    Err(LockHeld.into())
+}
+
 /// `bytes` random bytes of the kernel (`/dev/urandom`), in hexadecimal.
 pub fn random_hex(bytes: usize) -> Result<String> {
     let mut random = vec![0u8; bytes];
@@ -313,9 +401,30 @@ pub fn root_alone(system: &System, metadata: &std::fs::Metadata) -> bool {
     metadata.uid() == system.superuser() && metadata.mode() & 0o022 == 0
 }
 
+/// The PATH of a dry run: `caller`, then the sbin folders. An empty
+/// caller PATH gives no leading `:`, which would stand for the current
+/// folder.
+fn dry_run_path(caller: &str) -> String {
+    const SBIN: &str = "/usr/local/sbin:/usr/sbin:/sbin";
+    if caller.is_empty() {
+        SBIN.to_owned()
+    } else {
+        format!("{caller}:{SBIN}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chemin_essai_a_blanc() {
+        assert_eq!(dry_run_path(""), "/usr/local/sbin:/usr/sbin:/sbin");
+        assert_eq!(
+            dry_run_path("/tests/faux:/usr/bin"),
+            "/tests/faux:/usr/bin:/usr/local/sbin:/usr/sbin:/sbin"
+        );
+    }
 
     #[test]
     fn identifiants() {
@@ -363,6 +472,13 @@ mod tests {
             .map(|value| value.to_string_lossy().into_owned());
         assert!(path.is_some_and(|path| path.ends_with(":/usr/local/sbin:/usr/sbin:/sbin")));
         assert!(system.command(&[]).is_err());
+        // On the rabbit, a fixed PATH, whatever the PATH of nabzctl.
+        let rabbit = System::rabbit().command(&["psql".to_owned()])?;
+        let path = rabbit
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .and_then(|(_, value)| value);
+        assert_eq!(path, Some(std::ffi::OsStr::new(RABBIT_PATH)));
         // The program leads a session of its own (session id = its pid).
         let output = system
             .command(&[

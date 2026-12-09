@@ -1,13 +1,13 @@
-{#- Data of a tag of the application nabpodcastd (new in nabweb-rs, pages/podcasts.rs): the podcast it plays. #}
-{{ lang.t("When Nabaztag sees that NFC tag, it plays the latest episode of the podcast chosen below (Podcasts card).") }}
-<p>
+{#- The data of a tag of the application nabpodcastd (NFC tags page; new in nabweb-rs,
+    pages/podcasts.rs): the podcast it plays. #}
+<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it plays the latest episode of the podcast chosen below (Podcasts row, Services page).") }}</p>
 {% if feeds.is_empty() %}
-<div class="alert alert-warning">{{ lang.t("No podcast yet.") }} <a href="/services/">{{ lang.t("Services") }}</a></div>
+<p class="alert warn">{{ lang.t("No podcast yet.") }} <a href="/services/">{{ lang.t("Services") }}</a></p>
 {% else %}
-<div class="form-group row">
-  <label for="nabpodcastd_feed" class="col-6 col-form-label">{{ lang.t("Podcast:") }}</label>
-  <div class="col-6">
-    <select id="nabpodcastd_feed" name="nabpodcastd_feed" class="form-control">
+<div class="setting">
+  <div><label for="nabpodcastd_feed">{{ lang.t("Podcast") }}</label></div>
+  <div class="field">
+    <select id="nabpodcastd_feed" name="nabpodcastd_feed">
       {% for (id, name, chosen) in feeds %}
       <option value="{{ id }}"{% if *chosen %} selected{% endif %}>{{ name }}</option>
       {% endfor %}

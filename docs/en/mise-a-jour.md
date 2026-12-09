@@ -2,18 +2,19 @@
 
 # Upgrades
 
-The **Upgrade** page of the web interface installs the latest published version of nabz. It
-replaces pynab's, which updated git repositories on the rabbit: there is no more git or Python
-on the rabbit, only published, signed and verified versions.
+The **Upgrade** section of the **System** page of the web interface installs the latest
+published version of nabz. It replaces pynab's page, which updated git repositories on the
+rabbit: there is no more git or Python on the rabbit, only published, signed and verified
+versions.
 
 [Back to contents](README.md)
 
-## The Upgrade page
+## The upgrade in the interface
 
-It shows:
+**System** page, **Upgrade** section (the old address `/upgrade/` leads there). It shows:
 
 - the "Installed version";
-- the "Latest published version", with a "New" or "Up to date" badge;
+- the latest published version ("Version … is available"), or "Up to date";
 - the date of the last check;
 - the "Log of the last upgrade", if there has been one.
 
@@ -21,11 +22,12 @@ The latest published version is checked at most once a day (every ten minutes af
 **Check now** asks again right away. Without Internet access, the page says so: "The published
 versions cannot be read. Not connected to the internet?"
 
-In the menu, a badge on "Upgrade" flags a new version, on every page.
+In the menu, a badge on "System" flags a new version (its number), on every page.
 
 ## Upgrading
 
-1. Click **Upgrade now**.
+1. Click **Upgrade now** (the button only shows when a newer version is published), then
+   confirm.
 2. The "Upgrade in progress" window shows the current step, out of seven:
    1. looking for the latest version;
    2. download;
@@ -40,7 +42,9 @@ In the menu, a badge on "Upgrade" flags a new version, on every page.
 Allow a few minutes. The rabbit stays plugged in during that time; if the power is cut, see
 [Resuming after a power cut](#resuming-after-a-power-cut).
 
-The upgrade replaces the programs, the interface, the voice command model and nabz-wifi. It
+The upgrade replaces the programs, the interface, the voice command model, nabz-wifi and nabz-bt
+(the Bluetooth of the [welcome by phone](accueil.md): it never enables it, see the setup of
+Bluetooth). It
 does not touch the settings (kept in the database), the choreographies, or the sounds already
 on the rabbit, except for the few sounds added since installation (for example the weather
 error sounds, see [The added sounds](sons.md)). One exception: the upgrade that follows 0.1.3
@@ -105,7 +109,7 @@ the same settings.
   nabweb), NabBlockly included. A refusal stops the upgrade without changing anything, and the
   log says why; beforehand, `find /opt/pynab/nab*/sounds /opt/pynab/nab*/choreographies
   /opt/pynab/nabblockly -type d -perm /022` must print nothing.
-- During the move, nabz and the web interface are stopped (the upgrade page does not answer for
+- During the move, nabz and the web interface are stopped (the System page does not answer for
   a few seconds), and so is NabBlockly if it was running. The interface comes back at the end
   of the installation, nabz at step 6, NabBlockly once the upgrade is over, whether it
   succeeded or rolled back: it then starts from the right folder.
@@ -203,7 +207,8 @@ Over SSH on the rabbit:
 ```
 
 The full log is in `/var/lib/nabz/nabz-upgrade.log` (`/var/log/nabz-upgrade.log` up to 0.1.1).
-Only one upgrade runs at a time.
+Only one upgrade runs at a time, and the interface refuses one while a backup is being
+downloaded.
 
 By default, the rabbit looks for versions in the public repository
 (github.com/herve-checkfirst/pynab-rs). Another source, over HTTPS, is set in
@@ -213,7 +218,7 @@ same key.
 ## The first signed version
 
 A rabbit moved from pynab to nabz before signed versions arrived must install the first one by
-hand; the following ones go through the page. The procedure is in
+hand; the following ones go through the System page. The procedure is in
 [nabz-rs/README.en.md](../../nabz-rs/README.en.md), "First setup on the rabbit".
 
 The technical details (archive contents, publishing and signing a version) are in

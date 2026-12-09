@@ -1,0 +1,23 @@
+# Socket de nabz-bt (présence Bluetooth, ligne Accueil par le téléphone) : nabz y pose ses
+# questions ; la première démarre nabz-bt.service, qui reçoit la socket (LISTEN_FDS).
+#
+# Droits : seul le groupe nabz (le service nabz) peut s'y connecter ; ni nabweb, ni les
+# applications tierces, ni les autres utilisateurs du lapin.
+#
+# Posée en /etc/systemd/system par installer-paquet.sh, mais pas activée : c'est
+# /opt/nabz/share/nabz-bt/activer-bluetooth.sh (lancé à la main, une fois) qui l'active, avec le
+# Bluetooth. Sans elle, nabz ne trouve pas la socket et la ligne Accueil par le téléphone le
+# signale.
+[Unit]
+Description=Nabaztag Bluetooth presence socket (nabz-bt)
+
+[Socket]
+ListenStream=/run/nabz-bt.sock
+SocketUser=root
+SocketGroup=nabz
+SocketMode=0660
+# Les questions attendent leur tour ici ; nabz n'en pose qu'une à la fois.
+Backlog=4
+
+[Install]
+WantedBy=sockets.target

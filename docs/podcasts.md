@@ -10,7 +10,7 @@ Assistant.
 
 ## S'abonner à un podcast
 
-Dans l'interface web, page **Services**, carte **Podcasts** :
+Dans l'interface web, page **Services**, famille **Infos**, ligne **Podcasts** :
 
 1. donnez au podcast un **Nom du podcast** (de 1 à 60 caractères, sur une ligne) et l'adresse
    de son **Flux RSS**, qui commence par `https://` (ou `http://`), sans espace ;
@@ -22,7 +22,7 @@ clic retire le podcast et son épisode.
 
 ## Le téléchargement des épisodes
 
-Le lapin consulte les flux toutes les heures, et chaque fois qu'une carte de l'interface est
+Le lapin consulte les flux toutes les heures, et chaque fois qu'une ligne de l'interface est
 enregistrée ; la première fois, une minute après le démarrage du lapin. Pour chaque podcast, il
 télécharge le dernier épisode, qui remplace le précédent : le lapin garde un seul épisode par
 podcast.
@@ -38,7 +38,7 @@ podcast.
 - Un épisode dont le téléchargement a échoué est retenté après 1 heure, puis 2, puis 4… (24
   heures au plus), et non à chaque consultation.
 
-Pour chaque podcast, la carte montre son adresse, le titre du dernier épisode téléchargé (ou
+Pour chaque podcast, la ligne montre son adresse, le titre du dernier épisode téléchargé (ou
 « Pas encore d'épisode. »), le badge **Nouvel épisode** tant qu'il n'a pas été écouté, et, en
 rouge, le problème rencontré à la dernière consultation :
 
@@ -63,8 +63,9 @@ téléchargé pendant que l'ancien est joué reste nouveau.
 
 ## Écouter un épisode
 
-- **Un tag NFC** : dans la page NFC, choisissez l'application « Podcast », puis le podcast, et
-  écrivez le tag (il garde le numéro du podcast, son numéro dans la carte ; voir
+- **Un tag NFC** : dans la page **Tags NFC**, choisissez l'application « Podcast », puis le
+  podcast, et écrivez le tag (il garde le numéro du podcast, son numéro dans la ligne
+  Podcasts ; voir
   [Tags NFC](tags-nfc.md)). Le lapin joue le dernier épisode chaque fois qu'il voit ce tag ; si
   le podcast a été retiré ou n'a pas encore d'épisode, il joue le son d'échec.
 - **Telegram** : `/podcast`, ou le bouton 🎧 Podcast, propose un bouton par podcast qui a un

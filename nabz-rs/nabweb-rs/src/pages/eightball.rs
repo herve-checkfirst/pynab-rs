@@ -8,7 +8,7 @@ use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use tokio_postgres::Client;
 
@@ -128,17 +128,39 @@ pub async fn rfid_data(
     html(&form, &locale)
 }
 
-pub async fn rfid_serialize(
-    Form(form): Form<HashMap<String, String>>,
-) -> axum::Json<serde_json::Value> {
-    let code = form.get("lang").map_or("default", String::as_str);
-    axum::Json(json!({ "data": tag_data(&[tag_language_byte(code)]) }))
+pub async fn rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Response {
+    match crate::pages::tags::chosen(&form, "lang", &TAG_LANGUAGES) {
+        Ok(code) => {
+            axum::Json(json!({ "data": tag_data(&[tag_language_byte(code)]) })).into_response()
+        }
+        Err(refused) => refused.into_response(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_json, body_text};
+
+    /// Every language a tag may hold is offered by its form, and the one
+    /// of the tag read is selected: a tag in Japanese stays so once
+    /// written again.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn huit_ball_langue_du_tag_conservee() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        for (byte, code) in TAG_LANGUAGES.iter().enumerate() {
+            let form = body_text(
+                test.get(&format!("/nab8balld/rfid-data?data=%{byte:02X}"))
+                    .await?,
+            )
+            .await?;
+            let selected = format!("<option value=\"{code}\" selected>");
+            assert!(form.contains(&selected), "{code}: {form}");
+            assert_eq!(form.matches(" selected>").count(), 1, "{code}: {form}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn tag_languages() {
@@ -155,13 +177,13 @@ mod tests {
     async fn card() -> anyhow::Result<()> {
         let test = TestApp::with_database(|_| {}).await?;
         let card = body_text(test.get("/nab8balld/settings").await?).await?;
-        assert!(card.contains("btn btn-toggle active"), "{card}");
+        assert!(card.contains("data-bool data-autosave checked>"), "{card}");
         let card = body_text(
             test.post_form("/nab8balld/settings", &[("enabled", "false")])
                 .await?,
         )
         .await?;
-        assert!(card.contains("<input name=\"enabled\" type=\"hidden\" value=\"false\" />"));
+        assert!(card.contains("data-bool data-autosave>"), "{card}");
         let response = test.post_form("/nab8balld/settings", &[]).await?;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let tag = body_text(test.get("/nab8balld/rfid-data?data=%02").await?).await?;

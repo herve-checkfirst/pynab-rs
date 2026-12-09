@@ -132,19 +132,37 @@ struct Settings {
     lang: Lang,
     csrf_token: String,
     config: View,
-    cancel_title: Html,
+    /// The questions of the confirmation dialogs, as text.
+    cancel_question: String,
     proposed_text: Html,
     received_text: Html,
-    divorce_title: Html,
+    divorce_question: String,
     married_text: Html,
+}
+
+/// The text of a message of ours, its tags removed (a link around the
+/// handle): for a dialog, which shows text.
+fn without_tags(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text
 }
 
 async fn render(app: &App, session: &Session) -> Result<Response, AppError> {
     let config = load(&*app.db.client().await?).await?;
     let card = app.card(session).await?;
     let lang = card.lang;
-    let or_none = |value: &Option<String>| value.clone().unwrap_or_else(|| "None".to_owned());
-    let handle = or_none(&config.spouse_handle);
+    // NULL columns are empty (Django showed "None", an image at "None" for the avatar).
+    let or_empty = |value: &Option<String>| value.clone().unwrap_or_default();
+    let handle = or_empty(&config.spouse_handle);
     // Django failed (500) on a handle it could not read.
     let url = profile_url(&handle).unwrap_or_else(|| "#".to_owned());
     let spouse = [
@@ -153,14 +171,20 @@ async fn render(app: &App, session: &Session) -> Result<Response, AppError> {
     ];
     let link = r#"<a href="%(profile_url)s" target="_blank">%(spouse_handle)s</a>"#;
     let message = |text: &str| lang.blocktrans(&text.replace("{link}", link), spouse);
+    let question = |text: &str| {
+        without_tags(&crate::i18n::interpolate(
+            lang.t(&text.replace("{link}", link)),
+            &spouse,
+        ))
+    };
     let settings = Settings {
         csrf_token: card.csrf_token,
-        cancel_title: message("Really cancel proposal to {link}?"),
+        cancel_question: question("Really cancel proposal to {link}?"),
         proposed_text: message(
             "You sent a proposal to your friend {link}. They have yet to accept it.",
         ),
         received_text: message("You received a proposal from {link}. Do you want to accept it?"),
-        divorce_title: message("Really divorce from {link}?"),
+        divorce_question: question("Really divorce from {link}?"),
         married_text: message(
             "This Nabaztag is married to {link}. Married Nabaztags have a special ear-based relationship.",
         ),
@@ -177,9 +201,9 @@ async fn render(app: &App, session: &Session) -> Result<Response, AppError> {
                 .display_name
                 .as_deref()
                 .is_some_and(|name| !name.is_empty()),
-            username: or_none(&config.username),
-            display_name: or_none(&config.display_name),
-            avatar: or_none(&config.avatar),
+            username: or_empty(&config.username),
+            display_name: or_empty(&config.display_name),
+            avatar: or_empty(&config.avatar),
             state: config
                 .spouse_pairing_state
                 .clone()
@@ -315,24 +339,25 @@ pub async fn disconnect(
 }
 
 /// GET `?code=…&state=…`, from the instance: the token of the account.
-/// Always back to the home page, which shows the result.
+/// Always back to the line of Mastodon on the Services page (the anchor
+/// opens it), which shows the result.
 pub async fn oauth_callback(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let home = (StatusCode::FOUND, [(LOCATION, "/")]).into_response();
+    let back = (StatusCode::FOUND, [(LOCATION, "/services/#nabmastodond")]).into_response();
     let Some(code) = query.get("code") else {
-        return Ok(home);
+        return Ok(back);
     };
     let db = app.db.client().await?;
     let config = load(&db).await?;
     let (Some(client_id), Some(client_secret)) = (&config.client_id, &config.client_secret) else {
-        return Ok(home);
+        return Ok(back);
     };
     let state = query.get("state").map_or("", String::as_str);
     if !app.auth.verify("mastodon-oauth", client_id, state) {
         tracing::warn!("Mastodon callback with a wrong state: ignored");
-        return Ok(home);
+        return Ok(back);
     }
     let request = app
         .http
@@ -360,7 +385,7 @@ pub async fn oauth_callback(
         Ok(_) => tracing::warn!("Mastodon login: no token"),
         Err(error) => tracing::warn!("Mastodon login: {error}"),
     }
-    Ok(home)
+    Ok(back)
 }
 
 /// GET: updates the account shown (name, avatar) from the instance.
@@ -546,6 +571,16 @@ pub async fn divorce(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn questions_without_tags() {
+        assert_eq!(
+            super::without_tags(r#"Divorce from <a href="https://x/@a">a@x</a>?"#),
+            "Divorce from a@x?"
+        );
+        assert_eq!(super::without_tags("a < b"), "a ");
+        assert_eq!(super::without_tags("no tag"), "no tag");
+    }
+
     use super::*;
     use crate::app::tests::{TestApp, body_json, body_text};
     use crate::http::tests::serve;
@@ -627,9 +662,11 @@ mod tests {
                 .body(Body::empty())
         };
         use axum::extract::Request;
+        let back = test.send(callback("forged")?).await?;
+        assert_eq!(back.status(), StatusCode::FOUND);
         assert_eq!(
-            test.send(callback("forged")?).await?.status(),
-            StatusCode::FOUND
+            back.headers()[axum::http::header::LOCATION],
+            "/services/#nabmastodond"
         );
         let token: Option<String> = db
             .query_one("SELECT access_token FROM nabmastodond_config", &[])

@@ -3,9 +3,38 @@
 # The versions
 
 What each published version of nabz changes, from the most recent to the oldest. Versions are
-installed from the [Upgrade](mise-a-jour.md) page.
+installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
+
+## 1.3.0
+
+- **Welcome by phone** (row of the same name, Services page; off by default): the rabbit
+  notices that someone of the house is back from their phone, over Bluetooth, without pairing
+  (Remote Name Request on the classic address of the phone; only the answer counts, the phone's
+  name is never kept nor logged), and greets them after an absence of at least 30 minutes
+  (adjustable), outside quiet hours: ears and lights, tai chi, a sound, or a saved choreography,
+  chosen for each person. One question at a time, a call of 2 s at most, spaced: the Wi-Fi
+  shares the antenna. Option: sleep while everyone is away, wake up at the first return. A small
+  daemon, `nabz-bt`, is the only one to touch the chip (dynamic user, a single capability,
+  started on demand, reserved to nabz). Bluetooth is set up once, by hand
+  (`/opt/nabz/share/nabz-bt/activer-bluetooth.sh`, then a restart): the update enables nothing.
+  See [Welcome by phone](accueil.md). Constant radio rhythm (every phone every 60 s ± 15 %,
+  counted from the start of each question, whether it is in or not; 6 phones at most), departure
+  after three misses in a row (2 to 3 minutes). Privacy: nothing of a person is logged, no state
+  is kept more than 24 hours in the database, backups keep none, no history.
+- **New web interface**, rebuilt without libraries (no more jQuery, Bootstrap or Popper):
+  Rabbit, Services, Connections, NFC tags and System pages, each service on a row that unfolds;
+  light, dark and Psyché themes; embedded fonts (nothing is loaded from another site, except the
+  Mastodon avatar); readable on a phone. Translations are escaped by default. See
+  [The web interface](interface-web.md).
+- **Backup from the browser**: **Download a backup…** button on the System page (password asked
+  again). The archive is the one of `nabzctl backup`, streamed (`nabzctl backup -`); a cancelled
+  backup leaves nothing on the SD card, and an update waits for a backup to end. The archive
+  holds the secrets of the rabbit, the session key among them: keep it private (if it is lost,
+  change the interface password). Restoring stays on the command line (`nabzctl restore`).
+- **sudo**: the commands nabweb runs through sudo get a fixed environment and PATH
+  (`Defaults:nabweb env_reset, secure_path`); nabzctl no longer uses the PATH it is given.
 
 ## 1.2.0
 

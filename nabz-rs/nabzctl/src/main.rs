@@ -1,6 +1,7 @@
 //! nabzctl: see lib.rs and docs/nabzctl.md.
 
 use std::io::{IsTerminal, Write};
+use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -137,9 +138,11 @@ enum AdminCommand {
     ///
     /// FILE holds secrets (password and key of the interface, tokens of
     /// Telegram, Mastodon and MQTT, Wi-Fi password): keep it private. Its
-    /// folder must be root's (/root, /var/backups).
+    /// folder must be root's (/root, /var/backups). FILE `-`: the archive
+    /// on the standard output (never a terminal), the dump of the database
+    /// kept meanwhile in /var/backups.
     Backup {
-        /// The archive to write (never an existing file).
+        /// The archive to write (never an existing file), or `-`.
         file: PathBuf,
     },
     /// Restore a backup of nabzctl, or a SQL dump of pynab (root).
@@ -203,7 +206,14 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(error) => {
             let _ = writeln!(std::io::stderr(), "nabzctl: {error:#}");
-            ExitCode::FAILURE
+            if error
+                .chain()
+                .any(|cause| cause.is::<nabzctl::system::LockHeld>())
+            {
+                ExitCode::from(nabzctl::system::EXIT_LOCK_HELD)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -262,7 +272,27 @@ fn administer(system: &System, command: AdminCommand) -> Result<ExitCode> {
             show!("volume: {volume}");
         }
         AdminCommand::Backup { file } => {
-            let summary = nabzctl::backup::backup(system, &file)?;
+            let to_output = file.as_os_str() == "-";
+            let summary = if to_output {
+                let output = std::io::stdout();
+                if output.is_terminal() {
+                    bail!(
+                        "backup -: the archive goes to the standard output, not to a terminal (nabzctl backup - > FILE)"
+                    );
+                }
+                // Its descriptor, in pieces of 64 KiB: the stdout of Rust
+                // writes at every newline, and an archive has many.
+                let raw = std::fs::File::from(output.as_fd().try_clone_to_owned()?);
+                let mut writer = std::io::BufWriter::with_capacity(64 * 1024, raw);
+                let summary = nabzctl::backup::backup_to(system, &mut writer)?;
+                writer
+                    .into_inner()
+                    .map_err(|error| error.into_error())
+                    .context("writing the archive")?;
+                summary
+            } else {
+                nabzctl::backup::backup(system, &file)?
+            };
             let mut warnings = std::io::stderr();
             for removed in &summary.removed {
                 let _ = writeln!(
@@ -273,13 +303,19 @@ fn administer(system: &System, command: AdminCommand) -> Result<ExitCode> {
             for skipped in &summary.skipped {
                 let _ = writeln!(warnings, "not saved: {skipped}");
             }
-            show!(
+            let said = format!(
                 "{}: {} files, {} KiB, nabz {} (keep it private: it holds the secrets of the rabbit)",
                 summary.path.display(),
                 summary.manifest.files.len(),
                 summary.size.div_ceil(1024),
                 summary.manifest.nabz_version
             );
+            // The standard output carries the archive: the summary goes beside.
+            if to_output {
+                let _ = writeln!(warnings, "{said}");
+            } else {
+                show!("{said}");
+            }
         }
         AdminCommand::Restore { file, yes, force } => {
             let question = match nabzctl::archive::kind(

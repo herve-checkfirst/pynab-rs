@@ -1,7 +1,8 @@
-//! Tools of the nabz theme, used by `static/nabweb/nabz/nabz-outils.js`
-//! (pynab: nabweb/nabz.py): speaker volume, sounds of the rabbit, and the
-//! "shut down" NFC tag. Answers: `{"status": "ok", …}` or
-//! `{"status": "error", "message": …}` with an HTTP error code.
+//! The routes of the Rabbit page (`static/nabweb/nabz/nabz.js`; born in
+//! pynab's nabweb/nabz.py): the state of the rabbit and its sleep, the
+//! speaker volume, the sounds of the rabbit; and the "shut down" NFC tag.
+//! Answers: `{"status": "ok", …}` or `{"status": "error", "message": …}`
+//! with an HTTP error code.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -15,7 +16,8 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::app::{App, AppError, json_error, json_ok};
+use crate::app::{App, AppError, json_error, json_ok, page_lang};
+use crate::i18n::Lang;
 use crate::nabd::NabdError;
 use nabweb_settings::volume;
 
@@ -26,6 +28,9 @@ const PLAY_WAIT: Duration = Duration::from_secs(2);
 /// A sound not started within this delay (rabbit asleep…) is dropped.
 const PLAY_EXPIRATION: Duration = Duration::from_secs(120);
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(30);
+const GESTALT_WAIT: Duration = Duration::from_secs(1);
+/// nabd answers a sleep once the rabbit is asleep (after what it plays).
+const SLEEP_WAIT: Duration = Duration::from_secs(5);
 const SHUTDOWN_MODES: [&str; 2] = ["shutdown", "reboot"];
 const LOCAL_ADDRESSES: [&str; 2] = ["127.0.0.1", "::1"];
 /// Listing the folders reads every sound (seconds on a Pi Zero).
@@ -304,6 +309,129 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
     Ok(json_ok(json!({ "sound": sound })))
 }
 
+/// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state
+/// and the positions of its ears (nabd does not tell the colours of the
+/// LEDs: the drawing lights them while the rabbit is awake).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RabbitState {
+    /// nabd answered.
+    pub known: bool,
+    pub asleep: bool,
+    /// The state, translated ("Awake", "Asleep"…), or why it is unknown.
+    pub label: String,
+    /// The drawing, for screen readers.
+    pub description: String,
+    /// Positions of the left and right ears (0 upright, 17 per turn), if
+    /// nabd knows them.
+    pub ears: Option<[u8; 2]>,
+}
+
+/// The position of an ear in nabd's status: `ok (position=6)`.
+fn ear_position(status: &Value) -> Option<u8> {
+    status
+        .as_str()?
+        .strip_prefix("ok (position=")?
+        .strip_suffix(')')?
+        .parse()
+        .ok()
+}
+
+impl RabbitState {
+    /// From nabd's answer to `gestalt`, or its error.
+    pub fn of(lang: Lang, gestalt: Result<Value, NabdError>) -> RabbitState {
+        let gestalt = match gestalt {
+            Ok(gestalt) => gestalt,
+            Err(error) => {
+                let label = crate::app::nabd_refusal(&error).2;
+                return RabbitState {
+                    known: false,
+                    asleep: false,
+                    label: lang.t(label).to_owned(),
+                    description: lang.t("The rabbit: its state is unknown.").to_owned(),
+                    ears: None,
+                };
+            }
+        };
+        let state = gestalt["state"].as_str().unwrap_or_default();
+        let hardware = &gestalt["hardware"];
+        let ears = ear_position(&hardware["left_ear_status"])
+            .zip(ear_position(&hardware["right_ear_status"]))
+            .map(|(left, right)| [left, right]);
+        let label = match state {
+            "idle" => "Awake",
+            "asleep" => "Asleep",
+            "playing" => "Playing",
+            "recording" => "Listening",
+            "interactive" => "Busy",
+            _ => "Unknown state",
+        };
+        let asleep = state == "asleep";
+        let description = if asleep {
+            "The rabbit: asleep, LEDs off."
+        } else {
+            "The rabbit: awake, LEDs on."
+        };
+        RabbitState {
+            known: true,
+            asleep,
+            label: lang.t(label).to_owned(),
+            description: lang.t(description).to_owned(),
+            ears,
+        }
+    }
+}
+
+/// The state of the rabbit, asked to nabd.
+pub async fn rabbit_state(app: &App, lang: Lang) -> RabbitState {
+    let gestalt = app
+        .nabd
+        .request(json!({"type": "gestalt"}), GESTALT_WAIT, false)
+        .await;
+    RabbitState::of(lang, gestalt)
+}
+
+/// GET: the state of the rabbit.
+pub async fn state(State(app): State<Arc<App>>) -> Response {
+    let lang = page_lang(&app).await;
+    json_ok(json!(rabbit_state(&app, lang).await))
+}
+
+/// POST `{"asleep": true|false}`: sleep or wake up now, whatever the
+/// schedule of the clock says, as the sleep tag, Telegram and MQTT do
+/// (nabz: actions.rs): the override holds until the next change of the
+/// schedule. Answers the new state. The override is written first, so
+/// that the clock does not undo the change; refused by nabd, it is put
+/// back as it was.
+pub async fn sleep(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, AppError> {
+    const OVERRIDE: &str = "UPDATE nabclockd_config SET sleep_wakeup_override = $1 WHERE id = 1";
+    let Some(asleep) = json_body(&body).get("asleep").and_then(Value::as_bool) else {
+        return Ok(json_error(StatusCode::BAD_REQUEST, "asleep: true or false"));
+    };
+    let lang = page_lang(&app).await;
+    let db = app.db.client().await?;
+    // The row of the clock exists once read.
+    crate::pages::clock::ClockConfig::load(&db).await?;
+    let before: Option<bool> = db
+        .query_one(
+            "SELECT sleep_wakeup_override FROM nabclockd_config WHERE id = 1",
+            &[],
+        )
+        .await?
+        .try_get(0)?;
+    db.execute(OVERRIDE, &[&asleep]).await?;
+    let packet = json!({"type": if asleep { "sleep" } else { "wakeup" }});
+    match app.nabd.request(packet, SLEEP_WAIT, false).await {
+        // Still playing something: the rabbit falls asleep afterwards.
+        Ok(_) | Err(NabdError::Timeout(_)) => {}
+        Err(error) => {
+            db.execute(OVERRIDE, &[&before]).await?;
+            let (_, _, message) = crate::app::nabd_refusal(&error);
+            return Ok(json_error(StatusCode::BAD_GATEWAY, lang.t(message)));
+        }
+    }
+    Ok(json_ok(json!(rabbit_state(&app, lang).await)))
+}
+
 /// Address of the client: nginx proxies every request and appends the one
 /// it saw to `X-Forwarded-For` (the last value).
 fn client_address(headers: &HeaderMap) -> &str {
@@ -349,6 +477,191 @@ mod tests {
     use crate::nabd::tests::fake_nabd;
     use axum::body::Body;
     use axum::extract::Request;
+
+    #[test]
+    fn ear_positions() {
+        assert_eq!(ear_position(&json!("ok (position=6)")), Some(6));
+        assert_eq!(ear_position(&json!("ok (position=0)")), Some(0));
+        assert_eq!(ear_position(&json!("ok (position unknown)")), None);
+        assert_eq!(ear_position(&json!("broken")), None);
+        assert_eq!(ear_position(&json!("ok (position=300)")), None);
+        assert_eq!(ear_position(&json!("ok (position=-1)")), None);
+        assert_eq!(ear_position(&json!(6)), None);
+        assert_eq!(ear_position(&Value::Null), None);
+    }
+
+    #[test]
+    fn states_of_the_rabbit() {
+        let gestalt = |state: &str, left: &str, right: &str| {
+            Ok(json!({
+                "state": state,
+                "hardware": {"left_ear_status": left, "right_ear_status": right},
+            }))
+        };
+        let awake = RabbitState::of(
+            Lang::English,
+            gestalt("idle", "ok (position=3)", "ok (position=5)"),
+        );
+        assert!(awake.known && !awake.asleep);
+        assert_eq!(awake.label, "Awake");
+        assert_eq!(awake.ears, Some([3, 5]));
+        let asleep = RabbitState::of(Lang::French, gestalt("asleep", "broken", "ok (position=5)"));
+        assert!(asleep.known && asleep.asleep);
+        assert_eq!(asleep.label, "Endormi");
+        // One ear unknown: no position drawn.
+        assert_eq!(asleep.ears, None);
+        let odd = RabbitState::of(Lang::English, gestalt("dancing", "", ""));
+        assert!(odd.known && !odd.asleep);
+        assert_eq!(odd.label, "Unknown state");
+        let gone = RabbitState::of(Lang::French, Err(NabdError::NotRunning));
+        assert!(!gone.known && !gone.asleep);
+        assert_eq!(gone.label, "Nabd ne fonctionne pas.");
+    }
+
+    #[tokio::test]
+    async fn state_view() -> anyhow::Result<()> {
+        let gestalt = json!({
+            "type": "response", "status": "ok", "state": "asleep",
+            "hardware": {"left_ear_status": "ok (position=10)", "right_ear_status": "ok (position=10)"},
+        });
+        let (address, _packets) = fake_nabd("asleep", Some(gestalt)).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let state = body_json(test.get("/nabz/state").await?).await?;
+        assert_eq!(state["status"], "ok");
+        assert_eq!(state["asleep"], true);
+        assert_eq!(state["ears"], json!([10, 10]));
+        let no_nabd = TestApp::new(|_| {})?;
+        let state = body_json(no_nabd.get("/nabz/state").await?).await?;
+        assert_eq!(state["known"], false);
+        Ok(())
+    }
+
+    /// Only `{"asleep": true|false}`: checked before anything is written.
+    #[tokio::test]
+    async fn sleep_needs_a_boolean() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        for body in [
+            "",
+            "{}",
+            r#"{"asleep": "yes"}"#,
+            r#"{"asleep": 1}"#,
+            "[true]",
+        ] {
+            let request = test
+                .request("POST", "/nabz/sleep")?
+                .header("content-type", "application/json")
+                .body(Body::from(body))?;
+            let response = test.send(request).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        }
+        Ok(())
+    }
+
+    /// Asleep now: the clock is told to leave it so, then nabd.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn sleep_overrides_the_clock() -> anyhow::Result<()> {
+        let ok = json!({"type": "response", "status": "ok", "state": "idle", "hardware": {}});
+        let (address, mut packets) = fake_nabd("idle", Some(ok)).await?;
+        let test = TestApp::with_database(|settings| settings.nabd = address).await?;
+        for asleep in [true, false] {
+            let request = test
+                .request("POST", "/nabz/sleep")?
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "asleep": asleep }).to_string()))?;
+            let answer = body_json(test.send(request).await?).await?;
+            assert_eq!(answer["status"], "ok", "{answer}");
+            let override_: Option<bool> = test
+                .app
+                .db
+                .client()
+                .await?
+                .query_one("SELECT sleep_wakeup_override FROM nabclockd_config", &[])
+                .await?
+                .try_get(0)?;
+            assert_eq!(override_, Some(asleep));
+            let packet = packets.recv().await.unwrap_or_default();
+            assert_eq!(packet["type"], if asleep { "sleep" } else { "wakeup" });
+            // Then the state, asked again.
+            assert_eq!(packets.recv().await.unwrap_or_default()["type"], "gestalt");
+        }
+        Ok(())
+    }
+
+    /// nabd out of reach: an error, and the override left as it was.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn sleep_refused_changes_nothing() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let request = test
+            .request("POST", "/nabz/sleep")?
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "asleep": true }).to_string()))?;
+        let answer = test.send(request).await?;
+        assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+        let override_: Option<bool> = test
+            .app
+            .db
+            .client()
+            .await?
+            .query_one("SELECT sleep_wakeup_override FROM nabclockd_config", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(override_, None);
+        Ok(())
+    }
+
+    /// The override of the clock, as it is in the database.
+    async fn sleep_override(test: &TestApp) -> anyhow::Result<Option<bool>> {
+        Ok(test
+            .app
+            .db
+            .client()
+            .await?
+            .query_one("SELECT sleep_wakeup_override FROM nabclockd_config", &[])
+            .await?
+            .try_get(0)?)
+    }
+
+    /// Asked to sleep while forced awake, nabd out of reach: 502, and the
+    /// override put back to false, not emptied.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn sommeil_refuse_restaure_une_valeur_non_nulle() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        crate::pages::clock::ClockConfig::load(&db).await?;
+        db.execute(
+            "UPDATE nabclockd_config SET sleep_wakeup_override = false WHERE id = 1",
+            &[],
+        )
+        .await?;
+        let request = test
+            .request("POST", "/nabz/sleep")?
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "asleep": true }).to_string()))?;
+        assert_eq!(test.send(request).await?.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(sleep_override(&test).await?, Some(false));
+        Ok(())
+    }
+
+    /// nabd takes the sleep but does not answer in time (still playing):
+    /// the override stays, the rabbit falls asleep afterwards.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn sommeil_timeout_garde_le_forcage() -> anyhow::Result<()> {
+        let (address, mut packets) = fake_nabd("playing", None).await?;
+        let test = TestApp::with_database(|settings| settings.nabd = address).await?;
+        let request = test
+            .request("POST", "/nabz/sleep")?
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "asleep": true }).to_string()))?;
+        let answer = test.send(request).await?;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(packets.recv().await.unwrap_or_default()["type"], "sleep");
+        assert_eq!(sleep_override(&test).await?, Some(true));
+        Ok(())
+    }
 
     #[test]
     fn sound_paths() {

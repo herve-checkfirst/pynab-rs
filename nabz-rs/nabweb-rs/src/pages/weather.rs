@@ -33,9 +33,10 @@ const FORECAST_DAYS: [&str; 2] = ["today", "tomorrow"];
 const AIR_INDEXES: [&str; 2] = ["aqi", "pm25"];
 const AIR_VISUALS: [&str; 3] = ["always", "alert", "nothing"];
 
-/// Django's `{{ value }}` of a text column that may be NULL.
-fn or_none(value: Option<String>) -> String {
-    value.unwrap_or_else(|| "None".to_owned())
+/// A text column that may be NULL, as the card shows it: NULL is empty
+/// (Django showed "None").
+fn or_empty(value: Option<String>) -> String {
+    value.unwrap_or_default()
 }
 
 /// The weather singleton, created with the defaults of the model.
@@ -114,9 +115,12 @@ async fn render_weather(app: &App, session: &Session) -> Result<Response, AppErr
         lang: card.lang,
         csrf_token: card.csrf_token,
         config: WeatherConfig {
-            location_user_friendly: or_none(row.try_get(0)?),
+            location_user_friendly: or_empty(row.try_get(0)?),
             unit: row.try_get(1)?,
-            weather_animation_type: or_none(row.try_get(2)?),
+            // NULL: no animation, as nabz reads it (not a value of the list).
+            weather_animation_type: row
+                .try_get::<_, Option<String>>(2)?
+                .unwrap_or_else(|| "nothing".to_owned()),
             weather_frequency: row.try_get(3)?,
         },
         celsius_available: true,
@@ -287,11 +291,12 @@ pub async fn weather_rfid_data(
     html(&form, &locale)
 }
 
-pub async fn weather_rfid_serialize(
-    Form(form): Form<HashMap<String, String>>,
-) -> axum::Json<Value> {
-    let tomorrow = form.get("type").is_some_and(|day| day == "tomorrow");
-    axum::Json(json!({ "data": if tomorrow { "\u{2}" } else { "\u{1}" } }))
+pub async fn weather_rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Response {
+    match crate::pages::tags::chosen(&form, "type", &FORECAST_DAYS) {
+        Ok("tomorrow") => axum::Json(json!({ "data": "\u{2}" })).into_response(),
+        Ok(_) => axum::Json(json!({ "data": "\u{1}" })).into_response(),
+        Err(refused) => refused.into_response(),
+    }
 }
 
 struct AirConfig {
@@ -319,10 +324,11 @@ async fn ensure_air(db: &Client) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Django's `{{ value }}` of a JSON column: a text as it is, NULL as None.
-fn python_text(value: Option<Value>) -> String {
+/// A JSON column as the card shows it: a text as it is, NULL as empty
+/// (Django showed "None": no station found yet).
+fn json_text(value: Option<Value>) -> String {
     match value {
-        None | Some(Value::Null) => "None".to_owned(),
+        None | Some(Value::Null) => String::new(),
         Some(Value::String(text)) => text,
         Some(other) => other.to_string(),
     }
@@ -350,9 +356,9 @@ async fn render_air(app: &App, session: &Session) -> Result<Response, AppError> 
         lang: card.lang,
         csrf_token: card.csrf_token,
         config: AirConfig {
-            localisation: python_text(row.try_get(0)?),
-            index_airquality: or_none(row.try_get(1)?),
-            visual_airquality: or_none(row.try_get(2)?),
+            localisation: json_text(row.try_get(0)?),
+            index_airquality: or_empty(row.try_get(1)?),
+            visual_airquality: or_empty(row.try_get(2)?),
         },
         weather_city,
     };
@@ -487,6 +493,28 @@ mod tests {
         Ok(format!("http://{address}"))
     }
 
+    /// An animation NULL (a base of pynab) is no animation, as nabz reads
+    /// it: the card says the weather is off and selects « nothing ».
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn animation_nulle_resume_eteint() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        body_text(test.get("/nabweatherd/settings").await?).await?;
+        let db = test.app.db.client().await?;
+        db.execute(
+            "UPDATE nabweatherd_config SET weather_animation_type = NULL, weather_frequency = 0",
+            &[],
+        )
+        .await?;
+        let card = body_text(test.get("/nabweatherd/settings").await?).await?;
+        assert!(
+            card.contains("<option value=\"nothing\" selected>"),
+            "{card}"
+        );
+        assert!(card.contains("<span class=\"tag\">arrêté</span>"), "{card}");
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn search_and_save_a_place() -> anyhow::Result<()> {
@@ -507,10 +535,13 @@ mod tests {
         ];
         let card = body_text(test.post_form("/nabweatherd/settings", &fields).await?).await?;
         assert!(
-            card.contains("value=\"L&#39;Haÿ-les-Roses - Île-de-France (94) - FR\""),
+            card.contains("<p class=\"note\">L&#39;Haÿ-les-Roses - Île-de-France (94) - FR</p>"),
             "{card}"
         );
-        assert!(card.contains("<option value=\"rain_only\" selected>"));
+        assert!(
+            card.contains("<option value=\"rain_only\" selected>"),
+            "{card}"
+        );
         let db = test.app.db.client().await?;
         let row = db
             .query_one("SELECT location, unit FROM nabweatherd_config", &[])
@@ -561,7 +592,10 @@ mod tests {
         crate::db::set_locale(&db, "en_US").await?;
         let card = body_text(test.get("/nabairqualityd/settings").await?).await?;
         assert!(card.contains("Closest station to Paris 14."), "{card}");
-        assert!(card.contains("value=\"None\""), "{card}");
+        // No station yet: said in words, never Python's None.
+        assert!(card.contains("<span class=\"data\">—</span>"), "{card}");
+        assert!(card.contains("No measurement yet"), "{card}");
+        assert!(!card.contains("None"), "{card}");
         db.execute(
             "UPDATE nabairqualityd_config SET localisation = '\"Paris\"'",
             &[],
@@ -572,7 +606,7 @@ mod tests {
                 .await?,
         )
         .await?;
-        assert!(card.contains("value=\"Paris\""), "{card}");
+        assert!(card.contains("<span class=\"data\">Paris</span>"), "{card}");
         assert!(card.contains("<option value=\"pm25\" selected>"), "{card}");
         let tag = body_text(test.get("/nabweatherd/rfid-data?data=%02").await?).await?;
         assert!(tag.contains("value=\"tomorrow\" checked"), "{tag}");

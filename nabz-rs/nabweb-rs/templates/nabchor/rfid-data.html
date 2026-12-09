@@ -1,14 +1,13 @@
-{#- Data of a tag of the application nabchor (new in nabweb-rs, pages/choreographies.rs): the saved choreography it plays. #}
-<!-- {{ lang.t("Choreography") }} -->
-{{ lang.t("When Nabaztag sees that NFC tag, it plays the choreography chosen below (Choreographies page).") }}
-<p>
+{#- The data of a tag of the application nabchor (NFC tags page; new in nabweb-rs,
+    pages/choreographies.rs): the saved choreography it plays. #}
+<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it plays the choreography chosen below (Choreographies page).") }}</p>
 {% if saved.is_empty() %}
-<div class="alert alert-warning">{{ lang.t("No choreography saved yet.") }} <a href="/choreographies/">{{ lang.t("Choreographies") }}</a></div>
+<p class="alert warn">{{ lang.t("No choreography saved yet.") }} <a href="/choreographies/">{{ lang.t("Choreographies") }}</a></p>
 {% else %}
-<div class="form-group row">
-  <label for="nabchor_name" class="col-6 col-form-label">{{ lang.t("Choreography:") }}</label>
-  <div class="col-6">
-    <select id="nabchor_name" name="nabchor_name" class="form-control">
+<div class="setting">
+  <div><label for="nabchor_name">{{ lang.t("Choreography") }}</label></div>
+  <div class="field">
+    <select id="nabchor_name" name="nabchor_name">
       {% for (name, title, chosen) in saved %}
       <option value="{{ name }}"{% if *chosen %} selected{% endif %}>{{ title }}</option>
       {% endfor %}

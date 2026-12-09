@@ -1,575 +1,142 @@
-{#- Port of nabweb/templates/nabweb/rfid/index.html. #}
+{#- The NFC tags page (pages/rfid.rs): read a tag put on the nose of the rabbit, choose its
+    picture and its application, fill the data of the application (rows that the application
+    answers, GET /<app>/rfid-data), then write the tag, or have the rabbit remember a tag it
+    cannot write. The behaviour is in nabz.js ("NFC tags page"); the texts it shows are the
+    data-text-* of the section, translated here. Below, shutting the rabbit down with a tag. #}
 {% extends "base.html" %}
-{% block subtitle %}{{ page.lang.t("NFC") }}{% endblock %}
+{% block subtitle %}{{ page.lang.t("NFC tags") }}{% endblock %}
 {% block content %}
-  <div class="modal" tabindex="-1" role="dialog" id="foreignDataWarningModal">
-    <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">{{ page.lang.t("Tag with foreign data") }}</h5>
+  <div class="page-head">
+    <h1>{{ page.lang.t("NFC tags") }}</h1>
+    <p class="note">{{ page.lang.t("To be used by applications, NFC tags (including Violet's ztamp:s) must be configured.") }}</p>
+  </div>
+
+  <section class="section" id="tag" data-fields
+           data-text-supported="{{ page.lang.pt("tag", "Supported") }}"
+           data-text-foreign="{{ page.lang.pt("tag", "Supported, with unknown data") }}"
+           data-text-not-writable="{{ page.lang.t("Cannot be written") }}"
+           data-text-remembered="{{ page.lang.t("Remembered by the rabbit") }}"
+           data-text-unknown-response="{{ page.lang.pt("tag", "Unknown response: ") }}"
+           data-text-remember-ok="{{ page.lang.t("Tag remembered by the rabbit.") }}"
+           data-text-forget-ok="{{ page.lang.t("The rabbit forgot this tag.") }}"
+           data-text-foreign-question="{{ page.lang.t("Tag with foreign data") }}"
+           data-text-foreign-note="{{ page.lang.t("This tag holds unknown data. Replace it?") }}">
+    <h2>{{ page.lang.t("Configure a tag") }}</h2>
+    {% if let Some(error) = rfid_error %}
+      <p class="alert bad" role="alert">{{ error }}</p>
+    {% else if !rfid_available %}
+      <p class="alert bad" role="alert">{{ page.lang.t("No NFC or RFID reader detected: tags cannot be read.") }}</p>
+    {% else %}
+      <p class="note intro" data-help="read">{{ page.lang.t("Press Read a tag, then put a tag on the rabbit's nose when it turns red.") }}</p>
+      <p class="note intro" data-help="write" hidden>{{ page.lang.t("Choose what the tag does, press Write tag, then put the tag on the rabbit's nose again until the confirmation.") }}</p>
+    {% endif %}
+    <div class="form-actions left">
+      <button type="button" class="btn primary" data-tag-read data-label-again="{{ page.lang.t("Read another tag") }}"{% if rfid_error.is_some() || !rfid_available %} disabled{% endif %}>{{ page.lang.t("Read a tag") }}</button>
+    </div>
+
+    <div role="status">
+      <div class="alert bad" data-message="read-timeout" hidden>
+        <p>{{ page.lang.pt("tag", "No tag was detected.") }}</p>
+        <p>{{ page.lang.t_html("Nabaztag:tag original RFID reader only supports ISO/IEC 14443 type B tags and the new NFC board supports also Type 2 tag. If you use the original RFID board, make sure the reader is not too close from the Raspberry Pi (add some cardboard as mentioned in <a target='_blank' href='https://www.instructables.com/id/Installation-De-La-Carte-TagTagTag-Pour-Nabaztagta/' rel='noopener noreferrer'>tutorial</a>).") }}</p>
+      </div>
+      <p class="alert bad" data-message="read-error" hidden></p>
+    </div>
+
+    <div data-tag hidden>
+      <form id="tag-form">
+        <input type="hidden" name="tech">
+        <input type="hidden" name="uid">
+        <input type="hidden" name="data">
+        <dl class="facts">
+          <dt>{{ page.lang.t("Technology") }}</dt><dd data-tag-tech></dd>
+          <dt>{{ page.lang.t("UID") }}</dt><dd data-tag-uid></dd>
+          <dt>{{ page.lang.pt("tag", "Status") }}</dt><dd class="text" data-tag-status></dd>
+        </dl>
+        <div class="setting">
+          <div>
+            <label for="tag-picture">{{ page.lang.t("Picture") }}</label>
+            <p class="note">{{ page.lang.t("The drawing printed on the tag.") }}</p>
+          </div>
+          <div class="field">
+            <select id="tag-picture" name="picture">
+              <option value="30">{{ page.lang.t("NFC Tag Blue") }}</option>
+              <option value="31">{{ page.lang.t("NFC Tag Violet") }}</option>
+              <option value="32">{{ page.lang.t("NFC Tag Red") }}</option>
+              <option value="33">{{ page.lang.t("NFC Tag Orange") }}</option>
+              <option disabled>──────────</option>
+              <option value="255">{{ page.lang.t("Unknown") }}</option>
+              <option disabled>──────────</option>
+              <option value="1">{{ page.lang.t("Violet Rabbit") }}</option>
+              <option value="2">{{ page.lang.t("Blue note") }}</option>
+              <option value="3">{{ page.lang.t("Red heart") }}</option>
+              <option value="4">{{ page.lang.t("Orange apple") }}</option>
+              <option value="5">{{ page.lang.t("Orange teacup") }}</option>
+              <option value="6">{{ page.lang.t("Violet rocket") }}</option>
+              <option value="7">{{ page.lang.t("Green cabbage") }}</option>
+              <option value="8">{{ page.lang.t("Blue dog") }}</option>
+              <option value="9">{{ page.lang.t("Red flower") }}</option>
+              <option value="10">{{ page.lang.t("Green snail") }}</option>
+              <option value="11">{{ page.lang.t("Yellow smile") }}</option>
+              <option value="12">{{ page.lang.t("Yellow gift") }}</option>
+              <option value="13">{{ page.lang.t("Green bike") }}</option>
+              <option value="14">{{ page.lang.t("Violet key") }}</option>
+              <option value="15">{{ page.lang.t("Blue can") }}</option>
+              <option disabled>──────────</option>
+              <option value="16">{{ page.lang.t("Dark moderate green") }}</option>
+              <option value="17">{{ page.lang.t("Grayish blue") }}</option>
+              <option value="18">{{ page.lang.t("Vivid orange") }}</option>
+              <option value="19">{{ page.lang.t("Bright yellow") }}</option>
+              <option value="20">{{ page.lang.t("Dark cyan") }}</option>
+              <option value="21">{{ page.lang.t("Vivid pink") }}</option>
+              <option value="22">{{ page.lang.t("Pure yellow") }}</option>
+              <option value="23">{{ page.lang.t("Darker vivid orange") }}</option>
+              <option disabled>──────────</option>
+              <option value="24">{{ page.lang.t("Nanoztag kiwi") }}</option>
+              <option value="25">{{ page.lang.t("Nanoztag azur") }}</option>
+              <option value="26">{{ page.lang.t("Nanoztag black") }}</option>
+            </select>
+            <img class="picture" src="/static/nabweb/ztamps/255.jpg" data-picture-of="picture" data-picture-src="/static/nabweb/ztamps/{}.jpg" width="64" height="64" alt="">
+          </div>
         </div>
-        <div class="modal-body">
-          {{ page.lang.t("This tag has foreign data. Are you sure you want to replace this data?") }}
+        <div class="setting">
+          <div>
+            <label for="tag-app">{{ page.lang.t("Application") }}</label>
+            <p class="note">{{ page.lang.t("What the rabbit does when the tag is put on its nose.") }}</p>
+          </div>
+          <div class="field">
+            <select id="tag-app" name="app">
+              <option value="255" data-url="">{{ page.lang.t("None") }}</option>
+              {% for (app, name) in rfid_services %}
+              <option value="{{ app }}" data-url="/{{ app }}/rfid-data">{{ page.lang.t(name) }}</option>
+              {% endfor %}
+              <option value="nabchor" data-url="/nabchor/rfid-data">{{ page.lang.t("Choreography") }}</option>
+              <option value="nabshutdown" data-url="/nabshutdown/rfid-data">{{ page.lang.t("Shut down the rabbit") }}</option>
+            </select>
+          </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-danger confirmed-write-button" data-dismiss="modal">{{ page.lang.t("Yes") }}</button>
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">{{ page.lang.t("No") }}</button>
-        </div>
+      </form>
+      {#- The rows of the application chosen (its fragment), sent to it before writing. #}
+      <form id="tag-app-form"></form>
+
+      <div role="status">
+        <p class="alert info" data-message="remember-help" hidden>{{ page.lang.t("This tag cannot be written: the rabbit can remember it instead, by its identifier.") }}</p>
+        <p class="alert bad" data-message="write-timeout" hidden>{{ page.lang.t("This tag was not detected. To write it, press Write tag and put it on the rabbit's nose again when it turns red. To write another tag, press Read another tag first.") }}</p>
+        <p class="alert bad" data-message="write-error" hidden></p>
+        <p class="alert ok" data-message="write-ok" hidden>{{ page.lang.t("Tag was successfully configured.") }}</p>
+        <p class="alert ok" data-message="remember-ok" hidden></p>
+        <p class="alert bad" data-message="remember-error" hidden></p>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn danger" data-tag-forget hidden>{{ page.lang.t("Forget") }}</button>
+        <button type="button" class="btn" data-tag-remember hidden>{{ page.lang.t("Remember on the rabbit") }}</button>
+        <button type="button" class="btn primary" data-tag-write hidden>{{ page.lang.t("Write tag") }}</button>
       </div>
     </div>
-  </div>
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card">
-        <div class="card-header">
-          <h5 class="card-title">{{ page.lang.t("NFC") }}</h5>
-        </div>
-        <div class="card-body">
-          {% if let Some(error) = rfid_error %}
-            <div class="alert alert-danger" role="alert">
-              {{ error }}
-            </div>
-          {% else %}
-            {% if rfid_available %}
-              <span class="help-init">
-                <p>{{ page.lang.t("To be used by applications, NFC tags (including Violet's ztamp:s) must be configured.") }}</p>
-                <p>{{ page.lang.t("To configure an NFC tag, start with pressing the button below and then when your Nabaztag's nose turns red, put a tag under it.") }}</p>
-              </span>
-              <span class="help-read d-none">
-                <p>{{ page.lang.t("Edit the configuration, then press <kbd class=\"btn-danger\">Write tag</kbd> button below and put the tag under your Nabaztag's red nose until you see a confirmation message.") }}</p>
-              </span>
-              <div class="alert alert-danger read-error d-none" role="alert"></div>
-              <div class="alert alert-danger read-timeout d-none" role="alert">
-                <p>{{ page.lang.t("No tag was detected.") }}</p>
-                <p>{{ page.lang.t("Nabaztag:tag original RFID reader only supports ISO/IEC 14443 type B tags and the new NFC board supports also Type 2 tag. If you use the original RFID board, make sure the reader is not too close from the Raspberry Pi (add some cardboard as mentioned in <a target='_blank' href='https://www.instructables.com/id/Installation-De-La-Carte-TagTagTag-Pour-Nabaztagta/' rel='noopener noreferrer'>tutorial</a>).") }}</p>
-              </div>
-              <div class="alert alert-danger write-error d-none" role="alert"></div>
-              <div class="alert alert-danger write-timeout d-none" role="alert">
-                <p>{{ page.lang.t("This tag was not detected. To write it, click the 'Write tag' button and put it again under your Nabaztag's nose when it turns red. If you want to write another tag, click 'Configure' button first.") }}</p>
-              </div>
-              <div class="alert alert-success write-ok d-none" role="alert">
-                <p>{{ page.lang.t("Tag was successfully configured.") }}</p>
-              </div>
-              <div class="alert alert-info remember-help d-none" role="alert">{{ page.lang.t("This tag cannot be written: the rabbit can remember it instead, by its identifier.") }}</div>
-              <div class="alert alert-success remember-ok d-none" role="alert"></div>
-              <div class="alert alert-danger remember-error d-none" role="alert"></div>
-              <div class="read-ok d-none">
-                <form onsubmit="event.preventDefault();" class="configure-form">
-                  <div class="form-group row">
-                    <label for="staticTech" class="col-sm-2 col-form-label">Technology</label>
-                    <div class="col-sm-10">
-                      <input type="text" readonly class="form-control-plaintext" id="staticTech" name="tech" value="">
-                    </div>
-                    <label for="staticUID" class="col-sm-2 col-form-label">UID</label>
-                    <div class="col-sm-10">
-                      <input type="text" readonly class="form-control-plaintext" id="staticUID" name="uid" value="">
-                    </div>
-                    <label for="staticStatus" class="col-sm-2 col-form-label">{{ page.lang.t("Status") }}</label>
-                    <div class="col-sm-10">
-                      <input type="text" readonly class="form-control-plaintext" id="staticStatus" value="">
-                    </div>
-                  </div>
-					  <div class="form-group row supported-rfid-form d-none">
-                    <label for="rfidPicture" class="col-sm-2 col-form-label">{{ page.lang.t("Picture") }}</label>
-                    <div class="col-sm-6">
-                      <select class="form-control form-control-sm" id="rfidPicture" name="picture">
-                        <option value="30">{{ page.lang.t("NFC Tag Blue") }}</option>
-                        <option value="31">{{ page.lang.t("NFC Tag Violet") }}</option>
-                        <option value="32">{{ page.lang.t("NFC Tag Red") }}</option>
-                        <option value="33">{{ page.lang.t("NFC Tag Orange") }}</option>
-                        <option disabled>──────────</option>
-                        <option value="255">{{ page.lang.t("Unknown") }}</option>
-                        <option disabled>──────────</option>
-                        <option value="1">{{ page.lang.t("Violet Rabbit") }}</option>
-                        <option value="2">{{ page.lang.t("Blue note") }}</option>
-                        <option value="3">{{ page.lang.t("Red heart") }}</option>
-                        <option value="4">{{ page.lang.t("Orange apple") }}</option>
-                        <option value="5">{{ page.lang.t("Orange teacup") }}</option>
-                        <option value="6">{{ page.lang.t("Violet rocket") }}</option>
-                        <option value="7">{{ page.lang.t("Green cabbage") }}</option>
-                        <option value="8">{{ page.lang.t("Blue dog") }}</option>
-                        <option value="9">{{ page.lang.t("Red flower") }}</option>
-                        <option value="10">{{ page.lang.t("Green snail") }}</option>
-                        <option value="11">{{ page.lang.t("Yellow smile") }}</option>
-                        <option value="12">{{ page.lang.t("Yellow gift") }}</option>
-                        <option value="13">{{ page.lang.t("Green bike") }}</option>
-                        <option value="14">{{ page.lang.t("Violet key") }}</option>
-                        <option value="15">{{ page.lang.t("Blue can") }}</option>
-                        <option disabled>──────────</option>
-                        <option value="16">{{ page.lang.t("Dark moderate green") }}</option><!-- #60B240 -->
-                        <option value="17">{{ page.lang.t("Grayish blue") }}</option><!-- #BABEC1 -->
-                        <option value="18">{{ page.lang.t("Vivid orange") }}</option><!-- #F8A31C ou #FAA21C -->
-                        <option value="19">{{ page.lang.t("Bright yellow") }}</option><!-- #DDD83C ou #DED93A -->
-                        <option value="20">{{ page.lang.t("Dark cyan") }}</option><!-- #0087AB -->
-                        <option value="21">{{ page.lang.t("Vivid pink") }}</option><!-- #DA0E83 -->
-                        <option value="22">{{ page.lang.t("Pure yellow") }}</option><!-- #FFF200 -->
-                        <option value="23">{{ page.lang.t("Darker vivid orange") }}</option><!-- #F36E20 -->
-                        <option disabled>──────────</option>
-                        <option value="24">{{ page.lang.t("Nanoztag kiwi") }}</option>
-                        <option value="25">{{ page.lang.t("Nanoztag azur") }}</option>
-                        <option value="26">{{ page.lang.t("Nanoztag black") }}</option>
-                      </select>
-                    </div>
-                    <div class="col-sm-4">
-                      <img class="img-thumbnail m-3" id="rfidPictureImage" src="/static/nabweb/ztamps/255.jpg" width="100" height="100"/>
-                    </div>
-                  </div>
-                  <div class="form-group row supported-rfid-form d-none">
-                    <label for="rfidApplication" class="col-sm-2 col-form-label"><b>{{ page.lang.t("Application") }}</b></label>
-                    <div class="col-sm-6">
-                      <select class="form-control form-control-sm" id="rfidApplication" name="app">
-                        <option value="255"}>{{ page.lang.t("None") }}</option>
-                        {% for (app, name) in rfid_services %}
-                        <option value="{{ app }}">{{ page.lang.t(name) }}</option>
-                        {% endfor %}
-                        <option value="nabchor">{{ page.lang.t("Choreography") }}</option>
-                        <option value="nabshutdown">{{ page.lang.t("Shut down the rabbit") }}</option>
-                      </select>
-                    </div>
-                  </div>
-                  <input type="hidden" name="data" value=""/>
-                </form>
-                <form onsubmit="event.preventDefault();" class="rfid-data-form supported-rfid-form d-none">
-                  {% for (app, name) in rfid_services %}
-                    <div class="rfid-application-data" data-application="{{ app }}" data-url="/{{ app }}/rfid-data"></div>
-                  {% endfor %}
-                  <div class="rfid-application-data" data-application="nabchor" data-url="/nabchor/rfid-data"></div>
-                  <div class="rfid-application-data" data-application="nabshutdown" data-url="/nabshutdown/rfid-data"></div>
-                </form>
-              </div>
-            {% else %}
-              <div class="alert alert-danger" role="alert">
-                {{ page.lang.t("NFC or RFID support is not available (no reader detected)") }}
-              </div>
-            {% endif %}
-          {% endif %}
-        </div>
-        <div class="card-footer">
-          {% if rfid_available %}
-            <button type="submit" class="btn btn-primary configure-tag-button"><span class="first-tag">{{ page.lang.t("Configure tag") }}</span><span class="another-tag d-none">{{ page.lang.t("Configure another tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-            <button type="submit" class="btn btn-danger write-tag-button float-right d-none"><span class="first-tag">{{ page.lang.t("Write tag") }}</span><span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-            <button type="button" class="btn btn-secondary remember-tag-button float-right mr-2 d-none">{{ page.lang.t("Remember on the rabbit") }}<span class="spinner d-none"> <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span></span></button>
-            <button type="button" class="btn btn-outline-secondary forget-tag-button float-right mr-2 d-none">{{ page.lang.t("Forget") }}</button>
-          {% else %}
-            <button type="submit" class="btn btn-primary configure-tag-button disabled">{{ page.lang.t("Configure tag") }}</button>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-  </div>
-  {% if rfid_available %}
-    <script type="text/javascript">
-      $(function() {
-        var configureBtn = $(".configure-tag-button");
-        var rfidPictureSelect = $("#rfidPicture");
-        var writeBtn = $(".write-tag-button");
+  </section>
 
-        function initState() {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").addClass("d-none");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").removeClass("d-none");
-          configureBtn.find(".another-tag").addClass("d-none");
-          writeBtn.addClass("d-none");
-          $(".help-init").removeClass("d-none");
-          $(".help-read").addClass("d-none");
-          $(".configure-form").addClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function readTimeoutState() {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").removeClass("d-none");
-          $(".read-ok").addClass("d-none");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").removeClass("d-none");
-          configureBtn.find(".another-tag").addClass("d-none");
-          $(".help-init").removeClass("d-none");
-          $(".help-read").addClass("d-none");
-          $(".configure-form").addClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function readErrorState(message) {
-          $(".read-error").removeClass("d-none");
-          $(".read-error").text(message);
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").addClass("d-none");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").removeClass("d-none");
-          configureBtn.find(".another-tag").addClass("d-none");
-          $(".help-init").removeClass("d-none");
-          $(".help-read").addClass("d-none");
-          $(".configure-form").addClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function readOkState() {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").removeClass("d-none");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").addClass("d-none");
-          configureBtn.find(".another-tag").removeClass("d-none");
-          $(".help-init").addClass("d-none");
-          $(".help-read").removeClass("d-none");
-          $(".configure-form").removeClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function writeErrorState(message) {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").removeClass("d-none");
-          writeBtn.removeClass("disabled");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").addClass("d-none");
-          configureBtn.find(".another-tag").removeClass("d-none");
-          $(".help-init").addClass("d-none");
-          $(".help-read").removeClass("d-none");
-          $(".configure-form").removeClass("disabled");
-          $(".write-error").removeClass("d-none");
-          $(".write-error").text(message);
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function writeTimeoutState() {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").removeClass("d-none");
-          writeBtn.removeClass("disabled");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").addClass("d-none");
-          configureBtn.find(".another-tag").removeClass("d-none");
-          $(".help-init").addClass("d-none");
-          $(".help-read").removeClass("d-none");
-          $(".configure-form").addClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").removeClass("d-none");
-          $(".write-ok").addClass("d-none");
-        }
-        function writeOkState() {
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".read-ok").removeClass("d-none");
-          writeBtn.removeClass("disabled");
-          configureBtn.removeClass("disabled");
-          configureBtn.find(".first-tag").addClass("d-none");
-          configureBtn.find(".another-tag").removeClass("d-none");
-          $(".help-init").addClass("d-none");
-          $(".help-read").removeClass("d-none");
-          $(".configure-form").removeClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").removeClass("d-none");
-        }
-        function setupForm(rfidEvent) {
-          $("#staticUID").val(rfidEvent.uid);
-          $("#staticTech").val(rfidEvent.tech);
-          var status;
-          var supported = false;
-          var foreignDataAlert = false;
-          if (rfidEvent.support == "formatted") {
-            if (rfidEvent.locked) {
-              status = "{{ page.lang.t("Supported (but read-only)") }}";
-            } else {
-              status = "{{ page.lang.t("Supported") }}";
-            }
-            supported = true;
-          } else if (rfidEvent.support == "empty") {
-            status = "{{ page.lang.t("Supported") }}";
-            supported = true;
-          } else if (rfidEvent.support == "foreign-data") {
-            status = "{{ page.lang.t("Supported (but with unknown data)") }}";
-            supported = true;
-            foreignDataAlert = true;
-          } else if (rfidEvent.support == "locked") {
-            status = "{{ page.lang.t("Locked (cannot be used)") }}";
-          } else if (rfidEvent.support == "unknown") {
-            status = "{{ page.lang.t("Unsupported PICC (file a GitHub issue with UID to see if support can be added)") }}";
-          }
-          if (supported) {
-            writeBtn.removeClass("d-none");
-            $(".supported-rfid-form").removeClass("d-none");
-            if (rfidEvent.locked) {
-              writeBtn.addClass("disabled");
-            } else {
-              writeBtn.removeClass("disabled");
-            }
-            if (rfidEvent.picture && $("#rfidPicture option[value=" + rfidEvent.picture + "]").length > 0) {
-              $("#rfidPicture").val(rfidEvent.picture);
-              $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + rfidEvent.picture + ".jpg");
-            } else {
-              $("#rfidPicture").val(255);
-              $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/255.jpg");
-            }
-            $(".rfid-application-data").empty();
-            if (rfidEvent.app) {
-              $("#rfidApplication").val(rfidEvent.app);
-              getRFIDDataForm(rfidEvent.data, rfidEvent.uid);
-            } else {
-              $("#rfidApplication").val(255);
-            }
-          } else {
-            $(".supported-rfid-form").addClass("d-none");
-          }
-          if (foreignDataAlert) {
-            writeBtn.data("foreignDataAlert", true);
-          } else {
-            writeBtn.data("foreignDataAlert", false);
-          }
-          $("#staticStatus").val(status);
-        }
-
-        configureBtn.on("click", function() {
-          initState();
-          configureBtn.addClass("disabled");
-          configureBtn.find(".spinner").removeClass("d-none");
-          $.ajax({
-            url: "/rfid/read",
-            beforeSend: function (xhr, settings) {
-              xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
-            },
-            dataType: 'json',
-            type: "POST",
-            success: function (data) {
-              configureBtn.find(".spinner").addClass("d-none");
-              if (data.status == "timeout") {
-                  readTimeoutState();
-              } else if (data.status == "error") {
-                  readErrorState(data.message);
-              } else if (data.status == "ok") {
-                  readOkState();
-                  setupForm(data.event);
-              } else {
-                  readErrorState("{{ page.lang.t("Unknown response: ") }}" + data.status);
-              }
-            },
-            error: function (error) {
-              configureBtn.find(".spinner").addClass("d-none");
-              readErrorState("{{ page.lang.t("An unknown server error occurred") }}");
-            }
-          });
-        });
-        rfidPictureSelect.on("change", function() {
-          $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + rfidPictureSelect.val() + ".jpg");
-        });
-        function write_tag() {
-          configureBtn.addClass("disabled");
-          writeBtn.addClass("disabled");
-          $(".read-error").addClass("d-none");
-          $(".read-timeout").addClass("d-none");
-          $(".configure-form").addClass("disabled");
-          $(".write-error").addClass("d-none");
-          $(".write-timeout").addClass("d-none");
-          $(".write-ok").addClass("d-none");
-          writeBtn.find(".spinner").removeClass("d-none");
-          var newRFIDApp = $("#rfidApplication").val();
-          var newRFIDAppDiv = $(".rfid-application-data[data-application=" + newRFIDApp + "]");
-          if (newRFIDAppDiv.length > 0) {
-            newRFIDData = $(".rfid-data-form").serialize();
-            $.ajax({
-              url: newRFIDAppDiv.data('url'),
-              beforeSend: function (xhr, settings) {
-                xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
-              },
-              dataType: 'json',
-              type: "POST",
-              data: newRFIDData,
-              success: function (result) {
-                $(".configure-form input[name='data']").val(result.data);
-                do_write_tag();
-              },
-              error: function () {
-                writeBtn.find(".spinner").addClass("d-none");
-                writeErrorState("{{ page.lang.t("An unknown server error occurred") }}");
-              }
-            });
-          } else {
-            $(".configure-form input[name='data']").val("");
-            do_write_tag();
-          }
-        }
-        function do_write_tag() {
-          postData = $(".configure-form").serialize();
-          $.ajax({
-            url: "/rfid/write",
-            beforeSend: function (xhr, settings) {
-              xhr.setRequestHeader("X-CSRFToken", "{{ page.csrf_token }}");
-            },
-            dataType: 'json',
-            type: "POST",
-            data: postData,
-            success: function (data) {
-              writeBtn.find(".spinner").addClass("d-none");
-              if (data.status == "timeout") {
-                  writeTimeoutState();
-              } else if (data.status == "error") {
-                  writeErrorState(data.message);
-              } else if (data.status == "ok") {
-                  writeOkState();
-              } else {
-                  writeErrorState("{{ page.lang.t("Unknown response: ") }}" + data.status);
-              }
-            },
-            error: function () {
-              writeBtn.find(".spinner").addClass("d-none");
-              writeErrorState("{{ page.lang.t("An unknown server error occurred") }}");
-            }
-          });
-        }
-        writeBtn.on("click", function() {
-          if (writeBtn.data("foreignDataAlert")) {
-            $('#foreignDataWarningModal').modal();
-          } else {
-            write_tag();
-          }
-        });
-        $(".confirmed-write-button").on("click", function() {
-          write_tag();
-        });
-        function getRFIDDataForm(data, uid) {
-          var val = $("#rfidApplication").val();
-          var div = $(".rfid-application-data[data-application=" + val + "]");
-          if (div.length > 0) {
-            var url = div.data("url");
-            var dataArg = "data=" + encodeURIComponent(data)+"&uid=" + encodeURIComponent(document.getElementById("staticUID").value);
-            $.get(url, dataArg, function(html) {
-              div.html(html);
-            });
-          }
-        }
-        $("#rfidApplication").on("change", function() {
-          $(".rfid-application-data").empty();
-          getRFIDDataForm("");
-        });
-      });
-    </script>
-    <script type="text/javascript">
-      // Tags remembered by the rabbit (pynab #419): a tag that cannot be
-      // written gets its application, picture and data from a file of the
-      // rabbit, by its uid (POST /rfid/remember, /rfid/forget).
-      $(function() {
-        var rememberBtn = $(".remember-tag-button");
-        var forgetBtn = $(".forget-tag-button");
-        var csrf = "{{ page.csrf_token }}";
-        var rememberedText = "{{ page.lang.t("Remembered by the rabbit") }}";
-        var notWritableText = "{{ page.lang.t("Cannot be written") }}";
-        function hideRemember() {
-          rememberBtn.addClass("d-none");
-          forgetBtn.addClass("d-none");
-          $(".remember-help, .remember-ok, .remember-error").addClass("d-none");
-        }
-        function showResult(ok, message) {
-          $(".remember-ok, .remember-error").addClass("d-none");
-          $(ok ? ".remember-ok" : ".remember-error").text(message).removeClass("d-none");
-        }
-        // The form of the chosen application, if it has one.
-        function dataDiv() {
-          return $(".rfid-application-data[data-application=" + $("#rfidApplication").val() + "]");
-        }
-        // The application's own form, with the tag's data (getRFIDDataForm
-        // of the page, which is out of reach here).
-        function loadDataForm(data) {
-          var div = dataDiv();
-          $(".rfid-application-data").empty();
-          if (div.length > 0) {
-            $.get(div.data("url"), {data: data || "", uid: $("#staticUID").val()}, function(html) {
-              div.html(html);
-            });
-          }
-        }
-        $(document).ajaxSend(function(event, xhr, settings) {
-          if (settings.url == "/rfid/read") {
-            hideRemember();
-          }
-        });
-        $(document).ajaxSuccess(function(event, xhr, settings, answer) {
-          if (settings.url != "/rfid/read" || !answer || answer.status != "ok") {
-            return;
-          }
-          var tag = answer.event;
-          var writable = (tag.support == "formatted" || tag.support == "empty" || tag.support == "foreign-data") && !tag.locked;
-          rememberBtn.removeClass("d-none");
-          if (!writable) {
-            // Not "cannot be used": the rabbit can remember it.
-            $("#staticStatus").val(notWritableText);
-          }
-          if (tag.remembered) {
-            forgetBtn.removeClass("d-none");
-            $("#staticStatus").val($("#staticStatus").val() + " – " + rememberedText);
-          }
-          if (!writable) {
-            // The page hides the form of a tag it cannot write: shown, for
-            // the rabbit to remember.
-            $(".remember-help").removeClass("d-none");
-            $(".supported-rfid-form").removeClass("d-none");
-            var picture = tag.picture != null && $("#rfidPicture option[value=" + tag.picture + "]").length > 0 ? tag.picture : 255;
-            $("#rfidPicture").val(picture);
-            $("#rfidPictureImage").attr("src", "/static/nabweb/ztamps/" + picture + ".jpg");
-            $("#rfidApplication").val(tag.app || 255);
-            loadDataForm(tag.data);
-          }
-        });
-        function rememberDone() {
-          rememberBtn.prop("disabled", false).find(".spinner").addClass("d-none");
-        }
-        function post(url, data, done) {
-          $.ajax({
-            url: url, type: "POST", dataType: "json", data: data,
-            beforeSend: function(xhr) { xhr.setRequestHeader("X-CSRFToken", csrf); },
-            success: done,
-            error: function(xhr) {
-              rememberDone();
-              var answer = xhr.responseJSON;
-              showResult(false, answer && answer.message ? answer.message : "{{ page.lang.t("An unknown server error occurred") }}");
-            }
-          });
-        }
-        function remember() {
-          var answered = function(answer) {
-            rememberDone();
-            if (answer.status == "ok") {
-              forgetBtn.removeClass("d-none");
-              showResult(true, "{{ page.lang.t("Tag remembered by the rabbit.") }}");
-            } else {
-              showResult(false, answer.message);
-            }
-          };
-          rememberBtn.prop("disabled", true).find(".spinner").removeClass("d-none");
-          var div = dataDiv();
-          if (div.length > 0) {
-            post(div.data("url"), $(".rfid-data-form").serialize(), function(result) {
-              $(".configure-form input[name='data']").val(result.data);
-              post("/rfid/remember", $(".configure-form").serialize(), answered);
-            });
-          } else {
-            $(".configure-form input[name='data']").val("");
-            post("/rfid/remember", $(".configure-form").serialize(), answered);
-          }
-        }
-        rememberBtn.on("click", remember);
-        forgetBtn.on("click", function() {
-          post("/rfid/forget", {uid: $("#staticUID").val()}, function(answer) {
-            if (answer.status == "ok") {
-              forgetBtn.addClass("d-none");
-              showResult(true, "{{ page.lang.t("The rabbit forgot this tag.") }}");
-            } else {
-              showResult(false, answer.message);
-            }
-          });
-        });
-        $("#rfidApplication").on("change", function() {
-          if (!$(".remember-help").hasClass("d-none")) {
-            loadDataForm("");
-          }
-        });
-      });
-    </script>
-  {% endif %}
+  <section class="section" id="shutdown-tag">
+    <h2>{{ page.lang.t("Shut the rabbit down with a tag") }}</h2>
+    <p class="note intro">{{ page.lang.t("To unplug the rabbit without damaging its SD card, first shut it down with an NFC tag.") }}</p>
+    <p class="note">{{ page.lang.t_html("Above, configure a tag with the application <b>Shut down the rabbit</b> and the action Shut down (or Reboot), then write it. Put on the rabbit's nose, this tag shuts it down cleanly.") }}</p>
+  </section>
 {% endblock %}

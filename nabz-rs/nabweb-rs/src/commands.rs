@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 /// Time zone of the system, read on its standard input (`nabclockd`).
 pub const TIMEZONE_TOOL: &str = "/usr/local/sbin/nabweb-timezone";
 /// Password of the interface: its Argon2id hash read on the standard input,
-/// never the password itself (`nabweb-password`, home page). Its rule is
+/// never the password itself (`nabweb-password`, System page). Its rule is
 /// `nabweb-password.sudoers`, installed by `bascule.sh installer`.
 pub const PASSWORD_TOOL: &str = "/usr/local/sbin/nabweb-password";
 /// nabz reads the settings of all its services again on SIGUSR1.
@@ -31,10 +31,17 @@ pub const NABBLOCKLY_STOP: &[&str] = &["/bin/systemctl", "disable", "--now", "na
 /// nabblockly card: restarts nabblockly.
 pub const NABBLOCKLY_RESTART: &[&str] = &["/bin/systemctl", "restart", "nabblockly.service"];
 /// The tool of the third-party applications and of SSH (cards of the
-/// Services and System information pages): the line `ACTION ARGUMENT` read
+/// Services, Connections and System pages): the line `ACTION ARGUMENT` read
 /// on its standard input (the rule takes no argument), then what the
 /// action needs (a publication); see `nabweb-appli` and `crate::appli_tool`.
 pub const APPLI_TOOL: &str = "/usr/local/sbin/nabweb-appli";
+/// The backup of the System page: the archive of nabzctl on the standard
+/// output (`pages/backup.rs`). Fixed words: nothing of the request.
+pub const BACKUP: [&str; 3] = ["/opt/nabz/bin/nabzctl", "backup", "-"];
+/// The exit code of nabzctl and of nabz-upgrade when the lock of the
+/// upgrades is held (`nabzctl::system::EXIT_LOCK_HELD`, EX_TEMPFAIL of
+/// sysexits.h); sudo passes it on.
+pub const EXIT_LOCK_HELD: i32 = 75;
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Characters of the error output of a failed command kept in its message
 /// (the end: the reason is usually there).
@@ -115,6 +122,29 @@ impl Privileged {
             Ok(output) => Err(error_tail(&output.stderr)),
             Err(error) => Err(format!("{error:#}")),
         }
+    }
+
+    /// Starts a privileged command whose output is read as it comes
+    /// (the backup): nothing on its standard input, its two outputs piped,
+    /// killed if dropped before its end. In a process group of its own:
+    /// sudo relays no signal sent from the group of the command it runs,
+    /// which would otherwise be the group of nabweb.
+    pub fn start(&self, command: &[&str]) -> Result<Child> {
+        let mut words = self
+            .prefix
+            .iter()
+            .map(String::as_str)
+            .chain(command.iter().copied());
+        let program = words.next().context("empty command")?;
+        Command::new(program)
+            .args(words)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .process_group(0)
+            .spawn()
+            .with_context(|| format!("{command:?}"))
     }
 
     /// Standard output of a command, if it succeeds in time.

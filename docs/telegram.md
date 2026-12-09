@@ -17,7 +17,7 @@ comptes Telegram que vous avez associés, un par un, depuis l'interface web.
 - Un compte Telegram, sur le téléphone de chaque personne qui pilotera le lapin.
 - Le lapin connecté à Internet. Rien à ouvrir sur la box : c'est le lapin qui va chercher les
   messages chez Telegram, régulièrement.
-- Pour faire dire des messages : le lapin inscrit sur un serveur de messages (voir
+- Pour faire dire des messages : le lapin enrôlé sur un serveur de messages (voir
   [Messages](messages.md)). Les autres commandes marchent sans.
 
 ## Mise en place
@@ -35,16 +35,16 @@ les bots :
 
 ### 2. Donner le jeton au lapin
 
-Dans l'interface web, page **Accueil**, carte **Telegram** :
+Dans l'interface web, page **Services**, famille **Messages**, ligne **Telegram** :
 
 1. collez le jeton dans le champ « Jeton » ;
 2. cliquez sur **Enregistrer**.
 
-Le lapin vérifie le jeton auprès de Telegram avant de l'enregistrer. S'il est refusé, la carte
+Le lapin vérifie le jeton auprès de Telegram avant de l'enregistrer. S'il est refusé, la ligne
 le dit : « Ceci ne ressemble pas à un jeton donné par @BotFather. », ou « Telegram refuse ce
 jeton : … » avec la raison donnée par Telegram.
 
-Une fois le jeton accepté, la carte affiche « Bot : @LapinDuSalonBot » et la liste des
+Une fois le jeton accepté, la ligne affiche « Bot : @LapinDuSalonBot » et la liste des
 « Comptes associés », vide au départ. Le menu des commandes du bot est installé tout seul dans
 Telegram.
 
@@ -52,9 +52,9 @@ Telegram.
 
 Pour chaque personne qui pilotera le lapin :
 
-1. cliquez sur **Associer un compte**. La carte affiche un code à usage unique, par exemple
+1. cliquez sur **Associer un compte**. La ligne affiche un code à usage unique, par exemple
    `/start K7PM-Q3XD`, « Valable 15 minutes, pour un seul compte. » ;
-2. sur le téléphone de cette personne, ouvrez le lien de la carte (« ce lien ») et appuyez sur
+2. sur le téléphone de cette personne, ouvrez le lien de la ligne (« ce lien ») et appuyez sur
    **Démarrer**, ou envoyez au bot le texte `/start K7PM-Q3XD` ;
 3. le bot répond « C'est noté, je t'obéis maintenant ! », suivi de l'aide et des boutons.
 
@@ -92,7 +92,7 @@ Un texte qui n'est pas une commande, envoyé hors de l'écriture d'un message, a
 
 ### Dormir et réveiller
 
-`/dormir` et `/reveiller` passent outre l'horaire de coucher et de réveil de la carte Horloge,
+`/dormir` et `/reveiller` passent outre l'horaire de coucher et de réveil de l'Horloge (page Lapin),
 comme le tag NFC « dodo » : le lapin reste endormi (ou éveillé) jusqu'à ce que l'horaire
 rejoigne son état. Sans cela, l'horloge défairait aussitôt l'ordre donné hors de l'horaire.
 
@@ -110,8 +110,8 @@ chorégraphie supprimée depuis l'affichage des boutons donne « Cette chorégra
 exactement comme les commandes vocales « la météo » et « la météo de demain ». Le bot
 répond « Le lapin dit la météo d'aujourd'hui, puis celle de demain. »
 
-Il faut qu'une ville soit choisie dans la carte Météo de la page Services ; sinon le bot répond
-« La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du
+Il faut qu'une ville soit choisie dans la ligne Météo de la page Services ; sinon le bot répond
+« La météo n'est pas réglée : choisis une ville dans la ligne Météo de la page Services du
 lapin. »
 
 ### Les podcasts
@@ -119,7 +119,7 @@ lapin. »
 `/podcast` (ou le bouton Podcast) répond « Quel podcast ? » avec un bouton par podcast qui a un
 épisode téléchargé, par nom (les 40 premiers caractères). Le lapin joue le dernier épisode de
 celui choisi, et le bot répond « C'est parti ! 🎧 ». Sans épisode, le bot dit de s'abonner à un
-podcast dans la carte Podcasts de la page Services (voir [Podcasts](podcasts.md)). Un podcast
+podcast dans la ligne Podcasts de la page Services (voir [Podcasts](podcasts.md)). Un podcast
 retiré depuis l'affichage des boutons donne « Ce podcast n'est plus suivi par le lapin. », un
 podcast sans épisode « Ce podcast n'a plus d'épisode. »
 
@@ -138,7 +138,7 @@ rebranchant. Le bot le rappelle avant de demander confirmation.
 1. Envoyez `/message` suivi du texte, par exemple `/message À table !`. Ou envoyez `/message`
    seul (ou le bouton Message) : le bot répond « Écris ton message : », et le texte suivant est
    le message.
-2. Le bot demande « Qui doit dire « À table ! » ? », avec un bouton par lapin inscrit sur le
+2. Le bot demande « Qui doit dire « À table ! » ? », avec un bouton par lapin enrôlé sur le
    serveur de messages, plus **Tous les lapins** et **Annuler**.
 3. Puis il demande le ton : « Sur quel ton ? », avec les boutons **Normal**, **Enjoué**,
    **Calme** et **Annuler**. Le message est dit sur un ton plus enjoué ou plus calme si le
@@ -154,8 +154,8 @@ renvoie-le avec /message. » Rien n'est envoyé avant le choix du ton.
 
 Le message passe par le serveur de messages, qui le transforme en parole avec une voix de
 synthèse neutre ; le lapin destinataire le dit à sa prochaine relève (toutes les 5 minutes par
-défaut). Si le lapin n'est pas inscrit sur un serveur, le bot répond : « Ce lapin n'est pas
-enrôlé sur un serveur de messages (carte Messages de sa page d'accueil). » Voir
+défaut). Si le lapin n'est pas enrôlé sur un serveur, le bot répond : « Ce lapin n'est pas
+enrôlé sur un serveur de messages (ligne Messages de la page Services du lapin). » Voir
 [Messages](messages.md).
 
 ### L'état de santé : /etat
@@ -206,7 +206,7 @@ système).
   besoin (téléphone perdu, départ).
 - **Les actions lourdes sont confirmées** : redémarrer et éteindre demandent un « oui » dans les
   2 minutes. Une commande n'est jamais exécutée deux fois, même après une coupure.
-- **Le jeton est un secret.** La carte ne le réaffiche pas une fois enregistré. S'il a fuité,
+- **Le jeton est un secret.** La ligne ne le réaffiche pas une fois enregistré. S'il a fuité,
   révoquez-le chez @BotFather, cliquez sur **Oublier ce bot**, puis donnez le nouveau jeton et
   réassociez les comptes.
 - **Rien à ouvrir sur la box.** Le lapin interroge Telegram de lui-même ; aucun port n'est
@@ -221,5 +221,5 @@ système).
 | Le bot ne répond plus aux codes. | Cinq codes faux dans cette conversation : créez un nouveau code. |
 | « Serveur de messages indisponible : … » | Le serveur de messages ne répond pas ; les autres commandes marchent. |
 
-Le code du service est dans `nabz-rs/src/telegram/`, celui de la carte dans
+Le code du service est dans `nabz-rs/src/telegram/`, celui de la ligne dans
 `nabz-rs/nabweb-rs/src/pages/telegram.rs`.

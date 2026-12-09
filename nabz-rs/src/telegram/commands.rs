@@ -119,7 +119,7 @@ pub const HELP: &str = "Je suis {name}. Choisis ci-dessous, ou tape une commande
     /taichi, /humeur\n\
     /meteo : la météo d'aujourd'hui et de demain, dite par le lapin\n\
     /danse : une des chorégraphies composées dans la page Chorégraphies\n\
-    /podcast : le dernier épisode d'un des podcasts de la carte Podcasts\n\
+    /podcast : le dernier épisode d'un des podcasts de la ligne Podcasts\n\
     /redemarrer, /eteindre";
 
 pub fn help(name: &str) -> String {

@@ -13,9 +13,9 @@ third-party applications are called **applis** (`/opt/nabz/applis`, `/applis/<na
 `nabz-appli-<name>`).
 
 They all follow the contract described here: a manifest, systemd units without privileges, a
-page served by nginx behind the password of the web interface, and a generic card on the
-Services page. NabBlockly, which came earlier, has not moved to it yet: it keeps its own card and
-port 8080.
+page served by nginx behind the password of the web interface, and a generic row on the
+Services page (or Connections for those installed from an address). NabBlockly, which came
+earlier, has not moved to it yet: it keeps its own row (Connections page) and port 8080.
 
 [Back to contents](README.md)
 
@@ -27,7 +27,7 @@ port 8080.
   - [The systemd units](#the-systemd-units)
   - [The web page and nginx](#the-web-page-and-nginx)
   - [What the program must do](#what-the-program-must-do)
-  - [The card and the sudo tool](#the-card-and-the-sudo-tool)
+  - [The row and the sudo tool](#the-row-and-the-sudo-tool)
   - [Talking to the rabbit: the nabd client](#talking-to-the-rabbit-the-nabd-client)
 - [Security](#security)
   - [PostgreSQL: switching to "peer"](#postgresql-switching-to-peer)
@@ -49,22 +49,24 @@ port 8080.
 | service | The type that runs all the time once started, with or without a web page. |
 | origin | Where the application comes from: **delivered with nabz** (`/opt/nabz/applis`) or **installed from an address** (`/opt/nabz-applis`). |
 | delivered with nabz | In the release archive of nabz (the Sudoku): installed and updated with nabz. |
-| installed from an address | Installed by the user from the Services page, from its publication; always a service without a page; called **external** in the code and on disk (`externes.rs`, `applis-externes.conf`). |
+| installed from an address | Installed by the user from the Connections page, from its publication; always a service without a page; called **external** in the code and on disk (`externes.rs`, `applis-externes.conf`). |
 | publication | The four files an author puts online: the archive, `SHA256SUMS`, its signature, the public key. |
 | fingerprint | The digest of the author's public key, which the rabbit shows and keeps. |
 | `<name>` | The short name of the application: its folder, its units, the address of its page. |
 | manifest | `manifeste.json`, what the Services page shows about the application. |
 | socket | The unit `nabz-appli-<name>.socket`: the file `/run/nabz-appli-<name>.sock` nginx sends requests to; the first request starts the program. |
 | service unit | The unit `nabz-appli-<name>.service`: the program, without privileges. |
-| `nabweb-appli` tool | The small program, run through sudo, that starts, stops, installs or uninstalls an application for the Services page, and enables or disables SSH for the System information page. |
+| `nabweb-appli` tool | The small program, run through sudo, that starts, stops, installs or uninstalls an application for the Services page, and enables or disables SSH for the System page. |
 | nabd | The daemon that drives the rabbit, listening on `127.0.0.1:10543`, or, for a third-party service, on its Unix socket `/run/nabd-applis.sock` ([PROTOCOL.en.md](../../PROTOCOL.en.md)). |
 
 ## What the user sees
 
-On the **Services** page, after the rabbit's own services, each installed application gets a
-card: its name and description in the language of the interface, its version, its state
+Each installed application has its row: on the **Services** page, **Games and surprises**
+family, for those delivered with nabz (the Sudoku) or installed by hand; on the **Connections**
+page for those installed from an address. The row shows its name and description in the
+language of the interface, its version, its state
 (**Started** or **Stopped**, starts with the rabbit or not), the **Start** and **Stop** buttons
-and, once started, an **Open <display name>** link (`http://<rabbit>/applis/<name>/`, in a new
+and, once started, an **`Open <display name>`** link (`http://<rabbit>/applis/<name>/`, in a new
 tab).
 
 Applications are **stopped by default**. *Started* means that the socket is listening: the
@@ -73,14 +75,15 @@ use, so it only takes memory while someone is using it. *Stop* frees everything,
 application no longer starts with the rabbit.
 
 A **service** that is started runs all the time, and starts with the rabbit; *Stop* stops it,
-and the rabbit does exactly what it did without it. Its card says "Service", and its **Open**
+and the rabbit does exactly what it did without it. Its row says "Service", and its **Open**
 link only shows if it has a page.
 
-An application installed from an address also shows on its card its author, its project page,
+An application installed from an address also shows on its row its author, its project page,
 the fingerprint of its author's key and an **Uninstall** button (which asks for confirmation).
-The last card of the page, **Install from an address**, installs them: see [Installing from an
-address](#installing-from-an-address). An update cut short (power) leaves a "not fully installed"
-card: restarting the rabbit puts the previous version back; it can also be uninstalled.
+The last row of the **Connections** page, **Install from an address**, installs them: see
+[Installing from an address](#installing-from-an-address). An update cut short (power) leaves a
+"not fully installed" row: restarting the rabbit puts the previous version back; it can also be
+uninstalled.
 
 Its page asks for the same password as the interface: without an open session, you land on the
 login page.
@@ -163,7 +166,7 @@ The name is not in it: it is the folder's, `[a-z][a-z0-9-]{0,30}` (a lowercase l
 to 30 lowercase letters, digits or hyphens). Nor is the program: it is `nabz-<name>`, named by
 the service's `ExecStart`. The file is 16 KiB at most.
 
-An invalid manifest is ignored (and logged by nabweb-rs): the application gets no card. Texts
+An invalid manifest is ignored (and logged by nabweb-rs): the application gets no row. Texts
 are always shown as text, never as HTML. The checks live in `nabz-rs/nabweb-rs/src/applis.rs`.
 
 ### The systemd units
@@ -188,7 +191,7 @@ WantedBy=sockets.target
 ```
 
 Only nginx (`www-data`) can connect to it; the program doesn't need to, as systemd hands it the
-socket already open (`LISTEN_FDS`, as for nabweb-rs). This is the unit the card enables and
+socket already open (`LISTEN_FDS`, as for nabweb-rs). This is the unit the row enables and
 disables.
 
 **The service**, `nabz-appli-<name>.service`, has no `[Install]` section (the socket starts it):
@@ -224,7 +227,7 @@ a few differences:
 
 - `[Install]` with `WantedBy=multi-user.target`: once started, it starts with the rabbit;
 - `Restart=on-failure`, `RestartSec=10`, and a limit: `StartLimitBurst=5` within
-  `StartLimitIntervalSec=300` (beyond, systemd leaves it stopped; its card shows it stopped);
+  `StartLimitIntervalSec=300` (beyond, systemd leaves it stopped; its row shows it stopped);
 - outgoing network: the Internet over IPv4, but **neither the rabbit itself nor the local
   network**: `RestrictAddressFamilies=AF_UNIX AF_INET` (no IPv6: the global IPv6 addresses of the
   rabbit and of the local network fit in no range to deny), `IPAddressDeny=localhost` (the
@@ -305,7 +308,7 @@ A page:
 
 A service:
 
-1. **Run without end**, without argument; stop cleanly on `SIGTERM` (systemd, *Stop* on the card)
+1. **Run without end**, without argument; stop cleanly on `SIGTERM` (systemd, *Stop* on the row)
    within 10 s (`TimeoutStopSec`). An exit in error restarts it (five times in five minutes at
    most).
 2. **Stay in `idle` mode** and only subscribe to the events it needs (`mode` with `events`): take
@@ -342,9 +345,10 @@ A service:
    (`MemoryDenyWriteExecute`): no JIT, no Node.js, no Java. A script (Python, shell) is not
    accepted: the program is an ARM ELF executable.
 
-### The card and the sudo tool
+### The row and the sudo tool
 
-The Services page builds one card per installed application (`/services/applis/<name>` in
+The Services (applications delivered with nabz) and Connections (applications installed from
+an address) pages build one row per installed application (`/services/applis/<name>` in
 nabweb-rs, template `templates/applis/card.html`). The state is read without privileges on its
 **main unit**: the socket of a page, the service unit of a service (`systemctl show`). Start,
 Stop, Install and Uninstall go through `sudo -n` to **the tool `/usr/local/sbin/nabweb-appli`**,
@@ -373,12 +377,12 @@ neither a symbolic link, main unit present); the application delivered with nabz
 | `install <name>` | Installs or updates an application from an address; the publication follows the line (see [Installing from an address](#installing-from-an-address)). A version that is not newer is refused. |
 | `reinstall <name>` | The same, a version equal or older accepted (a box ticked in the interface). |
 | `uninstall <name>` | Uninstalls it: units, folder, state, key (its fingerprint kept). |
-| `ssh on`, `ssh off` | Starts and enables, or stops and disables, the SSH server (System information page). |
+| `ssh on`, `ssh off` | Starts and enables, or stops and disables, the SSH server (System page). |
 | `install_from_address yes\|no`, `private_addresses yes\|no` | The settings of the installation from an address. |
 
 When the rabbit starts, `nabz-upgrade-reprise.service` runs `nabweb-rs appli-tool recover-all`
 (not through `nabweb-appli`): the applications a cut left half installed, updated or uninstalled
-are put back in order. Everything the tool does, and what it refuses, goes to its log; the cards
+are put back in order. Everything the tool does, and what it refuses, goes to its log; the rows
 show its end, the event translated (installed, updated, started…), the detail as the tool writes
 it, in English (names, versions, addresses, fingerprints, reasons).
 
@@ -531,12 +535,12 @@ rabbit).
 
 ## Installing from an address
 
-On the **Services** page, the last card, **Install from an address**:
+On the **Connections** page, the last row, **Install from an address**:
 
 1. **Forbidden by default.** It explains the risk; tick "I understand the risk", give the
    password of the interface, then **Allow installation from an address**. The setting
    (`install_from_address`) is written by the tool, as root; while it is `no`, the interface
-   refuses to check or install (403, said in the card), and the tool refuses to install. It is
+   refuses to check or install (403, said in the row), and the tool refuses to install. It is
    refused while PostgreSQL trusts every local connection (see
    [PostgreSQL](#postgresql-switching-to-peer)), as is every installation and every start of an
    application installed from an address. Before allowing it: change the rabbit's root password
@@ -557,8 +561,8 @@ On the **Services** page, the last card, **Install from an address**:
    message).
 4. **Install** (the password, if it was not given in the last 5 minutes; a box to tick for a
    version that is not newer than the installed one): the tool checks everything again,
-   installs, and the application shows up, stopped, with its card (reload the page); an update of
-   an application that was running starts it again. Start it from its card.
+   installs, and the application shows up, stopped, with its row (reload the page); an update of
+   an application that was running starts it again. Start it from its row.
 
 **What is checked** (in nabweb-rs before the confirmation screen, then again as root by the
 tool, which gets the publication on its standard input, not a folder someone else could change
@@ -602,11 +606,11 @@ or at the next boot of the rabbit (`recover-all`), the application is fully ther
 new version), or not at all. The steps in detail are in `src/appli_tool.rs`; its tests cut the
 installation at each of them.
 
-**Uninstall** (its card, twice): stopped and disabled, its folder moved aside, units removed, its
+**Uninstall** (its row, twice): stopped and disabled, its folder moved aside, units removed, its
 state (`/var/lib/private/nabz-appli-<name>` and its link), its key (its fingerprint kept in
 `<name>.oubliee`): nothing of it is left. An uninstallation cut short is finished by the next
 action or the next boot. Everything is logged in `/var/lib/nabz/nabweb-appli.log`, whose end the
-card shows.
+row shows.
 
 ## Publishing an application
 
@@ -686,8 +690,9 @@ install -m 644 nabz-appli-<name>.socket nabz-appli-<name>.service /etc/systemd/s
 systemctl daemon-reload
 ```
 
-Everything belongs to root and nobody else can change it. The card shows up on the Services page
-right away, with the application stopped. To remove it: stop it from its card, then delete these
+Everything belongs to root and nobody else can change it. The row shows up on the Services page
+(**Games and surprises** family) right away, with the application stopped. To remove it: stop
+it from its row, then delete these
 files and run `systemctl daemon-reload`; its state stays in `/var/lib/private/nabz-appli-<name>`.
 
 For a **service**, a single unit: start from the example's
@@ -695,7 +700,7 @@ For a **service**, a single unit: start from the example's
 write again with their four bytes), or from the one `nabweb-rs verify-appli` shows for its
 publication, with `/opt/nabz/applis/<name>/nabz-<name>` in `ExecStart`, then
 `install -m 644 nabz-appli-<name>.service /etc/systemd/system/` and `systemctl daemon-reload`. It
-is started from its card.
+is started from its row.
 
 Before installing, read the units (they decide what the program may do), and only take a program
 from a source you trust (see the [trust model](#the-trust-model)).
@@ -721,6 +726,6 @@ an upgrade or a rollback of nabz neither restarts nor removes them. Three except
 - a version of nabz that delivers an application of the **same name** as one installed from an
   address is refused by `installer-paquet.sh`, without changing anything: uninstall the
   application (Services page), then run the upgrade again;
-- a rollback to a version **before 1.2.0**, which does not know them (neither card nor tool to
+- a rollback to a version **before 1.2.0**, which does not know them (neither row nor tool to
   stop them), **stops and disables** them; they stay installed, and the Services page of 1.2.0
   starts them again after a new upgrade.

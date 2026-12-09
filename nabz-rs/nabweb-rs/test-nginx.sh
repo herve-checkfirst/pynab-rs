@@ -11,7 +11,9 @@
 # redirection sans barre finale, 502 pour une application absente, 403 pour une application
 # non livrée avec nabz (nom normalisé par nginx, en-tête du navigateur remplacé), les noms
 # refusés (vers nabweb-rs), /applis-session interne ; l'installation depuis une adresse va à nabweb-rs, attendue
-# plus longtemps que le délai par défaut (60 s).
+# plus longtemps que le délai par défaut (60 s) ; la sauvegarde (/system-info/backup) va à
+# nabweb-rs sans tampon, attendue 20 min, et une archive coupée (un faux nabweb-rs en Perl, derrière
+# le faux nabweb-rs de nginx, ferme sa réponse par morceaux avant la fin) arrive coupée au client.
 #
 #   nabz-rs/nabweb-rs/test-nginx.sh
 set -eu
@@ -44,6 +46,12 @@ http {
       return 204;
     }
     location = /secret { return 200 "secret de nabweb"; }
+    # La sauvegarde : l'archive de faux-sauvegarde.pl, par morceaux.
+    location = /system-info/backup {
+      proxy_pass http://unix:/run/faux-sauvegarde.sock;
+      proxy_http_version 1.1;
+      proxy_buffering off;
+    }
     location / { return 200 "nabweb $request_uri"; }
   }
   server {
@@ -60,6 +68,24 @@ http {
   }
 }
 CONF
+# Répond en HTTP/1.1 par morceaux « archive- », puis « complete » et la fin ; pour une adresse
+# qui contient « coupe », ferme la connexion après le premier morceau (nabzctl en échec).
+cat > /faux-sauvegarde.pl <<'PERL'
+use IO::Socket::UNIX;
+my $chemin = "/run/faux-sauvegarde.sock";
+unlink $chemin;
+my $serveur = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $chemin, Listen => 5) or die "$!";
+chmod 0666, $chemin;
+while (my $client = $serveur->accept) {
+  my $ligne = <$client>;
+  while (my $entete = <$client>) { last if $entete =~ /^\r?\n$/; }
+  print $client "HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nTransfer-Encoding: chunked\r\n\r\n";
+  print $client "8\r\narchive-\r\n";
+  print $client "8\r\ncomplete\r\n0\r\n\r\n" unless $ligne =~ /coupe/;
+  close $client;
+}
+PERL
+perl /faux-sauvegarde.pl &
 nginx -t -q
 nginx
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S /run/nabz-appli-essai.sock ] && break; sleep 0.2; done
@@ -119,4 +145,27 @@ if nginx -T 2>/dev/null | sed -n '/location = \/services\/externes/,/}/p' | grep
 else
   echo "ÉCHEC installation depuis une adresse : proxy_read_timeout"; exit 1
 fi
+# La sauvegarde : entière quand nabweb-rs la finit, coupée (curl : code 18, transfert
+# incomplet) quand nabweb-rs la coupe ; sans HTTP/1.1 vers nabweb-rs, nginx la finirait
+# proprement.
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S /run/faux-sauvegarde.sock ] && break; sleep 0.2; done
+if [ "$(curl -s -X POST -d password=x $a/system-info/backup)" = archive-complete ]; then
+  reussis=$((reussis + 1)); echo "ok   sauvegarde : l'archive entière"
+else
+  echo "ÉCHEC sauvegarde : archive entière"; exit 1
+fi
+code=0
+curl -s -o /dev/null -X POST -d password=x "$a/system-info/backup?coupe" || code=$?
+if [ "$code" = 18 ]; then
+  reussis=$((reussis + 1)); echo "ok   sauvegarde coupée par nabweb-rs : coupée pour le client"
+else
+  echo "ÉCHEC sauvegarde coupée : code de curl $code (18 attendu)"; exit 1
+fi
+sauvegarde=$(nginx -T 2>/dev/null | sed -n '/location = \/system-info\/backup {/,/}/p' | head -n 20)
+for reglage in 'proxy_read_timeout 20m;' 'proxy_buffering off;' 'proxy_http_version 1.1;' 'proxy_pass http://nabweb;'; do
+  case $sauvegarde in
+    *"$reglage"*) reussis=$((reussis + 1)); echo "ok   sauvegarde : $reglage" ;;
+    *) echo "ÉCHEC sauvegarde : $reglage absent"; exit 1 ;;
+  esac
+done
 echo "$reussis vérifications réussies"

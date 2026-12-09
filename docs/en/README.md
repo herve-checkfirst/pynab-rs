@@ -10,7 +10,7 @@ how to use it. The technical details are in the components' READMEs, linked alon
 
 nabz is a Rust rewrite of [pynab](https://github.com/nabaztag2018/pynab), the software that
 brings the rabbit to life on its Raspberry Pi. The rabbit does the same things as with pynab
-(clock, weather, air quality, tai chi, moods, radio, NFC tags, magic 8-ball, books, Mastodon
+(clock, weather, air quality, tai chi, Surprise (moods), radio, NFC tags, Magic 8 Ball, books, Mastodon
 marriage…), with a few extra features, for a fraction of the memory: the Pi Zero W has only
 477 MB, and pynab took about 350 MB of it, with the swap full; with nabz, the rabbit uses about
 70 MB (the figure shown by the `/etat` command of [Telegram](telegram.md): total memory minus
@@ -18,10 +18,10 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The sixteen services (eleven from pynab, five added) run in
+- **No more Python on the rabbit.** The seventeen services (eleven from pynab, six added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
-- **A password-protected web interface**, with a password you can change from the home page.
+- **A password-protected web interface**, with a password you can change from the **System** page.
 - **Lightweight voice commands**: a closed list of keywords recognised on the rabbit itself,
   instead of pynab's sentence recognition, which is too heavy for the Pi Zero.
 - **A choreography generator**: a timeline of the LEDs and ears, an animated preview, and the
@@ -29,7 +29,7 @@ available memory).
 - **A page to set up the microphone**, which measures, compares several settings and picks the
   best one.
 - **New services**: a Telegram bot, messages read aloud by the rabbit, birthdays,
-  podcasts.
+  podcasts, the welcome by phone.
 - **More robust Wi-Fi**: `nabz-wifi` replaces comitup.
 - **Third-party applications**, with their own page behind the password of the interface: the
   first one is a [Sudoku](sudoku.md) the rabbit plays along with.
@@ -52,8 +52,9 @@ available memory).
 | Messages | The rabbit reads aloud the messages written for it on a message server. | [Messages](messages.md) |
 | Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| Welcome by phone | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome by phone](accueil.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
-| Upgrades | A page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
+| Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
 | Installation | Install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
 | Startup | The LEDs at startup and shutdown, detection of the NFC or RFID reader. | [Startup](demarrage.md) |
 | Sudoku | A sudoku in the browser, which the rabbit plays along with: progress LEDs, ears lowered at a mistake, a dance at the victory, a hint by a press on its head. | [Sudoku](sudoku.md) |
@@ -66,10 +67,11 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The sixteen services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The seventeen services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
+| `nabz-bt` | The presence of the phones over Bluetooth ([Welcome by phone](accueil.md)), started on demand, the only one to touch the chip. |
 | `nabz-upgrade` | Upgrading from the published versions. |
 | `nabzctl` | The [administration from the command line](nabzctl.md), backup and restoration included. |
 | `nabz-sudoku` | The [Sudoku](sudoku.md), first [third-party application](applications-tierces.md), stopped by default. |
@@ -79,9 +81,9 @@ available memory).
 pynab defects fixed along the way:
 
 - tomorrow's weather announces tomorrow's maximum temperature (pynab gave today's);
-- tai chi and moods are scheduled right from startup, even with no date saved;
+- tai chi and Surprise are scheduled right from startup, even with no date saved;
 - air quality (aqicn.org) is queried over HTTPS;
-- the magic 8-ball gives control back after 10 seconds if the button is not released;
+- the Magic 8 Ball gives control back after 10 seconds if the button is not released;
 - choreography palette 7, which made pynab crash, is picked at random;
 - a sleep request waiting behind others no longer loops;
 - a triple click shuts the rabbit down even while the radio is playing;

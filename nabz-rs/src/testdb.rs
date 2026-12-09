@@ -5,10 +5,13 @@
 
 use tokio_postgres::Client;
 
-/// The migrations that create the tables nabz writes.
-const MIGRATIONS: [&str; 2] = [
+/// The migrations that create the tables nabz writes (and Django's, among
+/// them the Clock's).
+const MIGRATIONS: [&str; 4] = [
+    include_str!("../nabweb-rs/migrations/0001_django.sql"),
     include_str!("../nabweb-rs/migrations/0003_bookmarks.sql"),
     include_str!("../nabweb-rs/migrations/0004_podcasts.sql"),
+    include_str!("../nabweb-rs/migrations/0005_presence.sql"),
 ];
 
 /// A new database `name` (dropped first if there), with these tables.

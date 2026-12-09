@@ -90,7 +90,7 @@ The access point name is set the same way, with `ap_name` (by default `Nabaztag-
 
 - **New rabbit** installed by `install.sh`: nabz-wifi is in place from the start, without
   comitup.
-- **Rabbit updated** through the Upgrade page: every release contains nabz-wifi, but the
+- **Rabbit updated** through the Upgrade section of the System page: every release contains nabz-wifi, but the
   upgrade **never** switches from comitup to nabz-wifi on its own. It puts the files in place;
   if nabz-wifi is already enabled, it updates it and restarts it without cutting the Wi-Fi.
 - **Moving from comitup to nabz-wifi**, with the rabbit **connected** to Wi-Fi (the command

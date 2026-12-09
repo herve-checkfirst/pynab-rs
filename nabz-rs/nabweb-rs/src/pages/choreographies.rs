@@ -119,7 +119,7 @@ pub async fn preview(
     let lang = page_lang(&app).await;
     let data_uri = match choreography.data_uri() {
         Ok(data_uri) => data_uri,
-        Err(error) => return json_error(StatusCode::BAD_REQUEST, lang.gettext(error.msgid())),
+        Err(error) => return json_error(StatusCode::BAD_REQUEST, lang.t(error.msgid())),
     };
     let expiration = jiff::Timestamp::now() + PREVIEW_EXPIRATION;
     let packet = json!({
@@ -134,7 +134,7 @@ pub async fn preview(
         Ok(answer) => {
             tracing::warn!(%answer, "choreography refused by nabd");
             axum::Json(json!({"status": "error", "class": answer["class"],
-                "message": lang.gettext(REFUSED)}))
+                "message": lang.t(REFUSED)}))
             .into_response()
         }
         // Still playing.
@@ -155,7 +155,7 @@ pub async fn stop(State(app): State<Arc<App>>) -> Response {
 
 // ---- Files.
 
-fn library(app: &App) -> PathBuf {
+pub(crate) fn library(app: &App) -> PathBuf {
     app.settings.data_dir.join(LIBRARY)
 }
 
@@ -181,7 +181,7 @@ async fn read_saved(folder: &Path, name: &str) -> Option<Saved> {
 
 /// The saved choreographies, by title (then name), read in one go off the
 /// runtime; models that are not valid are left out, and do not count.
-async fn saved(folder: PathBuf) -> std::io::Result<Vec<(String, Saved)>> {
+pub(crate) async fn saved(folder: PathBuf) -> std::io::Result<Vec<(String, Saved)>> {
     tokio::task::spawn_blocking(move || {
         let mut saved = Vec::new();
         let entries = match std::fs::read_dir(&folder) {
@@ -257,14 +257,13 @@ async fn change_usages(
 
 fn unchanged_response(lang: Lang, unchanged: Unchanged) -> Response {
     match unchanged {
-        Unchanged::Unreadable => json_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            lang.gettext(USAGES_UNREADABLE),
-        ),
-        Unchanged::Refused(msgid) => json_error(StatusCode::CONFLICT, lang.gettext(msgid)),
+        Unchanged::Unreadable => {
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(USAGES_UNREADABLE))
+        }
+        Unchanged::Refused(msgid) => json_error(StatusCode::CONFLICT, lang.t(msgid)),
         Unchanged::Io(error) => {
             tracing::error!(%error, "usages.json not written");
-            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.gettext(NOT_WRITTEN))
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN))
         }
     }
 }
@@ -307,7 +306,7 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
             tracing::error!(%error, "choreographies not listed");
             json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                page_lang(&app).await.gettext(NOT_READ),
+                page_lang(&app).await.t(NOT_READ),
             )
         }
     }
@@ -317,13 +316,13 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
 pub async fn open(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>) -> Response {
     let lang = page_lang(&app).await;
     if !valid_name(&name) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
     }
     match read_saved(&library(&app), &name).await {
         Some(saved) => {
             json_ok(json!({"name": name, "title": saved.title, "choreography": saved.choreography}))
         }
-        None => json_error(StatusCode::NOT_FOUND, lang.gettext(NOT_FOUND)),
+        None => json_error(StatusCode::NOT_FOUND, lang.t(NOT_FOUND)),
     }
 }
 
@@ -331,7 +330,7 @@ pub async fn open(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>) -
 pub async fn download(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>) -> Response {
     let lang = page_lang(&app).await;
     if !valid_name(&name) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
     }
     match tokio::fs::read(chor_file(&library(&app), &name)).await {
         Ok(bytes) => (
@@ -345,7 +344,7 @@ pub async fn download(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String
             bytes,
         )
             .into_response(),
-        Err(_) => json_error(StatusCode::NOT_FOUND, lang.gettext(NOT_FOUND)),
+        Err(_) => json_error(StatusCode::NOT_FOUND, lang.t(NOT_FOUND)),
     }
 }
 
@@ -359,14 +358,14 @@ pub async fn save(
 ) -> Response {
     let lang = page_lang(&app).await;
     if !valid_name(&name) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
     }
     let saved = Saved {
         title: saved.title.trim().to_owned(),
         choreography: saved.choreography,
     };
     if !valid_title(&saved.title) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(TITLE_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(TITLE_RULE));
     }
     let encoded = saved
         .choreography
@@ -374,7 +373,7 @@ pub async fn save(
         .and_then(|bytes| Ok((bytes, saved.choreography.encode_looped()?)));
     let (bytes, looped) = match encoded {
         Ok(encoded) => encoded,
-        Err(error) => return json_error(StatusCode::BAD_REQUEST, lang.gettext(error.msgid())),
+        Err(error) => return json_error(StatusCode::BAD_REQUEST, lang.t(error.msgid())),
     };
     let folder = library(&app);
     let _changing = app.choreographies.lock().await;
@@ -392,10 +391,10 @@ pub async fn save(
     };
     match written.await {
         Ok(true) => json_ok(json!({"name": name, "resource": resource(&name, false)})),
-        Ok(false) => json_error(StatusCode::CONFLICT, lang.gettext(FULL)),
+        Ok(false) => json_error(StatusCode::CONFLICT, lang.t(FULL)),
         Err(error) => {
             tracing::error!(%error, folder = %folder.display(), "choreography not saved");
-            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.gettext(NOT_WRITTEN))
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN))
         }
     }
 }
@@ -406,18 +405,18 @@ pub async fn save(
 pub async fn delete(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>) -> Response {
     let lang = page_lang(&app).await;
     if !valid_name(&name) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
     }
     let folder = library(&app);
     let _changing = app.choreographies.lock().await;
     match tokio::fs::remove_file(json_file(&folder, &name)).await {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            return json_error(StatusCode::NOT_FOUND, lang.gettext(NOT_FOUND));
+            return json_error(StatusCode::NOT_FOUND, lang.t(NOT_FOUND));
         }
         Err(error) => {
             tracing::error!(%error, name, "choreography not deleted");
-            return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.gettext(NOT_WRITTEN));
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN));
         }
     }
     for path in [chor_file(&folder, &name), looped_file(&folder, &name)] {
@@ -472,12 +471,12 @@ pub async fn rename(
 ) -> Response {
     let lang = page_lang(&app).await;
     if !valid_name(&name) || !valid_name(&to) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
     }
     let folder = library(&app);
     let _changing = app.choreographies.lock().await;
     if read_saved(&folder, &name).await.is_none() {
-        return json_error(StatusCode::NOT_FOUND, lang.gettext(NOT_FOUND));
+        return json_error(StatusCode::NOT_FOUND, lang.t(NOT_FOUND));
     }
     let renamed = json!({"name": to, "resource": resource(&to, false)});
     if to == name {
@@ -490,11 +489,11 @@ pub async fn rename(
             .await
             .unwrap_or(true);
     if taken {
-        return json_error(StatusCode::CONFLICT, lang.gettext(TAKEN));
+        return json_error(StatusCode::CONFLICT, lang.t(TAKEN));
     }
     if let Err(error) = rename_files(&folder, &name, &to).await {
         tracing::error!(%error, name, to, "choreography not renamed");
-        return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.gettext(NOT_WRITTEN));
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN));
     }
     follow(&app, &name, Some(&to)).await;
     json_ok(renamed)
@@ -514,7 +513,7 @@ pub async fn usages(State(app): State<Arc<App>>) -> Response {
         }
         Err(()) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            page_lang(&app).await.gettext(USAGES_UNREADABLE),
+            page_lang(&app).await.t(USAGES_UNREADABLE),
         ),
     }
 }
@@ -537,10 +536,10 @@ pub async fn choose(State(app): State<Arc<App>>, JsonBody(choice): JsonBody<Choi
     let _changing = app.choreographies.lock().await;
     if let Some(name) = &choice.name {
         if !valid_name(name) {
-            return json_error(StatusCode::BAD_REQUEST, lang.gettext(NAME_RULE));
+            return json_error(StatusCode::BAD_REQUEST, lang.t(NAME_RULE));
         }
         let Some(saved) = read_saved(&folder, name).await else {
-            return json_error(StatusCode::NOT_FOUND, lang.gettext(NOT_FOUND));
+            return json_error(StatusCode::NOT_FOUND, lang.t(NOT_FOUND));
         };
         // Saved by an older nabweb-rs: no looped file yet.
         let looped = looped_file(&folder, name);
@@ -557,7 +556,7 @@ pub async fn choose(State(app): State<Arc<App>>, JsonBody(choice): JsonBody<Choi
             };
             if let Err(error) = written {
                 tracing::error!(%error, name, "looped choreography not written");
-                return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.gettext(NOT_WRITTEN));
+                return json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN));
             }
         }
     }
@@ -629,11 +628,11 @@ pub async fn rfid_serialize(
         return json_error(StatusCode::BAD_REQUEST, "nabchor_uid: missing or invalid");
     }
     if !valid_name(&name) {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NOT_FOUND));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NOT_FOUND));
     }
     let _changing = app.choreographies.lock().await;
     if read_saved(&library(&app), &name).await.is_none() {
-        return json_error(StatusCode::BAD_REQUEST, lang.gettext(NOT_FOUND));
+        return json_error(StatusCode::BAD_REQUEST, lang.t(NOT_FOUND));
     }
     let changed = change_usages(&app, |usages| {
         if !usages.tags.contains_key(&uid) && usages.tags.len() >= MAX_TAGS {

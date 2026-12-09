@@ -28,7 +28,7 @@ original f-laurens base.
 
 ## What changes compared with pynab
 
-- **Password-protected web interface**, changeable from the home page
+- **Password-protected web interface**, changeable from the System page
   ([docs](docs/en/interface-web.md)).
 - **Keyword voice commands** (`nabz-kws`, 10 MB for the duration of one listen) instead of Kaldi
   and Snips (about 150 MB, in swap on the Pi Zero) ([docs](docs/en/commandes-vocales.md)).
@@ -36,7 +36,7 @@ original f-laurens base.
   ([docs](docs/en/micro.md)).
 - **New services**: Telegram bot ([docs](docs/en/telegram.md)), messages read out by the rabbit
   ([docs](docs/en/messages.md)), birthdays ([docs](docs/en/anniversaires.md)), podcasts
-  ([docs](docs/en/podcasts.md)).
+  ([docs](docs/en/podcasts.md)), welcome by phone (Bluetooth) ([docs](docs/en/accueil.md)).
 - **Wi-Fi through `nabz-wifi`** instead of comitup ([docs](docs/en/wifi.md)).
 - **Third-party applications**: programs that add their own page to the rabbit, protected by
   the interface password, starting with a **Sudoku** the rabbit plays along with
@@ -47,7 +47,7 @@ original f-laurens base.
   ears, packets of the protocol, services, logs, volume, complete backup and restoration
   (database, data, settings), from a dump of pynab too ([docs](docs/en/nabzctl.md)).
 - Fixes made along the way (pynab bugs): tomorrow's weather announces tomorrow's maximum; tai chi
-  and moods are scheduled right from startup; aqicn.org is queried over HTTPS; the magic 8-ball
+  and Surprise are scheduled right from startup; aqicn.org is queried over HTTPS; the Magic 8 Ball
   hands control back after 10 s; choreography palette 7 no longer crashes; a pending sleep
   request no longer loops; a triple click turns the rabbit off even while the radio is playing.
 - The interface volume goes through `tagtagtag-mixerd` (the rabbit's `nabz-volume` tool): setting
@@ -58,9 +58,10 @@ original f-laurens base.
 | Program | Language | Role |
 |---|---|---|
 | `nabd-rs` | Rust | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and serves the [nabd protocol](PROTOCOL.en.md) on `127.0.0.1:10543`. |
-| `nabz` | Rust | The 16 services: clock, weather, air quality, tai chi, surprises, radio, webhook, IFTTT, magic 8-ball, books, Mastodon (the 11 from pynab), and our 5 additions: Telegram, voice messages, birthdays, podcasts, and the MQTT link with Home Assistant. |
+| `nabz` | Rust | The 17 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 6 additions: Telegram, voice messages, birthdays, podcasts, the MQTT link with Home Assistant, and the welcome by phone. |
+| `nabz-bt` | Rust | The presence of the phones over Bluetooth, for the welcome: a small daemon that keeps a single capability (`CAP_NET_RAW`), the only one to touch the chip, started on demand; neither history nor log of the comings and goings. |
 | `nabz-kws` | Rust | Voice commands (keywords), started by nabd-rs for the duration of one listen. |
-| `nabweb-rs` | Rust | The web interface: one settings card per service, NFC tags, system, microphone, upgrade. Runs as the `nabweb` user, started on demand (`nabweb.socket`), stopped after 15 min without a request; its privileged actions go through sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). It owns the database schema (`nabweb-rs migrate`). |
+| `nabweb-rs` | Rust | The web interface: one settings row per service, NFC tags, choreographies, connections, system (upgrade included), microphone. Runs as the `nabweb` user, started on demand (`nabweb.socket`), stopped after 15 min without a request; its privileged actions go through sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). It owns the database schema (`nabweb-rs migrate`). |
 | `nabz-wifi` | Rust | Wi-Fi, replacing comitup: networks known to NetworkManager, otherwise a `Nabaztag-<nnn>` access point and portal. |
 | `nabboot.service` | Rust (`nabd-rs boot`) | The LEDs at boot and shutdown, the NFC reader driver. |
 | `nabz-upgrade` | sh | Upgrades from published, signed releases, with automatic rollback. |
@@ -69,7 +70,7 @@ original f-laurens base.
 | `nabz-sudoku` | Rust | The [Sudoku](docs/en/sudoku.md), first [third-party application](docs/en/applications-tierces.md): page under `/applis/sudoku/`, protected by the interface password, without privileges (`DynamicUser`), stopped by default, started from the Services page. |
 | NabBlockly | Erlang | Block programming of choreographies ([separate repository](https://github.com/pguyot/nabblockly), port 8080). |
 
-When a settings card is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUSR1 to
+When a settings row is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUSR1 to
 `nabz.service` (`systemctl kill`, through sudo): `nabz` reloads the settings of its services.
 
 ## The repository

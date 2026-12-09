@@ -11,7 +11,7 @@ indiqués au fil des pages.
 
 nabz est une réécriture en Rust de [pynab](https://github.com/nabaztag2018/pynab), le logiciel
 qui fait vivre le lapin sur son Raspberry Pi. Le lapin fait les mêmes choses qu'avec pynab
-(horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, boule magique, livres,
+(horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, Gourou, livres,
 mariage par Mastodon…), avec quelques fonctions en plus, pour une fraction de la mémoire : le
 Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; sous nabz, le lapin
 en utilise environ 70 Mo (la valeur qu'affiche la commande `/etat` de [Telegram](telegram.md) :
@@ -19,10 +19,11 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les seize services (onze de pynab, cinq ajoutés) tournent dans
+- **Plus de Python sur le lapin.** Les dix-sept services (onze de pynab, six ajoutés) tournent dans
   un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
   `nabweb-rs`.
-- **Une interface web protégée par un mot de passe**, que l'on peut changer depuis l'accueil.
+- **Une interface web protégée par un mot de passe**, que l'on peut changer depuis la page
+  **Système**.
 - **Des commandes vocales légères** : une liste fermée de mots-clés reconnus sur le lapin
   lui-même, au lieu de la reconnaissance de phrases de pynab, trop lourde pour le Pi Zero.
 - **Un générateur de chorégraphies** : une frise des LED et des oreilles, un aperçu animé, et
@@ -30,7 +31,7 @@ mémoire totale moins mémoire disponible).
 - **Une page pour régler le micro**, qui mesure, compare plusieurs réglages et choisit le
   meilleur.
 - **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les
-  anniversaires, les podcasts.
+  anniversaires, les podcasts, l'accueil par le téléphone.
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
 - **Des applications tierces**, avec leur propre page derrière le mot de passe de l'interface :
   la première est un [Sudoku](sudoku.md) auquel le lapin joue avec vous.
@@ -53,8 +54,9 @@ mémoire totale moins mémoire disponible).
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| Accueil par le téléphone | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil par le téléphone](accueil.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
-| Mises à jour | Une page pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
+| Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
 | Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |
 | Sudoku | Un sudoku dans le navigateur, auquel le lapin joue avec vous : LED de progression, oreilles baissées à une erreur, danse à la victoire, indice par un appui sur sa tête. | [Sudoku](sudoku.md) |
@@ -67,10 +69,11 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les seize services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les dix-sept services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
+| `nabz-bt` | La présence des téléphones par Bluetooth ([Accueil par le téléphone](accueil.md)), démarré à la demande, seul à toucher la puce. |
 | `nabz-upgrade` | La mise à jour depuis les versions publiées. |
 | `nabzctl` | L'[administration en ligne de commande](nabzctl.md), sauvegarde et restauration comprises. |
 | `nabz-sudoku` | Le [Sudoku](sudoku.md), première [application tierce](applications-tierces.md), arrêté par défaut. |
@@ -82,7 +85,7 @@ Défauts de pynab corrigés au passage :
 - la météo de demain annonce la température maximale de demain (pynab donnait celle du jour) ;
 - le tai chi et les humeurs sont planifiés dès le démarrage, même sans date enregistrée ;
 - la qualité de l'air (aqicn.org) est interrogée en HTTPS ;
-- la boule magique rend la main après 10 secondes si le bouton n'est pas relâché ;
+- le Gourou rend la main après 10 secondes si le bouton n'est pas relâché ;
 - la palette 7 des chorégraphies, qui faisait planter pynab, est tirée au hasard ;
 - une demande de sommeil en attente derrière d'autres ne boucle plus ;
 - un triple clic éteint le lapin même pendant la radio ;

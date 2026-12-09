@@ -1,0 +1,16 @@
+{#- The Connections page: the links of the rabbit with other systems (services.rs,
+    Place::Connections), the applications installed from an address and the installation from
+    an address. The cards load in their place (nabz.js). #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Connections") }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1>{{ page.lang.t("Connections") }}</h1>
+    <p class="note">{{ page.lang.t("The links of the rabbit with other systems, and the services written by others.") }}</p>
+  </div>
+  <section class="family">
+    <h2>{{ page.lang.t("Connections") }}</h2>
+    {% for card in cards %}{% include "card-place.html" %}{% endfor %}
+    <p class="note intro">{{ page.lang.t_html("The radio and the webhook are set tag by tag, in the <a href='/rfid/'>NFC tags</a> page.") }}</p>
+  </section>
+{% endblock %}

@@ -568,7 +568,7 @@ impl Session {
                 Some(crate::actions::shutdown_packet("reboot"))
             }
             Command::Reboot => {
-                tracing::warn!("MQTT: reboot not allowed by the card");
+                tracing::warn!("MQTT: reboot not allowed by the MQTT row");
                 None
             }
             Command::Podcast(name) => crate::actions::podcast_named(&self.db, &name, &expiration)

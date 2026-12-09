@@ -1,14 +1,9 @@
-{#- Port of nabweatherd/templates/nabweatherd/rfid-data.html. #}
-<div class="form-group row">
-  <label class="col-sm-2 col-form-label">{{ lang.t("Day") }}</label>
-  <div class="col-sm-10">
-    <div class="form-check form-check-inline">
-      <input class="form-check-input" type="radio" name="type" id="todayButton" value="today"{% if kind != "tomorrow" %} checked{% endif %}>
-      <label class="form-check-label" for="todayButton">{{ lang.t("Today") }}</label>
-    </div>
-    <div class="form-check form-check-inline">
-      <input class="form-check-input" type="radio" name="type" id="tomorrowButton" value="tomorrow"{% if kind == "tomorrow" %} checked{% endif %}>
-      <label class="form-check-label" for="tomorrowButton">{{ lang.t("Tomorrow") }}</label>
-    </div>
+{#- The data of a tag of the weather (NFC tags page): today or tomorrow (pynab:
+    nabweatherd/templates/nabweatherd/rfid-data.html). #}
+<div class="setting">
+  <div><span class="label">{{ lang.t("Day") }}</span></div>
+  <div class="field choices">
+    <label class="check"><input type="radio" name="type" value="today"{% if kind != "tomorrow" %} checked{% endif %}>{{ lang.t("Today") }}</label>
+    <label class="check"><input type="radio" name="type" value="tomorrow"{% if kind == "tomorrow" %} checked{% endif %}>{{ lang.t("Tomorrow") }}</label>
   </div>
 </div>

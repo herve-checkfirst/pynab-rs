@@ -25,7 +25,8 @@ nabzctl --help                      # every command
 
 As the user `dietpi` without sudo, the program is `/opt/nabz/bin/nabzctl`: the commands of the
 rabbit (state, ears…) work, the administration ones need root. Exit status: 0 if all went well,
-1 on a failure, 2 for a wrongly written command.
+1 on a failure, 2 for a wrongly written command, 75 (`EX_TEMPFAIL`) when an upgrade, a
+restoration or a backup already holds the lock (try again later).
 
 Through SSH straight to the rabbit (`ssh root@rabbit nabzctl …`), Dropbear does not put
 `/usr/local/sbin` in the PATH: the command `nabzctl` is not found there. Use
@@ -48,7 +49,7 @@ Through SSH straight to the rabbit (`ssh root@rabbit nabzctl …`), Dropbear doe
 | `backup_pynab_db` | `nabzctl backup FILE` | Saves the database, the folders written by the services and the settings. |
 | `restore_pynab_db` | `nabzctl restore FILE` | Restores a backup of nabzctl, or a dump of `backup_pynab_db`. |
 
-New: `nabzctl volume [LEVEL]` reads or sets the volume of the speaker, as the Services page does.
+New: `nabzctl volume [LEVEL]` reads or sets the volume of the speaker, as the Rabbit page does.
 
 Deliberately without equivalent:
 
@@ -65,10 +66,10 @@ Deliberately without equivalent:
 - the development tools of pynab (Django, Python, translations, tests) and the virtual rabbit
   in Docker (`nabaztag -v`): irrelevant under nabz.
 
-Replaced elsewhere: `upgrade_pynab` by the [Upgrade](mise-a-jour.md) page, `install_pynab` by
-[the installation of nabz](installation.md), `migrate_pynab_models` by `nabweb-rs migrate` (run
-by the upgrade and by `nabzctl restore`); `rebuild_pynab_drivers` is irrelevant: nabz does not
-touch the kernel drivers installed with pynab.
+Replaced elsewhere: `upgrade_pynab` by the [Upgrade](mise-a-jour.md) section of the System page,
+`install_pynab` by [the installation of nabz](installation.md), `migrate_pynab_models` by
+`nabweb-rs migrate` (run by the upgrade and by `nabzctl restore`); `rebuild_pynab_drivers` is
+irrelevant: nabz does not touch the kernel drivers installed with pynab.
 
 ## The commands of the rabbit
 
@@ -108,7 +109,9 @@ answer (30 seconds by default; for `send`, no limit without the option).
 
 ### The services
 
-In their order of start: `nabd-rs` (the others talk to it), `nabz`, `nabweb` (its socket, which
+In their order of start: `nabd-rs` (the others talk to it), `nabz-bt` if its socket is installed
+(the Bluetooth of the [welcome by phone](accueil.md), which `nabz` asks; its socket is only
+enabled once Bluetooth is set up), `nabz`, `nabweb` (its socket, which
 starts the interface at the first request), `nabblockly` if its unit is installed, the
 [third-party applications](applications-tierces.md) (their socket), and `nabz-wifi` last, as
 `nabz-upgrade` restarts it, if its unit is installed. nabz-wifi is installed by the package but
@@ -118,7 +121,7 @@ enabled (started with the rabbit) only once the switch from comitup is made: unt
 - **`services status`**: one line per unit: its state (`active`, `inactive`, `failed`…) and
   whether it starts with the rabbit (`enabled`, `disabled`…).
 - **`services start`**: starts what starts with the rabbit: a third-party application stopped
-  from the Services page stays stopped.
+  from the interface stays stopped.
 - **`services stop`**: stops what runs (or is starting), the last first, the socket before its
   service; tries every unit, then checks that everything stopped. `nabz-wifi` stopped leaves the
   network as it is.
@@ -129,13 +132,13 @@ enabled (started with the rabbit) only once the switch from comitup is made: unt
 
 `nabzctl logs` shows the last 20 lines of the log of every service, in the order above;
 `nabzctl logs nabz -n 100` the last 100 of `nabz`; `-f` follows the new lines until Ctrl+C. The
-name is that of the service, without `.service` or `.socket` (`nabd-rs`, `nabz`, `nabweb`,
-`nabblockly`, `nabz-wifi`, `nabz-appli-sudoku`…).
+name is that of the service, without `.service` or `.socket` (`nabd-rs`, `nabz-bt`, `nabz`,
+`nabweb`, `nabblockly`, `nabz-wifi`, `nabz-appli-sudoku`…).
 
 ### The volume
 
 `nabzctl volume` shows the volume of the speaker (0 to 100), `nabzctl volume 60` sets it (it
-lasts after a reboot), through the `nabz-volume` tool of tagtagtag-mixerd, as the Services page.
+lasts after a reboot), through the `nabz-volume` tool of tagtagtag-mixerd, as the Rabbit page does.
 The tool must belong to root and be writable by root only (its folder too), otherwise nabzctl
 refuses to run it.
 
@@ -151,12 +154,33 @@ The backup is made **while the services run** (`pg_dump` takes a consistent snap
 database). The archive is written in mode 0600 under a temporary name, then renamed: never an
 archive half written under the name given, never an existing file replaced. Its folder, and
 those above it, must belong to root (`/root`, `/var/backups`), otherwise another user could
-divert what root writes there. The free space is checked first; what an interrupted backup left
-(`.nabzctl-…`) is removed by the next one.
+divert what root writes there. The free space is checked first. Ctrl+C, SIGTERM or a closed SSH
+session stop the backup cleanly (`pg_dump` included) and remove its temporary files; what a
+killed backup (SIGKILL, power cut) left (`.nabzctl-…`) is removed by the next one. The phones of the
+[welcome by phone](accueil.md#privacy) go into it with their settings only, never their state
+nor its times: a backup carries nothing of the comings and goings; a restoration forgets any
+state too.
 
 > **The archive holds the secrets of the rabbit**: the key and the password of the interface,
 > the tokens of Telegram, Mastodon and MQTT (in the database), the password of the Wi-Fi access
 > point. Keep it safe, do not publish it.
+
+`sudo nabzctl backup - > FILE` writes the same archive to the standard output (never to a
+terminal): only the dump of the database goes through the disk, in a private folder of
+`/var/backups`, removed at the end, also when the reader goes away or the backup is cancelled
+(SIGTERM; only a killed backup leaves that folder: the next one removes it). Nothing is written to the standard output before the dump is
+done: a refusal (space, database, lock) leaves it empty. The free space (the size of the database
+and 64 MiB) is checked before the dump.
+
+One backup at a time, and none during an upgrade or a restoration: nabzctl takes the lock of
+`nabz-upgrade` (`/run/nabz-upgrade.lock`), as `nabzctl restore` does; if it is already
+taken, nabzctl exits with the code 75.
+
+**From the web interface**: System page, Backup section, **Download a backup…** (the password of
+the interface is asked again). nabweb-rs runs `nabzctl backup -` through sudo, with a fixed-argument
+rule (`nabweb.sudoers`: `/opt/nabz/bin/nabzctl backup -`, nothing else), and sends the archive
+to the browser as it is written, named `nabz-sauvegarde-YYYYMMDD-HHMM.tar.gz`. See
+[Web interface](interface-web.md).
 
 **What is saved**:
 

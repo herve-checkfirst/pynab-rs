@@ -14,7 +14,8 @@
 # de la 0.1.3 (son restaurer, rejoué tel quel), le verrou tenu jusqu'au bout : NabBlockly n'est
 # relancé qu'après, depuis /opt/pynab, et pas dans l'arbre effacé. Puis une installation
 # réussie de la 0.2.0 et un redémarrage : nabzctl-reprise.service (retour arrière d'une
-# restauration de nabzctl coupée) passe après PostgreSQL et avant nabz, sans cycle d'ordre.
+# restauration de nabzctl coupée) passe après PostgreSQL et avant nabz, sans cycle d'ordre ; le
+# vrai sudo permet à nabweb « nabzctl backup - » (la sauvegarde de la page Système), rien d'autre.
 # Enfin, un service tiers comme nabz l'installe depuis une adresse : son unité vérifiée
 # (systemd-analyze verify, exposition par systemd-analyze security, réseau local, boucle locale
 # et IPv6 refusés, nabd joint par sa socket Unix, PostgreSQL, avahi et D-Bus hors de portée, le
@@ -22,7 +23,10 @@
 # démarré et arrêté par le vrai outil (nabweb-appli, systemd-run, et
 # le nabweb-rs x86 de ce dépôt, lancé avec la glibc de l'image de build.sh : celle de Debian 11
 # est trop ancienne), sous un utilisateur dynamique, jusqu'au bout même si celui qui l'a lancé
-# est tué ; et une page qui échoue n'est pas relancée en boucle.
+# est tué ; et une page qui échoue n'est pas relancée en boucle. Enfin nabz-bt (présence
+# Bluetooth) : ses unités vérifiées, sa socket réservée à nabz, le vrai programme sous un
+# utilisateur dynamique avec CAP_NET_RAW seul (« nabz-bt up » allume la puce avant, en root), sans
+# contrôleur et sans boucle.
 #
 #   nabz-rs/paquet/test-systemd.sh [UNITÉ]
 #
@@ -41,7 +45,7 @@ if [ "${1:-}" = --dedans ]; then
     preparer)
       # Faux binaires : ils tournent (ou finissent) comme les vrais, sans matériel.
       mkdir -p /root/binaires /opt/nabz/bin
-      for b in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabz-sudoku nabzctl; do
+      for b in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabz-sudoku nabzctl nabz-bt; do
         printf '#!/bin/sh\ncase $1 in run | serve) exec sleep infinity ;; esac\nexit 0\n' > /root/binaires/$b
       done
       chmod 755 /root/binaires/*
@@ -336,6 +340,43 @@ dans sh -euc '
     > /etc/systemd/system/faux-ssh@.service
   systemctl daemon-reload
   systemctl start faux-postgresql.socket faux-avahi.socket faux-nabd.socket faux-ssh.socket'
+# La règle sudo de la sauvegarde (page Système), posée par l'installation : le vrai sudo la
+# permet à nabweb avec ses mots exacts, rien d'autre de nabzctl.
+sudo_nabweb() { dans runuser -u nabweb -- sudo -n -l "$@" > /dev/null 2>&1; }
+verifie "sudo_nabweb /opt/nabz/bin/nabzctl backup - && ! sudo_nabweb /opt/nabz/bin/nabzctl backup /tmp/x && ! sudo_nabweb /opt/nabz/bin/nabzctl backup - x && ! sudo_nabweb /opt/nabz/bin/nabzctl restore - && ! sudo_nabweb /usr/local/sbin/nabzctl backup -" \
+  "sudo : nabweb peut lancer « nabzctl backup - », rien d'autre de nabzctl"
+# Le PATH et les variables de nabweb n'atteignent pas nabzctl, même sans secure_path dans
+# /etc/sudoers (retiré ici) : un faux setsid dans un dossier de nabweb, en tête de son PATH,
+# n'est pas lancé ; une variable sur la ligne de sudo est refusée. Le faux nabzctl lance
+# setsid comme le vrai et note son PATH. Les essais se font dans un seul shell, qui remet
+# /etc/sudoers et le vrai nabzctl en sortant, même après un échec ; ce qu'ils ont constaté
+# reste dans /root/*.resultat.
+avant=$(dans sha256sum /etc/sudoers /opt/nabz/bin/nabzctl)
+dans sh -euc '
+  remettre() {
+    [ ! -e /root/sudoers.vrai ] || mv /root/sudoers.vrai /etc/sudoers
+    [ ! -e /root/nabzctl.vrai ] || mv /root/nabzctl.vrai /opt/nabz/bin/nabzctl
+    rm -rf /tmp/piege
+  }
+  trap remettre EXIT
+  cp -p /etc/sudoers /root/sudoers.vrai
+  sed -i "/secure_path/d" /etc/sudoers
+  cp -p /opt/nabz/bin/nabzctl /root/nabzctl.vrai
+  printf "#!/bin/sh\necho \"\$PATH\" > /root/nabzctl.path\nsetsid true\n" > /opt/nabz/bin/nabzctl
+  runuser -u nabweb -- sh -c "rm -rf /tmp/piege && mkdir /tmp/piege && printf \"#!/bin/sh\ntouch /tmp/piege/lance\n\" > /tmp/piege/setsid && chmod 755 /tmp/piege/setsid"
+  runuser -u nabweb -- env PATH=/tmp/piege:/usr/bin:/bin sudo -n /opt/nabz/bin/nabzctl backup - > /dev/null
+  if [ -e /tmp/piege/lance ]; then echo lance; else echo pas-lance; fi > /root/piege.resultat
+  refuses=oui
+  ! runuser -u nabweb -- sudo -n NABZCTL_RACINE=/tmp /opt/nabz/bin/nabzctl backup - > /dev/null 2>&1 || refuses=non
+  ! runuser -u nabweb -- sudo -n PATH=/tmp/piege /opt/nabz/bin/nabzctl backup - > /dev/null 2>&1 || refuses=non
+  echo "$refuses" > /root/variables.resultat'
+verifie "[ \"\$(dans cat /root/piege.resultat)\" = pas-lance ] && [ \"\$(dans cat /root/nabzctl.path)\" = /usr/sbin:/usr/bin:/sbin:/bin ]" \
+  "sudo : PATH de nabweb ignoré (secure_path de nabweb.sudoers), faux setsid pas lancé"
+verifie "[ \"\$(dans cat /root/variables.resultat)\" = oui ]" \
+  "sudo : NABZCTL_RACINE ou PATH sur la ligne de sudo refusés"
+verifie "[ \"\$(dans sha256sum /etc/sudoers /opt/nabz/bin/nabzctl)\" = \"\$avant\" ] && ! dans test -e /tmp/piege" \
+  "sudo : /etc/sudoers et le vrai nabzctl remis après les essais"
+dans rm -f /root/nabzctl.path /root/piege.resultat /root/variables.resultat
 verifie "dans cmp -s /opt/nabz/share/applis/resolv.conf /depot/nabz-rs/nabweb-rs/applis-resolv.conf" \
   "service tiers : son resolv.conf posé par le paquet (/opt/nabz/share/applis)"
 verifie "dans systemd-analyze verify /etc/systemd/system/nabz-appli-clignote.service" \
@@ -350,7 +391,7 @@ verifie "awk -v e=\"$exposition\" 'BEGIN { exit !(e != \"\" && e + 0 <= 2.5) }'"
 glibc=$(mktemp -d)
 trap 'nettoyer; rm -rf "$glibc"' EXIT
 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} ../build.sh build --locked --target x86_64-unknown-linux-gnu \
-  -p nabweb-rs > /dev/null 2>&1
+  -p nabweb-rs -p nabz-bt > /dev/null 2>&1
 docker run --rm --user "$(id -u):$(id -g)" -v "$glibc":/sortie "$(sed -n 's/^IMAGE=//p' ../build.sh)" \
   cp -L /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1 /sortie/
 docker cp "$glibc/." "$CONTENEUR:/opt/glibc"
@@ -457,4 +498,46 @@ dans sh -euc '
   sleep 3'
 verifie "[ \"\$(dans systemctl show -p NRestarts --value nabz-appli-sudoku.service)\" = 0 ] && ! dans systemctl is-active --quiet nabz-appli-sudoku.service" \
   "page qui échoue : pas relancée en boucle (NRestarts 0)"
+# nabz-bt (présence Bluetooth) : ses unités telles que livrées, le vrai programme (x86, la glibc
+# de build.sh). Le conteneur a son propre espace de noms réseau, où le noyau refuse le Bluetooth :
+# jamais la puce de la machine ; nabz-bt répond donc « error no-controller ».
+# /opt/glibc vient d'un dossier de mktemp (0700) : lisible par l'utilisateur dynamique.
+dans sh -euc '
+  chmod -R a+rX /opt/glibc
+  printf "#!/bin/sh\nexec /opt/glibc/ld-linux-x86-64.so.2 --library-path /opt/glibc /depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug/nabz-bt \"\$@\"\n" > /opt/nabz/bin/nabz-bt
+  chmod 755 /opt/nabz/bin/nabz-bt
+  cp /depot/nabz-rs/nabz-bt/nabz-bt.socket /depot/nabz-rs/nabz-bt/nabz-bt.service /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl start nabz-bt.socket'
+verifie "dans systemd-analyze verify /etc/systemd/system/nabz-bt.socket /etc/systemd/system/nabz-bt.service" \
+  "nabz-bt : systemd-analyze verify sans erreur (socket et service)"
+exposition=$(dans systemd-analyze security --no-pager nabz-bt.service |
+  sed -n 's/.*Overall exposure level for [^:]*: \([0-9.]*\).*/\1/p')
+verifie "awk -v e=\"$exposition\" 'BEGIN { exit !(e != \"\" && e + 0 <= 2.5) }'" \
+  "nabz-bt : exposition $exposition (systemd-analyze security), 2.5 au plus"
+verifie "[ \"\$(dans stat -c '%U:%G %a' /run/nabz-bt.sock)\" = 'root:nabz 660' ] && ! dans systemctl is-active --quiet nabz-bt.service" \
+  "nabz-bt : socket root:nabz 0660, service pas démarré avant une question"
+question() { dans runuser -u "$1" -- sh -c "printf 'probe AA:BB:CC:DD:EE:01\\n' | timeout 30 nc -N -U /run/nabz-bt.sock" 2>/dev/null; }
+reponse=$(question nabz || true)
+if [ "$reponse" != 'error no-controller' ]; then
+  echo "réponse de nabz-bt : « $reponse »" >&2
+  dans journalctl --no-pager -n 30 -u nabz-bt.service -u nabz-bt.socket >&2 || true
+fi
+verifie "[ \"\$(question nabz)\" = 'error no-controller' ] && [ \"\$(question nabz)\" = 'error no-controller' ]" \
+  "nabz-bt : démarré par la question de nabz, « pas de contrôleur » (jamais « absent »)"
+verifie "[ -z \"\$(question dietpi)\" ] && [ -z \"\$(question nabweb)\" ]" \
+  "nabz-bt : ni un autre utilisateur ni nabweb ne peuvent le joindre"
+pid=$(dans systemctl show -p MainPID --value nabz-bt.service)
+uid=$(dans stat -c %u "/proc/$pid")
+verifie "[ \"$uid\" -ge 61184 ] && [ \"$uid\" -le 65519 ] && dans grep -qx 'CapEff:[[:space:]]*0000000000002000' /proc/$pid/status" \
+  "nabz-bt : utilisateur dynamique (uid $uid), CAP_NET_RAW seulement (HCIDEVUP fait en root avant, nabz-bt up)"
+verifie "dans journalctl --no-pager -u nabz-bt.service | grep -q 'powering the Bluetooth controller hci0 on'" \
+  "nabz-bt : « nabz-bt up » lancé avant lui (ExecStartPre, en root) ; son échec sans puce n'empêche rien"
+# « nabz-bt up » en échec (pas de puce) : le démon ne s'arrête pas à chaque question (il ne
+# dépasserait la limite de démarrages de systemd en une minute) ; il répond « no-controller ».
+for _ in 1 2 3 4 5 6 7 8; do question nabz > /dev/null; done
+verifie "[ \"\$(dans systemctl show -p MainPID --value nabz-bt.service)\" = $pid ] && dans systemctl is-active --quiet nabz-bt.socket" \
+  "nabz-bt : huit questions sans puce, le même démon répond, la socket reste active"
+verifie "[ \"\$(dans systemctl show -p NRestarts --value nabz-bt.service)\" = 0 ] && dans systemctl is-active --quiet nabz-bt.service" \
+  "nabz-bt : sans contrôleur, ni panne ni redémarrage en boucle"
 echo "$reussis vérifications réussies"

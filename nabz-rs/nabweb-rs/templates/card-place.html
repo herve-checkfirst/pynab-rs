@@ -1,0 +1,5 @@
+{#- The place of a card of a service while it loads (nabz.js replaces it with the card): its
+    name, the same summary line as the card. `card`: a home::CardPlace. #}
+<details class="service" id="{{ card.id }}" data-card="{{ card.url }}" data-pending>
+  <summary><span class="chevron" aria-hidden="true"></span><span><span class="name">{{ card.title }}</span><span class="summary-text">{{ page.lang.t("Loading…") }}</span></span></summary>
+</details>

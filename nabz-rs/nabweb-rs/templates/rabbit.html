@@ -1,0 +1,16 @@
+{#- The drawing of the rabbit (Rabbit and Choreographies pages), after the reference drawing of
+    the Nabaztag: long upright ears, a small round head, a bell-shaped body that widens down to
+    the base. Its LEDs ([data-led]) and ears ([data-ear], turned around their base) are set by
+    the scripts of the pages; colours from nabz.css. #}
+<svg class="rabbit" viewBox="-10 0 240 340" role="img" aria-label="{{ rabbit_label }}">
+  <ellipse class="rabbit-led" data-led="bottom" cx="110" cy="329.8" rx="92" ry="8"/>
+  <g class="rabbit-ear" data-ear="left" style="transform-origin: 84px 117.3px"><rect class="rabbit-shape" x="73" y="6.8" width="22" height="119" rx="11"/></g>
+  <g class="rabbit-ear" data-ear="right" style="transform-origin: 136px 117.3px"><rect class="rabbit-shape" x="125" y="6.8" width="22" height="119" rx="11"/></g>
+  <path class="rabbit-shape" d="M110 91.8 C138 91.8 152 105.4 154 129.2 C158 195.5 186 255 200 312.8 C202 323 198 328.1 186 328.1 L34 328.1 C22 328.1 18 323 20 312.8 C34 255 62 195.5 66 129.2 C68 105.4 82 91.8 110 91.8 Z"/>
+  <ellipse class="rabbit-eye" cx="96" cy="127.5" rx="4.5" ry="6.5"/>
+  <ellipse class="rabbit-eye" cx="124" cy="127.5" rx="4.5" ry="6.5"/>
+  <circle class="rabbit-led" data-led="nose" cx="110" cy="146.2" r="7"/>
+  <circle class="rabbit-led" data-led="left" cx="74" cy="255" r="12"/>
+  <circle class="rabbit-led" data-led="center" cx="110" cy="265.2" r="12"/>
+  <circle class="rabbit-led" data-led="right" cx="146" cy="255" r="12"/>
+</svg>

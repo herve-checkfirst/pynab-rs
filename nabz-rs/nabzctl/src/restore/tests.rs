@@ -94,6 +94,9 @@ impl Rabbit {
     fn backup(&self) -> Result<PathBuf> {
         let archive = self.root().join("sauvegarde.tar.gz");
         backup(&self.system, &archive)?;
+        // The size of the database asked by the backup: not what a
+        // restoration does.
+        let _ = std::fs::remove_file(self.root().join("psql.log"));
         Ok(archive)
     }
 
@@ -1049,7 +1052,7 @@ fn une_seule_a_la_fois() -> Result<()> {
     let lock_path = rabbit.root().join("run/nabz-upgrade.lock");
     write(&lock_path, "")?;
     std::fs::set_permissions(&lock_path, std::fs::Permissions::from_mode(0o644))?;
-    let held = lock(&rabbit.system)?;
+    let held = crate::system::upgrade_lock(&rabbit.system)?;
     assert_eq!(mode(&lock_path)?, 0o600);
     let error = restore(
         &rabbit.system,
@@ -1060,7 +1063,7 @@ fn une_seule_a_la_fois() -> Result<()> {
     .err()
     .map(|error| format!("{error:#}"));
     assert!(
-        error.is_some_and(|error| error.contains("an upgrade or another restoration is running"))
+        error.is_some_and(|error| error.contains("an upgrade, a restoration or a backup is running"))
     );
     drop(held);
     rabbit.restore(&archive)?;

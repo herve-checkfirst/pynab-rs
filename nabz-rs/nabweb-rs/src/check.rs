@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use crate::auth::Auth;
 use crate::commands::{
-    APPLI_TOOL, NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL, RELOAD,
-    TIMEZONE_TOOL,
+    APPLI_TOOL, BACKUP, NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL,
+    RELOAD, TIMEZONE_TOOL,
 };
 use crate::db::Database;
 use crate::nabd::Nabd;
@@ -60,6 +60,7 @@ fn sudo_commands() -> Vec<(Vec<&'static str>, &'static str)> {
         (vec![volume::TOOL, "50"], VOLUME_RULE),
         (vec![TIMEZONE_TOOL], NABWEB_RULES),
         (vec![APPLI_TOOL], NABWEB_RULES),
+        (BACKUP.to_vec(), NABWEB_RULES),
         (vec![PASSWORD_TOOL], PASSWORD_RULE),
     ]
 }

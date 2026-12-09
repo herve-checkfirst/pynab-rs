@@ -50,14 +50,14 @@ systemctl stop nabz nabd-rs
 systemctl start nabd-rs nabz
 ```
 
-From the web interface, the "System information" page also offers a test of the LEDs and ears,
+From the web interface, the "System" page also offers a test of the LEDs and ears,
 without stopping anything.
 
 ## Shutting the rabbit down
 
 - Triple click on the button: the rabbit shuts down, even while the radio is playing (pynab
   ignored it during the radio).
-- From the web interface: "System information" page, **Shutdown** button.
+- From the web interface: "System" page, "Power" section, **Shut down** button.
 - From Telegram: `/eteindre` (see [Telegram](telegram.md)).
 
 Once it is off, you turn it back on by unplugging it and then plugging it back in.

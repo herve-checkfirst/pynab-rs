@@ -25,7 +25,9 @@ nabzctl --help                      # toutes les commandes (aide en anglais)
 
 Sous l'utilisateur `dietpi` sans sudo, le programme est `/opt/nabz/bin/nabzctl` : les commandes
 du lapin (état, oreilles…) marchent, celles d'administration demandent root. Code de sortie : 0
-si tout s'est bien passé, 1 en cas d'échec, 2 pour une commande mal écrite.
+si tout s'est bien passé, 1 en cas d'échec, 2 pour une commande mal écrite, 75 (`EX_TEMPFAIL`)
+quand une mise à jour, une restauration ou une sauvegarde tient déjà le verrou (à réessayer plus
+tard).
 
 En SSH direct sur le lapin (`ssh root@lapin nabzctl …`), Dropbear ne met pas `/usr/local/sbin`
 dans le PATH : la commande `nabzctl` n'y est pas trouvée. Utiliser `/usr/local/sbin/nabzctl`,
@@ -49,7 +51,7 @@ dans le PATH : la commande `nabzctl` n'y est pas trouvée. Utiliser `/usr/local/
 | `restore_pynab_db` | `nabzctl restore FICHIER` | Restaure une sauvegarde de nabzctl, ou un dump de `backup_pynab_db`. |
 
 Nouveau : `nabzctl volume [NIVEAU]` lit ou règle le volume du haut-parleur, comme la page
-Services.
+Lapin.
 
 Sans équivalent, volontairement :
 
@@ -66,7 +68,8 @@ Sans équivalent, volontairement :
 - les outils de développement de pynab (Django, Python, traductions, tests) et le lapin virtuel
   Docker (`nabaztag -v`) : sans objet sous nabz.
 
-Remplacés ailleurs : `upgrade_pynab` par la page [Mise à jour](mise-a-jour.md),
+Remplacés ailleurs : `upgrade_pynab` par la section [Mise à jour](mise-a-jour.md) de la page
+Système,
 `install_pynab` par [l'installation de nabz](installation.md), `migrate_pynab_models` par
 `nabweb-rs migrate` (lancé par la mise à jour et par `nabzctl restore`) ;
 `rebuild_pynab_drivers` est sans objet : nabz ne touche pas aux pilotes du noyau installés avec
@@ -111,7 +114,9 @@ réponse (30 secondes par défaut ; pour `send`, pas de limite sans l'option).
 
 ### Les services
 
-Dans leur ordre de démarrage : `nabd-rs` (les autres lui parlent), `nabz`, `nabweb` (sa socket,
+Dans leur ordre de démarrage : `nabd-rs` (les autres lui parlent), `nabz-bt` si sa socket est
+installée (le Bluetooth de l'[accueil par le téléphone](accueil.md), à qui `nabz` pose ses
+demandes ; sa socket n'est activée qu'une fois le Bluetooth préparé), `nabz`, `nabweb` (sa socket,
 qui lance l'interface à la première requête), `nabblockly` si son unité est installée, les
 [applications tierces](applications-tierces.md) (leur socket), et `nabz-wifi` en dernier, comme
 `nabz-upgrade` le redémarre, si son unité est installée. nabz-wifi est installé par le paquet
@@ -122,7 +127,7 @@ masquées par l'installation.
 - **`services status`** : une ligne par unité : son état (`active`, `inactive`, `failed`…) et si
   elle démarre avec le lapin (`enabled`, `disabled`…).
 - **`services start`** : démarre ce qui démarre avec le lapin : une application tierce arrêtée
-  depuis la page Services le reste.
+  depuis l'interface le reste.
 - **`services stop`** : arrête ce qui tourne (ou démarre), le dernier d'abord, la socket avant
   son service ; essaie chaque unité, puis vérifie que tout s'est arrêté. `nabz-wifi` arrêté
   laisse le réseau tel qu'il est.
@@ -134,13 +139,13 @@ masquées par l'installation.
 `nabzctl logs` montre les 20 dernières lignes du journal de tous les services, dans l'ordre
 ci-dessus ; `nabzctl logs nabz -n 100` les 100 dernières de `nabz` ; `-f` suit les nouvelles
 lignes jusqu'à Ctrl+C. Le nom est celui du service, sans `.service` ni `.socket` (`nabd-rs`,
-`nabz`, `nabweb`, `nabblockly`, `nabz-wifi`, `nabz-appli-sudoku`…).
+`nabz-bt`, `nabz`, `nabweb`, `nabblockly`, `nabz-wifi`, `nabz-appli-sudoku`…).
 
 ### Le volume
 
 `nabzctl volume` affiche le volume du haut-parleur (0 à 100), `nabzctl volume 60` le règle (il
 tient après un redémarrage), par l'outil `nabz-volume` de tagtagtag-mixerd, comme la page
-Services. L'outil doit appartenir à root et n'être modifiable que par lui (son dossier aussi),
+Lapin. L'outil doit appartenir à root et n'être modifiable que par lui (son dossier aussi),
 sinon nabzctl refuse de le lancer.
 
 ## Sauvegarde et restauration
@@ -155,12 +160,34 @@ La sauvegarde se fait **services en marche** (`pg_dump` prend un instantané coh
 L'archive est écrite en mode 0600 sous un nom provisoire, puis renommée : jamais d'archive à
 moitié écrite sous le nom donné, jamais un fichier existant remplacé. Son dossier, et ceux
 au-dessus, doivent appartenir à root (`/root`, `/var/backups`), sans quoi un autre utilisateur
-pourrait détourner ce que root y écrit. La place libre est vérifiée avant ; ce qu'une sauvegarde
-interrompue a laissé (`.nabzctl-…`) est retiré par la suivante.
+pourrait détourner ce que root y écrit. La place libre est vérifiée avant. Ctrl+C, SIGTERM ou une
+session SSH fermée arrêtent la sauvegarde proprement (`pg_dump` compris) et retirent ses fichiers
+provisoires ; ce qu'une sauvegarde tuée (SIGKILL, coupure de courant) a laissé (`.nabzctl-…`) est
+retiré par la suivante. Les téléphones de
+l'[accueil par le téléphone](accueil.md#vie-privée) y vont avec leurs réglages seulement, jamais
+leur état ni ses heures : la sauvegarde n'emporte rien des allées et venues ; une restauration
+oublie aussi tout état.
 
 > **L'archive contient les secrets du lapin** : la clé et le mot de passe de l'interface, les
 > jetons de Telegram, de Mastodon et de MQTT (dans la base), le mot de passe du point d'accès
 > Wi-Fi. La garder à l'abri, ne pas la publier.
+
+`sudo nabzctl backup - > FICHIER` écrit la même archive sur la sortie standard (jamais vers un
+terminal) : seul le dump de la base passe par le disque, dans un dossier privé de `/var/backups`,
+retiré à la fin, y compris si le lecteur s'en va ou si la sauvegarde est annulée (SIGTERM ; seule
+une sauvegarde tuée laisse ce dossier : la suivante le retire). Rien n'est écrit sur la sortie standard avant la fin du dump : un refus (place,
+base, verrou) la laisse vide. La place libre (taille de la base et 64 Mio) est vérifiée avant le
+dump.
+
+Une seule sauvegarde à la fois, et aucune pendant une mise à jour ou une restauration : nabzctl
+prend le verrou de `nabz-upgrade` (`/run/nabz-upgrade.lock`), comme `nabzctl restore` ; s'il est
+déjà pris, nabzctl sort avec le code 75.
+
+**Depuis l'interface web** : page Système, section Sauvegarde, **Télécharger une sauvegarde…**
+(le mot de passe de l'interface est redemandé). nabweb-rs lance `nabzctl backup -` par sudo, avec
+une règle aux mots figés (`nabweb.sudoers` : `/opt/nabz/bin/nabzctl backup -`, rien d'autre), et
+envoie l'archive au navigateur à mesure qu'elle s'écrit, sous le nom
+`nabz-sauvegarde-AAAAMMJJ-HHMM.tar.gz`. Voir [Interface web](interface-web.md).
 
 **Ce qui est sauvegardé** :
 

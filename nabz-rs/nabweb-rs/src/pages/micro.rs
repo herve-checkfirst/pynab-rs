@@ -90,13 +90,14 @@ fn trials_json() -> String {
 /// Name of a channel, as the page shows it.
 fn channel_name(lang: Lang, channel: usize) -> String {
     match channel {
-        0 => lang.gettext("left (0)").to_owned(),
-        1 => lang.gettext("right (1)").to_owned(),
+        0 => lang.t("left (0)").to_owned(),
+        1 => lang.t("right (1)").to_owned(),
         other => other.to_string(),
     }
 }
 
-/// A verdict as the page shows it: Bootstrap colour, label, explanation.
+/// A verdict as the page shows it: class of its colour (nabz.css), label,
+/// explanation.
 struct VerdictView {
     colour: &'static str,
     label: &'static str,
@@ -106,32 +107,32 @@ struct VerdictView {
 fn verdict_view(verdict: Verdict) -> VerdictView {
     let (colour, label, explanation) = match verdict {
         Verdict::Clear => (
-            "success",
+            "ok",
             // Not "Good": translated "Bonne" by the air quality.
             "Clear",
             "The voice is clear, well above the background noise.",
         ),
         Verdict::TooFaint => (
-            "warning",
+            "warn",
             "Too faint",
             "The voice is too faint, or too close to the background noise: speak closer, or look for the best setting.",
         ),
         Verdict::Saturated => (
-            "warning",
+            "warn",
             "Saturated",
             "The voice is too loud and gets distorted: look for the best setting.",
         ),
         Verdict::Unusable(Fault::Clipped) => (
-            "danger",
+            "bad",
             "Unusable",
             "This channel is saturated even in silence: it cannot be used.",
         ),
         Verdict::Unusable(Fault::Offset) => (
-            "danger",
+            "bad",
             "Unusable",
             "This channel has a large constant offset: it cannot be used.",
         ),
-        Verdict::Unusable(Fault::Mute) => ("danger", "Unusable", "This channel records nothing."),
+        Verdict::Unusable(Fault::Mute) => ("bad", "Unusable", "This channel records nothing."),
     };
     VerdictView {
         colour,
@@ -202,7 +203,7 @@ fn report_html(
     let mut advice = Vec::new();
     match micro::best_channel(reports) {
         None => advice.push(Html(
-            lang.gettext("No channel is usable: check the microphone, or look for the best setting.")
+            lang.t("No channel is usable: check the microphone, or look for the best setting.")
                 .to_owned(),
         )),
         Some(best) if best == current => advice.push(lang.blocktrans(
@@ -216,7 +217,7 @@ fn report_html(
     }
     if channel_fixed {
         advice.push(Html(
-            lang.gettext("NABD_KWS_CHANNEL is set in nabd-rs.service: it decides the channel, whatever this page applies.")
+            lang.t("NABD_KWS_CHANNEL is set in nabd-rs.service: it decides the channel, whatever this page applies.")
                 .to_owned(),
         ));
     }
@@ -303,7 +304,7 @@ impl Refusal {
     fn into_response(self, lang: Lang) -> Response {
         axum::Json(json!({
             "status": "error", "class": self.class, "state": self.state,
-            "message": lang.gettext(self.msgid),
+            "message": lang.t(self.msgid),
         }))
         .into_response()
     }
@@ -374,7 +375,7 @@ pub async fn take(State(app): State<Arc<App>>, JsonBody(take): JsonBody<Take>) -
         Ok(levels) if !levels.is_empty() => levels,
         _ => {
             tracing::warn!(%answer, "invalid levels from nabd");
-            return error_answer(page_lang(&app).await.gettext(INVALID));
+            return error_answer(page_lang(&app).await.t(INVALID));
         }
     };
     let channels: Vec<Value> = levels.iter().map(Levels::to_json).collect();
@@ -491,7 +492,7 @@ fn sweep_html(
             ],
         ),
         None => Html(
-            lang.gettext("No setting gives a clear voice without saturation: speak a little louder or closer, then try again.")
+            lang.t("No setting gives a clear voice without saturation: speak a little louder or closer, then try again.")
                 .to_owned(),
         ),
     };
@@ -613,11 +614,8 @@ mod tests {
     fn the_table_of_a_check() -> anyhow::Result<()> {
         let table = report(Lang::French, 1, false)?;
         assert!(table.contains("Inutilisable"), "{table}");
-        assert!(
-            table.contains("text-danger") || table.contains("badge-danger"),
-            "{table}"
-        );
-        assert!(table.contains("badge-success"), "{table}");
+        assert!(table.contains("tag bad"), "{table}");
+        assert!(table.contains("tag ok"), "{table}");
         // Right: 35 dB of signal over the noise.
         assert!(table.contains(">35<"), "{table}");
         assert!(table.contains("le meilleur canal, droit (1)"), "{table}");
@@ -890,7 +888,7 @@ mod tests {
             table.contains("capture 39, boost 1 (+25 dB), canal droit (1)"),
             "{table}"
         );
-        assert!(table.contains("table-success"), "{table}");
+        assert!(table.contains("<tr class=\"chosen\">"), "{table}");
         let table = sweep_html(Lang::English, &trials, &judged, None)?;
         assert!(table.contains("No setting gives a clear voice"), "{table}");
         Ok(())

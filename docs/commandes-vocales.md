@@ -32,7 +32,7 @@ En échange, il faut dire l'un des mots de la liste ci-dessous, pas une phrase q
 
 | On dit | Le lapin |
 |---|---|
-| « dis-moi », « dis-moi lapin » | répond comme la boule magique. |
+| « dis-moi », « dis-moi lapin » | répond comme le Gourou. |
 | « dodo », « au dodo ! » | s'endort. |
 | « quelle heure », « quelle heure est-il ? » | donne l'heure. |
 | « météo », « la météo » | donne la météo du jour. |

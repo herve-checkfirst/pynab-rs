@@ -5,13 +5,13 @@
 An NFC tag put on the rabbit's nose triggers an action: say the weather, start a radio, play a
 choreography, put the rabbit to sleep... The tag carries the number of its application, an
 image and sometimes a piece of data (for example the shutdown mode). You configure it in the
-**NFC** page of the web interface.
+**NFC tags** page of the web interface.
 
 [Back to contents](README.md)
 
 ## Configuring a tag
 
-1. In the **NFC** page, click **Configure tag**, then put the tag under the rabbit's nose when
+1. In the **NFC tags** page, click **Configure tag**, then put the tag under the rabbit's nose when
    it turns red.
 2. The page shows the tag's technology, its identifier (UID) and its state.
 3. Choose the image and the application, then the application's settings if there are any.
@@ -35,7 +35,7 @@ In addition to pynab's:
 | Shut down the rabbit | Shuts down or restarts the rabbit, cleanly. | "Shut down" or "Restart" |
 | Podcast | Plays the latest episode of a podcast (see [Podcasts](podcasts.md)). | The podcast |
 
-The "Shut down the rabbit" tag does the same as the buttons of the System information page or
+The "Shut down the rabbit" tag does the same as the buttons of the System page or
 a triple click on the head button. It is not acted on during the minute following the start of
 the services program (when the rabbit starts, or after an upgrade): a tag left on the nose
 does not shut it down, nor make it restart in a

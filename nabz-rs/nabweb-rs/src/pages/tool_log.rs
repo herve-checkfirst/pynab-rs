@@ -56,7 +56,7 @@ impl Event {
             Event::Setting => "Setting",
             Event::Ssh => "SSH",
         };
-        lang.pgettext("log of the tool", msgid)
+        lang.pt("log of the tool", msgid)
     }
 }
 
@@ -149,17 +149,17 @@ mod tests {
             [
                 Line {
                     when: "2026-12-08 10:00:00".to_owned(),
-                    event: Lang::French.pgettext("log of the tool", "Started"),
+                    event: Lang::French.pt("log of the tool", "Started"),
                     detail: "clignote 1998".to_owned()
                 },
                 Line {
                     when: "2026-12-08 10:00:00".to_owned(),
-                    event: Lang::French.pgettext("log of the tool", "Started"),
+                    event: Lang::French.pt("log of the tool", "Started"),
                     detail: "clignote 1999".to_owned()
                 },
                 Line {
                     when: "2026-12-08 10:00:03".to_owned(),
-                    event: Lang::French.pgettext("log of the tool", "Setting"),
+                    event: Lang::French.pt("log of the tool", "Setting"),
                     detail: "install_from_address=yes".to_owned()
                 },
             ]

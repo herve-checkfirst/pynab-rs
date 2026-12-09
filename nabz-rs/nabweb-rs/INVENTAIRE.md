@@ -642,7 +642,7 @@ parent) inséré par le JavaScript, et chaque `rfid-data` :
   {prénom} ! », `placeholder` « {prénom} », `voice_enrolled`, et si `next_performance` :
   `next_performance` (convertie dans le fuseau du lapin puis **naïve**), `next_names`
   (joints par `", "`).
-  `voice` (`nabbirthdayd/voice.py:78`) : `ready` (fichier présent), `off` (non inscrit),
+  `voice` (`nabbirthdayd/voice.py:78`) : `ready` (fichier présent), `off` (non enrôlé),
   `failed` (même texte refusé il y a moins d'un jour), `preparing`.
 - POST, champ `action` :
   - `save` : `name` (rogné, 1..60), `date` (ISO `AAAA-MM-JJ`), `unknown_year` (non vide =
@@ -679,7 +679,7 @@ parent) inséré par le JavaScript, et chaque `rfid-data` :
   - `POST <serveur>/api/v1/messages` (Bearer) `{"texte","lapins":[id]|null}` → `{"id"}`.
 - GET : contexte `config`, `received`, `message_max_length` 300,
   `rabbit_name_max_length` 60, `poll_minutes_min` 1, `poll_minutes_max` 1440,
-  `all_rabbits` `"all"`, `code_min_length` 16 ; si inscrit : **appel réseau
+  `all_rabbits` `"all"`, `code_min_length` 16 ; si enrôlé : **appel réseau
   `list_rabbits` à chaque rendu** → `rabbits` (liste `id`, `name`) ou `rabbits_error`.
 - POST, champ `action` :
   - `enrol` : `server_url` normalisé (`https://hôte[:port]`, `http` seulement pour
@@ -903,8 +903,8 @@ injecté dans le script, ou lu dans `<meta name="csrf-token">` (nabz-outils). Le
 - Bouton « Configure tag » : `POST {% url 'rfid.read' %}`, en-tête `X-CSRFToken: {{ csrf_token }}`,
   `dataType: json`, sans corps. **Contrat** : `status` ∈ `timeout` (état
   « non détecté »), `error` (`message` affiché dans `.read-error`), `ok` (`event` lu :
-  `uid`, `tech`, `support`, `locked`, `picture`, `app`, `data`) ; autre → « Unknown
-  response: <status> » ; échec HTTP → « An unknown server error occurred ».
+  `uid`, `tech`, `support`, `locked`, `picture`, `app`, `data`) ; autre → `Unknown
+  response: <status>` ; échec HTTP → « An unknown server error occurred ».
   `setupForm` : `support == formatted` (lecture seule si `locked`), `empty`,
   `foreign-data` (alerte de confirmation avant écriture), `locked`, `unknown` ; si
   `picture` (non nul) existe dans la liste → sélectionnée, sinon 255 ; si `app` →

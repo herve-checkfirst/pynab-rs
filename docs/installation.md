@@ -99,7 +99,7 @@ côté et nabz-wifi ne peut rien : le script le signale, la ligne est à retirer
 L'outil de volume `/usr/local/sbin/nabz-volume` (de tagtagtag-sound) ne fait pas partie de ce
 dépôt : sans lui, le réglage du volume de l'interface est indisponible.
 
-Les mises à jour suivantes passent par la page Mise à jour : voir
+Les mises à jour suivantes passent par la section Mise à jour de la page Système : voir
 [Mises à jour](mise-a-jour.md).
 
 ## Passer un lapin de pynab à nabz

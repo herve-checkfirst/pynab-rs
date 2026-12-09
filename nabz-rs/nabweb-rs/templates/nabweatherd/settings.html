@@ -1,157 +1,70 @@
-{#- Port of nabweatherd/templates/nabweatherd/settings.html. #}
-<div class="card" id="nabweatherd-settings">
-  <form action="/nabweatherd/settings">
+{#- The card of the weather (pages/weather.rs): the place (searched on Météo-France as one types),
+    the unit, the animation, how often, and the forecast now. #}
+<details class="service" id="nabweatherd" data-card="/nabweatherd/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Weather") }}</span><span class="summary-text">{% if config.location_user_friendly.is_empty() %}{{ lang.t("No place chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</span></span>
+    {% if config.weather_frequency != 0 || config.weather_animation_type != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <form class="service-body" action="/nabweatherd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("Weather") }}</h5>
+    <p class="note intro">{{ lang.t("The ") }}<a href="/help/weather">{{ lang.t("visual animation") }}</a>{{ lang.t(" can display, if available, a rain alert (blue blinking means get an umbrella, nothing will be displayed otherwise), the current weather forecast or both.") }}
+      {{ lang.t("You can also ") }}<a href="/help/#asr">{{ lang.t("ask your rabbit") }}</a>{{ lang.t_html(" by saying for example <q>What is the weather forecast for today ?</q>.") }}</p>
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <div class="setting">
+      <div>
+        <label for="weatherLocationSearch">{{ lang.t("Location in use") }}</label>
+        <p class="note">{% if config.location_user_friendly.is_empty() %}{{ lang.t("No place chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</p>
+      </div>
+      <div class="field stack">
+        <input type="search" id="weatherLocationSearch" list="weatherPlaces" data-place-search="location" class="grow"
+               placeholder="{{ lang.t("City, Zip code, Country") }}" autocomplete="off" aria-describedby="weatherLocationHelp">
+        <datalist id="weatherPlaces"></datalist>
+        <input type="hidden" name="location" value="">
+        <p class="note" id="weatherLocationHelp">{{ lang.t("Type the name of a place, then choose it in the list.") }}</p>
+      </div>
     </div>
-    <div class="card-body">
-      <p>{{ lang.t("The ") }}<a class="help-link" href='/help/weather' target='_blank' title='{{ lang.t("The weather forecast visual animations") }}'>{{ lang.t("visual animation") }}</a>{{ lang.t(" can display, if available, a rain alert (blue blinking means get an umbrella, nothing will be displayed otherwise), the current weather forecast or both.") }}</p>
-      <p>{{ lang.t("You can also ") }}<a class="help-link" href='/help/#asr' target='_blank' title='{{ lang.t("Speech recognition") }}'>{{ lang.t("ask your rabbit") }}</a>{{ lang.t(" by saying for example <q>What is the weather forecast for today ?</q>.") }}</p>
-      <div class="form-group row">
-        <label for="weatherLocationInput" class="col-6 col-form-label">{{ lang.t("Location in use") }}</label>
-        <div class="col-6">
-          <input id="weatherLocationInput" name="location_user_friendly" type="text" class="form-control" placeholder="{{ lang.t("City, Zip code, Country") }}" value="{{ config.location_user_friendly }}" disabled/>
-        </div>
+    <div class="setting">
+      <div><label for="weatherUnitSel">{{ lang.t("Unit") }}</label></div>
+      <div class="field">
+        <select name="unit" id="weatherUnitSel">
+          <option value="1"{% if config.unit == 1 %} selected{% endif %}{% if !celsius_available %} disabled{% endif %}>{{ lang.t("Celsius") }}</option>
+          <option value="2"{% if config.unit == 2 %} selected{% endif %}{% if !farenheit_available %} disabled{% endif %}>{{ lang.t("Farenheit") }}</option>
+        </select>
       </div>
-      <div class="form-group row">
-        <label for="weatherLocationSearch" class="col-6 col-form-label">{{ lang.t("Change location") }}</label>
-        <div class="col-6">
-          <select class="form-control basicAutoSelect" name="location" id="weatherLocationSearch"
-                  placeholder="{{ lang.t("Search...") }}"
-                  data-url="/nabweatherd/settings" autocomplete="off"></select>
-        </div>
-      </div>
-      <div class="form-group row">
-        <label for="weatherUnitSel" class="col-6 col-form-label">{{ lang.t("Unit") }}</label>
-        <div class="col-6">
-            <select name="unit" id="weatherUnitSel">
-            <option value="1" {% if config.unit == 1 %}selected{% endif %}{% if !celsius_available %} disabled{% endif %}>{{ lang.t("Celsius") }}</option>
-            <option value="2" {% if config.unit == 2 %}selected{% endif %}{% if !farenheit_available %} disabled{% endif %}>{{ lang.t("Farenheit") }}</option>
-            <option value="-273" disabled>{{ lang.t("Kelvin") }}</option>
-            </select>
-        </div>
-      </div>
-
-      <div class="form-group row">
-        <label for="weatherAnimationType" class="col-6 col-form-label">{{ lang.t("Visual animation") }}</label>
-        <div class="col-6">
-          <select name="weather_animation_type" id="weatherAnimationType">
-            <option value="weather_only" {% if config.weather_animation_type == "weather_only" %}selected{% endif %}>{{ lang.t("Current weather forecast") }}</option>
-            <option value="rain_only" {% if config.weather_animation_type == "rain_only" %}selected{% endif %}>{{ lang.t("Rain alert") }}</option>
-            <option value="weather_and_rain" {% if config.weather_animation_type == "weather_and_rain" %}selected{% endif %}>{{ lang.t("Both") }}</option>
-            <option value="nothing" {% if config.weather_animation_type == "nothing" %}selected{% endif %}>{{ lang.t("No visual animation") }}</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="form-group row">
-        <label for="weatherSelect" class="col-6 col-form-label">{{ lang.t("Forecast frequency") }}</label>
-        <div class="col-6">
-          <select name="weather_frequency" id="weatherSelect">
-            <option value="1"{% if config.weather_frequency == 1 %} selected{% endif %}>{{ lang.t("Every hour") }}</option>
-            <option value="2"{% if config.weather_frequency == 2 %} selected{% endif %}>{{ lang.t("Every two to three hours") }}</option>
-            <option value="3"{% if config.weather_frequency == 3 %} selected{% endif %}>{{ lang.t("At wake up and at bedtime") }}</option>
-            <option value="0"{% if config.weather_frequency == 0 %} selected{% endif %}>{{ lang.t("None") }}</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="form-group row">
-        <label class="col-6 col-form-label">{{ lang.t("Forecast") }}</label>
-        <div class="col-6">
-          <button type="button" class="btn btn-primary now-button" data-forecast-day='today'>{{ lang.t("Today") }}</button>
-          <button type="button" class="btn btn-primary now-button" data-forecast-day='tomorrow'>{{ lang.t("Tomorrow") }}</button>
-        </div>
-      </div>
-
     </div>
-    <div class="card-footer">
-      <div class="row mb-2">
-        <div class="col-12">
-          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
-          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ lang.t("Reset") }}</button>
-        </div>
+    <div class="setting">
+      <div><label for="weatherAnimationType">{{ lang.t("Visual animation") }}</label></div>
+      <div class="field">
+        <select name="weather_animation_type" id="weatherAnimationType">
+          <option value="weather_only"{% if config.weather_animation_type == "weather_only" %} selected{% endif %}>{{ lang.t("Current weather forecast") }}</option>
+          <option value="rain_only"{% if config.weather_animation_type == "rain_only" %} selected{% endif %}>{{ lang.t("Rain alert") }}</option>
+          <option value="weather_and_rain"{% if config.weather_animation_type == "weather_and_rain" %} selected{% endif %}>{{ lang.t("Both") }}</option>
+          <option value="nothing"{% if config.weather_animation_type == "nothing" %} selected{% endif %}>{{ lang.t("No visual animation") }}</option>
+        </select>
       </div>
+    </div>
+    <div class="setting">
+      <div><label for="weatherSelect">{{ lang.t("Forecast frequency") }}</label></div>
+      <div class="field">
+        <select name="weather_frequency" id="weatherSelect">
+          <option value="1"{% if config.weather_frequency == 1 %} selected{% endif %}>{{ lang.t("Every hour") }}</option>
+          <option value="2"{% if config.weather_frequency == 2 %} selected{% endif %}>{{ lang.t("Every two to three hours") }}</option>
+          <option value="3"{% if config.weather_frequency == 3 %} selected{% endif %}>{{ lang.t("At wake up and at bedtime") }}</option>
+          <option value="0"{% if config.weather_frequency == 0 %} selected{% endif %}>{{ lang.t("None") }}</option>
+        </select>
+      </div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Forecast") }}</span></div>
+      <div class="field">
+        <button type="button" class="btn" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ lang.t("Weather requested.") }}">{{ lang.t("Today") }}</button>
+        <button type="button" class="btn" data-put="/nabweatherd/settings" data-body="type=tomorrow" data-done="{{ lang.t("Weather requested.") }}">{{ lang.t("Tomorrow") }}</button>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+      <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>
   </form>
-
-<script>
-    $(function () {
-        $('.basicAutoSelect').autoComplete();
-    });
-</script>
-
-<script type="text/javascript">
-  $(function() {
-    var form = $('#nabweatherd-settings form');
-    var saveBtn = form.find('button.save-button');
-    var resetBtn = form.find('button.reset-button');
-    var url = form.attr('action');
-
-
-    form.find('button.btn-toggle').on('click', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.find('.clockpicker').clockpicker();
-    form.find('input').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.find('select').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    // Choosing a place in the search list does not fire "change".
-    form.find('.basicAutoSelect').on('autocomplete.select', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.on('submit', function() {
-      var formdata = form.serialize();
-      $.ajax({
-        url: url,
-        method: "POST",
-        data: formdata,
-        success: function (data) {
-          $("#nabweatherd-settings").replaceWith(data);
-        },
-        error: function (jqXHR, statusText, errorThrown) {
-          form.find("#weatherLocationInput").removeClass('is-invalid');
-          form.find(".invalid-feedback").remove();
-          if (jqXHR.status == 406 && jqXHR.responseJSON.status == 'unknownLocationError') {
-            form.find("#weatherLocationInput").addClass('is-invalid');
-            $('<div class="invalid-feedback">' + jqXHR.responseJSON.message + '</div>').insertAfter(form.find("#weatherLocationInput"));
-          } else {
-            $.bootstrapGrowl("{{ lang.t("Unknown server error") }}", {type: 'danger', allow_dismiss: true});
-          }
-        }
-      });
-      return false;
-    });
-    resetBtn.on("click", function() {
-      $.get(url, function(data) {
-        $("#nabweatherd-settings").replaceWith(data);
-      });
-    });
-    form.find('button.now-button').on("click", function() {
-      var btn = $(this);
-      btn.addClass('disabled');
-      type = btn.data('forecast-day');
-      $.ajax({
-        url: url,
-        beforeSend: function (xhr, settings) {
-          xhr.setRequestHeader("X-CSRFToken", form.find('input[name="csrfmiddlewaretoken"]').val());
-        },
-        data: {"type": type},
-        method: "PUT",
-        success: function (data) {
-          btn.removeClass('disabled');
-        }
-      });
-      return false;
-    });
-  });
-  </script>
-</div>
+</details>

@@ -1,8 +1,9 @@
-{#- Port of nabsurprised/templates/nabsurprised/rfid-data.html. #}
-<div class="form-group row">
-  <label for="surpriseLanguage" class="col-sm-2 col-form-label">{{ lang.t("Language") }}</label>
-  <div class="col-sm-6">
-    <select class="form-control form-control-sm" id="surpriseLanguage" name="lang">
+{#- The data of a tag of the moods (NFC tags page): language and theme (pynab:
+    nabsurprised/templates/nabsurprised/rfid-data.html). #}
+<div class="setting">
+  <div><label for="nabsurprised_lang">{{ lang.t("Language") }}</label></div>
+  <div class="field">
+    <select id="nabsurprised_lang" name="lang">
       <option value="default"{% if tag_lang == "default" %} selected{% endif %}>{{ lang.t("Nabaztag's current language") }}</option>
       <option value="fr_FR"{% if tag_lang == "fr_FR" %} selected{% endif %}>{{ lang.t("French") }}</option>
       <option value="de_DE"{% if tag_lang == "de_DE" %} selected{% endif %}>{{ lang.t("German") }}</option>
@@ -15,11 +16,11 @@
     </select>
   </div>
 </div>
-<div class="form-group row">
-  <label for="surpriseType" class="col-sm-2 col-form-label">{{ lang.t("Theme") }}</label>
-  <div class="col-sm-6">
-    <select class="form-control form-control-sm" id="surpriseType" name="type">
-      <option value="surprise"{% if kind == "surprise" %} selected{% endif %}>{{ lang.t("Surprise") }}</option>
+<div class="setting">
+  <div><label for="nabsurprised_type">{{ lang.t("Theme") }}</label></div>
+  <div class="field">
+    <select id="nabsurprised_type" name="type">
+      <option value="surprise"{% if kind == "surprise" %} selected{% endif %}>{{ lang.pt("surprise theme", "Surprise") }}</option>
       <option value="carrot"{% if kind == "carrot" %} selected{% endif %}>{{ lang.t("Carrot") }}</option>
       <option value="birthday"{% if kind == "birthday" %} selected{% endif %}>{{ lang.t("Birthday") }}</option>
       <option value="autopromo"{% if kind == "autopromo" %} selected{% endif %}>{{ lang.t("What can you do?") }}</option>

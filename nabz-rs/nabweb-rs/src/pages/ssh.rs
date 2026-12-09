@@ -136,7 +136,7 @@ pub async fn act(
         Action::ConfirmDisable => Some("ssh off"),
         Action::Enable => {
             if !app.auth.confirm(&session, password.as_deref()).await {
-                let message = lang.gettext("Give the password of the interface to confirm.");
+                let message = lang.t("Give the password of the interface to confirm.");
                 return render(&app, &session, None, Some(Html(message.to_owned()))).await;
             }
             Some("ssh on")

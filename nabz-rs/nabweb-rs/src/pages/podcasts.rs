@@ -18,7 +18,7 @@ use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html, json_error, page_locale};
 use crate::auth::Session;
-use crate::i18n::{Html, Lang, escapejs, interpolate};
+use crate::i18n::{Lang, interpolate};
 
 /// Most podcasts (each keeps one episode on the SD card).
 pub const MAX_FEEDS: usize = 10;
@@ -48,7 +48,6 @@ struct Card {
     full: bool,
     max_name: usize,
     max_url: usize,
-    confirm_text: Html,
 }
 
 /// The text of a problem code written by nabz (nabz-rs/src/podcasts,
@@ -69,7 +68,7 @@ fn problem_text(lang: Lang, code: &str) -> String {
         "storage" => "The episode could not be saved on the SD card.",
         other => return other.to_owned(),
     };
-    lang.gettext(msgid).to_owned()
+    lang.t(msgid).to_owned()
 }
 
 async fn feeds(db: &Client, lang: Lang) -> Result<Vec<Feed>, AppError> {
@@ -107,7 +106,6 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     html(
         &Card {
             full: feeds.len() >= MAX_FEEDS,
-            confirm_text: escapejs(card.lang.gettext("Confirm?")),
             lang: card.lang,
             csrf_token: card.csrf_token,
             error,
@@ -127,9 +125,10 @@ pub async fn settings(
     render(&app, &session, None).await
 }
 
-/// A feed's address: http(s), at most MAX_URL characters, no spaces nor
+/// An address on the web (a feed; the stream of a radio tag, the address
+/// of a webhook tag): http(s), at most MAX_URL characters, no spaces nor
 /// control characters.
-fn valid_url(url: &str) -> bool {
+pub fn valid_url(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://"))
         && url.len() > "https://".len()
         && url.chars().count() <= MAX_URL
@@ -150,10 +149,7 @@ enum Refusal {
 impl Refusal {
     fn message(self, lang: Lang) -> String {
         let counted = |msgid: &str, count: usize| {
-            interpolate(
-                lang.gettext(msgid),
-                &[("count", count.to_string().as_str())],
-            )
+            interpolate(lang.t(msgid), &[("count", count.to_string().as_str())])
         };
         match self {
             Refusal::Name => counted(
@@ -166,10 +162,10 @@ impl Refusal {
             ),
             Refusal::Full => counted("%(count)s podcasts at most.", MAX_FEEDS),
             Refusal::Taken => lang
-                .gettext("This name or address is already in the list.")
+                .t("This name or address is already in the list.")
                 .to_owned(),
-            Refusal::InvalidValue => lang.gettext("Invalid value").to_owned(),
-            Refusal::UnknownAction => lang.gettext("Unknown action").to_owned(),
+            Refusal::InvalidValue => lang.t("Invalid value").to_owned(),
+            Refusal::UnknownAction => lang.t("Unknown action").to_owned(),
         }
     }
 }
@@ -374,7 +370,7 @@ mod tests {
         for body in &refused {
             let card = body_text(test.send(post("/nabpodcastd/settings", body)?).await?).await?;
             assert!(
-                card.contains("alert-danger py-2\" role=\"alert\">"),
+                card.contains("alert bad\" role=\"alert\">"),
                 "{body}: {card}"
             );
         }

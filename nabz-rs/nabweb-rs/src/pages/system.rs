@@ -1,7 +1,19 @@
 //! System page (pynab: `NabWebSytemInfoView`, `NabWebHardwareTestView`,
-//! `NabWebShutdownView`, nabweb/views.py): the system, nabd and the
-//! hardware, tests of the LEDs and ears, reboot and shutdown. Packets for
-//! nabd are built as JSON, their values taken from fixed lists.
+//! `NabWebShutdownView`, nabweb/views.py): the upgrade (pages/upgrade.rs),
+//! the system, nabd and the hardware, tests of the LEDs and ears, SSH
+//! (pages/ssh.rs), the password of the interface, the backup
+//! (pages/backup.rs), reboot and shutdown.
+//! Packets for nabd are built as JSON, their values taken from fixed lists.
+//!
+//! The password of the interface: nabweb-rs cannot write its file
+//! (`/etc/pynab`), so it makes the Argon2id hash of the new password and
+//! hands it to the tool `nabweb-password` through sudo
+//! (`commands::PASSWORD_TOOL`). The new hash ends every session.
+//!
+//! A refused form with a password (its change, the backup) sends the
+//! browser back to the page (303, `?refus=<code>#<section>`): reloaded, it
+//! asks again, never posts the password again; the code never carries the
+//! password.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,14 +24,19 @@ use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, Path as UrlPath, Query, State};
 use axum::http::StatusCode;
+use axum::http::header::LOCATION;
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::{App, AppError, Page, html, json_error, page_locale};
-use crate::auth::Session;
-use crate::commands::output_of;
+use crate::auth::{
+    MAXIMUM_PASSWORD_CHARS, MINIMUM_PASSWORD_CHARS, Session, expired_session_cookie, hash_password,
+};
+use crate::commands::{PASSWORD_TOOL, output_of};
 use crate::dates::duration;
 use crate::i18n::{Html, Lang};
+use crate::pages::upgrade::{Release, UpgradeSection, section};
 
 /// Tests of nabd.
 const TESTS: [&str; 2] = ["ears", "leds"];
@@ -51,7 +68,6 @@ pub struct Os {
     address: String,
     network: String,
     uptime: String,
-    ssh: String,
 }
 
 /// `PRETTY_NAME` of the first line of os-release.
@@ -99,13 +115,6 @@ async fn os_info(lang: Lang) -> Os {
         .ok()
         .and_then(|uptime| uptime.split_whitespace().next()?.parse::<f64>().ok())
         .map_or(0, |seconds| seconds as i64);
-    let mut ssh = output_of(&["/bin/systemctl", "is-active", "dropbear"], COMMAND_WAIT).await;
-    if ssh == "inactive" {
-        ssh = output_of(&["/bin/systemctl", "is-active", "ssh"], COMMAND_WAIT).await;
-    }
-    if ssh == "active" && Path::new("/run/sshwarn").is_file() {
-        ssh = "sshwarn".to_owned();
-    }
     Os {
         variant,
         version,
@@ -113,7 +122,6 @@ async fn os_info(lang: Lang) -> Os {
         address: output_of(&["hostname", "-I"], COMMAND_WAIT).await,
         network: output_of(&["iwgetid", "-r"], COMMAND_WAIT).await,
         uptime: duration(lang, uptime),
-        ssh,
     }
 }
 
@@ -153,11 +161,12 @@ pub struct Nabd {
     rfid: bool,
 }
 
-/// Django's `{{ value }}` of a JSON value.
+/// A JSON value of gestalt as the page shows it (as Django's `{{ value }}`,
+/// but an absent value is a dash, not Python's "None").
 fn shown(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
-        Value::Null => "None".to_owned(),
+        Value::Null => "—".to_owned(),
         Value::Bool(true) => "True".to_owned(),
         Value::Bool(false) => "False".to_owned(),
         other => other.to_string(),
@@ -202,29 +211,213 @@ fn nabd_view(lang: Lang, gestalt: &Value) -> Nabd {
 #[template(path = "system-info.html")]
 struct SystemInfo {
     page: Page,
+    upgrade: UpgradeSection,
     os: Os,
-    os_title: Html,
     computer: String,
     nabd: Nabd,
+    /// Why the password was not changed.
+    password_error: Option<Html>,
+    /// Why the backup was not downloaded.
+    backup_error: Option<Html>,
 }
 
+/// The System page.
+const PAGE: &str = "/system-info/";
+/// The sections of the page whose form may be refused: their `id`.
+const PASSWORD_SECTION: &str = "password";
+pub const BACKUP_SECTION: &str = "backup";
+
+/// A form of the page refused: its code in the address (`?refus=`, see
+/// the top of this module), the section that says why, and why (a msgid,
+/// `%(count)s` replaced by `count`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub section: &'static str,
+    pub msgid: &'static str,
+    pub count: Option<usize>,
+}
+
+impl Refusal {
+    /// The refusal named `code`, of any form of the page.
+    fn of_code(code: &str) -> Option<Refusal> {
+        PASSWORD_REFUSALS
+            .iter()
+            .chain(&crate::pages::backup::REFUSALS)
+            .find(|refusal| refusal.code == code)
+            .copied()
+    }
+
+    fn message(self, lang: Lang) -> Html {
+        let count = self
+            .count
+            .map(|count| count.to_string())
+            .unwrap_or_default();
+        lang.blocktrans(self.msgid, [("count", count.as_str())])
+    }
+}
+
+/// GET `/system-info/`. Even without the database (its language then the
+/// default one): the backup may be wanted then.
 pub async fn page(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let locale = app.locale().await?;
-    let page = app.page(&locale, &session, "/system-info/");
+    let locale = page_locale(&app).await;
+    let page = app.page(&locale, &session, PAGE);
     let lang = page.lang;
+    // What refused a form of the page; given twice (an address typed by
+    // hand), the last one: never a 400.
+    let refusal = query.get("refus").and_then(|code| Refusal::of_code(code));
+    let error_of = |section: &str| {
+        refusal
+            .filter(|refusal| refusal.section == section)
+            .map(|refusal| refusal.message(lang))
+    };
     let gestalt = gestalt(&app).await;
-    let os = os_info(lang).await;
     let info = SystemInfo {
-        os_title: lang.blocktrans("%(variant)s OS", [("variant", os.variant)]),
-        os,
+        upgrade: section(&app, lang).await,
+        os: os_info(lang).await,
         computer: device_model(),
         nabd: nabd_view(lang, &gestalt),
+        password_error: error_of(PASSWORD_SECTION),
+        backup_error: error_of(BACKUP_SECTION),
         page,
     };
     html(&info, &locale)
+}
+
+/// Back to the page, its section saying why `refusal` refused.
+pub fn refused(refusal: Refusal) -> Response {
+    let location = format!("{PAGE}?refus={}#{}", refusal.code, refusal.section);
+    (StatusCode::SEE_OTHER, [(LOCATION, location)]).into_response()
+}
+
+/// The fields of the password form. The new password and its
+/// confirmation both empty: the password is kept.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct PasswordFields {
+    current_password: String,
+    new_password: String,
+    confirm_password: String,
+}
+
+/// What became of the password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PasswordChange {
+    /// Nothing asked: the password stays.
+    Kept,
+    /// Changed: every session ends.
+    Changed,
+}
+
+/// Why the password was not changed.
+const WRONG_CURRENT: Refusal = password_refusal("password-wrong", "The current password is wrong.");
+const MISMATCH: Refusal = password_refusal(
+    "password-mismatch",
+    "The new password and its confirmation differ.",
+);
+const TOO_SHORT: Refusal = Refusal {
+    count: Some(MINIMUM_PASSWORD_CHARS),
+    ..password_refusal(
+        "password-short",
+        "The new password needs at least %(count)s characters.",
+    )
+};
+const TOO_LONG: Refusal = Refusal {
+    count: Some(MAXIMUM_PASSWORD_CHARS),
+    ..password_refusal(
+        "password-long",
+        "The new password may have %(count)s characters at most.",
+    )
+};
+/// The hash or its writing failed (logged).
+const NOT_SAVED: Refusal = password_refusal(
+    "password-not-saved",
+    "The password could not be saved (see the journal of nabweb).",
+);
+const PASSWORD_REFUSALS: [Refusal; 5] = [WRONG_CURRENT, MISMATCH, TOO_SHORT, TOO_LONG, NOT_SAVED];
+
+const fn password_refusal(code: &'static str, msgid: &'static str) -> Refusal {
+    Refusal {
+        code,
+        section: PASSWORD_SECTION,
+        msgid,
+        count: None,
+    }
+}
+
+/// The password fields: `Kept` if the new password and its confirmation are
+/// empty (the browser may fill in the current one), else `Changed` or why
+/// not. A wrong current password holds the next attempts a while
+/// (`Auth::check_password`). The password itself never leaves this
+/// process: the tool gets its hash, on its standard input.
+async fn change(app: &App, fields: PasswordFields) -> Result<PasswordChange, Refusal> {
+    let PasswordFields {
+        current_password,
+        new_password,
+        confirm_password,
+    } = fields;
+    if new_password.is_empty() && confirm_password.is_empty() {
+        return Ok(PasswordChange::Kept);
+    }
+    if new_password != confirm_password {
+        return Err(MISMATCH);
+    }
+    let count = new_password.chars().count();
+    if count < MINIMUM_PASSWORD_CHARS {
+        return Err(TOO_SHORT);
+    }
+    if count > MAXIMUM_PASSWORD_CHARS {
+        return Err(TOO_LONG);
+    }
+    // Until the new hash is written: a second change at the same time
+    // checks its current password against the new one.
+    let _change = app.auth.changes.lock().await;
+    // As at the login: a longer one is not hashed (it would only cost time).
+    if current_password.chars().count() > MAXIMUM_PASSWORD_CHARS
+        || !app.auth.check_password(current_password).await
+    {
+        tracing::warn!("password not changed: wrong current password");
+        return Err(WRONG_CURRENT);
+    }
+    let hashed = tokio::task::spawn_blocking(move || hash_password(&new_password)).await;
+    let hash = match hashed.map_err(anyhow::Error::from).and_then(|hash| hash) {
+        Ok(hash) => hash,
+        Err(error) => {
+            tracing::error!("password not changed: {error:#}");
+            return Err(NOT_SAVED);
+        }
+    };
+    let input = format!("{hash}\n");
+    if let Err(error) = app.privileged.run(&[PASSWORD_TOOL], Some(&input)).await {
+        tracing::error!("password not changed: {error:#}");
+        return Err(NOT_SAVED);
+    }
+    tracing::info!("password changed: every session ends");
+    Ok(PasswordChange::Changed)
+}
+
+/// POST `/system-info/password`: the form of the password of the
+/// interface. Changed, every session ends: the login page says so.
+pub async fn change_password(
+    State(app): State<Arc<App>>,
+    Form(fields): Form<PasswordFields>,
+) -> Response {
+    match change(&app, fields).await {
+        Ok(PasswordChange::Changed) => {
+            crate::pages::login::see_other("/login?changed=true", &expired_session_cookie())
+        }
+        // Empty fields: nothing to change.
+        Ok(PasswordChange::Kept) => (
+            StatusCode::SEE_OTHER,
+            [(LOCATION, format!("{PAGE}#{PASSWORD_SECTION}"))],
+        )
+            .into_response(),
+        Err(refusal) => refused(refusal),
+    }
 }
 
 /// POST `/system-info/test/<test>`: a test of the hardware. A failed test
@@ -303,8 +496,267 @@ pub async fn shutdown(State(app): State<Arc<App>>, UrlPath(mode): UrlPath<String
 mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_json, body_text};
+    use crate::auth::MAXIMUM_PASSWORD_CHARS;
+    use crate::auth::tests::PASSWORD;
     use crate::nabd::tests::fake_nabd;
     use axum::body::Body;
+
+    const NEW: &str = "radis-roses-789";
+
+    fn fields(current: &str, new: &str, confirm: &str) -> PasswordFields {
+        PasswordFields {
+            current_password: current.to_owned(),
+            new_password: new.to_owned(),
+            confirm_password: confirm.to_owned(),
+        }
+    }
+
+    /// The application with a fake tool that writes the hash it reads
+    /// where nabweb-rs reads the password.
+    fn with_fake_tool() -> anyhow::Result<TestApp> {
+        TestApp::new(|settings| {
+            let file = settings.password_file.clone();
+            settings.sudo = vec![
+                "sh".to_owned(),
+                "-c".to_owned(),
+                format!("cat > '{}'", file.display()),
+                "sh".to_owned(),
+            ];
+        })
+    }
+
+    #[tokio::test]
+    async fn password_refusals() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let app = &test.app;
+        assert_eq!(
+            change(app, fields("", "", "")).await,
+            Ok(PasswordChange::Kept)
+        );
+        assert_eq!(
+            change(app, fields(PASSWORD, NEW, "radis-roses-780")).await,
+            Err(MISMATCH)
+        );
+        assert_eq!(
+            change(app, fields(PASSWORD, "radis", "radis")).await,
+            Err(TOO_SHORT)
+        );
+        assert_eq!(
+            change(app, fields("navets-456", NEW, NEW)).await,
+            Err(WRONG_CURRENT)
+        );
+        let long = "r".repeat(MAXIMUM_PASSWORD_CHARS + 1);
+        assert_eq!(
+            change(app, fields(PASSWORD, &long, &long)).await,
+            Err(TOO_LONG)
+        );
+        // Only the current one (filled in by the browser): the password
+        // stays, without a refusal.
+        assert_eq!(
+            change(app, fields(PASSWORD, "", "")).await,
+            Ok(PasswordChange::Kept)
+        );
+        assert_eq!(
+            change(app, fields("navets-456", "", "")).await,
+            Ok(PasswordChange::Kept)
+        );
+        assert_eq!(change(app, fields(PASSWORD, "", NEW)).await, Err(MISMATCH));
+        // Nothing changed: the session still holds.
+        assert!(test.login().is_ok());
+        // A failing tool: not saved, the password stays.
+        let broken = TestApp::new(|_| {})?;
+        assert_eq!(
+            change(&broken.app, fields(PASSWORD, NEW, NEW)).await,
+            Err(NOT_SAVED)
+        );
+        assert!(broken.app.auth.check_password(PASSWORD.into()).await);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn password_changed_through_the_tool() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        assert_eq!(
+            change(&test.app, fields(PASSWORD, NEW, NEW)).await,
+            Ok(PasswordChange::Changed)
+        );
+        let hash = std::fs::read_to_string(&test.app.settings.password_file)?;
+        assert!(
+            hash.starts_with("$argon2id$") && hash.ends_with('\n'),
+            "{hash}"
+        );
+        assert!(!hash.contains(NEW));
+        assert!(test.app.auth.check_password(NEW.into()).await);
+        assert!(!test.app.auth.check_password(PASSWORD.into()).await);
+        // The session of the old password is over.
+        assert!(test.login().is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn two_changes_at_once() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let other = "navets-verts-456";
+        let (first, second) = tokio::join!(
+            change(&test.app, fields(PASSWORD, NEW, NEW)),
+            change(&test.app, fields(PASSWORD, other, other)),
+        );
+        // The second one checks its current password against the new one.
+        assert_eq!(first, Ok(PasswordChange::Changed));
+        assert_eq!(second, Err(WRONG_CURRENT));
+        assert!(test.app.auth.check_password(NEW.into()).await);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn password_form_needs_the_csrf_token() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let (cookie, _) = test.login()?;
+        let forged = axum::extract::Request::post("/system-info/password")
+            .header("host", "lapin.local")
+            .header("cookie", cookie)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(axum::body::Body::from(format!(
+                "current_password={PASSWORD}&new_password={NEW}&confirm_password={NEW}"
+            )))?;
+        assert_eq!(test.send(forged).await?.status(), StatusCode::FORBIDDEN);
+        assert!(test.app.auth.check_password(PASSWORD.into()).await);
+        Ok(())
+    }
+
+    /// The form: a refusal sends back to the page, which says why (its code
+    /// in the address, never a password); a change ends the session.
+    #[tokio::test]
+    async fn formulaire_du_mot_de_passe() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(page.contains("action=\"/system-info/password\""), "{page}");
+        assert!(page.contains("name=\"new_password\""), "{page}");
+        let form = |current: &'static str, new: &'static str, confirm: &'static str| {
+            [
+                ("current_password", current),
+                ("new_password", new),
+                ("confirm_password", confirm),
+            ]
+        };
+        let refused = test
+            .post_form(
+                "/system-info/password",
+                &form(PASSWORD, NEW, "autre-chose-1"),
+            )
+            .await?;
+        assert_eq!(refused.status(), StatusCode::SEE_OTHER);
+        let location = refused.headers()[LOCATION].to_str()?.to_owned();
+        assert_eq!(location, "/system-info/?refus=password-mismatch#password");
+        let page = body_text(test.get(&location).await?).await?;
+        assert!(
+            page.contains("<p class=\"alert bad\" role=\"alert\" data-refusal>Le nouveau mot de passe et sa confirmation diffèrent.</p>"),
+            "{page}"
+        );
+        let wrong = test
+            .post_form("/system-info/password", &form("navets-456", NEW, NEW))
+            .await?;
+        assert_eq!(
+            wrong.headers()[LOCATION],
+            "/system-info/?refus=password-wrong#password"
+        );
+        let page = body_text(test.get("/system-info/?refus=password-wrong").await?).await?;
+        assert!(page.contains("Le mot de passe actuel est faux."), "{page}");
+        // An unknown code says nothing.
+        let page = body_text(test.get("/system-info/?refus=%3Cb%3E").await?).await?;
+        assert!(!page.contains("alert bad"), "{page}");
+        let changed = test
+            .post_form("/system-info/password", &form(PASSWORD, NEW, NEW))
+            .await?;
+        assert_eq!(changed.status(), StatusCode::SEE_OTHER);
+        assert_eq!(changed.headers()[LOCATION], "/login?changed=true");
+        assert!(test.app.auth.check_password(NEW.into()).await);
+        Ok(())
+    }
+
+    /// `refus` given twice (an address typed or kept): the page, never a
+    /// 400; the last code says why.
+    #[tokio::test]
+    async fn drapeau_refus_en_double() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let page = test
+            .get("/system-info/?refus=password-mismatch&refus=password-wrong")
+            .await?;
+        assert_eq!(page.status(), StatusCode::OK);
+        let page = body_text(page).await?;
+        assert!(page.contains("Le mot de passe actuel est faux."), "{page}");
+        assert!(page.contains("data-refusal"), "{page}");
+        Ok(())
+    }
+
+    /// A current password longer than any accepted one is wrong, without
+    /// its hash (as at the login).
+    #[tokio::test]
+    async fn mot_de_passe_actuel_trop_long() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let long = "r".repeat(MAXIMUM_PASSWORD_CHARS + 1);
+        assert_eq!(
+            change(&test.app, fields(&long, NEW, NEW)).await,
+            Err(WRONG_CURRENT)
+        );
+        assert!(test.app.auth.check_password(PASSWORD.into()).await);
+        Ok(())
+    }
+
+    /// The tool refuses anything but an Argon2id hash in PHC form, with the
+    /// parameters of `hash_password` (those of `argon2::Params::default()`).
+    #[test]
+    fn the_tool_checks_the_hash() -> anyhow::Result<()> {
+        use std::io::Write;
+        let tool = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("nabweb-password");
+        let check = |input: &str| -> anyhow::Result<bool> {
+            let mut child = std::process::Command::new("sh")
+                .arg(&tool)
+                .arg("--verifier")
+                .stdin(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(input.as_bytes())?;
+            }
+            Ok(child.wait()?.success())
+        };
+        let real = crate::auth::hash_password(NEW)?;
+        assert!(check(&format!("{real}\n"))?, "{real}");
+        // The parameters of the script are those of nabweb-rs.
+        let params = argon2::Params::default();
+        let prefix = format!(
+            "$argon2id$v=19$m={},t={},p={}$",
+            params.m_cost(),
+            params.t_cost(),
+            params.p_cost()
+        );
+        assert!(real.starts_with(&prefix), "{real}");
+        let script = std::fs::read_to_string(&tool)?;
+        assert!(
+            script.contains(&format!("\nPARAMETRES='{prefix}'\n")),
+            "{prefix}"
+        );
+        let long = format!("$argon2id$v=19$m=19456,t=2,p=1$c2Fs${}", "A".repeat(240));
+        for bad in [
+            "",
+            "\n",
+            "radis-roses-789\n",
+            "$argon2i$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA\n",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFz aA\n",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA\nsecond line\n",
+            "$argon2id$v=19$m=19456,t=2,p=1$$\n",
+            "$argon2id$v=19$m=1;reboot,t=2,p=1$c2Fs$aGFzaA\n",
+            // Other parameters: 4 GiB of memory for each login.
+            "$argon2id$v=19$m=4194303,t=2,p=1$c2Fs$aGFzaA\n",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA$aGFzaA\n",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$\n",
+            long.as_str(),
+        ] {
+            assert!(!check(bad)?, "{bad:?}");
+        }
+        Ok(())
+    }
 
     /// The tag of the application nabshutdown: its form shows the mode
     /// written on it, and only shutdown or reboot are written.
@@ -357,7 +809,7 @@ mod tests {
     #[test]
     fn values_as_python_shows_them() {
         assert_eq!(shown(&json!(true)), "True");
-        assert_eq!(shown(&json!(null)), "None");
+        assert_eq!(shown(&json!(null)), "—");
         assert_eq!(shown(&json!(3)), "3");
         assert!(!truthy(&json!("")) && truthy(&json!(1)) && !truthy(&json!(null)));
     }

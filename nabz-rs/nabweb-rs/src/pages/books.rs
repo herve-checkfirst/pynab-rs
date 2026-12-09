@@ -9,16 +9,13 @@ use std::sync::Arc;
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, Query, State};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use crate::app::{App, AppError, html};
+use crate::app::{App, AppError, html, json_error};
 use crate::auth::Session;
 use crate::i18n::Lang;
-
-/// La belle lisse poire du prince de Motordu.
-const DEFAULT_BOOK: &str = "9782070548064";
-const DEFAULT_VOICE: &str = "default";
 
 #[derive(Template)]
 #[template(path = "nabbookd/settings.html")]
@@ -138,12 +135,26 @@ pub async fn rfid_data(
     html(&form, &locale)
 }
 
+/// POST: the data of the tag, `voice/isbn`: a book of the rabbit and one of
+/// its voices (each book has its list of voices; only the one of the book
+/// chosen is sent). Missing or unknown: refused, nothing written.
 pub async fn rfid_serialize(
+    State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
-) -> axum::Json<serde_json::Value> {
-    let book = form.get("book").map_or(DEFAULT_BOOK, String::as_str);
-    let voice = form.get("voice").map_or(DEFAULT_VOICE, String::as_str);
-    axum::Json(json!({ "data": tag_text(voice, book) }))
+) -> Response {
+    let (Some(book), Some(voice)) = (form.get("book"), form.get("voice")) else {
+        return json_error(StatusCode::BAD_REQUEST, "book and voice: missing");
+    };
+    let known = list_books(&app.settings.data_dir, None)
+        .iter()
+        .any(|known| known.isbn == *book && known.voices.iter().any(|known| known.id == *voice));
+    if !known {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "book and voice: a book of the rabbit and one of its voices",
+        );
+    }
+    axum::Json(json!({ "data": tag_text(voice, book) })).into_response()
 }
 
 #[cfg(test)]
@@ -162,6 +173,36 @@ mod tests {
         assert_eq!(tag_text("nabaztag", "2070548064"), "nabaztag/2070548064");
         assert_eq!(tag_text("", "2070548064"), "");
         assert_eq!(tag_text("v", "978-2070548064"), "");
+    }
+
+    /// The data of a tag: a book of the rabbit and one of its voices;
+    /// missing (a form not loaded yet) or another book's voice: refused.
+    #[tokio::test]
+    async fn donnees_du_tag() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_json};
+        use axum::http::StatusCode;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../donnees");
+        let test = TestApp::new(|settings| settings.data_dir = root)?;
+        const URL: &str = "/nabbookd/rfid-data";
+        let written = test
+            .post_form(URL, &[("book", "9782070548064"), ("voice", "nabaztag")])
+            .await?;
+        assert_eq!(
+            body_json(written).await?,
+            json!({"data": "nabaztag/9782070548064"})
+        );
+        for refused in [
+            &[][..],
+            &[("book", "9782070548064")][..],
+            &[("voice", "default")][..],
+            // The second book has no voice "nabaztag".
+            &[("book", "9782092512593"), ("voice", "nabaztag")][..],
+            &[("book", "9780000000000"), ("voice", "default")][..],
+        ] {
+            let answer = test.post_form(URL, refused).await?;
+            assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{refused:?}");
+        }
+        Ok(())
     }
 
     #[test]

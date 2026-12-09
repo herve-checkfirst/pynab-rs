@@ -1,9 +1,10 @@
-{#- Port of nabclockd/templates/nabclockd/rfid-data.html. #}
-{{ lang.t("If you selected Sleep and want your Nabaztag to wake up, just push its head button.") }}<p>
-<div class="form-group row">
-  <label for="clockType" class="col-sm-2 col-form-label">{{ lang.t("Action") }}</label>
-  <div class="col-sm-6">
-    <select class="form-control form-control-sm" id="clockType" name="type">
+{#- The data of a tag of the clock (NFC tags page): sleep or wake up (pynab:
+    nabclockd/templates/nabclockd/rfid-data.html). #}
+<p class="note intro">{{ lang.t("If you selected Sleep and want your Nabaztag to wake up, just push its head button.") }}</p>
+<div class="setting">
+  <div><label for="nabclockd_type">{{ lang.t("Action") }}</label></div>
+  <div class="field">
+    <select id="nabclockd_type" name="type">
       <option value="sleep" {% if kind == "sleep" %} selected{% endif %}>{{ lang.t("Sleep") }}</option>
       <option value="wakeup" {% if kind == "wakeup" %} selected{% endif %}>{{ lang.t("Wake up") }}</option>
     </select>

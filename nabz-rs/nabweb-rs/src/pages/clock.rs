@@ -10,7 +10,7 @@ use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use tokio_postgres::Client;
 use tokio_postgres::types::ToSql;
@@ -24,15 +24,15 @@ use crate::i18n::Lang;
 /// of pynab's `requirements.txt`.
 const TIMEZONES: &str = include_str!("../../data/common_timezones.txt");
 
-/// Days of the week: column suffix, id of the fields, label.
+/// Days of the week: column suffix, id of the fields, name (msgid).
 const DAYS: [(&str, &str, &str); 7] = [
-    ("monday", "Monday", "Monday - Wake up / Sleep"),
-    ("tuesday", "Tuesday", "Tuesday - Wake up / Sleep"),
-    ("wednesday", "Wednesday", "Wednesday - Wake up / Sleep"),
-    ("thursday", "Thursday", "Thursday - Wake up / Sleep"),
-    ("friday", "Friday", "Friday - Wake up / Sleep"),
-    ("saturday", "Saturday", "Saturday - Wake up / Sleep"),
-    ("sunday", "Sunday", "Sunday - Wake up / Sleep"),
+    ("monday", "Monday", "Monday"),
+    ("tuesday", "Tuesday", "Tuesday"),
+    ("wednesday", "Wednesday", "Wednesday"),
+    ("thursday", "Thursday", "Thursday"),
+    ("friday", "Friday", "Friday"),
+    ("saturday", "Saturday", "Saturday"),
+    ("sunday", "Sunday", "Sunday"),
 ];
 
 /// Wake up and sleep times (columns `wakeup_hour`, `wakeup_min`,
@@ -288,6 +288,12 @@ pub struct Day {
     times: Times,
 }
 
+impl Day {
+    fn weekend(&self) -> bool {
+        matches!(self.name, "saturday" | "sunday")
+    }
+}
+
 #[derive(Template)]
 #[template(path = "nabclockd/settings.html")]
 struct Settings {
@@ -375,7 +381,7 @@ struct RfidData {
     kind: &'static str,
 }
 
-/// Form of the tag data, in the NFC page.
+/// Form of the tag data, in the NFC tags page.
 pub async fn rfid_data(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
@@ -387,15 +393,12 @@ pub async fn rfid_data(
 }
 
 /// Data of a tag for an action: `{"data": "\u0000"}` (sleep) or `"\u0001"`.
-pub async fn rfid_serialize(
-    Form(form): Form<HashMap<String, String>>,
-) -> axum::Json<serde_json::Value> {
-    let byte = if form.get("type").map(String::as_str) == Some("wakeup") {
-        "\u{1}"
-    } else {
-        "\u{0}"
-    };
-    axum::Json(json!({ "data": byte }))
+pub async fn rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Response {
+    match crate::pages::tags::chosen(&form, "type", &["sleep", "wakeup"]) {
+        Ok("wakeup") => axum::Json(json!({ "data": "\u{1}" })).into_response(),
+        Ok(_) => axum::Json(json!({ "data": "\u{0}" })).into_response(),
+        Err(refused) => refused.into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -508,11 +511,30 @@ mod database_tests {
         let scripts = tempfile::tempdir()?;
         let test = clock_app(scripts.path()).await?;
         let card = body_text(test.get("/nabclockd/settings").await?).await?;
-        assert!(card.contains("id=\"wakeupTime\" name=\"wakeup_time\" type=\"text\" class=\"form-control\" value=\"07:00\""));
-        assert!(card.contains("id=\"sleepTimeSunday\" name=\"sleep_time_sunday\" type=\"text\" class=\"form-control\" value=\"22:00\""));
+        assert!(
+            card.contains("id=\"wakeupTime\" name=\"wakeup_time\" type=\"time\" value=\"07:00\""),
+            "{card}"
+        );
+        assert!(
+            card.contains(
+                "id=\"sleepTimeSunday\" name=\"sleep_time_sunday\" type=\"time\" value=\"22:00\""
+            ),
+            "{card}"
+        );
         assert!(card.contains("<option value=\"Europe/Paris\" selected>Europe/Paris</option>"));
-        assert!(card.contains("class=\"btn btn-toggle active\" data-name=\"chime_hour\""));
-        assert!(card.contains("<div id=\"distinctWakeUpTimes\" style=\"display:none\">"));
+        assert!(
+            card.contains("name=\"chime_hour\" data-bool checked>"),
+            "{card}"
+        );
+        assert!(
+            card.contains("name=\"settings_per_day\" data-bool>"),
+            "{card}"
+        );
+        // The days, shown by the script when the switch is on.
+        assert!(
+            card.contains("data-shown-when=\"settings_per_day=true\""),
+            "{card}"
+        );
         let db = test.app.db.client().await?;
         assert_eq!(ClockConfig::load(&db).await?, ClockConfig::default());
         Ok(())
@@ -542,7 +564,10 @@ mod database_tests {
         ];
         let card = body_text(test.post_form("/nabclockd/settings", &fields).await?).await?;
         assert!(card.contains("value=\"09:00\""));
-        assert!(card.contains("<div id=\"commonWakeUpTimes\" style=\"display:none\">"));
+        assert!(
+            card.contains("name=\"settings_per_day\" data-bool checked>"),
+            "{card}"
+        );
 
         let config = ClockConfig::load(&db).await?;
         assert!(!config.chime_hour && config.settings_per_day && config.play_wakeup_sleep_sounds);

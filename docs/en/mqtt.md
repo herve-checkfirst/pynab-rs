@@ -10,11 +10,11 @@ NFC tags, and can drive it from a dashboard or an automation.
 
 ## Setting up the connection
 
-In the web interface, **Home** page, **MQTT and Home Assistant** card:
+In the web interface, **Connections** page, **MQTT and Home Assistant** row:
 
 | Setting | Purpose |
 |---|---|
-| Connect to the broker | Turns the connection on. |
+| Connect to the broker | The switch of the row: turns the connection on or off, saved at once. |
 | Broker, port | The broker's address and its port: 8883 with TLS, 1883 without. |
 | TLS | Encrypts the connection (default). The broker's certificate is always checked. |
 | CA of the broker | Optional: the certificate (PEM) of the authority that signed the broker's, for a broker with a home-made certificate. Otherwise, the usual authorities. |
@@ -24,8 +24,8 @@ In the web interface, **Home** page, **MQTT and Home Assistant** card:
 | Discovery by Home Assistant | Publishes the device description, under the `homeassistant` prefix by default (64 characters at most). |
 
 After **Save**, the rabbit applies these settings (it reconnects if they have changed;
-saving another card does not cut the connection). Without TLS, towards a broker that is not on
-the local network, the card warns that the password and the commands go in clear text.
+saving another row does not cut the connection). Without TLS, towards a broker that is not on
+the local network, the row warns that the password and the commands go in clear text.
 
 On the broker side, give the rabbit its own user, and, if the broker allows it, limit its
 rights to its topics (`nabz/...`) and to those of discovery (`homeassistant/...`). Also limit
@@ -43,7 +43,7 @@ With Home Assistant's MQTT integration, the device appears by itself, with:
 | Chorégraphie (Choreography) | select | Plays a saved choreography (see [Choreographies](choregraphies.md)). |
 | Podcast | select | Plays the latest episode of a podcast (see [Podcasts](podcasts.md)); only the podcasts that have an episode, and no select if none has one. The list is updated within 5 minutes, or at reconnection; if the database cannot be read for a while, the list stays as it was. |
 | Tai chi, Humeur, Météo (Tai chi, Mood, Weather) | buttons | Like the Telegram commands. |
-| Redémarrer (Restart) | button | Restarts the rabbit; only if the card allows it. |
+| Redémarrer (Restart) | button | Restarts the rabbit; only if the MQTT row allows it. |
 | Dire (Say) | text | Has the rabbit say a text, with the voice of the [message server](messages.md) (the rabbit must be enrolled on it); one text at a time, the others are ignored meanwhile. |
 | Bouton (Button) | event | `click`, `double_click`, `click_and_hold`. |
 | Tag NFC (NFC tag) | event | A tag put on the nose: an identifier specific to this rabbit, derived from the tag's (never the tag's own identifier, nor its data), and its application. It serves as a trigger for automations. |
@@ -80,7 +80,7 @@ mosquitto_pub -h broker -u … -P … -t nabz/nabaztag-3f9a1c/say/set -m "Le dî
 - A "retained" message is kept by the broker, which sends it again to every new subscriber. A
   command published that way runs once, when it is published; the broker replays it at every
   reconnection, and the rabbit then ignores it. Better not to retain commands.
-- Reboot by MQTT is refused unless the card allows it.
+- Reboot by MQTT is refused unless the MQTT row allows it.
 - The connection starts from scratch every time: no command waits for the rabbit on the broker
   while it is off.
 

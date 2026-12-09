@@ -10,7 +10,7 @@ jouer au vrai lapin.
 
 ## La page
 
-Elle est dans le menu de l'interface, entre « NFC » et « Information système ». Elle montre :
+Elle est dans le menu de l'interface, entre « Tags NFC » et « Connexions ». Elle montre :
 
 - une **palette** de couleurs, avec « Autre couleur » pour en choisir une librement, « Éteinte »
   et « Inchangée » ;
@@ -58,7 +58,7 @@ position et les LED à leur animation (météo, qualité de l'air…).
 
 ## Mes chorégraphies
 
-La deuxième carte de la page garde les chorégraphies sur le lapin.
+La deuxième section de la page garde les chorégraphies sur le lapin.
 
 - **Enregistrer** : donnez un titre (de 1 à 60 caractères) ; le nom pour les services se
   remplit tout seul à partir du titre (« Fête de Noël » donne `fete-de-noel`), et peut être
@@ -79,7 +79,7 @@ La deuxième carte de la page garde les chorégraphies sur le lapin.
 Le lapin garde au plus 100 chorégraphies. Elles sont dans
 `/opt/nabz/donnees/nabchor/choreographies/nabchor/` : pour chacune, le fichier `.chor` que joue
 le lapin, sa version en boucle dans `boucle/`, et un fichier `.json` (le titre et la frise) pour
-la rouvrir dans la page. Les choix de la carte suivante et des tags NFC (200 au plus) sont dans
+la rouvrir dans la page. Les choix de la section suivante et des tags NFC (200 au plus) sont dans
 `/opt/nabz/donnees/nabchor/etat/usages.json`. Les mises à jour de nabz n'y touchent pas. Chaque
 fichier est écrit à côté, forcé sur la carte SD, puis renommé : une coupure de courant laisse
 l'ancien ou le nouveau, jamais un fichier à moitié écrit. Si `usages.json` devient illisible, la
@@ -87,7 +87,7 @@ page le dit et n'écrit plus rien par-dessus, pour ne pas perdre les choix.
 
 ## Quand le lapin danse
 
-La troisième carte choisit, pour chaque moment, une chorégraphie enregistrée, ou garde la
+La troisième section choisit, pour chaque moment, une chorégraphie enregistrée, ou garde la
 chorégraphie habituelle du service :
 
 | Moment | Avec un son | Habituellement |
@@ -108,8 +108,9 @@ une chorégraphie renommée garde ses moments.
 
 Trois autres façons de la faire jouer :
 
-- **un tag NFC** : dans la page NFC, posez un tag, choisissez l'application « Chorégraphie »,
-  puis la chorégraphie, et écrivez le tag. Le lapin la joue chaque fois qu'il voit ce tag ;
+- **un tag NFC** : dans la page **Tags NFC**, posez un tag, choisissez l'application
+  « Chorégraphie », puis la chorégraphie, et écrivez le tag. Le lapin la joue chaque fois qu'il
+  voit ce tag ;
 - **Telegram** : `/danse` propose les chorégraphies enregistrées, un bouton chacune (voir
   [Telegram](telegram.md)) ;
 - **Home Assistant** : la liste « Chorégraphie » de l'appareil Nabaztag (voir [MQTT](mqtt.md)).

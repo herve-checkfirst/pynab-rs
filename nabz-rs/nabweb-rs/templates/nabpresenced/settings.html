@@ -1,0 +1,79 @@
+{#- The card of the welcome by phone (new in nabz, pages/presence.rs; "presence" in the code): the
+    phones whose return the rabbit greets, the absence, the quiet hours, the sleep while everyone
+    is away. On or off from the switch of its row, sent as a browser does ("on", or absent:
+    pages/presence.rs), not as data-bool. #}
+<details class="service" id="nabpresenced" data-card="/nabpresenced/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Welcome by phone") }}</span><span class="summary-text">{% if phones.is_empty() %}{{ lang.t("No phone yet") }}{% else %}{% for phone in phones %}{% if !loop.first %}, {% endif %}{{ phone.name }}{% endfor %}{% endif %}</span></span>
+    {% if !problem.is_empty() %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% else if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <label class="switch"><input type="checkbox" name="enabled" form="nabpresenced-form" data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Greet the people of the house") }}</span></label>
+  </summary>
+  <div class="service-body">
+    <p class="note intro">{{ lang.t("The rabbit greets each person who comes home after an absence: it asks their phone, over Bluetooth, whether it is in range (no pairing; only the answer counts, never the name of the phone).") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if !problem.is_empty() %}<p class="alert warn" role="alert">{{ problem }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+
+    <div class="scroll">
+      <table class="table">
+        <thead><tr><th>{{ lang.t("First name") }}</th><th>{{ lang.t("Bluetooth address") }}</th><th>{{ lang.t("Greeting") }}</th><th>{{ lang.t("State") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
+        <tbody>
+          {% for phone in phones %}
+          <tr>
+            <td>{{ phone.name }}</td>
+            <td class="data">{{ phone.address }}</td>
+            <td><select name="greeting" data-action="greeting" data-id="{{ phone.id }}" aria-label="{{ lang.t("Greeting") }} · {{ phone.name }}">
+              {% for (key, label) in greetings %}<option value="{{ key }}"{% if *key == phone.greeting %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></td>
+            <td>{% if enabled %}<span class="{% if phone.present %}ok{% else %}note{% endif %}">{{ phone.state }}{% if !phone.seen.is_empty() %} · {{ phone.seen }}{% endif %}</span>{% else %}<span class="note">—</span>{% endif %}</td>
+            <td><button type="button" class="link-button" data-action="remove" data-id="{{ phone.id }}" data-confirm="{{ lang.t("Remove this phone?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="note">{{ lang.t("No phone yet.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if !full %}
+    <form action="/nabpresenced/settings" data-card-form data-action="add" class="setting wide">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="field">
+        <input type="text" name="name" maxlength="{{ max_name }}" autocomplete="off" placeholder="{{ lang.t("First name") }}" aria-label="{{ lang.t("First name") }}" class="grow">
+        <input type="text" name="address" maxlength="{{ max_address }}" autocomplete="off" placeholder="00:11:22:33:44:55" aria-label="{{ lang.t("Bluetooth address") }}" class="data grow">
+        <select name="greeting" aria-label="{{ lang.t("Greeting") }}">
+          {% for (key, label) in greetings %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn">{{ lang.t("Add") }}</button>
+      </div>
+      <p class="note">{{ lang.t("iPhone: Settings, General, About, Bluetooth. Android: Settings, About phone, Status (Bluetooth address).") }}</p>
+    </form>
+    {% endif %}
+
+    <form id="nabpresenced-form" action="/nabpresenced/settings" data-card-form data-action="settings">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><label for="presenceAbsence">{{ lang.t("Greeted after an absence of at least (minutes)") }}</label></div>
+        <div class="field"><input type="number" class="short" id="presenceAbsence" name="absence_minutes" value="{{ absence_minutes }}" min="{{ min_absence }}" max="{{ max_absence }}"></div>
+      </div>
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Quiet hours") }}</span><p class="note">{{ lang.t("No greeting at night.") }}</p></div>
+        <div class="field">
+          <label for="presenceQuietStart" class="note">{{ lang.t("From") }}</label>
+          <input type="time" id="presenceQuietStart" name="quiet_start" value="{{ quiet_start }}">
+          <label for="presenceQuietEnd" class="note">{{ lang.t("To") }}</label>
+          <input type="time" id="presenceQuietEnd" name="quiet_end" value="{{ quiet_end }}">
+        </div>
+      </div>
+      <div class="setting">
+        <div><span class="label">{{ lang.t("When everyone is away") }}</span></div>
+        <div class="field"><label class="switch"><input type="checkbox" name="sleep_when_away"{% if sleep_when_away %} checked{% endif %}><span class="track"></span>{{ lang.t("Sleep while everyone is away, wake up at the first return") }}</label></div>
+      </div>
+      <p class="note">{{ lang.t("Bluetooth must first be set up on the rabbit, once, as root: /opt/nabz/share/nabz-bt/activer-bluetooth.sh, then a restart (see the documentation, Welcome by phone).") }}</p>
+      <div class="form-actions">
+        <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+        <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
+      </div>
+    </form>
+  </div>
+</details>

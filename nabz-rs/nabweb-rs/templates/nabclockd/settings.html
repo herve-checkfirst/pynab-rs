@@ -1,148 +1,58 @@
-{#- Port of nabclockd/templates/nabclockd/settings.html (the days in a loop). #}
-<div class="card" id="nabclockd-settings">
-  <form action="/nabclockd/settings">
+{#- The card of the clock, a section of the Rabbit page (pages/clock.rs): the hours of the rabbit
+    (one set, or one per day), the chime, the sounds, the time zone of the system. #}
+<section class="section" id="nabclockd" data-card="/nabclockd/settings">
+  <h2>{{ lang.t("Clock") }}</h2>
+  <form action="/nabclockd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("Clock") }}</h5>
-    </div>
-    <div class="card-body">
-      <div class="form-group row">
-        <label for="chimeHoursBtn" class="col-6 col-form-label">{{ lang.t("Chime hours") }}</label>
-        <div class="col-6">
-          <button id="chimeHoursBtn" type="button" class="btn btn-toggle{% if config.chime_hour %} active{% endif %}" data-name="chime_hour" data-toggle="button" aria-pressed="false" autocomplete="off"><div class="handle"></div></button>
-          <input name="chime_hour" type="hidden" value="{% if config.chime_hour %}true{% else %}false{% endif %}" />
-        </div>
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Hours") }}</span>
+        <p class="note">{{ lang.t("The rabbit sleeps at night: no sound, no announcement, LEDs off.") }}</p>
       </div>
-      <div class="form-group row">
-        <label for="distinctTimesBtn" class="col-6 col-form-label">{{ lang.t("Custom hours for each day of the week") }}</label>
-        <div class="col-6">
-          <button id="distinctTimesBtn" type="button" class="btn btn-toggle{% if config.settings_per_day %} active{% endif %}" data-name="settings_per_day" data-toggle="button" aria-pressed="false" autocomplete="off"><div class="handle"></div></button>
-          <input name="settings_per_day" type="hidden" value="{% if config.settings_per_day %}true{% else %}false{% endif %}" />
+      <div class="field stack">
+        <div class="field" data-shown-when="settings_per_day=false">
+          <label for="wakeupTime" class="note">{{ lang.t("Wake up") }}</label>
+          <input id="wakeupTime" name="wakeup_time" type="time" value="{{ config.every_day.wakeup() }}">
+          <label for="sleepTime" class="note">{{ lang.t("Bedtime") }}</label>
+          <input id="sleepTime" name="sleep_time" type="time" value="{{ config.every_day.sleep() }}">
         </div>
-      </div>      
-      <div id="commonWakeUpTimes" style="{% if config.settings_per_day %}display:none{% endif %}">      
-        <div class="form-group row">
-          <label for="wakeupTime" class="col-6 col-form-label">{{ lang.t("Wake up time") }}</label>
-          <div class="col-6">
-            <div class="input-group clockpicker" data-autoclose="true">
-              <input id="wakeupTime" name="wakeup_time" type="text" class="form-control" value="{{ config.every_day.wakeup() }}">
-              <span class="input-group-addon">
-                <span class="glyphicon glyphicon-time"></span>
-              </span>
-            </div>
+        <label class="switch"><input type="checkbox" name="settings_per_day" data-bool{% if config.settings_per_day %} checked{% endif %}><span class="track"></span>{{ lang.t("Custom hours for each day of the week") }}</label>
+        <div class="week" data-shown-when="settings_per_day=true">
+          {% for day in days %}
+          <div{% if day.weekend() %} class="weekend"{% endif %}>
+            <b>{{ lang.t(day.label) }}</b>
+            <input id="wakeupTime{{ day.id }}" name="wakeup_time_{{ day.name }}" type="time" value="{{ day.times.wakeup() }}" aria-label="{{ lang.t(day.label) }} · {{ lang.t("Wake up") }}">
+            <input id="sleepTime{{ day.id }}" name="sleep_time_{{ day.name }}" type="time" value="{{ day.times.sleep() }}" aria-label="{{ lang.t(day.label) }} · {{ lang.t("Bedtime") }}">
           </div>
-        </div>
-        <div class="form-group row">
-          <label for="sleepTime" class="col-6 col-form-label">{{ lang.t("Sleep time") }}</label>
-          <div class="col-6">
-            <div class="input-group clockpicker" data-autoclose="true">
-              <input id="sleepTime" name="sleep_time" type="text" class="form-control" value="{{ config.every_day.sleep() }}">
-              <span class="input-group-addon">
-                <span class="glyphicon glyphicon-time"></span>
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div id="distinctWakeUpTimes" style="{% if !config.settings_per_day %}display:none{% endif %}">
-        {% for day in days %}
-        <div class="form-group row">
-          <label for="wakeupTime{{ day.id }}" class="col-4 col-form-label">{{ lang.t(day.label) }}</label>
-          <div class="col-4">
-            <div class="input-group clockpicker" data-autoclose="true">
-              <input id="wakeupTime{{ day.id }}" name="wakeup_time_{{ day.name }}" type="text" class="form-control" value="{{ day.times.wakeup() }}">
-              <span class="input-group-addon">
-                <span class="glyphicon glyphicon-time"></span>
-              </span>
-            </div>
-          </div>
-          <div class="col-4">
-            <div class="input-group clockpicker" data-autoclose="true">
-              <input id="sleepTime{{ day.id }}" name="sleep_time_{{ day.name }}" type="text" class="form-control" value="{{ day.times.sleep() }}">
-              <span class="input-group-addon">
-                <span class="glyphicon glyphicon-time"></span>
-              </span>
-            </div>
-          </div>          
-        </div>
-        {% endfor %}
-      </div>      
-      <div class="form-group row">
-        <label for="timezoneSel" class="col-6 col-form-label">{{ lang.t("Time zone") }}</label>
-        <div class="col-6">
-            <select name="timezone" id="timezoneSel">
-            {% for timezone in timezones %}
-            <option value="{{ timezone.name }}" {% if timezone.selected %}selected{% endif %}>{{ timezone.name }}</option>
-            {% endfor %}
-            </select>
-        </div>
-      </div>
-      <div class="form-group row">
-        <label for="playSoundsBtn" class="col-6 col-form-label">{{ lang.t("Play wake up and sleep sound") }}</label>
-        <div class="col-6">
-          <button id="playSoundsBtn" type="button" class="btn btn-toggle{% if config.play_wakeup_sleep_sounds %} active{% endif %}" data-name="play_wakeup_sleep_sounds" data-toggle="button" aria-pressed="false" autocomplete="off"><div class="handle"></div></button>
-          <input name="play_wakeup_sleep_sounds" type="hidden" value="{% if config.play_wakeup_sleep_sounds %}true{% else %}false{% endif %}" />
+          {% endfor %}
         </div>
       </div>
     </div>
-    <div class="card-footer">
-      <div class="row mb-2">
-        <div class="col-12">
-          <button type="submit" class="btn btn-primary disabled ml-2 float-right save-button">{{ lang.t("Save") }}</button>
-          <button type="reset" class="btn btn-outline-primary disabled ml-2 float-right reset-button">{{ lang.t("Reset") }}</button>
-        </div>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Chime hours") }}</span>
+        <p class="note">{{ lang.t("The rabbit rings the hours while it is awake.") }}</p>
       </div>
+      <div class="field"><label class="switch"><input type="checkbox" name="chime_hour" data-bool{% if config.chime_hour %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Chime hours") }}</span></label></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Play wake up and sleep sound") }}</span></div>
+      <div class="field"><label class="switch"><input type="checkbox" name="play_wakeup_sleep_sounds" data-bool{% if config.play_wakeup_sleep_sounds %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Play wake up and sleep sound") }}</span></label></div>
+    </div>
+    <div class="setting">
+      <div><label for="timezoneSel">{{ lang.t("Time zone") }}</label></div>
+      <div class="field">
+        <select name="timezone" id="timezoneSel">
+          {% for timezone in timezones %}
+          <option value="{{ timezone.name }}"{% if timezone.selected %} selected{% endif %}>{{ timezone.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+      <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>
   </form>
-  <script type="text/javascript">
-  $(function() {
-    var form = $('#nabclockd-settings form');
-    var saveBtn = form.find('button.save-button');
-    var resetBtn = form.find('button.reset-button');
-    var url = form.attr('action');
-    form.find('button.btn-toggle').on('click', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.find("button[id='distinctTimesBtn']").on('click', function() {
-      var isBtnActive = (!(form.find("button[id='distinctTimesBtn']").hasClass('active')))
-      if (isBtnActive ) {
-        form.find("div[id='commonWakeUpTimes']").hide();
-        form.find("div[id='distinctWakeUpTimes']").show();
-      } else {
-        form.find("div[id='distinctWakeUpTimes']").hide();
-        form.find("div[id='commonWakeUpTimes']").show();
-      }
-    });
-    form.find('.clockpicker').clockpicker();
-    form.find('input').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.find('select').on('change', function() {
-      saveBtn.removeClass('disabled');
-      resetBtn.removeClass('disabled');
-    });
-    form.on('submit', function() {
-      form.find("input[name='chime_hour']").val(form.find("button[id='chimeHoursBtn']").hasClass('active'));
-      form.find("input[name='play_wakeup_sleep_sounds']").val(form.find("button[id='playSoundsBtn']").hasClass('active'));
-      form.find("input[name='settings_per_day']").val(form.find("button[id='distinctTimesBtn']").hasClass('active'));
-      var formdata = form.serialize();
-      $.ajax({
-       url: url,
-       method: "POST",
-       data: formdata,
-       success: function (data) {
-         $("#nabclockd-settings").replaceWith(data);
-       }
-      });
-      return false;
-    });
-    resetBtn.on("click", function() {
-      $.get(url, function(data) {
-        $("#nabclockd-settings").replaceWith(data);
-      });
-    });
-  });
-  </script>
-</div>
+</section>

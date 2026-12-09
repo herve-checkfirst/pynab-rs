@@ -6,7 +6,7 @@ use askama::filters::HtmlSafeOutput;
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
-/// Languages offered on the home page (pynab: `LANGUAGES`, nabweb/settings.py):
+/// Languages offered on the Rabbit page (pynab: `LANGUAGES`, nabweb/settings.py):
 /// locale and English name, translated on display.
 pub const LANGUAGES: [(&str, &str); 8] = [
     ("fr_FR", "French"),
@@ -42,26 +42,32 @@ impl Lang {
         }
     }
 
-    /// Translation of a message, or the message itself.
-    pub fn gettext(self, msgid: &str) -> &str {
+    /// Language code of the pages (`<html lang>`).
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::English => "en",
+            Lang::French => "fr",
+        }
+    }
+
+    /// Translation of a message, or the message itself: text, escaped by
+    /// askama in a template (`{{ lang.t("Home") }}`, Django's
+    /// `{% trans "Home" %}`), also in an attribute.
+    pub fn t(self, msgid: &str) -> &str {
         match self {
             Lang::English => msgid,
             Lang::French => french(msgid).unwrap_or(msgid),
         }
     }
 
-    /// Translation of a message in a context (`{% trans "x" context "c" %}`).
-    pub fn pgettext<'a>(self, context: &str, msgid: &'a str) -> &'a str {
+    /// Translation of a message in a context (`{% trans "x" context "c" %}`),
+    /// escaped as [`Lang::t`].
+    pub fn pt<'a>(self, context: &str, msgid: &'a str) -> &'a str {
         match self {
             Lang::English => msgid,
             // The key of po::context_key.
             Lang::French => french(&format!("{context}\u{4}{msgid}")).unwrap_or(msgid),
         }
-    }
-
-    /// For the templates: `{{ lang.pt("button", "Connect") }}`.
-    pub fn pt<'a>(self, context: &str, msgid: &'a str) -> HtmlSafeOutput<&'a str> {
-        HtmlSafeOutput(self.pgettext(context, msgid))
     }
 
     /// Translation of a message with a plural form, for `n` items.
@@ -95,11 +101,12 @@ impl Lang {
         }
     }
 
-    /// For the templates: `{{ lang.t("Home") }}`, Django's
-    /// `{% trans "Home" %}`. Messages are written by us and may hold HTML
-    /// (links): not escaped, as with Django.
-    pub fn t(self, msgid: &str) -> HtmlSafeOutput<&str> {
-        HtmlSafeOutput(self.gettext(msgid))
+    /// [`Lang::t`] of a message whose msgid or translation holds HTML (a
+    /// link, an emphasis): not escaped, as Django's `{% trans %}`. Only for
+    /// those messages, and never in a tag nor a `{% let %}` (an attribute):
+    /// the test `html_messages_go_through_t_html` checks both.
+    pub fn t_html(self, msgid: &str) -> HtmlSafeOutput<&str> {
+        HtmlSafeOutput(self.t(msgid))
     }
 }
 
@@ -129,7 +136,7 @@ impl Lang {
             .iter()
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
-        Html(interpolate(self.gettext(msgid), &escaped))
+        Html(interpolate(self.t(msgid), &escaped))
     }
 }
 
@@ -186,18 +193,11 @@ pub fn escape_html(text: &str) -> String {
     escaped
 }
 
-/// Django's `escapejs`: a text safe inside a JavaScript string.
-pub fn escapejs(text: &str) -> Html {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\\' | '\'' | '"' | '>' | '<' | '&' | '=' | '-' | ';' | '`' | '\u{2028}'
-            | '\u{2029}' => escaped.push_str(&format!("\\u{:04X}", u32::from(c))),
-            c if u32::from(c) < 32 => escaped.push_str(&format!("\\u{:04X}", u32::from(c))),
-            c => escaped.push(c),
-        }
-    }
-    Html(escaped)
+/// Whether the catalogs translate `msgid` (tests of the msgids built in
+/// the code).
+#[cfg(test)]
+pub fn has_french(msgid: &str) -> bool {
+    french(msgid).is_some()
 }
 
 /// French translation of a catalog key.
@@ -223,16 +223,239 @@ pub fn to_language(locale: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The templates (`.html`) under `folder`.
+    fn collect_templates(
+        folder: &std::path::Path,
+        found: &mut Vec<std::path::PathBuf>,
+    ) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                collect_templates(&path, found)?;
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "html")
+            {
+                found.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Each template and its text.
+    fn templates() -> std::io::Result<Vec<(String, String)>> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+        let mut found = Vec::new();
+        collect_templates(&folder, &mut found)?;
+        assert!(found.len() > 20, "{} templates", found.len());
+        found
+            .into_iter()
+            .map(|path| {
+                let text = std::fs::read_to_string(&path)?;
+                let name = path.strip_prefix(&folder).unwrap_or(&path);
+                Ok((name.display().to_string(), text))
+            })
+            .collect()
+    }
+
+    /// The tags the messages use.
+    const TAGS: [&str; 15] = [
+        "a", "b", "br", "code", "div", "em", "i", "kbd", "li", "p", "q", "small", "span", "strong",
+        "ul",
+    ];
+
+    /// Whether a text holds HTML: a tag of [`TAGS`], or an entity
+    /// (`&nbsp;`). Not a placeholder such as `<host name>`, text.
+    fn holds_html(text: &str) -> bool {
+        let tag = |after: &str| {
+            let after = after.strip_prefix('/').unwrap_or(after);
+            TAGS.iter().any(|tag| {
+                after
+                    .strip_prefix(tag)
+                    .is_some_and(|rest| rest.starts_with(['>', ' ', '/']))
+            })
+        };
+        text.match_indices('<').any(|(at, _)| tag(&text[at + 1..]))
+            || text.match_indices('&').any(|(at, _)| {
+                let name: String = text[at + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '#')
+                    .collect();
+                !name.is_empty() && text[at + 1 + name.len()..].starts_with(';')
+            })
+    }
+
+    /// The line of the byte `at`, from 1.
+    fn line_of(text: &str, at: usize) -> usize {
+        text[..at].matches('\n').count() + 1
+    }
+
+    /// The string literal at the start of `text` (`"…"`, with `\"` and
+    /// `\\`), and what follows it.
+    fn literal(text: &str) -> Option<(String, &str)> {
+        let mut chars = text.strip_prefix('"')?.char_indices();
+        let mut value = String::new();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '"' => return Some((value, &text[at + 2..])),
+                '\\' => value.push(chars.next()?.1),
+                _ => value.push(c),
+            }
+        }
+        None
+    }
+
+    /// The messages whose msgid or translation holds HTML go through
+    /// `t_html()`, else they would show escaped (`&lt;b&gt;`); and only
+    /// those: `t()` and `pt()` escape the others. (No message with a
+    /// context holds HTML: no `pt_html()`.)
+    #[test]
+    fn html_messages_go_through_t_html() -> std::io::Result<()> {
+        let html_keys: Vec<&str> = FRENCH
+            .iter()
+            .filter(|(id, text)| holds_html(id) || holds_html(text))
+            .map(|(id, _)| *id)
+            .collect();
+        assert!(
+            !html_keys.is_empty(),
+            "no message with HTML in the catalogs"
+        );
+        let mut wrong = Vec::new();
+        for (name, text) in templates()? {
+            for call in ["t(", "pt(", "t_html("] {
+                for (at, _) in text.match_indices(&format!("lang.{call}")) {
+                    let mut rest = &text[at + "lang.".len() + call.len()..];
+                    let mut key = String::new();
+                    if call == "pt(" {
+                        let Some((context, after)) = literal(rest) else {
+                            continue;
+                        };
+                        key = format!("{context}\u{4}");
+                        rest = after.trim_start_matches([',', ' ']);
+                    }
+                    // A variable, not a literal: not checked.
+                    let Some((msgid, _)) = literal(rest) else {
+                        continue;
+                    };
+                    key.push_str(&msgid);
+                    let html = holds_html(&msgid) || html_keys.contains(&key.as_str());
+                    if html != call.contains("_html") {
+                        wrong.push(format!("{name}:{} {call}{msgid:?}", line_of(&text, at)));
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "messages with HTML through t_html() only, the others through t() or pt(): {wrong:?}"
+        );
+        Ok(())
+    }
+
+    /// What gives HTML not escaped (`t_html()`, `blocktrans()`)
+    /// never goes in a tag (an attribute: a quote of a translation would
+    /// end it) nor in a `{% let %}` (its value may go in an attribute).
+    #[test]
+    fn html_never_in_a_tag_nor_a_let() -> std::io::Result<()> {
+        let mut wrong = Vec::new();
+        for (name, text) in templates()? {
+            // The comments `{# #}` hidden, and the `<` and `>` of the
+            // template code (`{% if a <= b %}`); the length kept, for the
+            // lines.
+            let mut html = text.clone().into_bytes();
+            let mut lets = Vec::new();
+            let mut rest = 0;
+            while let Some(start) = text[rest..].find('{').map(|at| rest + at) {
+                let end = match text.get(start..start + 2) {
+                    Some("{{") => text[start..].find("}}"),
+                    Some("{%") => text[start..].find("%}"),
+                    Some("{#") => text[start..].find("#}"),
+                    _ => None,
+                };
+                let Some(end) = end.map(|length| start + length + 2) else {
+                    rest = start + 1;
+                    continue;
+                };
+                let code = &text[start..end];
+                if code.starts_with("{#") {
+                    html[start..end].fill(b' ');
+                } else {
+                    if code
+                        .trim_start_matches(['{', '%', '-', ' '])
+                        .starts_with("let ")
+                    {
+                        lets.push(start..end);
+                    }
+                    for byte in &mut html[start..end] {
+                        if matches!(byte, b'<' | b'>') {
+                            *byte = b' ';
+                        }
+                    }
+                }
+                rest = end;
+            }
+            let shown = String::from_utf8_lossy(&html);
+            for call in ["t_html(", "blocktrans("] {
+                for (at, _) in shown.match_indices(call) {
+                    let before = &html[..at];
+                    // In a tag: its `<` comes after the last `>`.
+                    let last = |wanted: u8| before.iter().rposition(|byte| *byte == wanted);
+                    let in_let = lets.iter().any(|range| range.contains(&at));
+                    if in_let || last(b'<') > last(b'>') {
+                        wrong.push(format!("{name}:{} {call}", line_of(&text, at)));
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "HTML not escaped in a tag or a {{% let %}}: {wrong:?}"
+        );
+        Ok(())
+    }
+
+    /// The pages with messages that hold HTML show it as HTML, never
+    /// escaped (`&lt;b&gt;`), in French and in English.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn pages_show_the_html_of_their_messages() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let test = TestApp::with_database(|_| {}).await?;
+        for locale in ["fr_FR", "en_US"] {
+            crate::db::set_locale(&*test.app.db.client().await?, locale).await?;
+            for uri in [
+                "/help/",
+                "/connections/",
+                "/rfid/",
+                "/nab8balld/settings",
+                "/nabairqualityd/settings",
+                "/nabbookd/settings",
+                "/nabiftttd/settings",
+                "/nabmastodond/settings",
+                "/nabtelegramd/settings",
+                "/nabweatherd/settings",
+            ] {
+                let page = body_text(test.get(uri).await?).await?;
+                for escaped in ["&lt;a ", "&lt;b&gt;", "&lt;q&gt;", "&lt;strong", "&lt;code"] {
+                    assert!(!page.contains(escaped), "{locale} {uri}: {escaped}");
+                }
+            }
+            let help = body_text(test.get("/help/").await?).await?;
+            assert!(help.contains("<a href='/system-info/'>"), "{locale}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn translates_into_french() {
-        assert_eq!(Lang::French.gettext("Home"), "Accueil");
-        assert_eq!(Lang::French.gettext("French"), "Français");
-        assert_eq!(Lang::English.gettext("Home"), "Home");
+        assert_eq!(Lang::French.t("Home"), "Accueil");
+        assert_eq!(Lang::French.t("French"), "Français");
+        assert_eq!(Lang::English.t("Home"), "Home");
     }
 
     #[test]
     fn falls_back_to_english() {
-        assert_eq!(Lang::French.gettext("No such message"), "No such message");
+        assert_eq!(Lang::French.t("No such message"), "No such message");
     }
 
     #[test]
@@ -245,21 +468,14 @@ mod tests {
         assert_eq!(interpolate("%(other)s %", &values), "%(other)s %");
         let html = Lang::French.blocktrans("from %(sender)s", [("sender", "<Tom & Léa>")]);
         assert_eq!(html.0, "de &lt;Tom &amp; Léa&gt;");
-        assert_eq!(
-            escapejs("l'an - <b>").0,
-            "l\\u0027an \\u002D \\u003Cb\\u003E"
-        );
     }
 
     #[test]
     fn contexts() {
-        assert_eq!(Lang::French.pgettext("button", "Connect"), "Connexion");
-        assert_eq!(
-            Lang::French.pgettext("Surprise frequency", "Never"),
-            "Jamais"
-        );
-        assert_eq!(Lang::French.pgettext("other", "Never"), "Never");
-        assert_eq!(Lang::English.pgettext("button", "Connect"), "Connect");
+        assert_eq!(Lang::French.pt("button", "Connect"), "Connexion");
+        assert_eq!(Lang::French.pt("Surprise frequency", "Never"), "Jamais");
+        assert_eq!(Lang::French.pt("other", "Never"), "Never");
+        assert_eq!(Lang::English.pt("button", "Connect"), "Connect");
     }
 
     #[test]
@@ -278,18 +494,18 @@ mod tests {
         // Translated by nabweatherd and nabweb: Django keeps the one of the
         // first in INSTALLED_APPS.
         assert_eq!(
-            Lang::French.gettext("Unknown server error"),
+            Lang::French.t("Unknown server error"),
             "Erreur inconnue du serveur"
         );
-        assert_eq!(Lang::French.gettext("Check now"), "Vérifier maintenant");
+        assert_eq!(Lang::French.t("Check now"), "Vérifier maintenant");
     }
 
     #[test]
     fn message_ids_beyond_ascii() {
-        // The modal of base.html during an upgrade: "…", not "...".
+        // The System page while it checks the versions: "…", not "...".
         assert_eq!(
-            Lang::French.gettext("Please wait while upgrading nabz…"),
-            "Mise à jour de nabz en cours, patientez…"
+            Lang::French.t("Checking the published versions…"),
+            "Vérification des versions publiées…"
         );
     }
 
@@ -307,8 +523,8 @@ mod tests {
     }
 
     #[test]
-    fn templates_get_unescaped_html() {
-        let html = Lang::English.t("<a href='/'>x</a>").to_string();
+    fn html_messages_not_escaped() {
+        let html = Lang::English.t_html("<a href='/'>x</a>").to_string();
         assert_eq!(html, "<a href='/'>x</a>");
     }
 

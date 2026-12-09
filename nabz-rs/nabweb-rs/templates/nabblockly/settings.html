@@ -1,59 +1,50 @@
-{#- Card of nabblockly (pages/nabblockly.rs): new, no Django equivalent. Its buttons are handled
-    by the script of the Services page (services.html, class unit-card). #}
-<div class="card unit-card" id="nabblockly-settings">
-  <form action="/nabblockly/settings">
+{#- The card of nabblockly (pages/nabblockly.rs), a block programming game: its state, start,
+    stop, restart (buttons sent with the form, nabz.js: data-action). #}
+<details class="service" id="nabblockly" data-card="/nabblockly/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">nabblockly</span><span class="summary-text">{{ lang.t("A block programming game, like Scratch") }}</span></span>
+    {% if unit.is_running() %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else if unit.is_installed() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag">—</span>{% endif %}
+  </summary>
+  <form class="service-body" action="/nabblockly/settings">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">nabblockly</h5>
-    </div>
-    <div class="card-body">
-      <p>{{ lang.t("A block programming game, like Scratch, to make the rabbit move, speak and light up from a web browser. It uses about 30 MB of the rabbit's memory while it runs.") }}</p>
-      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
-      {% match unit %}
-      {% when Unit::Missing %}
-      <p class="mb-0">{{ lang.t("nabblockly is not installed on this rabbit.") }}</p>
-      {% when Unit::Unknown %}
-      <p class="mb-0 text-danger">{{ lang.t("The state of nabblockly cannot be read.") }}</p>
-      {% when Unit::Installed { running, enabled } %}
-      <p class="mb-0">
-        {% if running %}<strong>{{ lang.t("Running") }}</strong>{% else %}<strong>{{ lang.t("Stopped") }}</strong>{% endif %}
-        · <span class="text-secondary">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
-      </p>
+    <p class="note intro">{{ lang.t("A block programming game, like Scratch, to make the rabbit move, speak and light up from a web browser. It uses about 30 MB of the rabbit's memory while it runs.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% match unit %}
+    {% when Unit::Missing %}
+    <p class="note">{{ lang.t("nabblockly is not installed on this rabbit.") }}</p>
+    {% when Unit::Unknown %}
+    <p class="note bad">{{ lang.t("The state of nabblockly cannot be read.") }}</p>
+    {% when Unit::Installed { running, enabled } %}
+    <div class="setting">
+      <div>
+        <span class="label">{% if running %}<strong>{{ lang.t("Running") }}</strong>{% else %}<strong>{{ lang.t("Stopped") }}</strong>{% endif %}</span>
+        <p class="note">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</p>
+      </div>
       {%- if running %}
       {#- The address is made by the browser: the host of this page, port of nabblockly. #}
-      <p class="mt-2 mb-0"><a class="nabblockly-link" href="#" data-port="{{ port }}" target="_blank" rel="noopener noreferrer">{{ lang.t("Open nabblockly") }}</a></p>
+      <div class="field"><a class="nabblockly-link btn" href="#" data-port="{{ port }}" target="_blank" rel="noopener noreferrer">{{ lang.t("Open nabblockly") }}</a></div>
       {%- endif %}
-      {% endmatch %}
     </div>
-    {%- if unit.can_start() || unit.can_stop() || unit.can_restart() %}
-    <div class="card-footer">
-      {%- if unit.can_start() %}
-      <div class="mb-2">
-        <button type="button" class="btn btn-primary action-button" data-action="start">{{ lang.t("Start") }}</button>
-        <small class="form-text text-secondary">{{ lang.t("nabblockly then also starts with the rabbit. It may take a minute to answer.") }}</small>
-      </div>
-      {%- endif %}
-      {%- if unit.can_stop() %}
-      <div class="mb-2">
-        <button type="button" class="btn btn-outline-primary action-button" data-action="stop">{{ lang.t("Stop") }}</button>
-        <small class="form-text text-secondary">{{ lang.t("nabblockly no longer starts with the rabbit, and its memory is freed.") }}</small>
-      </div>
-      {%- endif %}
-      {%- if unit.can_restart() %}
-      <div class="mb-2">
-        <button type="button" class="btn btn-outline-primary action-button" data-action="restart">{{ lang.t("Restart") }}</button>
-        <small class="form-text text-secondary">{{ lang.t("If nabblockly no longer answers.") }}</small>
-      </div>
-      {%- endif %}
+    {% endmatch %}
+    {%- if unit.can_start() %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("nabblockly then also starts with the rabbit. It may take a minute to answer.") }}</p></div>
+      <div class="field"><button type="button" class="btn primary" data-action="start">{{ lang.t("Start") }}</button></div>
+    </div>
+    {%- endif %}
+    {%- if unit.can_stop() %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("nabblockly no longer starts with the rabbit, and its memory is freed.") }}</p></div>
+      <div class="field"><button type="button" class="btn" data-action="stop">{{ lang.t("Stop") }}</button></div>
+    </div>
+    {%- endif %}
+    {%- if unit.can_restart() %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("If nabblockly no longer answers.") }}</p></div>
+      <div class="field"><button type="button" class="btn" data-action="restart">{{ lang.t("Restart") }}</button></div>
     </div>
     {%- endif %}
   </form>
-  <script type="text/javascript">
-  $(function() {
-    // The address is the host of this page, port of nabblockly.
-    var link = $('#nabblockly-settings a.nabblockly-link');
-    link.attr('href', 'http://' + window.location.hostname + ':' + link.data('port') + '/');
-  });
-  </script>
-</div>
+</details>

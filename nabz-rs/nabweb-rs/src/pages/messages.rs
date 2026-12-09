@@ -20,7 +20,7 @@ use crate::auth::Session;
 use crate::dates;
 use crate::db;
 use crate::http::{MAX_JSON_BYTES, read_limited};
-use crate::i18n::{Html, Lang, escapejs, interpolate};
+use crate::i18n::{Html, Lang, interpolate};
 use crate::pages::birthdays::MESSAGE_MAX_LENGTH;
 
 const API: &str = "/api/v1";
@@ -370,7 +370,6 @@ struct Settings {
     all_rabbits: &'static str,
     tones: [Tone; 3],
     code_min_length: usize,
-    confirm_text: Html,
 }
 
 async fn render(
@@ -450,7 +449,6 @@ async fn render(
         all_rabbits: ALL_RABBITS,
         tones: Tone::ALL,
         code_min_length: CODE_MIN_LENGTH,
-        confirm_text: escapejs(lang.gettext("Confirm?")),
         lang,
     };
     html(&settings, &card.locale)
@@ -467,7 +465,7 @@ pub async fn settings(
 type Outcome = Result<Option<String>, String>;
 
 fn refusal(lang: Lang, msgid: &str, values: &[(&str, &str)]) -> Outcome {
-    Err(interpolate(lang.gettext(msgid), values))
+    Err(interpolate(lang.t(msgid), values))
 }
 
 async fn act(
@@ -491,7 +489,9 @@ async fn act(
                 let max = RABBIT_NAME_MAX_LENGTH.to_string();
                 return Ok(refusal(
                     lang,
-                    "Please enter a name (%(max)s characters at most).",
+                    // Not the msgid of nabbirthdayd (« prénom »), whose
+                    // catalog comes first.
+                    "Please enter the name of the rabbit (%(max)s characters at most).",
                     &[("max", &max)],
                 ));
             }
@@ -582,7 +582,7 @@ async fn act(
             }
             let notice = "Message sent. It will be said in a few minutes, once its voice is ready \
                           and the rabbit has checked its messages.";
-            Ok(Ok(Some(lang.gettext(notice).to_owned())))
+            Ok(Ok(Some(lang.t(notice).to_owned())))
         }
         _ => Ok(refusal(lang, "Unknown action", &[])),
     }
@@ -624,6 +624,18 @@ mod tests {
     use crate::http::tests::serve;
     use anyhow::Context;
     use axum::routing::{get, post};
+
+    /// The name of the rabbit refused says « nom du lapin », not the
+    /// « prénom » of the birthdays (their catalog comes first).
+    #[test]
+    fn nom_du_lapin_pas_prenom() {
+        let said =
+            Lang::French.t("Please enter the name of the rabbit (%(max)s characters at most).");
+        assert_eq!(
+            said,
+            "Indiquez le nom du lapin (%(max)s caractères au plus)."
+        );
+    }
 
     #[test]
     fn server_urls() {
@@ -673,10 +685,10 @@ mod tests {
         assert_eq!(Tone::from_field("joyeux"), None);
         let french: Vec<&str> = Tone::ALL
             .iter()
-            .map(|tone| Lang::French.gettext(tone.label()))
+            .map(|tone| Lang::French.t(tone.label()))
             .collect();
         assert_eq!(french, ["Normal", "Enjoué", "Calme"]);
-        assert_eq!(Lang::French.gettext("Unknown tone."), "Ton inconnu.");
+        assert_eq!(Lang::French.t("Unknown tone."), "Ton inconnu.");
         assert_eq!(Tone::from_field("Calme"), None);
         assert_eq!(
             message_body("Coucou", None, Tone::Normal),
@@ -824,7 +836,7 @@ mod tests {
         .await?;
         let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
         assert!(
-            card.contains("5 March, 09:07 · from Pom</small><br>Bonjour &#60;b&#62;"),
+            card.contains("5 March, 09:07 · from Pom</span>Bonjour &#60;b&#62;"),
             "{card}"
         );
         assert!(!card.contains("Older messages"), "{card}");

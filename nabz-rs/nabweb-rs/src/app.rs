@@ -26,9 +26,9 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, birthdays, books, choreographies, clock, eightball, externes, frequency, help, home,
-    login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, rfid, ssh, system, tags,
-    telegram, upgrade, weather,
+    applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
+    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, rfid, ssh,
+    system, tags, telegram, upgrade, weather,
 };
 use nabweb_settings::Settings;
 
@@ -56,23 +56,28 @@ pub struct App {
     pub auth: Auth,
     pub nabd: Nabd,
     pub privileged: Privileged,
-    pub activity: Activity,
+    /// Shared with the responses still being sent (`ActiveRequest`).
+    pub activity: Arc<Activity>,
     pub sounds: nabz::SoundsCache,
     /// Client of the services of the Internet (`crate::http`).
     pub http: reqwest::Client,
-    /// The last version published (Upgrade page).
+    /// The last version published (System page, upgrade section).
     pub releases: upgrade::ReleaseCache,
+    /// When the page last started an upgrade (`/upgrade/now`).
+    pub upgrade_start: upgrade::StartMark,
     /// Held while an action of the cards that start and stop units runs
     /// (nabblockly, the third-party applications, the installation from an
     /// address, SSH): one after the other, the state read before an action
     /// still true when it runs.
     pub unit_actions: tokio::sync::Mutex<()>,
     /// A publication of a third-party application verified, waiting for
-    /// its confirmation (Services page); no await while it is held.
+    /// its confirmation (Connections page); no await while it is held.
     pub pending_install: std::sync::Mutex<Option<externes::Pending>>,
     /// One verification of a publication at a time (up to 48 MiB in
     /// memory on a rabbit of 512 MiB).
     pub verifying: tokio::sync::Semaphore,
+    /// One backup at a time (System page), held until its download ends.
+    pub backups: Arc<tokio::sync::Semaphore>,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
@@ -85,13 +90,15 @@ impl App {
             db: Database::new(&settings.database),
             nabd: Nabd::new(&settings.nabd),
             privileged: Privileged::new(&settings.sudo),
-            activity: Activity::default(),
+            activity: Arc::default(),
             sounds: nabz::SoundsCache::default(),
             http: crate::http::client(),
             releases: upgrade::ReleaseCache::default(),
+            upgrade_start: upgrade::StartMark::default(),
             unit_actions: tokio::sync::Mutex::new(()),
             pending_install: std::sync::Mutex::new(None),
             verifying: tokio::sync::Semaphore::new(1),
+            backups: Arc::new(tokio::sync::Semaphore::new(1)),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             settings,
@@ -128,15 +135,12 @@ impl App {
 
     /// What the base template needs.
     pub fn page(&self, locale: &str, session: &Session, path: &'static str) -> Page {
-        let root = &self.settings.static_dir;
         Page {
             lang: Lang::of_locale(locale),
             path,
             csrf_token: self.auth.csrf_token(session),
-            nabz_css: nabz_static(root, "nabweb/nabz/nabz.css"),
-            nabz_psyche_css: nabz_static(root, "nabweb/nabz/nabz-psyche.css"),
-            nabz_js: nabz_static(root, "nabweb/nabz/nabz.js"),
-            nabz_tools_js: nabz_static(root, "nabweb/nabz/nabz-outils.js"),
+            hostname: hostname(),
+            statics: Statics::of(&self.settings.static_dir),
         }
     }
 }
@@ -145,6 +149,10 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(home::index).post(home::set_locale))
         .route("/services/", get(home::services))
+        .route("/services/status", get(home::services_status))
+        // New in nabz 1.4: the links with other systems, apart from the
+        // services.
+        .route("/connections/", get(home::connections))
         // Not in Django's nabweb: the third-party applications (nabz 1.0),
         // installing one from an address and SSH (nabz 1.2).
         .route(
@@ -162,12 +170,15 @@ pub fn router(app: Arc<App>) -> Router {
             "/services",
             get(|| async { moved_permanently("/services/") }),
         )
+        .route(
+            "/connections",
+            get(|| async { moved_permanently("/connections/") }),
+        )
         .route("/rfid", get(|| async { moved_permanently("/rfid/") }))
         .route(
             "/system-info",
             get(|| async { moved_permanently("/system-info/") }),
         )
-        .route("/upgrade", get(|| async { moved_permanently("/upgrade/") }))
         .route("/help", get(|| async { moved_permanently("/help/") }))
         .route("/rfid/", get(rfid::page))
         .route("/rfid/read", post(rfid::read))
@@ -176,6 +187,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/rfid/remember", post(rfid::remember))
         .route("/rfid/forget", post(rfid::forget))
         .route("/system-info/", get(system::page))
+        .route("/system-info/password", post(system::change_password))
+        // New in nabz 1.4: the backup, downloaded (nabzctl backup -).
+        .route("/system-info/backup", post(backup::download))
         .route("/system-info/test/{test}", post(system::hardware_test))
         .route("/system-info/shutdown/{mode}", post(system::shutdown))
         .route("/micro", get(|| async { moved_permanently("/micro/") }))
@@ -184,7 +198,16 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/micro/choose", post(micro::choose))
         .route("/micro/apply", post(micro::apply))
         .route("/micro/restore", post(micro::restore))
-        .route("/upgrade/", get(upgrade::page))
+        // The upgrade is a section of the System page since nabz 1.4: the
+        // old addresses lead there at once.
+        .route(
+            "/upgrade",
+            get(|| async { moved_permanently("/system-info/#upgrade") }),
+        )
+        .route(
+            "/upgrade/",
+            get(|| async { moved_permanently("/system-info/#upgrade") }),
+        )
         .route("/upgrade/status", get(upgrade::status))
         .route("/upgrade/checknow", post(upgrade::check_now))
         .route("/upgrade/now", get(upgrade::progress).post(upgrade::start))
@@ -223,6 +246,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/help/airquality", get(help::air_quality))
         .route("/login", get(login::page).post(login::login))
         .route("/logout", post(login::logout))
+        .route("/nabz/state", get(nabz::state))
+        .route("/nabz/sleep", post(nabz::sleep))
         .route("/nabz/volume", get(nabz::volume).post(nabz::set_volume))
         .route("/nabz/sounds", get(nabz::sounds))
         .route("/nabz/sounds/play", post(nabz::play))
@@ -338,6 +363,11 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabpodcastd/rfid-data",
             get(podcasts::rfid_data).post(podcasts::rfid_serialize),
         )
+        // New in nabz: the welcome by phone (presence by Bluetooth).
+        .route(
+            "/nabpresenced/settings",
+            get(presence::settings).post(presence::save),
+        )
         // New in nabweb-rs: MQTT and Home Assistant.
         .route("/nabmqttd/settings", get(mqtt::settings).post(mqtt::save))
         .route(
@@ -376,16 +406,50 @@ pub struct Card {
     pub locale: String,
 }
 
-/// Common part of the pages (`nabweb/_base.html`).
+/// Common part of the pages (`base.html`).
 pub struct Page {
     pub lang: Lang,
     /// Path of the page, which the menu highlights.
     pub path: &'static str,
     pub csrf_token: String,
-    pub nabz_css: String,
-    pub nabz_psyche_css: String,
-    pub nabz_js: String,
-    pub nabz_tools_js: String,
+    /// Name of the rabbit on the network, in the brand bar.
+    pub hostname: String,
+    pub statics: Statics,
+}
+
+impl Page {
+    /// Whether the item `item` of the menu is the page shown: the
+    /// Microphone page belongs to System, the animations to Help.
+    pub fn is_current(&self, item: &str) -> bool {
+        self.path == item
+            || (item == "/system-info/" && self.path == "/micro/")
+            || (item == "/help/" && self.path.starts_with("/help/"))
+    }
+}
+
+/// The URLs of the static files of every page, versioned (`nabz_static`).
+pub struct Statics {
+    pub css: String,
+    pub psyche_css: String,
+    pub js: String,
+}
+
+impl Statics {
+    pub fn of(static_dir: &std::path::Path) -> Statics {
+        Statics {
+            css: nabz_static(static_dir, "nabweb/nabz/nabz.css"),
+            psyche_css: nabz_static(static_dir, "nabweb/nabz/nabz-psyche.css"),
+            js: nabz_static(static_dir, "nabweb/nabz/nabz.js"),
+        }
+    }
+}
+
+/// The host name of the rabbit (`uname -n`).
+pub fn hostname() -> String {
+    rustix::system::uname()
+        .nodename()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Django's `{% nabz_static %}`: URL of a static file with `?v=` its
@@ -454,7 +518,7 @@ pub fn nabd_refusal(
 pub fn nabd_error_response(lang: Lang, error: &crate::nabd::NabdError) -> Response {
     let (class, state, msgid) = nabd_refusal(error);
     axum::Json(json!({
-        "status": "error", "class": class, "state": state, "message": lang.gettext(msgid),
+        "status": "error", "class": class, "state": state, "message": lang.t(msgid),
     }))
     .into_response()
 }
@@ -527,10 +591,12 @@ impl Activity {
         }
     }
 
-    pub fn begin(&self) -> ActiveRequest<'_> {
+    /// A request begins; it lasts until the guard is dropped, which may be
+    /// after its answer, while its body is still being sent (a download).
+    pub fn begin(self: &Arc<Self>) -> ActiveRequest {
         self.in_progress.fetch_add(1, Ordering::SeqCst);
         self.touch();
-        ActiveRequest(self)
+        ActiveRequest(Arc::clone(self))
     }
 
     /// Time since the last request, if none is in progress.
@@ -543,9 +609,9 @@ impl Activity {
 }
 
 /// A request in progress, until dropped (even when cancelled).
-pub struct ActiveRequest<'a>(&'a Activity);
+pub struct ActiveRequest(Arc<Activity>);
 
-impl Drop for ActiveRequest<'_> {
+impl Drop for ActiveRequest {
     fn drop(&mut self) {
         self.0.in_progress.fetch_sub(1, Ordering::SeqCst);
         self.0.touch();
@@ -574,19 +640,25 @@ async fn check(app: &App, request: Request, next: Next) -> Response {
         Method::GET | Method::HEAD | Method::OPTIONS | Method::TRACE
     );
     if changes && !same_origin(request.headers()) {
-        return json_error(StatusCode::FORBIDDEN, "Origin checking failed.");
+        return refusal(app, StatusCode::FORBIDDEN, "Origin checking failed.").await;
     }
     if PUBLIC_PATHS.contains(&request.uri().path()) {
         return next.run(request).await;
     }
     let now = jiff::Timestamp::now().as_second();
     let Some(session) = app.auth.session(request.headers(), now) else {
-        return login_required(&request);
+        // Pages, and the forms they post as browsers do (a session that
+        // ended meanwhile), open on the login page; scripts get an error.
+        return if wants_page(&request) {
+            (StatusCode::SEE_OTHER, [(LOCATION, "/login")]).into_response()
+        } else {
+            refusal(app, StatusCode::UNAUTHORIZED, "Login required.").await
+        };
     };
     let mut request = if changes {
         match csrf_checked(&app.auth, &session, request).await {
             Ok(request) => request,
-            Err(response) => return response,
+            Err((status, msgid)) => return refusal(app, status, msgid).await,
         }
     } else {
         request
@@ -611,30 +683,32 @@ fn same_origin(headers: &HeaderMap) -> bool {
     }
 }
 
-/// Pages open on the login page; scripts get an error.
-fn login_required(request: &Request) -> Response {
+/// A refusal of the middleware, `msgid` in the language of the rabbit.
+async fn refusal(app: &App, status: StatusCode, msgid: &str) -> Response {
+    json_error(status, page_lang(app).await.t(msgid))
+}
+
+/// Whether a browser asks for a page (or posts a form of one), rather
+/// than a script for data.
+fn wants_page(request: &Request) -> bool {
     let headers = request.headers();
-    let wants_page = request.method() == Method::GET
+    (request.method() == Method::GET || request.method() == Method::POST)
         && headers
             .get(ACCEPT)
             .and_then(|accept| accept.to_str().ok())
             .is_some_and(|accept| accept.contains("text/html"))
-        && headers.get("x-requested-with").is_none();
-    if wants_page {
-        (StatusCode::SEE_OTHER, [(LOCATION, "/login")]).into_response()
-    } else {
-        json_error(StatusCode::UNAUTHORIZED, "Login required.")
-    }
+        && headers.get("x-requested-with").is_none()
 }
 
 /// The CSRF token of the session, as the pages send it: `X-CSRFToken`
-/// header, or `csrfmiddlewaretoken` field of a form.
+/// header, or `csrfmiddlewaretoken` field of a form; else the status and
+/// the msgid of the refusal.
 async fn csrf_checked(
     auth: &Auth,
     session: &Session,
     request: Request,
-) -> Result<Request, Response> {
-    let refused = || json_error(StatusCode::FORBIDDEN, "CSRF verification failed.");
+) -> Result<Request, (StatusCode, &'static str)> {
+    let refused = || (StatusCode::FORBIDDEN, "CSRF verification failed.");
     let header = request.headers().get(CSRF_HEADER);
     if let Some(token) = header.and_then(|token| token.to_str().ok()) {
         return if auth.csrf_valid(session, token) {
@@ -653,10 +727,7 @@ async fn csrf_checked(
     }
     let (parts, body) = request.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, FORM_LIMIT).await else {
-        return Err(json_error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "Request too large.",
-        ));
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "Request too large."));
     };
     let valid = form_urlencoded::parse(&bytes)
         .any(|(key, value)| key == CSRF_FIELD && auth.csrf_valid(session, &value));
@@ -816,12 +887,27 @@ pub mod tests {
         assert_eq!(response.headers()[LOCATION], "/login");
         assert_eq!(response.headers()[X_FRAME_OPTIONS], "DENY");
 
+        // A form posted by a browser whose session ended: the login page.
+        let form = Request::post("/system-info/backup")
+            .header(ACCEPT, "text/html,application/xhtml+xml")
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("password=x"))?;
+        let response = test.send(form).await?;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[LOCATION], "/login");
+        // The same by a script of the pages: an error.
+        let fetched = Request::post("/system-info/backup")
+            .header(ACCEPT, "text/html")
+            .header("x-requested-with", "XMLHttpRequest")
+            .body(Body::empty())?;
+        assert_eq!(test.send(fetched).await?.status(), StatusCode::UNAUTHORIZED);
+
         let script = Request::get("/nabz/volume").body(Body::empty())?;
         let response = test.send(script).await?;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
             body_json(response).await?,
-            json!({"status": "error", "message": "Login required."})
+            json!({"status": "error", "message": "Connexion requise."})
         );
         let card = Request::get("/nabclockd/settings")
             .header(ACCEPT, "text/html")
@@ -964,7 +1050,7 @@ pub mod tests {
 
     #[test]
     fn activity() {
-        let activity = Activity::default();
+        let activity = Arc::new(Activity::default());
         {
             let _request = activity.begin();
             assert_eq!(activity.idle_for(), None);

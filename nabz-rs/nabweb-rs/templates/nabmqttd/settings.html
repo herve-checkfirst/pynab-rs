@@ -1,89 +1,67 @@
-{#- The card MQTT (new in nabweb-rs, pages/mqtt.rs): the broker, and the discovery by Home Assistant. #}
-<div class="card" id="nabmqttd-settings">
-  <form action="/nabmqttd/settings">
+{#- The card of MQTT (new in nabweb-rs, pages/mqtt.rs): the broker, and the discovery by Home
+    Assistant. On or off from the switch of its row, which saves the whole form. The switch is
+    sent as a browser does ("on", or absent: pages/mqtt.rs), not as data-bool. #}
+<details class="service" id="nabmqttd" data-card="/nabmqttd/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("MQTT and Home Assistant") }}</span><span class="summary-text">{% if config.host.is_empty() %}{{ lang.t("No broker yet") }}{% else %}{{ config.host }}:{{ config.port }}{% endif %}</span></span>
+    {% if config.enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <label class="switch"><input type="checkbox" name="enabled" form="nabmqttd-form" data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Connect to the broker") }}</span></label>
+  </summary>
+  <form id="nabmqttd-form" class="service-body" action="/nabmqttd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("MQTT and Home Assistant") }}</h5>
-    </div>
-    <div class="card-body">
-      <p>{{ lang.t("The rabbit joins an MQTT broker (Mosquitto of Home Assistant…): Home Assistant finds it by itself, shows its state, its button and its NFC tags, and drives it (sleep, ears, choreographies, tai chi, weather, text to say).") }}</p>
-      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-      {% if saved %}<div class="alert alert-success py-2" role="status">{{ lang.t("Saved: the rabbit applies these settings.") }}</div>{% endif %}
-      {% if clear_text_warning %}<div class="alert alert-warning py-2" role="alert">{{ lang.t("Without TLS, the password and the commands go in clear text: fine on the local network, not to a broker on the Internet.") }}</div>{% endif %}
-      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
-      <div class="form-group form-check">
-        <input type="checkbox" class="form-check-input" id="mqttEnabled" name="enabled"{% if config.enabled %} checked{% endif %}>
-        <label class="form-check-label" for="mqttEnabled">{{ lang.t("Connect to the broker") }}</label>
-      </div>
-      <div class="form-group row">
-        <label for="mqttHost" class="col-4 col-form-label">{{ lang.t("Broker") }}</label>
-        <div class="col-5"><input type="text" class="form-control" id="mqttHost" name="host" value="{{ config.host }}" placeholder="homeassistant.local" autocomplete="off"></div>
-        <div class="col-3"><input type="number" class="form-control" name="port" value="{{ config.port }}" min="1" max="65535" aria-label="{{ lang.t("Port") }}"></div>
-      </div>
-      <div class="form-group form-check">
-        <input type="checkbox" class="form-check-input" id="mqttTls" name="tls"{% if config.tls %} checked{% endif %}>
-        <label class="form-check-label" for="mqttTls">{{ lang.t("TLS (port 8883 usually; 1883 without TLS)") }}</label>
-      </div>
-      <div class="form-group">
-        <label for="mqttCa">{{ lang.t("CA of the broker (PEM, optional: the usual authorities otherwise)") }}</label>
-        <textarea class="form-control text-monospace small" id="mqttCa" name="ca" rows="2" placeholder="-----BEGIN CERTIFICATE-----">{{ config.ca }}</textarea>
-      </div>
-      <div class="form-group row">
-        <label for="mqttUser" class="col-4 col-form-label">{{ lang.t("User") }}</label>
-        <div class="col-8"><input type="text" class="form-control" id="mqttUser" name="username" value="{{ config.username }}" autocomplete="off"></div>
-      </div>
-      <div class="form-group row">
-        <label for="mqttPassword" class="col-4 col-form-label">{{ lang.t("Password") }}</label>
-        <div class="col-8">
-          <input type="password" class="form-control" id="mqttPassword" name="password" autocomplete="new-password"{% if config.has_password %} placeholder="{{ lang.t("unchanged") }}"{% endif %}>
-          <small class="form-text text-muted">{{ lang.t("Changing the broker, the port, TLS, the CA or the user forgets the saved password: type it again.") }}</small>
-          {% if config.has_password %}
-          <div class="form-check mt-1">
-            <input type="checkbox" class="form-check-input" id="mqttForget" name="forget_password">
-            <label class="form-check-label small" for="mqttForget">{{ lang.t("Forget the password") }}</label>
-          </div>
-          {% endif %}
-        </div>
-      </div>
-      <div class="form-group row">
-        <label for="mqttBase" class="col-4 col-form-label">{{ lang.t("Topic") }}</label>
-        <div class="col-8"><input type="text" class="form-control" id="mqttBase" name="base_topic" value="{{ config.base_topic }}" placeholder="{{ lang.t("nabz/<host name>-… by default") }}"></div>
-      </div>
-      <div class="form-group form-check">
-        <input type="checkbox" class="form-check-input" id="mqttReboot" name="allow_reboot"{% if config.allow_reboot %} checked{% endif %}>
-        <label class="form-check-label" for="mqttReboot">{{ lang.t("Allow the reboot by MQTT") }}</label>
-      </div>
-      <div class="form-group form-check">
-        <input type="checkbox" class="form-check-input" id="mqttDiscovery" name="discovery"{% if config.discovery %} checked{% endif %}>
-        <label class="form-check-label" for="mqttDiscovery">{{ lang.t("Discovery by Home Assistant, prefix:") }}</label>
-        <input type="text" class="form-control form-control-sm d-inline-block w-auto ml-1" name="discovery_prefix" value="{{ config.discovery_prefix }}" aria-label="{{ lang.t("Discovery prefix") }}">
+    <p class="note intro">{{ lang.t("The rabbit joins an MQTT broker (Mosquitto of Home Assistant…): Home Assistant finds it by itself, shows its state, its button and its NFC tags, and drives it (sleep, ears, choreographies, tai chi, weather, text to say).") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if saved %}<p class="alert ok" role="status">{{ lang.t("Saved: the rabbit applies these settings.") }}</p>{% endif %}
+    {% if clear_text_warning %}<p class="alert warn" role="alert">{{ lang.t("Without TLS, the password and the commands go in clear text: fine on the local network, not to a broker on the Internet.") }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <div class="setting">
+      <div><label for="mqttHost">{{ lang.t("Broker") }}</label></div>
+      <div class="field">
+        <input type="text" id="mqttHost" name="host" value="{{ config.host }}" placeholder="homeassistant.local" autocomplete="off" class="data grow">
+        <input type="number" name="port" value="{{ config.port }}" min="1" max="65535" aria-label="{{ lang.t("Port") }}" class="short data">
       </div>
     </div>
-    <div class="card-footer">
-      <button type="submit" class="btn btn-primary float-right save-button">{{ lang.t("Save") }}</button>
+    <div class="setting">
+      <div><span class="label">TLS</span><p class="note">{{ lang.t("TLS (port 8883 usually; 1883 without TLS)") }}</p></div>
+      <div class="field"><label class="switch"><input type="checkbox" name="tls"{% if config.tls %} checked{% endif %}><span class="track"></span><span class="visually-hidden">TLS</span></label></div>
+    </div>
+    <div class="setting">
+      <div><label for="mqttCa">{{ lang.t("CA of the broker (PEM, optional: the usual authorities otherwise)") }}</label></div>
+      <div class="field"><textarea class="data" id="mqttCa" name="ca" rows="2" placeholder="-----BEGIN CERTIFICATE-----">{{ config.ca }}</textarea></div>
+    </div>
+    <div class="setting">
+      <div><label for="mqttUser">{{ lang.t("User") }}</label></div>
+      <div class="field"><input type="text" id="mqttUser" name="username" value="{{ config.username }}" autocomplete="off" class="grow"></div>
+    </div>
+    <div class="setting">
+      <div>
+        <label for="mqttPassword">{{ lang.t("Password") }}</label>
+        <p class="note">{{ lang.t("Changing the broker, the port, TLS, the CA or the user forgets the saved password: type it again.") }}</p>
+      </div>
+      <div class="field stack">
+        <input type="password" id="mqttPassword" name="password" autocomplete="new-password"{% if config.has_password %} placeholder="{{ lang.t("unchanged") }}"{% endif %}>
+        {% if config.has_password %}<label class="check"><input type="checkbox" name="forget_password">{{ lang.t("Forget the password") }}</label>{% endif %}
+      </div>
+    </div>
+    <div class="setting">
+      <div><label for="mqttBase">{{ lang.t("Topic") }}</label></div>
+      <div class="field"><input type="text" id="mqttBase" name="base_topic" value="{{ config.base_topic }}" placeholder="{{ lang.t("nabz/<host name>-… by default") }}" class="data grow"></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Allow the reboot by MQTT") }}</span></div>
+      <div class="field"><label class="switch"><input type="checkbox" name="allow_reboot"{% if config.allow_reboot %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Allow the reboot by MQTT") }}</span></label></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Discovery by Home Assistant, prefix:") }}</span></div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" name="discovery"{% if config.discovery %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Discovery by Home Assistant, prefix:") }}</span></label>
+        <input type="text" name="discovery_prefix" value="{{ config.discovery_prefix }}" aria-label="{{ lang.t("Discovery prefix") }}" class="data">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+      <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>
   </form>
-  <script type="text/javascript">
-  $(function() {
-    var card = $('#nabmqttd-settings');
-    var form = card.find('form');
-    form.on('submit', function(event) {
-      event.preventDefault();
-      card.find('.ajax-error').addClass('d-none');
-      form.find('button').addClass('disabled');
-      $.ajax({
-        url: form.attr('action'),
-        method: "POST",
-        data: form.serialize(),
-        success: function (html) {
-          card.replaceWith(html);
-        },
-        error: function () {
-          form.find('button').removeClass('disabled');
-          card.find('.ajax-error').removeClass('d-none');
-        }
-      });
-    });
-  });
-  </script>
-</div>
+</details>

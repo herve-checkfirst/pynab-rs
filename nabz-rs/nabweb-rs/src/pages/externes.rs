@@ -1,4 +1,4 @@
-//! The card "Install from an address" of the Services page
+//! The row "Install from an address" of the Connections page
 //! (`/services/externes`, docs/applications-tierces.md): forbidden by
 //! default, allowed after a warning and the password of the interface;
 //! then the publication at an address (`crate::externes`) is downloaded
@@ -248,15 +248,15 @@ fn size(lang: Lang, bytes: usize) -> String {
 fn key_message(lang: Lang, history: &KeyHistory) -> (Html, bool) {
     match history {
         KeyHistory::Kept => (
-            Html(lang.gettext("The key kept at the first installation.").to_owned()),
+            Html(lang.t("The key kept at the first installation.").to_owned()),
             false,
         ),
         KeyHistory::New => (
-            Html(lang.gettext("A new key: it will be kept, and only it will be accepted for the updates. Compare its fingerprint with the one the author publishes.").to_owned()),
+            Html(lang.t("A new key: it will be kept, and only it will be accepted for the updates. Compare its fingerprint with the one the author publishes.").to_owned()),
             true,
         ),
         KeyHistory::Forgotten => (
-            Html(lang.gettext("The key of the application of this name uninstalled before: the same author.").to_owned()),
+            Html(lang.t("The key of the application of this name uninstalled before: the same author.").to_owned()),
             true,
         ),
         KeyHistory::OtherThanForgotten(print) => (
@@ -360,7 +360,7 @@ fn refusal_message(lang: Lang, refusal: &Refusal) -> Html {
     let detail = refusal.to_string();
     lang.blocktrans(
         "%(lead)s (%(detail)s)",
-        [("lead", lang.gettext(msgid)), ("detail", detail.as_str())],
+        [("lead", lang.t(msgid)), ("detail", detail.as_str())],
     )
 }
 
@@ -368,7 +368,7 @@ fn refusal_message(lang: Lang, refusal: &Refusal) -> Html {
 /// interface. A failure to connect says nothing more (no probing of the
 /// local network); its reason goes to the log of nabweb-rs.
 fn fetch_message(lang: Lang, error: &FetchError) -> Html {
-    let text = |msgid: &str| Html(lang.gettext(msgid).to_owned());
+    let text = |msgid: &str| Html(lang.t(msgid).to_owned());
     match error {
         FetchError::Refused(refusal) => refusal_message(lang, refusal),
         FetchError::Address => text(
@@ -417,7 +417,7 @@ pub async fn act(
     };
     if matches!(form.action, Action::Check | Action::Install) && !settings.install_from_address {
         let message = Html(
-            lang.gettext("Installation from an address is forbidden: allow it first.")
+            lang.t("Installation from an address is forbidden: allow it first.")
                 .to_owned(),
         );
         let card = render(&app, &session, Stage::Address, String::new(), Some(message)).await?;
@@ -425,14 +425,14 @@ pub async fn act(
     }
     if form.action == Action::AllowInstallFromAddress && form.understood.is_none() {
         let message = Html(
-            lang.gettext("Tick the box to say that you understood the risk.")
+            lang.t("Tick the box to say that you understood the risk.")
                 .to_owned(),
         );
         return render(&app, &session, Stage::Address, String::new(), Some(message)).await;
     }
     if form.action.gives_rights() && !app.auth.confirm(&session, form.password.as_deref()).await {
         let message = Html(
-            lang.gettext("Give the password of the interface to confirm.")
+            lang.t("Give the password of the interface to confirm.")
                 .to_owned(),
         );
         return render(&app, &session, Stage::Address, form.address, Some(message)).await;
@@ -479,7 +479,7 @@ async fn check(
     let refused = |message: Html| Ok((Stage::Address, address.to_owned(), Some(message)));
     let Ok(_one_verification) = app.verifying.try_acquire() else {
         return refused(Html(
-            lang.gettext("Another publication is being checked: try again in a moment.")
+            lang.t("Another publication is being checked: try again in a moment.")
                 .to_owned(),
         ));
     };
@@ -546,8 +546,7 @@ async fn install(
         }
     };
     let Some(pending) = taken else {
-        let message =
-            lang.gettext("This verification is no longer valid: check the address again.");
+        let message = lang.t("This verification is no longer valid: check the address again.");
         return (
             Stage::Address,
             String::new(),
@@ -593,7 +592,7 @@ async fn install(
             tracing::info!(%name, source, "third-party application installed");
             let msgid = match (&installed, running) {
                 (None, _) => {
-                    "%(title)s is installed, stopped: start it from its card (reload the page)."
+                    "%(title)s is installed, stopped: start it from its row (reload the page)."
                 }
                 (Some(_), true) => "%(title)s is updated and started again.",
                 (Some(_), false) => "%(title)s is updated, still stopped.",

@@ -1,9 +1,10 @@
-{#- Port of nabbookd/templates/nabbookd/settings.html. #}
-<div class="card" id="nabbookd-settings">
-  <div class="card-header">
-    <h5 class="card-title">{{ lang.t("Interactive books") }}</h5>
+{#- The card of the interactive books (pages/books.rs): set tag by tag, nothing to set here. #}
+<details class="service" id="nabbookd" data-card="/nabbookd/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Interactive books") }}</span><span class="summary-text">{{ lang.t("With an NFC tag") }}</span></span>
+  </summary>
+  <div class="service-body">
+    <p class="note intro">{{ lang.t_html("To use an interactive book, <a href='/rfid/'>configure its ztamp (or any NFC tag)</a> and show it to your Nabaztag") }}</p>
   </div>
-  <div class="card-body">
-    {{ lang.t("To use an interactive book, <a href='/rfid/'>configure its ztamp (or any NFC tag)</a> and show it to your Nabaztag") }}
-  </div>
-</div>
+</details>

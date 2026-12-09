@@ -10,11 +10,11 @@ bouton et ses tags NFC, et peut le piloter depuis un tableau de bord ou une auto
 
 ## Régler la connexion
 
-Dans l'interface web, page **Accueil**, carte **MQTT et Home Assistant** :
+Dans l'interface web, page **Connexions**, ligne **MQTT et Home Assistant** :
 
 | Réglage | Rôle |
 |---|---|
-| Se connecter au broker | Active la connexion. |
+| Se connecter au broker | L'interrupteur de la ligne : active ou coupe la connexion, enregistré aussitôt. |
 | Broker, port | L'adresse du broker et son port : 8883 avec TLS, 1883 sans. |
 | TLS | Chiffre la connexion (par défaut). Le certificat du broker est toujours vérifié. |
 | Autorité du broker | Facultatif : le certificat (PEM) de l'autorité qui a signé celui du broker, pour un broker à certificat maison. Sinon, les autorités habituelles. |
@@ -24,8 +24,8 @@ Dans l'interface web, page **Accueil**, carte **MQTT et Home Assistant** :
 | Découverte par Home Assistant | Publie la description de l'appareil, sous le préfixe `homeassistant` par défaut (64 caractères au plus). |
 
 Après **Enregistrer**, le lapin applique ces réglages (il se reconnecte s'ils ont changé ;
-enregistrer une autre carte ne coupe pas la connexion). Sans TLS, vers un broker qui n'est pas sur le
-réseau local, la carte prévient que le mot de passe et les commandes passent en clair.
+enregistrer une autre ligne ne coupe pas la connexion). Sans TLS, vers un broker qui n'est pas sur le
+réseau local, la ligne prévient que le mot de passe et les commandes passent en clair.
 
 Côté broker, donnez au lapin son propre utilisateur, et, si le broker le permet, limitez ses
 droits à ses sujets (`nabz/…`) et à ceux de la découverte (`homeassistant/…`). Limitez aussi
@@ -43,8 +43,8 @@ Avec l'intégration MQTT de Home Assistant, l'appareil apparaît de lui-même, a
 | Chorégraphie | liste | Joue une chorégraphie enregistrée (voir [Chorégraphies](choregraphies.md)). |
 | Podcast | liste | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)) ; seulement les podcasts qui ont un épisode, et pas de liste s'il n'y en a aucun. La liste est mise à jour dans les 5 minutes, ou à la reconnexion ; si la base ne peut pas être lue un moment, elle reste telle quelle. |
 | Tai chi, Humeur, Météo | boutons | Comme les commandes de Telegram. |
-| Redémarrer | bouton | Redémarre le lapin ; seulement si la carte l'autorise. |
-| Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être inscrit) ; un texte à la fois, les autres sont ignorés pendant ce temps. |
+| Redémarrer | bouton | Redémarre le lapin ; seulement si la ligne MQTT l'autorise. |
+| Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être enrôlé) ; un texte à la fois, les autres sont ignorés pendant ce temps. |
 | Bouton | événement | `click`, `double_click`, `click_and_hold`. |
 | Tag NFC | événement | Un tag posé sur le nez : un identifiant propre à ce lapin, tiré de celui du tag (jamais l'identifiant du tag lui-même, ni sa donnée), et son application. Il sert de déclencheur aux automatisations. |
 
@@ -80,7 +80,7 @@ mosquitto_pub -h broker -u … -P … -t nabz/nabaztag-3f9a1c/say/set -m "Le dî
 - Un message « retenu » (*retained*) est gardé par le broker, qui le renvoie à chaque nouvel
   abonné. Une commande publiée ainsi s'exécute une fois, à sa publication ; le broker la rejoue
   à chaque reconnexion, et le lapin l'ignore alors. Mieux vaut ne pas retenir les commandes.
-- Le redémarrage par MQTT est refusé sauf si la carte l'autorise.
+- Le redémarrage par MQTT est refusé sauf si la ligne MQTT l'autorise.
 - La connexion repart de zéro à chaque fois : aucune commande n'attend le lapin sur le broker
   pendant qu'il est éteint.
 

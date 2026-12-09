@@ -140,8 +140,8 @@ msgid "Measuring station"
 msgstr "Station de mesure"
 
 #, python-format
-msgid "Closest station to %(city)s. To change it, change the city in the Weather card."
-msgstr "Station la plus proche de %(city)s. Pour en changer, changez de ville dans la carte Météo."
+msgid "Closest station to %(city)s. To change it, change the city in the Weather row."
+msgstr "Station la plus proche de %(city)s. Pour en changer, changez de ville dans la ligne Météo."
 
-msgid "Closest station to the city of the Weather card."
-msgstr "Station la plus proche de la ville de la carte Météo."
+msgid "Closest station to the city of the Weather row."
+msgstr "Station la plus proche de la ville de la ligne Météo."

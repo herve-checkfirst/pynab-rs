@@ -1,26 +1,18 @@
-{#- Port of nabairqualityd/templates/nabairqualityd/animations_help.html. #}
+{#- The animations of the air quality, a page of the help (port of nabairqualityd's
+    animations_help.html). #}
 {% extends "base.html" %}
-
 {% block subtitle %}{{ page.lang.t("Air quality") }}{% endblock %}
 {% block content %}
-     <div class="row justify-content-center">
-      <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-        <div class="card" id="nabairqualityd-animations">
-          <div class="card-header">
-            <h5 class="card-title">{{ page.lang.t("The air quality visual animations") }}</h5>
-          </div>
-
-          <div class="card-body">
-            <table class="table">
-              <tr>
-                <td>{{ page.lang.t("Bad") }}<img class="img-fluid" src="/static/nabweb/images/air_bad.gif"></td>
-                <td>{{ page.lang.t("Moderate") }}<img class="img-fluid" src="/static/nabweb/images/air_middle.gif"></td>
-                <td>{{ page.lang.t("Good") }}<img class="img-fluid" src="/static/nabweb/images/air_ok.gif"></td>
-              </tr>
-            </table>
-          </div>
-
-        </div>
-     </div>
+  <div class="page-head">
+    <h1>{{ page.lang.t("Air quality") }}</h1>
+    <p class="note"><a href="/help/">{{ page.lang.t("Help") }}</a></p>
+  </div>
+  <section class="section" id="nabairqualityd-animations">
+    <h2>{{ page.lang.t("The air quality visual animations") }}</h2>
+    <div class="gallery">
+      <figure><img src="/static/nabweb/images/air_bad.gif" alt=""><figcaption>{{ page.lang.t("Bad") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/air_middle.gif" alt=""><figcaption>{{ page.lang.t("Moderate") }}</figcaption></figure>
+      <figure><img src="/static/nabweb/images/air_ok.gif" alt=""><figcaption>{{ page.lang.t("Good") }}</figcaption></figure>
     </div>
+  </section>
 {% endblock %}

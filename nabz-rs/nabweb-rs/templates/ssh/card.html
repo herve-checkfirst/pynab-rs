@@ -1,51 +1,48 @@
-{#- Card SSH of the System information page (pages/ssh.rs). Its buttons are handled by
-    unit-card-script.html. #}
-<div class="card unit-card" id="ssh-settings">
-  <form action="/system-info/ssh">
+{#- The SSH row of the System page (pages/ssh.rs): the state of the SSH server, enable, disable.
+    Its buttons are sent with the fields of the form (nabz.js: data-action). #}
+<div class="ssh" id="ssh" data-card="/system-info/ssh">
+  <form class="setting" action="/system-info/ssh">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    <div class="card-header">
-      <h5 class="card-title">{{ lang.t("SSH (Secure shell)") }}</h5>
+    <div>
+      <span class="label">{{ lang.t("SSH (Secure shell)") }}</span>
+      <p class="note">{{ lang.t("SSH lets you act on the rabbit from a computer, with the password of its system user. Without it, this interface is the only way in: if it stops answering, only the SD card can be repaired.") }}</p>
     </div>
-    <div class="card-body">
-      {% if let Some(error) = error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
-      <div class="alert alert-danger py-2 d-none ajax-error" role="alert">{{ lang.t("Could not reach the rabbit. Please try again.") }}</div>
+    <div class="field stack">
+      {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+      <p class="alert bad" data-card-error role="alert" hidden></p>
       {%- if servers.is_empty() %}
-      <p class="mb-0">{{ lang.t("No SSH server found on the rabbit (dropbear.service, ssh.socket, ssh.service).") }}</p>
+      <p class="note">{{ lang.t("No SSH server found on the rabbit (dropbear.service, ssh.socket, ssh.service).") }}</p>
       {%- else %}
       <p>
-        {% for unit in servers %}<code>{{ unit }}</code> {% endfor %}:
-        {% if running %}<strong>{{ lang.pt("SSH server", "Started") }}</strong>{% else %}<strong>{{ lang.pt("SSH server", "Stopped") }}</strong>{% endif %}
-        · <span class="text-secondary">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
+        {% for unit in servers %}<code>{{ unit }}</code> {% endfor %}·
+        {% if running %}<strong class="ok">{{ lang.pt("SSH server", "Started") }}</strong>{% else %}<strong>{{ lang.pt("SSH server", "Stopped") }}</strong>{% endif %}
+        · <span class="note">{% if enabled %}{{ lang.t("starts with the rabbit") }}{% else %}{{ lang.t("does not start with the rabbit") }}{% endif %}</span>
       </p>
-      <p class="small text-secondary">{{ lang.t("SSH lets you act on the rabbit from a computer, with the password of its system user. Without it, this interface is the only way in: if it stops answering, only the SD card can be repaired.") }}</p>
       {%- if let Some(confirm) = confirm %}
-      <div class="alert alert-warning mb-0" role="alert">
+      <div class="alert warn" role="alert">
         <p>{{ confirm }}</p>
-        <button type="button" class="btn btn-danger action-button" data-action="confirm-disable">{{ lang.t("Disable SSH") }}</button>
-        <button type="button" class="btn btn-outline-secondary action-button" data-action="cancel">{{ lang.t("Cancel") }}</button>
+        <div class="form-actions">
+          <button type="button" class="btn" data-action="cancel">{{ lang.t("Cancel") }}</button>
+          <button type="button" class="btn danger" data-action="confirm-disable">{{ lang.t("Disable SSH") }}</button>
+        </div>
       </div>
+      {%- else %}
+      {%- if !running || !enabled %}
+      {%- if password_asked %}
+      <label for="ssh-password" class="note">{{ lang.t("Interface password (asked again for the actions that give rights):") }}</label>
+      <input type="password" name="password" id="ssh-password" autocomplete="current-password" maxlength="1024">
+      {%- endif %}
+      <button type="button" class="btn primary" data-action="enable">{{ lang.t("Enable SSH") }}</button>
+      {%- endif %}
+      {%- if running || enabled %}
+      <button type="button" class="btn danger" data-action="disable">{{ lang.t("Disable SSH") }}</button>
+      {%- endif %}
       {%- endif %}
       {%- endif %}
       {%- if !log.is_empty() %}
-      <details class="mt-3 small"><summary>{{ lang.t("Log") }}</summary>
-        <ul class="list-unstyled mb-0">{% for line in log %}<li><span class="text-secondary">{{ line.when }}</span> <strong>{{ line.event }}</strong> {{ line.detail }}</li>{% endfor %}</ul></details>
+      <details class="note"><summary>{{ lang.t("Log") }}</summary>
+        <ul class="lines">{% for line in log %}<li><span class="data">{{ line.when }}</span> <strong>{{ line.event }}</strong> {{ line.detail }}</li>{% endfor %}</ul></details>
       {%- endif %}
     </div>
-    {%- if !servers.is_empty() && confirm.is_none() %}
-    <div class="card-footer">
-      {%- if !running || !enabled %}
-      {%- if password_asked %}
-      <div class="form-group">
-        <label for="ssh-password">{{ lang.t("Password of the interface (asked again for the actions that give rights):") }}</label>
-        <input type="password" class="form-control" name="password" id="ssh-password" autocomplete="current-password" maxlength="1024">
-      </div>
-      {%- endif %}
-      <button type="button" class="btn btn-primary action-button" data-action="enable">{{ lang.t("Enable SSH") }}</button>
-      {%- endif %}
-      {%- if running || enabled %}
-      <button type="button" class="btn btn-outline-danger action-button" data-action="disable">{{ lang.t("Disable SSH") }}</button>
-      {%- endif %}
-    </div>
-    {%- endif %}
   </form>
 </div>

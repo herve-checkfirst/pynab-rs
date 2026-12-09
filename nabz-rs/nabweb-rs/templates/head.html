@@ -1,0 +1,9 @@
+{#- The common start of the <head> of every page (base.html, login.html): `statics`, the URLs of
+    the static files. The page adds its title. #}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="/static/nabweb/favicon/favicon.ico">
+{% include "theme-head.html" %}
+<link rel="stylesheet" href="{{ statics.css }}">
+<link rel="stylesheet" href="{{ statics.psyche_css }}">
+<script src="{{ statics.js }}" defer></script>

@@ -6,7 +6,8 @@
 //! Ball, interactive books, Mastodon). Their settings cards are in
 //! nabweb-rs, which writes the same PostgreSQL tables as pynab's Django
 //! interface did: the daemon reads and writes them, and speaks to nabd with
-//! the same JSON protocol.
+//! the same JSON protocol. New in nabz: podcasts, MQTT, and the welcome by
+//! phone (src/presence, which asks the Bluetooth daemon nabz-bt).
 
 mod actions;
 mod birthdays;
@@ -17,6 +18,7 @@ mod messages;
 mod mqtt;
 mod nabd;
 mod podcasts;
+mod presence;
 mod services;
 mod telegram;
 #[cfg(test)]
@@ -186,6 +188,14 @@ async fn run() -> Result<()> {
     start(
         "mastodon",
         Box::pin(services::mastodon::run(Arc::clone(&db), reload.clone())),
+    );
+    start(
+        "welcome by phone",
+        Box::pin(presence::run(
+            Arc::clone(&db),
+            Arc::clone(&nabd),
+            reload.clone(),
+        )),
     );
     start(
         "air quality",

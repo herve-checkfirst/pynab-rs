@@ -1,2 +1,5 @@
 {#- What is left of the card of a third-party application once uninstalled (pages/applis.rs). #}
-<div class="card unit-card" id="appli-{{ name }}-settings"><div class="card-body"><p class="mb-0">{{ message }}</p></div></div>
+<details class="service" id="appli-{{ name }}" data-card="/services/applis/{{ name }}" open>
+  <summary><span class="chevron" aria-hidden="true"></span><span><span class="name"><code>{{ name }}</code></span><span class="summary-text">{{ message }}</span></span></summary>
+  <div class="service-body"><p class="alert ok" role="status">{{ message }}</p></div>
+</details>

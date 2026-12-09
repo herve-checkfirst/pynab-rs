@@ -2,34 +2,48 @@
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Help") }}{% endblock %}
 {% block content %}
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card" id="help-rabbit">
-        <div class="card-header">
-          <h5 class="card-title">{{ page.lang.t("On your rabbit") }}</h5>
-        </div>
-        <div class="card-body">
-          <p>{{ page.lang.t("<b>The ") }}<a href='/help/weather' title='{{ page.lang.t("The weather forecast visual animations") }}'>{{ page.lang.t("weather forecast visual animations") }}</b></a>.</p>
-          <p>{{ page.lang.t("<b>The ") }}<a href='/help/airquality' title='{{ page.lang.t("The air quality visual animations") }}'>{{ page.lang.t("air quality visual animations") }}</b></a>.</p>
-          <p id="asr"><b>{{ page.lang.t("Voice commands") }}</b><br>{{ page.lang.t("Hold the button on the rabbit's head: after 2 seconds, it beeps and its nose turns purple. Say one of its keywords, then release the button: « quelle heure », « météo », « météo demain », « pollution », « radio », « surprise », « taï-chi », « dodo », « dis-moi ». It listens on the rabbit itself, without the Internet.") }}</p>
-          <p><b>{{ page.lang.t("Reboot or shutdown the rabbit") }}</b><br>{{ page.lang.t("Use the Reboot and Shutdown buttons of the <a href='/system-info/'>System information</a> page, an NFC tag of the application “Shut down the rabbit”, or, as a last resort, push the button on its head three times quickly. Wait at least 10 seconds after a shutdown before unplugging the rabbit.") }}</p>
-          <p><b>{{ page.lang.t("Base LED pulse color") }}</b> {{ page.lang.t("indicates the rabbit's network connection state") }}<br>{{ page.lang.t("<span class=\"badge badge-pill badge-info\">Cyan</span> means <i>all is fine</i>: rabbit has an IP address on your local network, and access to the Internet.<br><span class=\"badge badge-pill badge-warning\">Orange</span> means <i>not so good</i>: rabbit has a local IP address, but no Internet connection (check your router).<br><span class=\"badge badge-pill badge-danger\">Red</span> means <i>real bad</i>: rabbit has no IP address (check your WiFi access point / DHCP server).") }}</p>
-        </div>
+  <div class="page-head">
+    <h1>{{ page.lang.t("Help") }}</h1>
+  </div>
+  <section class="section" id="help-rabbit">
+    <h2>{{ page.lang.t("On your rabbit") }}</h2>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t("Animations") }}</span></div>
+      <div class="field stack">
+        <a href="/help/weather">{{ page.lang.t("The weather forecast visual animations") }}</a>
+        <a href="/help/airquality">{{ page.lang.t("The air quality visual animations") }}</a>
       </div>
     </div>
-  </div>
-  <div class="row justify-content-center">
-    <div class="col-xl-8 col-lg-10 col-md-10 mb-3">
-      <div class="card" id="help-more">
-        <div class="card-header">
-          <h5 class="card-title">{{ page.lang.t("Further") }}</h5>
-        </div>
-        <div class="card-body">
-          <p><b>{{ page.lang.t("The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md' rel='noopener noreferrer'>documentation of nabz</a>") }}</b><br>{{ page.lang.t("Every function of the rabbit, step by step: voice commands, NFC tags, choreographies, messages, Telegram, MQTT and Home Assistant, Wi-Fi, upgrades.") }}</p>
-          <p><b>{{ page.lang.t("The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs' rel='noopener noreferrer'>repository of nabz</a>") }}</b><br>{{ page.lang.t("Report a bug, or follow the new versions.") }}</p>
-          <p><b>{{ page.lang.t("The <a target='_blank' href='https://www.tagtagtag.fr/forum/' rel='noopener noreferrer'>Tag:Tag:Tag user forum</a>") }}</b><br>{{ page.lang.t("Share your problems and solutions with other rabbit breeders.") }}</p>
-        </div>
-      </div>
+    <div class="setting" id="asr">
+      <div><span class="label">{{ page.lang.t("Voice commands") }}</span></div>
+      <div><p>{{ page.lang.t("Hold the button on the rabbit's head: after 2 seconds, it beeps and its nose turns purple. Say one of its keywords, then release the button: « quelle heure », « météo », « météo demain », « pollution », « radio », « surprise », « taï-chi », « dodo », « dis-moi ». It listens on the rabbit itself, without the Internet.") }}</p></div>
     </div>
-  </div>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t("Reboot or shut down the rabbit") }}</span></div>
+      <div><p>{{ page.lang.t_html("Use the Reboot and Shut down buttons of the <a href='/system-info/'>System</a> page, an NFC tag of the application “Shut down the rabbit”, or, as a last resort, push the button on its head three times quickly. Wait at least 10 seconds after shutting it down before unplugging the rabbit.") }}</p></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t("Base LED pulse colour") }}</span><p class="note">{{ page.lang.t("indicates the rabbit's network connection state") }}</p></div>
+      <ul class="led-legend">
+        <li><span class="led cyan">{{ page.lang.pt("LED colour", "Cyan") }}</span> {{ page.lang.t("All is fine: the rabbit has an address on your local network, and reaches the Internet.") }}</li>
+        <li><span class="led orange">{{ page.lang.pt("LED colour", "Orange") }}</span> {{ page.lang.t("Not so good: the rabbit has a local address, but no Internet (check your router).") }}</li>
+        <li><span class="led red">{{ page.lang.pt("LED colour", "Red") }}</span> {{ page.lang.t("Bad: the rabbit has no address (check your Wi-Fi access point or its DHCP server).") }}</li>
+      </ul>
+    </div>
+  </section>
+  <section class="section" id="help-more">
+    <h2>{{ page.lang.t("Further") }}</h2>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t_html("The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md' rel='noopener noreferrer'>documentation of nabz</a>") }}</span></div>
+      <div><p class="note">{{ page.lang.t("Every function of the rabbit, step by step: voice commands, NFC tags, choreographies, messages, Telegram, MQTT and Home Assistant, Wi-Fi, upgrades.") }}</p></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t_html("The <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs' rel='noopener noreferrer'>repository of nabz</a>") }}</span></div>
+      <div><p class="note">{{ page.lang.t("Report a bug, or follow the new versions.") }}</p></div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ page.lang.t_html("The <a target='_blank' href='https://www.tagtagtag.fr/forum/' rel='noopener noreferrer'>Tag:Tag:Tag user forum</a>") }}</span></div>
+      <div><p class="note">{{ page.lang.t("Share your problems and solutions with other rabbit breeders.") }}</p></div>
+    </div>
+  </section>
 {% endblock %}

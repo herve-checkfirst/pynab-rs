@@ -1,266 +1,1153 @@
-/* Thème nabz : sélecteur de thème (Auto / Jour / Nuit / Psyché) et décor.
-   Inclus dans le <head> de nabweb/_base.html, après Bootstrap et nabweb.css.
-   Le choix est mémorisé dans le navigateur (localStorage). */
+/* The common script of the interface, without any library (loaded with defer by base.html).
+   - Theme: the choice of the brand bar, kept in the browser (localStorage "nabz-theme");
+     theme-head.html applies it before the first paint (data-theme), read here. Psyché adds
+     its decor (its fonts are in nabz-psyche.css: the browser loads them once used).
+   - Requests: fetch with the CSRF token of the page (X-CSRFToken), as every route expects;
+     a network failure becomes an Error with the translated "unreachable" text.
+   - Cards: the settings of a service, loaded as a fragment of HTML ([data-card], its URL)
+     and replaced by the fragment the server answers. Their behaviours are declared by data
+     attributes and handled here by delegation, so a fragment carries no script.
+   - Fields outside cards ([data-fields]: the NFC tags page) have the same behaviours of
+     visibility (data-shown-when) and pictures (data-picture-of).
+   - Dialogs: a button [data-dialog] opens one, [data-close] closes it; a form
+     [data-download] in it posts as a classic form (the backup of the System page), its
+     passwords cleared once sent, its opener disabled until the page is loaded again (or
+     shown again from the cache of the browser, or DOWNLOAD_HOLD later).
+   - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
+     a form again.
+   - The badges of the menu, the Rabbit page (state, sleep, volume, sounds), the NFC tags
+     page and the upgrade of the System page.
+   Every text shown is rendered and translated by the server: in the page, or in data-text-*
+   attributes read here (pageText). Data from JSON is inserted with textContent; only HTML
+   fragments rendered (and escaped) by the server are parsed. */
 (function () {
   'use strict';
 
-  var CLE = 'nabz-theme';
-  var CHOIX = ['auto', 'jour', 'nuit', 'psyche'];
-  var html = document.documentElement;
-  var sombre = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var root = document.documentElement;
 
-  function lire() {
-    var h = /nabz=(auto|jour|nuit|psyche)/.exec(location.hash);   /* ex. http://lapin/#nabz=psyche */
-    if (h) return h[1];
-    try { var t = localStorage.getItem(CLE); return CHOIX.indexOf(t) >= 0 ? t : 'auto'; }
-    catch (e) { return 'auto'; }
-  }
-  function ecrire(t) { try { localStorage.setItem(CLE, t); } catch (e) { /* navigation privée */ } }
-  function effectif(t) { return t === 'auto' ? (sombre && sombre.matches ? 'nuit' : 'jour') : t; }
+  // ---------- Theme ----------
 
-  /* Posé tout de suite, avant l'affichage, pour éviter un flash du thème d'origine. */
-  function appliquer(t) {
-    var e = effectif(t);
-    html.setAttribute('data-nabz', e);
-    html.setAttribute('data-nabz-choix', t);
-    if (document.body) {
-      majBoutons(t);
-      if (e === 'psyche') { chargerPolices(); construireDecor(); }
-    }
-  }
-  appliquer(lire());
-  if (sombre) {
-    var suivre = function () { if (lire() === 'auto') appliquer('auto'); };
-    if (sombre.addEventListener) sombre.addEventListener('change', suivre); else sombre.addListener(suivre);
+  var THEME_KEY = 'nabz-theme';
+
+  // The theme in place: the data-theme of theme-head.html (light, dark, psyche), or none
+  // (auto: the theme of the device).
+  function currentTheme() {
+    return root.getAttribute('data-theme') || 'auto';
   }
 
-  /* ---------- Dessins SVG ---------- */
-  var ENCRE = '#132e5d';
-  var n = 0;
+  function applyTheme(name) {
+    if (name === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', name);
+    if (name === 'psyche') buildDecor();
+  }
 
-  /* Silhouette du Nabaztag : corps en cloche, deux oreilles, LED.
-     fou = true : version psyché, yeux en spirale, sourire béat, bulles. */
-  /* contour : [couleur, épaisseur] du trait ; par défaut l'encre de la version psyché. */
-  function lapin(corps, oreilles, fou, extraClasse, contour) {
-    var id = 'nz' + (++n);
-    var c = contour || (fou ? [ENCRE, 2.5] : null);
-    var trait = c ? ' stroke="' + c[0] + '" stroke-width="' + c[1] + '" stroke-linejoin="round"' : '';
-    var s = '<svg class="' + (extraClasse || '') + '" viewBox="0 0 80 104" aria-hidden="true">' +
+  function setUpThemeChoice() {
+    var choice = document.getElementById('theme-choice');
+    if (!choice) return;
+    choice.value = currentTheme();
+    choice.addEventListener('change', function () {
+      try { localStorage.setItem(THEME_KEY, choice.value); } catch (e) { /* private browsing */ }
+      applyTheme(choice.value);
+    });
+  }
+
+  // The decor of Psyché: constant drawings, no data.
+  var INK = '#132e5d';
+
+  // The Nabaztag: a bell body, two ears; spiral eyes, a blissful smile and bubbles.
+  var bunnyCount = 0;
+  function bunny(colours, ears) {
+    var id = 'nabz-bunny-' + (++bunnyCount);
+    var stroke = ' stroke="' + INK + '" stroke-width="2.5" stroke-linejoin="round"';
+    var spiral = 'm-4 0 a4 4 0 1 1 8 0 a3 3 0 1 1 -6 0 a2 2 0 1 1 4 0" fill="none" stroke="' + INK + '" stroke-width="1.6" stroke-linecap="round"/>';
+    var bubble = function (cx, cy, r) {
+      return '<circle class="bubble" cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#fff" stroke="' + INK + '" stroke-width="1.2"/>';
+    };
+    return '<svg viewBox="0 0 80 104" aria-hidden="true">' +
       '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' +
-      corps.map(function (c, i) { return '<stop offset="' + (i / Math.max(1, corps.length - 1)) + '" stop-color="' + c + '"/>'; }).join('') +
-      '</linearGradient></defs>' +
-      '<g class="oreille-g"><ellipse cx="29" cy="24" rx="7.5" ry="21" transform="rotate(-14 29 42)" fill="' + oreilles + '"' + trait + '/></g>' +
-      '<g class="oreille-d"><ellipse cx="51" cy="24" rx="7.5" ry="21" transform="rotate(16 51 42)" fill="' + oreilles + '"' + trait + '/></g>' +
-      '<path d="M13 98 C11 66 22 45 40 45 C58 45 69 66 67 98 Z" fill="url(#' + id + ')"' + trait + '/>' +
-      '<ellipse cx="40" cy="99" rx="29" ry="4" fill="' + (fou ? ENCRE : 'rgba(0,0,0,.12)') + '" opacity="' + (fou ? '.35' : '1') + '"/>';
-    if (fou) {
-      s += '<path class="spirale" d="M30 64 m-4 0 a4 4 0 1 1 8 0 a3 3 0 1 1 -6 0 a2 2 0 1 1 4 0" fill="none" stroke="' + ENCRE + '" stroke-width="1.6" stroke-linecap="round"/>' +
-        '<path class="spirale inverse" d="M50 64 m-4 0 a4 4 0 1 1 8 0 a3 3 0 1 1 -6 0 a2 2 0 1 1 4 0" fill="none" stroke="' + ENCRE + '" stroke-width="1.6" stroke-linecap="round"/>' +
-        '<circle cx="24" cy="73" r="3.2" fill="#ff7eb6" opacity=".7"/><circle cx="56" cy="73" r="3.2" fill="#ff7eb6" opacity=".7"/>' +
-        '<path d="M33 74 Q40 82 47 74" fill="#fff" stroke="' + ENCRE + '" stroke-width="2" stroke-linecap="round"/>' +
-        '<circle class="bulle" cx="62" cy="46" r="3" fill="#fff" stroke="' + ENCRE + '" stroke-width="1.2"/>' +
-        '<circle class="bulle" cx="66" cy="40" r="2.2" fill="#fff" stroke="' + ENCRE + '" stroke-width="1.2"/>' +
-        '<circle class="bulle" cx="60" cy="36" r="1.6" fill="#fff" stroke="' + ENCRE + '" stroke-width="1.2"/>';
-    } else {
-      s += '<circle class="led" cx="40" cy="58" r="3.4"/>' +
-        '<circle class="led" cx="31" cy="80" r="3"/><circle class="led" cx="40" cy="84" r="3"/><circle class="led" cx="49" cy="80" r="3"/>';
-    }
-    return s + '</svg>';
-  }
-
-  /* Champignon penché à la thedrops : pied jaune courbé, chapeau orange à pois crème. */
-  function champignon(chapeau, pois, pied) {
-    pied = pied || '#edbc3c';
-    var t = ' stroke="' + ENCRE + '" stroke-width="2.6" stroke-linejoin="round"';
-    return '<svg viewBox="0 0 90 100" aria-hidden="true">' +
-      '<path d="M30 98 C26 80 30 62 44 50 C50 46 56 46 58 50 C46 60 42 78 46 98 Z" fill="' + pied + '"' + t + '/>' +
-      '<g transform="rotate(-16 52 34)">' +
-      '<path d="M18 44 C14 20 34 4 54 6 C74 8 88 24 84 42 C78 50 70 46 64 48 C56 51 50 56 40 54 C30 52 24 50 18 44 Z" fill="' + chapeau + '"' + t + '/>' +
-      '<ellipse cx="36" cy="22" rx="6" ry="5" fill="' + pois + '"' + t.replace('2.6', '1.6') + '/>' +
-      '<ellipse cx="58" cy="16" rx="5" ry="4.5" fill="' + pois + '"' + t.replace('2.6', '1.6') + '/>' +
-      '<ellipse cx="72" cy="34" rx="5.5" ry="5" fill="' + pois + '"' + t.replace('2.6', '1.6') + '/>' +
-      '<ellipse cx="48" cy="40" rx="4.5" ry="4" fill="' + pois + '"' + t.replace('2.6', '1.6') + '/>' +
-      '</g></svg>';
-  }
-
-  /* Macaron festonné, texte en cercle, comme le « 4.8 / 5 » de thedrops. */
-  function macaron() {
-    var bosses = 22, R = 96, r = 88, d = '';
-    for (var i = 0; i <= bosses; i++) {
-      var a = (i / bosses) * Math.PI * 2;
-      var x = 100 + Math.cos(a) * R, y = 100 + Math.sin(a) * R;
-      if (i === 0) { d = 'M' + x.toFixed(1) + ' ' + y.toFixed(1); continue; }
-      var am = ((i - .5) / bosses) * Math.PI * 2;
-      var cx = 100 + Math.cos(am) * (R + 9), cy = 100 + Math.sin(am) * (R + 9);
-      d += ' Q' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1);
-    }
-    var texte = 'NABAZTAG • OH, WTF • NABAZTAG • OH, WTF •';
-    return '<svg viewBox="-8 -8 216 216" aria-hidden="true">' +
-      '<path d="' + d + ' Z" fill="#f77a3b"/>' +
-      '<defs><path id="nabz-cercle" d="M100 100 m-' + (r - 14) + ' 0 a' + (r - 14) + ' ' + (r - 14) + ' 0 1 1 ' + (2 * (r - 14)) + ' 0 a' + (r - 14) + ' ' + (r - 14) + ' 0 1 1 -' + (2 * (r - 14)) + ' 0"/></defs>' +
-      '<g class="tourne"><text font-family="DynaPuff, Fredoka, sans-serif" font-size="13.5" font-weight="600" letter-spacing="2.2" fill="#ffeab2">' +
-      '<textPath href="#nabz-cercle">' + texte + '</textPath></text></g>' +
-      '<text x="100" y="102" text-anchor="middle" font-family="DynaPuff, Fredoka, sans-serif" font-size="34" font-weight="700" fill="#fff">★ Nabz</text>' +
-      '<text x="100" y="128" text-anchor="middle" font-family="DynaPuff, Fredoka, sans-serif" font-size="15" font-weight="600" fill="#fff">tag:tag:tag</text>' +
+      '<stop offset="0" stop-color="' + colours[0] + '"/><stop offset="1" stop-color="' + colours[1] + '"/></linearGradient></defs>' +
+      '<g class="ear-left"><ellipse cx="29" cy="24" rx="7.5" ry="21" transform="rotate(-14 29 42)" fill="' + ears + '"' + stroke + '/></g>' +
+      '<g class="ear-right"><ellipse cx="51" cy="24" rx="7.5" ry="21" transform="rotate(16 51 42)" fill="' + ears + '"' + stroke + '/></g>' +
+      '<path d="M13 98 C11 66 22 45 40 45 C58 45 69 66 67 98 Z" fill="url(#' + id + ')"' + stroke + '/>' +
+      '<ellipse cx="40" cy="99" rx="29" ry="4" fill="' + INK + '" opacity=".35"/>' +
+      '<path class="spiral" d="M30 64 ' + spiral +
+      '<path class="spiral reverse" d="M50 64 ' + spiral +
+      '<circle cx="24" cy="73" r="3.2" fill="#ff7eb6" opacity=".7"/><circle cx="56" cy="73" r="3.2" fill="#ff7eb6" opacity=".7"/>' +
+      '<path d="M33 74 Q40 82 47 74" fill="#fff" stroke="' + INK + '" stroke-width="2" stroke-linecap="round"/>' +
+      bubble(62, 46, 3) + bubble(66, 40, 2.2) + bubble(60, 36, 1.6) +
       '</svg>';
   }
 
-  function fleur(petales, coeur) {
-    var p = '';
+  // A leaning mushroom: curved yellow stem, orange cap with cream dots.
+  function mushroom(cap, dots) {
+    var stroke = ' stroke="' + INK + '" stroke-width="2.6" stroke-linejoin="round"';
+    var thin = ' stroke="' + INK + '" stroke-width="1.6"';
+    var dot = function (cx, cy, rx, ry) {
+      return '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" fill="' + dots + '"' + thin + '/>';
+    };
+    return '<svg viewBox="0 0 90 100" aria-hidden="true">' +
+      '<path d="M30 98 C26 80 30 62 44 50 C50 46 56 46 58 50 C46 60 42 78 46 98 Z" fill="#edbc3c"' + stroke + '/>' +
+      '<g transform="rotate(-16 52 34)">' +
+      '<path d="M18 44 C14 20 34 4 54 6 C74 8 88 24 84 42 C78 50 70 46 64 48 C56 51 50 56 40 54 C30 52 24 50 18 44 Z" fill="' + cap + '"' + stroke + '/>' +
+      dot(36, 22, 6, 5) + dot(58, 16, 5, 4.5) + dot(72, 34, 5.5, 5) + dot(48, 40, 4.5, 4) +
+      '</g></svg>';
+  }
+
+  function flower(petals, heart) {
+    var drawing = '';
     for (var i = 0; i < 8; i++) {
-      p += '<ellipse cx="30" cy="13" rx="7" ry="12" transform="rotate(' + (i * 45) + ' 30 30)" fill="' + petales + '" stroke="' + ENCRE + '" stroke-width="2"/>';
+      drawing += '<ellipse cx="30" cy="13" rx="7" ry="12" transform="rotate(' + (i * 45) + ' 30 30)" fill="' + petals + '" stroke="' + INK + '" stroke-width="2"/>';
     }
-    return '<svg viewBox="0 0 60 60" aria-hidden="true">' + p +
-      '<circle cx="30" cy="30" r="8" fill="' + coeur + '" stroke="' + ENCRE + '" stroke-width="2"/></svg>';
+    return '<svg viewBox="0 0 60 60" aria-hidden="true">' + drawing +
+      '<circle cx="30" cy="30" r="8" fill="' + heart + '" stroke="' + INK + '" stroke-width="2"/></svg>';
   }
 
-  /* Arc-en-ciel seventies : bandes épaisses cernées d'encre. */
-  function arc() {
-    var couleurs = ['#db6c36', '#ffd64f', '#e18ab7', '#6184c2'];
-    var s = '<svg viewBox="0 0 400 210" aria-hidden="true">';
-    couleurs.forEach(function (c, i) {
+  // A seventies rainbow: thick bands outlined in ink.
+  function rainbow() {
+    var drawing = '<svg viewBox="0 0 400 210" aria-hidden="true">';
+    ['#db6c36', '#ffd64f', '#e18ab7', '#6184c2'].forEach(function (colour, i) {
       var r = 190 - i * 34;
-      s += '<path d="M' + (200 - r) + ' 205 A' + r + ' ' + r + ' 0 0 1 ' + (200 + r) + ' 205" fill="none" stroke="' + ENCRE + '" stroke-width="34"/>' +
-        '<path d="M' + (200 - r) + ' 205 A' + r + ' ' + r + ' 0 0 1 ' + (200 + r) + ' 205" fill="none" stroke="' + c + '" stroke-width="28"/>';
+      var arc = 'M' + (200 - r) + ' 205 A' + r + ' ' + r + ' 0 0 1 ' + (200 + r) + ' 205';
+      drawing += '<path d="' + arc + '" fill="none" stroke="' + INK + '" stroke-width="34"/>' +
+        '<path d="' + arc + '" fill="none" stroke="' + colour + '" stroke-width="28"/>';
     });
-    return s + '</svg>';
+    return drawing + '</svg>';
   }
 
-  /* Bord de coulures : crème qui fond sur la bande bleue. */
-  function coulures() {
-    var d = 'M0 0 H1200 V40';
+  // The edge of the band: cream dripping on the periwinkle.
+  function drips() {
+    var path = 'M0 0 H1200 V40';
     var x = 1200;
-    var gouttes = [[60, 70], [45, 120], [80, 55], [50, 140], [70, 80], [40, 105], [90, 60], [55, 130], [65, 75], [48, 115], [75, 90], [60, 60], [45, 100], [70, 125], [50, 70], [60, 95], [52, 80], [56, 110], [50, 65]];
+    var sizes = [[60, 70], [45, 120], [80, 55], [50, 140], [70, 80], [40, 105], [90, 60], [55, 130], [65, 75], [48, 115], [75, 90], [60, 60], [45, 100], [70, 125], [50, 70], [60, 95], [52, 80], [56, 110], [50, 65]];
     for (var i = 0; x > 0; i++) {
-      var w = gouttes[i % gouttes.length][0], h = gouttes[i % gouttes.length][1];
+      var w = sizes[i % sizes.length][0], h = sizes[i % sizes.length][1];
       var x2 = Math.max(0, x - w);
       var m = (x + x2) / 2;
-      d += ' C' + (x - 8) + ' 40 ' + (m + w * .32) + ' ' + h + ' ' + m + ' ' + h +
+      path += ' C' + (x - 8) + ' 40 ' + (m + w * .32) + ' ' + h + ' ' + m + ' ' + h +
         ' C' + (m - w * .32) + ' ' + h + ' ' + (x2 + 8) + ' 40 ' + x2 + ' 40';
       x = x2;
     }
-    d += ' V0 Z';
-    return '<svg viewBox="0 0 1200 150" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" fill="#f7ece3" stroke="#132e5d" stroke-width="0"/></svg>';
+    return '<svg viewBox="0 0 1200 150" preserveAspectRatio="none" aria-hidden="true"><path d="' + path + ' V0 Z" fill="#f7ece3"/></svg>';
   }
 
-  function icone(nom) {
-    var p = {
-      auto: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
-      jour: '<circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g>',
-      nuit: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/>',
-      psyche: '<path d="M3 12a9 9 0 0 1 18 0c-3 1.5-15 1.5-18 0z" fill="currentColor"/><path d="M10 13.5c-.3 2.5-.6 4.8-1 7h6c-.4-2.2-.7-4.5-1-7" fill="none" stroke="currentColor" stroke-width="2"/>'
-    }[nom];
-    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
-  }
-
-  /* ---------- Interface ---------- */
-  function majBoutons(t) {
-    var bs = document.querySelectorAll('.nabz-switch button');
-    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-t') === t ? 'true' : 'false');
-  }
-
-  function ajouterSelecteur() {
-    var nav = document.querySelector('header.navbar .navbar-collapse') || document.querySelector('header.navbar');
-    if (!nav || document.querySelector('.nabz-switch')) return;
-    var libelles = { auto: 'Auto', jour: 'Jour', nuit: 'Nuit', psyche: 'Psyché' };
-    var g = document.createElement('div');
-    g.className = 'nabz-switch';
-    g.setAttribute('role', 'group');
-    g.setAttribute('aria-label', 'Thème de l’interface');
-    CHOIX.forEach(function (t) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.setAttribute('data-t', t);
-      b.title = 'Thème : ' + libelles[t];
-      b.innerHTML = icone(t) + '<span>' + libelles[t] + '</span>';
-      b.addEventListener('click', function () { ecrire(t); appliquer(t); });
-      g.appendChild(b);
-    });
-    var droite = nav.querySelector('.navbar-right');
-    if (droite) nav.insertBefore(g, droite); else nav.appendChild(g);
-  }
-
-  function ajouterLogo() {
-    var marque = document.querySelector('.navbar-brand');
-    if (!marque || marque.querySelector('.nabz-logo')) return;
-    var span = document.createElement('span');
-    span.innerHTML = lapin(['#ffffff', '#ece8f7'], '#ffffff', false, 'nabz-logo', ['#6c6879', 2]);
-    marque.insertBefore(span.firstChild, marque.firstChild);
-  }
-
-  function ajouterHeros() {
-    var jumbo = document.querySelector('.jumbotron');
-    if (!jumbo || jumbo.querySelector('.nabz-hero-lapin')) return;
-    var span = document.createElement('span');
-    span.innerHTML = lapin(['#ffffff', '#efeaf8'], '#ffffff', false, 'nabz-hero-lapin nabz-logo', ['#bdb6cf', 1.5]);
-    jumbo.appendChild(span.firstChild);
-    var m = document.createElement('div');
-    m.className = 'nabz-macaron';
-    m.setAttribute('aria-hidden', 'true');
-    m.innerHTML = macaron() + '<div class="champi-macaron">' + champignon('#db6c36', '#fffcfa') + '</div>';
-    jumbo.appendChild(m);
-  }
-
-  var POLICES = false;
-  function chargerPolices() {
-    if (POLICES) return;
-    POLICES = true;
-    var l = document.createElement('link');
-    l.rel = 'stylesheet';
-    l.href = '/static/nabweb/nabz/polices/polices.css';  /* hébergées sur le lapin : rien n'est demandé à Google */
-    document.head.appendChild(l);
-  }
-
-  var DECOR = false;
-  function construireDecor() {
-    if (DECOR || !document.body) return;
-    DECOR = true;
-    var d = document.createElement('div');
-    d.id = 'nabz-trip';
-    d.setAttribute('aria-hidden', 'true');
-    var h = '';
-
-    h += '<div class="bande">' + coulures() + '</div>';
-    h += '<div class="arc a1">' + arc() + '</div><div class="arc a2">' + arc() + '</div>';
-
+  var decorBuilt = false;
+  function buildDecor() {
+    if (decorBuilt) return;
+    decorBuilt = true;
+    var html = '<div class="band">' + drips() + '</div>' +
+      '<div class="rainbow r1">' + rainbow() + '</div><div class="rainbow r2">' + rainbow() + '</div>';
     [[150, '9%', '95s', '-10s'], [230, '74%', '120s', '-70s'], [120, '40%', '80s', '-35s'], [190, '86%', '140s', '-100s']]
       .forEach(function (c) {
-        h += '<div class="nuage" style="--w:' + c[0] + 'px;top:' + c[1] + ';--d:' + c[2] + ';--delai:' + c[3] + '"></div>';
+        html += '<div class="cloud" style="--w:' + c[0] + 'px;top:' + c[1] + ';--d:' + c[2] + ';--delay:' + c[3] + '"></div>';
       });
-
     [['#e18ab7', '#ffd64f', '2.5%', '30%'], ['#6184c2', '#ffd64f', '95%', '18%'], ['#ffd64f', '#db6c36', '94%', '50%'], ['#fffcfa', '#e18ab7', '1.5%', '64%'], ['#9ad7b5', '#ffd64f', '46%', '92%']]
       .forEach(function (f, i) {
-        h += '<div class="fleur" style="left:' + f[2] + ';top:' + f[3] + ';--d:' + (14 + i * 4) + 's;width:' + (34 + (i % 3) * 14) + 'px">' + fleur(f[0], f[1]) + '</div>';
+        html += '<div class="flower" style="left:' + f[2] + ';top:' + f[3] + ';--d:' + (14 + i * 4) + 's;width:' + (34 + (i % 3) * 14) + 'px">' + flower(f[0], f[1]) + '</div>';
       });
-
     [['#db6c36', '#fffcfa', '6%', 84, '3.2s', '0s'], ['#e18ab7', '#fffcfa', '18%', 60, '2.7s', '-1s'], ['#6184c2', '#ffeab2', '80%', 74, '3.6s', '-.6s'],
      ['#f77a3b', '#fffcfa', '91%', 56, '2.9s', '-1.8s'], ['#5aa4e3', '#fffcfa', '68%', 48, '3.1s', '-2.3s']]
       .forEach(function (c) {
-        h += '<div class="champi" style="left:' + c[2] + ';width:' + c[3] + 'px;--d:' + c[4] + ';--delai:' + c[5] + '">' + champignon(c[0], c[1]) + '</div>';
+        html += '<div class="mushroom" style="left:' + c[2] + ';width:' + c[3] + 'px;--d:' + c[4] + ';--delay:' + c[5] + '">' + mushroom(c[0], c[1]) + '</div>';
       });
+    [[['#ff5fa2', '#ffd64f'], '#6184c2', '1.2%', '12%', 70, '9s', '0s', '16s'],
+     [['#6184c2', '#9ad7b5'], '#db6c36', '93%', '28%', 64, '11s', '-3s', '12s'],
+     [['#ffd64f', '#db6c36'], '#e18ab7', '1.5%', '44%', 58, '8s', '-5s', '20s'],
+     [['#9ad7b5', '#6184c2'], '#ffd64f', '93.5%', '58%', 62, '10s', '-2s', '14s'],
+     [['#c4a8ff', '#ff5fa2'], '#9ad7b5', '30%', '80%', 72, '12s', '-7s', '18s'],
+     [['#db6c36', '#e18ab7'], '#6184c2', '60%', '84%', 56, '9.5s', '-4s', '22s']]
+      .forEach(function (b) {
+        html += '<div class="bunny" style="left:' + b[2] + ';top:' + b[3] + ';width:' + b[4] + 'px;--d:' + b[5] + ';--delay:' + b[6] + ';--c:' + b[7] + '">' + bunny(b[0], b[1]) + '</div>';
+      });
+    var decor = document.createElement('div');
+    decor.id = 'nabz-trip';
+    decor.setAttribute('aria-hidden', 'true');
+    decor.innerHTML = html;
+    document.body.insertBefore(decor, document.body.firstChild);
+  }
 
-    var lapins = [
-      [['#ff5fa2', '#ffd64f'], '#6184c2', '1.2%', '12%', 70, '9s', '0s', '16s'],
-      [['#6184c2', '#9ad7b5'], '#db6c36', '93%', '28%', 64, '11s', '-3s', '12s'],
-      [['#ffd64f', '#db6c36'], '#e18ab7', '1.5%', '44%', 58, '8s', '-5s', '20s'],
-      [['#9ad7b5', '#6184c2'], '#ffd64f', '93.5%', '58%', 62, '10s', '-2s', '14s'],
-      [['#c4a8ff', '#ff5fa2'], '#9ad7b5', '30%', '80%', 72, '12s', '-7s', '18s'],
-      [['#db6c36', '#e18ab7'], '#6184c2', '60%', '84%', 56, '9.5s', '-4s', '22s']
-    ];
-    lapins.forEach(function (l) {
-      h += '<div class="lapin" style="left:' + l[2] + ';top:' + l[3] + ';width:' + l[4] + 'px;--d:' + l[5] + ';--delai:' + l[6] + ';--c:' + l[7] + '">' + lapin(l[0], l[1], true) + '</div>';
+  // ---------- Requests, messages, confirmation ----------
+
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.content : '';
+  }
+
+  // A translated text: the data-text-NAME of the closest element that has it, from `from`
+  // (a section of the page), or of <body> (the texts of every page, base.html).
+  function pageText(name, from) {
+    var attribute = 'data-text-' + name;
+    var holder = from && from.closest('[' + attribute + ']');
+    return (holder || document.body).getAttribute(attribute) || '';
+  }
+
+  // fetch with the CSRF token. body: URLSearchParams (a form), a plain object (JSON), or
+  // nothing. X-Requested-With: a lost session answers 401 instead of the login page. The
+  // network failing (TypeError of fetch, worded by each browser): an Error saying so, with
+  // error.network.
+  function request(method, url, body) {
+    var headers = { 'X-CSRFToken': csrfToken(), 'X-Requested-With': 'XMLHttpRequest' };
+    if (body && !(body instanceof URLSearchParams)) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    return fetch(url, { method: method, headers: headers, body: body, credentials: 'same-origin' })
+      .then(function (response) {
+        if (response.status === 401) location.assign('/login');
+        return response;
+      }, function () {
+        throw unreachable();
+      });
+  }
+
+  function unreachable() {
+    var error = new Error(pageText('unreachable'));
+    error.network = true;
+    return error;
+  }
+
+  // The Error of a refused answer, `answer` its JSON (null: none): its "message", the
+  // answer kept in error.answer (the class and state of a refusal of nabd). Without JSON:
+  // 502, 503 or 504 come from nginx, the interface out of reach (it restarts): error.network;
+  // else the status.
+  function refusedBy(response, answer) {
+    var error;
+    if (answer) {
+      error = new Error(answer.message || pageText('server-error'));
+      error.answer = answer;
+    } else if ([502, 503, 504].indexOf(response.status) >= 0) {
+      error = unreachable();
+    } else {
+      error = new Error(pageText('server-error') + ' (HTTP ' + response.status + ')');
+    }
+    return error;
+  }
+
+  // The JSON of an answer, null if it is not JSON.
+  function jsonOf(response) {
+    return response.json().catch(function () { return null; });
+  }
+
+  // The answer itself, unread, if it succeeded (2xx: a card in HTML, a JSON whose "status"
+  // the caller reads); else the Error of its refusal. checkedAnswer, below, also reads it.
+  function accepted(response) {
+    if (response.ok) return Promise.resolve(response);
+    return jsonOf(response).then(function (answer) { throw refusedBy(response, answer); });
+  }
+
+  // The JSON of an answer that succeeded (2xx), whatever its "status"; else an Error.
+  function acceptedAnswer(response) {
+    return accepted(response).then(jsonOf).then(function (answer) {
+      if (!answer) throw new Error(pageText('server-error'));
+      return answer;
     });
-
-    d.innerHTML = h;
-    document.body.insertBefore(d, document.body.firstChild);
   }
 
-  function demarrer() {
-    ajouterLogo();
-    ajouterHeros();
-    ajouterSelecteur();
-    appliquer(lire());
+  // A JSON answer of the convention of the routes, read: {"status": "ok", …}; else (a
+  // refusal, another "status") the Error of its refusal. Unlike accepted(), it reads the
+  // answer, and refuses an answer of 2xx whose "status" is not "ok".
+  function checkedAnswer(response) {
+    return jsonOf(response).then(function (answer) {
+      if (response.ok && (!answer || !answer.status || answer.status === 'ok')) return answer || {};
+      throw refusedBy(response, answer);
+    });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer);
-  else demarrer();
+
+  var toast, toastTimer;
+  function notify(message, failed) {
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.setAttribute('role', 'status');
+      document.body.appendChild(toast);
+    }
+    toast.className = 'toast' + (failed ? ' bad' : '');
+    toast.textContent = message;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.hidden = true; }, failed ? 6000 : 2500);
+  }
+
+  // The confirmation dialog of base.html: resolves to true if confirmed.
+  function confirmAction(question, confirmLabel, explanation) {
+    var dialog = document.getElementById('confirm-dialog');
+    // A browser without <dialog> (before Safari 15.4): its own question.
+    if (!dialog.showModal) return Promise.resolve(window.confirm(question));
+    dialog.querySelector('[data-question]').textContent = question;
+    var note = dialog.querySelector('[data-explanation]');
+    note.textContent = explanation || '';
+    note.hidden = !explanation;
+    dialog.querySelector('button[value="ok"]').textContent = confirmLabel || pageText('confirm');
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise(function (resolve) {
+      dialog.addEventListener('close', function () { resolve(dialog.returnValue === 'ok'); }, { once: true });
+    });
+  }
+
+  // Asks for confirmation when the element has data-confirm (the question; data-confirm-note
+  // explains; data-confirm-label, or the text of the button, confirms).
+  function confirmed(element, button) {
+    var question = element.getAttribute('data-confirm');
+    if (!question) return Promise.resolve(true);
+    var label = element.getAttribute('data-confirm-label') || (button || element).textContent.trim();
+    return confirmAction(question, label, element.getAttribute('data-confirm-note'));
+  }
+
+  function busy(button, running) {
+    if (!button) return;
+    button.disabled = running;
+    button.classList.toggle('busy', running);
+  }
+
+  // ---------- Dialogs ----------
+  // button[data-dialog="ID"] opens the <dialog id="ID">; its first field takes the focus.
+  // button[data-close] in a dialog closes it (a plain button: Enter in a field submits the
+  // form with its first submit button, never Cancel). A dialog that closes, however, clears
+  // its passwords.
+  // form[data-download] in a dialog: a classic POST, so that the browser downloads the answer
+  // (or shows the page that refuses it). Once the browser has read the fields, the dialog
+  // closes; the buttons that open it stay disabled and [data-download-started="ID"] is shown
+  // until the page is loaded again: the browser does not say when a download ends, and a
+  // second request would only be refused while the first one runs. After DOWNLOAD_HOLD, or
+  // when the page is shown again from the cache of the browser (Back: pageshow), they come
+  // back anyway.
+  var DOWNLOAD_HOLD = 10 * 60 * 1000;
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-dialog]');
+    if (!button) return;
+    var dialog = document.getElementById(button.getAttribute('data-dialog'));
+    if (!dialog || !dialog.showModal) return;
+    dialog.showModal();
+    var field = dialog.querySelector('input:not([type="hidden"])');
+    if (field) field.focus();
+  });
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('dialog button[data-close]');
+    if (button) button.closest('dialog').close();
+  });
+
+  // "close" does not bubble: caught on its way down.
+  document.addEventListener('close', function (event) {
+    if (event.target.tagName !== 'DIALOG') return;
+    event.target.querySelectorAll('input[type="password"]').forEach(function (field) { field.value = ''; });
+  }, true);
+
+  function holdDownload(id, held) {
+    document.querySelectorAll('button[data-dialog="' + id + '"]').forEach(function (button) { button.disabled = held; });
+    document.querySelectorAll('[data-download-started="' + id + '"]').forEach(function (note) { note.hidden = !held; });
+  }
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form.matches('form[data-download]')) return;
+    var dialog = form.closest('dialog');
+    setTimeout(function () {
+      if (!dialog) return;
+      dialog.close();
+      holdDownload(dialog.id, true);
+      setTimeout(function () { holdDownload(dialog.id, false); }, DOWNLOAD_HOLD);
+    }, 0);
+  });
+
+  // A page restored from the cache of the browser (Back) is not loaded again.
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) return;
+    document.querySelectorAll('[data-download-started]').forEach(function (note) {
+      holdDownload(note.getAttribute('data-download-started'), false);
+    });
+  });
+
+  // ---------- Refusals ----------
+  // A form of the System page refused comes back with ?refus=CODE in the address, and its
+  // section shows why ([data-refusal]). The code is taken out of the address at once (a reload
+  // does not say it again), and the message hidden as soon as a form of its section is sent.
+
+  function forgetRefusal() {
+    var url = new URL(window.location.href);
+    if (!url.searchParams.has('refus')) return;
+    url.searchParams.delete('refus');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  }
+
+  document.addEventListener('submit', function (event) {
+    var section = event.target.closest('section');
+    if (!section) return;
+    section.querySelectorAll('[data-refusal]').forEach(function (refusal) { refusal.hidden = true; });
+  });
+
+  // ---------- Cards ----------
+  // A card: an element [data-card="<its URL>"]. Inside:
+  //   form[data-card-form]       sends its fields to its action (POST, or data-method; data-action
+  //                               adds action=…; data-encoding="json" sends JSON); the answer, a
+  //                               fragment of HTML, replaces the card;
+  //   button[data-action]        sends action=… (and data-id as id) with the fields of its form;
+  //   select[data-action]        the same on a change, with its own value;
+  //   input[data-autosave]       submits its form on a change (the switch of a summary);
+  //   input[data-bool]           a checkbox sent as true or false;
+  //   button[data-reload]        loads the card again (Reset);
+  //   [data-shown-when="f=v"]    shown only while the field f is v (a fieldset hidden so is
+  //                               also disabled: its fields are not sent);
+  //   img[data-picture-of="f"]   shows data-picture-src, its {} replaced by the value of f;
+  //   [data-count-of="f"]        the number of characters of the field f.
+  // The two rules of fields (shown-when, picture-of) also hold in an element [data-fields].
+  // A refusal in JSON shows its message in [data-card-error], or in a toast.
+
+  function cardOf(element) {
+    return element.closest('[data-card]');
+  }
+
+  // Where the rules of fields apply: a card, or an element [data-fields].
+  function scopeOf(element) {
+    return element.closest('[data-card], [data-fields]');
+  }
+
+  // The value of a field of a card, as it would be sent ('' when not sent).
+  function fieldValue(card, name) {
+    var value = '';
+    card.querySelectorAll('[name="' + name + '"]').forEach(function (field) {
+      if (field.type === 'checkbox') {
+        if (field.hasAttribute('data-bool')) value = field.checked ? 'true' : 'false';
+        else if (field.checked) value = field.value;
+      } else if (field.type === 'radio') {
+        if (field.checked) value = field.value;
+      } else {
+        value = field.value;
+      }
+    });
+    return value;
+  }
+
+  // The fields of a form as a browser sends them, the checkboxes [data-bool] as true or false.
+  function formFields(form, submitter) {
+    var fields = new URLSearchParams();
+    if (!form) {
+      fields.set('csrfmiddlewaretoken', csrfToken());
+      return fields;
+    }
+    var data = submitter ? new FormData(form, submitter) : new FormData(form);
+    data.forEach(function (value, name) {
+      if (typeof value === 'string') fields.append(name, value);
+    });
+    Array.prototype.forEach.call(form.elements, function (field) {
+      if (field.type === 'checkbox' && field.name && field.hasAttribute('data-bool')) {
+        fields.set(field.name, field.checked ? 'true' : 'false');
+      }
+    });
+    return fields;
+  }
+
+  function showCardError(card, message) {
+    var slot = card && card.querySelector('[data-card-error]');
+    if (slot) {
+      slot.textContent = message;
+      slot.hidden = false;
+    } else {
+      notify(message, true);
+    }
+  }
+
+  // Puts the fragment `html` in place of `card`: the open state of a <details> stays.
+  function replaceCard(card, html) {
+    var template = document.createElement('template');
+    template.innerHTML = html.trim();
+    var fresh = template.content.firstElementChild;
+    if (!fresh) return card;
+    if (card.tagName === 'DETAILS' && fresh.tagName === 'DETAILS' && card.open) fresh.open = true;
+    card.replaceWith(fresh);
+    prepare(fresh);
+    return fresh;
+  }
+
+  // Sends to a card's URL; the answered fragment replaces the card. A fragment that refuses
+  // (an error status in HTML) replaces it too: it says why itself.
+  function sendCard(card, method, url, body, button) {
+    var error = card.querySelector('[data-card-error]');
+    if (error) error.hidden = true;
+    busy(button, true);
+    return request(method, url, body).then(function (response) {
+      var type = response.headers.get('Content-Type') || '';
+      if (type.indexOf('text/html') === 0) {
+        return response.text().then(function (html) { replaceCard(card, html); });
+      }
+      return acceptedAnswer(response);
+    }).catch(function (failure) {
+      showCardError(card, failure.message);
+    }).then(function (answer) {
+      busy(button, false);
+      return answer;
+    });
+  }
+
+  function loadCard(card) {
+    return request('GET', card.getAttribute('data-card')).then(accepted).then(function (response) {
+      return response.text().then(function (html) { replaceCard(card, html); });
+    }).catch(function (failure) {
+      var slot = card.querySelector('.summary-text') || card;
+      slot.textContent = failure.message;
+      slot.classList.add('bad');
+    });
+  }
+
+  var anchorOpened = false;
+
+  // What a card does once in place: visibility, counters, addresses, its own checks.
+  function prepare(card) {
+    prepareFields(card);
+    card.querySelectorAll('[data-count-of]').forEach(function (counter) {
+      counter.textContent = fieldValue(card, counter.getAttribute('data-count-of')).length;
+    });
+    card.querySelectorAll('a[data-port]').forEach(function (link) {
+      // The page of an application on its own port, on the host of this page.
+      link.href = 'http://' + location.hostname + ':' + link.getAttribute('data-port') + '/';
+    });
+    card.querySelectorAll('[data-check-url]').forEach(function (element) {
+      checkCard(card, element.getAttribute('data-check-url'));
+    });
+    // #nabpresenced (or #nabpresenced&nabz=dark) opens the line of the welcome by phone, once.
+    if (!anchorOpened && card.id && location.hash.split('&')[0] === '#' + card.id && card.tagName === 'DETAILS') {
+      anchorOpened = true;
+      card.open = true;
+      card.scrollIntoView();
+    }
+  }
+
+  function updateShown(scope) {
+    scope.querySelectorAll('[data-shown-when]').forEach(function (element) {
+      var rule = element.getAttribute('data-shown-when').split('=');
+      element.hidden = fieldValue(scope, rule[0]) !== rule[1];
+      if (element.tagName === 'FIELDSET') element.disabled = element.hidden;
+    });
+  }
+
+  // The pictures that follow a field (the cover of a book, the drawing of a tag).
+  function showPictures(scope) {
+    scope.querySelectorAll('img[data-picture-of]').forEach(function (picture) {
+      var value = fieldValue(scope, picture.getAttribute('data-picture-of'));
+      if (value) picture.src = picture.getAttribute('data-picture-src').replace('{}', encodeURIComponent(value));
+    });
+  }
+
+  function prepareFields(scope) {
+    updateShown(scope);
+    showPictures(scope);
+  }
+
+  // A card that asks a service whether its state changed (Mastodon: the account): reloaded
+  // if so; a failure is shown in the card.
+  function checkCard(card, url) {
+    request('GET', url).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (answer) {
+        var result = answer.result;
+        if ((answer.status === 'ok' && result === 'updated') ||
+            (answer.status === 'error' && (result === 'unauthorized' || result === 'not_found'))) {
+          return loadCard(card);
+        }
+        if (answer.status !== 'ok') showCardError(card, answer.message || pageText('server-error'));
+      });
+    }).catch(function (failure) { showCardError(card, failure.message); });
+  }
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form.matches('form[data-card-form]')) return;
+    event.preventDefault();
+    var card = cardOf(form);
+    // null when sent by requestSubmit() (a switch that saves).
+    var submitter = event.submitter;
+    var button = submitter || form.querySelector('[type="submit"]');
+    confirmed(form, button).then(function (yes) {
+      if (!yes) return;
+      var fields = formFields(form, submitter);
+      if (form.hasAttribute('data-action')) fields.set('action', form.getAttribute('data-action'));
+      // The address of this page, for a service that sends the browser back here.
+      var here = form.querySelector('input[data-location]');
+      if (here) fields.set(here.name, window.location.href);
+      var body = fields;
+      if (form.getAttribute('data-encoding') === 'json') {
+        body = {};
+        fields.forEach(function (value, name) { if (name !== 'csrfmiddlewaretoken') body[name] = value; });
+      }
+      var url = form.getAttribute('action') || card.getAttribute('data-card');
+      var method = form.getAttribute('data-method') || 'POST';
+      return sendCard(card, method, url, body, button)
+        .then(function (answer) {
+          // An answer that sends the browser elsewhere (Mastodon: its login page).
+          var next = answer && answer.request_url;
+          if (typeof next === 'string' && /^https?:\/\//.test(next)) window.location.assign(next);
+        });
+    });
+  });
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-action], button[data-reload], button[data-fill], button[data-set]');
+    if (!button || !cardOf(button)) return;
+    var card = cardOf(button);
+    if (button.hasAttribute('data-reload')) {
+      loadCard(card);
+    } else if (button.hasAttribute('data-fill')) {
+      fillForm(card, button);
+    } else if (button.hasAttribute('data-set')) {
+      var target = card.querySelector('[name="' + button.getAttribute('data-set') + '"]');
+      if (target) target.value = button.getAttribute('data-value');
+    } else {
+      event.preventDefault();
+      confirmed(button).then(function (yes) {
+        if (!yes) return;
+        var form = button.form;
+        var fields = formFields(form);
+        fields.set('action', button.getAttribute('data-action'));
+        if (button.hasAttribute('data-id')) fields.set('id', button.getAttribute('data-id'));
+        sendCard(card, 'POST', (form && form.getAttribute('action')) || card.getAttribute('data-card'), fields, button);
+      });
+    }
+  });
+
+  // The switch of a summary turns the service on or off without opening its line.
+  document.addEventListener('click', function (event) {
+    var toggle = event.target.closest('summary .switch');
+    if (!toggle) return;
+    event.preventDefault();
+    var input = toggle.querySelector('input');
+    input.checked = !input.checked;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  document.addEventListener('change', function (event) {
+    var field = event.target;
+    var scope = scopeOf(field);
+    if (scope) prepareFields(scope);
+    var card = cardOf(field);
+    if (!card) return;
+    if (field.hasAttribute('data-autosave') && field.form) {
+      field.form.requestSubmit();
+    } else if (field.matches('select[data-action]')) {
+      var fields = formFields(null);
+      fields.set('action', field.getAttribute('data-action'));
+      if (field.hasAttribute('data-id')) fields.set('id', field.getAttribute('data-id'));
+      fields.set(field.name, field.value);
+      sendCard(card, 'POST', card.getAttribute('data-card'), fields, null);
+    }
+  });
+
+  document.addEventListener('input', function (event) {
+    var card = cardOf(event.target);
+    if (!card) return;
+    card.querySelectorAll('[data-count-of="' + event.target.name + '"]').forEach(function (counter) {
+      counter.textContent = event.target.value.length;
+    });
+    if (event.target.hasAttribute('data-place-search')) searchPlaces(card, event.target);
+  });
+
+  // The edit button of a list (birthdays): fills the form with its record (data-fill, JSON of
+  // the fields), and shows what only an edition shows ([data-editing]).
+  function fillForm(card, button) {
+    var record = JSON.parse(button.getAttribute('data-fill'));
+    var form = card.querySelector('form[data-fills]');
+    if (!form) return;
+    Object.keys(record).forEach(function (name) {
+      var value = String(record[name]);
+      form.querySelectorAll('[name="' + name + '"]').forEach(function (field) {
+        if (field.type === 'checkbox') field.checked = value === field.value;
+        else if (field.type === 'radio') field.checked = field.value === value;
+        else field.value = value;
+      });
+    });
+    form.querySelectorAll('[data-editing]').forEach(function (element) { element.hidden = false; });
+    form.querySelectorAll('[data-adding]').forEach(function (element) { element.hidden = true; });
+    updateShown(card);
+    var first = form.querySelector('input:not([type="hidden"])');
+    if (first) first.focus();
+  }
+
+  // The search of a place (weather): the names found fill the <datalist> of the field; the
+  // place chosen goes, as Météo-France describes it, in the hidden field it names.
+  var placeTimer;
+  function searchPlaces(card, input) {
+    var list = document.getElementById(input.getAttribute('list'));
+    var chosen = card.querySelector('[name="' + input.getAttribute('data-place-search') + '"]');
+    if (!list || !chosen) return;   // a card without its list or its hidden field
+    var known = input.places || {};
+    chosen.value = known[input.value] || '';
+    clearTimeout(placeTimer);
+    if (input.value.length < 2 || known[input.value]) return;
+    placeTimer = setTimeout(function () {
+      var url = card.getAttribute('data-card') + '?q=' + encodeURIComponent(input.value);
+      request('GET', url).then(acceptedAnswer).then(function (places) {
+        input.places = {};
+        list.textContent = '';
+        places.forEach(function (place) {
+          input.places[place.text] = place.value;
+          var option = document.createElement('option');
+          option.value = place.text;
+          list.appendChild(option);
+        });
+        chosen.value = input.places[input.value] || '';
+      }).catch(function (failure) { showCardError(card, failure.message); });
+    }, 300);
+  }
+
+  function loadCards() {
+    document.querySelectorAll('[data-card][data-pending]').forEach(loadCard);
+    document.querySelectorAll('[data-card]:not([data-pending])').forEach(prepare);
+  }
+
+  // ---------- Buttons that act (outside cards) ----------
+  //   button[data-post="url"] / [data-put="url"]: the request (data-body: a form, urlencoded),
+  //   then data-done in a toast, or the page reloaded (data-then="reload"). data-confirm asks.
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-post], button[data-put]');
+    if (!button) return;
+    var method = button.hasAttribute('data-post') ? 'POST' : 'PUT';
+    var url = button.getAttribute(method === 'POST' ? 'data-post' : 'data-put');
+    confirmed(button).then(function (yes) {
+      if (!yes) return;
+      busy(button, true);
+      var body = new URLSearchParams(button.getAttribute('data-body') || '');
+      request(method, url, body).then(checkedAnswer).then(function () {
+        if (button.getAttribute('data-then') === 'reload') location.reload();
+        else if (button.hasAttribute('data-done')) notify(button.getAttribute('data-done'));
+      }).catch(function (failure) {
+        notify(failure.message, true);
+      }).then(function () { busy(button, false); });
+    });
+  });
+
+  // ---------- Menu badges ----------
+
+  function updateBadges() {
+    var upgrade = document.getElementById('badge-upgrade');
+    if (upgrade) {
+      request('GET', '/upgrade/status').then(acceptedAnswer).then(function (answer) {
+        if (answer.status === 'ok') {
+          if (!answer.newer) return;
+          upgrade.textContent = answer.latest;
+          upgrade.title = pageText('upgrade-available');
+        } else {
+          upgrade.textContent = '!';
+          upgrade.classList.add('warn');
+          upgrade.title = answer.message || pageText('releases-unknown');
+        }
+        upgrade.hidden = false;
+      }).catch(function () { /* the menu stays as it is */ });
+    }
+    var services = document.getElementById('badge-services');
+    if (services) {
+      request('GET', '/services/status').then(acceptedAnswer).then(function (answer) {
+        if (!answer.problems) return;
+        services.textContent = answer.problems;
+        services.title = pageText('service-problem');
+        services.classList.add('warn');
+        services.hidden = false;
+      }).catch(function () { /* the menu stays as it is */ });
+    }
+  }
+
+  // ---------- Rabbit page: state, sleep, volume, sounds ----------
+
+  // The ears of the drawing at their positions (17 per turn, as the Choreographies page).
+  function drawEars(drawing, ears, asleep) {
+    ['left', 'right'].forEach(function (side, index) {
+      var ear = drawing.querySelector('[data-ear="' + side + '"]');
+      if (!ear) return;
+      var position = ears ? ears[index] : null;
+      var angle = position === null || position === undefined ? (asleep ? 70 : 0) : position * 360 / 17;
+      ear.style.transform = 'rotate(' + (side === 'left' ? -angle : angle) + 'deg)';
+    });
+  }
+
+  // The drawing: awake or not, its ears.
+  function drawRabbit(panel, state) {
+    var drawing = panel.querySelector('svg.rabbit');
+    drawing.classList.toggle('awake', state.known && !state.asleep);
+    drawing.setAttribute('aria-label', state.description);
+    drawEars(drawing, state.ears, state.asleep);
+  }
+
+  // The state, as the server renders it at first (index.html), and the drawing.
+  function showRabbitState(panel, state) {
+    drawRabbit(panel, state);
+    var light = panel.querySelector('.light');
+    light.classList.toggle('asleep', state.asleep);
+    light.classList.toggle('unknown', !state.known);
+    panel.querySelector('[data-state-label]').textContent = state.label;
+    var ears = panel.querySelector('[data-ears]');
+    if (ears) ears.textContent = state.ears ? state.ears.join(' · ') : '—';
+    var sleep = panel.querySelector('[data-sleep]');
+    if (sleep) {
+      sleep.hidden = !state.known;
+      sleep.setAttribute('data-sleep', state.asleep ? 'false' : 'true');
+      sleep.textContent = sleep.getAttribute(state.asleep ? 'data-wake-label' : 'data-sleep-label');
+    }
+  }
+
+  function setUpRabbitPanel() {
+    var panel = document.getElementById('rabbit-status');
+    if (!panel) return;
+    var refresh = function () {
+      request('GET', '/nabz/state').then(checkedAnswer)
+        .then(function (state) { showRabbitState(panel, state); })
+        .catch(function () { /* keeps the state shown */ });
+    };
+    // The server rendered the texts; the drawing is drawn here.
+    var initial = panel.getAttribute('data-state');
+    if (initial) {
+      try {
+        drawRabbit(panel, JSON.parse(initial));
+      } catch (error) { /* no drawing: the texts of the server stay */ }
+    }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    var sleep = panel.querySelector('[data-sleep]');
+    if (sleep) {
+      sleep.addEventListener('click', function () {
+        busy(sleep, true);
+        request('POST', '/nabz/sleep', { asleep: sleep.getAttribute('data-sleep') === 'true' })
+          .then(checkedAnswer).then(function (state) { showRabbitState(panel, state); })
+          .catch(function (failure) { notify(failure.message, true); })
+          .then(function () { busy(sleep, false); });
+      });
+    }
+  }
+
+  function setUpVolume() {
+    var slider = document.getElementById('volume');
+    if (!slider) return;
+    var show = function (volume) {
+      document.querySelectorAll('#volume-value, [data-volume-shown]').forEach(function (shown) {
+        shown.textContent = volume + ' %';
+      });
+    };
+    var timer;
+    request('GET', '/nabz/volume').then(checkedAnswer).then(function (answer) {
+      slider.value = answer.volume;
+      show(answer.volume);
+      slider.disabled = false;
+    }).catch(function () {
+      // The tool of the volume does not answer: said quietly, in words.
+      var shown = document.getElementById('volume-value');
+      if (shown) {
+        shown.textContent = pageText('volume-unavailable');
+        shown.className = 'note';
+      }
+      document.querySelectorAll('[data-volume-shown]').forEach(function (measure) { measure.textContent = '—'; });
+    });
+    slider.addEventListener('input', function () {
+      show(slider.value);
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        request('POST', '/nabz/volume', { volume: parseInt(slider.value, 10) }).then(checkedAnswer)
+          .then(function (answer) { show(answer.volume); })
+          .catch(function (failure) { notify(failure.message, true); });
+      }, 450);
+    });
+    var test = document.getElementById('volume-test');
+    if (test) test.addEventListener('click', function () { playSound({ folder: 'nabsurprised' }, test); });
+  }
+
+  function playSound(body, button) {
+    busy(button, true);
+    request('POST', '/nabz/sounds/play', body).then(checkedAnswer)
+      // A function: a "$" in the name of the sound is not a pattern of replace().
+      .then(function (answer) { notify(pageText('playing').replace('%(sound)s', function () { return answer.sound; })); })
+      .catch(function (failure) { notify(failure.message, true); })
+      .then(function () { busy(button, false); });
+  }
+
+  function setUpSounds() {
+    var folders = document.getElementById('sound-folders');
+    if (!folders) return;
+    var list = document.getElementById('sound-list');
+    var random = document.getElementById('sound-random');
+    request('GET', '/nabz/sounds').then(checkedAnswer).then(function (answer) {
+      answer.folders.forEach(function (folder) {
+        var option = document.createElement('option');
+        option.value = folder.folder;
+        option.textContent = folder.folder + ' (' + folder.count + ')';
+        folders.appendChild(option);
+      });
+      folders.disabled = false;
+    }).catch(function (failure) { notify(failure.message, true); });
+    folders.addEventListener('change', function () {
+      list.textContent = '';
+      random.disabled = !folders.value;
+      if (!folders.value) return;
+      request('GET', '/nabz/sounds?folder=' + encodeURIComponent(folders.value)).then(checkedAnswer).then(function (answer) {
+        // 300 buttons at most: more would be slow on an old phone.
+        answer.sounds.slice(0, 300).forEach(function (sound) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn small';
+          button.textContent = sound.split('/').pop();
+          button.addEventListener('click', function () { playSound({ sound: sound }, button); });
+          list.appendChild(button);
+        });
+      }).catch(function (failure) { notify(failure.message, true); });
+    });
+    random.addEventListener('click', function () {
+      if (folders.value) playSound({ folder: folders.value }, random);
+    });
+  }
+
+  // ---------- NFC tags page ----------
+  // Read a tag (POST /rfid/read: the next tag put on the nose), show what it holds, load the
+  // rows of its application (GET <data-url of the application>?data=…&uid=…), then write it:
+  // the application turns its rows into the data of the tag (POST to the same address,
+  // {"data": …}), and /rfid/write writes tech, uid, picture, app and data. A tag that cannot
+  // be written is remembered by the rabbit instead (/rfid/remember, /rfid/forget). The
+  // answers of read, write and remember: {"status": "ok" | "timeout" | "error", "message"}.
+
+  function setUpTags() {
+    var section = document.getElementById('tag');
+    var readButton = section && section.querySelector('[data-tag-read]');
+    if (!readButton) return;
+    var sectionText = function (name) { return pageText(name, section); };
+    var details = section.querySelector('[data-tag]');
+    var form = document.getElementById('tag-form');
+    var appForm = document.getElementById('tag-app-form');
+    var appChoice = form.elements.app;
+    var writeButton = section.querySelector('[data-tag-write]');
+    var rememberButton = section.querySelector('[data-tag-remember]');
+    var forgetButton = section.querySelector('[data-tag-forget]');
+    var foreignData = false;
+    var locked = false;   // a locked tag: read, never written
+    var ready = false;    // the rows of the application are there
+    var appLoads = 0;
+
+    prepareFields(section);
+
+    // Shows the messages named (with their text, if given), hides the others.
+    function show(messages) {
+      section.querySelectorAll('[data-message]').forEach(function (slot) {
+        var name = slot.getAttribute('data-message');
+        slot.hidden = !(name in messages);
+        if (typeof messages[name] === 'string') slot.textContent = messages[name];
+      });
+    }
+
+    // Write and Remember wait for the rows of the application: sent before, the tag would
+    // get nothing (or a default) instead of what is chosen.
+    function setAppReady(loaded) {
+      ready = loaded;
+      writeButton.disabled = !ready || locked;
+      rememberButton.disabled = !ready;
+    }
+
+    // The rows of the application chosen, with the data of the tag.
+    function loadApp(data) {
+      var url = appChoice.selectedOptions[0].getAttribute('data-url');
+      var load = ++appLoads;
+      appForm.textContent = '';
+      setAppReady(!url);
+      if (!url) return;
+      var query = new URLSearchParams({ data: data || '', uid: form.elements.uid.value });
+      request('GET', url + '?' + query).then(accepted).then(function (response) {
+        return response.text();
+      }).then(function (html) {
+        if (load !== appLoads) return;   // another application was chosen meanwhile
+        var template = document.createElement('template');
+        template.innerHTML = html;       // a fragment of the server, its values escaped
+        appForm.replaceChildren(template.content);
+        prepareFields(section);
+        setAppReady(true);
+      }).catch(function (error) {
+        if (load === appLoads) show({ 'write-error': error.message });
+      });
+    }
+
+    function showTag(tag) {
+      var writable = ['formatted', 'empty', 'foreign-data'].indexOf(tag.support) >= 0;
+      var picture = form.querySelector('#tag-picture option[value="' + Number(tag.picture) + '"]');
+      var app = tag.app && Array.prototype.find.call(appChoice.options, function (option) { return option.value === tag.app; });
+      form.elements.tech.value = tag.tech || '';
+      form.elements.uid.value = tag.uid || '';
+      section.querySelector('[data-tag-tech]').textContent = tag.tech || '—';
+      section.querySelector('[data-tag-uid]').textContent = tag.uid || '—';
+      var status = !writable || tag.locked ? sectionText('not-writable') :
+        tag.support === 'foreign-data' ? sectionText('foreign') : sectionText('supported');
+      if (tag.remembered) status += ' – ' + sectionText('remembered');
+      section.querySelector('[data-tag-status]').textContent = status;
+      form.elements.picture.value = picture ? picture.value : '255';
+      appChoice.value = app ? app.value : '255';
+      foreignData = tag.support === 'foreign-data';
+      locked = Boolean(tag.locked);
+      writeButton.hidden = !writable;
+      rememberButton.hidden = false;
+      loadApp(tag.data);
+      forgetButton.hidden = !tag.remembered;
+      show(writable && !tag.locked ? {} : { 'remember-help': true });
+      details.hidden = false;
+      prepareFields(section);
+    }
+
+    function read() {
+      show({});
+      details.hidden = true;
+      busy(readButton, true);
+      request('POST', '/rfid/read').then(acceptedAnswer).then(function (answer) {
+        if (answer.status === 'ok') {
+          readButton.textContent = readButton.getAttribute('data-label-again');
+          readButton.classList.remove('primary');
+          section.querySelector('[data-help="read"]').hidden = true;
+          section.querySelector('[data-help="write"]').hidden = false;
+          showTag(answer.event);
+        } else if (answer.status === 'timeout') {
+          show({ 'read-timeout': true });
+        } else if (answer.status === 'error') {
+          show({ 'read-error': answer.message || sectionText('server-error') });
+        } else {
+          show({ 'read-error': sectionText('unknown-response') + answer.status });
+        }
+      }).catch(function (error) {
+        show({ 'read-error': error.message });
+      }).then(function () { busy(readButton, false); });
+    }
+
+    // The data of the tag, as its application makes it from its rows ('' without one).
+    function appData() {
+      var url = appChoice.selectedOptions[0].getAttribute('data-url');
+      if (!url) return Promise.resolve('');
+      return request('POST', url, formFields(appForm)).then(checkedAnswer).then(function (answer) {
+        return answer.data;
+      });
+    }
+
+    // Sends the tag to `url` (write or remember), its data made first by its application.
+    function send(url, button) {
+      busy(button, true);
+      readButton.disabled = true;
+      return appData().then(function (data) {
+        form.elements.data.value = data;
+        return request('POST', url, formFields(form)).then(acceptedAnswer);
+      }).catch(function (error) {
+        return { status: 'error', message: error.message };
+      }).then(function (answer) {
+        busy(button, false);
+        setAppReady(ready);   // busy() enabled it, even on a locked tag
+        readButton.disabled = false;
+        return answer;
+      });
+    }
+
+    function write() {
+      show({});
+      send('/rfid/write', writeButton).then(function (answer) {
+        if (answer.status === 'ok') show({ 'write-ok': true });
+        else if (answer.status === 'timeout') show({ 'write-timeout': true });
+        else if (answer.status === 'error') show({ 'write-error': answer.message || sectionText('server-error') });
+        else show({ 'write-error': sectionText('unknown-response') + answer.status });
+      });
+    }
+
+    function remember() {
+      show({});
+      send('/rfid/remember', rememberButton).then(function (answer) {
+        if (answer.status === 'ok') {
+          forgetButton.hidden = false;
+          show({ 'remember-ok': sectionText('remember-ok') });
+        } else {
+          show({ 'remember-error': answer.message || sectionText('server-error') });
+        }
+      });
+    }
+
+    function forget() {
+      show({});
+      busy(forgetButton, true);
+      request('POST', '/rfid/forget', new URLSearchParams({ uid: form.elements.uid.value })).then(checkedAnswer).then(function () {
+        forgetButton.hidden = true;
+        show({ 'remember-ok': sectionText('forget-ok') });
+      }).catch(function (error) {
+        show({ 'remember-error': error.message });
+      }).then(function () { busy(forgetButton, false); });
+    }
+
+    readButton.addEventListener('click', read);
+    appChoice.addEventListener('change', function () { loadApp(''); });
+    writeButton.addEventListener('click', function () {
+      var asked = foreignData ? confirmAction(sectionText('foreign-question'), writeButton.textContent.trim(), sectionText('foreign-note')) : Promise.resolve(true);
+      asked.then(function (yes) { if (yes) write(); });
+    });
+    rememberButton.addEventListener('click', remember);
+    forgetButton.addEventListener('click', forget);
+  }
+
+  // ---------- System page: the upgrade ----------
+
+  function setUpUpgrade() {
+    var start = document.getElementById('upgrade-start');
+    var dialog = document.getElementById('upgrade-dialog');
+    if (!start || !dialog) return;
+    var status = dialog.querySelector('[data-upgrade-status]');
+    var bar = dialog.querySelector('.progress');
+    // "Step - 2/7": the step, and the bar at 2/7.
+    function report(message) {
+      var step = /(.+) - ([0-9]+)\/([0-9]+)$/.exec(message);
+      status.textContent = step ? step[1] : message;
+      bar.classList.toggle('indeterminate', !step);
+      bar.firstElementChild.style.width = step ? (100 * step[2] / step[3]) + '%' : '';
+    }
+    // The interface restarts during the upgrade: failed requests are expected.
+    function follow() {
+      request('GET', '/upgrade/now').then(acceptedAnswer).then(function (answer) {
+        if (answer.status === 'done') {
+          report(dialog.getAttribute('data-done'));
+          setTimeout(function () { location.reload(); }, 2000);
+        } else if (answer.status === 'error') {
+          // nabz-upgrade went back to the installed version: its last line says so.
+          report(answer.message || dialog.getAttribute('data-failed'));
+          bar.classList.add('failed');
+        } else {
+          // 'starting': systemd has not run it yet, nothing new to show.
+          if (answer.status === 'ok') report(answer.message);
+          setTimeout(follow, 1000);
+        }
+      }).catch(function () {
+        report(dialog.getAttribute('data-restarting'));
+        setTimeout(follow, 5000);
+      });
+    }
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); });
+    start.addEventListener('click', function () {
+      confirmed(start).then(function (yes) {
+        if (!yes) return;
+        busy(start, true);
+        dialog.showModal();
+        request('POST', '/upgrade/now').then(checkedAnswer).then(function () {
+          setTimeout(follow, 1000);
+        }).catch(function (failure) {
+          if (failure.network) {
+            // The interface out of reach: it may be restarting for the upgrade.
+            report(failure.message);
+            setTimeout(follow, 5000);
+          } else {
+            // Refused (a backup running, sudo): nothing started.
+            dialog.close();
+            busy(start, false);
+            notify(failure.message, true);
+          }
+        });
+      });
+    });
+  }
+
+  // ---------- Start ----------
+
+  function start() {
+    forgetRefusal();
+    applyTheme(currentTheme());
+    setUpThemeChoice();
+    updateBadges();
+    loadCards();
+    setUpRabbitPanel();
+    setUpVolume();
+    setUpSounds();
+    setUpTags();
+    setUpUpgrade();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+
+  // For the scripts of the pages (Micro, Choreographies).
+  window.nabz = { request: request, checkedAnswer: checkedAnswer, pageText: pageText };
 })();

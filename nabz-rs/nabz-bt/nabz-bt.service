@@ -1,0 +1,61 @@
+# nabz-bt : le seul programme de nabz qui touche la puce Bluetooth (présence des téléphones,
+# ligne Accueil par le téléphone). Démarré à la demande par nabz-bt.socket, il s'arrête de
+# lui-même après 10 min sans question. Pas de section [Install] : c'est la socket qui est
+# activée.
+#
+# Moindre privilège : le contrôleur est allumé (HCIDEVUP, CAP_NET_ADMIN) par « nabz-bt up »,
+# lancé en root par systemd juste avant (« + » : sans les restrictions de l'unité ; « - » : un
+# échec, contrôleur absent, n'empêche pas le démarrage, le démon répond alors
+# « no-controller »). Le démon, lui, ne garde qu'une capacité, CAP_NET_RAW (socket HCI brute et
+# ses commandes), sous un utilisateur dynamique ; familles de sockets AF_UNIX (la socket de
+# systemd) et AF_BLUETOOTH. S'il trouve le contrôleur éteint, il s'arrête : la question
+# suivante le relance, après un nouveau « nabz-bt up ». Pas de PrivateNetwork ni de
+# PrivateUsers : le Bluetooth n'existe que dans l'espace de noms réseau initial, et les
+# capacités doivent valoir hors d'un espace de noms d'utilisateurs.
+[Unit]
+Description=Nabaztag Bluetooth presence (nabz-bt)
+Requires=nabz-bt.socket
+# La puce est attachée par hciuart (pi-bluetooth) ; sans elle, nabz-bt répond « no-controller ».
+After=nabz-bt.socket hciuart.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStartPre=-+/opt/nabz/bin/nabz-bt up
+ExecStart=/opt/nabz/bin/nabz-bt
+# Arrêt pour inactivité ou contrôleur éteint : sortie normale, pas de redémarrage ; la
+# question suivante le relance.
+Restart=on-failure
+RestartSec=10
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+InaccessiblePaths=-/run/postgresql -/var/run/postgresql -/run/dbus -/var/run/dbus
+MemoryMax=16M
+TasksMax=4
+TimeoutStopSec=10s

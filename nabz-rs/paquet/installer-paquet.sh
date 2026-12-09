@@ -53,6 +53,11 @@
 # (tagtagtag-mixerd, hors de ce dépôt) existe, appartient à root et n'est modifiable que par
 # root, son dossier aussi ; sinon elle est retirée.
 #
+# nabz-bt (présence Bluetooth, ligne Accueil par le téléphone) : binaire, unités (socket et
+# service) et /opt/nabz/share/nabz-bt (activer-bluetooth.sh et sa règle udev). Rien n'est activé
+# ni démarré : le Bluetooth se prépare à la main, une fois (activer-bluetooth.sh, qui active la
+# socket). La ligne seule ne réveille jamais la puce sans lui.
+#
 # nabz-wifi : binaire, unité, et /opt/nabz/share/nabz-wifi (bascule.sh, configuration par
 # défaut). Rien n'est activé ni démarré : la bascule de comitup à nabz-wifi se fait à la main
 # (bascule.sh activer). /etc/nabz-wifi.conf (mode 600 : elle peut contenir ap_password) n'est
@@ -289,7 +294,7 @@ relancer() {
         $SYSTEMD_RUN --unit=nabz-relance-nabblockly --collect \
           --description="Nabaztag: start NabBlockly once the upgrade is over" \
           flock "$VERROU" systemctl start --no-block nabblockly.service ||
-          echo "NabBlockly ne sera pas relancé : à relancer depuis la page Services" >&2
+          echo "NabBlockly ne sera pas relancé : à relancer depuis la page Connexions" >&2
         ;;
       *)
         $SYSTEMCTL start --no-block "$unite" ||
@@ -387,6 +392,7 @@ destinations() {
   if [ -d "$paquet/share/kws" ]; then echo "share/kws /opt/nabz/share/kws -"; fi
   echo "share/nabz-upgrade /opt/nabz/share/nabz-upgrade -"
   echo "share/nabz-wifi /opt/nabz/share/nabz-wifi -"
+  echo "share/nabz-bt /opt/nabz/share/nabz-bt -"
   echo "share/nabz-wifi/nabz-wifi.conf /etc/nabz-wifi.conf 600 si-absente"
   # Le resolv.conf des services tiers (monté par leur unité : sans lui, ils ne démarrent pas).
   echo "share/applis /opt/nabz/share/applis -"

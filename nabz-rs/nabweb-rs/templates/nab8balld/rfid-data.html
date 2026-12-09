@@ -1,17 +1,18 @@
-{#- Port of nab8balld/templates/nab8balld/rfid-data.html. #}
-<div class="form-group row">
-  <label for="8ballLanguage" class="col-sm-2 col-form-label">{{ lang.t("Language") }}</label>
-  <div class="col-sm-6">
-    <select class="form-control form-control-sm" id="8ballLanguage" name="lang">
+{#- The data of a tag of the magic 8 ball (NFC tags page): its language. Rows of settings,
+    put in the page by nabz.js (pynab: nab8balld/templates/nab8balld/rfid-data.html). #}
+<div class="setting">
+  <div><label for="nab8balld_lang">{{ lang.t("Language") }}</label></div>
+  <div class="field">
+    <select id="nab8balld_lang" name="lang">
       <option value="default"{% if tag_lang == "default" %} selected{% endif %}>{{ lang.t("Nabaztag's current language") }}</option>
       <option value="fr_FR"{% if tag_lang == "fr_FR" %} selected{% endif %}>{{ lang.t("French") }}</option>
       <option value="de_DE"{% if tag_lang == "de_DE" %} selected{% endif %}>{{ lang.t("German") }}</option>
       <option value="en_US"{% if tag_lang == "en_US" %} selected{% endif %}>{{ lang.t("U.S. English") }}</option>
       <option value="en_GB"{% if tag_lang == "en_GB" %} selected{% endif %}>{{ lang.t("British English") }}</option>
       <option value="es_ES"{% if tag_lang == "es_ES" %} selected{% endif %}>{{ lang.t("Spanish") }}</option>
-      <!-- N/A <option value="it_IT"{% if tag_lang == "it_IT" %} selected{% endif %}>{{ lang.t("Italian") }}</option> -->
-      <!-- N/A <option value="ja_JP"{% if tag_lang == "ja_JP" %} selected{% endif %}>{{ lang.t("Japanese") }}</option> -->
-      <!-- N/A <option value="pt_BR"{% if tag_lang == "pt_BR" %} selected{% endif %}>{{ lang.t("Brazilian Portuguese") }}</option> -->
+      <option value="it_IT"{% if tag_lang == "it_IT" %} selected{% endif %}>{{ lang.t("Italian") }}</option>
+      <option value="ja_JP"{% if tag_lang == "ja_JP" %} selected{% endif %}>{{ lang.t("Japanese") }}</option>
+      <option value="pt_BR"{% if tag_lang == "pt_BR" %} selected{% endif %}>{{ lang.t("Brazilian Portuguese") }}</option>
     </select>
   </div>
 </div>

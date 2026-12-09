@@ -68,6 +68,15 @@ pub async fn read(State(app): State<Arc<App>>) -> Response {
     axum::Json(body).into_response()
 }
 
+/// A form of the page without its fields: 400, said in the language of
+/// the rabbit.
+async fn missing_arguments(app: &App) -> Response {
+    json_error(
+        StatusCode::BAD_REQUEST,
+        page_lang(app).await.t("Missing arguments."),
+    )
+}
+
 /// POST `tech`, `uid`, `picture`, `app`, `data`: writes the tag.
 pub async fn write(
     State(app): State<Arc<App>>,
@@ -77,7 +86,7 @@ pub async fn write(
     let (Some(tech), Some(uid), Some(picture), Some(application)) =
         (field("tech"), field("uid"), field("picture"), field("app"))
     else {
-        return json_error(StatusCode::BAD_REQUEST, "Missing arguments.");
+        return missing_arguments(&app).await;
     };
     let data = field("data").unwrap_or_default();
     let Ok(number) = picture.trim().parse::<i64>() else {
@@ -137,16 +146,15 @@ async fn change_remembered(
     let lang = page_lang(app).await;
     let _changing = app.remembered_tags.lock().await;
     let Some(mut tags) = remembered(app).await else {
-        return axum::Json(json!({"status": "error", "message": lang.gettext(UNREADABLE)}))
+        return axum::Json(json!({"status": "error", "message": lang.t(UNREADABLE)}))
             .into_response();
     };
     if let Err(message) = change(&mut tags) {
-        return axum::Json(json!({"status": "error", "message": lang.gettext(message)}))
-            .into_response();
+        return axum::Json(json!({"status": "error", "message": lang.t(message)})).into_response();
     }
     // Never a file that nabd-rs would refuse whole.
     let Some(text) = tags.to_file() else {
-        return axum::Json(json!({"status": "error", "message": lang.gettext(TOO_LARGE)}))
+        return axum::Json(json!({"status": "error", "message": lang.t(TOO_LARGE)}))
             .into_response();
     };
     let written = write_whole(app.settings.data_dir.join(nabtags::FILE), text).await;
@@ -154,8 +162,7 @@ async fn change_remembered(
         Ok(()) => axum::Json(json!({"status": "ok"})).into_response(),
         Err(error) => {
             tracing::warn!(%error, "remembered tags not written");
-            axum::Json(json!({"status": "error", "message": lang.gettext(NOT_WRITTEN)}))
-                .into_response()
+            axum::Json(json!({"status": "error", "message": lang.t(NOT_WRITTEN)})).into_response()
         }
     }
 }
@@ -170,7 +177,7 @@ pub async fn remember(
     let (Some(uid), Some(picture), Some(application)) =
         (field("uid"), field("picture"), field("app"))
     else {
-        return json_error(StatusCode::BAD_REQUEST, "Missing arguments.");
+        return missing_arguments(&app).await;
     };
     if !nabtags::valid_uid(uid) {
         return json_error(StatusCode::BAD_REQUEST, "uid: missing or invalid");
@@ -229,7 +236,7 @@ pub async fn forget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{TestApp, body_json};
+    use crate::app::tests::{TestApp, body_json, body_text};
     use crate::nabd::tests::{fake_nabd, scripted_nabd};
     use axum::body::Body;
 
@@ -268,7 +275,8 @@ mod tests {
         );
         let missing = test.send(form("tech=st25tb&uid=1")?).await?;
         assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(body_json(missing).await?["message"], "Missing arguments.");
+        // No database: the default language of the rabbit, French.
+        assert_eq!(body_json(missing).await?["message"], "Arguments manquants.");
         let not_number = test.send(form("tech=a&uid=1&picture=x&app=255")?).await?;
         assert_eq!(body_json(not_number).await?["message"], "picture: a number");
 
@@ -279,6 +287,60 @@ mod tests {
             body_json(busy.send(read).await?).await?,
             json!({"status": "error", "message": "Nabaztag is busy (asleep)"})
         );
+        Ok(())
+    }
+
+    /// The page, without library: the reader detected, the applications to
+    /// choose (each with the address of its rows), the card to shut the
+    /// rabbit down, in French; no reader: said, the button disabled.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn page_of_the_tags() -> anyhow::Result<()> {
+        let gestalt = |rfid: bool| json!({"type": "response", "status": "ok", "state": "idle", "hardware": {"rfid": rfid}});
+        let (address, _packets) = fake_nabd("idle", Some(gestalt(true))).await?;
+        let test = TestApp::with_database(|settings| settings.nabd = address).await?;
+        let page = body_text(test.get("/rfid/").await?).await?;
+        assert!(page.contains("<title>Tags NFC · nabz</title>"), "{page}");
+        assert!(page.contains("<button type=\"button\" class=\"btn primary\" data-tag-read data-label-again=\"Lire un autre tag\">Lire un tag</button>"), "{page}");
+        assert!(
+            page.contains("<option value=\"nabradio\" data-url=\"/nabradio/rfid-data\">"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<option value=\"nabshutdown\" data-url=\"/nabshutdown/rfid-data\">"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<option value=\"255\" data-url=\"\">"),
+            "{page}"
+        );
+        assert!(page.contains("Éteindre le lapin avec un tag"), "{page}");
+        // The application of the list, not a webhook to type.
+        assert!(
+            page.contains("l'application <b>Éteindre le lapin</b>"),
+            "{page}"
+        );
+        assert!(!page.contains("/nabz/shutdown"), "{page}");
+        for old in [
+            "jquery",
+            "bootstrap",
+            "popper",
+            "nabz-outils",
+            "data-dismiss",
+        ] {
+            assert!(!page.to_lowercase().contains(old), "{old}: {page}");
+        }
+        // The theme before the first paint, and nabz.js: no script of its own.
+        assert_eq!(page.matches("<script").count(), 2, "{page}");
+
+        let (address, _packets) = fake_nabd("idle", Some(gestalt(false))).await?;
+        let test = TestApp::with_database(|settings| settings.nabd = address).await?;
+        let page = body_text(test.get("/rfid/").await?).await?;
+        assert!(
+            page.contains("data-label-again=\"Lire un autre tag\" disabled>"),
+            "{page}"
+        );
+        assert!(!page.contains("data-help=\"read\""), "{page}");
         Ok(())
     }
 

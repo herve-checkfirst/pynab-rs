@@ -3,7 +3,7 @@
 # Le protocole du mariage par Mastodon
 
 Deux lapins se marient par messages privés sur Mastodon, puis chacun reproduit les mouvements
-d'oreilles de l'autre (page Services, carte Mastodon). C'est le protocole de pynab
+d'oreilles de l'autre (page Services, famille Messages, ligne Mastodon). C'est le protocole de pynab
 (`nabmastodond`), gardé tel quel pour qu'un lapin sous nabz puisse se marier avec un lapin
 encore sous pynab : nabz l'implémente dans `nabz-rs/src/services/mastodon.rs`. Les messages
 finissent par l'adresse du projet pynab : elle fait partie du protocole et ne doit pas changer.

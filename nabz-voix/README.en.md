@@ -107,7 +107,7 @@ its `MODEL_CARD` and the licence of its dataset). To use another one: put its `.
    ```
    docker exec nabz-voix nabz-voix code --nom "Lapin de Léa"
    ```
-2. On the rabbit, **Messages** card of the Services page: the server address, the code, then
+2. On the rabbit, **Messages** row of the Services page: the server address, the code, then
    **Enrol**.
 3. The rabbit receives its token (256 bits). The server only keeps its SHA-256 fingerprint, as
    for the code. The code is then consumed.

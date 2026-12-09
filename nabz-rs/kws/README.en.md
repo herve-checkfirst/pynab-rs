@@ -92,8 +92,8 @@ or for a new rabbit: check the microphone.
 
 ### How
 
-In the web interface, **System information** page, Hardware card: **Check and set the
-microphone** (`/micro/`). A step-by-step wizard:
+In the web interface, **System** page, Hardware section: **Microphone…** button
+(`/micro/`). A step-by-step wizard:
 
 1. "Start the check", then the silence: the rabbit (idle) plays a short beep, its nose turns
    purple, it records 3 s; say nothing.

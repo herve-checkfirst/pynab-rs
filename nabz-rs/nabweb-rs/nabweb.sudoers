@@ -4,18 +4,30 @@
 # src/pages/upgrade.rs) : sudo compare les commandes telles quelles. Le mot de passe
 # (nabweb-password.sudoers) et le volume (nabweb-volume.sudoers) ont leurs règles à part.
 
+# Pour toutes les règles de nabweb (celles des autres fichiers comprises) : l'environnement
+# de nabweb ne passe pas (env_reset ; une variable donnée sur la ligne de commande de sudo,
+# PATH ou NABZCTL_*, est refusée), et le PATH des commandes est fixé ici même si
+# /etc/sudoers n'a pas de secure_path : les programmes que lancent nabzctl et les outils ne
+# sont jamais cherchés dans un dossier choisi par nabweb. Toutes les commandes des règles
+# sont en chemins absolus : ce PATH ne change pas lesquelles sont permises.
+Defaults:nabweb env_reset, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+
 # Rechargement des réglages des services de nabz.
 nabweb ALL=(root) NOPASSWD: /bin/systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service
 # Mise à jour (nabweb-upgrade.service : nabz-upgrade).
 nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-upgrade.service
-# nabblockly (carte de la page Services, src/pages/nabblockly.rs) : démarrer (et à chaque
+# nabblockly (ligne de la page Connexions, src/pages/nabblockly.rs) : démarrer (et à chaque
 # démarrage du lapin), arrêter (et plus au démarrage), redémarrer. Commandes exactes, sans joker.
 nabweb ALL=(root) NOPASSWD: /bin/systemctl enable --now nabblockly.service
 nabweb ALL=(root) NOPASSWD: /bin/systemctl disable --now nabblockly.service
 nabweb ALL=(root) NOPASSWD: /bin/systemctl restart nabblockly.service
-# Fuseau horaire (carte Horloge) : sur l'entrée standard, vérifié par l'outil.
+# Fuseau horaire (ligne Horloge de la page Lapin) : sur l'entrée standard, vérifié par l'outil.
 nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-timezone ""
-# Applications tierces (cartes de la page Services, src/pages/applis.rs) : démarrer ou arrêter,
+# Applications tierces (lignes des pages Services et Connexions, src/pages/applis.rs) : démarrer ou arrêter,
 # « start NOM » ou « stop NOM » sur l'entrée standard ; l'outil vérifie NOM contre les
 # applications installées. Sans argument : un joker accepterait des espaces et des arguments.
 nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-appli ""
+# Sauvegarde (page Système, src/pages/backup.rs) : l'archive de nabzctl sur la sortie standard,
+# téléchargée par le navigateur. Mots figés, rien de la requête : ni un autre fichier, ni
+# restore. L'environnement et le PATH : voir Defaults:nabweb plus haut.
+nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabzctl backup -

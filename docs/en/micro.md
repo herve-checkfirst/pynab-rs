@@ -29,8 +29,7 @@ Check the microphone:
 
 ## Where to find it
 
-Web interface, **System information** page, **Hardware** card, "Microphone" line: **Check and
-set the microphone** button. The button only appears if the sound card has an input. The page is
+Web interface, **System** page, **Hardware** section: **Microphone…** button. The button only appears if the sound card has an input. The page is
 also at the `/micro/` address of the interface.
 
 ## Before you start

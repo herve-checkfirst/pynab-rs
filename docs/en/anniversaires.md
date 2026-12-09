@@ -9,14 +9,14 @@ a wish, then sings "Joyeux anniversaire" (Happy birthday) with its lights.
 
 ## Adding a birthday
 
-In the web interface, **Services** page, **Birthdays** card:
+In the web interface, **Services** page, **House** family, **Birthdays** row:
 
 1. "Name": the first name to celebrate (60 characters at most);
 2. "Date of birth": the date; tick "Unknown year (no age shown)" if you only know the day
    and the month;
 3. **Add**.
 
-The card lists the birthdays, with the age reached and how long until then ("today",
+The row lists the birthdays, with the age reached and how long until then ("today",
 "tomorrow", "in 12 days"). **Edit** and **Delete** are next to each one; deleting asks
 "Confirm?" on the first click.
 
@@ -31,7 +31,7 @@ per day at most. You can write `9:00`, `9h` or `9h30`. Three ready-made choices:
 - Three times (9 am, 1 pm, 7 pm);
 - Morning and evening (8 am, 7:30 pm).
 
-The card shows the next song: "Next song: ... (names)".
+The row shows the next song: "Next song: ... (names)".
 **Sing now!** makes the rabbit sing right away, to try it.
 
 If the rabbit is asleep at the planned time, it sings when it wakes up, until the end of the
@@ -46,12 +46,12 @@ birthday {prénom}!), where `{prénom}` is replaced by the first name. For a cus
 
 The wish is said by the [message server](messages.md), with a neutral synthetic voice:
 
-- the rabbit must be enrolled on a server, in the Messages card; otherwise, the Birthdays card
+- the rabbit must be enrolled on a server, in the Messages row; otherwise, the Birthdays row
   reminds you and the rabbit sings without a wish;
-- the wish is prepared in advance: the card shows "Wish ready", "voice in preparation...",
+- the wish is prepared in advance: the row shows "Wish ready", "voice in preparation...",
   "the message server could not say this text", or "server unavailable, retrying
   later";
 - a new text gives a new preparation; the sound of the wish is kept on the rabbit.
 
-The service's code is in `nabz-rs/src/birthdays/`, the card's in
+The service's code is in `nabz-rs/src/birthdays/`, the row's in
 `nabz-rs/nabweb-rs/src/pages/birthdays.rs`.

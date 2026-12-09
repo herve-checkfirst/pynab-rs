@@ -270,6 +270,8 @@ fi
 
 echo "nabz $version installé."
 echo "Mot de passe de l'interface (sans lui, elle reste fermée) : /opt/nabz/bin/nabweb-rs password"
+echo "Accueil par le téléphone (facultatif, Bluetooth) : /opt/nabz/share/nabz-bt/activer-bluetooth.sh," \
+  "puis reboot (docs/accueil.md)."
 if [ $pilotes -eq 1 ]; then
   echo "Pilotes installés : redémarrer le lapin (reboot) pour les charger."
 fi

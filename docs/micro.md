@@ -29,8 +29,7 @@ Vérifiez le micro :
 
 ## Où la trouver
 
-Interface web, page **Information système**, carte **Matériel**, ligne « Micro » : bouton
-**Vérifier et régler le micro**. Le bouton n'apparaît que si la carte son a une entrée. La page
+Interface web, page **Système**, section **Matériel** : bouton **Micro…**. Le bouton n'apparaît que si la carte son a une entrée. La page
 est aussi à l'adresse `/micro/` de l'interface.
 
 ## Avant de commencer

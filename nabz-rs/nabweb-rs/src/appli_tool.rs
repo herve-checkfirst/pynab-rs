@@ -578,7 +578,7 @@ fn install(
 ) -> Result<()> {
     ensure!(
         Settings::read(&places.external.settings).install_from_address,
-        "installation from an address is not allowed (Services page)"
+        "installation from an address is not allowed (Connections page)"
     );
     refuse_trusting_postgresql(places)?;
     let (source, publication) = externes::decode(input).context("reading the publication")?;

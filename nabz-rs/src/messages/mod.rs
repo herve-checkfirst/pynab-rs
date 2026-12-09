@@ -203,7 +203,7 @@ pub async fn say_text(
     let enrolment = crate::db::enrolment(db).await;
     anyhow::ensure!(
         enrolment.enrolled(),
-        "the rabbit is not enrolled on a message server (card Messages)"
+        "the rabbit is not enrolled on a message server (Messages row)"
     );
     let id = voice::announce(http, &enrolment, text).await?;
     let deadline = tokio::time::Instant::now() + wait;

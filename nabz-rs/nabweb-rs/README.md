@@ -7,8 +7,10 @@ mémoire, pile en fin de vie) : c'est l'interface du lapin. Django a quitté le 
 0.1.3 : il n'en reste qu'un instantané figé de la base qu'il créait sur un lapin
 (`migrations/reference-pynab.sql`), pour les essais de l'adoption (voir « Schéma de la base »).
 La comparaison des pages avec celles de Django (parité) a servi au portage ; elle est retirée
-depuis la 0.1.2 : l'Accueil rassemble la configuration générale du lapin, les Services ce
-qu'il fait (`src/services.rs`), et la page Aide est dans le cadre commun.
+depuis la 0.1.2. Depuis nabz 1.4, les pages sont : Lapin (`/` : état, horloge, voix), Services
+(ce qu'il fait de lui-même, par familles), Connexions (ses liens avec d'autres systèmes), Tags
+NFC, Chorégraphies, Système (mise à jour, état, matériel, accès, sauvegarde, alimentation) et
+Aide ; la place de chaque service est dans `src/services.rs`.
 
 La spécification du portage est [INVENTAIRE.md](INVENTAIRE.md) : toutes les routes, gabarits,
 balises, appels JavaScript et pièges de l'interface Django (état de Django, gardé tel quel).
@@ -22,7 +24,7 @@ balises, appels JavaScript et pièges de l'interface Django (état de Django, ga
 | Base | Le schéma appartient à nabweb-rs : `nabweb-rs migrate` (voir « Schéma de la base »). Sans ORM : tokio-postgres, une connexion ouverte au premier besoin et rouverte si PostgreSQL redémarre. Les singletons de Django (`Config.load()`) sont la ligne `id = 1`, créée avec les valeurs par défaut du modèle, répétées dans le code. |
 | Traductions | Les `.po` français, dans `locale/<application>/fr_FR/LC_MESSAGES/` : ceux des applications Django, déplacés ici sans changement, lus **à la compilation** (`build.rs`, `src/po.rs`) et fusionnés comme Django (la première application d'`INSTALLED_APPS` qui traduit gagne), plus `locale/nabweb-rs/fr_FR/LC_MESSAGES/nabweb-rs.po` pour les textes nouveaux. Sans traduction : l'anglais. Langue : celle du lapin (`nabd_config.locale`), comme le middleware de Django. |
 | Connexion | Nouvelle (Django n'en avait pas) : mot de passe, empreinte Argon2id dans `/etc/pynab/nabweb-password` (root:nabweb 0640), réglé par `nabweb-rs password`. Session : cookie signé (HMAC-SHA256, clé `/etc/pynab/secret_key` de Django), `HttpOnly`, `SameSite=Strict`, 30 jours, rien sur le serveur ; changer le mot de passe ferme toutes les sessions. |
-| CSRF | Jeton dérivé de la session, envoyé comme avec Django (champ `csrfmiddlewaretoken` ou en-tête `X-CSRFToken`, lu dans `<meta name="csrf-token">` par `nabz-outils.js`) : le JavaScript existant marche tel quel. En plus, toute requête qui modifie (POST, PUT…) dont l'en-tête `Origin` n'est pas l'adresse du lapin est refusée. |
+| CSRF | Jeton dérivé de la session, envoyé comme avec Django (champ `csrfmiddlewaretoken` ou en-tête `X-CSRFToken`, lu dans `<meta name="csrf-token">` par `static/nabweb/nabz/nabz.js`). En plus, toute requête qui modifie (POST, PUT…) dont l'en-tête `Origin` n'est pas l'adresse du lapin est refusée. |
 | Fonctionnement | Comme nabweb : utilisateur `nabweb`, socket `/run/nabweb.sock` de `nabweb.socket` (www-data:nabweb 0660 : seuls nginx et le groupe nabweb s'y connectent ; activation `LISTEN_FDS`), arrêt après `NABWEB_IDLE_EXIT_S` secondes sans requête (systemd garde la socket), actions privilégiées par `sudo -n` avec les règles de `nabweb.sudoers` (mêmes commandes ; celle du volume est dans
 `nabweb-volume.sudoers`, posée seulement si `/usr/local/sbin/nabz-volume` appartient à root), demandes à nabd sur `127.0.0.1:10543`, mêmes messages d'erreur que `nabcommon/services.py`. Unité : `nabweb.service` de ce dossier. |
 | Statique | **nginx sert tout `/static/`** (Django ne servait jamais les fichiers statiques sur le lapin). Les fichiers sont dans `static/` de ce dossier (`static/nabweb/`, `static/nabbookd/`, venus de `nabweb/static/` et `nabbookd/static/`), installés dans `/opt/nabz/share/nabweb/static` (`NABWEB_STATIC`) ; site nginx : `nginx-site.conf`. nabweb-rs calcule seulement l'empreinte `?v=` du thème nabz (date de modification, comme la balise `nabz_static`). |
@@ -49,14 +51,15 @@ commande à lancer. C'est voulu (pas de premier mot de passe depuis le réseau).
 
 ### Changer le mot de passe
 
-Une fois connecté, sur l'accueil, carte **Langue et mot de passe** : mot de passe actuel, puis
-deux fois le nouveau (de 8 à 1024 caractères), et **Enregistrer** ; sans nouveau mot de passe ni
-confirmation, le mot de passe reste (le mot de passe actuel seul, que le navigateur peut
-remplir, est ignoré ; la langue se règle comme avant, dans le même formulaire). Les refus (mot
-de passe actuel faux, confirmation différente, trop court ou trop long) s'affichent dans la
-carte ; un mot de passe actuel faux retient les essais suivants une seconde, comme la
-connexion. Deux changements en même temps passent l'un après l'autre : le second vérifie son
-mot de passe actuel contre le nouveau. Le changement ferme toutes les sessions : la page de
+Une fois connecté, page Système, section Accès, **Mot de passe de l'interface**
+(`POST /system-info/password` ; jusqu'à nabz 1.3, sur l'accueil, avec la langue) : mot de passe
+actuel, puis deux fois le nouveau (de 8 à 1024 caractères), et **Changer le mot de passe** ;
+sans nouveau mot de passe ni confirmation, le mot de passe reste (le mot de passe actuel seul,
+que le navigateur peut remplir, est ignoré). Les refus (mot de passe actuel faux, confirmation
+différente, trop court ou trop long) s'affichent au-dessus du formulaire ; un mot de passe
+actuel faux retient les essais suivants une seconde, comme la connexion. Deux changements en
+même temps passent l'un après l'autre : le second vérifie son mot de passe actuel contre le
+nouveau. Le changement ferme toutes les sessions : la page de
 connexion s'ouvre, avec un message.
 
 nabweb-rs (utilisateur `nabweb`) ne peut pas écrire dans `/etc/pynab` : il calcule le hash
@@ -81,22 +84,26 @@ vérifie la règle.
 | `src/server.rs` | Socket de systemd ou TCP, arrêt sur SIGTERM ou après inactivité. |
 | `src/app.rs` | État partagé, routes, contrôles communs (activité, connexion, Origin, CSRF, en-têtes de sécurité comme Django), aides de rendu. |
 | `src/auth.rs` | Mot de passe, sessions, jetons CSRF. |
-| `src/i18n.rs`, `src/po.rs`, `src/catalogs.rs`, `build.rs` | Traductions : `trans` (avec contexte), `blocktrans` (valeurs échappées), pluriels, `escapejs`. |
-| `src/dates.rs` | Le filtre `date` de Django pour les formats des cartes (noms des mois et des jours). |
+| `src/i18n.rs`, `src/po.rs`, `src/catalogs.rs`, `build.rs` | Traductions : `t()` et `pt()` (avec contexte), échappées par askama ; `t_html()` pour les seuls messages qui contiennent du HTML (lien, gras), jamais dans une balise (test) ; `blocktrans` (valeurs échappées), pluriels, `escapejs`. |
+| `src/dates.rs` | Le filtre `date` de Django pour les formats des lignes (noms des mois et des jours). |
 | `src/http.rs` | Client des services de l'Internet. |
 | `src/db.rs` | Connexion PostgreSQL, langue du lapin. |
 | `src/nabd.rs` | Client du protocole nabd. |
 | `src/commands.rs` | Commandes privilégiées (sudo). |
-| `src/units.rs` | État d'une unité systemd (`systemctl show`), pour les cartes de nabblockly et des applications tierces. |
+| `src/units.rs` | État d'une unité systemd (`systemctl show`), pour les lignes de nabblockly et des applications tierces. |
 | `src/applis.rs` | Les applications tierces : manifestes (`/opt/nabz/applis/<nom>/manifeste.json`, `/opt/nabz-applis/<nom>/…`), unité écrite par nabz pour une application installée depuis une adresse et contrôle des unités (`external_unit`, `check_units`). |
 | `src/externes.rs` | Les applications installées depuis une adresse : chemins, réglages, format d'une publication, vérification (`verify`, `admit`, partagée avec l'outil), `verify-appli`. |
 | `src/fetch.rs` | Le téléchargement d'une publication : HTTPS seulement, adresses du lapin, du lien local et (sauf réglage) du réseau local refusées. |
 | `src/appli_tool.rs` | L'outil root `nabweb-rs appli-tool` (lancé par `nabweb-appli`) : démarrer, arrêter, installer, désinstaller, remettre en ordre, SSH, réglages. |
-| `src/ssh.rs` | Le serveur SSH du lapin : unités cherchées, connexions ouvertes (carte et outil). |
+| `src/ssh.rs` | Le serveur SSH du lapin : unités cherchées, connexions ouvertes (ligne et outil). |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
-| `src/services.rs` | Les services et leurs cartes (ordre de Django). |
-| `src/pages/` | Une page ou carte par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (boule magique), `frequency` (surprises et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (cartes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (carte SSH de la page Information système), `tool_log` (journal de l'outil dans les cartes), `mqtt` (carte MQTT et Home Assistant), `podcasts` (carte Podcasts et tags de podcast). |
-| `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la carte Horloge. |
+| `src/services.rs` | Les services et leurs lignes (ordre de Django). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone). |
+| `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
+
+Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
+MQTT) ; le code l'appelle *card* (`card` dans les gabarits et les classes CSS). Une ligne d'une
+table de la base est un *enregistrement*.
 
 Variables d'environnement (toutes facultatives) : `NABWEB_DATA_DIR` (`/opt/nabz/donnees` : le
 dossier des données, sons et chorégraphies des services, chorégraphies enregistrées, tags
@@ -182,9 +189,10 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   présence à part ; un test de `src/migrate.rs` vérifie que `django_migrations.txt` et les
   lignes de `django_migrations` de l'instantané s'accordent ;
 - les migrations suivantes sont celles de nabz, sans modèle Django : `0002_mqtt.sql` (table
-  `nabmqttd_config` de la carte MQTT), `0003_bookmarks.sql` (nom `bookmarks`, table
+  `nabmqttd_config` de la ligne MQTT), `0003_bookmarks.sql` (nom `bookmarks`, table
   `nabbookd_bookmark`, les signets des livres), `0004_podcasts.sql` (tables
-  `nabpodcastd_config`, avec sa ligne unique, et `nabpodcastd_feed`), tables nommées
+  `nabpodcastd_config`, avec sa ligne unique, et `nabpodcastd_feed`), `0005_presence.sql` (tables
+  `nabpresenced_config`, avec sa ligne unique, et `nabpresenced_phone`), tables nommées
   `<app>_<modèle>` comme celles de Django ;
 - **adoption** d'une base existante (un lapin installé avec Django) : sans `nabz_migrations`
   (ou si elle est vide), si `django_migrations` contient toutes les migrations de la liste,
@@ -195,10 +203,11 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   de suivi est refusée ;
 - les tables `django_*` et `auth_*` restent ;
 - pas de données : les migrations Django n'en insèrent aucune, et les lignes de réglages (`id =
-  1`) sont créées (sauf celle de `nabpodcastd_config`, créée par `0004_podcasts`) avec leurs
-  valeurs par défaut à la première lecture, par nabweb-rs ; nabz et nabd-rs font sans (valeurs
-  par défaut quand la ligne manque). Une base neuve marche donc telle quelle ;
-- une nouvelle migration : `migrations/0005_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
+  1`) sont créées (sauf celles de `nabpodcastd_config` et `nabpresenced_config`, créées par leur
+  migration) avec leurs valeurs par défaut à la première lecture, par nabweb-rs ; nabz et
+  nabd-rs font sans (valeurs par défaut quand la ligne manque). Une base neuve marche donc telle
+  quelle ;
+- une nouvelle migration : `migrations/0006_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
   (`src/migrate.rs`). Les migrations ne reviennent pas en arrière : un retour à une version
   précédente du lapin garde le schéma, elles doivent donc rester compatibles avec la version
   d'avant (ajouts plutôt que suppressions).
@@ -211,13 +220,13 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
 ## Différences voulues avec Django
 
 - Connexion par mot de passe, contrôle de l'en-tête `Origin`.
-- Carte Horloge : une heure invalide (hors `HH:MM`, 0-23, 0-59) répond 400 sans rien
+- Ligne Horloge : une heure invalide (hors `HH:MM`, 0-23, 0-59) répond 400 sans rien
   enregistrer (Django enregistrait n'importe quel nombre, ou répondait 500) ; sans
-  `/etc/timezone`, la carte s'affiche quand même. L'enregistrement n'écrit plus
+  `/etc/timezone`, la ligne s'affiche quand même. L'enregistrement n'écrit plus
   `sleep_wakeup_override` (Django la réécrivait avec la valeur lue avant, écrasant celle de
   nabz).
-- Accueil : seule une langue de la liste est acceptée (400 sinon) ; Django enregistrait
-  n'importe quel texte, dont nabd fait des chemins de sons.
+- Page Lapin (l'Accueil jusqu'à nabz 1.3) : seule une langue de la liste est acceptée (400
+  sinon) ; Django enregistrait n'importe quel texte, dont nabd fait des chemins de sons.
 - `/nabz/shutdown` refuse `HEAD`.
 - Champs absents ou invalides (fréquences, unité, type de prévision, `enabled`, `ifttt_uid`,
   corps JSON de Mastodon…) : 400, sans rien écrire, au lieu d'une erreur 500. Les valeurs des
@@ -229,15 +238,16 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
 - Météo : le lieu choisi circule en JSON. Django envoyait le `repr` Python du lieu et le
   retransformait en JSON en remplaçant les apostrophes, ce qui cassait sur certains noms (et
   il retirait pour cela les apostrophes des noms). Un lieu illisible répond le 406
-  `unknownLocationError` qu'attendait déjà le script de la carte.
+  `unknownLocationError` qu'attendait déjà le script de la ligne.
 - Mastodon : les réponses d'erreur prévues par Django (JSON, 401, 404, 500) au lieu d'une erreur
   500 HTML ; le retour OAuth vérifie un `state` signé ; un conjoint saisi `@nom@instance` ne
   donne plus un message à `@@nom@instance` ; une adresse de conjoint illisible n'empêche plus
-  l'affichage de la carte (lien `#`). La carte se recharge depuis `/nabmastodond/settings`
-  (Django : depuis l'URL de la requête, parfois une URL sans GET). Le JavaScript de la carte
+  l'affichage de la ligne (lien `#`). La ligne se recharge depuis `/nabmastodond/settings`
+  (Django : depuis l'URL de la requête, parfois une URL sans GET). Le JavaScript de la ligne
   est inchangé : il ne lit toujours pas le corps des erreurs (message générique).
 - Livres : la liste est triée (Django : l'ordre du système de fichiers).
-- Page Mise à jour : refaite, plus de dépôts git sur le lapin. Elle montre la version installée
+- Mise à jour (une page à part jusqu'à nabz 1.3, une section de la page Système depuis) :
+  refaite, plus de dépôts git sur le lapin. Elle montre la version installée
   (`/opt/nabz/VERSION`), la dernière publiée (`nabz-upgrade verifier`, réponse gardée un jour,
   dix minutes en cas d'erreur ; une seule vérification à la fois, les pages qui arrivent
   pendant ce temps attendent sa réponse ; « Vérifier maintenant » redemande) et la fin du
@@ -250,17 +260,20 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   lapin, `nabz-rs/paquet/`), qui remplace `nabweb-boot.service` ; la progression
   est la dernière ligne du journal (« étape - n/7 ») ; si le service finit en échec (`Result`
   de `systemctl show` autre que `success`, ou dernière ligne du journal commençant par
-  « Échec à l'étape n : »), la page affiche cette dernière ligne en erreur. `/upgrade/info/<dépôt>`
+  « Échec à l'étape n : »), la page affiche cette dernière ligne en erreur. Juste après le
+  lancement (`systemctl start --no-block`), systemd parle encore de la mise à jour d'avant :
+  tant que `InactiveExitTimestampMonotonic` n'a pas changé (30 s au plus), `/upgrade/now`
+  répond `{"status": "starting"}` et la page attend. `/upgrade/info/<dépôt>`
   n'existe plus ; `/upgrade/status` (le badge de chaque page) répond `{"status": "ok",
   "installed", "latest", "newer": bool}` (Django : `commits_count`), ou `{"status": "error",
   "message"}` (message absent : le badge affiche son message traduit).
-- Messages : des dix derniers messages reçus, la carte montre les trois plus récents ; les
+- Messages : des dix derniers messages reçus, la ligne montre les trois plus récents ; les
   autres sont repliés sous « Messages plus anciens » (Django : les dix à la suite).
 - Messages : « Écrire à un lapin » propose le ton du message (Normal, coché par défaut,
   Enjoué, Calme ; champ `tone`). Le ton est vérifié (inconnu : « Ton inconnu. », rien n'est
   envoyé ; absent : normal) et transmis au serveur dans le champ `ton`, seulement s'il n'est
   pas normal.
-- Page Information système : hors d'un Raspberry Pi, l'ordinateur est
+- Page Système (Information système avec Django) : hors d'un Raspberry Pi, l'ordinateur est
   `Linux-<noyau>-<machine>`, sans la bibliothèque C que donnait `platform.platform()` ; le
   modèle du Pi est lu sans son octet nul final.
 - Les noms des langues autres que le français et l'anglais (allemand, italien…) restent en
@@ -273,7 +286,7 @@ Phase 1 (faite) : squelette, connexion, traductions, gabarit de base, et ces rou
 
 | Route | Méthodes |
 |---|---|
-| `/` (accueil, choix de la langue) | GET, POST |
+| `/` (page Lapin, choix de la langue) | GET, POST |
 | `/services/` (et `/services` → 301) | GET |
 | `/nabclockd/settings` | GET, POST (pas de PUT : la vue Django n'en a pas, 405 des deux côtés) |
 | `/nabclockd/rfid-data` | GET, POST |
@@ -283,7 +296,7 @@ Phase 1 (faite) : squelette, connexion, traductions, gabarit de base, et ces rou
 | `/nabz/shutdown` | GET (sans connexion, local seulement) |
 | `/login`, `/logout` | GET, POST / POST |
 
-Phase 2 (faite) : toutes les cartes des services, avec leurs vues telles que le JavaScript
+Phase 2 (faite) : toutes les lignes des services, avec leurs vues telles que le JavaScript
 les appelle :
 
 | Application | Routes |
@@ -293,7 +306,7 @@ les appelle :
 | nabweatherd | `settings` GET (et `?q=` : recherche Météo-France), POST, PUT ; `rfid-data` GET, POST |
 | nabairqualityd | `settings` GET, POST, PUT ; `rfid-data` GET, POST |
 | nabiftttd | `settings` GET, POST ; `rfid-data` GET, POST |
-| nabradio, nabwebhook | `rfid-data` GET, POST (pas de carte, comme avec Django) |
+| nabradio, nabwebhook | `rfid-data` GET, POST (pas de ligne, comme avec Django) |
 | nabbookd | `settings` GET, POST ; `rfid-data` GET, POST |
 | nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT |
 | nabtelegramd | `settings` GET, POST |
@@ -304,27 +317,31 @@ Phase 3 (faite) : le reste de l'interface.
 | Page | Routes |
 |---|---|
 | Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST ; nouveaux : `/rfid/remember`, `/rfid/forget` POST (voir « Tags retenus » ci-dessous) |
-| Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST |
-| Mise à jour (refaite) | `/upgrade/` GET ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) |
+| Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST ; nouveaux : `/system-info/password` POST (mot de passe de l'interface, section Accès), `/system-info/backup` POST (voir « Sauvegarde » ci-dessous) |
+| Mise à jour (refaite) | `/upgrade/` GET (depuis nabz 1.4 : 301 vers `/system-info/#upgrade`, la section Mise à jour de la page Système) ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) |
 | Aide | `/help/`, `/help/weather`, `/help/airquality` |
+| Adresses sans `/` final | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies` (et `/services`, `/connections`) GET : 301 vers la même adresse suivie de `/` (`APPEND_SLASH` de Django) |
 
 Nouveau, sans équivalent Django :
 
 | Page | Routes |
 |---|---|
-| Micro | `/micro/` GET (lien depuis la page « Information système », carte Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
-| Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : voir « Chorégraphies » ci-dessous |
-| nabblockly | `/nabblockly/settings` GET (carte, en bas de la page Services) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
-| Applications tierces | `/services/applis/<nom>` GET (une carte par manifeste, en bas de la page Services) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (carte « Installer depuis une adresse » ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
-| SSH | `/system-info/ssh` GET (carte de la page Information système), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) |
-| MQTT | `/nabmqttd/settings` GET, POST (carte de la page Accueil) : voir « MQTT » ci-dessous |
-| Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page NFC |
-| Podcasts | `/nabpodcastd/settings` GET, POST (carte de la page Services) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la carte, texte écrit sur le tag), dans la page NFC : voir « Podcasts » ci-dessous |
+| Micro | `/micro/` GET (lien depuis la page Système, section Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
+| Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : `/choreographies/preview`, `/choreographies/stop` POST ; `/choreographies/usages` GET, PUT ; `/choreographies/library` GET ; `/choreographies/library/<nom>` GET, PUT, DELETE ; `/choreographies/library/<nom>/chor` GET ; `/choreographies/library/<nom>/rename` POST ; `/nabchor/rfid-data` GET, POST : voir « Chorégraphies » ci-dessous |
+| nabblockly | `/nabblockly/settings` GET (ligne de la page Connexions) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
+| Applications tierces | `/services/applis/<nom>` GET (une ligne par manifeste : page Services, famille Jeux et surprises, pour les applications livrées avec nabz ; page Connexions pour celles installées depuis une adresse) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (ligne « Installer depuis une adresse », page Connexions ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
+| SSH | `/system-info/ssh` GET (ligne de la page Système, section Accès), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) |
+| Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
+| MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
+| Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles), pour la page Lapin ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
+| Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page Tags NFC |
+| Podcasts | `/nabpodcastd/settings` GET, POST (ligne de la page Services, famille Infos) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la ligne Podcasts, texte écrit sur le tag), dans la page Tags NFC : voir « Podcasts » ci-dessous |
+| Accueil par le téléphone | `/nabpresenced/settings` GET, POST (ligne de la page Services, famille Maison) : voir « Accueil par le téléphone » ci-dessous |
 
 Comme avec Django, les paquets pour nabd sont construits en JSON, leurs valeurs prises dans des
 listes fixes (`test` : leds ou ears ; `mode` : shutdown ou reboot ; sinon 400). Toutes les
 routes de Django sont portées (les fichiers statiques restent à nginx), sauf
-`/upgrade/info/<dépôt>` (page Mise à jour refaite).
+`/upgrade/info/<dépôt>` (mise à jour refaite).
 
 ### Chorégraphies
 
@@ -342,7 +359,7 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 | `/choreographies/library/<nom>/chor` GET | Le fichier `.chor`, à télécharger. |
 | `/choreographies/library/<nom>/rename` POST | `{to}` : jamais sur un nom pris ; moments et tags suivent. |
 | `/choreographies/usages` GET, PUT | La chorégraphie de chaque moment (`{usage, name}`, `name` null : l'habituelle). |
-| `/nabchor/rfid-data` GET, POST | Le tag NFC « Chorégraphie » (`nabchor_uid`, `nabchor_name`), dans la page NFC. |
+| `/nabchor/rfid-data` GET, POST | Le tag NFC « Chorégraphie » (`nabchor_uid`, `nabchor_name`), dans la page Tags NFC. |
 
 - **Fichiers** : `<NABWEB_DATA_DIR>/nabchor/choreographies/nabchor/` (`<nom>.chor`,
   `boucle/<nom>.chor` joué en boucle avec un son, `<nom>.json`) et
@@ -362,7 +379,7 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 Un tag que l'on ne peut pas écrire (verrouillé, en lecture seule, puce non gérée) peut être
 retenu par le lapin, par son uid (pynab #419) : `/rfid/remember` POST (`uid`, `picture`,
 `app` : un nom ou 255, `data` : celle que renvoie le formulaire de l'application),
-`/rfid/forget` POST (`uid`). Le script de la page NFC qui propose « Retenir sur le lapin » et
+`/rfid/forget` POST (`uid`). Le script de la page Tags NFC qui propose « Retenir sur le lapin » et
 « Oublier » est un bloc à part.
 
 - **Fichier** : `<NABWEB_DATA_DIR>/nabtags/etat/tags.json` (crate `nabtags`, qui en décrit le
@@ -375,7 +392,7 @@ retenu par le lapin, par son uid (pynab #419) : `/rfid/remember` POST (`uid`, `p
 
 ### MQTT
 
-La carte MQTT et Home Assistant (`src/pages/mqtt.rs`, `templates/nabmqttd/settings.html`),
+La ligne MQTT et Home Assistant (`src/pages/mqtt.rs`, `templates/nabmqttd/settings.html`),
 lue par nabz (`src/mqtt/`, voir `docs/mqtt.md`) : table `nabmqttd_config` (migration
 `0002_mqtt`), une ligne. Enregistrer prévient nabz (SIGUSR1), qui ne se reconnecte que si ces
 réglages changent.
@@ -385,12 +402,12 @@ réglages changent.
   broker) ; « Oublier le mot de passe » l'efface.
 - Vérifiés : le broker (nom ou adresse), le port, l'autorité (PEM, 16 Kio), l'utilisateur et le
   mot de passe (sans caractère de contrôle), le sujet (128) et le préfixe de découverte (64),
-  sans `+` ni `#` ; la carte prévient d'une connexion sans TLS vers un broker hors du réseau
-  local. Le redémarrage par MQTT est refusé sauf si la carte l'autorise.
+  sans `+` ni `#` ; la ligne prévient d'une connexion sans TLS vers un broker hors du réseau
+  local. Le redémarrage par MQTT est refusé sauf si la ligne l'autorise.
 
 ### Podcasts
 
-La carte Podcasts (`src/pages/podcasts.rs`, `templates/nabpodcastd/settings.html`, pynab #22),
+La ligne Podcasts (`src/pages/podcasts.rs`, `templates/nabpodcastd/settings.html`, pynab #22),
 lue par nabz (`src/podcasts/`, voir `docs/podcasts.md`) : tables `nabpodcastd_config` (une
 ligne : `announce`, les LED signalent un épisode pas encore écouté) et `nabpodcastd_feed` (un
 flux par ligne, avec son dernier épisode), migration `0004_podcasts`. Formulaire POST
@@ -403,12 +420,39 @@ nabz (SIGUSR1), qui consulte aussitôt les flux.
   caractère de contrôle ; ni le nom ni l'adresse déjà dans la liste. Les limites citées par les
   messages viennent de ces constantes.
 - Le problème de la dernière consultation est écrit par nabz sous forme de code (colonne
-  `error`) et traduit par la carte.
+  `error`) et traduit par la ligne.
 - Tags de l'application `nabpodcastd` (16) : le texte écrit est le numéro du podcast (son
-  numéro dans la carte), refusé s'il n'y est pas.
+  numéro dans la ligne), refusé s'il n'y est pas.
 - Les épisodes (`<id>.mp3`, `.m4a`, `.aac`, `.ogg` ou `.flac`) sont dans
   `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, écrit par nabz seul (créé par
   `installer-paquet.sh`) ; nabweb-rs n'y touche pas.
+
+### Accueil par le téléphone
+
+La ligne de l'accueil par le téléphone (`src/pages/presence.rs`,
+`templates/nabpresenced/settings.html`, page Services ; `presence` dans le code, `nabpresenced`
+pour ses tables, comme les services de pynab), lue par nabz (`src/presence/`, voir
+`docs/accueil.md`) : tables `nabpresenced_config` (une ligne : `enabled`, `absence_minutes`,
+`quiet_start` et `quiet_end` en minutes depuis minuit, `sleep_when_away`, et `problem`, écrit par
+nabz) et `nabpresenced_phone` (prénom, adresse, geste ; `state`, `state_at` et `last_seen` écrits
+par nabz), migration `0005_presence`. Le contrat commun avec nabz (bornes, clés des gestes, des
+états et des problèmes, rétention) est la crate `nabpresence`. Formulaire POST
+`action=settings`, `add` (`name`, `address`, `greeting`), `greeting` (`id`, `greeting`) ou
+`remove` (`id`) ; chaque enregistrement prévient nabz (SIGUSR1).
+
+- Vérifiés : 6 téléphones au plus (`MAX_PHONES` : un tour d'appels tient dans la plus courte
+  période ; compte et ajout dans une transaction, la table verrouillée, sur une connexion à
+  part) ; un prénom de 1 à 40 caractères sans caractère de contrôle ni invisible (catégorie
+  Unicode Cf) ; une adresse Bluetooth stricte (`nabpresence::Address` : six paires
+  hexadécimales, ni tout à zéro ni tout à un ; minuscules et tirets acceptés à la saisie, gardée
+  en majuscules, forme que la table vérifie aussi) ; un geste de la liste fermée ou une
+  chorégraphie enregistrée qui existe ; un délai de 5 à 1440 minutes ; des heures `HH:MM`. Ni le
+  prénom ni l'adresse déjà dans la liste.
+- Vie privée : avant de lire, la ligne efface ce qui a plus de 24 heures
+  (`nabpresence::status::PURGE`) et n'affiche rien de plus vieux ; accueil coupé, tous les états
+  sont oubliés (`FORGET`). Elle ne connaît que le prénom saisi : jamais le nom Bluetooth d'un
+  téléphone (nabz-bt ne le lit pas).
+- Le problème du Bluetooth est écrit par nabz sous forme de clé et traduit par la ligne.
 
 ### nabblockly
 
@@ -416,7 +460,7 @@ nabblockly (jeu de programmation par blocs, application Erlang à part,
 `/opt/nabz/donnees/nabblockly`, port 8080) tourne sous `nabblockly.service`. Il est **arrêté par
 défaut**, y compris au démarrage du lapin : rien dans l'installation (`install.sh`,
 `installer-paquet.sh`, `nabz-upgrade`, `retrait-python.sh`) ne l'active, et nabz-wifi ne le
-relance après le point d'accès que s'il est activé (`systemctl is-enabled`). La carte
+relance après le point d'accès que s'il est activé (`systemctl is-enabled`). La ligne
 (`src/pages/nabblockly.rs`, `templates/nabblockly/settings.html`) :
 
 - lit son état sans privilège : `/bin/systemctl show --property=LoadState
@@ -427,8 +471,8 @@ relance après le point d'accès que s'il est activé (`systemctl is-enabled`). 
   `is-enabled` : elle distingue l'unité absente d'un systemctl qui ne répond pas ;
 - propose **Démarrer** sauf s'il est en marche et activé, **Arrêter** s'il est en marche ou
   activé, **Redémarrer** s'il est en marche ; le POST refait la même vérification et ne lance
-  rien d'autre (rien du tout si l'unité manque), puis renvoie la carte, avec l'erreur de la
-  commande si elle a échoué. Une action à la fois (verrou dans nabweb-rs ; la carte désactive
+  rien d'autre (rien du tout si l'unité manque), puis renvoie la ligne, avec l'erreur de la
+  commande si elle a échoué. Une action à la fois (verrou dans nabweb-rs ; la ligne désactive
   ses boutons pendant l'action), 45 s au plus (nginx abandonne à 60 s) ;
 - construit le lien « Ouvrir nabblockly » dans le navigateur (`http://` + nom d'hôte de la
   page + `:8080/`) : rien ne vient de l'en-tête `Host`.
@@ -441,7 +485,50 @@ Commandes, par `sudo -n`, avec les règles exactes (sans joker) de `nabweb.sudoe
 | Arrêter | `/bin/systemctl disable --now nabblockly.service` |
 | Redémarrer | `/bin/systemctl restart nabblockly.service` |
 
-`nabweb-rs check` les vérifie (`sudo -n -l`). La carte est sur la page Services.
+`nabweb-rs check` les vérifie (`sudo -n -l`). La ligne est sur la page Connexions.
+
+### Sauvegarde
+
+Section Sauvegarde de la page Système (`src/pages/backup.rs`, `templates/system-info.html`) :
+`POST /system-info/backup` (formulaire classique : le navigateur télécharge la réponse), session
+et jeton CSRF comme toute modification, plus le **mot de passe de l'interface redemandé** dans
+une fenêtre (`<dialog>`, `data-dialog` et `data-download` de `nabz.js`), vérifié comme à la
+connexion (`Auth::check_password` : Argon2id, une seconde d'attente après un mot de passe faux).
+Puis :
+
+- un refus, quel qu'il soit, renvoie à la page Système (303 vers `/system-info/?refus=<code>#backup`),
+  qui affiche une raison courte et traduite dans la section Sauvegarde (`system::Refusal`) : mot
+  de passe faux (`backup-password`), autre téléchargement en cours (`backup-busy`), verrou des
+  mises à jour tenu (`backup-locked`), échec (`backup-failed`), trop long (`backup-too-long`) ;
+- une sauvegarde à la fois (permis du sémaphore `App::backups`, gardé jusqu'à la fin de
+  nabzctl, pas seulement du téléchargement) ; nabzctl prend aussi le verrou des mises à jour ;
+- `sudo -n /opt/nabz/bin/nabzctl backup -` (`commands::BACKUP`, mots figés, rien de la requête ;
+  entrée standard fermée ; règle de `nabweb.sudoers`, vérifiée par `nabweb-rs check`) ; sudo
+  tourne dans son propre groupe de processus ;
+- nabzctl n'écrit rien sur sa sortie standard avant la fin du dump : sans premier octet (refus,
+  échec), la page Système revient avec sa raison ; le verrou tenu se reconnaît au code de sortie
+  75 de nabzctl (EX_TEMPFAIL, transmis par sudo) ; la sortie d'erreur de nabzctl va au journal
+  seulement (elle nomme des chemins) ;
+- avec un premier octet : 200, `Content-Type: application/gzip`, `Content-Disposition:
+  attachment; filename="nabz-sauvegarde-AAAAMMJJ-HHMM.tar.gz"` (heure du lapin), `Cache-Control:
+  no-store`, `X-Content-Type-Options: nosniff` ; l'archive part par morceaux d'au plus 64 Kio, à
+  mesure que nabzctl l'écrit (rien de gros en mémoire). nabweb-rs ne s'arrête pas pour
+  inactivité pendant l'envoi ;
+- un échec en cours d'envoi (nabzctl qui échoue, ou silencieux 15 min) coupe la réponse (par
+  morceaux, sans sa fin) : le navigateur marque le téléchargement en échec ; nginx la transmet
+  coupée (`location = /system-info/backup` de `nginx-site.conf` : HTTP/1.1, sans tampon,
+  `proxy_read_timeout 20m`) ;
+- un navigateur qui s'en va, avant ou pendant l'envoi : nabweb-rs envoie SIGTERM à sudo, qui le
+  relaie à nabzctl (sudo garde l'utilisateur réel nabweb : le noyau permet le signal ; dans son
+  propre groupe de processus, sinon il ne relaierait rien) ; nabzctl arrête pg_dump s'il tourne,
+  retire son dump et s'arrête. Encore là après `STOP_GRACE` (10 s) : SIGKILL, que sudo ne peut
+  pas relayer (nabzctl s'arrête alors à sa prochaine écriture, la sortie étant fermée, et laisse
+  son dossier dans `/var/backups`, que la sauvegarde suivante retire).
+
+Pourquoi sudo et pas une unité systemd à part : `nabweb.service` n'a ni `NoNewPrivileges` ni
+filtre d'appels système, et les autres actions privilégiées passent déjà par des règles sudo aux
+mots figés ; nabzctl tourne alors dans le groupe de contrôle de `nabweb.service` (`MemoryMax`
+compris).
 
 ### Applications tierces
 
@@ -451,13 +538,14 @@ nabweb-rs :
 - `src/applis.rs` lit les manifestes de `/opt/nabz/applis/*/manifeste.json` (champs exacts,
   longueurs bornées ; le nom est celui du dossier ; un dossier ou un manifeste en lien
   symbolique est refusé ; un manifeste invalide est ignoré, avec un message au journal) ;
-- la page Services ajoute, après les services, une carte par application installée
+- une ligne par application installée, page Services (famille Jeux et surprises) pour celles
+  livrées avec nabz, page Connexions pour celles installées depuis une adresse
   (`/services/applis/<nom>`, `src/pages/applis.rs`, `templates/applis/card.html`) : nom et
   description dans la langue de l'interface (du texte, échappé), version, type, état de son
   unité principale (la socket d'une page, l'unité de service d'un service ; lu comme celui de
   nabblockly, `src/units.rs`), Démarrer et
-  Arrêter (une action à la fois, verrou partagé avec nabblockly ; le script des boutons, commun
-  aux cartes à boutons, est dans `templates/unit-card-script.html`), lien « Ouvrir <nom> » vers
+  Arrêter (une action à la fois, verrou partagé avec nabblockly ; les boutons sont envoyés
+  avec les champs du formulaire par `static/nabweb/nabz/nabz.js`, attribut `data-action`), lien `Ouvrir <nom affiché>` vers
   `/applis/<nom>/` ;
 - Démarrer, Arrêter et Désinstaller passent par `sudo -n /usr/local/sbin/nabweb-appli`
   (`Privileged::appli_tool`), la demande (`start <nom>`, `stop <nom>`…) sur l'entrée standard ;
@@ -468,10 +556,10 @@ nabweb-rs :
   il arrête le programme même si une désactivation échoue ;
 - les applications installées depuis une adresse (`src/externes.rs` : format de la
   publication, vérifications, réglages ; `src/fetch.rs` : téléchargement en HTTPS, adresses
-  privées refusées ; `src/pages/externes.rs` : la carte ; `src/appli_tool.rs` : l'outil root) :
+  privées refusées ; `src/pages/externes.rs` : la ligne ; `src/appli_tool.rs` : l'outil root) :
   dans `/opt/nabz-applis`, des services sans page (une page serait servie sur la même origine
   que l'interface), leur unité de service écrite par nabz (`applis::external_unit`), jamais de
-  socket ; leur carte
+  socket ; leur ligne
   a en plus l'auteur, l'empreinte de sa clé et Désinstaller ; les actions qui donnent des
   droits redemandent le mot de passe (`Auth::confirm`, 5 minutes par session) ;
 - `/session` répond à l'`auth_request` de nginx (`nginx-site.conf`), qui sert `/applis/<nom>/`
@@ -482,7 +570,7 @@ nabweb-rs :
 
 ## Plan
 
-- **Phase 2 : toutes les cartes.** Faite (voir Avancement). Aucune carte n'envoie de
+- **Phase 2 : toutes les lignes.** Faite (voir Avancement). Aucune ligne n'envoie de
   formulaire `multipart`.
 - **Phase 3 : système, tags NFC, mise à jour.** Faite (voir Avancement).
 - **Phase 4 : bascule.** Faite (ci-dessous) : nabweb-rs sert l'interface du lapin.
@@ -514,7 +602,7 @@ refuse de se faire sans lui.
    ./bascule.sh verifier       # nabweb-rs check sous nabweb : socket, base, clé, mot de passe, sudo, nabd
    ./bascule.sh installer      # outil nabweb-password et sa règle sudo, unité nabweb-rs, arrêt de gunicorn ; la requête suivante démarre nabweb-rs
    ```
-3. Observer : se connecter à `http://<lapin>/`, parcourir les pages et cartes ;
+3. Observer : se connecter à `http://<lapin>/`, parcourir les pages et lignes ;
    `journalctl -u nabweb -f`. `./bascule.sh etat` dit quelle interface sert.
 4. **Retour à Django, en une commande** : `./bascule.sh retour` (l'unité de `/etc` est
    retirée ; le binaire et le mot de passe restent pour une autre bascule).

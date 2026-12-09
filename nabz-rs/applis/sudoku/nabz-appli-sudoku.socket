@@ -3,7 +3,7 @@
 # nabz-appli-sudoku.service, qui reçoit la socket (LISTEN_FDS).
 #
 # Droits : seul nginx (www-data) peut s'y connecter ; le programme n'en a pas besoin, il reçoit
-# la socket déjà ouverte de systemd. Arrêtée et désactivée par défaut : la carte de la page
+# la socket déjà ouverte de systemd. Arrêtée et désactivée par défaut : la ligne Sudoku de la page
 # Services l'active (nabweb-appli start sudoku) ou la désactive (stop).
 [Unit]
 Description=Nabaztag Sudoku socket (third-party application)

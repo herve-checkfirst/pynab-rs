@@ -1,6 +1,6 @@
 //! Card of the birthdays (pynab: nabbirthdayd/views.py, schedule.py,
 //! voice.py): the list, the singing times, and "Sing now!" (PUT). The
-//! wishes are said by the message server of the Messages card; nabz prepares
+//! wishes are said by the message server of the Messages row; nabz prepares
 //! their sounds, the card only shows where they are.
 
 use std::collections::{BTreeSet, HashMap};
@@ -21,7 +21,7 @@ use crate::app::{App, AppError, html, json_ok};
 use crate::auth::Session;
 use crate::dates;
 use crate::db;
-use crate::i18n::{Html, Lang, escapejs, interpolate};
+use crate::i18n::{Html, Lang, interpolate};
 
 pub const MAX_TIMES: usize = 8;
 pub const NAME_MAX_LENGTH: usize = 60;
@@ -212,15 +212,14 @@ fn next_names(rows: &[Row], today: Date) -> Vec<String> {
 pub struct Birthday {
     id: i64,
     name: String,
-    wish: String,
     wish_text: String,
     voice: &'static str,
     voice_error: String,
     days: i32,
-    /// `j F`, and the date of the edit form (`YYYY-MM-DD`).
+    /// `j F`.
     date: String,
-    edit_date: String,
-    unknown_year: &'static str,
+    /// The fields of the form for an edit (JSON, nabz.js: data-fill).
+    fill: String,
     age: Option<String>,
     when: Html,
 }
@@ -242,12 +241,9 @@ struct Settings {
     times_help: Html,
     presets: Vec<(&'static str, &'static str)>,
     next_song: Option<Html>,
-    confirm_text: Html,
-    delete_text: Html,
-    save_text: Html,
 }
 
-/// Is the rabbit enrolled on a message server (Messages card)?
+/// Is the rabbit enrolled on a message server (Messages row)?
 pub async fn voice_enrolled(db: &Client) -> Result<bool, AppError> {
     crate::pages::messages::ensure(db).await?;
     let row = db
@@ -309,8 +305,8 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                 )
             });
         let when = match days {
-            0 => Html(lang.gettext("today").to_owned()),
-            1 => Html(lang.gettext("tomorrow").to_owned()),
+            0 => Html(lang.t("today").to_owned()),
+            1 => Html(lang.t("tomorrow").to_owned()),
             days => lang.blocktrans("in %(days)s days", [("days", days.to_string().as_str())]),
         };
         let date_time = date.at(0, 0, 0, 0);
@@ -318,20 +314,22 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             id: row.id,
             voice: voice_status(&row, &text, ready, enrolled, now),
             date: dates::format(lang, date_time, "j F"),
-            edit_date: format!(
-                "{}-{}",
-                row.year
-                    .filter(|year| *year != 0)
-                    .unwrap_or(i32::from(LEAP_YEAR)),
-                dates::format(lang, date_time, "m-d")
-            ),
-            unknown_year: if row.year.is_some_and(|year| year != 0) {
-                ""
-            } else {
-                "1"
-            },
+            fill: json!({
+                "id": row.id,
+                "name": row.name,
+                "date": format!(
+                    "{}-{}",
+                    row.year
+                        .filter(|year| *year != 0)
+                        .unwrap_or(i32::from(LEAP_YEAR)),
+                    dates::format(lang, date_time, "m-d")
+                ),
+                "unknown_year": if row.year.is_some_and(|year| year != 0) { "" } else { "1" },
+                "wish_kind": if row.wish.is_empty() { "default" } else { "custom" },
+                "wish": row.wish,
+            })
+            .to_string(),
             name: row.name,
-            wish: row.wish,
             wish_text: text,
             voice_error: row.voice_error,
             days,
@@ -374,12 +372,9 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         ),
         presets: PRESETS
             .iter()
-            .map(|(times, label)| (*times, lang.gettext(label)))
+            .map(|(times, label)| (*times, lang.t(label)))
             .collect(),
         next_song,
-        confirm_text: escapejs(lang.gettext("Confirm?")),
-        delete_text: escapejs(lang.gettext("Delete")),
-        save_text: escapejs(lang.gettext("Save the birthday")),
         lang,
         csrf_token: card.csrf_token,
     };
@@ -397,7 +392,7 @@ pub async fn settings(
 struct Refusal(String);
 
 fn refuse<T>(lang: Lang, msgid: &str, values: &[(&str, &str)]) -> Result<T, Refusal> {
-    Err(Refusal(interpolate(lang.gettext(msgid), values)))
+    Err(Refusal(interpolate(lang.t(msgid), values)))
 }
 
 async fn save_birthday(
@@ -531,7 +526,7 @@ pub async fn sing_now(State(app): State<Arc<App>>) -> Result<Response, AppError>
     let mut names = next_names(&birthdays(&db).await?, rabbit_today(&app));
     if names.is_empty() {
         let lang = Lang::of_locale(&app.locale().await?);
-        names.push(lang.gettext("test").to_owned());
+        names.push(lang.t("test").to_owned());
     }
     db.execute(
         "UPDATE nabbirthdayd_config SET next_performance = date_trunc('second', now()), \
@@ -602,7 +597,10 @@ mod tests {
         ];
         let card = body_text(test.post_form("/nabbirthdayd/settings", &fields).await?).await?;
         assert!(card.contains("3 février"), "{card}");
-        assert!(card.contains("data-date=\"2001-02-03\""), "{card}");
+        assert!(
+            card.contains("&#34;date&#34;:&#34;2001-02-03&#34;"),
+            "{card}"
+        );
         let future = [("action", "save"), ("name", "Bob"), ("date", "2999-01-01")];
         let card = body_text(test.post_form("/nabbirthdayd/settings", &future).await?).await?;
         assert!(

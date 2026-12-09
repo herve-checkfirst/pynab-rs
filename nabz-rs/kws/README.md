@@ -92,8 +92,8 @@ ou pour un nouveau lapin : vérifier le micro.
 
 ### Comment
 
-Dans l'interface web, page **Information système**, carte Matériel : **Vérifier et régler le
-micro** (`/micro/`). Un assistant, pas à pas :
+Dans l'interface web, page **Système**, section Matériel : bouton **Micro…**
+(`/micro/`). Un assistant, pas à pas :
 
 1. « Commencer la vérification », puis le silence : le lapin (au repos) joue un court signal
    sonore, son nez devient violet, il enregistre 3 s ; ne rien dire.

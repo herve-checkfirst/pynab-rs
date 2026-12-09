@@ -268,7 +268,7 @@ impl<W: World> Bot<W> {
             Command::Podcast => match self.world.podcasts().await {
                 Ok(feeds) if feeds.is_empty() => {
                     let none = "Aucun épisode de podcast : abonne le lapin à un podcast dans la \
-                        carte Podcasts de l'interface (page Services).";
+                        ligne Podcasts de la page Services du lapin.";
                     self.world.reply(chat_id, none, Vec::new()).await;
                 }
                 Ok(feeds) => {

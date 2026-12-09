@@ -51,7 +51,7 @@ pub struct Auth {
     password_file: PathBuf,
     /// One password check at a time.
     attempts: tokio::sync::Mutex<()>,
-    /// One change of the password at a time (home page): the check of the
+    /// One change of the password at a time (System page): the check of the
     /// current one, the hash and the writing of the new one.
     pub changes: tokio::sync::Mutex<()>,
     /// The sessions that gave the password again, and when (see

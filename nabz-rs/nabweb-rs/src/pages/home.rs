@@ -1,15 +1,17 @@
-//! Home and Services pages (pynab: `NabWebView`, `NabWebServicesView`,
-//! nabweb/views.py): the settings cards are loaded by the page itself.
+//! The Rabbit page (`/`: the state of the rabbit, its clock and its voice),
+//! the Services page (what it does, by family) and the Connections page
+//! (its links with other systems) (pynab: `NabWebView`,
+//! `NabWebServicesView`, nabweb/views.py). The cards are loaded by the page
+//! itself (`static/nabweb/nabz/nabz.js`), from the places of
+//! `crate::services`.
 //!
-//! New in nabweb-rs, the card of the language also changes the password of
-//! the interface: nabweb-rs cannot write its file (`/etc/pynab`), so it
-//! makes the Argon2id hash of the new password and hands it to the tool
-//! `nabweb-password` through sudo (`commands::PASSWORD_TOOL`). The new hash
-//! ends every session.
+//! The language form of `/` takes only the language (up to nabz 1.3 it took
+//! the password of the interface too: now on the System page).
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::Context;
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, State};
@@ -18,15 +20,16 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::app::{App, AppError, Page, html, json_error};
-use crate::auth::{
-    MAXIMUM_PASSWORD_CHARS, MINIMUM_PASSWORD_CHARS, Session, expired_session_cookie, hash_password,
-};
-use crate::commands::PASSWORD_TOOL;
+use crate::app::{App, AppError, Page, html, json_error, json_ok};
+use crate::auth::Session;
 use crate::db;
-use crate::i18n::{Html, LANGUAGES, Lang};
-use crate::services::{CardPage, cards_of};
+use crate::i18n::{LANGUAGES, Lang};
+use crate::pages::clock::ClockConfig;
+use crate::pages::nabz::{RabbitState, rabbit_state};
+use crate::services::{Family, Place, SERVICES, cards_of};
 
+/// The service whose row is on the Rabbit page.
+const CLOCK: &str = "nabclockd";
 /// nabd is told that the locale changed; its answer is not needed.
 const CONFIG_UPDATE_WAIT: Duration = Duration::from_secs(2);
 
@@ -37,24 +40,76 @@ pub struct LocaleChoice {
     selected: bool,
 }
 
+/// A card to load: its address, its id (the anchor that opens it) and its
+/// name while it loads.
+#[derive(Clone)]
+pub struct CardPlace {
+    pub url: String,
+    pub id: String,
+    pub title: String,
+}
+
+impl CardPlace {
+    fn of_service(lang: Lang, name: &str, title: &str) -> CardPlace {
+        CardPlace {
+            url: format!("/{name}/settings"),
+            id: name.to_owned(),
+            title: lang.t(title).to_owned(),
+        }
+    }
+
+    fn of_appli(name: &crate::applis::AppliName) -> CardPlace {
+        CardPlace {
+            url: format!("/services/applis/{name}"),
+            id: format!("appli-{name}"),
+            title: name.to_string(),
+        }
+    }
+
+    fn of_externes(lang: Lang) -> CardPlace {
+        CardPlace {
+            url: "/services/externes".to_owned(),
+            id: "externes".to_owned(),
+            title: lang.t("Install from an address").to_owned(),
+        }
+    }
+}
+
+/// A family of the Services page.
+pub struct FamilyCards {
+    title: &'static str,
+    cards: Vec<CardPlace>,
+}
+
 #[derive(Template)]
 #[template(path = "index.html")]
 struct Index {
     page: Page,
     locales: Vec<LocaleChoice>,
-    services: Vec<&'static str>,
-    /// Why the password was not changed.
-    password_error: Option<Html>,
+    state: RabbitState,
+    /// The state as JSON, for the script of the page.
+    state_json: String,
+    /// Today's wake up and sleep times.
+    wakeup: String,
+    bedtime: String,
+    /// The first names of the people at home (welcome by phone), if it
+    /// is on.
+    at_home: Option<String>,
+    clock: CardPlace,
 }
 
 #[derive(Template)]
 #[template(path = "services.html")]
 struct Services {
     page: Page,
-    /// Addresses of the cards: the services, the third-party applications
-    /// installed (`crate::applis`), the installation from an address
-    /// (`pages/externes.rs`).
-    cards: Vec<String>,
+    families: Vec<FamilyCards>,
+}
+
+#[derive(Template)]
+#[template(path = "connections.html")]
+struct Connections {
+    page: Page,
+    cards: Vec<CardPlace>,
 }
 
 pub async fn index(
@@ -62,119 +117,15 @@ pub async fn index(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
-    render_index(&app, &session, &locale, None)
+    render_index(&app, &session, &locale).await
 }
 
 #[derive(Deserialize)]
 pub struct LocaleForm {
     locale: Option<String>,
-    #[serde(flatten)]
-    password: PasswordFields,
 }
 
-/// The password block of the card: the new password and its confirmation
-/// empty, the password stays.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct PasswordFields {
-    pub current_password: String,
-    pub new_password: String,
-    pub confirm_password: String,
-}
-
-/// What became of the password.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasswordChange {
-    /// Nothing asked: the password stays.
-    Kept,
-    /// Changed: every session ends.
-    Changed,
-}
-
-/// Why the password was not changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasswordRefusal {
-    WrongCurrent,
-    Mismatch,
-    TooShort,
-    TooLong,
-    /// The hash or its writing failed (logged).
-    NotSaved,
-}
-
-impl PasswordRefusal {
-    fn message(self, lang: Lang) -> Html {
-        let text = |msgid: &str| Html(lang.gettext(msgid).to_owned());
-        match self {
-            PasswordRefusal::WrongCurrent => text("The current password is wrong."),
-            PasswordRefusal::Mismatch => text("The new password and its confirmation differ."),
-            PasswordRefusal::TooShort => lang.blocktrans(
-                "The new password needs at least %(count)s characters.",
-                [("count", MINIMUM_PASSWORD_CHARS.to_string().as_str())],
-            ),
-            PasswordRefusal::TooLong => lang.blocktrans(
-                "The new password may have %(count)s characters at most.",
-                [("count", MAXIMUM_PASSWORD_CHARS.to_string().as_str())],
-            ),
-            PasswordRefusal::NotSaved => {
-                text("The password could not be saved (see the journal of nabweb).")
-            }
-        }
-    }
-}
-
-/// The password block: `Kept` if the new password and its confirmation are
-/// empty (the browser may fill in the current one), else `Changed` or why
-/// not. A wrong current password holds the next attempts a while
-/// (`Auth::check_password`). The password itself never leaves this
-/// process: the tool gets its hash, on its standard input.
-pub async fn change_password(
-    app: &App,
-    fields: PasswordFields,
-) -> Result<PasswordChange, PasswordRefusal> {
-    let PasswordFields {
-        current_password,
-        new_password,
-        confirm_password,
-    } = fields;
-    if new_password.is_empty() && confirm_password.is_empty() {
-        return Ok(PasswordChange::Kept);
-    }
-    if new_password != confirm_password {
-        return Err(PasswordRefusal::Mismatch);
-    }
-    let count = new_password.chars().count();
-    if count < MINIMUM_PASSWORD_CHARS {
-        return Err(PasswordRefusal::TooShort);
-    }
-    if count > MAXIMUM_PASSWORD_CHARS {
-        return Err(PasswordRefusal::TooLong);
-    }
-    // Until the new hash is written: a second change at the same time
-    // checks its current password against the new one.
-    let _change = app.auth.changes.lock().await;
-    if !app.auth.check_password(current_password).await {
-        tracing::warn!("password not changed: wrong current password");
-        return Err(PasswordRefusal::WrongCurrent);
-    }
-    let hashed = tokio::task::spawn_blocking(move || hash_password(&new_password)).await;
-    let hash = match hashed.map_err(anyhow::Error::from).and_then(|hash| hash) {
-        Ok(hash) => hash,
-        Err(error) => {
-            tracing::error!("password not changed: {error:#}");
-            return Err(PasswordRefusal::NotSaved);
-        }
-    };
-    let input = format!("{hash}\n");
-    if let Err(error) = app.privileged.run(&[PASSWORD_TOOL], Some(&input)).await {
-        tracing::error!("password not changed: {error:#}");
-        return Err(PasswordRefusal::NotSaved);
-    }
-    tracing::info!("password changed: every session ends");
-    Ok(PasswordChange::Changed)
-}
-
-/// The language form of the home page, and the password block.
+/// The language form of the Rabbit page.
 pub async fn set_locale(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
@@ -192,42 +143,109 @@ pub async fn set_locale(
         }
     }
     let locale = app.locale().await?;
-    match change_password(&app, form.password).await {
-        Ok(PasswordChange::Kept) => render_index(&app, &session, &locale, None),
-        // The session ended with the old password.
-        Ok(PasswordChange::Changed) => Ok(crate::pages::login::see_other(
-            "/login?changed=true",
-            &expired_session_cookie(),
-        )),
-        Err(refusal) => {
-            let error = refusal.message(Lang::of_locale(&locale));
-            render_index(&app, &session, &locale, Some(error))
-        }
-    }
+    render_index(&app, &session, &locale).await
 }
 
-fn render_index(
-    app: &App,
-    session: &Session,
-    locale: &str,
-    password_error: Option<Html>,
-) -> Result<Response, AppError> {
+/// Today's wake up and sleep times of the clock (`HH:MM`), at the rabbit's
+/// time: until 3 am, the day before is still on, as nabz's clock says.
+fn today_times(clock: &ClockConfig, now: &jiff::Zoned) -> (String, String) {
+    let times = if clock.settings_per_day {
+        let today = if now.hour() < 3 {
+            now.weekday().wrapping_sub(1)
+        } else {
+            now.weekday()
+        };
+        let day = today.to_monday_zero_offset();
+        clock
+            .days
+            .get(usize::try_from(day).unwrap_or(0))
+            .copied()
+            .unwrap_or(clock.every_day)
+    } else {
+        clock.every_day
+    };
+    (times.wakeup(), times.sleep())
+}
+
+/// The first names of the people at home, if the welcome by phone is on
+/// (what nabz wrote in the last 24 hours only, as its card). Its tables
+/// come with a migration of nabz: without them (a database not migrated
+/// yet), the page shows the rest.
+async fn people_at_home(db: &tokio_postgres::Client) -> Option<Vec<String>> {
+    let names = async {
+        let enabled: bool = db
+            .query_one("SELECT enabled FROM nabpresenced_config WHERE id = 1", &[])
+            .await?
+            .try_get(0)?;
+        if !enabled {
+            return Ok(None);
+        }
+        let rows = db
+            .query(
+                "SELECT name FROM nabpresenced_phone WHERE state = 'present' \
+                 AND state_at >= now() - interval '24 hours' ORDER BY name",
+                &[],
+            )
+            .await?;
+        rows.iter()
+            .map(|row| row.try_get(0))
+            .collect::<Result<Vec<String>, _>>()
+            .map(Some)
+    };
+    names.await.unwrap_or_else(|error: tokio_postgres::Error| {
+        tracing::warn!(%error, "people at home not read");
+        None
+    })
+}
+
+async fn render_index(app: &App, session: &Session, locale: &str) -> Result<Response, AppError> {
     let page = app.page(locale, session, "/");
+    let lang = page.lang;
     let locales = LANGUAGES
         .iter()
         .map(|(code, name)| LocaleChoice {
             code,
-            name: page.lang.gettext(name),
+            name: lang.t(name),
             selected: *code == locale,
         })
         .collect();
+    let (clock, at_home) = {
+        let db = app.db.client().await?;
+        (ClockConfig::load(&db).await?, people_at_home(&db).await)
+    };
+    let now =
+        jiff::Timestamp::now().to_zoned(crate::dates::rabbit_zone(&app.settings.timezone_file));
+    let (wakeup, bedtime) = today_times(&clock, &now);
+    let state = rabbit_state(app, lang).await;
     let index = Index {
-        page,
+        state_json: serde_json::to_string(&state)?,
+        state,
         locales,
-        services: cards_of(CardPage::Home),
-        password_error,
+        wakeup,
+        bedtime,
+        at_home: at_home.map(|names| {
+            if names.is_empty() {
+                lang.t("nobody").to_owned()
+            } else {
+                names.join(", ")
+            }
+        }),
+        clock: SERVICES
+            .iter()
+            .find(|service| service.name == CLOCK)
+            .map(|service| CardPlace::of_service(lang, service.name, service.title))
+            .context("the row of the clock")?,
+        page,
     };
     html(&index, locale)
+}
+
+/// The cards of a place.
+fn service_cards(lang: Lang, place: Place) -> Vec<CardPlace> {
+    cards_of(place)
+        .into_iter()
+        .map(|service| CardPlace::of_service(lang, service.name, service.title))
+        .collect()
 }
 
 pub async fn services(
@@ -235,223 +253,141 @@ pub async fn services(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
-    let services = cards_of(CardPage::Services)
-        .into_iter()
-        .map(|service| format!("/{service}/settings"));
+    let page = app.page(&locale, &session, "/services/");
+    let lang = page.lang;
     let folders = crate::applis::Folders::of(&app.settings);
+    // The applications delivered with nabz (the Sudoku) are games.
+    let delivered: Vec<CardPlace> = crate::applis::installed(&folders)
+        .into_iter()
+        .filter(|appli| appli.origin == crate::applis::Origin::Nabz)
+        .map(|appli| CardPlace::of_appli(&appli.name))
+        .collect();
+    let families = Family::ALL
+        .into_iter()
+        .map(|family| {
+            let mut cards = service_cards(lang, Place::Services(family));
+            if family == Family::Fun {
+                cards.extend(delivered.iter().cloned());
+            }
+            FamilyCards {
+                title: family.title(),
+                cards,
+            }
+        })
+        .collect();
+    html(&Services { page, families }, &locale)
+}
+
+pub async fn connections(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+) -> Result<Response, AppError> {
+    let locale = app.locale().await?;
+    let page = app.page(&locale, &session, "/connections/");
+    let lang = page.lang;
+    let folders = crate::applis::Folders::of(&app.settings);
+    // The applications installed from an address, and those whose update
+    // was cut.
     let mut names: Vec<crate::applis::AppliName> = crate::applis::installed(&folders)
         .into_iter()
+        .filter(|appli| appli.origin == crate::applis::Origin::External)
         .map(|appli| appli.name)
         .chain(crate::applis::incomplete(&folders))
         .collect();
     names.sort();
-    let applis = names
+    names.dedup();
+    let cards = service_cards(lang, Place::Connections)
         .into_iter()
-        .map(|name| format!("/services/applis/{name}"));
-    let services = Services {
-        page: app.page(&locale, &session, "/services/"),
-        cards: services
-            .chain(applis)
-            .chain(std::iter::once("/services/externes".to_owned()))
-            .collect(),
-    };
-    html(&services, &locale)
+        .chain(names.iter().map(CardPlace::of_appli))
+        .chain(std::iter::once(CardPlace::of_externes(lang)))
+        .collect();
+    html(&Connections { page, cards }, &locale)
+}
+
+/// What makes a service need attention: a query that counts it.
+const PROBLEMS: [&str; 2] = [
+    // The welcome by phone on, with a problem of Bluetooth.
+    "SELECT count(*) FROM nabpresenced_config WHERE enabled AND problem <> 'none'",
+    // The messages enrolled, their last check failed.
+    "SELECT count(*) FROM nabmessagesd_config \
+     WHERE server_url <> '' AND token <> '' AND last_error <> ''",
+];
+
+/// GET `/services/status`: how many services need attention, for the
+/// badge of the menu. A query that fails (a table not migrated yet)
+/// counts none.
+pub async fn services_status(State(app): State<Arc<App>>) -> Result<Response, AppError> {
+    let db = app.db.client().await?;
+    let mut problems: i64 = 0;
+    for query in PROBLEMS {
+        match db
+            .query_one(query, &[])
+            .await
+            .and_then(|row| row.try_get::<_, i64>(0))
+        {
+            Ok(count) => problems += count,
+            Err(error) => tracing::warn!(%error, "services status"),
+        }
+    }
+    Ok(json_ok(json!({ "problems": problems })))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PasswordChange, PasswordFields, PasswordRefusal, change_password};
     use crate::app::tests::{TestApp, body_text};
-    use crate::auth::MAXIMUM_PASSWORD_CHARS;
-    use crate::auth::tests::PASSWORD;
     use crate::db;
     use axum::http::StatusCode;
-    use axum::http::header::{CONTENT_LANGUAGE, LOCATION};
+    use axum::http::header::CONTENT_LANGUAGE;
 
-    const NEW: &str = "radis-roses-789";
-
-    fn fields(current: &str, new: &str, confirm: &str) -> PasswordFields {
-        PasswordFields {
-            current_password: current.to_owned(),
-            new_password: new.to_owned(),
-            confirm_password: confirm.to_owned(),
-        }
-    }
-
-    /// The application with a fake tool that writes the hash it reads
-    /// where nabweb-rs reads the password.
-    fn with_fake_tool() -> anyhow::Result<TestApp> {
-        TestApp::new(|settings| {
-            let file = settings.password_file.clone();
-            settings.sudo = vec![
-                "sh".to_owned(),
-                "-c".to_owned(),
-                format!("cat > '{}'", file.display()),
-                "sh".to_owned(),
-            ];
-        })
-    }
-
-    #[tokio::test]
-    async fn password_refusals() -> anyhow::Result<()> {
-        let test = with_fake_tool()?;
-        let app = &test.app;
-        assert_eq!(
-            change_password(app, fields("", "", "")).await,
-            Ok(PasswordChange::Kept)
-        );
-        assert_eq!(
-            change_password(app, fields(PASSWORD, NEW, "radis-roses-780")).await,
-            Err(PasswordRefusal::Mismatch)
-        );
-        assert_eq!(
-            change_password(app, fields(PASSWORD, "radis", "radis")).await,
-            Err(PasswordRefusal::TooShort)
-        );
-        assert_eq!(
-            change_password(app, fields("navets-456", NEW, NEW)).await,
-            Err(PasswordRefusal::WrongCurrent)
-        );
-        let long = "r".repeat(MAXIMUM_PASSWORD_CHARS + 1);
-        assert_eq!(
-            change_password(app, fields(PASSWORD, &long, &long)).await,
-            Err(PasswordRefusal::TooLong)
-        );
-        // Only the current one (filled in by the browser): the password
-        // stays, without a refusal.
-        assert_eq!(
-            change_password(app, fields(PASSWORD, "", "")).await,
-            Ok(PasswordChange::Kept)
-        );
-        assert_eq!(
-            change_password(app, fields("navets-456", "", "")).await,
-            Ok(PasswordChange::Kept)
-        );
-        assert_eq!(
-            change_password(app, fields(PASSWORD, "", NEW)).await,
-            Err(PasswordRefusal::Mismatch)
-        );
-        // Nothing changed: the session still holds.
-        assert!(test.login().is_ok());
-        // A failing tool: not saved, the password stays.
-        let broken = TestApp::new(|_| {})?;
-        assert_eq!(
-            change_password(&broken.app, fields(PASSWORD, NEW, NEW)).await,
-            Err(PasswordRefusal::NotSaved)
-        );
-        assert!(broken.app.auth.check_password(PASSWORD.into()).await);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn password_changed_through_the_tool() -> anyhow::Result<()> {
-        let test = with_fake_tool()?;
-        assert_eq!(
-            change_password(&test.app, fields(PASSWORD, NEW, NEW)).await,
-            Ok(PasswordChange::Changed)
-        );
-        let hash = std::fs::read_to_string(&test.app.settings.password_file)?;
-        assert!(
-            hash.starts_with("$argon2id$") && hash.ends_with('\n'),
-            "{hash}"
-        );
-        assert!(!hash.contains(NEW));
-        assert!(test.app.auth.check_password(NEW.into()).await);
-        assert!(!test.app.auth.check_password(PASSWORD.into()).await);
-        // The session of the old password is over.
-        assert!(test.login().is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn two_changes_at_once() -> anyhow::Result<()> {
-        let test = with_fake_tool()?;
-        let other = "navets-verts-456";
-        let (first, second) = tokio::join!(
-            change_password(&test.app, fields(PASSWORD, NEW, NEW)),
-            change_password(&test.app, fields(PASSWORD, other, other)),
-        );
-        // The second one checks its current password against the new one.
-        assert_eq!(first, Ok(PasswordChange::Changed));
-        assert_eq!(second, Err(PasswordRefusal::WrongCurrent));
-        assert!(test.app.auth.check_password(NEW.into()).await);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn password_form_needs_the_csrf_token() -> anyhow::Result<()> {
-        let test = with_fake_tool()?;
-        let (cookie, _) = test.login()?;
-        let forged = axum::extract::Request::post("/")
-            .header("host", "lapin.local")
-            .header("cookie", cookie)
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(axum::body::Body::from(format!(
-                "current_password={PASSWORD}&new_password={NEW}&confirm_password={NEW}"
-            )))?;
-        assert_eq!(test.send(forged).await?.status(), StatusCode::FORBIDDEN);
-        assert!(test.app.auth.check_password(PASSWORD.into()).await);
-        Ok(())
-    }
-
-    /// The tool refuses anything but an Argon2id hash in PHC form, with the
-    /// parameters of `hash_password` (those of `argon2::Params::default()`).
+    /// Settings per day: Monday until 3 am is still Sunday, at the
+    /// rabbit's time (nabz's clock does the same).
     #[test]
-    fn the_tool_checks_the_hash() -> anyhow::Result<()> {
-        use std::io::Write;
-        let tool = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("nabweb-password");
-        let check = |input: &str| -> anyhow::Result<bool> {
-            let mut child = std::process::Command::new("sh")
-                .arg(&tool)
-                .arg("--verifier")
-                .stdin(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null())
-                .spawn()?;
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(input.as_bytes())?;
-            }
-            Ok(child.wait()?.success())
+    fn horaires_avant_trois_heures() -> anyhow::Result<()> {
+        use crate::pages::clock::{ClockConfig, Times};
+        let mut clock = ClockConfig {
+            settings_per_day: true,
+            ..ClockConfig::default()
         };
-        let real = crate::auth::hash_password(NEW)?;
-        assert!(check(&format!("{real}\n"))?, "{real}");
-        // The parameters of the script are those of nabweb-rs.
-        let params = argon2::Params::default();
-        let prefix = format!(
-            "$argon2id$v=19$m={},t={},p={}$",
-            params.m_cost(),
-            params.t_cost(),
-            params.p_cost()
+        // Monday is days[0], Sunday days[6].
+        clock.days[0] = Times {
+            wakeup_hour: 6,
+            wakeup_min: 30,
+            sleep_hour: 21,
+            sleep_min: 0,
+        };
+        clock.days[6] = Times {
+            wakeup_hour: 9,
+            wakeup_min: 0,
+            sleep_hour: 23,
+            sleep_min: 45,
+        };
+        // 2026-12-07 is a Monday.
+        let at = |time: &str| -> anyhow::Result<jiff::Zoned> {
+            Ok(format!("2026-12-07T{time}[Europe/Paris]").parse()?)
+        };
+        let sunday = ("09:00".to_owned(), "23:45".to_owned());
+        let monday = ("06:30".to_owned(), "21:00".to_owned());
+        assert_eq!(super::today_times(&clock, &at("02:59")?), sunday);
+        assert_eq!(super::today_times(&clock, &at("03:00")?), monday);
+        clock.settings_per_day = false;
+        assert_eq!(
+            super::today_times(&clock, &at("02:59")?),
+            ("07:00".to_owned(), "22:00".to_owned())
         );
-        assert!(real.starts_with(&prefix), "{real}");
-        let script = std::fs::read_to_string(&tool)?;
-        assert!(
-            script.contains(&format!("\nPARAMETRES='{prefix}'\n")),
-            "{prefix}"
-        );
-        let long = format!("$argon2id$v=19$m=19456,t=2,p=1$c2Fs${}", "A".repeat(240));
-        for bad in [
-            "",
-            "\n",
-            "radis-roses-789\n",
-            "$argon2i$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA\n",
-            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFz aA\n",
-            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA\nsecond line\n",
-            "$argon2id$v=19$m=19456,t=2,p=1$$\n",
-            "$argon2id$v=19$m=1;reboot,t=2,p=1$c2Fs$aGFzaA\n",
-            // Other parameters: 4 GiB of memory for each login.
-            "$argon2id$v=19$m=4194303,t=2,p=1$c2Fs$aGFzaA\n",
-            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA$aGFzaA\n",
-            "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$\n",
-            long.as_str(),
-        ] {
-            assert!(!check(bad)?, "{bad:?}");
-        }
         Ok(())
+    }
+
+    /// The addresses of the cards of a page, in order.
+    fn cards_of_page(page: &str) -> Vec<&str> {
+        page.split("data-card=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('"').map(|(url, _)| url))
+            .collect()
     }
 
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
-    async fn home_and_language() -> anyhow::Result<()> {
+    async fn rabbit_page_and_language() -> anyhow::Result<()> {
         let test = TestApp::with_database(|_| {}).await?;
         let response = test.get("/").await?;
         assert_eq!(response.status(), StatusCode::OK);
@@ -463,16 +399,22 @@ mod tests {
             "{page}"
         );
         assert!(page.contains("Anglais des États-Unis"));
-        assert!(page.contains("data-url=\"/nabclockd/settings\""));
-        assert!(!page.contains("data-url=\"/nabmastodond/settings\""));
-        assert!(page.contains("<a class=\"nav-link active\" href=\"#\">Accueil"));
+        assert_eq!(cards_of_page(&page), ["/nabclockd/settings"]);
+        assert!(
+            page.contains("<a href=\"/\" aria-current=\"page\">Lapin</a>"),
+            "{page}"
+        );
+        assert!(page.contains("<html lang=\"fr\">"), "{page}");
         let (_, token) = test.login()?;
         assert!(page.contains(&format!("<meta name=\"csrf-token\" content=\"{token}\">")));
+        // No nabd here: the state is unknown, the sleep button hidden.
+        assert!(page.contains("Nabd ne fonctionne pas."), "{page}");
 
         let response = test.post_form("/", &[("locale", "en_GB")]).await?;
         assert_eq!(response.headers()[CONTENT_LANGUAGE], "en-gb");
         let page = body_text(response).await?;
         assert!(page.contains("<option value=\"en_GB\" selected>British English</option>"));
+        assert!(page.contains("<html lang=\"en\">"), "{page}");
         let db = test.app.db.client().await?;
         assert_eq!(db::locale(&db).await?, "en_GB");
 
@@ -482,98 +424,95 @@ mod tests {
         Ok(())
     }
 
+    /// The form of the System page, and the one of `/` (before nabz 1.4).
+    /// The language form of `/` no longer changes the password: its old
+    /// fields are ignored, the language changes.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
-    async fn password_in_the_language_card() -> anyhow::Result<()> {
+    async fn la_langue_seulement() -> anyhow::Result<()> {
+        use crate::auth::tests::PASSWORD;
         let test = TestApp::with_database(|settings| {
-            let file = settings.password_file.clone();
-            settings.sudo = vec![
-                "sh".to_owned(),
-                "-c".to_owned(),
-                format!("cat > '{}'", file.display()),
-                "sh".to_owned(),
-            ];
+            settings.sudo = vec!["/nonexistent/sudo".to_owned()];
         })
         .await?;
-        let page = body_text(test.get("/").await?).await?;
-        assert!(page.contains("Langue et mot de passe"), "{page}");
-        assert!(page.contains("name=\"new_password\""), "{page}");
-        let form = |current: &'static str, new: &'static str, confirm: &'static str| {
-            [
-                ("locale", "fr_FR"),
-                ("current_password", current),
-                ("new_password", new),
-                ("confirm_password", confirm),
-            ]
-        };
-        let refused = test
-            .post_form("/", &form(PASSWORD, NEW, "autre-chose-1"))
-            .await?;
-        assert_eq!(refused.status(), StatusCode::OK);
-        let page = body_text(refused).await?;
-        assert!(
-            page.contains("<div class=\"alert alert-danger\" role=\"alert\">Le nouveau mot de passe et sa confirmation diffèrent.</div>"),
-            "{page}"
-        );
-        let refused = body_text(test.post_form("/", &form("navets-456", NEW, NEW)).await?).await?;
-        assert!(
-            refused.contains("Le mot de passe actuel est faux."),
-            "{refused}"
-        );
-        // A change of language with the current password filled in by the
-        // browser: the language changes, the password stays.
         let english = test
             .post_form(
                 "/",
                 &[
                     ("locale", "en_US"),
                     ("current_password", PASSWORD),
-                    ("new_password", ""),
-                    ("confirm_password", ""),
+                    ("new_password", "radis-roses-789"),
+                    ("confirm_password", "x"),
                 ],
             )
             .await?;
         assert_eq!(english.status(), StatusCode::OK);
         let page = body_text(english).await?;
-        assert!(!page.contains("alert-danger"), "{page}");
+        assert!(!page.contains("alert"), "{page}");
         assert_eq!(db::locale(&*test.app.db.client().await?).await?, "en_US");
         assert!(test.app.auth.check_password(PASSWORD.into()).await);
-        let changed = test.post_form("/", &form(PASSWORD, NEW, NEW)).await?;
-        assert_eq!(changed.status(), StatusCode::SEE_OTHER);
-        assert_eq!(changed.headers()[LOCATION], "/login?changed=true");
-        assert!(test.app.auth.check_password(NEW.into()).await);
         Ok(())
     }
 
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
-    async fn services_page() -> anyhow::Result<()> {
+    async fn services_and_connections_pages() -> anyhow::Result<()> {
+        use crate::services::{Family, Place, cards_of};
         let test = TestApp::with_database(|_| {}).await?;
         db::set_locale(&*test.app.db.client().await?, "en_US").await?;
         let page = body_text(test.get("/services/").await?).await?;
-        let cards: Vec<&str> = page
-            .split("data-url=\"/")
-            .skip(1)
-            .filter_map(|rest| rest.split_once('/').map(|(service, _)| service))
+        let expected: Vec<String> = Family::ALL
+            .into_iter()
+            .flat_map(|family| cards_of(Place::Services(family)))
+            .map(|service| format!("/{}/settings", service.name))
             .collect();
-        let mut expected = crate::services::cards_of(crate::services::CardPage::Services);
-        // Then the card of the installation from an address.
-        expected.push("services");
-        assert_eq!(cards, expected);
-        assert!(page.contains("data-url=\"/services/externes\""));
-        assert!(page.contains("<title>Nabaztag configuration :: Services</title>"));
-        // The general settings are on the Home page.
-        let home = body_text(test.get("/").await?).await?;
-        let cards: Vec<&str> = home
-            .split("data-url=\"/")
-            .skip(1)
-            .filter_map(|rest| rest.split_once('/').map(|(service, _)| service))
-            .collect();
+        assert_eq!(cards_of_page(&page), expected);
+        assert!(page.contains("<title>Services · nabz</title>"), "{page}");
+        assert!(page.contains("<h2>Games and surprises</h2>"), "{page}");
+        let connections = body_text(test.get("/connections/").await?).await?;
         assert_eq!(
-            cards,
-            ["nabclockd", "nabmessagesd", "nabtelegramd", "nabmqttd"]
+            cards_of_page(&connections),
+            [
+                "/nabmqttd/settings",
+                "/nabiftttd/settings",
+                "/nabblockly/settings",
+                "/services/externes",
+            ]
         );
-        assert!(home.contains("id=\"language-settings\""));
+        // The old address of the page still leads to it.
+        let moved = test.get("/connections").await?;
+        assert_eq!(moved.status(), StatusCode::MOVED_PERMANENTLY);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn badge_of_the_services() -> anyhow::Result<()> {
+        use crate::app::tests::body_json;
+        // Not migrated: nothing counted, no error.
+        let unmigrated = TestApp::with_database(|_| {}).await?;
+        let status = body_json(unmigrated.get("/services/status").await?).await?;
+        assert_eq!(status["problems"], 0, "{status}");
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let db = {
+            let mut db = crate::migrate::tests::scratch_database("nabz_pastille").await?;
+            crate::migrate::migrate(&mut db).await?;
+            db
+        };
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_pastille");
+        })?;
+        db.execute(
+            "UPDATE nabpresenced_config SET enabled = false, problem = 'not-set-up'",
+            &[],
+        )
+        .await?;
+        let status = body_json(test.get("/services/status").await?).await?;
+        assert_eq!(status["problems"], 0, "{status}");
+        db.execute("UPDATE nabpresenced_config SET enabled = true", &[])
+            .await?;
+        let status = body_json(test.get("/services/status").await?).await?;
+        assert_eq!(status["problems"], 1, "{status}");
         Ok(())
     }
 }

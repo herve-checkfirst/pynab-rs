@@ -13,9 +13,9 @@ les applications tierces s'appellent **applis** (`/opt/nabz/applis`, `/applis/<n
 `nabz-appli-<nom>`).
 
 Elles suivent toutes le même contrat, décrit ici : un manifeste, des unités systemd sans droits,
-une page servie par nginx derrière le mot de passe de l'interface, une carte générique sur la
-page Services. NabBlockly, plus ancien, n'y est pas encore passé : il garde sa carte et son
-port 8080.
+une page servie par nginx derrière le mot de passe de l'interface, une ligne générique sur la
+page Services (ou Connexions pour celles installées depuis une adresse). NabBlockly, plus
+ancien, n'y est pas encore passé : il garde sa propre ligne (page Connexions) et son port 8080.
 
 [Retour au sommaire](README.md)
 
@@ -27,7 +27,7 @@ port 8080.
   - [Les unités systemd](#les-unités-systemd)
   - [La page web et nginx](#la-page-web-et-nginx)
   - [Ce que le programme doit faire](#ce-que-le-programme-doit-faire)
-  - [La carte et l'outil sudo](#la-carte-et-loutil-sudo)
+  - [La ligne et l'outil sudo](#la-ligne-et-loutil-sudo)
   - [Le lapin : le client nabd](#le-lapin--le-client-nabd)
 - [Sécurité](#sécurité)
   - [PostgreSQL : passer en « peer »](#postgresql--passer-en--peer-)
@@ -49,22 +49,24 @@ port 8080.
 | service | Le type qui tourne en continu une fois démarré, avec ou sans page web. |
 | origine | D'où vient l'application : **livrée avec nabz** (`/opt/nabz/applis`) ou **installée depuis une adresse** (`/opt/nabz-applis`). |
 | livrée avec nabz | Dans l'archive de version de nabz (le Sudoku) : posée et mise à jour avec nabz. |
-| installée depuis une adresse | Installée par l'utilisateur depuis la page Services, à partir de sa publication ; toujours un service sans page ; on dit **externe** dans le code et les fichiers (`externes.rs`, `applis-externes.conf`). |
+| installée depuis une adresse | Installée par l'utilisateur depuis la page Connexions, à partir de sa publication ; toujours un service sans page ; on dit **externe** dans le code et les fichiers (`externes.rs`, `applis-externes.conf`). |
 | publication | Les quatre fichiers qu'un auteur met en ligne : l'archive, `SHA256SUMS`, sa signature, sa clé publique. |
 | empreinte | Le résumé de la clé publique de l'auteur, que le lapin montre et retient. |
 | `<nom>` | Le nom court de l'application : son dossier, ses unités, l'adresse de sa page. |
 | manifeste | `manifeste.json`, ce que la page Services affiche de l'application. |
 | socket | L'unité `nabz-appli-<nom>.socket` : le fichier `/run/nabz-appli-<nom>.sock` où nginx envoie les requêtes ; la première requête démarre le programme. |
 | unité de service | L'unité `nabz-appli-<nom>.service` : le programme, sans droits. |
-| outil `nabweb-appli` | Le petit programme, lancé par sudo, qui démarre, arrête, installe ou désinstalle une application pour la page Services, et active ou désactive SSH pour la page Information système. |
+| outil `nabweb-appli` | Le petit programme, lancé par sudo, qui démarre, arrête, installe ou désinstalle une application pour la page Services, et active ou désactive SSH pour la page Système. |
 | nabd | Le démon qui pilote le lapin ; on lui parle sur `127.0.0.1:10543`, ou, pour un service tiers, sur sa socket Unix `/run/nabd-applis.sock` ([PROTOCOL.md](../PROTOCOL.md)). |
 
 ## Ce que voit l'utilisateur
 
-Sur la page **Services**, après les services du lapin, une carte par application installée :
-son nom et sa description dans la langue de l'interface, sa version, son état (**Démarrée** ou
+Chaque application installée a sa ligne : sur la page **Services**, famille **Jeux et
+surprises**, pour celles livrées avec nabz (le Sudoku) ou installées à la main ; sur la page
+**Connexions** pour celles installées depuis une adresse. La ligne montre son nom et sa
+description dans la langue de l'interface, sa version, son état (**Démarrée** ou
 **Arrêtée**, démarre ou non avec le lapin), les boutons **Démarrer** et **Arrêter**, et, quand
-elle est démarrée, le lien **Ouvrir <nom affiché>** (`http://<lapin>/applis/<nom>/`, dans un
+elle est démarrée, le lien **`Ouvrir <nom affiché>`** (`http://<lapin>/applis/<nom>/`, dans un
 nouvel onglet).
 
 Une application est **arrêtée par défaut**. *Démarrée* veut dire que sa socket écoute : son
@@ -73,15 +75,15 @@ sans usage ; il ne prend de la mémoire que pendant qu'on s'en sert. *Arrêter* 
 ne démarre plus avec le lapin.
 
 Un **service** démarré tourne en continu, et démarre avec le lapin ; *Arrêter* l'arrête, et le
-lapin fait exactement ce qu'il faisait sans lui. Sa carte dit « Service », et son lien
+lapin fait exactement ce qu'il faisait sans lui. Sa ligne dit « Service », et son lien
 **Ouvrir** n'apparaît que s'il a une page.
 
-Une application installée depuis une adresse a en plus sur sa carte son auteur, la page de son
+Une application installée depuis une adresse a en plus sur sa ligne son auteur, la page de son
 projet, l'empreinte de la clé de son auteur et un bouton **Désinstaller** (qui demande
-confirmation). La dernière carte de la page, **Installer depuis une adresse**, sert à en
-installer : voir [Installer depuis une adresse](#installer-depuis-une-adresse). Une mise à jour
-coupée en route (courant) laisse une carte « pas entièrement installée » : le redémarrage du
-lapin remet la version d'avant ; on peut aussi la désinstaller.
+confirmation). La dernière ligne de la page **Connexions**, **Installer depuis une adresse**,
+sert à en installer : voir [Installer depuis une adresse](#installer-depuis-une-adresse). Une
+mise à jour coupée en route (courant) laisse une ligne « pas entièrement installée » : le
+redémarrage du lapin remet la version d'avant ; on peut aussi la désinstaller.
 
 Sa page demande le même mot de passe que l'interface : sans session ouverte, on arrive sur la
 page de connexion.
@@ -165,7 +167,7 @@ Le nom n'y est pas : c'est celui du dossier, `[a-z][a-z0-9-]{0,30}` (une minuscu
 30 minuscules, chiffres ou tirets). Le programme non plus : c'est `nabz-<nom>`, nommé par
 `ExecStart` du service. Le fichier fait au plus 16 Kio.
 
-Un manifeste invalide est ignoré (journal de nabweb-rs) : l'application n'a pas de carte. Les
+Un manifeste invalide est ignoré (journal de nabweb-rs) : l'application n'a pas de ligne. Les
 textes sont affichés comme du texte, jamais comme du HTML. Le contrôle est dans
 `nabz-rs/nabweb-rs/src/applis.rs`.
 
@@ -191,7 +193,7 @@ WantedBy=sockets.target
 ```
 
 Seul nginx (`www-data`) peut s'y connecter ; le programme n'en a pas besoin, il la reçoit déjà
-ouverte de systemd (`LISTEN_FDS`, comme nabweb-rs). C'est elle que la carte active ou désactive.
+ouverte de systemd (`LISTEN_FDS`, comme nabweb-rs). C'est elle que la ligne active ou désactive.
 
 **Le service** `nabz-appli-<nom>.service`, sans section `[Install]` (c'est la socket qui le
 démarre) :
@@ -227,7 +229,7 @@ sable et quelques différences :
 
 - `[Install]` avec `WantedBy=multi-user.target` : démarré, il démarre avec le lapin ;
 - `Restart=on-failure`, `RestartSec=10`, et une limite : `StartLimitBurst=5` en
-  `StartLimitIntervalSec=300` (au-delà, systemd le laisse arrêté ; la carte le montre arrêté) ;
+  `StartLimitIntervalSec=300` (au-delà, systemd le laisse arrêté ; la ligne le montre arrêté) ;
 - le réseau sortant : Internet en IPv4, mais **ni le lapin lui-même ni le réseau local** :
   `RestrictAddressFamilies=AF_UNIX AF_INET` (pas d'IPv6 : les adresses IPv6 globales du lapin
   et du réseau local ne tiennent dans aucune plage à refuser), `IPAddressDeny=localhost` (la
@@ -309,7 +311,7 @@ Une page :
 
 Un service :
 
-1. **Tourner sans fin**, sans argument ; s'arrêter proprement sur `SIGTERM` (systemd, carte
+1. **Tourner sans fin**, sans argument ; s'arrêter proprement sur `SIGTERM` (systemd, ligne
    *Arrêter*) en moins de 10 s (`TimeoutStopSec`). Une sortie en erreur le fait redémarrer (cinq
    fois en cinq minutes au plus).
 2. **Rester en mode `idle`** et ne s'abonner qu'aux événements dont il a besoin (`mode` avec
@@ -347,9 +349,10 @@ Un service :
    volée (`MemoryDenyWriteExecute`) : ni JIT, ni Node.js, ni Java. Un script (Python, shell)
    n'est pas accepté : le programme est un exécutable ELF ARM.
 
-### La carte et l'outil sudo
+### La ligne et l'outil sudo
 
-La page Services construit une carte par application installée (`/services/applis/<nom>` dans
+Les pages Services (applications livrées avec nabz) et Connexions (applications installées
+depuis une adresse) construisent une ligne par application installée (`/services/applis/<nom>` dans
 nabweb-rs, gabarit `templates/applis/card.html`). L'état est lu sans privilège sur son **unité
 principale** : la socket d'une page, l'unité de service d'un service (`systemctl show`).
 Démarrer, arrêter, installer et désinstaller passent par `sudo -n` vers **l'outil
@@ -379,13 +382,13 @@ ni l'un ni l'autre en lien symbolique, unité principale présente) ; celle livr
 | `install <nom>` | Installe ou met à jour une application depuis une adresse ; la publication suit la ligne (voir [Installer depuis une adresse](#installer-depuis-une-adresse)). Une version qui n'est pas plus récente est refusée. |
 | `reinstall <nom>` | La même chose, une version égale ou plus ancienne acceptée (case cochée dans l'interface). |
 | `uninstall <nom>` | La désinstalle : unités, dossier, état, clé (son empreinte gardée). |
-| `ssh on`, `ssh off` | Démarre et active, ou arrête et désactive, le serveur SSH (page Information système). |
+| `ssh on`, `ssh off` | Démarre et active, ou arrête et désactive, le serveur SSH (page Système). |
 | `install_from_address yes\|no`, `private_addresses yes\|no` | Les réglages de l'installation depuis une adresse. |
 
 Au démarrage du lapin, `nabz-upgrade-reprise.service` lance `nabweb-rs appli-tool recover-all`
 (pas par `nabweb-appli`) : les applications qu'une coupure a laissées à moitié installées, mises
 à jour ou désinstallées sont remises en ordre. Tout ce que fait l'outil, et ce qu'il refuse, va à
-son journal ; les cartes en montrent la fin, l'événement traduit (installée, mise à jour,
+son journal ; les lignes en montrent la fin, l'événement traduit (installée, mise à jour,
 démarrée…), le détail tel que l'outil l'écrit, en anglais (noms, versions, adresses, empreintes,
 raisons).
 
@@ -543,12 +546,12 @@ quelles sur un lapin de test).
 
 ## Installer depuis une adresse
 
-Sur la page **Services**, la dernière carte, **Installer depuis une adresse** :
+Sur la page **Connexions**, la dernière ligne, **Installer depuis une adresse** :
 
 1. **Interdite par défaut.** Elle explique le risque ; cocher « J'ai compris le risque », donner le
    mot de passe de l'interface, puis **Autoriser l'installation depuis une adresse**. Le réglage
    (`install_from_address`) est écrit par l'outil, en root ; tant qu'il est à `no`, l'interface
-   refuse de vérifier ou d'installer (403, dit dans la carte), et l'outil refuse d'installer. Il est
+   refuse de vérifier ou d'installer (403, dit dans la ligne), et l'outil refuse d'installer. Il est
    refusé tant que PostgreSQL fait confiance à toute connexion locale (voir
    [PostgreSQL](#postgresql--passer-en--peer-)), comme chaque installation et chaque démarrage d'une
    application installée depuis une adresse. Avant d'autoriser : changer le mot de passe root du
@@ -568,8 +571,8 @@ Sur la page **Services**, la dernière carte, **Installer depuis une adresse** :
    Comparer l'empreinte avec celle que l'auteur publie à part (sa page, un message).
 4. **Installer** (le mot de passe, s'il n'a pas été donné depuis 5 minutes ; une case à cocher
    pour une version qui n'est pas plus récente que l'installée) : l'outil vérifie tout de nouveau,
-   installe, et l'application apparaît, arrêtée, avec sa carte (recharger la page) ; une mise à
-   jour d'une application qui tournait la relance. La démarrer depuis sa carte.
+   installe, et l'application apparaît, arrêtée, avec sa ligne (recharger la page) ; une mise à
+   jour d'une application qui tournait la relance. La démarrer depuis sa ligne.
 
 **Ce qui est vérifié** (dans nabweb-rs avant l'écran de confirmation, puis de nouveau en root
 par l'outil, qui reçoit la publication sur son entrée standard et non un dossier qu'un autre
@@ -613,11 +616,11 @@ ce nom, ou au prochain démarrage du lapin (`recover-all`), l'application est en
 (l'ancienne ou la nouvelle version), ou pas du tout. Le détail des étapes est dans
 `src/appli_tool.rs` ; ses tests coupent l'installation à chacune.
 
-**Désinstaller** (sa carte, deux fois) : arrêtée et désactivée, son dossier écarté, unités
+**Désinstaller** (sa ligne, deux fois) : arrêtée et désactivée, son dossier écarté, unités
 retirées, son état (`/var/lib/private/nabz-appli-<nom>` et son lien), sa clé (son empreinte
 gardée dans `<nom>.oubliee`) : plus rien d'elle. Une désinstallation coupée est finie par la
 prochaine action ou le prochain démarrage. Tout est noté au journal
-`/var/lib/nabz/nabweb-appli.log`, dont la carte montre la fin.
+`/var/lib/nabz/nabweb-appli.log`, dont la ligne montre la fin.
 
 ## Publier une application
 
@@ -699,8 +702,9 @@ install -m 644 nabz-appli-<nom>.socket nabz-appli-<nom>.service /etc/systemd/sys
 systemctl daemon-reload
 ```
 
-Tout appartient à root, rien n'est modifiable par d'autres. La carte apparaît aussitôt sur la page
-Services, application arrêtée. Pour la retirer : l'arrêter depuis sa carte, puis supprimer ces
+Tout appartient à root, rien n'est modifiable par d'autres. La ligne apparaît aussitôt sur la page
+Services (famille **Jeux et surprises**), application arrêtée. Pour la retirer : l'arrêter
+depuis sa ligne, puis supprimer ces
 fichiers et `systemctl daemon-reload` ; son état reste dans `/var/lib/private/nabz-appli-<nom>`.
 
 Pour un **service**, une seule unité : partir de celle de l'exemple
@@ -708,7 +712,7 @@ Pour un **service**, une seule unité : partir de celle de l'exemple
 réécrire avec leurs quatre octets), ou de celle qu'affiche `nabweb-rs verify-appli` pour sa
 publication, avec `/opt/nabz/applis/<nom>/nabz-<nom>` dans `ExecStart`, puis
 `install -m 644 nabz-appli-<nom>.service /etc/systemd/system/` et `systemctl daemon-reload`. Il
-se démarre depuis sa carte.
+se démarre depuis sa ligne.
 
 Avant d'installer : lire les unités (elles décident des droits du programme) et ne prendre un
 programme que d'une source de confiance (voir le [modèle de confiance](#le-modèle-de-confiance)).
@@ -735,6 +739,6 @@ Trois exceptions :
 - une version de nabz qui livre une application du **même nom** qu'une application installée
   depuis une adresse est refusée par `installer-paquet.sh`, sans rien changer : désinstaller
   l'application (page Services), puis relancer la mise à jour ;
-- un retour arrière vers une version **d'avant la 1.2.0**, qui ne les connaît pas (ni carte ni
+- un retour arrière vers une version **d'avant la 1.2.0**, qui ne les connaît pas (ni ligne ni
   outil pour les arrêter), les **arrête et les désactive** ; elles restent installées, et la
   page Services de la 1.2.0 les redémarre après une nouvelle mise à jour.

@@ -20,10 +20,11 @@
 #     ni celles encore dans /opt/pynab : jamais copiées, jamais remises par tar) ;
 #  5. installe (installer-paquet.sh de l'archive : il déménage d'abord les données encore dans
 #     /opt/pynab vers /opt/nabz/donnees), lance nabweb-rs migrate ;
-#  6. redémarre nabd-rs puis nabz, arrête nabweb (sa socket le relance), recharge nginx,
-#     relance le programme des applications tierces qui tournent, redémarre nabz-wifi en
-#     dernier s'il est activé, puis juge : services actifs à chaque mesure, sans redémarrage
-#     automatique (NRestarts), et l'interface qui répond à une requête HTTP à travers nginx ;
+#  6. arrête nabz-bt (sa socket le relance), redémarre nabd-rs puis nabz, arrête nabweb (sa
+#     socket le relance), recharge nginx, relance le programme des applications tierces qui
+#     tournent, redémarre nabz-wifi en dernier s'il est activé, puis juge : services actifs à
+#     chaque mesure, sans redémarrage automatique (NRestarts), et l'interface qui répond à une
+#     requête HTTP à travers nginx ;
 #  7. fin : la nouvelle version est en place.
 #
 # nabz-wifi : la mise à jour pose son binaire, son unité et bascule.sh (installer-paquet.sh),
@@ -56,7 +57,7 @@
 # s'il reprend au démarrage une installation coupée après sa propre pose.
 # Si elle est interrompue (coupure de courant, signal), le témoin reste : la sauvegarde est
 # remise au lancement suivant, ou au démarrage du lapin (nabz-upgrade-reprise.service).
-# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Mise à jour : sa dernière ligne
+# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Système (section Mise à jour) : sa dernière ligne
 # est l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ». Pas
 # dans /var/log : le RAMlog de DietPi le vide chaque heure et à l'arrêt, alors qu'il sert après
 # une coupure. Ouvert en ajout : un fichier vidé pendant l'écriture ne se remplit pas d'octets
@@ -84,7 +85,7 @@ ATTENTE=${ATTENTE:-5}
 MESURES=${MESURES:-4}
 URL_WEB=${URL_WEB:-http://127.0.0.1/login}
 export RACINE SYSTEMCTL VISUDO
-# Journal lisible par nabweb (page Mise à jour) ; les sauvegardes sont en 0600 (sauvegarder).
+# Journal lisible par nabweb (page Système) ; les sauvegardes sont en 0600 (sauvegarder).
 umask 022
 CONF=$RACINE/etc/nabz/upgrade.conf
 RELEASES_URL=${NABZ_RELEASES_URL:-$(sed -n 's/^[[:space:]]*releases_url[[:space:]]*=[[:space:]]*//p' \
@@ -227,7 +228,10 @@ etape() {
   echo "$ETAPE_TEXTE - $ETAPE/$ETAPES"
 }
 
-# Une seule mise à jour (ou reprise) à la fois : verrou tenu jusqu'à la fin du script.
+# Une seule mise à jour (ou reprise) à la fois : verrou tenu jusqu'à la fin du script. Tenu par
+# un autre (une mise à jour, ou nabzctl restore ou backup) : sortie avec le code 75 (EX_TEMPFAIL,
+# comme nabzctl), avant d'écrire dans le journal, qui reste celui de la mise à jour précédente ;
+# l'interface reconnaît ce code (ExecMainStatus de nabweb-upgrade.service).
 verrouiller() {
   mkdir -p "$(dirname "$VERROU")"
   # À root seul (0600), celui d'une version d'avant (0644) compris : un autre utilisateur ne
@@ -236,8 +240,8 @@ verrouiller() {
   chmod 600 "$VERROU"
   exec 9> "$VERROU"
   flock -n 9 || {
-    echo "une mise à jour est déjà en cours" >&2
-    exit 1
+    echo "une mise à jour, une restauration ou une sauvegarde est déjà en cours" >&2
+    exit 75
   }
 }
 
@@ -404,6 +408,7 @@ sauvegarder() {
 restaurer() {
   sauvegarde=$1
   applis_arreter
+  bluetooth_arreter
   ramener "$sauvegarde/remplaces"
   while read -r chemin; do
     case $chemin in "$DONNEES_PYNAB"/*) continue ;; esac
@@ -426,16 +431,33 @@ restaurer() {
     fi
   fi
   $SYSTEMCTL daemon-reload
+  bluetooth_relancer
   restauree=$(version_installee)
   if plus_recente 1.2.0 "$restauree"; then
     applis_externes_desactiver
   fi
 }
 
+# nabz-bt (présence Bluetooth) : sa socket et son service arrêtés avant que leurs fichiers
+# changent ; la socket relancée ensuite (restart : un .socket changé s'applique) si la version
+# remise la connaît et qu'elle est activée (activer-bluetooth.sh). Remise une version qui ne la
+# connaît pas, elle reste arrêtée : le lien de son activation (sockets.target.wants) reste, sans
+# effet, pour une mise à jour suivante.
+bluetooth_arreter() {
+  $SYSTEMCTL stop nabz-bt.socket nabz-bt.service 2>/dev/null || true
+}
+
+bluetooth_relancer() {
+  if [ -e "$RACINE/etc/systemd/system/nabz-bt.socket" ] &&
+    $SYSTEMCTL is-enabled --quiet nabz-bt.socket 2>/dev/null; then
+    $SYSTEMCTL restart --no-block nabz-bt.socket || true
+  fi
+}
+
 # Les applications installées depuis une adresse (/opt/nabz-applis, docs/applications-tierces.md)
 # arrêtées et désactivées, laissées installées : une version d'avant la 1.2.0, remise par un retour
-# arrière, ne les connaît pas (ni carte ni outil pour les arrêter). Une nouvelle mise à jour les
-# retrouve, et la page Services les redémarre.
+# arrière, ne les connaît pas (ni ligne ni outil pour les arrêter). Une nouvelle mise à jour les
+# retrouve, et la page Connexions les redémarre.
 applis_externes_desactiver() {
   for dossier in "$RACINE"/opt/nabz-applis/*; do
     [ -d "$dossier" ] || continue
@@ -519,6 +541,12 @@ services() {
 }
 
 redemarrer() {
+  # nabz-bt (accueil par le téléphone) arrêté avant nabz : la première question du nouveau nabz
+  # trouve le nouveau nabz-bt (sa socket le relance). Sa socket, si elle est activée, est
+  # (re)démarrée : après un retour arrière vers une version qui ne la connaissait pas, puis une
+  # nouvelle mise à jour, elle était restée arrêtée.
+  $SYSTEMCTL stop nabz-bt.service || true
+  bluetooth_relancer
   for service in $SERVICES; do
     $SYSTEMCTL restart "$service" || true
   done

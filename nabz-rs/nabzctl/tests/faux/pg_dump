@@ -3,4 +3,10 @@
 # en rôle pynab.
 set -eu
 [ "${PGUSER:-}" = pynab ] || { echo "rôle ${PGUSER:-}" >&2; exit 1; }
+# Un dump lent (test d'un signal pendant le dump) : son pid noté, puis rien jusqu'à ce qu'on l'arrête.
+if [ -e "$1/pg_dump-lent" ]; then
+    echo $$ > "$1/pg_dump.pid.tmp"
+    mv "$1/pg_dump.pid.tmp" "$1/pg_dump.pid"
+    exec sleep 60
+fi
 cat "$1/bases/$PGDATABASE/contenu"

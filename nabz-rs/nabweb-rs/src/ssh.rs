@@ -1,4 +1,4 @@
-//! The SSH server of the rabbit, as the card of the System page
+//! The SSH server of the rabbit, as the row of the System page
 //! (`pages/ssh.rs`) shows it and the tool `nabweb-appli` switches it
 //! (`appli_tool`, `ssh on|off`): the units of [`SSH_UNITS`] that systemd
 //! loads, nothing assumed. On the rabbit, Dropbear is a SysV script

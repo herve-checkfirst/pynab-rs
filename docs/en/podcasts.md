@@ -9,7 +9,7 @@ episode on its LEDs, and plays it on request, from an NFC tag, Telegram or Home 
 
 ## Subscribing to a podcast
 
-In the web interface, **Services** page, **Podcasts** card:
+In the web interface, **Services** page, **News** family, **Podcasts** row:
 
 1. give the podcast a **Podcast name** (1 to 60 characters, on one line) and the address of its
    **RSS feed**, which starts with `https://` (or `http://`), without spaces;
@@ -21,7 +21,7 @@ podcast and its episode.
 
 ## Downloading the episodes
 
-The rabbit checks the feeds every hour, and whenever a card of the interface is saved; the
+The rabbit checks the feeds every hour, and whenever a row of the interface is saved; the
 first time, one minute after the rabbit starts. For each podcast, it downloads the latest
 episode, which replaces the previous one: the rabbit keeps a single episode per podcast.
 
@@ -36,7 +36,7 @@ episode, which replaces the previous one: the rabbit keeps a single episode per 
 - An episode whose download failed is tried again after 1 hour, then 2, then 4... (24 hours at
   most), not at every check.
 
-For each podcast, the card shows its address, the title of the latest downloaded episode (or
+For each podcast, the row shows its address, the title of the latest downloaded episode (or
 "No episode yet."), the **New episode** badge until it has been listened to, and, in red, the
 problem met at the last check:
 
@@ -61,8 +61,9 @@ the old one is playing stays new.
 
 ## Listening to an episode
 
-- **An NFC tag**: on the NFC page, choose the "Podcast" application, then the podcast, and
-  write the tag (it holds the podcast's number, its number on the card; see
+- **An NFC tag**: on the **NFC tags** page, choose the "Podcast" application, then the
+  podcast, and write the tag (it holds the podcast's number, its number in the Podcasts row;
+  see
   [NFC tags](tags-nfc.md)). The rabbit plays the latest episode every time it sees this tag; if
   the podcast has been removed or has no episode yet, it plays the failure sound.
 - **Telegram**: `/podcast`, or the 🎧 Podcast button, offers one button per podcast that has an

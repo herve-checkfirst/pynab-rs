@@ -1,7 +1,7 @@
 //! LEDs of the Nabaztag: five WS2812 on GPIO 13 (PWM channel 1, DMA 12),
 //! driven by the C library rpi_ws281x, as in pynab. Needs root (/dev/mem).
 //!
-//! The only unsafe code of the project: four calls to the C shim
+//! Unsafe code (with hci-sys, the only crate allowed it): four calls to the C shim
 //! (`shim.c`), which take and return integers. The shim keeps the strip in
 //! C statics without any lock: a single `Leds` exists at a time (`OPEN`),
 //! and its methods take `&mut self`, so the shim is never called

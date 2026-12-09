@@ -39,6 +39,8 @@ jouer() {
     "SELECT usename"*) cat "$r/connexions" 2>/dev/null || true ;;
     "SELECT shobj_description"*) cat "$b/$(nom "$ligne")/commentaire" 2>/dev/null || true ;;
     "SELECT pg_encoding_to_char"*) echo 'UTF8|C|C' ;;
+    # La taille de la base (la sauvegarde vérifie la place avant le dump) : celle de son contenu.
+    "SELECT pg_database_size"*) wc -c < "$b/$PGDATABASE/contenu" ;;
     "DROP DATABASE IF EXISTS "*)
       base=${ligne#DROP DATABASE IF EXISTS }
       rm -rf "$b/${base%;}"
@@ -76,6 +78,9 @@ jouer() {
       ! grep -qx "$de" "$r/connectees" 2>/dev/null || echec "la base $de est employée"
       mv "$b/$de" "$b/$vers"
       ;;
+    # États de l'accueil par le téléphone purgés ou oubliés : rien ici (la base n'est qu'un texte),
+    # la ligne est notée dans psql.log.
+    "DO \$\$ BEGIN IF to_regclass('public.nabpresenced_phone') IS NOT NULL THEN UPDATE nabpresenced_phone SET "*) ;;
     "") ;;
     *) echec "instruction inconnue : $ligne" ;;
   esac

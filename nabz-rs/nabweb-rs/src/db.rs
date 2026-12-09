@@ -50,6 +50,22 @@ impl Database {
     }
 }
 
+impl Database {
+    /// A connection of its own, for a transaction (the shared one may be
+    /// used by another request meanwhile); closed when dropped.
+    pub async fn dedicated(&self) -> Result<Client> {
+        let (client, connection) = tokio_postgres::connect(&self.config, tokio_postgres::NoTls)
+            .await
+            .context("connection to PostgreSQL")?;
+        tokio::spawn(async move {
+            if let Err(error) = connection.await {
+                tracing::error!(%error, "PostgreSQL connection lost");
+            }
+        });
+        Ok(client)
+    }
+}
+
 /// Creates a singleton with its defaults if absent: `insert` is an
 /// `INSERT … ON CONFLICT (id) DO NOTHING` without parameters.
 pub async fn singleton(db: &Client, insert: &str) -> Result<()> {

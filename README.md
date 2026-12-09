@@ -29,7 +29,7 @@ est la base f-laurens d'origine.
 
 ## Ce qui change par rapport à pynab
 
-- **Interface web protégée par un mot de passe**, changeable depuis l'accueil
+- **Interface web protégée par un mot de passe**, changeable depuis la page Système
   ([docs](docs/interface-web.md)).
 - **Commandes vocales par mots-clés** (`nabz-kws`, 10 Mo le temps d'une écoute) au lieu de Kaldi
   et Snips (environ 150 Mo, en swap sur le Pi Zero) ([docs](docs/commandes-vocales.md)).
@@ -37,7 +37,7 @@ est la base f-laurens d'origine.
   ([docs](docs/micro.md)).
 - **Nouveaux services** : bot Telegram ([docs](docs/telegram.md)), messages lus par le lapin
   ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)), podcasts
-  ([docs](docs/podcasts.md)).
+  ([docs](docs/podcasts.md)), accueil par le téléphone (Bluetooth) ([docs](docs/accueil.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
 - **Applications tierces** : des programmes qui s'ajoutent au lapin avec leur propre page,
   protégée par le mot de passe de l'interface, à commencer par un **Sudoku** auquel le lapin joue
@@ -50,7 +50,7 @@ est la base f-laurens d'origine.
   ([docs](docs/nabzctl.md)).
 - Corrections faites au passage (bugs de pynab) : la météo de demain annonce le maximum de
   demain ; le tai chi et les humeurs sont planifiés dès le démarrage ; aqicn.org est interrogé en
-  HTTPS ; la boule magique rend la main après 10 s ; la palette 7 des chorégraphies ne plante
+  HTTPS ; le Gourou rend la main après 10 s ; la palette 7 des chorégraphies ne plante
   plus ; une demande de sommeil en attente ne boucle plus ; un triple clic éteint le lapin même
   pendant la radio.
 - Le volume de l'interface passe par `tagtagtag-mixerd` (outil `nabz-volume` du lapin) : un
@@ -61,9 +61,10 @@ est la base f-laurens d'origine.
 | Programme | Langage | Rôle |
 |---|---|---|
 | `nabd-rs` | Rust | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et sert le [protocole nabd](PROTOCOL.md) sur `127.0.0.1:10543`. |
-| `nabz` | Rust | Les 16 services : horloge, météo, qualité de l'air, tai chi, surprises, radio, webhook, IFTTT, boule magique, livres, Mastodon (les 11 de pynab), et nos 5 ajouts : Telegram, messages vocaux, anniversaires, podcasts, et le lien MQTT avec Home Assistant. |
+| `nabz` | Rust | Les 17 services : horloge, météo, qualité de l'air, tai chi, humeurs, radio, webhook, IFTTT, Gourou, livres, Mastodon (les 11 de pynab), et nos 6 ajouts : Telegram, messages vocaux, anniversaires, podcasts, le lien MQTT avec Home Assistant, et l'accueil par le téléphone. |
+| `nabz-bt` | Rust | La présence des téléphones par Bluetooth, pour l'accueil : petit démon qui ne garde qu'une capacité (`CAP_NET_RAW`), seul à toucher la puce, démarré à la demande ; ni historique ni journal des allées et venues. |
 | `nabz-kws` | Rust | Les commandes vocales (mots-clés), lancé par nabd-rs le temps d'une écoute. |
-| `nabweb-rs` | Rust | L'interface web : une carte de réglages par service, tags NFC, système, micro, mise à jour. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |
+| `nabweb-rs` | Rust | L'interface web : une ligne de réglages par service, tags NFC, chorégraphies, connexions, système (mise à jour comprise), micro. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |
 | `nabz-wifi` | Rust | Le Wi-Fi, à la place de comitup : réseaux connus de NetworkManager, sinon point d'accès `Nabaztag-<nnn>` et portail. |
 | `nabboot.service` | Rust (`nabd-rs boot`) | Les LED au démarrage et à l'arrêt, le pilote du lecteur NFC. |
 | `nabz-upgrade` | sh | La mise à jour depuis les versions publiées et signées, avec retour arrière automatique. |
@@ -72,7 +73,7 @@ est la base f-laurens d'origine.
 | `nabz-sudoku` | Rust | Le [Sudoku](docs/sudoku.md), première [application tierce](docs/applications-tierces.md) : page sous `/applis/sudoku/`, protégée par le mot de passe de l'interface, sans droits (`DynamicUser`), arrêtée par défaut, démarrée depuis la page Services. |
 | NabBlockly | Erlang | Programmation des chorégraphies par blocs ([dépôt séparé](https://github.com/pguyot/nabblockly), port 8080). |
 
-Quand on enregistre une carte de réglages, `nabweb-rs` écrit dans PostgreSQL puis envoie
+Quand on enregistre une ligne de réglages, `nabweb-rs` écrit dans PostgreSQL puis envoie
 SIGUSR1 à `nabz.service` (`systemctl kill`, par sudo) : `nabz` relit les réglages de ses
 services.
 

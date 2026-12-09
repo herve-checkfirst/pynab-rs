@@ -167,12 +167,19 @@ essai() {
   }
 
   lapin "$r"
+  # Un téléphone de l'accueil par le téléphone (réglages), sans état.
+  $admin -X -q -d pynab -c "INSERT INTO nabpresenced_phone (name, address) VALUES ('Alice', 'AA:BB:CC:DD:EE:01')"
   base > "$t/base-avant"
   empreinte_fichiers "$r" > "$t/fichiers-avant"
 
-  # 1. Sauvegarde.
+  # 1. Sauvegarde. Alice est là à cet instant : son état et ses heures ne vont pas dans l'archive.
+  $admin -X -q -d pynab -c "UPDATE nabpresenced_phone SET state = 'present', state_at = now(), last_seen = now()"
   nabzctl backup "$t/sauvegarde$version.tar.gz" > "$t/sortie" 2>&1 || echec "backup : $(cat "$t/sortie")"
+  $admin -X -q -d pynab -c "UPDATE nabpresenced_phone SET state = 'unknown', state_at = NULL, last_seen = NULL"
   archive=$t/sauvegarde$version.tar.gz
+  tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
+  grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N\$" "$t/telephone" ||
+    echec "accueil par le téléphone : état ou heures dans l'archive : $(cat "$t/telephone")"
   [ "$(stat -c %a "$archive")" = 600 ] || echec "archive pas en 0600"
   tar -tzf "$archive" > "$t/liste"
   [ "$(tail -n 1 "$t/liste")" = manifest.json ] || echec "manifeste pas en dernier"
@@ -185,6 +192,13 @@ essai() {
   ! tar -xzOf "$archive" | grep -q "secret hors des données" || echec "la cible du lien a été lue"
   grep -q "not saved: data/nabtags/etat/piege (symbolic link)" "$t/sortie" || echec "lien non signalé"
   [ "$(arrets)" = 0 ] || echec "la sauvegarde a arrêté des services"
+  # La même archive sur la sortie standard (téléchargement de la page Système) : même contenu,
+  # rien de laissé dans /var/backups.
+  nabzctl backup - > "$t/flux$version.tar.gz" 2> "$t/sortie" || echec "backup - : $(cat "$t/sortie")"
+  tar -tzf "$t/flux$version.tar.gz" | cmp -s - "$t/liste" || echec "backup - : contenu différent"
+  [ -z "$(ls -A "$r/var/backups" 2>/dev/null)" ] || echec "backup - : restes dans /var/backups"
+  ok "PostgreSQL $version : sauvegarde sur la sortie standard (même contenu, rien laissé)"
+  ok "PostgreSQL $version : accueil par le téléphone sauvegardé sans état ni heures"
   ok "PostgreSQL $version : sauvegarde (0600, dossiers écrits par les services seuls, lien piégé ni suivi ni sauvegardé)"
 
   # Le lapin change après la sauvegarde : base, fichiers, réglages.

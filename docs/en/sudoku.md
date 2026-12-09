@@ -10,9 +10,10 @@ stopped by default.
 
 ## Getting started
 
-On the **Services** page, **Sudoku** card, click **Start**, then **Open Sudoku** (or go straight
-to `http://<rabbit>/applis/sudoku/`). The page asks for the password of the interface. The
-program only starts on the first visit and stops after 20 minutes without any action on the page;
+On the **Services** page, **Games and surprises** family, **Sudoku** row, click **Start**, then
+**Open Sudoku** (or go straight to `http://<rabbit>/applis/sudoku/`). The page asks for the
+password of the interface. The program only starts on the first visit and stops after 20 minutes
+without any action on the page;
 **Stop** removes it completely (and it no longer starts with the rabbit).
 
 ## The game

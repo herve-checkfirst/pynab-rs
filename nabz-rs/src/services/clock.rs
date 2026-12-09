@@ -63,23 +63,7 @@ pub fn decide(
     last_chime: Option<i8>,
 ) -> Vec<Action> {
     let mut actions = Vec::new();
-    let times = if settings.settings_per_day {
-        settings.per_day[usize::from(day.to_monday_zero_offset().unsigned_abs())]
-    } else {
-        settings.every_day
-    };
-    let now = (i32::from(hour), i32::from(minute));
-    let mut should_sleep = match times {
-        [Some(wake_h), Some(wake_m), Some(sleep_h), Some(sleep_m)] => {
-            let (wake, sleep) = ((wake_h, wake_m), (sleep_h, sleep_m));
-            Some(if wake < sleep {
-                now < wake || now >= sleep
-            } else {
-                now < wake && now >= sleep
-            })
-        }
-        _ => None,
-    };
+    let mut should_sleep = scheduled(settings, (hour, minute), day);
     if let Some(forced) = settings.sleep_override {
         if should_sleep == Some(forced) {
             actions.push(Action::ClearOverride);
@@ -105,6 +89,39 @@ pub fn decide(
         actions.push(Action::ResetLastChime);
     }
     actions
+}
+
+/// What the schedule of `day` says at (`hour`, `minute`), without the
+/// override: sleep (true), awake (false), or nothing (no schedule set).
+pub fn scheduled(settings: &Settings, (hour, minute): (i8, i8), day: Weekday) -> Option<bool> {
+    let times = if settings.settings_per_day {
+        settings.per_day[usize::from(day.to_monday_zero_offset().unsigned_abs())]
+    } else {
+        settings.every_day
+    };
+    let now = (i32::from(hour), i32::from(minute));
+    match times {
+        [Some(wake_h), Some(wake_m), Some(sleep_h), Some(sleep_m)] => {
+            let (wake, sleep) = ((wake_h, wake_m), (sleep_h, sleep_m));
+            Some(if wake < sleep {
+                now < wake || now >= sleep
+            } else {
+                now < wake && now >= sleep
+            })
+        }
+        _ => None,
+    }
+}
+
+/// What the schedule says now, and the override (the welcome by phone
+/// sleeps and wakes through it).
+pub(crate) async fn schedule_now(db: &Client) -> Result<(Option<bool>, Option<bool>)> {
+    let settings = read_settings(db).await?;
+    let now = super::local_now();
+    Ok((
+        scheduled(&settings, (now.hour(), now.minute()), settings_day(&now)),
+        settings.sleep_override,
+    ))
 }
 
 /// Day whose settings apply: until 3 am (wall clock), the previous one.
@@ -164,7 +181,7 @@ pub(crate) async fn set_override(db: &Client, value: Option<bool>) -> Result<()>
 }
 
 /// The clock was synchronized (NTP) since boot: until then, no chime nor sleep.
-fn synchronized_since_boot() -> bool {
+pub(crate) fn synchronized_since_boot() -> bool {
     let boot = std::fs::read_to_string("/proc/stat").ok().and_then(|stat| {
         stat.lines()
             .find_map(|line| line.strip_prefix("btime "))

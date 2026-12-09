@@ -1,0 +1,14 @@
+[package]
+name = "hci-sys"
+version = "1.3.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Socket HCI brute de Linux (Bluetooth) pour nabz-bt : les quatre appels système qui demandent unsafe"
+license.workspace = true
+publish.workspace = true
+
+# Not the lints of the workspace: they forbid unsafe, which this crate holds
+# (and only this crate, with ws281x-sys). Its own lints are at the top of lib.rs.
+
+[dependencies]
+libc = "0.2"

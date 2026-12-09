@@ -35,25 +35,25 @@ bots:
 
 ### 2. Give the token to the rabbit
 
-In the web interface, **Home** page, **Telegram** card:
+In the web interface, **Services** page, **Messages** family, **Telegram** row:
 
 1. paste the token into the "Token" field;
 2. click **Save**.
 
-The rabbit checks the token with Telegram before saving it. If it is refused, the card says
+The rabbit checks the token with Telegram before saving it. If it is refused, the row says
 so: "This does not look like a token given by @BotFather.", or "Telegram refused this
 token: ..." with the reason given by Telegram.
 
-Once the token is accepted, the card shows "Bot: @LapinDuSalonBot" and the list of "Paired
+Once the token is accepted, the row shows "Bot: @LapinDuSalonBot" and the list of "Paired
 accounts", empty at first. The bot's command menu is installed in Telegram automatically.
 
 ### 3. Pair an account
 
 For each person who will drive the rabbit:
 
-1. click **Pair an account**. The card shows a one-time code, for example
+1. click **Pair an account**. The row shows a one-time code, for example
    `/start K7PM-Q3XD`, "Valid 15 minutes, for one account.";
-2. on that person's phone, open the link on the card ("this link") and press **Start**, or
+2. on that person's phone, open the link on the row ("this link") and press **Start**, or
    send the bot the text `/start K7PM-Q3XD`;
 3. the bot answers "C'est noté, je t'obéis maintenant !" (Got it, I obey you now!), followed
    by the help and the buttons.
@@ -92,8 +92,8 @@ A text that is not a command, sent outside of writing a message, shows the help.
 
 ### Sleep and wake up
 
-`/dormir` and `/reveiller` override the bedtime and wake-up schedule of the Clock card, like
-the "dodo" (sleep) NFC tag: the rabbit stays asleep (or awake) until the schedule catches up
+`/dormir` and `/reveiller` override the bedtime and wake-up schedule of the Clock (Rabbit page),
+like the "dodo" (sleep) NFC tag: the rabbit stays asleep (or awake) until the schedule catches up
 with its state. Otherwise, the clock would immediately undo an order given outside the
 schedule.
 
@@ -112,9 +112,9 @@ n'existe plus." (This choreography no longer exists.)
 the voice commands "la météo" and "la météo de demain". The bot answers "Le lapin dit la météo
 d'aujourd'hui, puis celle de demain." (The rabbit says today's weather, then tomorrow's.)
 
-A city must be chosen in the Weather card of the Services page; otherwise the bot answers
-"La météo n'est pas réglée : choisis une ville dans la carte Météo de la page Services du
-lapin." (The weather is not set: choose a city in the Weather card of the rabbit's Services
+A city must be chosen in the Weather row of the Services page; otherwise the bot answers
+"La météo n'est pas réglée : choisis une ville dans la ligne Météo de la page Services du
+lapin." (The weather is not set: choose a city in the Weather row of the rabbit's Services
 page.)
 
 ### Podcasts
@@ -122,7 +122,7 @@ page.)
 `/podcast` (or the Podcast button) answers "Quel podcast ?" (Which podcast?) with one button per
 podcast that has a downloaded episode, by name (the first 40 characters). The rabbit plays the
 latest episode of the chosen one, and the bot answers "C'est parti ! 🎧" (Here we go!). With no
-episode, the bot says to subscribe to a podcast in the Podcasts card of the Services page (see
+episode, the bot says to subscribe to a podcast in the Podcasts row of the Services page (see
 [Podcasts](podcasts.md)). A podcast removed since the buttons were shown gives "Ce podcast
 n'est plus suivi par le lapin." (The rabbit no longer follows this podcast.), a podcast without
 an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any more.)
@@ -164,8 +164,8 @@ Nothing is sent before the tone is chosen.
 The message goes through the message server, which turns it into speech with a neutral
 synthetic voice; the recipient rabbit says it the next time it checks its messages (every
 5 minutes by default). If the rabbit is not enrolled on a server, the bot answers: "Ce lapin
-n'est pas enrôlé sur un serveur de messages (carte Messages de sa page d'accueil)." (This
-rabbit is not enrolled on a message server (Messages card of its home page).) See
+n'est pas enrôlé sur un serveur de messages (ligne Messages de la page Services du lapin)." (This
+rabbit is not enrolled on a message server (Messages row of its Services page).) See
 [Messages](messages.md).
 
 ### Health status: /etat
@@ -215,7 +215,7 @@ A line whose value cannot be read is left out (for example DietPi on another sys
   someone moving out).
 - **Heavy actions are confirmed**: restart and shutdown require a "yes" within 2 minutes. A
   command is never run twice, even after an outage.
-- **The token is a secret.** The card does not show it again once saved. If it has leaked,
+- **The token is a secret.** The row does not show it again once saved. If it has leaked,
   revoke it with @BotFather, click **Forget this bot**, then give the new token and pair the
   accounts again.
 - **Nothing to open on your router.** The rabbit polls Telegram by itself; no port is opened
@@ -230,5 +230,5 @@ A line whose value cannot be read is left out (for example DietPi on another sys
 | The bot no longer answers codes. | Five wrong codes in this conversation: create a new code. |
 | "Serveur de messages indisponible : ..." (Message server unavailable: ...) | The message server does not answer; the other commands work. |
 
-The service's code is in `nabz-rs/src/telegram/`, the card's in
+The service's code is in `nabz-rs/src/telegram/`, the row's in
 `nabz-rs/nabweb-rs/src/pages/telegram.rs`.
