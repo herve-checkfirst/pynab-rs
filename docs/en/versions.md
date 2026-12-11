@@ -7,6 +7,21 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.4.0
+
+- **Warren** (row of the same name, Services page, Messages category; off by default): rabbits
+  married into a family (eight at most) through public Nostr relays, without an account: an ear
+  moved by hand on one moves on the others, a press on the head makes a pink wink on the others, a
+  **Leave the family** button. The marriage takes a code of four words (French BIP-39 list), valid
+  for ten minutes, only once; a print of three words of each key shows the right rabbit. Chosen
+  people (`npub` key) write to the rabbit as a Nostr private message (NIP-17): `/oreilles L R`, or
+  a text read aloud by the message server (Damus, which still sends the older NIP-04 format, is
+  not supported). Messages encrypted (NIP-44) and signed: the relays see who talks to whom and
+  when, never the ears, the names nor the texts. The Warren waits for the network time before it
+  starts. Default relays: nos.lol, relay.primal.net, nostr.mom. The key of the rabbit
+  (`nabwarrend/etat/nostr.key`, 0600) is in the nabzctl backups. The Mastodon marriage does not
+  change. See [Warren](garenne.md) and [The Warren protocol](protocole-garenne.md).
+
 ## 1.3.0
 
 - **Welcome by phone** (row of the same name, Services page; off by default): the rabbit

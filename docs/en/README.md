@@ -18,7 +18,7 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The seventeen services (eleven from pynab, six added) run in
+- **No more Python on the rabbit.** The eighteen services (eleven from pynab, seven added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
 - **A password-protected web interface**, with a password you can change from the **System** page.
@@ -29,7 +29,8 @@ available memory).
 - **A page to set up the microphone**, which measures, compares several settings and picks the
   best one.
 - **New services**: a Telegram bot, messages read aloud by the rabbit, birthdays,
-  podcasts, the welcome by phone.
+  podcasts, the welcome by phone, the Warren (families of rabbits that move their ears
+  together).
 - **More robust Wi-Fi**: `nabz-wifi` replaces comitup.
 - **Third-party applications**, with their own page behind the password of the interface: the
   first one is a [Sudoku](sudoku.md) the rabbit plays along with.
@@ -52,6 +53,7 @@ available memory).
 | Messages | The rabbit reads aloud the messages written for it on a message server. | [Messages](messages.md) |
 | Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |
 | Welcome by phone | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome by phone](accueil.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
 | Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
@@ -67,7 +69,7 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The seventeen services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The eighteen services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
@@ -118,3 +120,5 @@ from Django").
 - [PROTOCOL.en.md](../../PROTOCOL.en.md): the protocol between `nabd-rs` and the services.
 - [The Mastodon marriage protocol](protocole-mastodon.md): the messages two rabbits exchange to
   get married and move their ears together, shared with pynab.
+- [The Warren protocol](protocole-garenne.md): the Nostr messages the rabbits of a family
+  exchange, specific to nabz.

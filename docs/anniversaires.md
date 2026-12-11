@@ -9,7 +9,7 @@ chacun : il dit un vœu, puis chante « Joyeux anniversaire » avec ses lumière
 
 ## Ajouter un anniversaire
 
-Dans l'interface web, page **Services**, famille **Maison**, ligne **Anniversaires** :
+Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Anniversaires** :
 
 1. « Prénom » : le prénom à fêter (60 caractères au plus) ;
 2. « Date de naissance » : la date ; cochez « Année inconnue (âge non affiché) » si vous ne

@@ -1798,3 +1798,173 @@ msgstr "Application tierce inconnue."
 
 msgid "Missing arguments."
 msgstr "Arguments manquants."
+
+# Ligne Garenne (familles de lapins par Nostr, pages/warren.rs).
+msgid "Warren"
+msgstr "Garenne"
+
+msgid "No family yet"
+msgstr "Pas encore de famille"
+
+msgid "a rabbit"
+msgstr "un lapin"
+
+msgid "Move the ears together with a family of rabbits"
+msgstr "Bouger les oreilles avec une famille de lapins"
+
+msgid "Rabbits married into a family move their ears together: an ear moved by hand on one moves on the others, a press on the head makes the others wink in pink. No account: the rabbits talk through public Nostr relays, encrypted."
+msgstr "Les lapins mariés en famille bougent leurs oreilles ensemble : une oreille bougée à la main sur l'un bouge chez les autres, un appui sur la tête fait un clin d'œil rose chez les autres. Aucun compte : les lapins se parlent par des relais Nostr publics, en messages chiffrés."
+
+msgid "Family"
+msgstr "Famille"
+
+msgid "Code to give to the other rabbit"
+msgstr "Code à donner à l'autre lapin"
+
+msgid "On the other rabbit: Warren, Accept a code. The code serves once."
+msgstr "Sur l'autre lapin : Garenne, Accepter un code. Le code ne sert qu'une fois."
+
+msgid "Minutes left:"
+msgstr "Minutes restantes :"
+
+msgid "Joining the family…"
+msgstr "Entrée dans la famille…"
+
+msgid "The other rabbit must be on and connected. Minutes left:"
+msgstr "L'autre lapin doit être allumé et connecté. Minutes restantes :"
+
+msgid "Refresh"
+msgstr "Actualiser"
+
+msgid "Nostr key"
+msgstr "Clé Nostr"
+
+msgid "No family yet: propose to another rabbit, or accept its code."
+msgstr "Pas encore de famille : demandez un autre lapin en mariage, ou acceptez son code."
+
+msgid "Give a code"
+msgstr "Donner un code"
+
+msgid "The rabbit gives a code of four words, for ten minutes, to type on the other rabbit."
+msgstr "Le lapin donne un code de quatre mots, valable dix minutes, à saisir sur l'autre lapin."
+
+msgid "Propose to a rabbit"
+msgstr "Demander en mariage"
+
+msgid "Accept a code"
+msgstr "Accepter un code"
+
+msgid "Leave the family? The other rabbits are told."
+msgstr "Quitter la famille ? Les autres lapins sont prévenus."
+
+msgid "Leave"
+msgstr "Quitter"
+
+msgid "Leave the family"
+msgstr "Quitter la famille"
+
+msgid "Asked: done as soon as the rabbit is connected."
+msgstr "Demandé : ce sera fait dès que le lapin sera connecté."
+
+msgid "People allowed to write to the rabbit"
+msgstr "Personnes autorisées à écrire au lapin"
+
+msgid "From a Nostr application (private message, NIP-17), to the key of the rabbit below. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored."
+msgstr "Depuis une appli Nostr (message privé, NIP-17), à la clé du lapin ci-dessous. Oreilles : /oreilles 4 12 (ou /ears) ; tout autre texte : un clin d'œil rose, puis le texte lu à voix haute si c'est permis plus bas. Les messages des autres sont ignorés."
+
+msgid "Key of the rabbit:"
+msgstr "Clé du lapin :"
+
+msgid "Remove this person?"
+msgstr "Retirer cette personne ?"
+
+msgid "Nobody yet."
+msgstr "Personne pour l'instant."
+
+msgid "Name of this rabbit in the family"
+msgstr "Nom de ce lapin dans la famille"
+
+msgid "Messages of the allowed people"
+msgstr "Messages des personnes autorisées"
+
+msgid "With the voice of the message server (Messages row): the text goes to that server to be spoken."
+msgstr "Avec la voix du serveur de messages (ligne Messages) : le texte va à ce serveur pour être dit."
+
+msgid "Read them aloud"
+msgstr "Les lire à voix haute"
+
+msgid "Relays"
+msgstr "Relais"
+
+msgid "The rabbits of a family must share at least one relay. The relays see which keys talk to which, and when; never the ears, the names nor the texts."
+msgstr "Les lapins d'une famille doivent avoir au moins un relais en commun. Les relais voient quelles clés se parlent, et quand ; jamais les oreilles, les noms ni les textes."
+
+msgid "Connected relays:"
+msgstr "Relais connectés :"
+
+msgid "Remove this relay?"
+msgstr "Retirer ce relais ?"
+
+msgid "No relay: the warren cannot work."
+msgstr "Aucun relais : la Garenne ne peut pas marcher."
+
+msgid "Relay address"
+msgstr "Adresse du relais"
+
+msgid "A Nostr public key starts with npub1 (or is 64 hexadecimal digits)."
+msgstr "Une clé publique Nostr commence par npub1 (ou fait 64 chiffres hexadécimaux)."
+
+msgid "A code is four words of the list, such as carotte-lune-violon-tambour: check the spelling."
+msgstr "Un code, ce sont quatre mots de la liste, comme carotte-lune-violon-tambour : vérifiez l'orthographe."
+
+msgid "Turn the warren on first."
+msgstr "Activez d'abord la Garenne."
+
+msgid "This rabbit is already in a family: leave it before accepting a code."
+msgstr "Ce lapin est déjà dans une famille : quittez-la avant d'accepter un code."
+
+msgid "A relay address starts with wss:// (ws://, unencrypted, only for a relay of the house: a name without a dot, .local, .lan or a private address)."
+msgstr "Une adresse de relais commence par wss:// (ws://, non chiffré, seulement pour un relais de la maison : un nom sans point, en .local, en .lan ou une adresse privée)."
+
+msgid "Already in the list."
+msgstr "Déjà dans la liste."
+
+#, python-format
+msgid "A name has 1 to %(count)s characters, on one line, without invisible characters."
+msgstr "Un nom fait de 1 à %(count)s caractères, sur une ligne, sans caractère invisible."
+
+#, python-format
+msgid "%(count)s people at most."
+msgstr "%(count)s personnes au plus."
+
+#, python-format
+msgid "%(count)s relays at most."
+msgstr "%(count)s relais au plus."
+
+msgid "Married! Compare the prints on both rabbits: the same words, the right rabbit."
+msgstr "Mariés ! Comparez les empreintes sur les deux lapins : mêmes mots, bon lapin."
+
+msgid "The code expired before the other rabbit used it."
+msgstr "Le code a expiré avant que l'autre lapin s'en serve."
+
+#, python-format
+msgid "The family is full (%(count)s rabbits)."
+msgstr "La famille est complète (%(count)s lapins)."
+
+msgid "This code could not be used: give or type another one."
+msgstr "Ce code n'a pas pu servir : donnez-en ou saisissez-en un autre."
+
+msgid "Waiting for the network time: the rabbit has no clock of its own, the warren starts as soon as it has the time."
+msgstr "En attente de l'heure : le lapin n'a pas d'horloge à lui, la Garenne démarre dès qu'il a l'heure du réseau."
+
+msgid "Print"
+msgstr "Empreinte"
+
+msgid "Print of this rabbit:"
+msgstr "Empreinte de ce lapin :"
+
+msgid "The other rabbits show the same words for it."
+msgstr "Les autres lapins affichent les mêmes mots pour lui."
+
+msgid "The family has its most rabbits: no code to give."
+msgstr "La famille a le plus de lapins possible : pas de code à donner."

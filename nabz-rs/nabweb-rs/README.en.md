@@ -8,7 +8,7 @@ memory, an end-of-life stack): it is the rabbit's interface. Django left the rep
 (`migrations/reference-pynab.sql`), to test the adoption (see "Database schema"). The
 page-by-page comparison with Django (parity) was used for the port; it has been removed
 since 0.1.2. Since nabz 1.4, the pages are: Rabbit (`/`: state, clock, voice), Services
-(what it does by itself, by family), Connections (its links with other systems), NFC tags,
+(what it does by itself, by category), Connections (its links with other systems), NFC tags,
 Choreographies, System (upgrade, state, hardware, access, backup, power) and Help; the place of
 each service is in `src/services.rs`.
 
@@ -97,12 +97,14 @@ checks the rule.
 | `src/ssh.rs` | The SSH server of the rabbit: units looked for, open connections (row and tool). |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of the welcome by phone). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of the welcome by phone), `warren` (Warren row). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
 the code calls it a *card* (`card` in the templates and CSS classes). A line of a table of the
-database is a *record*.
+database is a *record*. A *category* is a group of rows of the Services page (House, News, Games
+and surprises, Messages; `Category` in the code, CSS class `category`); *family* is kept for the
+rabbits married in the Warren.
 
 Environment variables (all optional): `NABWEB_DATA_DIR` (`/opt/nabz/donnees`: the data
 directory, sounds and choreographies of the services, saved choreographies, remembered tags),
@@ -192,7 +194,9 @@ signature, RSA and EC keys, invalid PEM.
   `nabmqttd_config` of the MQTT row), `0003_bookmarks.sql` (name `bookmarks`, table
   `nabbookd_bookmark`, the books' bookmarks), `0004_podcasts.sql` (tables `nabpodcastd_config`,
   with its single record, and `nabpodcastd_feed`), `0005_presence.sql` (tables `nabpresenced_config`,
-  with its single record, and `nabpresenced_phone`), tables named `<app>_<model>` like Django's;
+  with its single record, and `nabpresenced_phone`), `0006_warren.sql` (tables
+  `nabwarrend_config`, with its single record, `nabwarrend_member`, `nabwarrend_human` and
+  `nabwarrend_relay`, with three default relays), tables named `<app>_<model>` like Django's;
 - **adoption** of an existing database (a rabbit installed with Django): without `nabz_migrations`
   (or if it is empty), if `django_migrations` contains all the migrations of the list,
   `0001_django` is recorded as applied (`adopted = true`) without touching anything, then the
@@ -202,10 +206,11 @@ signature, RSA and EC keys, invalid PEM.
   tables is refused;
 - the `django_*` and `auth_*` tables stay;
 - no data: the Django migrations insert none, and the settings records (`id = 1`) are created
-  (except those of `nabpodcastd_config` and `nabpresenced_config`, created by their migration)
+  (except those of `nabpodcastd_config`, `nabpresenced_config` and `nabwarrend_config`, created by
+  their migration)
   with their default values on first read, by nabweb-rs; nabz and nabd-rs do without them
   (default values when the record is missing). A fresh database therefore works as is;
-- a new migration: `migrations/0006_<name>.sql` and one more line in `MIGRATIONS`
+- a new migration: `migrations/0007_<name>.sql` and one more line in `MIGRATIONS`
   (`src/migrate.rs`). Migrations are never rolled back: going back to a previous version of
   the rabbit keeps the schema, so they must remain compatible with the version
   before (additions rather than removals).
@@ -327,14 +332,15 @@ New, with no Django equivalent:
 | Microphone | `/micro/` GET (link from the System page, Hardware section); `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON): recordings and microphone setting by nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), judged by the `kws` library (see `kws/README.en.md`, "Setting the microphone") |
 | Choreographies | `/choreographies/` GET (menu) and its JSON routes: `/choreographies/preview`, `/choreographies/stop` POST; `/choreographies/usages` GET, PUT; `/choreographies/library` GET; `/choreographies/library/<nom>` GET, PUT, DELETE; `/choreographies/library/<nom>/chor` GET; `/choreographies/library/<nom>/rename` POST; `/nabchor/rfid-data` GET, POST: see "Choreographies" below |
 | nabblockly | `/nabblockly/settings` GET (row of the Connections page); POST `action=start|stop|restart` (form, CSRF token): see "nabblockly" below |
-| Third-party applications | `/services/applis/<name>` GET (one row per manifest: Services page, Games and surprises family, for the applications delivered with nabz; Connections page for those installed from an address); POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (form, CSRF token); `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` ("Install from an address" row, Connections page; the password asked again to allow and install); `/session` (for nginx): see "Third-party applications" below |
+| Third-party applications | `/services/applis/<name>` GET (one row per manifest: Services page, Games and surprises category, for the applications delivered with nabz; Connections page for those installed from an address); POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (form, CSRF token); `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` ("Install from an address" row, Connections page; the password asked again to allow and install); `/session` (for nginx): see "Third-party applications" below |
 | SSH | `/system-info/ssh` GET (row of the System page, Access section), POST `action=enable\|disable\|confirm-disable\|cancel` (the password asked again to enable) |
 | Backup | `/system-info/backup` POST `password` (form, CSRF token; password asked again): the archive of `nabzctl backup -`, downloaded; see "Backup" below |
 | MQTT | `/nabmqttd/settings` GET, POST (row of the Connections page): see "MQTT" below |
 | Interface of nabz 1.4 | `/connections/` GET (and `/connections` → 301): the Connections page; `/services/status` GET: `{"status": "ok", "problems": N}`, the services that need attention (badge of the menu); `/nabz/state` GET: the state of the rabbit (nabd's gestalt: asleep or not, position of the ears), for the Rabbit page; `/nabz/sleep` POST `{"asleep": true\|false}`: sleep or wake up now, as the tag and Telegram do (`sleep_wakeup_override` of the clock, then `sleep` or `wakeup` to nabd); `/system-info/password` POST: the form of the password of the interface (System page) |
 | "Shut down the rabbit" tag | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode`: `shutdown` or `reboot`, the text written on the tag), in the NFC tags page |
-| Podcasts | `/nabpodcastd/settings` GET, POST (row of the Services page, News family); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number in the Podcasts row, the text written on the tag), in the NFC tags page: see "Podcasts" below |
-| Welcome by phone | `/nabpresenced/settings` GET, POST (row of the Services page, House family): see "Welcome by phone" below |
+| Podcasts | `/nabpodcastd/settings` GET, POST (row of the Services page, News category); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number in the Podcasts row, the text written on the tag), in the NFC tags page: see "Podcasts" below |
+| Welcome by phone | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome by phone" below |
+| Warren | `/nabwarrend/settings` GET, POST (row of the Services page, Messages category): see "Warren" below |
 
 As with Django, the packets for nabd are built as JSON, their values taken from fixed
 lists (`test`: leds or ears; `mode`: shutdown or reboot; otherwise 400). All of Django's
@@ -449,6 +455,31 @@ crate `nabpresence`. Form POST `action=settings`, `add` (`name`, `address`, `gre
   (nabz-bt does not read it).
 - The problem of Bluetooth is written by nabz as a key and translated by the row.
 
+### Warren
+
+The row of the Warren (`src/pages/warren.rs`, `templates/nabwarrend/settings.html`, Services page,
+Messages category; `warren` in the code, `nabwarrend` for its tables), read by nabz
+(`src/warren/`, see `docs/en/garenne.md` and `docs/en/protocole-garenne.md`): tables
+`nabwarrend_config` (one record: `enabled`, `name`, `speak_messages`, the pairing asked
+`pairing_role`, `pairing_code`, `pairing_expires`, `leave_requested`; written by nabz:
+`public_key`, `pairing_state`, the last ears, `relays_connected`, `state_at`, `waiting_clock`),
+`nabwarrend_member` (written by nabz), `nabwarrend_human` and `nabwarrend_relay`, migration
+`0006_warren`. The contract shared with nabz (eight rabbits at most, eight relays, the address of
+a relay) is the module `nabpresence::warren`. Form POST `action=settings`, `propose`, `accept`
+(`code`), `cancel`, `leave`, `add_human` (`name`, `key`), `remove_human` (`id`), `add_relay`
+(`url`) or `remove_relay` (`id`); each save tells nabz (SIGUSR1).
+
+- The codes: four words drawn by the system's generator from `data/mots-garenne.txt` (French
+  BIP-39 list without accents, MIT licence, its notice in the file), ten minutes; a code typed is
+  taken whatever its case, its accents and what separates its words.
+- Checked: an `npub1…` key (or 64 hexadecimal digits), 16 people at most; a relay address read by
+  `nabpresence::warren::RelayUrl` (`wss://`, `ws://` only for a relay of the house), kept in the
+  form `Display` writes; 8 relays at most (count and addition in one transaction, the table
+  locked); a name of 1 to 40 characters without invisible characters.
+- The row shows the print of three words of each key (SHA-256, 33 bits) to check a marriage,
+  "Waiting for the network time" while nabz waits for it, and hides "Give a code" when the family
+  has eight rabbits.
+
 ### nabblockly
 
 nabblockly (block-programming game, separate Erlang application, `/opt/nabz/donnees/nabblockly`,
@@ -529,7 +560,7 @@ the side of nabweb-rs:
 - `src/applis.rs` reads the manifests of `/opt/nabz/applis/*/manifeste.json` (exact fields,
   bounded lengths; the name is the folder's; a folder or manifest that is a symbolic link is
   refused; an invalid manifest is ignored, with a message in the log);
-- one row per installed application, Services page (Games and surprises family) for those
+- one row per installed application, Services page (Games and surprises category) for those
   delivered with nabz, Connections page for those installed from an address
   (`/services/applis/<name>`, `src/pages/applis.rs`, `templates/applis/card.html`): name and
   description in the language of the interface (text, escaped), version, type, state of its

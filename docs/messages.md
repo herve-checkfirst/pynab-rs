@@ -27,7 +27,7 @@ serveur.
 
 1. Demandez à l'administrateur l'adresse du serveur et un code. Le code ressemble à
    `NABZ-XXXX-XXXX-XXXX`.
-2. Dans l'interface web, page **Services**, famille **Messages**, ligne **Messages**, remplissez :
+2. Dans l'interface web, page **Services**, rubrique **Messages**, ligne **Messages**, remplissez :
    - « Serveur » : l'adresse du serveur, par exemple `https://messages.monlapin.example` ;
    - « Code » : le code reçu ;
    - « Nom du lapin » : le nom sous lequel les autres le verront (60 caractères au plus).

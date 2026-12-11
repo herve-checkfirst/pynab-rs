@@ -62,7 +62,7 @@ earlier, has not moved to it yet: it keeps its own row (Connections page) and po
 ## What the user sees
 
 Each installed application has its row: on the **Services** page, **Games and surprises**
-family, for those delivered with nabz (the Sudoku) or installed by hand; on the **Connections**
+category, for those delivered with nabz (the Sudoku) or installed by hand; on the **Connections**
 page for those installed from an address. The row shows its name and description in the
 language of the interface, its version, its state
 (**Started** or **Stopped**, starts with the rabbit or not), the **Start** and **Stop** buttons
@@ -691,7 +691,7 @@ systemctl daemon-reload
 ```
 
 Everything belongs to root and nobody else can change it. The row shows up on the Services page
-(**Games and surprises** family) right away, with the application stopped. To remove it: stop
+(**Games and surprises** category) right away, with the application stopped. To remove it: stop
 it from its row, then delete these
 files and run `systemctl daemon-reload`; its state stays in `/var/lib/private/nabz-appli-<name>`.
 

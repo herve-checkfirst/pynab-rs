@@ -99,7 +99,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::{birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, podcasts::EPISODES_DIR};
+    use crate::{
+        birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, podcasts::EPISODES_DIR,
+        warren::STATE_DIR,
+    };
 
     /// The folders of the data directory where nabz writes are exactly the
     /// ones its unit lets it write (`ProtectSystem=strict`, then
@@ -115,7 +118,7 @@ mod tests {
             // "-": nabz starts even if the folder is missing.
             .map(|path| PathBuf::from(path.strip_prefix('-').unwrap_or(path)))
             .collect();
-        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR]
+        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR, STATE_DIR]
             .into_iter()
             .map(data_path)
             .collect();

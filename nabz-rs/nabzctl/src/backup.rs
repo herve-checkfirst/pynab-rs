@@ -2,7 +2,7 @@
 //! services and the settings of the rabbit in one archive (see
 //! [`crate::archive`]), while the services run. The archive holds secrets
 //! (key and password of the interface, tokens of Telegram, Mastodon and
-//! MQTT in the database, Wi-Fi password): written in mode 0600, beside
+//! MQTT in the database, Wi-Fi password, key of the warren): written in mode 0600, beside
 //! `FILE` under a temporary name, then renamed: never an archive half
 //! written under its name, and an existing file is never replaced.
 //!

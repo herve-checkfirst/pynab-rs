@@ -90,7 +90,7 @@ MARGE_KO=65536
 # dossiers sauvegardés par nabzctl : WRITTEN_FOLDERS de nabzctl/src/archive.rs), ou leurs
 # parents.
 EPARGNES="nabchor nabtags nabmessagesd/sounds/nabmessagesd/received
-nabbirthdayd/sounds/nabbirthdayd/voices nabpodcastd/sounds/nabpodcastd/episodes"
+nabbirthdayd/sounds/nabbirthdayd/voices nabpodcastd/sounds/nabpodcastd/episodes nabwarrend/etat"
 # Le verrou de nabz-upgrade (celui de la 0.1.3 compris), tenu pendant toute une mise à jour.
 VERROU=$RACINE/run/nabz-upgrade.lock
 # Unités arrêtées pour le déménagement et à relancer à la sortie (relancer()).
@@ -540,12 +540,14 @@ done
 #    nabd-rs ; nabtags reste à root, pour la même raison.
 #  - Épisodes des podcasts : écrits par nabz (le seul dossier de nabpodcastd qu'il puisse
 #    écrire), joués par nabd-rs.
+#  - Garenne : etat/nostr.key, la clé du lapin, créée par nabz au premier usage (0600).
 for dossier in nabmessagesd:root nabmessagesd/sounds:root nabmessagesd/sounds/nabmessagesd:root \
   nabmessagesd/sounds/nabmessagesd/received:nabz nabbirthdayd:root nabbirthdayd/sounds:root \
   nabbirthdayd/sounds/nabbirthdayd:root nabbirthdayd/sounds/nabbirthdayd/voices:nabz \
   nabchor:root nabchor/choreographies:root nabchor/choreographies/nabchor:nabweb \
   nabchor/etat:nabweb nabtags:root nabtags/etat:nabweb nabpodcastd:root nabpodcastd/sounds:root \
-  nabpodcastd/sounds/nabpodcastd:root nabpodcastd/sounds/nabpodcastd/episodes:nabz; do
+  nabpodcastd/sounds/nabpodcastd:root nabpodcastd/sounds/nabpodcastd/episodes:nabz \
+  nabwarrend:root nabwarrend/etat:nabz; do
   chemin=${dossier%:*} proprietaire=${dossier#*:}
   if [ -z "$RACINE" ]; then
     install -d -m 755 -o "$proprietaire" -g "$proprietaire" "$DONNEES/$chemin"
@@ -553,6 +555,8 @@ for dossier in nabmessagesd:root nabmessagesd/sounds:root nabmessagesd/sounds/na
     install -d -m 755 "$RACINE$DONNEES/$chemin"
   fi
 done
+# La clé Nostr du lapin (Garenne) : son dossier à nabz seul.
+chmod 700 "$RACINE$DONNEES/nabwarrend/etat"
 sync
 install -m 644 "$paquet/VERSION" "$RACINE/opt/nabz/VERSION.nouveau"
 mv -f "$RACINE/opt/nabz/VERSION.nouveau" "$RACINE/opt/nabz/VERSION"

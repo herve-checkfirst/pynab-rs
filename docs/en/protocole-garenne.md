@@ -1,0 +1,186 @@
+**English** · [Français](../protocole-garenne.md)
+
+# The Warren protocol
+
+The messages the rabbits of the [Warren](garenne.md) exchange over Nostr. Specific to nabz
+(version 1 of the contents), implemented in `nabz-rs/src/warren/`: `protocol.rs` (messages,
+envelope, checks), `pairing.rs` (code), `family.rs` (the core, without network), `relay.rs`
+(WebSocket to the relays), `humans.rs` (messages of the people); the address of a relay and the
+number of rabbits of a family are in `nabz-rs/nabpresence/src/warren.rs`, read the same way by the
+row.
+
+[Back to contents](README.md)
+
+## The keys
+
+Each rabbit has its Nostr key (secp256k1), created on the first start of the service in
+`nabwarrend/etat/nostr.key` (hexadecimal, mode 0600, folder 0700). Its public key identifies it in
+the family and to the people who write to it.
+
+## The events
+
+All are signed Nostr events (NIP-01).
+
+| kind | Nature | Signed by | Tags | Content |
+|---|---|---|---|---|
+| 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
+| 20934 | ephemeral: **wink** | a member | `p` of each recipient | envelope |
+| 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
+| 1059 | message of a person (NIP-17) | a throwaway key (NIP-59) | `p` of the rabbit | encrypted seal |
+
+The ears and the members have **one channel**: the state. A rabbit publishes it each time its
+ears move and each time the members it knows change; the relays keep the last one of each rabbit,
+and a rabbit back online reads it. The ephemeral event only carries the wink.
+
+The **envelope** encrypts one content for the whole family in a single event: a JSON object that
+maps the public key (hexadecimal) of each recipient to the NIP-44 v2 ciphertext from the author
+to it. The recipients of a state are the other present members (eight at most, the family first).
+Each ciphertext is 8 KiB at most: beyond, it is not opened.
+
+The clear content is JSON, with `"v": 1`:
+
+- state: `{"v":1,"ears":[4,12],"ears_at":…,"members":[…]}` (`ears` is `null` until an ear has
+  moved; `ears_at` in milliseconds);
+- wink: `{"v":1,"type":"wink"}`;
+- members: `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 at most: the present ones,
+  then the latest departures.
+
+A full state (16 members with names of 40 characters of 4 bytes, encrypted for 8 rabbits) fits in
+64 KiB.
+
+## The members
+
+The **members** form a "last writer wins" set: for each key, the entry with the greatest `at`
+wins; on a tie, a departure, then the greatest name. Every rabbit reaches the same result,
+whatever the order of the messages.
+
+- `at` is in milliseconds, and always **after the entry known** for the same key (a Lamport clock:
+  `max(now, known + 1)`): the departure of a rabbit whose clock is late still wins over the
+  arrival another one wrote, and a return wins over a departure.
+- An `at` more than 30 s after the clock of the rabbit that receives it is ignored (an endless
+  `at` would freeze the entry).
+- **Any member can bring a rabbit in; only a rabbit can take itself out**: a `present: false`
+  entry is taken only from the state of the rabbit that leaves. A rabbit never applies to itself
+  what another one writes about it.
+- A departure is kept 30 days (by the clock of the rabbit that keeps it), so that an old message
+  does not bring the rabbit back. Beyond, a forgotten key is not taken back from a state that
+  dates it more than 30 days ago: a rabbit long offline does not bring back a ghost.
+- **The family** is the first eight present entries by (`at`, key). Two invitations at the same
+  time can make nine present: every rabbit leaves out the same one, the last arrived, which
+  learns it from the states (it is one of their recipients), takes itself out and shows "family
+  full".
+- 32 entries are kept at most; a new key beyond takes the place of the oldest departure.
+- A name has 40 characters at most; an ear, 0 to 16.
+
+When the members it knows change (an arrival, a departure), a rabbit publishes its state again:
+two newcomers invited at the same time by two different rabbits learn each other that way, and
+the state kept by the relays can be read by the new list.
+
+## The ears
+
+The ears of a state are the last ones its author knows, with `ears_at`. A rabbit takes them if
+they are newer than its own (and not more than 30 s in the future); they **sound** (a small
+sound) if they moved less than 120 s ago, otherwise (a rabbit back online) they move silently.
+The same state received from several relays moves the ears once.
+
+## The marriage
+
+1. Rabbit A draws a code of four words from the French BIP-39 list without accents (2048 words,
+   44 bits), valid for ten minutes.
+2. A and B (which copied the code) derive the same secret key E from it:
+   `Argon2id(code, salt "nabz-garenne-v1", 8 MiB, 3 passes, 1 lane)`, 32 bytes (one derivation at
+   a time on the rabbit). The public key of E is the label of their rendezvous: each subscribes to
+   the 20935 events it signs.
+3. B waits for its subscription to be in place (end of stored events, EOSE, of a relay; 5 s at
+   most), then publishes `{"v":1,"type":"join","key":B,"name":…}` signed and encrypted by E, again
+   every 20 seconds until answered.
+4. A adds B to the members and answers `{"v":1,"type":"welcome","to":B,"from":A,"members":[…]}`,
+   then publishes its state. The code is used up: a `join` from another key is ignored, a repeated
+   `join` from B gets the same `welcome`. If the family of A already has eight rabbits, A answers
+   `{"v":1,"type":"full","to":B}` to every request.
+5. B checks that `to` is its key and that A is present after the merge, takes the members,
+   forgets the code, publishes its state. Each rabbit that sees a new member arrive performs the
+   ceremony.
+
+The code is neither sent nor logged; only the public key of E appears on the relays. Finding the
+code from it takes on average 2^43 Argon2 computations of 8 MiB: out of reach in ten minutes, and
+the code is useless afterwards. The marriage has no confirmation: the row of each rabbit shows a
+**print** of three words of each key (SHA-256 of the key, 33 bits), to compare on both rabbits.
+
+## Leaving
+
+The rabbit that leaves the family publishes for the others a last state where it is marked
+`present: false`, then forgets the family. The others remove it and play the farewell sound. Only
+its own row makes it leave.
+
+## The time
+
+The rabbit has no clock of its own: until the network time has come
+(`/run/systemd/timesync/synchronized` newer than the boot), the service waits, and the row shows
+"Waiting for the network time". A state is always signed after the previous one (`created_at`
+kept in the database: the relays keep the newest); when the clock jumps by more than a minute, the
+state is published again.
+
+## Receiving
+
+An event is taken if it passes, in this order (the cheap checks first):
+
+1. the kind and the size, as soon as it arrives from the relay (otherwise it does not enter the
+   queue);
+2. the announced author: a present member for a state or a wink, the key of the code for a
+   pairing; a stranger costs no signature check;
+3. duplicates (the same event from several relays, or replayed);
+4. age: a wink or a pairing made less than 120 s ago (or 30 s in the future); a state, whatever
+   its age, but not from the future;
+5. rate: 30 events a minute per author, 256 authors a minute at most;
+6. a global budget of the costly operations (signature check, decryption): 120 at once, then 20
+   a second;
+7. the check of the id and of the signature;
+8. the content (version, bounded values).
+
+The logs only give reasons for refusals, never a full key, a name or a text.
+
+## Messages of people
+
+Subscription to the 1059 events addressed to the rabbit (`#p`), dated two days back at most
+(NIP-59 moves their date back), 50 at most, only if the list of people is not empty. Unwrapping:
+the wrap (NIP-44, throwaway key: one decryption, counted in the budget), then the kind 13 seal: if
+it is not signed by a person of the list, the message is refused **before** its signature is
+checked and it is opened; otherwise its signature, then the unsigned kind 14 rumor, whose author
+must be the signer of the seal. The message is taken if the rumor is less than ten minutes old
+and not from before the start of the service (minus a minute), if it was not seen already, and
+within 6 messages a minute per person. `/oreilles L R` (or `/ears L R`) moves the ears; any other
+text makes a wink and, if allowed, is read aloud: cut at 280 characters, one text after the other,
+4 waiting at most. The rabbit does not answer. NIP-04 is not supported.
+
+## Transport
+
+One WebSocket connection per relay (`wss://`, TLS by rustls; `ws://`, unencrypted, only for a
+relay of the house: a name without a dot, `localhost`, `.local`, `.lan`, `.home.arpa`,
+`.internal`, a private IPv4 address), eight relays at most. At each connection, the rabbit sends
+its subscriptions (states and winks of the members, pairing in progress, messages of people; their
+filters do not change by themselves: a relay is not asked again for nothing) and publishes its
+state again. On each connection, what is sent always goes in this order: subscriptions, then
+publications, then the state (a request waits for its answer: its subscription goes before it). A
+message is sent to every connected relay; a lost wink is not sent again. Without news from a relay
+for 150 s (a ping every 60 s), the rabbit reconnects; a lost connection is retried after 2 s, then
+twice as long after each failure, up to 5 minutes, ± 20 %. Messages of 80 KiB at most, 32 waiting
+at most. Relay authentication (NIP-42) is not done.
+
+## What the relays see
+
+The content is encrypted, the metadata is not: the `p` tags (who writes to whom) are in clear, the
+kinds 10934, 20934 and 20935 are nabz's own (a relay knows these are rabbits), the date and the
+size of each event show the activity (an ear moved, a wink), and the replaceable state of each
+rabbit stays stored, with the list of its recipients. The relay also sees the IP address of the
+rabbit.
+
+## Tests
+
+Unit tests (`cargo test -p nabz warren`): format, envelope, gate (author before signature, budget,
+bounded memory), members (any order, cap of eight, departures from the rabbit itself only, bounded
+`at`, clocks apart, ghosts), marriage, simulated relays (order of what is sent, reconnection,
+silent relay). `nabz-rs/test-garenne.sh` starts a local Nostr relay in Docker (image pinned by
+digest) and runs three rabbits on it: marriage of A and B, then of C by a code of B, ears of A
+reproduced by B and C, wink of C, a message of an allowed person read and another one ignored, C
+leaves; one pairing request per marriage, the whole in less than 3 s.

@@ -1,0 +1,152 @@
+{#- The row of the warren (« Garenne », new in nabz, pages/warren.rs; "warren" in the code): the
+    family of rabbits that move their ears together through Nostr, the code of four words that
+    marries them, the people allowed to write to the rabbit, the relays. On or off from the switch
+    of its row, sent as a browser does ("on", or absent), as the welcome by phone. #}
+<details class="service" id="nabwarrend" data-card="/nabwarrend/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name">{{ lang.t("Warren") }}</span><span class="summary-text">{% if members.is_empty() %}{{ lang.t("No family yet") }}{% else %}{% for member in members %}{% if !loop.first %}, {% endif %}{% if member.name.is_empty() %}{{ lang.t("a rabbit") }}{% else %}{{ member.name }}{% endif %}{% endfor %}{% endif %}</span></span>
+    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <label class="switch"><input type="checkbox" name="enabled" form="nabwarrend-form" data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Move the ears together with a family of rabbits") }}</span></label>
+  </summary>
+  <div class="service-body">
+    <p class="note intro">{{ lang.t("Rabbits married into a family move their ears together: an ear moved by hand on one moves on the others, a press on the head makes the others wink in pink. No account: the rabbits talk through public Nostr relays, encrypted.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if !pairing_news.is_empty() %}<p class="alert ok" role="status">{{ pairing_news }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if enabled && waiting_clock %}<p class="alert" role="status">{{ lang.t("Waiting for the network time: the rabbit has no clock of its own, the warren starts as soon as it has the time.") }}</p>{% endif %}
+
+    {% if enabled %}
+    <h3>{{ lang.t("Family") }}</h3>
+    {% if role == "propose" %}
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Code to give to the other rabbit") }}</span><p class="note">{{ lang.t("On the other rabbit: Warren, Accept a code. The code serves once.") }} {{ lang.t("Minutes left:") }} {{ minutes_left }}</p></div>
+      <div class="field"><strong class="data">{{ code }}</strong></div>
+    </div>
+    {% else if role == "accept" %}
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Joining the family…") }}</span><p class="note">{{ lang.t("The other rabbit must be on and connected. Minutes left:") }} {{ minutes_left }}</p></div>
+      <div class="field"><strong class="data">{{ code }}</strong></div>
+    </div>
+    {% endif %}
+    {% if role != "none" %}
+    <form action="/nabwarrend/settings" data-card-form data-action="cancel" class="form-actions">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <button type="button" class="btn" data-reload>{{ lang.t("Refresh") }}</button>
+      <button type="submit" class="btn danger">{{ lang.t("Cancel") }}</button>
+    </form>
+    {% else %}
+    <div class="scroll">
+      <table class="table">
+        <thead><tr><th>{{ lang.t("Rabbit") }}</th><th>{{ lang.t("Print") }}</th><th>{{ lang.t("Nostr key") }}</th></tr></thead>
+        <tbody>
+          {% for member in members %}
+          <tr><td>{% if member.name.is_empty() %}<span class="note">{{ lang.t("a rabbit") }}</span>{% else %}{{ member.name }}{% endif %}</td><td class="data">{{ member.print }}</td><td class="data">{{ member.npub }}</td></tr>
+          {% else %}
+          <tr><td colspan="3" class="note">{{ lang.t("No family yet: propose to another rabbit, or accept its code.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if !print.is_empty() %}<p class="note">{{ lang.t("Print of this rabbit:") }} <span class="data">{{ print }}</span>. {{ lang.t("The other rabbits show the same words for it.") }}</p>{% endif %}
+    {% if family_full %}
+    <p class="note">{{ lang.t("The family has its most rabbits: no code to give.") }}</p>
+    {% else %}
+    <form action="/nabwarrend/settings" data-card-form data-action="propose" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div><span class="label">{{ lang.t("Give a code") }}</span><p class="note">{{ lang.t("The rabbit gives a code of four words, for ten minutes, to type on the other rabbit.") }}</p></div>
+      <div class="field"><button type="submit" class="btn primary">{{ lang.t("Propose to a rabbit") }}</button></div>
+    </form>
+    {% endif %}
+    {% if members.is_empty() %}
+    <form action="/nabwarrend/settings" data-card-form data-action="accept" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div><label for="warrenCode">{{ lang.t("Accept a code") }}</label></div>
+      <div class="field">
+        <input type="text" id="warrenCode" name="code" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="carotte-lune-violon-tambour" class="data grow">
+        <button type="submit" class="btn primary">{{ lang.t("Accept") }}</button>
+      </div>
+    </form>
+    {% else %}
+    <form action="/nabwarrend/settings" data-card-form data-action="leave" data-confirm="{{ lang.t("Leave the family? The other rabbits are told.") }}" data-confirm-label="{{ lang.t("Leave") }}" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div><span class="label">{{ lang.t("Leave the family") }}</span>{% if leave_pending %}<p class="note">{{ lang.t("Asked: done as soon as the rabbit is connected.") }}</p>{% endif %}</div>
+      <div class="field"><button type="submit" class="btn danger">{{ lang.t("Leave the family") }}</button></div>
+    </form>
+    {% endif %}
+    {% endif %}
+
+    <h3>{{ lang.t("People allowed to write to the rabbit") }}</h3>
+    <p class="note">{{ lang.t("From a Nostr application (private message, NIP-17), to the key of the rabbit below. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored.") }}</p>
+    {% if !npub.is_empty() %}<p class="note">{{ lang.t("Key of the rabbit:") }} <span class="data">{{ npub }}</span></p>{% endif %}
+    <div class="scroll">
+      <table class="table">
+        <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
+        <tbody>
+          {% for human in humans %}
+          <tr>
+            <td>{{ human.name }}</td>
+            <td class="data">{{ human.npub }}</td>
+            <td><button type="button" class="link-button" data-action="remove_human" data-id="{{ human.id }}" data-confirm="{{ lang.t("Remove this person?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="note">{{ lang.t("Nobody yet.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if !humans_full %}
+    <form action="/nabwarrend/settings" data-card-form data-action="add_human" class="setting wide">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="field">
+        <input type="text" name="name" maxlength="{{ max_name }}" autocomplete="off" placeholder="{{ lang.t("Name") }}" aria-label="{{ lang.t("Name") }}">
+        <input type="text" name="key" maxlength="100" autocomplete="off" spellcheck="false" placeholder="npub1…" aria-label="{{ lang.t("Nostr key") }}" class="data grow">
+        <button type="submit" class="btn">{{ lang.t("Add") }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% endif %}
+
+    <form id="nabwarrend-form" action="/nabwarrend/settings" data-card-form data-action="settings">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><label for="warrenName">{{ lang.t("Name of this rabbit in the family") }}</label></div>
+        <div class="field"><input type="text" id="warrenName" name="name" value="{{ name }}" maxlength="{{ max_name }}" autocomplete="off" class="grow"></div>
+      </div>
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Messages of the allowed people") }}</span><p class="note">{{ lang.t("With the voice of the message server (Messages row): the text goes to that server to be spoken.") }}</p></div>
+        <div class="field"><label class="switch"><input type="checkbox" name="speak_messages"{% if speak_messages %} checked{% endif %}><span class="track"></span>{{ lang.t("Read them aloud") }}</label></div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+        <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
+      </div>
+    </form>
+
+    <h3>{{ lang.t("Relays") }}</h3>
+    <p class="note">{{ lang.t("The rabbits of a family must share at least one relay. The relays see which keys talk to which, and when; never the ears, the names nor the texts.") }}{% if enabled %} {{ lang.t("Connected relays:") }} {{ connected }}{% endif %}</p>
+    <div class="scroll">
+      <table class="table">
+        <tbody>
+          {% for relay in relays %}
+          <tr>
+            <td class="data">{{ relay.url }}</td>
+            <td><button type="button" class="link-button" data-action="remove_relay" data-id="{{ relay.id }}" data-confirm="{{ lang.t("Remove this relay?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="2" class="note">{{ lang.t("No relay: the warren cannot work.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if !relays_full %}
+    <form action="/nabwarrend/settings" data-card-form data-action="add_relay" class="setting wide">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="field">
+        <input type="text" name="url" maxlength="200" autocomplete="off" spellcheck="false" placeholder="wss://relay.example.org" aria-label="{{ lang.t("Relay address") }}" class="data grow">
+        <button type="submit" class="btn">{{ lang.t("Add") }}</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</details>

@@ -61,7 +61,7 @@ ancien, n'y est pas encore passé : il garde sa propre ligne (page Connexions) e
 
 ## Ce que voit l'utilisateur
 
-Chaque application installée a sa ligne : sur la page **Services**, famille **Jeux et
+Chaque application installée a sa ligne : sur la page **Services**, rubrique **Jeux et
 surprises**, pour celles livrées avec nabz (le Sudoku) ou installées à la main ; sur la page
 **Connexions** pour celles installées depuis une adresse. La ligne montre son nom et sa
 description dans la langue de l'interface, sa version, son état (**Démarrée** ou
@@ -703,7 +703,7 @@ systemctl daemon-reload
 ```
 
 Tout appartient à root, rien n'est modifiable par d'autres. La ligne apparaît aussitôt sur la page
-Services (famille **Jeux et surprises**), application arrêtée. Pour la retirer : l'arrêter
+Services (rubrique **Jeux et surprises**), application arrêtée. Pour la retirer : l'arrêter
 depuis sa ligne, puis supprimer ces
 fichiers et `systemctl daemon-reload` ; son état reste dans `/var/lib/private/nabz-appli-<nom>`.
 

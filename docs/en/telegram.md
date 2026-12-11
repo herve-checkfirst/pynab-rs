@@ -35,7 +35,7 @@ bots:
 
 ### 2. Give the token to the rabbit
 
-In the web interface, **Services** page, **Messages** family, **Telegram** row:
+In the web interface, **Services** page, **Messages** category, **Telegram** row:
 
 1. paste the token into the "Token" field;
 2. click **Save**.

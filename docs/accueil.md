@@ -104,7 +104,7 @@ première demande du lapin, jamais visible (`ISCAN`) ni joignable (`PSCAN`).
 
 ## Régler l'accueil
 
-Dans l'interface web, page **Services**, famille **Maison**, ligne **Accueil par le téléphone** :
+Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Accueil par le téléphone** :
 
 - **Accueillir les personnes de la maison** : rien n'est demandé aux téléphones tant que cette
   case n'est pas cochée, ni tant que la liste est vide ;

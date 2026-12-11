@@ -47,7 +47,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.3.0"
+version = "1.4.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -72,6 +72,16 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# Warren (families of rabbits): the Nostr protocol only (keys, events, NIP-44), not its SDK,
+# pinned exactly; the relays through our own loop over tokio-tungstenite, without its TLS
+# (tokio-rustls, as reqwest and MQTT); the pairing code stretched by Argon2id (as nabweb-rs).
+nostr = { version = "=0.45.10", default-features = false, features = ["std", "os-rng", "nip44"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26", default-features = false }
+futures-util = { workspace = true, features = ["sink"] }
+argon2 = "0.6"
+# The secrets of the warren (its key read or written, a key of a code, a text said) wiped after use.
+zeroize = "1"
 fastrand.workspace = true
 jiff.workspace = true
 # The RSS feeds of the podcasts.
@@ -89,11 +99,20 @@ tracing-subscriber = { workspace = true, features = ["ansi"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-# Paused time: the loop of the welcome by phone tested over half an hour in an instant.
-tokio = { workspace = true, features = ["test-util"] }
+# Paused time: the loop of the welcome by phone tested over half an hour in an instant; several
+# threads: the rabbits of the integration test of the warren and their relays side by side.
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 
 [lints]
 workspace = true
+
+# Argon2 optimisé même en mode test (codes de la Garenne, mots de passe de nabweb-rs) : des
+# secondes au lieu de minutes.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # Pi Zero W : petit binaire, mémoire minimale.
 [profile.release]

@@ -3,11 +3,13 @@
 //! Replaces, in one process, the Python daemons of pynab: our own services
 //! (nabtelegramd, nabmessagesd, nabbirthdayd) and the upstream ones (clock,
 //! weather, air quality, tai chi, surprises, radio, webhook, IFTTT, Magic 8
-//! Ball, interactive books, Mastodon). Their settings cards are in
+//! Ball, interactive books, Mastodon). Their settings rows are in
 //! nabweb-rs, which writes the same PostgreSQL tables as pynab's Django
 //! interface did: the daemon reads and writes them, and speaks to nabd with
-//! the same JSON protocol. New in nabz: podcasts, MQTT, and the welcome by
-//! phone (src/presence, which asks the Bluetooth daemon nabz-bt).
+//! the same JSON protocol. New in nabz: podcasts, MQTT, the welcome by
+//! phone (src/presence, which asks the Bluetooth daemon nabz-bt), and the
+//! warren (src/warren: families of rabbits that move their ears together
+//! through Nostr relays).
 
 mod actions;
 mod birthdays;
@@ -24,6 +26,7 @@ mod telegram;
 #[cfg(test)]
 mod testdb;
 mod voice;
+mod warren;
 
 use std::io::IsTerminal;
 use std::sync::Arc;
@@ -188,6 +191,14 @@ async fn run() -> Result<()> {
     start(
         "mastodon",
         Box::pin(services::mastodon::run(Arc::clone(&db), reload.clone())),
+    );
+    start(
+        "warren",
+        Box::pin(warren::run(
+            Arc::clone(&db),
+            Arc::clone(&nabd),
+            reload.clone(),
+        )),
     );
     start(
         "welcome by phone",

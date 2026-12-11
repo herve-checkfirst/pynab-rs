@@ -1,5 +1,5 @@
 //! The Rabbit page (`/`: the state of the rabbit, its clock and its voice),
-//! the Services page (what it does, by family) and the Connections page
+//! the Services page (what it does, by category) and the Connections page
 //! (its links with other systems) (pynab: `NabWebView`,
 //! `NabWebServicesView`, nabweb/views.py). The cards are loaded by the page
 //! itself (`static/nabweb/nabz/nabz.js`), from the places of
@@ -26,7 +26,7 @@ use crate::db;
 use crate::i18n::{LANGUAGES, Lang};
 use crate::pages::clock::ClockConfig;
 use crate::pages::nabz::{RabbitState, rabbit_state};
-use crate::services::{Family, Place, SERVICES, cards_of};
+use crate::services::{Category, Place, SERVICES, cards_of};
 
 /// The service whose row is on the Rabbit page.
 const CLOCK: &str = "nabclockd";
@@ -75,8 +75,8 @@ impl CardPlace {
     }
 }
 
-/// A family of the Services page.
-pub struct FamilyCards {
+/// A category of the Services page.
+pub struct CategoryCards {
     title: &'static str,
     cards: Vec<CardPlace>,
 }
@@ -102,7 +102,7 @@ struct Index {
 #[template(path = "services.html")]
 struct Services {
     page: Page,
-    families: Vec<FamilyCards>,
+    categories: Vec<CategoryCards>,
 }
 
 #[derive(Template)]
@@ -262,20 +262,20 @@ pub async fn services(
         .filter(|appli| appli.origin == crate::applis::Origin::Nabz)
         .map(|appli| CardPlace::of_appli(&appli.name))
         .collect();
-    let families = Family::ALL
+    let categories = Category::ALL
         .into_iter()
-        .map(|family| {
-            let mut cards = service_cards(lang, Place::Services(family));
-            if family == Family::Fun {
+        .map(|category| {
+            let mut cards = service_cards(lang, Place::Services(category));
+            if category == Category::Fun {
                 cards.extend(delivered.iter().cloned());
             }
-            FamilyCards {
-                title: family.title(),
+            CategoryCards {
+                title: category.title(),
                 cards,
             }
         })
         .collect();
-    html(&Services { page, families }, &locale)
+    html(&Services { page, categories }, &locale)
 }
 
 pub async fn connections(
@@ -457,13 +457,13 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn services_and_connections_pages() -> anyhow::Result<()> {
-        use crate::services::{Family, Place, cards_of};
+        use crate::services::{Category, Place, cards_of};
         let test = TestApp::with_database(|_| {}).await?;
         db::set_locale(&*test.app.db.client().await?, "en_US").await?;
         let page = body_text(test.get("/services/").await?).await?;
-        let expected: Vec<String> = Family::ALL
+        let expected: Vec<String> = Category::ALL
             .into_iter()
-            .flat_map(|family| cards_of(Place::Services(family)))
+            .flat_map(|category| cards_of(Place::Services(category)))
             .map(|service| format!("/{}/settings", service.name))
             .collect();
         assert_eq!(cards_of_page(&page), expected);

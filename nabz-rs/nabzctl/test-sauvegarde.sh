@@ -77,14 +77,16 @@ lapin() {
   d=$r/opt/nabz/donnees
   mkdir -p "$d/nabchor/choreographies/nabchor" "$d/nabchor/etat" "$d/nabtags/etat" \
     "$d/nabpodcastd/sounds/nabpodcastd/episodes/Émission du soir" "$d/nabd/sounds" \
-    "$d/nabmessagesd/sounds/nabmessagesd/received" "$r/etc/pynab" "$r/opt/nabz" \
-    "$r/actifs" "$r/actives"
+    "$d/nabmessagesd/sounds/nabmessagesd/received" "$d/nabwarrend/etat" "$r/etc/pynab" \
+    "$r/opt/nabz" "$r/actifs" "$r/actives"
   echo 1.0.0 > "$r/opt/nabz/VERSION"
   echo '{"usages": {}}' > "$d/nabchor/etat/usages.json"
   printf 'chor\001\002' > "$d/nabchor/choreographies/nabchor/la danse.chor"
   echo '{"tags": [{"uid": "d0:02"}]}' > "$d/nabtags/etat/tags.json"
   head -c 300000 /dev/urandom > "$d/nabpodcastd/sounds/nabpodcastd/episodes/Émission du soir/épisode 1.mp3"
   echo son > "$d/nabd/sounds/bip.mp3"
+  # La clé de la Garenne (factice : 64 chiffres hexadécimaux), 0600 comme nabz l'écrit.
+  (umask 077 && printf '%064d\n' 7 > "$d/nabwarrend/etat/nostr.key")
   echo "secret hors des données" > "$t/hors"
   ln -s "$t/hors" "$d/nabtags/etat/piege"
   echo cle-de-test-sauvegarde > "$r/etc/pynab/secret_key"
@@ -186,6 +188,7 @@ essai() {
   grep -qx database/pynab.sql "$t/liste" &&
     grep -qx "data/nabpodcastd/sounds/nabpodcastd/episodes/Émission du soir/épisode 1.mp3" "$t/liste" &&
     grep -qx "data/nabchor/choreographies/nabchor/la danse.chor" "$t/liste" &&
+    grep -qx "data/nabwarrend/etat/nostr.key" "$t/liste" &&
     grep -qx settings/secret_key "$t/liste" && grep -qx settings/nabz-wifi.conf "$t/liste" ||
     echec "contenu de l'archive : $(cat "$t/liste")"
   ! grep -q -e piege -e bip.mp3 "$t/liste" || echec "lien piégé ou son de service sauvegardé"
@@ -273,6 +276,8 @@ essai() {
   services_relances "reprise après coupure"
   [ "$(cat "$r/etc/pynab/secret_key")" = cle-de-test-sauvegarde ] || echec "clé secrète pas restaurée"
   [ "$(stat -c %a "$r/etc/nabz-wifi.conf")" = 600 ] || echec "nabz-wifi.conf pas en 0600"
+  [ "$(stat -c %a "$r/opt/nabz/donnees/nabwarrend/etat/nostr.key")" = 600 ] ||
+    echec "clé de la Garenne pas en 0600"
   ok "PostgreSQL $version : coupure pendant migrate, puis restauration complète, base d'avant gardée, services relancés"
 
   # 6. Un service qui ne s'arrête pas.

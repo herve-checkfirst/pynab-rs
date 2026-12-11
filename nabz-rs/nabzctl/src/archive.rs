@@ -54,7 +54,7 @@ pub struct WrittenFolder {
 /// services come with nabz). The list of the folders created with their
 /// owner at the end of installer-paquet.sh, and the `ReadWritePaths` of
 /// nabz.service (test `dossiers_ecrits_de_l_installation`).
-pub const WRITTEN_FOLDERS: [WrittenFolder; 6] = [
+pub const WRITTEN_FOLDERS: [WrittenFolder; 7] = [
     // Choreographies saved from the Choreographies page, and their usage.
     WrittenFolder {
         path: "nabchor/choreographies/nabchor",
@@ -80,6 +80,12 @@ pub const WRITTEN_FOLDERS: [WrittenFolder; 6] = [
     },
     WrittenFolder {
         path: "nabpodcastd/sounds/nabpodcastd/episodes",
+        owner: "nabz",
+    },
+    // The key of the rabbit in the warren (Nostr), made by nabz at the first
+    // use: a secret, as the tokens in the database.
+    WrittenFolder {
+        path: "nabwarrend/etat",
         owner: "nabz",
     },
 ];

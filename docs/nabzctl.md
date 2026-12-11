@@ -195,7 +195,8 @@ envoie l'archive au navigateur à mesure qu'elle s'écrit, sous le nom
   mariage Mastodon, MQTT, les podcasts suivis, les signets des livres… ;
 - **les dossiers écrits par les services** dans `/opt/nabz/donnees`, avec les droits de chaque
   fichier : les chorégraphies enregistrées et leur usage (`nabchor/choreographies/nabchor`,
-  `nabchor/etat`), les tags retenus (`nabtags/etat`), les messages reçus, les vœux synthétisés et
+  `nabchor/etat`), les tags retenus (`nabtags/etat`), la clé Nostr de la
+  [garenne](garenne.md) (`nabwarrend/etat`), les messages reçus, les vœux synthétisés et
   les épisodes des podcasts (souvent le plus gros). Le reste du dossier (les sons et
   chorégraphies des services) vient avec nabz ;
 - **les réglages** hors de la base : la clé des sessions et le mot de passe de l'interface

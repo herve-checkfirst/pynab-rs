@@ -6,7 +6,7 @@ Espace de travail Cargo de seize crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `nabz` (racine) | `nabz` | Les 17 services (11 de pynab, 6 ajoutés), dans un seul processus. |
+| `nabz` (racine) | `nabz` | Les 18 services (11 de pynab, 7 ajoutés), dans un seul processus. |
 | `nabd-rs` | `nabd-rs` | Le démon matériel : LED, oreilles, bouton, son, lecteur NFC, commandes vocales, et le [protocole nabd](../PROTOCOL.md). |
 | `kws` | `nabz-kws` | La reconnaissance de mots-clés (tract) : entraînement sur le serveur, écoute sur le lapin ; voir [kws/README.md](kws/README.md). |
 | `nabweb-rs` | `nabweb-rs` | L'interface web (à la place de Django) et le schéma de la base (`nabweb-rs migrate`) : voir [nabweb-rs/README.md](nabweb-rs/README.md). |
@@ -176,6 +176,7 @@ workflows de la CI de la forge (`ci.yaml` et `release.yaml`).
 ./test-armv6.sh                                         # binaires ARMv6 sous qemu-arm -cpu arm1176
 nabweb-rs/test-web.sh                                   # nabweb-rs avec PostgreSQL 15 et 13
 nabzctl/test-sauvegarde.sh                              # sauvegarde et restauration, PostgreSQL 15 et 13
+./test-garenne.sh                                       # la garenne : trois lapins sur un relais Nostr local
 paquet/test-paquet.sh && paquet/test-systemd.sh         # le paquet, à blanc puis sous un vrai systemd
 ```
 

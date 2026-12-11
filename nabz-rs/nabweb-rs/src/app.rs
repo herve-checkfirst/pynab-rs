@@ -28,7 +28,7 @@ use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
     home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, rfid, ssh,
-    system, tags, telegram, upgrade, weather,
+    system, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -367,6 +367,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/nabpresenced/settings",
             get(presence::settings).post(presence::save),
+        )
+        // New in nabz: the warren (families of rabbits through Nostr).
+        .route(
+            "/nabwarrend/settings",
+            get(warren::settings).post(warren::save),
         )
         // New in nabweb-rs: MQTT and Home Assistant.
         .route("/nabmqttd/settings", get(mqtt::settings).post(mqtt::save))

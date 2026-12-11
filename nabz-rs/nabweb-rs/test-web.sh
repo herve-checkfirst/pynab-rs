@@ -4,7 +4,7 @@
 #     depuis migrations/reference-pynab.sql : un instantané figé de la base d'un lapin installé
 #     avec pynab (schéma et lignes de Django, voir l'en-tête du fichier) ;
 #  2. tests Rust qui demandent la base (marqués #[ignore] : `cargo test --workspace` les saute),
-#     ceux de nabweb-rs et ceux de nabz dont le nom contient `postgres` (signets, podcasts, accueil) ;
+#     ceux de nabweb-rs et ceux de nabz dont le nom contient `postgres` (signets, podcasts, accueil, garenne) ;
 #  3. schéma, sur les deux PostgreSQL : `nabweb-rs migrate` sur une base vide doit donner le
 #     schéma de la base de référence (pg_dump normalisés identiques), puis n'avoir plus rien à
 #     faire ; la base de référence doit être adoptée sans être touchée.
@@ -79,7 +79,7 @@ verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -92,13 +92,13 @@ verifier_migrate() {
   # La base de référence, comme celle d'un lapin : adoptée, schéma inchangé, puis rien à faire.
   migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
   grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
-    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence" "$schemas/adoption-$version.txt" ||
+    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren" "$schemas/adoption-$version.txt" ||
     echec "PostgreSQL $version : base de référence pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -q - "$schemas/reference-$version.sql" >/dev/null ||
     echec "PostgreSQL $version : l'adoption a changé le schéma de la base de référence"
   for base_migree in pynab nabz_schema; do
     docker exec "$serveur" psql -U pynab -d "$base_migree" -tAc \
-      "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('nabmqttd_config', 'nabbookd_bookmark', 'nabpodcastd_config', 'nabpodcastd_feed', 'nabpresenced_config', 'nabpresenced_phone')" | grep -qx 6 ||
+      "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('nabmqttd_config', 'nabbookd_bookmark', 'nabpodcastd_config', 'nabpodcastd_feed', 'nabpresenced_config', 'nabpresenced_phone', 'nabwarrend_config', 'nabwarrend_member', 'nabwarrend_human', 'nabwarrend_relay')" | grep -qx 10 ||
       echec "PostgreSQL $version : tables de nabz absentes de $base_migree"
   done
   migrer "$serveur" pynab | grep -qx "Database up to date." ||
@@ -114,7 +114,8 @@ schema() {
     --exclude-table=nabz_migrations --exclude-table=nabmqttd_config --exclude-table=nabbookd_bookmark \
     --exclude-table=nabpodcastd_config --exclude-table=nabpodcastd_feed \
     --exclude-table=nabpodcastd_feed_id_seq --exclude-table=nabpresenced_config \
-    --exclude-table=nabpresenced_phone --exclude-table=nabpresenced_phone_id_seq "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
+    --exclude-table=nabpresenced_phone --exclude-table=nabpresenced_phone_id_seq \
+    --exclude-table='nabwarrend_*' "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
 }
 echo "== Schéma : nabweb-rs migrate contre la base de référence"
 verifier_migrate "$base" 15

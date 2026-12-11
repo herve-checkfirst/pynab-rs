@@ -28,4 +28,5 @@ pub mod tags;
 pub mod telegram;
 pub mod tool_log;
 pub mod upgrade;
+pub mod warren;
 pub mod weather;

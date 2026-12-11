@@ -7,6 +7,22 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.4.0
+
+- **Garenne** (ligne du même nom, page Services, rubrique Messages ; arrêtée par défaut) : des
+  lapins mariés en famille (huit au plus) par des relais Nostr publics, sans compte : une oreille
+  bougée à la main sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose
+  chez les autres, un bouton **Quitter la famille**. Le mariage se fait par un code de quatre mots
+  (liste française de BIP-39), valable dix minutes, une seule fois ; une empreinte de trois mots
+  de chaque clé permet de vérifier le bon lapin. Des personnes choisies (clé `npub`) écrivent au
+  lapin en message privé Nostr (NIP-17) : `/oreilles G D`, ou un texte lu à voix haute par le
+  serveur de messages (Damus, qui envoie encore l'ancien format NIP-04, n'est pas pris en charge).
+  Messages chiffrés (NIP-44) et signés : les relais voient qui parle à qui et quand, jamais les
+  oreilles, les noms ni les textes. La Garenne attend l'heure du réseau avant de démarrer. Relais
+  par défaut : nos.lol, relay.primal.net, nostr.mom. La clé du lapin (`nabwarrend/etat/nostr.key`,
+  0600) est dans les sauvegardes de nabzctl. Le mariage par Mastodon ne change pas. Voir
+  [Garenne](garenne.md) et [Le protocole de la Garenne](protocole-garenne.md).
+
 ## 1.3.0
 
 - **Accueil par le téléphone** (ligne du même nom, page Services ; désactivé par défaut) : le

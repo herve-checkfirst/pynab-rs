@@ -1,4 +1,4 @@
-{#- The Services page: what the rabbit does by itself, by family (services.rs), one line per
+{#- The Services page: what the rabbit does by itself, by category (services.rs), one line per
     service, opened to set it; the applications delivered with nabz (the Sudoku) with the games.
     The cards load in their place (nabz.js). #}
 {% extends "base.html" %}
@@ -8,10 +8,10 @@
     <h1>{{ page.lang.t("Services") }}</h1>
     <p class="note">{{ page.lang.t("What the rabbit does by itself. Open a row to see its settings.") }}</p>
   </div>
-  {% for family in families %}
-  <section class="family">
-    <h2>{{ page.lang.t(family.title) }}</h2>
-    {% for card in family.cards %}{% include "card-place.html" %}{% endfor %}
+  {% for category in categories %}
+  <section class="category">
+    <h2>{{ page.lang.t(category.title) }}</h2>
+    {% for card in category.cards %}{% include "card-place.html" %}{% endfor %}
   </section>
   {% endfor %}
 {% endblock %}

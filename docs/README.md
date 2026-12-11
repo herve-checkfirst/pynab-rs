@@ -19,7 +19,7 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les dix-sept services (onze de pynab, six ajoutés) tournent dans
+- **Plus de Python sur le lapin.** Les dix-huit services (onze de pynab, sept ajoutés) tournent dans
   un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
   `nabweb-rs`.
 - **Une interface web protégée par un mot de passe**, que l'on peut changer depuis la page
@@ -31,7 +31,8 @@ mémoire totale moins mémoire disponible).
 - **Une page pour régler le micro**, qui mesure, compare plusieurs réglages et choisit le
   meilleur.
 - **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les
-  anniversaires, les podcasts, l'accueil par le téléphone.
+  anniversaires, les podcasts, l'accueil par le téléphone, la Garenne (des familles de lapins
+  qui bougent les oreilles ensemble).
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
 - **Des applications tierces**, avec leur propre page derrière le mot de passe de l'interface :
   la première est un [Sudoku](sudoku.md) auquel le lapin joue avec vous.
@@ -54,6 +55,7 @@ mémoire totale moins mémoire disponible).
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |
 | Accueil par le téléphone | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil par le téléphone](accueil.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
 | Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
@@ -69,7 +71,7 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les dix-sept services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les dix-huit services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
@@ -121,3 +123,5 @@ Django »).
 - [PROTOCOL.md](../PROTOCOL.md) : le protocole entre `nabd-rs` et les services.
 - [Le protocole du mariage par Mastodon](protocole-mastodon.md) : les messages qu'échangent deux
   lapins pour se marier et bouger leurs oreilles ensemble, communs avec pynab.
+- [Le protocole de la Garenne](protocole-garenne.md) : les messages Nostr qu'échangent les lapins
+  d'une famille, propres à nabz.

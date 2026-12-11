@@ -6,7 +6,7 @@ Cargo workspace of sixteen crates:
 
 | Crate | Binary | Role |
 |---|---|---|
-| `nabz` (root) | `nabz` | The 17 services (11 from pynab, 6 added), in a single process. |
+| `nabz` (root) | `nabz` | The 18 services (11 from pynab, 7 added), in a single process. |
 | `nabd-rs` | `nabd-rs` | The hardware daemon: LEDs, ears, button, sound, NFC reader, voice commands, and the [nabd protocol](../PROTOCOL.en.md). |
 | `kws` | `nabz-kws` | Keyword spotting (tract): training on the server, listening on the rabbit; see [kws/README.en.md](kws/README.en.md). |
 | `nabweb-rs` | `nabweb-rs` | The web interface (replacing Django) and the database schema (`nabweb-rs migrate`): see [nabweb-rs/README.en.md](nabweb-rs/README.en.md). |
@@ -175,6 +175,7 @@ workflows of the forge's CI (`ci.yaml` and `release.yaml`).
 ./test-armv6.sh                                         # ARMv6 binaries under qemu-arm -cpu arm1176
 nabweb-rs/test-web.sh                                   # nabweb-rs with PostgreSQL 15 and 13
 nabzctl/test-sauvegarde.sh                              # backup and restoration, PostgreSQL 15 and 13
+./test-garenne.sh                                       # the warren: three rabbits on a local Nostr relay
 paquet/test-paquet.sh && paquet/test-systemd.sh         # the package, dry, then under a real systemd
 ```
 

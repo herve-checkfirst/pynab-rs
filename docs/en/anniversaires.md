@@ -9,7 +9,7 @@ a wish, then sings "Joyeux anniversaire" (Happy birthday) with its lights.
 
 ## Adding a birthday
 
-In the web interface, **Services** page, **House** family, **Birthdays** row:
+In the web interface, **Services** page, **House** category, **Birthdays** row:
 
 1. "Name": the first name to celebrate (60 characters at most);
 2. "Date of birth": the date; tick "Unknown year (no age shown)" if you only know the day

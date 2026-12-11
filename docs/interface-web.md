@@ -84,7 +84,7 @@ a échoué).
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
 | Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, écoute des sons du lapin). |
-| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par familles : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur (Gourou, accueil par le téléphone), l'interrupteur lui-même ; un clic ouvre la ligne sur ses réglages. |
+| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur (Gourou, accueil par le téléphone, Garenne), l'interrupteur lui-même ; un clic ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
@@ -178,7 +178,7 @@ ligne (activé au démarrage).
 ## Les applications tierces
 
 Chaque [application tierce](applications-tierces.md) installée a sa ligne, construite à partir
-de son manifeste : sur la page Services (famille Jeux et surprises) pour celles livrées avec
+de son manifeste : sur la page Services (rubrique Jeux et surprises) pour celles livrées avec
 nabz (le [Sudoku](sudoku.md)), sur la page Connexions pour celles installées depuis une adresse : nom,
 description et version, état, boutons **Démarrer** et **Arrêter**, et, quand elle est démarrée,
 le lien **`Ouvrir <nom affiché>`** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non

@@ -97,7 +97,7 @@ rabbit's first question, never visible (`ISCAN`) nor connectable (`PSCAN`).
 
 ## Setting the welcome
 
-In the web interface, **Services** page, **House** family, **Welcome by phone** row:
+In the web interface, **Services** page, **House** category, **Welcome by phone** row:
 
 - **Greet the people of the house**: no phone is asked anything until this box is checked, nor
   while the list is empty;

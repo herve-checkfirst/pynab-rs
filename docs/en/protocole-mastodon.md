@@ -3,7 +3,7 @@
 # The Mastodon marriage protocol
 
 Two rabbits get married through direct messages on Mastodon, then each one copies the other's
-ear movements (Services page, Messages family, Mastodon row). This is pynab's protocol
+ear movements (Services page, Messages category, Mastodon row). This is pynab's protocol
 (`nabmastodond`), unchanged so that a rabbit running nabz can marry a rabbit still running
 pynab; nabz implements it in `nabz-rs/src/services/mastodon.rs`. The messages end with the
 address of the pynab project: it is part of the protocol and must not change. The text below is

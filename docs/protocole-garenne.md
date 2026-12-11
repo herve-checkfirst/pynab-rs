@@ -1,0 +1,189 @@
+[English](en/protocole-garenne.md) · **Français**
+
+# Le protocole de la Garenne
+
+Les messages qu'échangent les lapins de la [Garenne](garenne.md) sur Nostr. Propre à nabz (version
+1 du contenu), implémenté dans `nabz-rs/src/warren/` : `protocol.rs` (messages, enveloppe,
+contrôles), `pairing.rs` (code), `family.rs` (le cœur, sans réseau), `relay.rs` (WebSocket vers
+les relais), `humans.rs` (messages des personnes) ; l'adresse d'un relais et le nombre de lapins
+d'une famille sont dans `nabz-rs/nabpresence/src/warren.rs`, lus de la même façon par la ligne.
+
+[Retour au sommaire](README.md)
+
+## Les clés
+
+Chaque lapin a sa clé Nostr (secp256k1), créée au premier démarrage du service dans
+`nabwarrend/etat/nostr.key` (hexadécimal, mode 0600, dossier 0700). Sa clé publique l'identifie
+dans la famille et auprès des personnes qui lui écrivent.
+
+## Les événements
+
+Tous sont des événements Nostr signés (NIP-01).
+
+| kind | Nature | Signé par | Tags | Contenu |
+|---|---|---|---|---|
+| 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
+| 20934 | éphémère : **clin d'œil** | un membre | `p` de chaque destinataire | enveloppe |
+| 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
+| 1059 | message d'une personne (NIP-17) | une clé jetable (NIP-59) | `p` du lapin | sceau chiffré |
+
+Il n'y a **qu'un canal** pour les oreilles et les membres : l'état. Un lapin le publie à chaque
+mouvement de ses oreilles et à chaque changement des membres qu'il connaît ; les relais gardent
+le dernier de chaque lapin, et un lapin qui revient en ligne le lit. L'événement éphémère ne sert
+qu'au clin d'œil.
+
+L'**enveloppe** chiffre un même contenu pour toute la famille en un seul événement : un objet
+JSON qui associe à la clé publique (hexadécimale) de chaque destinataire le chiffré NIP-44 v2 de
+l'auteur vers lui. Les destinataires d'un état sont les autres membres présents (huit au plus,
+la famille d'abord). Chaque chiffré fait au plus 8 Kio : au-delà, il n'est pas ouvert.
+
+Le contenu en clair est du JSON, avec `"v": 1` :
+
+- état : `{"v":1,"ears":[4,12],"ears_at":…,"members":[…]}` (`ears` vaut `null` tant qu'aucune
+  oreille n'a bougé ; `ears_at` en millisecondes) ;
+- clin d'œil : `{"v":1,"type":"wink"}` ;
+- membres : `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 au plus : les présents,
+  puis les départs les plus récents.
+
+Un état plein (16 membres aux noms de 40 caractères de 4 octets, chiffré pour 8 lapins) tient
+sous 64 Kio.
+
+## Les membres
+
+Les **membres** forment un ensemble « le dernier qui écrit gagne » : pour chaque clé, l'entrée
+au `at` le plus grand l'emporte ; à égalité, un départ, puis le nom le plus grand. Tous les lapins
+arrivent au même résultat, quel que soit l'ordre des messages.
+
+- `at` est en millisecondes, et toujours **après l'entrée connue** pour la même clé (horloge de
+  Lamport : `max(maintenant, connu + 1)`) : le départ d'un lapin dont l'horloge retarde gagne
+  quand même sur l'arrivée qu'un autre avait écrite, et un retour l'emporte sur un départ.
+- Un `at` plus de 30 s après l'heure du lapin qui le reçoit est ignoré (un `at` infini figerait
+  l'entrée).
+- **Tout membre peut faire entrer un lapin ; seul un lapin peut se retirer lui-même** : une
+  entrée `present: false` n'est prise que si elle vient de l'état du lapin qui part. Un lapin
+  n'applique jamais à lui-même ce qu'un autre écrit de lui.
+- Un départ est gardé 30 jours (à l'heure du lapin qui le garde), pour qu'un vieux message ne
+  ramène pas le lapin parti. Au-delà, une clé oubliée n'est pas reprise d'un état qui la date de
+  plus de 30 jours : un lapin resté longtemps hors ligne ne ramène pas un fantôme.
+- **La famille**, ce sont les huit premières entrées présentes par (`at`, clé). Deux invitations
+  au même moment peuvent faire neuf présents : tous les lapins laissent dehors le même, le
+  dernier arrivé, qui l'apprend par les états (il en est destinataire), se retire de lui-même et
+  affiche « famille complète ».
+- 32 entrées sont gardées au plus ; une nouvelle clé au-delà prend la place du plus vieux départ.
+- Un nom fait 40 caractères au plus ; une oreille, 0 à 16.
+
+Quand les membres qu'il connaît changent (une arrivée, un départ), un lapin republie son état :
+deux nouveaux venus invités en même temps par deux lapins différents s'apprennent ainsi, et
+l'état gardé par les relais est lisible par la nouvelle liste.
+
+## Les oreilles
+
+Les oreilles d'un état sont les dernières que connaît son auteur, avec `ears_at`. Un lapin les
+prend si elles sont plus récentes que les siennes (et pas plus de 30 s dans le futur) ; elles
+**sonnent** (petit son) si elles ont bougé il y a moins de 120 s, sinon (un lapin qui revient en
+ligne) elles bougent en silence. Un même état reçu de plusieurs relais ne bouge qu'une fois.
+
+## Le mariage
+
+1. Le lapin A tire un code de quatre mots dans la liste française de BIP-39 sans accents
+   (2048 mots, 44 bits), valable dix minutes.
+2. A et B (qui a recopié le code) en dérivent la même clé secrète E :
+   `Argon2id(code, sel "nabz-garenne-v1", 8 Mio, 3 passes, 1 voie)`, 32 octets (une dérivation à
+   la fois sur le lapin). La clé publique de E est l'étiquette de leur rendez-vous : chacun
+   s'abonne aux événements 20935 qu'elle signe.
+3. B attend que son abonnement soit en place (fin des événements stockés, EOSE, d'un relais ; 5 s
+   au plus), puis publie `{"v":1,"type":"join","key":B,"name":…}` signé et chiffré par E, de
+   nouveau toutes les 20 secondes jusqu'à la réponse.
+4. A ajoute B aux membres et répond `{"v":1,"type":"welcome","to":B,"from":A,"members":[…]}`,
+   puis publie son état. Le code est consommé : le `join` d'une autre clé est ignoré, un `join`
+   répété de B reçoit le même `welcome`. Si la famille de A a déjà huit lapins, A répond
+   `{"v":1,"type":"full","to":B}` à toute demande.
+5. B vérifie que `to` est sa clé et que A est bien présent après la fusion, adopte les membres,
+   oublie le code, publie son état. Chaque lapin qui voit arriver un nouveau membre fait la
+   cérémonie.
+
+Le code n'est ni envoyé ni journalisé ; seule la clé publique de E paraît sur les relais.
+Retrouver le code depuis elle demande en moyenne 2^43 calculs Argon2 de 8 Mio : hors de portée en
+dix minutes, et le code ne sert plus ensuite. Le mariage n'a pas de confirmation : la ligne de
+chaque lapin montre une **empreinte** de trois mots de chaque clé (SHA-256 de la clé, 33 bits), à
+comparer sur les deux lapins.
+
+## Le départ
+
+Le lapin qui quitte la famille publie pour les autres un dernier état où il est marqué
+`present: false`, puis oublie la famille. Les autres le retirent et jouent le son d'adieu. Seule
+sa ligne le fait partir.
+
+## L'heure
+
+Le lapin n'a pas d'horloge à lui : tant que l'heure du réseau n'est pas venue
+(`/run/systemd/timesync/synchronized` plus récent que le démarrage), le service attend, et la
+ligne affiche « En attente de l'heure ». Un état est toujours signé après le précédent
+(`created_at` gardé en base : les relais gardent le plus récent) ; quand l'horloge saute de plus
+d'une minute, l'état est republié.
+
+## La réception
+
+Un événement est pris s'il passe, dans l'ordre (les contrôles bon marché d'abord) :
+
+1. le kind et la taille, dès l'arrivée du relais (sinon il n'entre pas dans la file) ;
+2. l'auteur annoncé : un membre présent pour un état ou un clin d'œil, la clé du code pour un
+   appairage ; un inconnu ne coûte aucune vérification de signature ;
+3. les doublons (le même événement reçu de plusieurs relais, ou rejoué) ;
+4. l'âge : un clin d'œil ou un appairage daté de moins de 120 s (ou de 30 s dans le futur) ; un
+   état, quel que soit son âge, mais pas du futur ;
+5. le débit : 30 événements par minute et par auteur, 256 auteurs par minute au plus ;
+6. un budget global des opérations coûteuses (vérification de signature, déchiffrement) : 120
+   d'un coup, puis 20 par seconde ;
+7. la vérification de l'identifiant et de la signature ;
+8. le contenu (version, valeurs bornées).
+
+Les journaux ne donnent que des raisons de refus, jamais de clé complète, de nom ni de texte.
+
+## Les messages des personnes
+
+Abonnement aux événements 1059 adressés au lapin (`#p`), datés de deux jours au plus (NIP-59
+recule leur date), 50 au plus, seulement si la liste des personnes n'est pas vide. Déballage :
+enveloppe (NIP-44, clé jetable : un déchiffrement, compté dans le budget), puis le sceau kind 13 :
+s'il n'est pas signé par une personne de la liste, le message est refusé **avant** de vérifier sa
+signature et de l'ouvrir ; sinon sa signature, puis la rumeur kind 14 non signée, dont l'auteur
+doit être celui du sceau. Le message est pris si la rumeur date de moins de dix minutes et pas
+d'avant le démarrage du service (moins une minute), s'il n'a pas déjà été vu, et dans la limite de
+6 messages par minute et par personne. `/oreilles G D` (ou `/ears G D`) bouge les oreilles ; tout
+autre texte fait un clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un
+texte après l'autre, 4 en attente au plus. Le lapin ne répond pas. NIP-04 n'est pas pris en
+charge.
+
+## Le transport
+
+Une connexion WebSocket par relais (`wss://`, TLS par rustls ; `ws://`, non chiffré, seulement
+pour un relais de la maison : nom sans point, `localhost`, `.local`, `.lan`, `.home.arpa`,
+`.internal`, adresse IPv4 privée), huit relais au plus. À chaque connexion, le lapin envoie ses
+abonnements (états et clins d'œil des membres, appairage en cours, messages des personnes ; leurs
+filtres ne changent pas d'eux-mêmes : un relais n'est pas interrogé de nouveau pour rien) et
+republie son état. Sur chaque connexion, les envois partent toujours dans cet ordre : abonnements,
+puis publications, puis état (une demande attend sa réponse : son abonnement part avant elle).
+Un message est envoyé à tous les relais connectés ; un clin d'œil perdu n'est pas renvoyé. Sans
+nouvelles d'un relais pendant 150 s (un ping toutes les 60 s), le lapin s'y reconnecte ; une
+connexion perdue est retentée après 2 s, puis le double à chaque échec, jusqu'à 5 minutes, à
+± 20 %. Messages de 80 Kio au plus, 32 en attente au plus. L'authentification des relais (NIP-42)
+n'est pas faite.
+
+## Ce que voient les relais
+
+Le contenu est chiffré, pas les métadonnées : les tags `p` (qui écrit à qui) sont en clair, les
+kinds 10934, 20934 et 20935 sont propres à nabz (un relais sait qu'il s'agit de lapins), la date
+et la taille de chaque événement montrent l'activité (une oreille bougée, un clin d'œil), et
+l'état remplaçable de chaque lapin reste stocké, avec la liste de ses destinataires. Le relais
+voit aussi l'adresse IP du lapin.
+
+## Les essais
+
+Tests unitaires (`cargo test -p nabz warren`) : format, enveloppe, porte (auteur avant
+signature, budget, mémoire bornée), membres (ordre indifférent, plafond de huit, départs du seul
+intéressé, `at` bornés, horloges décalées, fantômes), mariage, relais simulés (ordre des envois,
+reconnexion, relais muet). `nabz-rs/test-garenne.sh` lance un relais Nostr local dans Docker
+(image épinglée par empreinte) et y fait vivre trois lapins : mariage de A et B, puis de C par un
+code de B, oreilles de A reproduites par B et C, clin d'œil de C, message d'une personne autorisée
+lu et d'une autre ignoré, départ de C ; une seule demande d'appairage par mariage, le tout en
+moins de 3 s.

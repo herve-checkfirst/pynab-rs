@@ -220,10 +220,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--action); width
 .week input { font-size: var(--t-s); padding: 5px 6px; }
 .week .weekend { background: var(--action-soft); }
 
-/* ---------- Services: families, one line per service ---------- */
-.family { margin-bottom: 32px; }
-.family > h2 { font: 600 var(--t-s)/1.2 var(--font-text); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2); padding-bottom: 6px; border-bottom: 2px solid var(--line-strong); }
-.family > .note { padding-block: 8px 2px; }
+/* ---------- Services: categories, one line per service ---------- */
+.category { margin-bottom: 32px; }
+.category > h2 { font: 600 var(--t-s)/1.2 var(--font-text); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2); padding-bottom: 6px; border-bottom: 2px solid var(--line-strong); }
+.category > .note { padding-block: 8px 2px; }
 details.service { border-bottom: 1px solid var(--line); }
 details.service > summary { list-style: none; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 12px 0; cursor: pointer; }
 details.service > summary::-webkit-details-marker { display: none; }

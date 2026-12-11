@@ -1,0 +1,124 @@
+**English** · [Français](../garenne.md)
+
+# The Warren
+
+The Warren marries rabbits into a **family**: an ear moved by hand on one moves on all the
+others, and a press on the head of one makes the others wink in pink. A family holds up to eight
+rabbits. No account to create: the rabbits talk through public **Nostr relays**, in encrypted and
+signed messages.
+
+Chosen people can also write to the rabbit from a Nostr application (private message): it moves
+its ears on command, or winks and reads the text aloud.
+
+The Warren comes in addition to the [Mastodon marriage](protocole-mastodon.md), which stays as
+it is: the two are independent.
+
+[Back to contents](README.md)
+
+## Turning the Warren on
+
+Services page, **Messages** family, **Warren** row: the switch of the row turns it on (it is off
+by default). On its first start, the rabbit creates its **Nostr key**, kept on its SD card (see
+[Privacy and security](#privacy-and-security)). The rabbit has no clock of its own: until it gets
+the network time, the row shows "Waiting for the network time" and the Warren waits.
+
+The **Name of this rabbit in the family** field gives the name the other rabbits will see
+(optional, 40 characters at most).
+
+## Getting married
+
+The marriage takes a **code of four words** (`carotte-lune-violon-tambour`), valid for ten
+minutes and only once. Both rabbits must be on and connected to the Internet.
+
+1. On the first rabbit, **Warren** row, click **Propose to a rabbit**: the row shows a code of
+   four words.
+2. On the second rabbit, copy that code into **Accept a code**, then **Accept**.
+3. The two rabbits find each other within seconds: ceremony (pink lights, ears beating together,
+   the wedding music). The row of both rabbits shows the family.
+4. Check that it is the right rabbit: the row shows a **print** of three words for each rabbit
+   (**Print** column, and "Print of this rabbit"). The same words must show for the same rabbit on
+   both rows.
+
+To grow the family, any rabbit of the family can propose to a new rabbit: the others learn of it
+and celebrate too. A family holds eight rabbits at most: at eight, **Propose to a rabbit** goes
+away, and a rabbit that accepts the code of a full family is told so ("The family is full"). A
+rabbit that already has a family cannot accept a code: it must leave it first.
+
+**Cancel** clears the code in progress. An expired code no longer works: ask for a new one.
+
+## In the family
+
+- **The ears**: moved by hand on one rabbit, they take the same position on the others, with a
+  small sound. A rabbit asleep or busy moves them when it wakes up. A rabbit switched back on
+  takes the last known position of the family.
+- **The wink**: a press on the head of a rabbit makes the others blink in pink.
+- **Leave the family**: button of the row, after confirmation. The other rabbits are told (a
+  farewell sound) and stay married together. If the rabbit is not connected, it leaves as soon
+  as it is.
+
+Nobody can exclude another rabbit: only a rabbit can leave its family. The rabbits of a family
+trust one another (any of them can bring a new rabbit in).
+
+The sounds are those of the [Mastodon marriage](protocole-mastodon.md) (`nabmastodond` folder of
+the sounds of the rabbit): the wedding music for the ceremony, a small sound when the ears move,
+the farewell sound when a rabbit leaves.
+
+## The people allowed to write to the rabbit
+
+In the **People allowed to write to the rabbit** section, add a name and the public Nostr key of
+the person (`npub1…`), as their Nostr application shows it. The row shows the public key of the
+rabbit, to which they will write, as a private message (NIP-17: Amethyst, 0xchat, Primal,
+Coracle…). Damus still sends the older format (NIP-04): its messages do not arrive.
+
+What the rabbit does with a message:
+
+| Message | Effect |
+|---|---|
+| `/oreilles 4 12` (or `/ears 4 12`) | The left and right ears go to the given positions (0 to 16). |
+| Any other text | A pink wink; then the text is read aloud if **Read them aloud** is ticked (cut at 280 characters). |
+
+Reading goes through the message server of the [Messages](messages.md) row: the rabbit must be
+enrolled there, and the text goes to that server to be spoken. Messages of a person not in the
+list are ignored, and so is a message older than ten minutes, or written before the service
+started: a rabbit switched back on does not repeat what it already said. A person can send six
+messages a minute; the texts are read one after the other (four waiting at most, the next ones are
+not read). The old private messages (NIP-04) are not supported.
+
+## The relays
+
+The rabbits of a family must share **at least one relay**. Three public relays are offered by
+default, chosen after a trial: `wss://nos.lol`, `wss://relay.primal.net` and `wss://nostr.mom`.
+The row shows how many are connected; relays can be removed or added (eight at most, `wss://`
+address; `ws://`, unencrypted, only for a relay of the house: a name without a dot, in `.local`
+or `.lan`, or a private address). A relay that requires authentication (NIP-42) does not fit. A lost relay is called
+back on its own, more and more spaced out (up to 5 minutes).
+
+## Privacy and security
+
+- **What the relays see**: the public keys, which key writes to which (in clear), when and how
+  often (an ear moved, a wink show as activity), the size of the messages, that these are nabz
+  rabbits (their kinds of messages are nabz's own), the last state of each rabbit (encrypted, kept
+  by the relay) and the IP address of the rabbit. **Never** the position of the ears, the names
+  nor the texts, encrypted for each recipient (NIP-44).
+- **What the family sees**: the name and the ears of each rabbit.
+- **The key of the rabbit** is in `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, readable by
+  nabz only. It is in the [backups](nabzctl.md) (keep them private), never in the database nor in
+  the logs. If it is lost, the rabbit creates a new one: it must marry again, and give the new key
+  to the people who write to it.
+- **The code** of four words does not leave the rabbit: it is used to make, slowly (Argon2id), a
+  key for the rendezvous, valid for the time of the marriage. Finding it from what the relays see
+  would take far longer than its ten minutes.
+- Every message received is checked (author member of the family, duplicates, age, rate,
+  signature); a relay can hold back or replay a message, not forge one. A stranger costs the
+  rabbit almost nothing: its message is dropped before its signature is checked.
+- **The marriage** has no other confirmation than the code: compare the prints.
+
+The detail of the exchanges is in [The Warren protocol](protocole-garenne.md).
+
+## Credits
+
+- The [Nostr](https://github.com/nostr-protocol/nips) protocol and its NIPs 01, 17, 19, 44 and 59.
+- The [nostr](https://github.com/rust-nostr/nostr) crate (MIT licence).
+- The French list of 2048 words of
+  [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039/french.txt) (MIT licence),
+  without its accents and with one word replaced (`clapier`), for the codes.

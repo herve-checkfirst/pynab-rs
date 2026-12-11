@@ -10,7 +10,7 @@ Assistant.
 
 ## S'abonner à un podcast
 
-Dans l'interface web, page **Services**, famille **Infos**, ligne **Podcasts** :
+Dans l'interface web, page **Services**, rubrique **Infos**, ligne **Podcasts** :
 
 1. donnez au podcast un **Nom du podcast** (de 1 à 60 caractères, sur une ligne) et l'adresse
    de son **Flux RSS**, qui commence par `https://` (ou `http://`), sans espace ;

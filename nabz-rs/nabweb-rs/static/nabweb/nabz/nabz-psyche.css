@@ -101,16 +101,16 @@
 
 /* Sections and panels as stickers. */
 :root[data-theme="psyche"] .section,
-:root[data-theme="psyche"] .family,
+:root[data-theme="psyche"] .category,
 :root[data-theme="psyche"] .status-panel {
   background: var(--psy-paper); border: 2px solid var(--psy-ink); border-radius: var(--radius);
   box-shadow: var(--psy-shadow); padding: 14px 18px;
 }
 :root[data-theme="psyche"] .section > h2,
-:root[data-theme="psyche"] .family > h2 { border-bottom: 2px dashed var(--psy-ink); }
-:root[data-theme="psyche"] .family:nth-of-type(4n+1) > h2 { color: var(--psy-orange); }
-:root[data-theme="psyche"] .family:nth-of-type(4n+2) > h2 { color: var(--psy-pink); }
-:root[data-theme="psyche"] .family:nth-of-type(4n+3) > h2 { color: var(--psy-periwinkle); }
+:root[data-theme="psyche"] .category > h2 { border-bottom: 2px dashed var(--psy-ink); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+1) > h2 { color: var(--psy-orange); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+2) > h2 { color: var(--psy-pink); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+3) > h2 { color: var(--psy-periwinkle); }
 
 /* Orange pill buttons. */
 :root[data-theme="psyche"] .btn {

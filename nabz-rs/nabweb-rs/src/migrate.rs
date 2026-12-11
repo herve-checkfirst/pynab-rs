@@ -66,6 +66,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "presence",
         sql: include_str!("../migrations/0005_presence.sql"),
     },
+    // The warren (families of rabbits through Nostr), new in nabz.
+    Migration {
+        version: 6,
+        name: "warren",
+        sql: include_str!("../migrations/0006_warren.sql"),
+    },
 ];
 
 /// The Django migrations that the first migration stands for: "app name"
@@ -628,7 +634,14 @@ pub(crate) mod tests {
         let mut db = scratch_database("nabz_migrate_neuve").await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["django", "mqtt", "bookmarks", "podcasts", "presence"])
+            applied(&[
+                "django",
+                "mqtt",
+                "bookmarks",
+                "podcasts",
+                "presence",
+                "warren"
+            ])
         );
         let created = tables(&db).await?;
         assert!(created.contains("nabd_config"));
@@ -636,6 +649,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabbookd_bookmark"));
         assert!(created.contains("nabpodcastd_feed"));
         assert!(created.contains("nabpresenced_phone"));
+        assert!(created.contains("nabwarrend_member"));
         assert!(created.contains("nabz_migrations"));
         // The settings rows are created on first read, as with Django.
         let locale = crate::db::locale(&db).await?;
@@ -653,7 +667,9 @@ pub(crate) mod tests {
         db.batch_execute(
             "DROP TABLE nabz_migrations; DROP TABLE nabmqttd_config; DROP TABLE nabbookd_bookmark; \
              DROP TABLE nabpodcastd_config; DROP TABLE nabpodcastd_feed; \
-             DROP TABLE nabpresenced_config; DROP TABLE nabpresenced_phone",
+             DROP TABLE nabpresenced_config; DROP TABLE nabpresenced_phone; \
+             DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
+             DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -677,7 +693,7 @@ pub(crate) mod tests {
             migrate(&mut db).await?,
             Outcome::Adopted {
                 extra: vec![],
-                applied: vec!["mqtt", "bookmarks", "podcasts", "presence"]
+                applied: vec!["mqtt", "bookmarks", "podcasts", "presence", "warren"]
             }
         );
         let row = db
@@ -698,6 +714,14 @@ pub(crate) mod tests {
         assert!(after.remove("nabpodcastd_feed"));
         assert!(after.remove("nabpresenced_config"));
         assert!(after.remove("nabpresenced_phone"));
+        for table in [
+            "nabwarrend_config",
+            "nabwarrend_member",
+            "nabwarrend_human",
+            "nabwarrend_relay",
+        ] {
+            assert!(after.remove(table), "{table}");
+        }
         assert_eq!(after, before);
         assert_eq!(crate::db::locale(&db).await?, "en_US");
         assert_eq!(migrate(&mut db).await?, applied(&[]));

@@ -8,7 +8,7 @@ mémoire, pile en fin de vie) : c'est l'interface du lapin. Django a quitté le 
 (`migrations/reference-pynab.sql`), pour les essais de l'adoption (voir « Schéma de la base »).
 La comparaison des pages avec celles de Django (parité) a servi au portage ; elle est retirée
 depuis la 0.1.2. Depuis nabz 1.4, les pages sont : Lapin (`/` : état, horloge, voix), Services
-(ce qu'il fait de lui-même, par familles), Connexions (ses liens avec d'autres systèmes), Tags
+(ce qu'il fait de lui-même, par rubriques), Connexions (ses liens avec d'autres systèmes), Tags
 NFC, Chorégraphies, Système (mise à jour, état, matériel, accès, sauvegarde, alimentation) et
 Aide ; la place de chaque service est dans `src/services.rs`.
 
@@ -98,12 +98,14 @@ vérifie la règle.
 | `src/ssh.rs` | Le serveur SSH du lapin : unités cherchées, connexions ouvertes (ligne et outil). |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone), `warren` (ligne Garenne). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
 MQTT) ; le code l'appelle *card* (`card` dans les gabarits et les classes CSS). Une ligne d'une
-table de la base est un *enregistrement*.
+table de la base est un *enregistrement*. Une *rubrique* est un groupe de lignes de la page
+Services (Maison, Infos, Jeux et surprises, Messages ; `Category` dans le code, classe CSS
+`category`) ; *famille* est réservé aux lapins mariés de la Garenne.
 
 Variables d'environnement (toutes facultatives) : `NABWEB_DATA_DIR` (`/opt/nabz/donnees` : le
 dossier des données, sons et chorégraphies des services, chorégraphies enregistrées, tags
@@ -192,7 +194,9 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabmqttd_config` de la ligne MQTT), `0003_bookmarks.sql` (nom `bookmarks`, table
   `nabbookd_bookmark`, les signets des livres), `0004_podcasts.sql` (tables
   `nabpodcastd_config`, avec sa ligne unique, et `nabpodcastd_feed`), `0005_presence.sql` (tables
-  `nabpresenced_config`, avec sa ligne unique, et `nabpresenced_phone`), tables nommées
+  `nabpresenced_config`, avec sa ligne unique, et `nabpresenced_phone`), `0006_warren.sql` (tables
+  `nabwarrend_config`, avec sa ligne unique, `nabwarrend_member`, `nabwarrend_human` et
+  `nabwarrend_relay`, avec trois relais par défaut), tables nommées
   `<app>_<modèle>` comme celles de Django ;
 - **adoption** d'une base existante (un lapin installé avec Django) : sans `nabz_migrations`
   (ou si elle est vide), si `django_migrations` contient toutes les migrations de la liste,
@@ -203,11 +207,11 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   de suivi est refusée ;
 - les tables `django_*` et `auth_*` restent ;
 - pas de données : les migrations Django n'en insèrent aucune, et les lignes de réglages (`id =
-  1`) sont créées (sauf celles de `nabpodcastd_config` et `nabpresenced_config`, créées par leur
-  migration) avec leurs valeurs par défaut à la première lecture, par nabweb-rs ; nabz et
+  1`) sont créées (sauf celles de `nabpodcastd_config`, `nabpresenced_config` et `nabwarrend_config`, créées
+  par leur migration) avec leurs valeurs par défaut à la première lecture, par nabweb-rs ; nabz et
   nabd-rs font sans (valeurs par défaut quand la ligne manque). Une base neuve marche donc telle
   quelle ;
-- une nouvelle migration : `migrations/0006_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
+- une nouvelle migration : `migrations/0007_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
   (`src/migrate.rs`). Les migrations ne reviennent pas en arrière : un retour à une version
   précédente du lapin garde le schéma, elles doivent donc rester compatibles avec la version
   d'avant (ajouts plutôt que suppressions).
@@ -329,14 +333,15 @@ Nouveau, sans équivalent Django :
 | Micro | `/micro/` GET (lien depuis la page Système, section Matériel) ; `/micro/take`, `/micro/choose`, `/micro/apply`, `/micro/restore` POST (JSON) : prises et réglage du micro par nabd-rs (`mic_test`, `mic_apply`, `mic_restore`), jugées par la bibliothèque `kws` (voir `kws/README.md`, « Régler le micro ») |
 | Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : `/choreographies/preview`, `/choreographies/stop` POST ; `/choreographies/usages` GET, PUT ; `/choreographies/library` GET ; `/choreographies/library/<nom>` GET, PUT, DELETE ; `/choreographies/library/<nom>/chor` GET ; `/choreographies/library/<nom>/rename` POST ; `/nabchor/rfid-data` GET, POST : voir « Chorégraphies » ci-dessous |
 | nabblockly | `/nabblockly/settings` GET (ligne de la page Connexions) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
-| Applications tierces | `/services/applis/<nom>` GET (une ligne par manifeste : page Services, famille Jeux et surprises, pour les applications livrées avec nabz ; page Connexions pour celles installées depuis une adresse) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (ligne « Installer depuis une adresse », page Connexions ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
+| Applications tierces | `/services/applis/<nom>` GET (une ligne par manifeste : page Services, rubrique Jeux et surprises, pour les applications livrées avec nabz ; page Connexions pour celles installées depuis une adresse) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (ligne « Installer depuis une adresse », page Connexions ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
 | SSH | `/system-info/ssh` GET (ligne de la page Système, section Accès), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) |
 | Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
 | Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles), pour la page Lapin ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
 | Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page Tags NFC |
-| Podcasts | `/nabpodcastd/settings` GET, POST (ligne de la page Services, famille Infos) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la ligne Podcasts, texte écrit sur le tag), dans la page Tags NFC : voir « Podcasts » ci-dessous |
-| Accueil par le téléphone | `/nabpresenced/settings` GET, POST (ligne de la page Services, famille Maison) : voir « Accueil par le téléphone » ci-dessous |
+| Podcasts | `/nabpodcastd/settings` GET, POST (ligne de la page Services, rubrique Infos) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la ligne Podcasts, texte écrit sur le tag), dans la page Tags NFC : voir « Podcasts » ci-dessous |
+| Accueil par le téléphone | `/nabpresenced/settings` GET, POST (ligne de la page Services, rubrique Maison) : voir « Accueil par le téléphone » ci-dessous |
+| Garenne | `/nabwarrend/settings` GET, POST (ligne de la page Services, rubrique Messages) : voir « Garenne » ci-dessous |
 
 Comme avec Django, les paquets pour nabd sont construits en JSON, leurs valeurs prises dans des
 listes fixes (`test` : leds ou ears ; `mode` : shutdown ou reboot ; sinon 400). Toutes les
@@ -454,6 +459,32 @@ par nabz), migration `0005_presence`. Le contrat commun avec nabz (bornes, clés
   téléphone (nabz-bt ne le lit pas).
 - Le problème du Bluetooth est écrit par nabz sous forme de clé et traduit par la ligne.
 
+### Garenne
+
+La ligne de la Garenne (`src/pages/warren.rs`, `templates/nabwarrend/settings.html`, page
+Services, rubrique Messages ; `warren` dans le code, `nabwarrend` pour ses tables), lue par nabz
+(`src/warren/`, voir `docs/garenne.md` et `docs/protocole-garenne.md`) : tables
+`nabwarrend_config` (une ligne : `enabled`, `name`, `speak_messages`, l'appairage demandé
+`pairing_role`, `pairing_code`, `pairing_expires`, `leave_requested` ; écrits par nabz :
+`public_key`, `pairing_state`, les dernières oreilles, `relays_connected`, `state_at`,
+`waiting_clock`), `nabwarrend_member` (écrite par nabz), `nabwarrend_human` et
+`nabwarrend_relay`, migration `0006_warren`. Le contrat commun avec nabz (huit lapins au plus,
+huit relais, adresse d'un relais) est le module `nabpresence::warren`. Formulaire POST
+`action=settings`, `propose`, `accept` (`code`), `cancel`, `leave`, `add_human` (`name`, `key`),
+`remove_human` (`id`), `add_relay` (`url`) ou `remove_relay` (`id`) ; chaque enregistrement
+prévient nabz (SIGUSR1).
+
+- Les codes : quatre mots tirés par le générateur du système dans `data/mots-garenne.txt` (liste
+  française de BIP-39 sans accents, licence MIT, sa notice dans le fichier), dix minutes ; un code
+  saisi est accepté quelle que soit sa casse, ses accents et ce qui sépare ses mots.
+- Vérifiés : une clé `npub1…` (ou 64 chiffres hexadécimaux), 16 personnes au plus ; une adresse
+  de relais lue par `nabpresence::warren::RelayUrl` (`wss://`, `ws://` seulement pour un relais de
+  la maison), gardée sous sa forme écrite par `Display` ; 8 relais au plus (compte et ajout dans
+  une transaction, la table verrouillée) ; un nom de 1 à 40 caractères sans caractère invisible.
+- La ligne montre l'empreinte de trois mots de chaque clé (SHA-256, 33 bits) pour vérifier un
+  mariage, « En attente de l'heure » tant que nabz attend l'heure du réseau, et masque « Donner
+  un code » quand la famille a huit lapins.
+
 ### nabblockly
 
 nabblockly (jeu de programmation par blocs, application Erlang à part,
@@ -538,7 +569,7 @@ nabweb-rs :
 - `src/applis.rs` lit les manifestes de `/opt/nabz/applis/*/manifeste.json` (champs exacts,
   longueurs bornées ; le nom est celui du dossier ; un dossier ou un manifeste en lien
   symbolique est refusé ; un manifeste invalide est ignoré, avec un message au journal) ;
-- une ligne par application installée, page Services (famille Jeux et surprises) pour celles
+- une ligne par application installée, page Services (rubrique Jeux et surprises) pour celles
   livrées avec nabz, page Connexions pour celles installées depuis une adresse
   (`/services/applis/<nom>`, `src/pages/applis.rs`, `templates/applis/card.html`) : nom et
   description dans la langue de l'interface (du texte, échappé), version, type, état de son

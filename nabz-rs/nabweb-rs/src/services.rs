@@ -3,15 +3,15 @@
 //! nab*/__init__.py); the pages are nabz's own since Django is gone:
 //!
 //! - Rabbit (`/`): the clock, with the state of the rabbit and its voice;
-//! - Services (`/services/`): what the rabbit does by itself, by family;
+//! - Services (`/services/`): what the rabbit does by itself, by category;
 //! - Connections (`/connections/`): its links with other systems (MQTT and
 //!   Home Assistant, IFTTT, nabblockly, the applications installed from an
 //!   address);
 //! - no row: the radio and the webhook, set tag by tag in the NFC tags page.
 
-/// Family of the Services page, in the order of the page.
+/// Category of the Services page (« rubrique »), in the order of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Family {
+pub enum Category {
     /// The people of the house: the welcome by phone, the birthdays.
     Home,
     /// What the rabbit tells: weather, air quality, podcasts, books.
@@ -19,20 +19,25 @@ pub enum Family {
     /// Tai chi, surprises, the magic 8 ball, the applications delivered
     /// with nabz (the Sudoku).
     Fun,
-    /// Voice messages, Telegram, Mastodon.
+    /// Voice messages, Telegram, Mastodon, the warren.
     Messages,
 }
 
-impl Family {
-    pub const ALL: [Family; 4] = [Family::Home, Family::News, Family::Fun, Family::Messages];
+impl Category {
+    pub const ALL: [Category; 4] = [
+        Category::Home,
+        Category::News,
+        Category::Fun,
+        Category::Messages,
+    ];
 
-    /// Title of the family (msgid).
+    /// Title of the category (msgid).
     pub fn title(self) -> &'static str {
         match self {
-            Family::Home => "House",
-            Family::News => "News",
-            Family::Fun => "Games and surprises",
-            Family::Messages => "Messages",
+            Category::Home => "House",
+            Category::News => "News",
+            Category::Fun => "Games and surprises",
+            Category::Messages => "Messages",
         }
     }
 }
@@ -42,7 +47,7 @@ impl Family {
 pub enum Place {
     /// The Rabbit page (`/`).
     Rabbit,
-    Services(Family),
+    Services(Category),
     Connections,
     /// No row: set tag by tag in the NFC tags page (radio, webhook).
     Tags,
@@ -74,78 +79,84 @@ const fn service(
 }
 
 /// Every service, in the order of the cards on their page.
-pub const SERVICES: [Service; 18] = [
+pub const SERVICES: [Service; 19] = [
     service("nabclockd", "Clock", Place::Rabbit, Some("Clock")),
     service(
         "nabpresenced",
         "Welcome by phone",
-        Place::Services(Family::Home),
+        Place::Services(Category::Home),
         None,
     ),
     service(
         "nabbirthdayd",
         "Birthdays",
-        Place::Services(Family::Home),
+        Place::Services(Category::Home),
         None,
     ),
     service(
         "nabweatherd",
         "Weather",
-        Place::Services(Family::News),
+        Place::Services(Category::News),
         Some("Weather"),
     ),
     service(
         "nabairqualityd",
         "Air quality",
-        Place::Services(Family::News),
+        Place::Services(Category::News),
         Some("Air quality"),
     ),
     service(
         "nabpodcastd",
         "Podcasts",
-        Place::Services(Family::News),
+        Place::Services(Category::News),
         Some("Podcast"),
     ),
     service(
         "nabbookd",
         "Interactive books",
-        Place::Services(Family::News),
+        Place::Services(Category::News),
         Some("Interactive books"),
     ),
     service(
         "nabtaichid",
         "Tai chi",
-        Place::Services(Family::Fun),
+        Place::Services(Category::Fun),
         Some("Tai chi"),
     ),
     service(
         "nabsurprised",
         "Surprise",
-        Place::Services(Family::Fun),
+        Place::Services(Category::Fun),
         Some("Surprise"),
     ),
     service(
         "nab8balld",
         "Magic 8 Ball",
-        Place::Services(Family::Fun),
+        Place::Services(Category::Fun),
         Some("Magic 8 Ball"),
     ),
     service(
         "nabmessagesd",
         "Messages",
-        Place::Services(Family::Messages),
+        Place::Services(Category::Messages),
         None,
     ),
     service(
         "nabtelegramd",
         "Telegram",
-        Place::Services(Family::Messages),
+        Place::Services(Category::Messages),
         None,
     ),
     service(
         "nabmastodond",
         "Mastodon",
-        Place::Services(Family::Messages),
+        Place::Services(Category::Messages),
+        None,
+    ),
+    service(
+        "nabwarrend",
+        "Warren",
+        Place::Services(Category::Messages),
         None,
     ),
     service(
@@ -194,20 +205,20 @@ mod tests {
     fn places_of_the_cards() {
         assert_eq!(names(Place::Rabbit), ["nabclockd"]);
         assert_eq!(
-            names(Place::Services(Family::Home)),
+            names(Place::Services(Category::Home)),
             ["nabpresenced", "nabbirthdayd"]
         );
         assert_eq!(
-            names(Place::Services(Family::News)),
+            names(Place::Services(Category::News)),
             ["nabweatherd", "nabairqualityd", "nabpodcastd", "nabbookd"]
         );
         assert_eq!(
-            names(Place::Services(Family::Fun)),
+            names(Place::Services(Category::Fun)),
             ["nabtaichid", "nabsurprised", "nab8balld"]
         );
         assert_eq!(
-            names(Place::Services(Family::Messages)),
-            ["nabmessagesd", "nabtelegramd", "nabmastodond"]
+            names(Place::Services(Category::Messages)),
+            ["nabmessagesd", "nabtelegramd", "nabmastodond", "nabwarrend"]
         );
         assert_eq!(
             names(Place::Connections),
@@ -216,20 +227,23 @@ mod tests {
         assert_eq!(names(Place::Tags), ["nabradio", "nabwebhook"]);
     }
 
-    /// Every service has one place, and no family is empty.
+    /// Every service has one place, and no category is empty.
     #[test]
     fn every_service_once() {
         let mut all: Vec<&str> = [Place::Rabbit, Place::Connections, Place::Tags]
             .into_iter()
-            .chain(Family::ALL.into_iter().map(Place::Services))
+            .chain(Category::ALL.into_iter().map(Place::Services))
             .flat_map(names)
             .collect();
         all.sort_unstable();
         let mut expected: Vec<&str> = SERVICES.iter().map(|service| service.name).collect();
         expected.sort_unstable();
         assert_eq!(all, expected);
-        for family in Family::ALL {
-            assert!(!cards_of(Place::Services(family)).is_empty(), "{family:?}");
+        for category in Category::ALL {
+            assert!(
+                !cards_of(Place::Services(category)).is_empty(),
+                "{category:?}"
+            );
         }
     }
 
@@ -257,8 +271,8 @@ mod tests {
                 assert!(has_french(service.title), "{}", service.name);
             }
         }
-        for family in Family::ALL {
-            assert!(has_french(family.title()), "{family:?}");
+        for category in Category::ALL {
+            assert!(has_french(category.title()), "{category:?}");
         }
     }
 }

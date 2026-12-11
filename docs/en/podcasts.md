@@ -9,7 +9,7 @@ episode on its LEDs, and plays it on request, from an NFC tag, Telegram or Home 
 
 ## Subscribing to a podcast
 
-In the web interface, **Services** page, **News** family, **Podcasts** row:
+In the web interface, **Services** page, **News** category, **Podcasts** row:
 
 1. give the podcast a **Podcast name** (1 to 60 characters, on one line) and the address of its
    **RSS feed**, which starts with `https://` (or `http://`), without spaces;

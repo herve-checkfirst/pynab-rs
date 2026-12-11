@@ -35,7 +35,7 @@ les bots :
 
 ### 2. Donner le jeton au lapin
 
-Dans l'interface web, page **Services**, famille **Messages**, ligne **Telegram** :
+Dans l'interface web, page **Services**, rubrique **Messages**, ligne **Telegram** :
 
 1. collez le jeton dans le champ « Jeton » ;
 2. cliquez sur **Enregistrer**.

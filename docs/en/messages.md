@@ -26,7 +26,7 @@ Enrolment is done once, with a one-time code given by the server administrator.
 
 1. Ask the administrator for the server address and a code. The code looks like
    `NABZ-XXXX-XXXX-XXXX`.
-2. In the web interface, **Services** page, **Messages** family, **Messages** row, fill in:
+2. In the web interface, **Services** page, **Messages** category, **Messages** row, fill in:
    - "Server": the server address, for example `https://messages.monlapin.example`;
    - "Code": the code you received;
    - "Rabbit name": the name under which the others will see it (60 characters at most).
