@@ -53,8 +53,15 @@ enum Command {
     /// secret key, password, sudo rules, nabd.
     Check,
     /// Create or bring up to date the schema of the database (migrations
-    /// embedded in the binary); adopts a database made by Django.
-    Migrate,
+    /// embedded in the binary); adopts a database made by Django. Exit
+    /// code 3: this database is refused; 1: another error (PostgreSQL out
+    /// of reach…), worth trying again later.
+    Migrate {
+        /// Only say what would be done, changing nothing; the same refusals
+        /// (nabz-upgrade asks the new version before installing it).
+        #[arg(long)]
+        check: bool,
+    },
     /// Verify the Ed25519 signature of a file (nabz-upgrade): exit code 0 if
     /// valid, 1 otherwise. Reads no settings.
     VerifySignature {
@@ -125,18 +132,25 @@ fn main() -> Result<()> {
             .enable_all()
             .build()?
             .block_on(check::run(&settings()?)),
-        Some(Command::Migrate) => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(migrate::run(&settings()?.database)),
+        Some(Command::Migrate { check }) => {
+            let result = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(migrate::run(&settings()?.database, check));
+            if let Err(error) = result {
+                eprintln!("Error: {error:#}");
+                std::process::exit(migrate::exit_code(&error));
+            }
+            Ok(())
+        }
         None => run(settings()?, None),
     }
 }
 
 fn run(settings: nabweb_settings::Settings, listen: Option<SocketAddr>) -> Result<()> {
     let auth = auth::Auth::load(&settings.secret_key_file, &settings.password_file)?;
-    if auth.password_hash().is_none() {
-        tracing::warn!("no password set: run `nabweb-rs password`");
+    if auth.is_open() {
+        tracing::info!("no password: the interface is open (System page to set one)");
     }
     let app = Arc::new(app::App::new(settings, auth));
     // One core on the Pi Zero: one thread.

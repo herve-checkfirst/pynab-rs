@@ -110,6 +110,23 @@ Upgrade section of the System page must also be signed (`SHA256SUMS.sig`) with t
 [nabz-rs/README.en.md](../../nabz-rs/README.en.md), "Release signing". A rabbit refuses an
 unsigned release, or one signed with a key other than the one it has.
 
+### Making the SD card image
+
+```sh
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.5.0          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
+```
+
+The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
+`nabz-1.5.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image for
+Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
+for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
+**privileged** container (loop devices to mount the image's partitions); `--emulation`
+registers ARM emulation in the machine's `binfmt_misc`, for as long as it stays on. An image can
+be built from 1.5 on. Allow about 45 minutes and 8 GiB free. The details (steps, checks,
+pins, updating the DietPi image):
+[nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md).
+
 ### What the CI does
 
 On every push: format, clippy for the ARMv6 target, tests on x86_64, ARMv6 build, test under
@@ -117,7 +134,10 @@ qemu, and `ruff check` for the little Python left in the repository (test script
 training, tools; Django left it after 0.1.3). On a `vX.Y.Z` tag of the public repository, the
 release workflow (`nabz-rs/paquet/github-release.yml`, placed as
 `.github/workflows/release.yml`) reruns the tests, builds, makes the archive and creates a draft
-release; signing is then done outside the CI.
+release; signing is then done outside the CI. Proposed, not enabled yet:
+`nabz-rs/image/github-image.yml` (`.github/workflows/image.yml`), which builds a version's SD
+card image when it is published (signed), and attaches it to its release; its checksum is
+then signed outside the CI (`signer-version.sh --image`).
 
 ## ARMv7: Raspberry Pi Zero 2 W, Pi 3 and Pi 4 in 32 bits
 

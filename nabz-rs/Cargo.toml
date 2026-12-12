@@ -47,7 +47,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.4.0"
+version = "1.5.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -60,6 +60,8 @@ anyhow.workspace = true
 nabchor = { path = "nabchor" }
 # The tag applications and the shutdown mode, shared with nabd-rs and nabweb-rs.
 nabtags = { path = "nabtags" }
+# The time zone of the rabbit, the same as nabweb-rs's.
+nabweb-settings = { path = "nabweb-settings" }
 # The client of nabd, shared with the third-party applications.
 nabclient = { path = "nabclient" }
 # The welcome by phone: the protocol of nabz-bt and the settings shared with the card.
@@ -72,10 +74,11 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
-# Warren (families of rabbits): the Nostr protocol only (keys, events, NIP-44), not its SDK,
-# pinned exactly; the relays through our own loop over tokio-tungstenite, without its TLS
-# (tokio-rustls, as reqwest and MQTT); the pairing code stretched by Argon2id (as nabweb-rs).
-nostr = { version = "=0.45.10", default-features = false, features = ["std", "os-rng", "nip44"] }
+# Nostr in the core (src/nostr_hub; the warren, families of rabbits, first): the protocol only
+# (keys, events, NIP-44; NIP-04 for the private messages of Damus), not its SDK, pinned exactly;
+# the relays through our own loop over tokio-tungstenite, without its TLS (tokio-rustls, as
+# reqwest and MQTT); the pairing code stretched by Argon2id (as nabweb-rs).
+nostr = { version = "=0.45.10", default-features = false, features = ["std", "os-rng", "nip44", "nip04"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 tokio-rustls = { version = "0.26", default-features = false }
 futures-util = { workspace = true, features = ["sink"] }

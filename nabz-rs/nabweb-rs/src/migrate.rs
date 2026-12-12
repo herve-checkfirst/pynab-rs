@@ -18,12 +18,29 @@
 //! of them is refused: Django's own migrations must be applied first. The
 //! `django_*` and `auth_*` tables stay.
 //!
-//! No data: Django's migrations insert none, and the settings rows are
-//! created with their defaults when first read (`db::singleton`).
+//! Each recorded migration must have, under its number, the name of the
+//! file of the same number: a database whose record differs (the same
+//! number for another migration) is refused before anything is changed,
+//! rather than said up to date.
+//!
+//! `nabweb-rs migrate --check` says what would be done, and refuses the
+//! same way (nabz-upgrade asks the new version before installing it). It
+//! runs the migrations in a transaction rolled back at the end: nothing is
+//! changed, but their locks are taken meanwhile (a table a service is
+//! using makes it wait, 30 s at most).
+//!
+//! Exit codes of `migrate` and `migrate --check`: 0 done (or nothing to
+//! do), [`REFUSED`] (3) this database is refused ([`Refusal`]: it would be
+//! the same tomorrow), 1 any other error (PostgreSQL out of reach, a lock
+//! waited for too long…: worth trying again later).
+//!
+//! Django's migrations insert no data; the settings rows (`id = 1`) are
+//! created by `0007_settings.sql`, which holds their defaults (and again
+//! by the cards, `db::singleton`, if one was deleted).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tokio_postgres::{Client, GenericClient};
 
 /// A migration: its number (order), name, and SQL.
@@ -72,7 +89,36 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "warren",
         sql: include_str!("../migrations/0006_warren.sql"),
     },
+    // The settings row of every service and its defaults (pynab's models,
+    // or nabz's for its own services): nabz finds them on a new database.
+    Migration {
+        version: 7,
+        name: "settings",
+        sql: include_str!("../migrations/0007_settings.sql"),
+    },
 ];
+
+/// Exit code of `migrate` (and `--check`) for a refused database.
+pub const REFUSED: i32 = 3;
+
+/// A database this nabweb-rs refuses to migrate: nothing is changed, and
+/// trying again will not help.
+#[derive(Debug)]
+pub struct Refusal(String);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// The exit code of `migrate` for `error`: [`REFUSED`] for a refused
+/// database, 1 for any other error.
+pub fn exit_code(error: &anyhow::Error) -> i32 {
+    if error.is::<Refusal>() { REFUSED } else { 1 }
+}
 
 /// The Django migrations that the first migration stands for: "app name"
 /// lines.
@@ -95,8 +141,9 @@ const LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '30s'";
 /// What the database holds before `migrate`.
 #[derive(Debug, Default)]
 pub struct State {
-    /// Versions recorded in `nabz_migrations` (None: no such table).
-    pub applied: Option<BTreeSet<i32>>,
+    /// Versions recorded in `nabz_migrations`, with their names (None: no
+    /// such table).
+    pub applied: Option<BTreeMap<i32, String>>,
     /// Rows of `django_migrations` (None: no such table).
     pub django: Option<BTreeSet<(String, String)>>,
     /// Tables of the `public` schema.
@@ -140,6 +187,46 @@ pub fn pending<'m>(migrations: &'m [Migration], applied: &BTreeSet<i32>) -> Vec<
         .collect()
 }
 
+/// The recorded migrations whose number is, in `migrations`, another
+/// migration: `0006 (recorded: "settings", this nabweb-rs: "warren")`.
+fn mismatches(migrations: &[Migration], applied: &BTreeMap<i32, String>) -> Vec<String> {
+    applied
+        .iter()
+        .filter_map(|(version, name)| {
+            let known = migrations
+                .iter()
+                .find(|migration| migration.version == *version)?;
+            (known.name != name).then(|| {
+                format!(
+                    "{version:04} (recorded: {name:?}, this nabweb-rs: {:?})",
+                    known.name
+                )
+            })
+        })
+        .collect()
+}
+
+/// What `migrate` does with a tracked database: a refusal if a number
+/// holds another migration, else the migrations not recorded.
+fn plan_tracked<'m>(
+    applied: &BTreeMap<i32, String>,
+    migrations: &'m [Migration],
+) -> Result<Plan<'m>, Refusal> {
+    let mismatched = mismatches(migrations, applied);
+    if !mismatched.is_empty() {
+        return Err(Refusal(format!(
+            "nabz_migrations records other migrations under these numbers: {}. This \
+             nabweb-rs does not know this database (a version made elsewhere?): nothing \
+             was changed",
+            mismatched.join(", ")
+        )));
+    }
+    Ok(Plan::Apply(pending(
+        migrations,
+        &applied.keys().copied().collect(),
+    )))
+}
+
 /// Versions recorded in `applied` that `migrations` does not know: a
 /// database migrated by a newer nabweb-rs (an upgrade gone back).
 pub fn unknown_versions(migrations: &[Migration], applied: &BTreeSet<i32>) -> Vec<i32> {
@@ -160,11 +247,11 @@ pub fn plan<'m>(
     state: &State,
     expected: &BTreeSet<(String, String)>,
     migrations: &'m [Migration],
-) -> Result<Plan<'m>> {
+) -> Result<Plan<'m>, Refusal> {
     // An empty nabz_migrations says nothing: the database is judged by
     // its tables, as if it did not exist.
     if let Some(applied) = state.applied.as_ref().filter(|applied| !applied.is_empty()) {
-        return Ok(Plan::Apply(pending(migrations, applied)));
+        return plan_tracked(applied, migrations);
     }
     if let Some(django) = &state.django {
         let missing: Vec<String> = expected
@@ -172,15 +259,17 @@ pub fn plan<'m>(
             .map(|(app, name)| format!("{app}.{name}"))
             .collect();
         if !missing.is_empty() {
-            bail!(
+            return Err(Refusal(format!(
                 "a database made by Django, whose Django migrations are not all applied \
                  ({} missing: {}): run Django's `manage.py migrate` first, then \
                  nabweb-rs migrate",
                 missing.len(),
                 missing.join(", ")
-            );
+            )));
         }
-        let adopted = migrations.first().context("no migration")?;
+        let Some(adopted) = migrations.first() else {
+            return Err(Refusal("no migration".to_owned()));
+        };
         let extra = django
             .difference(expected)
             .map(|(app, name)| format!("{app}.{name}"))
@@ -198,10 +287,10 @@ pub fn plan<'m>(
         .filter(|table| *table != "nabz_migrations")
         .collect();
     if !others.is_empty() {
-        bail!(
-            "unknown database: tables without django_migrations nor nabz_migrations ({})",
+        return Err(Refusal(format!(
+            "unknown database: tables without django_migrations or nabz_migrations ({})",
             others.join(", ")
-        );
+        )));
     }
     Ok(Plan::Apply(pending(migrations, &BTreeSet::new())))
 }
@@ -219,13 +308,13 @@ async fn state(db: &impl GenericClient) -> Result<State> {
         .collect::<Result<_, _>>()?;
     let applied = if tables.contains("nabz_migrations") {
         let rows = db
-            .query("SELECT version FROM nabz_migrations", &[])
+            .query("SELECT version, name FROM nabz_migrations", &[])
             .await
             .context("reading nabz_migrations")?;
         Some(
             rows.iter()
-                .map(|row| row.try_get(0))
-                .collect::<Result<_, _>>()?,
+                .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+                .collect::<Result<_, tokio_postgres::Error>>()?,
         )
     } else {
         None
@@ -290,6 +379,17 @@ async fn apply(
 /// Brings the database up to date; one transaction (all or nothing), under
 /// a lock (two `migrate` at once wait for each other).
 pub async fn migrate(db: &mut Client) -> Result<Outcome> {
+    run_plan(db, true).await
+}
+
+/// What [`migrate`] would do, with the same refusals, the transaction
+/// rolled back: nothing is changed.
+pub async fn check(db: &mut Client) -> Result<Outcome> {
+    run_plan(db, false).await
+}
+
+/// [`migrate`], committed or not (`commit`).
+async fn run_plan(db: &mut Client, commit: bool) -> Result<Outcome> {
     let transaction = db.transaction().await.context("starting a transaction")?;
     transaction
         .batch_execute(LOCK_TIMEOUT)
@@ -301,6 +401,14 @@ pub async fn migrate(db: &mut Client) -> Result<Outcome> {
         .context("taking the migration lock")?;
     let state = state(&transaction).await?;
     let plan = plan(&state, &expected_django()?, MIGRATIONS)?;
+    let unknown = unknown_versions(
+        MIGRATIONS,
+        &state
+            .applied
+            .as_ref()
+            .map(|applied| applied.keys().copied().collect())
+            .unwrap_or_default(),
+    );
     transaction
         .batch_execute(TRACKING_TABLE)
         .await
@@ -325,20 +433,43 @@ pub async fn migrate(db: &mut Client) -> Result<Outcome> {
         }
         Plan::Apply(migrations) => Outcome::Applied {
             applied: apply(&transaction, &migrations).await?,
-            unknown: unknown_versions(MIGRATIONS, &state.applied.unwrap_or_default()),
+            unknown,
         },
     };
-    transaction.commit().await.context("committing")?;
+    if commit {
+        transaction.commit().await.context("committing")?;
+    } else {
+        transaction.rollback().await.context("rolling back")?;
+    }
     Ok(outcome)
 }
 
-/// `nabweb-rs migrate`, on the database of the settings.
-pub async fn run(database: &str) -> Result<()> {
+/// `nabweb-rs migrate` (`--check`: what it would do, nothing changed), on
+/// the database of the settings.
+pub async fn run(database: &str, only_check: bool) -> Result<()> {
     let (mut db, connection) = tokio_postgres::connect(database, tokio_postgres::NoTls)
         .await
         .context("connection to PostgreSQL")?;
     let connection = tokio::spawn(connection);
-    let outcome = migrate(&mut db).await;
+    let outcome = if only_check {
+        check(&mut db).await
+    } else {
+        migrate(&mut db).await
+    };
+    // The same words, said as a plan.
+    let (adopted, applied, up_to_date) = if only_check {
+        (
+            "Django database to adopt: migration 0001_django to record as applied.",
+            "Migrations to apply:",
+            "Nothing to do.",
+        )
+    } else {
+        (
+            "Django database adopted: migration 0001_django recorded as applied.",
+            "Migrations applied:",
+            "Database up to date.",
+        )
+    };
     drop(db);
     match connection.await {
         Ok(Ok(())) => {}
@@ -346,19 +477,25 @@ pub async fn run(database: &str) -> Result<()> {
         Err(error) => tracing::warn!("PostgreSQL connection task: {error}"),
     }
     match outcome? {
-        Outcome::Adopted { extra, applied } => {
-            println!("Django database adopted: migration 0001_django recorded as applied.");
+        Outcome::Adopted {
+            extra,
+            applied: done,
+        } => {
+            println!("{adopted}");
             if !extra.is_empty() {
                 println!(
                     "Django migrations unknown to nabweb-rs (ignored): {}",
                     extra.join(", ")
                 );
             }
-            if !applied.is_empty() {
-                println!("Migrations applied: {}", applied.join(", "));
+            if !done.is_empty() {
+                println!("{applied} {}", done.join(", "));
             }
         }
-        Outcome::Applied { applied, unknown } => {
+        Outcome::Applied {
+            applied: done,
+            unknown,
+        } => {
             if !unknown.is_empty() {
                 let unknown: Vec<String> = unknown.iter().map(|v| format!("{v:04}")).collect();
                 tracing::warn!(
@@ -367,10 +504,10 @@ pub async fn run(database: &str) -> Result<()> {
                     unknown.join(", ")
                 );
             }
-            if applied.is_empty() {
-                println!("Database up to date.");
+            if done.is_empty() {
+                println!("{up_to_date}");
             } else {
-                println!("Migrations applied: {}", applied.join(", "));
+                println!("{applied} {}", done.join(", "));
             }
         }
     }
@@ -380,6 +517,7 @@ pub async fn run(database: &str) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use anyhow::bail;
 
     fn set(rows: &[(&str, &str)]) -> BTreeSet<(String, String)> {
         rows.iter()
@@ -420,6 +558,13 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// Rows of `nabz_migrations`.
+    fn recorded(rows: &[(i32, &str)]) -> BTreeMap<i32, String> {
+        rows.iter()
+            .map(|(version, name)| (*version, (*name).to_owned()))
+            .collect()
+    }
+
     /// Two migrations of their own: the first stands for Django's schema.
     const TWO: &[Migration] = &[
         Migration {
@@ -446,18 +591,18 @@ pub(crate) mod tests {
     #[test]
     fn base_suivie_les_migrations_manquantes() -> Result<()> {
         let state = State {
-            applied: Some([1].into()),
+            applied: Some(recorded(&[(1, "base")])),
             ..State::default()
         };
         assert_eq!(plan(&state, &set(&[]), TWO)?, Plan::Apply(vec![&TWO[1]]));
         let state = State {
-            applied: Some([1, 2].into()),
+            applied: Some(recorded(&[(1, "base"), (2, "next")])),
             ..State::default()
         };
         assert_eq!(plan(&state, &set(&[]), TWO)?, Plan::Apply(vec![]));
         // An empty tracking table, alone: a new database.
         let state = State {
-            applied: Some(BTreeSet::new()),
+            applied: Some(BTreeMap::new()),
             tables: ["nabz_migrations".to_owned()].into(),
             ..State::default()
         };
@@ -466,6 +611,97 @@ pub(crate) mod tests {
             Plan::Apply(vec![&TWO[0], &TWO[1]])
         );
         Ok(())
+    }
+
+    /// The rows of `nabz_migrations` of a rabbit installed with the image
+    /// made before 1.5 (seen on a real one): 1 to 5, then the settings as 6,
+    /// and no warren.
+    const IMAGE_BEFORE_1_5: &[(i32, &str)] = &[
+        (1, "django"),
+        (2, "mqtt"),
+        (3, "bookmarks"),
+        (4, "podcasts"),
+        (5, "presence"),
+        (6, "settings"),
+    ];
+
+    #[test]
+    fn image_d_avant_la_1_5_refusee() {
+        let state = State {
+            applied: Some(recorded(IMAGE_BEFORE_1_5)),
+            ..State::default()
+        };
+        let error = plan(&state, &set(&[]), MIGRATIONS)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.contains("0006 (recorded: \"settings\", this nabweb-rs: \"warren\")"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn numero_d_une_autre_migration_refuse() {
+        let refusal = |rows: &[(i32, &str)]| {
+            let state = State {
+                applied: Some(recorded(rows)),
+                ..State::default()
+            };
+            plan(&state, &set(&[]), TWO)
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default()
+        };
+        let error = refusal(&[(1, "base"), (2, "other")]);
+        assert!(
+            error.contains("0002 (recorded: \"other\", this nabweb-rs: \"next\")"),
+            "{error}"
+        );
+        assert!(error.contains("nothing was changed"), "{error}");
+        // The same names: no refusal.
+        assert!(refusal(&[(1, "base"), (2, "next")]).is_empty());
+    }
+
+    #[test]
+    fn code_de_sortie_3_pour_une_base_refusee() {
+        let refused = |state: &State| {
+            plan(state, &set(&[("a", "1")]), TWO)
+                .err()
+                .map(|refusal| exit_code(&refusal.into()))
+        };
+        assert_eq!(REFUSED, 3);
+        // Another migration under a number.
+        let state = State {
+            applied: Some(recorded(&[(1, "other")])),
+            ..State::default()
+        };
+        assert_eq!(refused(&state), Some(REFUSED));
+        // An unknown database, Django's migrations missing.
+        let state = State {
+            tables: ["other".to_owned()].into(),
+            ..State::default()
+        };
+        assert_eq!(refused(&state), Some(REFUSED));
+        let state = State {
+            django: Some(BTreeSet::new()),
+            ..State::default()
+        };
+        assert_eq!(refused(&state), Some(REFUSED));
+        // Another error: 1, worth trying again later.
+        assert_eq!(exit_code(&anyhow::anyhow!("connection refused")), 1);
+    }
+
+    /// PostgreSQL out of reach: an error, not a refusal (exit code 1).
+    #[tokio::test]
+    async fn base_injoignable_pas_un_refus() {
+        let error = run(
+            "host=/nonexistent/nabz dbname=pynab connect_timeout=2",
+            true,
+        )
+        .await
+        .err();
+        assert_eq!(error.as_ref().map(exit_code), Some(1));
     }
 
     #[test]
@@ -503,7 +739,7 @@ pub(crate) mod tests {
     fn suivi_vide_et_base_de_django_jugee_comme_django() -> Result<()> {
         // nabz_migrations empty: the Django tables decide (adoption or refusal).
         let state = State {
-            applied: Some(BTreeSet::new()),
+            applied: Some(BTreeMap::new()),
             django: Some(set(&[("a", "1")])),
             tables: ["django_migrations".to_owned(), "nabz_migrations".to_owned()].into(),
         };
@@ -640,7 +876,8 @@ pub(crate) mod tests {
                 "bookmarks",
                 "podcasts",
                 "presence",
-                "warren"
+                "warren",
+                "settings"
             ])
         );
         let created = tables(&db).await?;
@@ -651,7 +888,24 @@ pub(crate) mod tests {
         assert!(created.contains("nabpresenced_phone"));
         assert!(created.contains("nabwarrend_member"));
         assert!(created.contains("nabz_migrations"));
-        // The settings rows are created on first read, as with Django.
+        // Every settings table has its row: nabz reads them at once.
+        for table in created.iter().filter(|table| table.ends_with("_config")) {
+            let rows: i64 = db
+                .query_one(&format!("SELECT count(*) FROM {table} WHERE id = 1"), &[])
+                .await?
+                .try_get(0)?;
+            assert_eq!(rows, 1, "{table}");
+        }
+        // A card makes a deleted row again: the same, the defaults being
+        // in the database only.
+        for table in created.iter().filter(|table| table.ends_with("_config")) {
+            let row = format!("SELECT row_to_json(t)::text FROM {table} t WHERE id = 1");
+            let before: String = db.query_one(&row, &[]).await?.try_get(0)?;
+            db.execute(&format!("DELETE FROM {table}"), &[]).await?;
+            crate::db::singleton(&db, table).await?;
+            let after: String = db.query_one(&row, &[]).await?.try_get(0)?;
+            assert_eq!(after, before, "{table}");
+        }
         let locale = crate::db::locale(&db).await?;
         assert_eq!(locale, crate::i18n::DEFAULT_LOCALE);
         assert_eq!(migrate(&mut db).await?, applied(&[]));
@@ -679,8 +933,13 @@ pub(crate) mod tests {
             )
             .await?;
         }
-        db.batch_execute("INSERT INTO nabd_config (id, locale) VALUES (1, 'en_US')")
-            .await?;
+        // Django's rows: its locale, and no others (pynab made them when
+        // first read; a table left empty must stay so).
+        db.batch_execute(
+            "DELETE FROM nabd_config; INSERT INTO nabd_config (id, locale) VALUES (1, 'en_US'); \
+             DELETE FROM nabweatherd_config",
+        )
+        .await?;
         Ok(db)
     }
 
@@ -693,7 +952,14 @@ pub(crate) mod tests {
             migrate(&mut db).await?,
             Outcome::Adopted {
                 extra: vec![],
-                applied: vec!["mqtt", "bookmarks", "podcasts", "presence", "warren"]
+                applied: vec![
+                    "mqtt",
+                    "bookmarks",
+                    "podcasts",
+                    "presence",
+                    "warren",
+                    "settings"
+                ]
             }
         );
         let row = db
@@ -723,8 +989,153 @@ pub(crate) mod tests {
             assert!(after.remove(table), "{table}");
         }
         assert_eq!(after, before);
+        // The rabbit's own rows kept; the missing ones made.
         assert_eq!(crate::db::locale(&db).await?, "en_US");
+        let weather: i64 = db
+            .query_one("SELECT count(*) FROM nabweatherd_config", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(weather, 1);
         assert_eq!(migrate(&mut db).await?, applied(&[]));
+        Ok(())
+    }
+
+    /// A database migrated by the first `count` migrations of this binary.
+    async fn migrated_up_to(name: &str, count: usize) -> Result<Client> {
+        let mut db = scratch_database(name).await?;
+        let transaction = db.transaction().await?;
+        transaction.batch_execute(TRACKING_TABLE).await?;
+        let first: Vec<&'static Migration> = MIGRATIONS.iter().take(count).collect();
+        apply(&transaction, &first).await?;
+        transaction.commit().await?;
+        Ok(db)
+    }
+
+    /// A database as the image made before 1.5 left it: the migrations 1 to
+    /// 5, then the settings of that time (without the row of the warren,
+    /// whose table did not exist) recorded as 6.
+    async fn image_before_1_5(name: &str) -> Result<Client> {
+        let db = migrated_up_to(name, 5).await?;
+        let settings = MIGRATIONS
+            .iter()
+            .find(|migration| migration.name == "settings")
+            .context("no settings migration")?;
+        let old_settings: String = settings
+            .sql
+            .lines()
+            .filter(|line| !line.contains("nabwarrend"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        db.batch_execute(&old_settings).await?;
+        db.execute(
+            "INSERT INTO nabz_migrations (version, name) VALUES (6, 'settings')",
+            &[],
+        )
+        .await?;
+        Ok(db)
+    }
+
+    /// What must be the same on every database once migrated: the columns,
+    /// constraints and indexes of the public schema, the record of the
+    /// migrations, and the tables that have their settings row.
+    async fn signature(db: &Client) -> Result<Vec<String>> {
+        let mut lines = Vec::new();
+        for query in [
+            "SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable \
+             || ' ' || coalesce(column_default, '') FROM information_schema.columns \
+             WHERE table_schema = 'public' ORDER BY 1",
+            "SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) \
+             FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1",
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1",
+            "SELECT version || ' ' || name FROM nabz_migrations ORDER BY version",
+        ] {
+            for row in db.query(query, &[]).await? {
+                lines.push(row.try_get(0)?);
+            }
+        }
+        for table in tables(db).await? {
+            if table.ends_with("_config") {
+                let rows: i64 = db
+                    .query_one(&format!("SELECT count(*) FROM {table} WHERE id = 1"), &[])
+                    .await?
+                    .try_get(0)?;
+                lines.push(format!("{table}: {rows} settings row"));
+            }
+        }
+        Ok(lines)
+    }
+
+    /// The rows of nabz_migrations, in order.
+    async fn recorded_now(db: &Client) -> Result<Vec<(i32, String)>> {
+        db.query(
+            "SELECT version, name FROM nabz_migrations ORDER BY version",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .collect()
+    }
+
+    /// The real case of the image made before 1.5 (the settings recorded
+    /// as 0006, the number of the warren): refused by `--check` and by
+    /// `migrate` with the exit code 3, nothing changed. Such a rabbit is
+    /// mended by hand.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn image_d_avant_la_1_5_refusee_postgres() -> Result<()> {
+        let mut db = image_before_1_5("nabz_migrate_image").await?;
+        let before = recorded_now(&db).await?;
+        for error in [check(&mut db).await.err(), migrate(&mut db).await.err()] {
+            let error = error.context("not refused")?;
+            assert_eq!(exit_code(&error), REFUSED, "{error:#}");
+            assert!(format!("{error}").contains("0006 (recorded: \"settings\""));
+        }
+        assert_eq!(recorded_now(&db).await?, before);
+        assert!(!tables(&db).await?.contains("nabwarrend_config"));
+        Ok(())
+    }
+
+    /// A number recorded for another migration: refused by migrate and by
+    /// --check, before anything is changed.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn autre_migration_sous_le_meme_numero_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_autre", 5).await?;
+        db.execute(
+            "INSERT INTO nabz_migrations (version, name) VALUES (6, 'elsewhere')",
+            &[],
+        )
+        .await?;
+        for error in [check(&mut db).await.err(), migrate(&mut db).await.err()] {
+            let error = error.map(|error| format!("{error:#}")).unwrap_or_default();
+            assert!(error.contains("0006 (recorded: \"elsewhere\""), "{error}");
+        }
+        assert!(!tables(&db).await?.contains("nabwarrend_config"));
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabz_migrations", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(count, 6);
+        Ok(())
+    }
+
+    /// The three databases a 1.5 may find, new, made by pynab (Django),
+    /// left by 1.4.0: all end with the same schema, the same record of the
+    /// migrations and every settings row.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn trois_bases_meme_schema_postgres() -> Result<()> {
+        let mut new = scratch_database("nabz_quatre_neuve").await?;
+        migrate(&mut new).await?;
+        let reference = signature(&new).await?;
+        let mut pynab = django_database("nabz_quatre_pynab", 0).await?;
+        let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
+        assert_eq!(migrate(&mut release_1_4).await?, applied(&["settings"]));
+        for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
+            migrate(db).await?;
+            assert_eq!(signature(db).await?, reference, "{name}");
+        }
         Ok(())
     }
 

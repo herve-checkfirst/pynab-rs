@@ -21,7 +21,8 @@ pub struct Settings {
     pub secret_key_file: PathBuf,
     /// Argon2 hash of the password (`NABWEB_PASSWORD_FILE`).
     pub password_file: PathBuf,
-    /// Time zone of the rabbit (`NABWEB_TIMEZONE_FILE`).
+    /// Time zone of the rabbit (`NABWEB_TIMEZONE_FILE`; see
+    /// [`crate::rabbit_zone`]).
     pub timezone_file: PathBuf,
     /// `nabz-upgrade`, asked for the last release by the Upgrade page (no
     /// variable: tests only).
@@ -35,6 +36,13 @@ pub struct Settings {
     /// Where `nabz-upgrade` wrote it up to 0.1.1: an upgrade from these
     /// versions runs the old script, which still writes there.
     pub old_upgrade_log: PathBuf,
+    /// Written by `nabz-upgrade` when an upgrade could not be done (the
+    /// version asked, the one the rabbit is back to), removed by the next
+    /// that succeeds (no variable: tests only).
+    pub upgrade_failure: PathBuf,
+    /// DietPi's install stage: 0 or 1 during its first run (the image of
+    /// nabz), 2 once done; absent outside DietPi (no variable: tests only).
+    pub install_stage: PathBuf,
     /// `systemctl`, asked for the state of nabblockly and of the
     /// third-party applications without privilege
     /// (no variable: tests only). The privileged commands keep
@@ -77,11 +85,13 @@ impl Default for Settings {
             ),
             secret_key_file: PathBuf::from("/etc/pynab/secret_key"),
             password_file: PathBuf::from("/etc/pynab/nabweb-password"),
-            timezone_file: PathBuf::from("/etc/timezone"),
+            timezone_file: PathBuf::from(crate::TIMEZONE_FILE),
             upgrade_tool: PathBuf::from("/opt/nabz/bin/nabz-upgrade"),
             version_file: PathBuf::from("/opt/nabz/VERSION"),
             upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
             old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
+            upgrade_failure: PathBuf::from("/var/lib/nabz/nabz-upgrade-echec"),
+            install_stage: PathBuf::from("/boot/dietpi/.install_stage"),
             systemctl: PathBuf::from("/bin/systemctl"),
             applis_dir: PathBuf::from(crate::NABZ_APPLIS_DIR),
             external: crate::ExternalPaths::default(),

@@ -45,7 +45,9 @@ so: "This does not look like a token given by @BotFather.", or "Telegram refused
 token: ..." with the reason given by Telegram.
 
 Once the token is accepted, the row shows "Bot: @LapinDuSalonBot" and the list of "Paired
-accounts", empty at first. The bot's command menu is installed in Telegram automatically.
+accounts", empty at first: as long as no account is paired, the summary of the row says "No
+account paired", and the top of the row "Last step: pair your Telegram account", with the **Pair
+an account** button. The bot's command menu is installed in Telegram automatically.
 
 ### 3. Pair an account
 
@@ -53,8 +55,8 @@ For each person who will drive the rabbit:
 
 1. click **Pair an account**. The row shows a one-time code, for example
    `/start K7PM-Q3XD`, "Valid 15 minutes, for one account.";
-2. on that person's phone, open the link on the row ("this link") and press **Start**, or
-   send the bot the text `/start K7PM-Q3XD`;
+2. on that person's phone, tap **Open the bot in Telegram** and press **Start**; or send the
+   bot the text `/start K7PM-Q3XD`;
 3. the bot answers "C'est noté, je t'obéis maintenant !" (Got it, I obey you now!), followed
    by the help and the buttons.
 

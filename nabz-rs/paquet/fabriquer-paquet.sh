@@ -14,11 +14,13 @@
 #                                 et la configuration par défaut de nabz-wifi, le resolv.conf des
 #                                 services tiers, et nabz-bt : activer-bluetooth.sh et sa règle
 #                                 udev), applis (les applications tierces livrées avec nabz :
-#                                 manifeste et
-#                                 programme), systemd (dont la surcharge de nabblockly.service),
-#                                 systemd-shutdown, nginx, sbin (dont le lanceur de nabzctl),
-#                                 sudoers, scripts, donnees (les sons de sons-paquet.txt),
-#                                 VERSION, SHA256SUMS du contenu)
+#                                 manifeste et programme), systemd (dont la surcharge de
+#                                 nabblockly.service), systemd-shutdown, nginx, sbin (dont le
+#                                 lanceur de nabzctl et nabz-cle-secrete), sudoers, scripts,
+#                                 share/nabz-pilotes (nabz-pilotes, le crochet du noyau que
+#                                 pose install.sh, et pilotes.txt, les pilotes épinglés),
+#                                 donnees (les sons de sons-paquet.txt), VERSION, SHA256SUMS
+#                                 du contenu)
 #   nabz-donnees-VERSION.tar.gz   les sons et chorégraphies du dossier donnees/ du dépôt
 #                                 (<service>/sounds, <service>/choreographies, à déballer dans
 #                                 /opt/nabz/donnees), pour un lapin neuf seulement
@@ -65,7 +67,7 @@ travail=$(mktemp -d)
 trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
 mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
-  "$p/share/nabz-bt" \
+  "$p/share/nabz-bt" "$p/share/nabz-pilotes" \
   "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers"
 
 for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
@@ -119,12 +121,17 @@ cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
 cp "$nabz_rs/nabd-rs/nabboot.shutdown" "$p/systemd-shutdown/nabboot"
 cp "$nabz_rs/nabweb-rs/nginx-site.conf" "$p/nginx/nabz"
 cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" \
-  "$nabz_rs/nabweb-rs/nabweb-appli" "$p/sbin/"
+  "$nabz_rs/nabweb-rs/nabweb-appli" "$nabz_rs/nabweb-rs/nabweb-ssh" "$p/sbin/"
 # nabzctl dans le PATH de root et de sudo : un script qui lance /opt/nabz/bin/nabzctl.
 cp "$nabz_rs/nabzctl/nabzctl.sh" "$p/sbin/nabzctl"
+# La clé secrète de l'interface, générée par install.sh et au premier démarrage de l'image.
+cp "$ici/nabz-cle-secrete" "$p/sbin/"
+# L'outil du volume, posé seulement s'il manque (installer-paquet.sh) : pas dans sbin/.
+cp "$ici/nabz-volume" "$p/share/nabz-volume"
 cp "$nabz_rs/nabweb-rs/nabweb.sudoers" "$p/sudoers/nabweb"
 cp "$nabz_rs/nabweb-rs/nabweb-password.sudoers" "$p/sudoers/nabweb-password"
 cp "$nabz_rs/nabweb-rs/nabweb-volume.sudoers" "$p/sudoers/nabweb-volume"
+cp "$nabz_rs/nabweb-rs/nabweb-ssh.sudoers" "$p/sudoers/nabweb-ssh"
 # Sons ajoutés depuis l'archive des données (sons-paquet.txt) : dans donnees/, au même chemin
 # que dans le dépôt ; posés dans /opt/nabz/donnees.
 grep -v -e '^#' -e '^$' "$sons_paquet" | while read -r son; do
@@ -138,19 +145,25 @@ grep -v -e '^#' -e '^$' "$sons_paquet" | while read -r son; do
   cp "$depot/$son" "$p/$son"
 done
 cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/postgresql-nabz.conf" "$p/"
+# Les pilotes de la carte sous Trixie : le crochet du noyau et la liste des dépôts épinglés.
+cp "$ici/nabz-pilotes" "$ici/pilotes.txt" "$p/share/nabz-pilotes/"
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
-chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-wifi/bascule.sh" \
+chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-pilotes/nabz-pilotes" \
+  "$p/share/nabz-wifi/bascule.sh" \
   "$p/share/nabz-bt/activer-bluetooth.sh" \
   "$p"/applis/*/nabz-*
 (cd "$p" && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z |
   xargs -0 sha256sum > SHA256SUMS)
 
+# Droits sans écriture pour le groupe ni les autres, quel que soit l'umask de la copie de
+# travail (souvent 002) : tar -x, en root, les pose aussi sur les dossiers existants, et
+# nabzctl refuse un dossier de données modifiable par d'autres que root.
 archiver() { # DOSSIER ARCHIVE NOM…
   dossier=$1 archive=$2
   shift 2
-  tar -C "$dossier" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$date" \
-    -cf - "$@" | gzip -n -9 > "$archive"
+  tar -C "$dossier" --sort=name --owner=0 --group=0 --numeric-owner --mode=go-w \
+    --mtime="@$date" -cf - "$@" | gzip -n -9 > "$archive"
 }
 mkdir -p "$sortie"
 archiver "$travail" "$sortie/$nom-armv6.tar.gz" "$nom"

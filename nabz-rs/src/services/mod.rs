@@ -8,7 +8,10 @@ pub mod mastodon;
 pub mod random;
 pub mod tags;
 
+use std::convert::Infallible;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -56,13 +59,10 @@ pub async fn wait_or_reload(
     Ok(())
 }
 
-/// The rabbit's time zone, as pynab reads it (/etc/timezone).
+/// The rabbit's time zone (`nabweb_settings::rabbit_zone`, the same as the
+/// interface's). For every service.
 pub fn rabbit_zone() -> TimeZone {
-    std::fs::read_to_string("/etc/timezone")
-        .ok()
-        .and_then(|name| TimeZone::get(name.trim()).ok())
-        .or_else(|| TimeZone::try_system().ok())
-        .unwrap_or(TimeZone::UTC)
+    nabweb_settings::rabbit_zone(std::path::Path::new(nabweb_settings::TIMEZONE_FILE))
 }
 
 /// Date and time of the rabbit.
@@ -94,14 +94,61 @@ pub fn time_until(when: Timestamp, now: Timestamp) -> Duration {
     Duration::try_from(when.duration_since(now)).unwrap_or_default()
 }
 
+/// A service, as `main` starts it: runs until an error.
+pub type Service = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
+
+/// First pause before a failed service starts again; it doubles on each
+/// failure, up to [`RESTART_PAUSE_MAX`].
+pub const RESTART_PAUSE: Duration = Duration::from_secs(30);
+pub const RESTART_PAUSE_MAX: Duration = Duration::from_secs(30 * 60);
+
+/// Runs a service for good: when it fails or stops, the error is logged
+/// and the service started again (`start`) after a pause, `first` then
+/// doubled up to `max`; back to `first` once it has run for longer than
+/// `max`. The other services go on: one failing service (settings missing,
+/// a server out of reach) never stops the rabbit. A panic is not caught:
+/// it stops nabz (`panic = "abort"`), which systemd starts again.
+pub async fn supervise<F>(
+    name: &'static str,
+    mut start: F,
+    first: Duration,
+    max: Duration,
+) -> Infallible
+where
+    F: FnMut() -> Service,
+{
+    let mut pause = first;
+    loop {
+        let started = tokio::time::Instant::now();
+        match start().await {
+            Ok(()) => tracing::error!(service = name, "service stopped"),
+            Err(error) => {
+                tracing::error!(
+                    service = name,
+                    error = format!("{error:#}"),
+                    "service failed"
+                );
+            }
+        }
+        if started.elapsed() > max {
+            pause = first;
+        }
+        tracing::warn!(service = name, "restarting in {} s", pause.as_secs());
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(max);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::{
-        birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, podcasts::EPISODES_DIR,
-        warren::STATE_DIR,
+        birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, nostr_hub::identity::KEY_DIR,
+        podcasts::EPISODES_DIR,
     };
 
     /// The folders of the data directory where nabz writes are exactly the
@@ -118,7 +165,7 @@ mod tests {
             // "-": nabz starts even if the folder is missing.
             .map(|path| PathBuf::from(path.strip_prefix('-').unwrap_or(path)))
             .collect();
-        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR, STATE_DIR]
+        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR, KEY_DIR]
             .into_iter()
             .map(data_path)
             .collect();
@@ -138,6 +185,72 @@ mod tests {
     fn language_prefixes() {
         assert_eq!(lang_prefix(""), "");
         assert_eq!(lang_prefix(TAG_LANGS[1]), "fr_FR/");
+    }
+
+    /// A service that always fails is started again after longer and
+    /// longer pauses, and the others keep running.
+    #[tokio::test(start_paused = true)]
+    async fn a_failing_service_never_stops_the_others() {
+        let (failing, healthy) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let mut services = tokio::task::JoinSet::new();
+        let count = Arc::clone(&failing);
+        services.spawn(supervise(
+            "failing",
+            move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { anyhow::bail!("no weather settings") })
+            },
+            Duration::from_secs(10),
+            Duration::from_secs(40),
+        ));
+        let count = Arc::clone(&healthy);
+        services.spawn(supervise(
+            "healthy",
+            move || {
+                let count = Arc::clone(&count);
+                Box::pin(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+            },
+            Duration::from_secs(10),
+            Duration::from_secs(40),
+        ));
+        tokio::time::sleep(Duration::from_millis(100_500)).await;
+        // Started at 0, 10, 30 and 70 s (pauses of 10, 20, 40, 40 s).
+        assert_eq!(failing.load(Ordering::SeqCst), 4);
+        assert_eq!(healthy.load(Ordering::SeqCst), 100);
+        // The supervisors never end.
+        assert!(services.try_join_next().is_none());
+        services.abort_all();
+    }
+
+    /// A supervisor aborted takes its service with it (no task left behind).
+    #[tokio::test(start_paused = true)]
+    async fn an_aborted_supervisor_stops_its_service() {
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&ticks);
+        let supervisor = tokio::spawn(supervise(
+            "ticking",
+            move || {
+                let count = Arc::clone(&count);
+                Box::pin(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+            },
+            Duration::from_secs(10),
+            Duration::from_secs(40),
+        ));
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        supervisor.abort();
+        let _ = supervisor.await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(ticks.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]

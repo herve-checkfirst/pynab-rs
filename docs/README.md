@@ -22,8 +22,8 @@ mémoire totale moins mémoire disponible).
 - **Plus de Python sur le lapin.** Les dix-huit services (onze de pynab, sept ajoutés) tournent dans
   un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
   `nabweb-rs`.
-- **Une interface web protégée par un mot de passe**, que l'on peut changer depuis la page
-  **Système**.
+- **Une interface web ouverte, comme avec pynab**, que l'on peut protéger par un mot de passe
+  facultatif depuis la page **Système**.
 - **Des commandes vocales légères** : une liste fermée de mots-clés reconnus sur le lapin
   lui-même, au lieu de la reconnaissance de phrases de pynab, trop lourde pour le Pi Zero.
 - **Un générateur de chorégraphies** : une frise des LED et des oreilles, un aperçu animé, et
@@ -34,7 +34,7 @@ mémoire totale moins mémoire disponible).
   anniversaires, les podcasts, l'accueil par le téléphone, la Garenne (des familles de lapins
   qui bougent les oreilles ensemble).
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
-- **Des applications tierces**, avec leur propre page derrière le mot de passe de l'interface :
+- **Des applications tierces**, avec leur propre page derrière la même connexion que l'interface :
   la première est un [Sudoku](sudoku.md) auquel le lapin joue avec vous.
 - **Des mises à jour signées**, avec retour automatique à la version précédente en cas de
   problème, et reprise après une coupure de courant.
@@ -44,7 +44,7 @@ mémoire totale moins mémoire disponible).
 
 | Fonctionnalité | En une phrase | Page |
 |---|---|---|
-| Interface web | Les pages de réglage du lapin, désormais protégées par un mot de passe. | [Interface web](interface-web.md) |
+| Interface web | Les pages de réglage du lapin, ouvertes comme avec pynab, avec un mot de passe facultatif. | [Interface web](interface-web.md) |
 | Réglage du micro | Un assistant pas à pas qui vérifie le micro et cherche le meilleur réglage pour les commandes vocales. | [Micro](micro.md) |
 | Tags NFC | Les applications des tags, dont « Éteindre le lapin », et les tags non inscriptibles que le lapin retient par leur identifiant. | [Tags NFC](tags-nfc.md) |
 | Livres interactifs | Un livre laissé en cours reprend au début du chapitre où on l'a laissé. | [Tags NFC](tags-nfc.md#les-livres-interactifs) |
@@ -59,10 +59,10 @@ mémoire totale moins mémoire disponible).
 | Accueil par le téléphone | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil par le téléphone](accueil.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
 | Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
-| Installation | Installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
+| Installation | Flasher l'image de nabz sur une carte SD, installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
 | Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |
 | Sudoku | Un sudoku dans le navigateur, auquel le lapin joue avec vous : LED de progression, oreilles baissées à une erreur, danse à la victoire, indice par un appui sur sa tête. | [Sudoku](sudoku.md) |
-| Applications tierces | Le contrat des programmes qui s'ajoutent au lapin avec leur propre page (manifeste, unités sans droits, mot de passe de l'interface), et comment en installer une. | [Applications tierces](applications-tierces.md) |
+| Applications tierces | Le contrat des programmes qui s'ajoutent au lapin avec leur propre page (manifeste, unités sans droits, même connexion que l'interface), et comment en installer une. | [Applications tierces](applications-tierces.md) |
 | nabzctl | Le lapin en ligne de commande, à la place de pynab_cli : état, oreilles, paquets du protocole, services, journaux, volume, sauvegarde et restauration. | [nabzctl](nabzctl.md) |
 | Compilation | Compiler soi-même les programmes, pour le Pi Zero W (ARMv6) et au-delà. | [Compilation](compilation.md) |
 
@@ -125,3 +125,5 @@ Django »).
   lapins pour se marier et bouger leurs oreilles ensemble, communs avec pynab.
 - [Le protocole de la Garenne](protocole-garenne.md) : les messages Nostr qu'échangent les lapins
   d'une famille, propres à nabz.
+- [Nostr dans nabz](nostr.md) : le socle Nostr partagé par les services (relais, clé, contrôle des
+  messages), pour qui écrit un service.

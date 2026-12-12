@@ -51,7 +51,19 @@
 #  - nabz-bt (présence Bluetooth) : binaire, unités, activer-bluetooth.sh posés, rien d'activé
 #    ni de démarré ; arrêté puis retiré au retour arrière, socket relancée si la version remise
 #    l'a et qu'elle est activée ; activer-bluetooth.sh à blanc (ordre, liste noire mise de côté,
-#    règle udev, idempotence, refus si config.txt coupe le Bluetooth) ;
+#    règle udev, idempotence, refus si config.txt coupe le Bluetooth ; --image, pour la
+#    fabrication de l'image : rien d'arrêté, UART lu dans le .dtb du Pi Zero W) ;
+#  - nabz-pilotes (crochet du noyau) à blanc : compilation pour le noyau, marque, lecteur gardé
+#    en commentaire, crochet de l'image qui laisse faire celui des en-têtes, échec sans casser apt ;
+#    --aligner : rien hors de Trixie ni si tout est compilé, commit local repris sans réseau,
+#    reprise après une compilation en échec, pilote ajouté cloné ;
+#  - un lapin installé par l'image mis à jour vers la version suivante : base contrôlée puis
+#    migrée, nabz-wifi relancé, outil du volume posé, fichiers de l'image intacts ;
+#  - premier démarrage de l'image (nabz-rs/image/premier-demarrage.sh) à blanc : nom
+#    nabaztag-<nnn> (nabz-wifi hostname) donné au système puis mis dans dietpi.txt tant que
+#    DietPi n'a pas démarré, nom choisi laissé, relance après une coupure ; clés générées
+#    (nabz-cle-secrete), second passage sans rien refaire, reprise après une coupure
+#    (certificat incomplet, clés vides), échec sans marque ;
 #  - export-public.sh : un .chor binaire avec un motif interdit fait échouer l'export.
 #
 #   nabz-rs/paquet/test-paquet.sh
@@ -97,7 +109,9 @@ openssl genpkey -algorithm ed25519 -out autre.pem 2>/dev/null
 # Une archive 0.2.0 avec de faux binaires (nabweb-rs note ses appels ; migrate écrit un
 # épisode si « migrate-ecrit » existe, puis échoue si « migrate-en-panne » existe, tue la mise
 # à jour (coupure de courant) si « migrate-coupe » existe, est lent si « migrate-lent »
-# existe).
+# existe ; « migrate --check » refuse la base (code 3) si « migrate-refuse » existe, ne peut
+# pas la contrôler si « check-sans-base » existe (son contenu : le code), sans rien faire
+# d'autre).
 mkdir binaires
 for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl nabz-bt; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
 cat > binaires/nabweb-rs <<'FIN'
@@ -107,6 +121,17 @@ if [ "$1" = verify-signature ]; then
   exit 0
 fi
 echo "$@" >> "$RACINE/appels"
+if [ "$*" = "migrate --check" ]; then
+  if [ -e "$RACINE/migrate-refuse" ]; then
+    echo "nabz_migrations records other migrations under these numbers: 0006" >&2
+    exit 3
+  fi
+  if [ -e "$RACINE/check-sans-base" ]; then
+    echo "connection refused" >&2
+    exit "$(cat "$RACINE/check-sans-base")"
+  fi
+  exit 0
+fi
 if [ -e "$RACINE/migrate-ecrit" ]; then
   echo nouvel-episode > "$RACINE/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes/2.mp3"
 fi
@@ -149,12 +174,17 @@ verifie "contenu share/nabweb/static/nabweb/nabz/polices/OFL-Overpass.txt && con
   "licence OFL de chaque police livrée"
 verifie "contenu SHA256SUMS" "sommes du contenu"
 verifie "contenu share/nabz-upgrade/signature-versions.pub" "clé publique dans l archive"
+verifie "contenu share/nabz-volume" "outil du volume dans l archive"
 verifie "tar -xzOf $archive nabz-0.2.0/share/applis/resolv.conf | cmp -s - /depot/nabz-rs/nabweb-rs/applis-resolv.conf && tar -tzvf $archive nabz-0.2.0/share/applis/resolv.conf | grep -q '^-rw-r--r--'" \
   "resolv.conf des services tiers dans l archive (0644)"
 verifie "contenu systemd/nabz-upgrade-reprise.service && ! tar -tzf $archive | grep -q nabweb-boot" \
   "unité de reprise (plus de nabweb-boot)"
 verifie "contenu install.sh && contenu retrait-python.sh && contenu installer-paquet.sh && contenu postgresql-nabz.conf" \
   "scripts d installation dans l archive"
+verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-pilotes/nabz-pilotes | grep -q '^-rwxr-xr-x' && tar -xzOf $archive nabz-0.2.0/share/nabz-pilotes/pilotes.txt | cmp -s - $P/pilotes.txt" \
+  "crochet du noyau nabz-pilotes et pilotes.txt dans l archive (exécutable)"
+verifie "tar -tzvf $archive nabz-0.2.0/sbin/nabz-cle-secrete | grep -q '^-rwxr-xr-x'" \
+  "nabz-cle-secrete dans l archive (exécutable)"
 verifie "contenu sudoers/nabweb-volume" "règle sudo du volume à part"
 verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'Defaults:nabweb env_reset, secure_path=\"/usr/sbin:/usr/bin:/sbin:/bin\"'" \
   "règles sudo de nabweb : environnement remis à zéro, PATH fixé"
@@ -185,6 +215,8 @@ mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
+verifie "grep -qx /opt/nabz/share/nabz-pilotes liste && ! grep -q '^/etc/kernel/' liste" \
+  "installer-paquet.sh --liste : nabz-pilotes ; pas les crochets du noyau (des liens vers lui)"
 verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q udev liste" \
   "installer-paquet.sh --liste : les chemins de nabz-bt (sauvegardés, retirés au retour), pas de règle udev"
 verifie "grep -qx /opt/nabz/share/applis liste" \
@@ -199,6 +231,9 @@ verifie "contenu systemd/nabblockly.service.d/nabz.conf && grep -qx /etc/systemd
   "surcharge de nabblockly.service dans l archive et la liste ; rien à déménager sans /opt/pynab"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
+verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete" "syntaxe de nabz-pilotes et nabz-cle-secrete"
+refuse "sh $P/install.sh --sans-signature /etc/hostname >/dev/null 2>&1" \
+  "install.sh : --sans-signature (retirée) refusée"
 cp $archive premiere.tar.gz
 fabriquer
 verifie "cmp -s premiere.tar.gz $archive" "archive reproductible"
@@ -494,8 +529,8 @@ verifie "[ \"\$(stat -c %a \$RACINE/etc/sudoers.d/nabweb)\" = 440 ]" "règles su
 # La sauvegarde de la page Système : une règle, aux mots figés, la seule qui nomme nabzctl.
 verifie "grep -qxF 'nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabzctl backup -' \$RACINE/etc/sudoers.d/nabweb && [ \"\$(grep -v '^#' \$RACINE/etc/sudoers.d/nabweb | grep -c nabzctl)\" = 1 ]" \
   "règle sudo de la sauvegarde posée : nabzctl backup -, rien d autre de nabzctl"
-verifie "[ ! -e \$RACINE/etc/sudoers.d/nabweb-volume ] && journal | grep -q \"règle sudo du volume non posée\"" \
-  "sans nabz-volume : pas de règle du volume"
+verifie "cmp -s \$RACINE/usr/local/sbin/nabz-volume $P/nabz-volume && [ -f \$RACINE/etc/sudoers.d/nabweb-volume ]" \
+  "sans nabz-volume : celui du paquet posé, règle du volume posée"
 verifie "[ -z \"\$(find \$RACINE -name \"*.nouveau\" -o -name \"*.ancien\")\" ]" "aucun reste .nouveau ni .ancien"
 verifie "grep -qx migrate \$RACINE/appels" "nabweb-rs migrate lancé"
 verifie "grep -q \"systemctl enable nabz-upgrade-reprise.service\" \$RACINE/appels" "unité de reprise activée"
@@ -548,13 +583,38 @@ mkdir -p "$RACINE/usr/local/sbin"
 printf '#!/bin/sh\n' > "$RACINE/usr/local/sbin/nabz-volume"
 chmod 755 "$RACINE/usr/local/sbin/nabz-volume"
 mettre_a_jour
-verifie "[ -f \$RACINE/etc/sudoers.d/nabweb-volume ]" "nabz-volume à root seul : règle posée"
+verifie "[ -f \$RACINE/etc/sudoers.d/nabweb-volume ] && [ \"\$(cat \$RACINE/usr/local/sbin/nabz-volume)\" = '#!/bin/sh' ]" \
+  "nabz-volume du lapin, à root seul : gardé, règle posée"
 lapin
 mkdir -p "$RACINE/usr/local/sbin"
 printf '#!/bin/sh\n' > "$RACINE/usr/local/sbin/nabz-volume"
 chmod 777 "$RACINE/usr/local/sbin/nabz-volume"
 mettre_a_jour
 verifie "[ ! -e \$RACINE/etc/sudoers.d/nabweb-volume ]" "nabz-volume modifiable par tous : pas de règle"
+
+# nabz-volume à blanc : échelle (0 muet, 1 à 100 → speaker-base 156 à 255), autres lignes de
+# mixer.conf gardées, mixerd prévenu (SIGUSR1 : un faux mixerd, sleep, que le signal arrête),
+# valeurs refusées.
+v=$t/volume && rm -rf "$v" && mkdir -p "$v/var/lib/tagtagtag-sound" "$v/run"
+mixer=$v/var/lib/tagtagtag-sound/mixer.conf
+printf 'debug=0\nmicrophone-enabled=1\nspeaker-base=12\n' > "$mixer"
+vol() { NABZ_ESSAI_RACINE=$v sh "$P/nabz-volume" "$@"; }
+verifie "[ \"\$(vol)\" = 0 ] && [ \"\$(vol 50 | tail -n 1)\" = 50 ] && grep -qx speaker-base=205 \$mixer && grep -qx microphone-enabled=1 \$mixer && [ \$(grep -c speaker-base \$mixer) = 1 ]" \
+  "nabz-volume : 50 → speaker-base 205, autres lignes gardées"
+sleep 300 &
+mixerd=$!
+echo "$mixerd" > "$v/run/tagtagtag-mixerd.pid"
+code_mixerd=0
+vol 100 >/dev/null
+# shellcheck disable=SC2034 # lu par verifie (eval)
+wait "$mixerd" || code_mixerd=$?
+verifie "[ \$code_mixerd -eq 138 ] && [ \"\$(vol)\" = 100 ] && [ \"\$(vol 0 | tail -n 1)\" = 0 ] && grep -qx speaker-base=0 \$mixer && [ \"\$(vol 007 | tail -n 1)\" = 7 ]" \
+  "nabz-volume : 100 (mixerd prévenu par SIGUSR1), 0, 007"
+rm "$v/run/tagtagtag-mixerd.pid" "$mixer"
+verifie "[ \"\$(vol)\" = 100 ]" "nabz-volume : sans réglage, 100 (défaut de mixerd)"
+refuse "vol 101" "nabz-volume : 101 refusé"
+refuse "vol -1" "nabz-volume : -1 refusé"
+refuse "vol ''" "nabz-volume : vide refusé"
 
 # Rotation : deux sauvegardes gardées (la nouvelle et la plus récente des autres).
 lapin
@@ -717,6 +777,31 @@ lapin
 touch "$RACINE/migrate-en-panne"
 refuse "$up installer" "migrate raté : échec"
 verifie "revenu && journal | tail -n 1 | grep -q \"^Échec à l'étape 5 : \"" "migrate raté : retour à la 0.1.0 (schéma laissé tel quel)"
+verifie "grep -qx version=0.2.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep -qx revenu=0.1.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep -qx etat=revenu \$RACINE/var/lib/nabz/nabz-upgrade-echec" \
+  "retour arrière : échec noté pour la page Système (revenu)"
+# La nouvelle version ne reconnaît pas la base (migrate --check) : rien d'installé, l'échec noté
+# pour la page Système ; une mise à jour réussie ensuite retire la note.
+lapin
+touch "$RACINE/migrate-refuse"
+refuse "$up installer" "base non reconnue par la nouvelle version : refus"
+verifie "rien_installe && journal | grep -q \"ne reconnaît pas la base de données\" && ! grep -qx migrate \$RACINE/appels" \
+  "base non reconnue : rien d installé, migrate pas lancé"
+verifie "grep -qx version=0.2.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep -qx revenu=0.1.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep -qx etat=base-refusee \$RACINE/var/lib/nabz/nabz-upgrade-echec" \
+  "base non reconnue : échec noté (0.2.0, resté en 0.1.0, base refusée)"
+rm "$RACINE/migrate-refuse"
+"$up" installer >/dev/null 2>&1 || true
+verifie "[ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ]" "mise à jour réussie : note d échec retirée"
+verifie "journal | grep -q 'préparation du son' && journal | tail -n 1 | grep -qx 'Version 0.2.0 installée - 7/7'" \
+  "mise à jour réussie : préparation du son annoncée, puis la fin"
+# Le contrôle de la base n'a pas pu se faire (base injoignable : 1 ; programme qui plante : 101,
+# 126) : rien d'installé, rien de noté (la version reste annoncée), « réessayez plus tard ».
+for code_check in 1 101 126; do
+  lapin
+  echo "$code_check" > "$RACINE/check-sans-base"
+  refuse "$up installer" "contrôle de la base impossible (code $code_check) : échec"
+  verifie "rien_installe && [ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ] && journal | tail -n 1 | grep -q 'réessayez plus tard'" \
+    "contrôle de la base impossible (code $code_check) : rien d installé, rien de noté, réessayer plus tard"
+done
 lapin
 touch "$RACINE/visudo-refuse"
 refuse "$up installer" "visudo refuse : échec"
@@ -725,6 +810,53 @@ lapin
 touch "$RACINE/nginx-en-panne"
 refuse "$up installer" "nginx -t refuse : échec"
 verifie "revenu && journal | grep -q \"refusée par nginx -t\"" "nginx -t refuse : retour à la 0.1.0"
+
+# Un lapin installé par l'image (DietPi Trixie, installation finie), mis à jour vers la version
+# suivante : la base contrôlée (migrate --check) avant d'être migrée, nabz-wifi gardé et
+# relancé, l'outil du volume posé (l'image ne l'avait pas), ce que l'image a posé pour son
+# premier démarrage laissé tel quel. La base elle-même (réglages renumérotés, Garenne) est
+# essayée sur PostgreSQL : nabweb-rs, migrate::tests::image_d_avant_la_1_5_postgres.
+lapin_image() {
+  lapin
+  mkdir -p "$RACINE/boot/dietpi" "$RACINE/var/lib/nabz" "$RACINE/usr/local/sbin"
+  echo 2 > "$RACINE/boot/dietpi/.install_stage"
+  printf '%s\n' '- nginx' '- postgresql' > "$RACINE/boot/dietpi/.dietpi-services_include_exclude"
+  echo 2026-12-11T20:00:00Z > "$RACINE/var/lib/nabz/premier-demarrage"
+  echo 2026-12-11T20:29:14Z > "$RACINE/var/lib/nabz/installation-annoncee"
+  for f in nabz-premier-demarrage nabz-suivi-installation nabz-attente-reseau; do
+    echo "outil de l'image" > "$RACINE/usr/local/sbin/$f"
+  done
+  for u in nabz-premier-demarrage.service nabz-suivi-installation.service \
+    nabz-redemarrage-differe.path nabz-attente-reseau.service; do
+    echo "unité de l'image" > "$RACINE/etc/systemd/system/$u"
+  done
+  touch "$RACINE/active-nabz-wifi.service"
+  echo ancien-wifi > "$RACINE/opt/nabz/bin/nabz-wifi"
+  echo ancienne-unite-wifi > "$RACINE/etc/systemd/system/nabz-wifi.service"
+}
+image_intacte() {
+  grep -qx 2 "$RACINE/boot/dietpi/.install_stage" &&
+    grep -qx -- '- postgresql' "$RACINE/boot/dietpi/.dietpi-services_include_exclude" &&
+    [ -s "$RACINE/var/lib/nabz/premier-demarrage" ] &&
+    [ -s "$RACINE/var/lib/nabz/installation-annoncee" ] &&
+    for f in nabz-premier-demarrage nabz-suivi-installation nabz-attente-reseau; do
+      grep -qx "outil de l'image" "$RACINE/usr/local/sbin/$f" || return 1
+    done &&
+    for u in nabz-premier-demarrage.service nabz-suivi-installation.service \
+      nabz-redemarrage-differe.path nabz-attente-reseau.service; do
+      grep -qx "unité de l'image" "$RACINE/etc/systemd/system/$u" || return 1
+    done
+}
+lapin_image
+mettre_a_jour
+verifie "installe && image_intacte" "image neuve → version suivante : installée, fichiers de l image intacts"
+verifie "grep -n -x -e 'migrate --check' -e migrate \$RACINE/appels | cut -d: -f2 | tr '\n' ' ' | grep -qx 'migrate --check migrate '" \
+  "image neuve → version suivante : base contrôlée, puis migrée"
+verifie "grep -q \"nabz-wifi 0.2.0\" \$RACINE/opt/nabz/bin/nabz-wifi && grep -qx \"systemctl restart nabz-wifi.service\" \$RACINE/appels" \
+  "image neuve → version suivante : nabz-wifi remplacé et relancé"
+verifie "cmp -s \$RACINE/usr/local/sbin/nabz-volume $P/nabz-volume && [ -f \$RACINE/etc/sudoers.d/nabweb-volume ]" \
+  "image neuve → version suivante : outil du volume posé, règle sudo"
+verifie "[ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ]" "image neuve → version suivante : pas d échec noté"
 
 # nabz-wifi activé (bascule faite) : configuration gardée, redémarré en dernier, contrôlé.
 lapin_wifi() {
@@ -841,6 +973,8 @@ rm "$RACINE/couper"
 $up reprendre
 verifie "[ \"\$(version)\" = 0.1.0 ] && grep -qx ancien \$RACINE/opt/nabz/bin/nabz && [ ! -e \$RACINE/var/lib/nabz/upgrade-en-cours ] && ! grep -q restart \$RACINE/appels" \
   "au démarrage : sauvegarde remise, sans redémarrage"
+verifie "grep -qx version=0.2.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep -qx etat=revenu \$RACINE/var/lib/nabz/nabz-upgrade-echec && [ ! -e \$RACINE/var/lib/nabz/upgrade-en-cours-version ]" \
+  "au démarrage : la mise à jour coupée est notée (revenu), version demandée retirée"
 verifie "[ ! -e \$RACINE/etc/nginx/sites-enabled/pynab.nouveau ] && grep -qx \"ancien site\" \$RACINE/etc/nginx/sites-enabled/pynab" \
   "au démarrage : pas de reste .nouveau dans nginx"
 verifie "$up reprendre && journal | grep -c \"Mise à jour interrompue\" | grep -qx 1" "reprendre sans témoin : rien"
@@ -859,6 +993,8 @@ kill -TERM "$upgrade" "$(cat "$RACINE/curl.pid")"
 code=0
 wait "$upgrade" || code=$?
 verifie "[ $code -eq 143 ] && rien_installe" "SIGTERM : /var/tmp vidé, « Échec à l'étape 2 », rien d installé"
+verifie "[ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ]" \
+  "téléchargement coupé (étape 2) : pas d échec noté, la version reste annoncée"
 
 # SIGTERM pendant l'installation (migrate lent) : la sauvegarde est remise aussitôt.
 lapin
@@ -1027,6 +1163,8 @@ rm -rf "$t/deb" && mkdir "$t/deb" && tar -C "$t/deb" -xzf forge.ref/nabz-0.2.0-a
 attendre_relance
 verifie "! grep -q -e déménagé -e \"arrêtés pendant\" sortie && ! grep -q \"stop \" \$RACINE/appels && donnees_demenagees" \
   "installateur relancé : rien à déménager, rien d arrêté, rien de changé"
+verifie "[ -x \$RACINE/opt/nabz/share/nabz-pilotes/nabz-pilotes ] && [ ! -e \$RACINE/etc/kernel/postinst.d/nabz-pilotes ] && [ ! -e \$RACINE/etc/kernel/header_postinst.d/nabz-pilotes ]" \
+  "installateur : nabz-pilotes dans /opt/nabz/share, crochets du noyau pas posés (install.sh seul, sous Trixie)"
 "$t/deb/nabz-0.2.0/installer-paquet.sh" --liste "$t/deb/nabz-0.2.0" > liste
 verifie "! grep -q '^/opt/pynab' liste" "après le déménagement : --liste ne cite plus /opt/pynab"
 
@@ -1352,7 +1490,7 @@ echo '{"id": 1234}' > "$RACINE/var/lib/comitup/comitup.json"
 verifie "$rp --oui >/dev/null && [ \"\$(ls -A \$RACINE/opt/pynab)\" = comitup-callback.sh ] && [ -f \$RACINE/var/lib/comitup/comitup.json ]" \
   "retrait : comitup installé, comitup-callback.sh et identifiant du lapin gardés"
 
-# activer-bluetooth.sh à blanc (NABZ_ESSAI=1) : unités présentes, paquets (apt-get update d'abord),
+# activer-bluetooth.sh à blanc (NABZ_ESSAI_RACINE) : unités présentes, paquets (apt-get update d'abord),
 # bluetoothd masqué avant eux, liste noire de DietPi mise de côté (jamais effacée), règle udev
 # seulement si le Bluetooth est sur ttyAMA0, unités activées ; relancé, il ne refait rien ; un
 # apt-get en échec rappelle comment rendre bluetoothd, puis une relance réussit ; refus si
@@ -1363,14 +1501,14 @@ rm -rf "$t/bt" && mkdir -p "$t/bt/outils" "$t/bt/share"
 cp /depot/nabz-rs/nabz-bt/activer-bluetooth.sh /depot/nabz-rs/nabz-bt/99-nabz-serial1.rules "$t/bt/share/"
 ab=$t/bt/share/activer-bluetooth.sh
 B=$t/bt/racine
-printf '#!/bin/sh\necho "systemctl $*" >> "$RACINE_ESSAI/appels"\n' > "$t/bt/outils/systemctl"
+printf '#!/bin/sh\necho "systemctl $*" >> "$NABZ_ESSAI_RACINE/appels"\n' > "$t/bt/outils/systemctl"
 cat > "$t/bt/outils/apt-get" <<'FIN'
 #!/bin/sh
-echo "apt-get $*" >> "$RACINE_ESSAI/appels"
-[ ! -e "$RACINE_ESSAI/apt-en-panne" ] || exit 100
-case $1 in install) touch "$RACINE_ESSAI/paquets-installes" ;; esac
+echo "apt-get $*" >> "$NABZ_ESSAI_RACINE/appels"
+[ ! -e "$NABZ_ESSAI_RACINE/apt-en-panne" ] || exit 100
+case $1 in install) touch "$NABZ_ESSAI_RACINE/paquets-installes" ;; esac
 FIN
-printf '#!/bin/sh\n[ -e "$RACINE_ESSAI/paquets-installes" ] && echo "install ok installed"\n' > "$t/bt/outils/dpkg-query"
+printf '#!/bin/sh\n[ -e "$NABZ_ESSAI_RACINE/paquets-installes" ] && echo "install ok installed"\n' > "$t/bt/outils/dpkg-query"
 chmod 755 "$t/bt/outils"/*
 lapin_bt() {
   rm -rf "$B"
@@ -1381,8 +1519,7 @@ lapin_bt() {
   printf '/soc/serial@7e201000\000' > "$B/proc/device-tree/aliases/serial1"
 }
 activer() {
-  NABZ_ESSAI=1 RACINE_ESSAI=$B SYSTEMCTL_ESSAI=$t/bt/outils/systemctl APT_GET_ESSAI=$t/bt/outils/apt-get \
-    DPKG_QUERY_ESSAI=$t/bt/outils/dpkg-query sh "$ab" > "$t/bt/sortie" 2>&1
+  NABZ_ESSAI_RACINE=$B NABZ_ESSAI_PATH=$t/bt/outils sh "$ab" > "$t/bt/sortie" 2>&1
 }
 lapin_bt
 verifie "activer && grep -q reboot \$t/bt/sortie" "activer-bluetooth.sh : réussi, redémarrage annoncé"
@@ -1431,11 +1568,386 @@ rm "$B/etc/systemd/system/nabz-bt.service"
 refuse "activer" "activer-bluetooth.sh : unité de nabz-bt absente : refus"
 verifie "[ ! -e \$B/appels ] && grep -q 'nabz-bt.service absent' \$t/bt/sortie" \
   "activer-bluetooth.sh : unité absente, rien de changé"
-# Sans NABZ_ESSAI=1, les variables d'essai sont ignorées : il regarde le vrai /etc du conteneur,
-# où nabz-bt n'est pas installé, et s'arrête là, sans rien changer.
+# --image : rien d'arrêté (pas de --now), l'UART lu dans le .dtb du Pi Zero W de la partition de
+# démarrage (faux fdtget), jamais dans /proc/device-tree ; sans .dtb, pas de règle, signalé.
+printf '#!/bin/sh\n[ "$1 $2 $4 $5" = "-t s /aliases serial1" ] && [ -f "$3" ] && cat "$3"\n' > "$t/bt/outils/fdtget"
+chmod 755 "$t/bt/outils/fdtget"
+activer_image() {
+  NABZ_ESSAI_RACINE=$B NABZ_ESSAI_PATH=$t/bt/outils sh "$ab" --image > "$t/bt/sortie" 2>&1
+}
 lapin_bt
-verifie "! RACINE_ESSAI=$B SYSTEMCTL_ESSAI=true sh \$ab > \$t/bt/sortie 2>&1 && grep -qx '/etc/systemd/system/nabz-bt.socket absent .*' \$t/bt/sortie && [ ! -e \$B/appels ]" \
-  "activer-bluetooth.sh : variables d'essai ignorées sans NABZ_ESSAI=1"
+rm -r "$B/proc"
+mkdir -p "$B/boot/firmware"
+printf '/soc/serial@7e201000' > "$B/boot/firmware/bcm2708-rpi-zero-w.dtb"
+verifie "activer_image && grep -qx 'systemctl disable bluetooth.service' \$B/appels && ! grep -q -- '--now' \$B/appels && grep -qx 'systemctl enable nabz-bt.socket' \$B/appels" \
+  "activer-bluetooth.sh --image : rien d'arrêté, unités activées"
+verifie "[ -f \$B/etc/udev/rules.d/99-nabz-serial1.rules ] && grep -q 'premier démarrage' \$t/bt/sortie && ! grep -q reboot \$t/bt/sortie" \
+  "activer-bluetooth.sh --image : UART lu dans le .dtb du Pi Zero W, règle posée, pas de redémarrage"
+lapin_bt
+verifie "activer_image && [ ! -e \$B/etc/udev/rules.d/99-nabz-serial1.rules ] && grep -q 'pas sur ttyAMA0' \$t/bt/sortie && grep -q 'rpi-zero-w.dtb introuvable' \$t/bt/sortie" \
+  "activer-bluetooth.sh --image : sans .dtb, /proc/device-tree n'est pas lu, pas de règle, signalé"
+refuse "NABZ_ESSAI_RACINE=$B sh \$ab --chroot > \$t/bt/sortie 2>&1" "activer-bluetooth.sh : option inconnue refusée"
+# La copie installée (/opt/nabz/share/nabz-bt) ignore les variables d'essai : elle regarde le
+# vrai /etc du conteneur, où nabz-bt n'est pas installé, et s'arrête là, sans rien changer.
+lapin_bt
+mkdir -p /opt/nabz-essai-bt
+cp "$ab" /depot/nabz-rs/nabz-bt/99-nabz-serial1.rules /opt/nabz-essai-bt/
+verifie "! NABZ_ESSAI_RACINE=$B NABZ_ESSAI_PATH=$t/bt/outils sh /opt/nabz-essai-bt/activer-bluetooth.sh > \$t/bt/sortie 2>&1 && grep -qx '/etc/systemd/system/nabz-bt.socket absent .*' \$t/bt/sortie && [ ! -e \$B/appels ]" \
+  "activer-bluetooth.sh : essai sans effet dans la copie installée (/opt)"
+rm -r /opt/nabz-essai-bt
+# Paquets bloqués (apt-mark hold : « hold ok installed ») : déjà installés.
+lapin_bt
+printf '#!/bin/sh\necho "hold ok installed"\n' > "$t/bt/outils/dpkg-query"
+verifie "activer && ! grep -q apt-get \$B/appels" "activer-bluetooth.sh : paquets bloqués (hold) vus comme installés"
+printf '#!/bin/sh\n[ -e "$NABZ_ESSAI_RACINE/paquets-installes" ] && echo "install ok installed"\n' > "$t/bt/outils/dpkg-query"
+
+# nabz-pilotes à blanc (NABZ_ESSAI_RACINE, faux make, dpkg-query et git dans NABZ_ESSAI_PATH) :
+# crochet des en-têtes qui compile chaque pilote de pilotes.txt présent dans /opt et pose la
+# marque ; un journal par noyau ; lecteur mis en commentaire par nabboot gardé tel quel (avec
+# paramètres, fin de ligne Windows) ; crochet de l'image qui laisse faire celui des en-têtes
+# (en cours d'installation, ou déjà passé ; « hold ok installed » vu comme installé) ; pilote à
+# un autre commit ou modifié refusé ; échec d'un pilote : sortie 0, marque retirée, message, et
+# code non nul avec --strict ; rien sans version, sans modules ni en-têtes.
+rm -rf "$t/pil" && mkdir -p "$t/pil/outils" "$t/pil/etc/kernel/postinst.d" "$t/pil/etc/kernel/header_postinst.d"
+for crochet in postinst.d header_postinst.d; do cp "$P/nabz-pilotes" "$t/pil/etc/kernel/$crochet/"; done
+R=$t/pil/racine
+# Comme les vrais Makefile : « make install » décommente l'overlay par préfixe.
+cat > "$t/pil/outils/make" <<'FIN'
+#!/bin/sh
+pilote=${PWD##*/}
+echo "$pilote make $*" >> "$NABZ_ESSAI_RACINE/appels"
+[ ! -e "$NABZ_ESSAI_RACINE/make-en-panne-$pilote" ] || exit 2
+if [ "$1" = install ]; then sed -i -e "s/^#dtoverlay=$pilote/dtoverlay=$pilote/" "$NABZ_ESSAI_RACINE/boot/firmware/config.txt"; fi
+FIN
+printf '#!/bin/sh\ncat "$NABZ_ESSAI_RACINE/etat-entetes" 2>/dev/null\n' > "$t/pil/outils/dpkg-query"
+# git init -q DOSSIER ; git -C DOSSIER rev-parse HEAD : DOSSIER/.commit ; status … :
+# DOSSIER/.modifie ; cat-file -e COMMIT^{commit} : COMMIT dans DOSSIER/.objets (le dépôt local) ;
+# fetch -q --depth 1 DÉPÔT COMMIT (refusé si RACINE/reseau-coupe) : COMMIT ajouté à .objets ;
+# checkout -q --detach COMMIT : .commit, s'il est dans .objets (et un Makefile).
+cat > "$t/pil/outils/git" <<'FIN'
+#!/bin/sh
+if [ "$1" = init ]; then mkdir -p "$3/.git"; exit 0; fi
+case $3 in
+  rev-parse) cat "$2/.commit" ;;
+  status) cat "$2/.modifie" 2>/dev/null || true ;;
+  cat-file) grep -qx "${5%"^{commit}"}" "$2/.objets" 2>/dev/null ;;
+  fetch)
+    [ ! -e "$NABZ_ESSAI_RACINE/reseau-coupe" ] || exit 128
+    echo "git fetch ${2##*/} $8" >> "$NABZ_ESSAI_RACINE/appels"
+    echo "$8" >> "$2/.objets"
+    ;;
+  checkout) grep -qx "$6" "$2/.objets" && echo "$6" > "$2/.commit" && touch "$2/Makefile" ;;
+esac
+FIN
+chmod 755 "$t/pil/outils"/*
+noyau=6.18.60+rpt-rpi-v6
+lapin_pil() {
+  rm -rf "$R"
+  mkdir -p "$R/lib/modules/$noyau/kernel" "$R/lib/modules/$noyau/build" "$R/boot/firmware" "$R/var/lib/dpkg/info" \
+    "$R/opt/nabz/share/nabz-pilotes"
+  cp "$P/pilotes.txt" "$R/opt/nabz/share/nabz-pilotes/"
+  touch "$R/lib/modules/$noyau/build/Makefile"
+  grep -v '^#' "$P/pilotes.txt" | while read -r pilote _depot commit; do
+    mkdir -p "$R/opt/$pilote/.git" && touch "$R/opt/$pilote/Makefile" && echo "$commit" > "$R/opt/$pilote/.commit" &&
+      echo "$commit" > "$R/opt/$pilote/.objets"
+  done
+  printf 'dtoverlay=cr14\n#dtoverlay=st25r391x\n' > "$R/boot/firmware/config.txt"
+}
+crochet() { # postinst.d|header_postinst.d ARGUMENTS…
+  c=$1
+  shift
+  NABZ_ESSAI_RACINE=$R NABZ_ESSAI_PATH=$t/pil/outils sh "$t/pil/etc/kernel/$c/nabz-pilotes" "$@" > "$t/pil/sortie" 2>&1
+}
+lapin_pil
+verifie "crochet header_postinst.d $noyau && [ \$(grep -c 'make KERNELRELEASE=$noyau' \$R/appels) = 4 ] && [ \$(grep -c 'make install KERNELRELEASE=$noyau' \$R/appels) = 4 ] && [ \$(grep -c 'make clean' \$R/appels) = 4 ] && [ -f \$R/var/lib/nabz/pilotes/$noyau ] && [ -s \$R/var/lib/nabz/pilotes/compilation-$noyau.log ]" \
+  "nabz-pilotes : les quatre pilotes compilés et installés pour le noyau, marque posée"
+verifie "[ \"\$(sed -n 's/^\([^ ]*\) make KERNELRELEASE=.*/\1/p' \$R/appels | tr '\n' ' ')\" = 'wm8960 tagtagtag-ears st25r391x cr14 ' ]" \
+  "nabz-pilotes : dans l ordre de pilotes.txt"
+verifie "grep -qx '#dtoverlay=st25r391x' \$R/boot/firmware/config.txt && grep -qx 'dtoverlay=cr14' \$R/boot/firmware/config.txt" \
+  "nabz-pilotes : le lecteur mis en commentaire par nabboot le reste"
+mkdir -p "$R/lib/modules/6.18.65+rpt-rpi-v6/kernel" "$R/lib/modules/6.18.65+rpt-rpi-v6/build"
+touch "$R/lib/modules/6.18.65+rpt-rpi-v6/build/Makefile"
+verifie "crochet header_postinst.d 6.18.65+rpt-rpi-v6 && grep -q 'noyau $noyau' \$R/var/lib/nabz/pilotes/compilation-$noyau.log && grep -q 'noyau 6.18.65+rpt-rpi-v6' \$R/var/lib/nabz/pilotes/compilation-6.18.65+rpt-rpi-v6.log" \
+  "nabz-pilotes : un journal par noyau (celui d un autre noyau laisse le premier)"
+# Lecteur en commentaire avec paramètres, fin de ligne Windows : gardé tel quel.
+lapin_pil
+printf 'dtoverlay=st25r391x\r\n#dtoverlay=cr14,addr=0x50\r\n' > "$R/boot/firmware/config.txt"
+verifie "crochet header_postinst.d $noyau && [ \"\$(cat \$R/boot/firmware/config.txt)\" = \"\$(printf 'dtoverlay=st25r391x\r\n#dtoverlay=cr14,addr=0x50\r')\" ]" \
+  "nabz-pilotes : lecteur en commentaire avec paramètres et fin de ligne Windows, gardé"
+# Crochet de l'image : les en-têtes en cours d'installation, ou déjà compilés après l'image.
+lapin_pil
+echo "install ok unpacked" > "$R/etat-entetes"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ ! -e \$R/appels ]" \
+  "nabz-pilotes (image) : en-têtes en cours d'installation, leur crochet compilera"
+echo "install ok installed" > "$R/etat-entetes"
+touch -d '2026-01-01' "$R/var/lib/dpkg/info/linux-image-$noyau.list"
+mkdir -p "$R/var/lib/nabz/pilotes" && touch "$R/var/lib/nabz/pilotes/$noyau"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ ! -e \$R/appels ]" \
+  "nabz-pilotes (image) : déjà compilé par le crochet des en-têtes, rien de refait"
+rm "$R/var/lib/nabz/pilotes/$noyau"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ \$(grep -c 'make install' \$R/appels) = 4 ]" \
+  "nabz-pilotes (image) : en-têtes installés, pas de marque : compilé"
+lapin_pil
+echo "hold ok installed" > "$R/etat-entetes"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ \$(grep -c 'make install' \$R/appels) = 4 ]" \
+  "nabz-pilotes (image) : en-têtes bloqués (hold ok installed) vus comme installés : compilé"
+# Un pilote en échec : sortie 0 (apt continue), marque retirée, message ; --strict : code non nul.
+lapin_pil
+touch "$R/make-en-panne-cr14"
+verifie "crochet header_postinst.d $noyau && [ ! -e \$R/var/lib/nabz/pilotes/$noyau ] && grep -q 'échec de la compilation de cr14' \$t/pil/sortie && [ \$(grep -c 'make install' \$R/appels) = 3 ]" \
+  "nabz-pilotes : un pilote en échec, sortie 0, marque retirée, les autres installés"
+refuse "crochet header_postinst.d --strict $noyau" "nabz-pilotes --strict : un pilote en échec, code non nul"
+# Un dossier à un autre commit, ou modifié : refusé, rien n'y est compilé.
+lapin_pil
+echo 0000000000000000000000000000000000000000 > "$R/opt/st25r391x/.commit"
+echo ' M st25r391x.c' > "$R/opt/cr14/.modifie"
+verifie "crochet header_postinst.d $noyau && ! grep -q '^st25r391x make' \$R/appels && ! grep -q '^cr14 make' \$R/appels && [ \$(grep -c 'make install' \$R/appels) = 2 ] && [ ! -e \$R/var/lib/nabz/pilotes/$noyau ] && grep -q 'st25r391x n.est pas au commit' \$t/pil/sortie" \
+  "nabz-pilotes : pilote à un autre commit ou modifié, refusé, marque non posée"
+refuse "crochet header_postinst.d --strict $noyau" "nabz-pilotes --strict : pilote refusé, code non nul"
+# Rien sans version, version piégée, modules ou en-têtes absents, liste absente.
+lapin_pil
+verifie "crochet header_postinst.d && crochet header_postinst.d ../x && crochet header_postinst.d 6.1.0-autre && [ ! -e \$R/appels ]" \
+  "nabz-pilotes : rien sans version, avec « .. », ni pour un noyau sans modules"
+# --aligner (mise à jour ou retour arrière de nabz) : rien hors de Trixie (pas de crochet posé)
+# ni si tout est au commit et compilé (marque) ; un commit changé dans pilotes.txt : dossier
+# propre mis au commit, puis tous les pilotes recompilés ; dossier modifié à la main laissé ;
+# réseau coupé : rien de changé, code 0 ; commit déjà dans le dépôt local : pas de fetch ;
+# compilation en échec : reprise au --aligner suivant ; pilote ajouté : cloné. --strict
+# (install.sh) : code non nul dans chaque cas d'échec.
+commit_wm8960=$(awk '$1 == "wm8960" { print $3 }' "$P/pilotes.txt")
+lapin_aligner() { # le lapin, sous Trixie (crochet posé), pilotes compilés pour le noyau
+  lapin_pil
+  mkdir -p "$R/etc/kernel/header_postinst.d" "$R/var/lib/nabz/pilotes"
+  ln -s /opt/nabz/share/nabz-pilotes/nabz-pilotes "$R/etc/kernel/header_postinst.d/nabz-pilotes"
+  awk '/^[^#]/ && NF { print $1, $3 }' "$P/pilotes.txt" > "$R/var/lib/nabz/pilotes/$noyau"
+}
+nouveau_commit() { sed -i "s/$commit_wm8960/0123456789abcdef0123456789abcdef01234567/" "$R/opt/nabz/share/nabz-pilotes/pilotes.txt"; }
+lapin_pil
+nouveau_commit
+verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ] && grep -qx $commit_wm8960 \$R/opt/wm8960/.commit" \
+  "nabz-pilotes --aligner : pas de crochet du noyau (Raspbian 11), rien de fait"
+lapin_aligner
+verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
+  "nabz-pilotes --aligner : tout au commit et compilé, rien de fait"
+nouveau_commit
+verifie "crochet header_postinst.d --aligner && grep -qx 0123456789abcdef0123456789abcdef01234567 \$R/opt/wm8960/.commit && grep -qx 'git fetch wm8960 0123456789abcdef0123456789abcdef01234567' \$R/appels && [ \$(grep -c 'make install KERNELRELEASE=$noyau' \$R/appels) = 4 ] && grep -q 'prochain redémarrage' \$t/pil/sortie && grep -qx 'wm8960 0123456789abcdef0123456789abcdef01234567' \$R/var/lib/nabz/pilotes/$noyau" \
+  "nabz-pilotes --aligner : commit changé, dossier mis au commit, pilotes recompilés, marque des commits"
+rm "$R/appels"
+verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
+  "nabz-pilotes --aligner : relancé, rien de refait"
+lapin_aligner
+nouveau_commit
+echo " M wm8960.c" > "$R/opt/wm8960/.modifie"
+verifie "crochet header_postinst.d --aligner && grep -qx $commit_wm8960 \$R/opt/wm8960/.commit && ! grep -q 'git fetch' \$R/appels && ! grep -q make \$R/appels && grep -q 'modifié à la main' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : dossier modifié à la main laissé, signalé, rien compilé"
+refuse "crochet header_postinst.d --aligner --strict" \
+  "nabz-pilotes --aligner --strict (install.sh) : dossier modifié à la main, code non nul"
+rm "$R/opt/wm8960/.modifie"
+touch "$R/reseau-coupe"
+verifie "crochet header_postinst.d --aligner && grep -qx $commit_wm8960 \$R/opt/wm8960/.commit && ! grep -q make \$R/appels && grep -q 'pas mis au commit' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : réseau coupé, rien de changé, code 0, signalé"
+# Retour arrière au démarrage, hors réseau : l'ancien commit est encore dans le dépôt local.
+lapin_aligner
+echo 0123456789abcdef0123456789abcdef01234567 > "$R/opt/wm8960/.commit"
+echo 0123456789abcdef0123456789abcdef01234567 >> "$R/opt/wm8960/.objets"
+sed -i "s/$commit_wm8960/0123456789abcdef0123456789abcdef01234567/" "$R/var/lib/nabz/pilotes/$noyau"
+touch "$R/reseau-coupe"
+verifie "crochet header_postinst.d --aligner && grep -qx $commit_wm8960 \$R/opt/wm8960/.commit && ! grep -q 'git fetch' \$R/appels && [ \$(grep -c 'make install KERNELRELEASE=$noyau' \$R/appels) = 4 ]" \
+  "nabz-pilotes --aligner : retour arrière hors réseau, ancien commit local repris sans fetch, recompilé"
+# Compilation interrompue (make en panne) : pas de « recompilés », marque absente ; relancé, il
+# recompile ; relancé encore, rien.
+lapin_aligner
+nouveau_commit
+touch "$R/make-en-panne-cr14"
+verifie "crochet header_postinst.d --aligner && grep -q 'échec de la recompilation des pilotes pour 1 noyau' \$t/pil/sortie && ! grep -q 'recompilés' \$t/pil/sortie && [ ! -e \$R/var/lib/nabz/pilotes/$noyau ]" \
+  "nabz-pilotes --aligner : make en panne, échec compté et signalé, pas de « recompilés », marque retirée"
+refuse "crochet header_postinst.d --aligner --strict" \
+  "nabz-pilotes --aligner --strict (install.sh) : make en panne, code non nul"
+rm "$R/make-en-panne-cr14" "$R/appels"
+verifie "crochet header_postinst.d --aligner && ! grep -q 'git fetch' \$R/appels && [ \$(grep -c 'make install KERNELRELEASE=$noyau' \$R/appels) = 4 ] && grep -q 'recompilés pour 1 noyau' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : relancé après la panne, recompilé"
+rm "$R/appels"
+verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
+  "nabz-pilotes --aligner : relancé encore, rien de refait"
+verifie "crochet header_postinst.d --aligner --strict && [ ! -s \$R/appels ]" \
+  "nabz-pilotes --aligner --strict (install.sh) : tout à jour, code 0, rien de refait"
+# Un pilote ajouté à pilotes.txt après l'installation : cloné, puis compilé avec les autres.
+lapin_aligner
+echo "nouveau https://exemple.invalid/nouveau 89abcdef0123456789abcdef0123456789abcdef" >> "$R/opt/nabz/share/nabz-pilotes/pilotes.txt"
+verifie "crochet header_postinst.d --aligner && grep -qx 89abcdef0123456789abcdef0123456789abcdef \$R/opt/nouveau/.commit && [ ! -e \$R/opt/nouveau.nouveau ] && [ \$(grep -c 'make install KERNELRELEASE=$noyau' \$R/appels) = 5 ]" \
+  "nabz-pilotes --aligner : pilote ajouté à pilotes.txt cloné, puis compilé"
+lapin_pil
+rm "$R/opt/nabz/share/nabz-pilotes/pilotes.txt"
+verifie "crochet header_postinst.d $noyau && [ ! -e \$R/appels ] && grep -q 'liste des pilotes absente' \$t/pil/sortie" \
+  "nabz-pilotes : liste des pilotes absente (version d avant), signalé, rien de compilé"
+lapin_pil
+rm "$R/lib/modules/$noyau/build/Makefile"
+verifie "crochet header_postinst.d $noyau && [ ! -e \$R/appels ] && grep -q 'pas d.en-têtes' \$t/pil/sortie" \
+  "nabz-pilotes : en-têtes absents, signalé, rien de compilé"
+# La copie installée (/etc/kernel) ignore les variables d'essai : elle regarde le vrai
+# /lib/modules du conteneur, où ce noyau n'existe pas, et ne fait rien.
+lapin_pil
+mkdir -p /etc/kernel/header_postinst.d
+cp "$P/nabz-pilotes" /etc/kernel/header_postinst.d/nabz-pilotes-essai
+verifie "NABZ_ESSAI_RACINE=$R NABZ_ESSAI_PATH=$t/pil/outils sh /etc/kernel/header_postinst.d/nabz-pilotes-essai $noyau && [ ! -e \$R/appels ]" \
+  "nabz-pilotes : essai sans effet dans la copie installée (/etc/kernel)"
+rm /etc/kernel/header_postinst.d/nabz-pilotes-essai
+
+# entetes_des_noyaux d'install.sh, avec un faux dpkg-query : Raspbian 11 (raspberrypi-kernel,
+# bloqué ou non), Trixie (paquets linux-image-* installés ou bloqués ; « rc » : retiré, ignoré).
+rm -rf "$t/ent" && mkdir -p "$t/ent"
+cat > "$t/ent/dpkg-query" <<'FIN'
+#!/bin/sh
+case "$*" in
+  *raspberrypi-kernel*) cat "$ENT/rpk" 2>/dev/null ;;
+  *) cat "$ENT/liste" 2>/dev/null ;;
+esac
+FIN
+chmod 755 "$t/ent/dpkg-query"
+eval "$(sed -n '/^entetes_des_noyaux()/,/^}/p' "$P/install.sh")"
+entetes() { ENT=$t/ent PATH=$t/ent:$PATH entetes_des_noyaux | tr '\n' ' '; }
+echo "hold ok installed" > "$t/ent/rpk"
+verifie "[ \"\$(entetes)\" = 'raspberrypi-kernel-headers ' ]" "entetes_des_noyaux : Raspbian 11, noyau bloqué (hold)"
+rm "$t/ent/rpk"
+printf 'ii linux-image-6.18.60+rpt-rpi-v6\nhi linux-image-rpi-v6\nrc linux-image-6.12.1+rpt-rpi-v6\n' > "$t/ent/liste"
+verifie "[ \"\$(entetes)\" = 'linux-headers-6.18.60+rpt-rpi-v6 linux-headers-rpi-v6 ' ]" \
+  "entetes_des_noyaux : Trixie, noyaux installés et bloqués, pas ceux retirés (rc)"
+rm "$t/ent/liste"
+verifie "[ \"\$(entetes)\" = 'raspberrypi-kernel-headers ' ]" "entetes_des_noyaux : rien de connu, Raspbian par défaut"
+
+# premier-demarrage.sh (image) à blanc : faux chown, dropbearkey, make-ssl-cert et nabz-wifi
+# (NABZ_ESSAI_PATH ; le vrai « nabz-wifi hostname » est essayé dans nabz-wifi/src/config.rs).
+pd=/depot/nabz-rs/image/premier-demarrage.sh
+rm -rf "$t/pd" && mkdir -p "$t/pd/outils"
+R=$t/pd/racine
+printf '#!/bin/sh\necho "chown $*" >> "$NABZ_ESSAI_RACINE/appels"\n' > "$t/pd/outils/chown"
+# Comme le vrai : refuse d'écraser une clé.
+printf '#!/bin/sh\n[ ! -e "$4" ] || exit 1\necho "cle $2 $$" > "$4"\n' > "$t/pd/outils/dropbearkey"
+cat > "$t/pd/outils/make-ssl-cert" <<'FIN'
+#!/bin/sh
+echo "make-ssl-cert $*" >> "$NABZ_ESSAI_RACINE/appels"
+[ ! -e "$NABZ_ESSAI_RACINE/make-ssl-cert-en-panne" ] || exit 1
+mkdir -p "$NABZ_ESSAI_RACINE/etc/ssl/private" "$NABZ_ESSAI_RACINE/etc/ssl/certs"
+echo cle > "$NABZ_ESSAI_RACINE/etc/ssl/private/ssl-cert-snakeoil.key"
+echo certificat > "$NABZ_ESSAI_RACINE/etc/ssl/certs/ssl-cert-snakeoil.pem"
+FIN
+# Comme le vrai « nabz-wifi hostname » : l'identifiant de wifi.json, sinon 4321, écrit.
+cat > "$t/pd/outils/nabz-wifi" <<'FIN'
+#!/bin/sh
+[ "$1" = hostname ] || exit 2
+f=$NABZ_ESSAI_RACINE/var/lib/nabz/wifi.json
+id=$(sed -n 's/.*"id": "\([0-9A-Za-z]*\)".*/\1/p' "$f" 2>/dev/null)
+if [ -z "$id" ]; then
+  id=4321
+  mkdir -p "$(dirname "$f")"
+  echo '{"id": "4321"}' > "$f"
+fi
+echo "nabaztag-$(echo "$id" | cut -c1-3)"
+FIN
+cp "$P/nabz-cle-secrete" "$t/pd/outils/"
+chmod 755 "$t/pd/outils"/*
+lapin_pd() { # NOM dans dietpi.txt ; DietPi pas démarré
+  rm -rf "$R"
+  mkdir -p "$R/boot/firmware" "$R/boot/dietpi" "$R/etc"
+  echo -1 > "$R/boot/dietpi/.install_stage"
+  printf 'AUTO_SETUP_AUTOMATED=1\nAUTO_SETUP_NET_HOSTNAME=%s\nCONFIG_SERIAL_CONSOLE_ENABLE=0\n' "$1" \
+    > "$R/boot/dietpi.txt"
+  echo DietPi > "$R/etc/hostname"
+  printf '127.0.0.1 localhost\n127.0.1.1 DietPi\n' > "$R/etc/hosts"
+}
+premier() {
+  NABZ_ESSAI_RACINE=$R NABZ_ESSAI_PATH=$t/pd/outils sh "$pd" > "$t/pd/sortie" 2>&1
+}
+nom() { sed -n 's/^AUTO_SETUP_NET_HOSTNAME=//p' "$R/boot/dietpi.txt" | tr -d '\r'; }
+id_wifi() { sed -n 's/.*"id": "\([0-9]*\)".*/\1/p' "$R/var/lib/nabz/wifi.json"; }
+cles() { cat "$R/etc/pynab/secret_key" "$R"/etc/dropbear/* "$R"/etc/ssl/private/* "$R"/etc/ssl/certs/*; }
+marque() { [ -s "$R/var/lib/nabz/premier-demarrage" ]; }
+# Le nom : nabaztag-<nnn>, donné par nabz-wifi hostname.
+lapin_pd nabaztag
+verifie "premier && [ \"\$(id_wifi)\" = 4321 ] && [ \"\$(nom)\" = nabaztag-432 ] && marque" \
+  "premier démarrage : nom de nabz-wifi hostname dans dietpi.txt"
+verifie "[ \"\$(cat \$R/etc/hostname)\" = \"\$(nom)\" ] && grep -qx \"127.0.1.1 \$(nom)\" \$R/etc/hosts && grep -qx '127.0.0.1 localhost' \$R/etc/hosts" \
+  "premier démarrage : nom donné au système avant Avahi (hostname, hosts)"
+# Un identifiant déjà là (comitup, nabz-wifi) : gardé, même nom que le point d'accès.
+lapin_pd nabaztag
+mkdir -p "$R/var/lib/nabz" && echo '{"id": "6646"}' > "$R/var/lib/nabz/wifi.json"
+verifie "premier && [ \"\$(nom)\" = nabaztag-664 ] && [ \"\$(id_wifi)\" = 6646 ]" \
+  "premier démarrage : identifiant gardé, nabaztag-664"
+# Un nom choisi avant le premier démarrage : laissé ; en CRLF : reconnu.
+lapin_pd mon-lapin
+verifie "premier && [ \"\$(nom)\" = mon-lapin ] && grep -qx DietPi \$R/etc/hostname" "premier démarrage : nom choisi laissé"
+lapin_pd nabaztag
+sed -i 's/$/\r/' "$R/boot/dietpi.txt"
+verifie "premier && nom | grep -Eqx 'nabaztag-[0-9]{3}'" "premier démarrage : dietpi.txt en CRLF, nom posé"
+# DietPi déjà démarré : dietpi.txt pas touché.
+lapin_pd nabaztag
+echo 2 > "$R/boot/dietpi/.install_stage"
+verifie "premier && [ \"\$(nom)\" = nabaztag ]" "premier démarrage : DietPi démarré, nom pas touché"
+# Coupé après dietpi.txt, avant le nom du système (ancienne version de l'ordre) : la relance
+# reconnaît son nom dans dietpi.txt et donne le nom au système.
+lapin_pd nabaztag-664
+mkdir -p "$R/var/lib/nabz" && echo '{"id": "6646"}' > "$R/var/lib/nabz/wifi.json"
+verifie "premier && [ \"\$(nom)\" = nabaztag-664 ] && grep -qx nabaztag-664 \$R/etc/hostname && grep -qx '127.0.1.1 nabaztag-664' \$R/etc/hosts" \
+  "premier démarrage interrompu après dietpi.txt : nom donné au système à la relance"
+# Clés : tout généré, marque posée ; un second passage ne refait rien ; interrompu (certificat
+# sans sa clé ou l'inverse, clé de l'interface vide), il finit le travail ; un échec ne pose
+# pas la marque.
+lapin_pd nabaztag
+verifie "premier && [ -s \$R/etc/pynab/secret_key ] && [ \$(ls \$R/etc/dropbear | wc -l) = 3 ] && [ -s \$R/etc/ssl/certs/ssl-cert-snakeoil.pem ] && [ -s \$R/var/lib/nabz/premier-demarrage ] && grep -qx 'chown root:nabweb .*secret_key.nouveau' \$R/appels" \
+  "premier démarrage : clé de l interface (nabz-cle-secrete), clés SSH, certificat, marque"
+cles > "$t/pd/avant"
+verifie "premier && cles | cmp -s - \$t/pd/avant && [ \$(grep -c make-ssl-cert \$R/appels) = 1 ]" \
+  "premier démarrage : second passage, rien de refait"
+rm "$R/etc/ssl/certs/ssl-cert-snakeoil.pem" "$R/var/lib/nabz/premier-demarrage"
+: > "$R/etc/pynab/secret_key"
+: > "$R/etc/dropbear/dropbear_rsa_host_key"
+verifie "premier && grep -qx 'make-ssl-cert generate-default-snakeoil --force-overwrite' \$R/appels && [ -s \$R/etc/ssl/certs/ssl-cert-snakeoil.pem ] && [ -s \$R/etc/pynab/secret_key ] && [ -s \$R/etc/dropbear/dropbear_rsa_host_key ] && [ -s \$R/var/lib/nabz/premier-demarrage ]" \
+  "premier démarrage interrompu (certificat sans clé, clé de l interface et clé SSH vides) : fini"
+rm "$R/etc/ssl/private/ssl-cert-snakeoil.key" "$R/var/lib/nabz/premier-demarrage"
+touch "$R/make-ssl-cert-en-panne"
+refuse "premier" "premier démarrage : make-ssl-cert en panne, code non nul"
+verifie "[ ! -e \$R/var/lib/nabz/premier-demarrage ]" "premier démarrage : en panne, pas de marque"
+
+# nabweb-ssh à blanc (faux chown, chpasswd) : comptes root, dietpi et pi ; clés listées sans
+# doublon ; ajout et retrait pour chaque compte ; .ssh ou authorized_keys en lien symbolique
+# refusé (jamais d'écriture ailleurs) et pas lu.
+rm -rf "$t/ssh" && mkdir -p "$t/ssh/outils"
+R=$t/ssh/racine
+printf '#!/bin/sh\necho "chown $*" >> "$NABZ_ESSAI_RACINE/appels"\n' > "$t/ssh/outils/chown"
+printf '#!/bin/sh\ncat >> "$NABZ_ESSAI_RACINE/chpasswd"\n' > "$t/ssh/outils/chpasswd"
+chmod 755 "$t/ssh/outils"/*
+lapin_ssh() {
+  rm -rf "$R"
+  mkdir -p "$R/etc" "$R/root" "$R/home/dietpi" "$R/home/pi" "$R/ailleurs"
+  printf 'root:x:0:0::/root:/bin/sh\ndietpi:x:1000:1000::/home/dietpi:/bin/sh\npi:x:1001:1001::/home/pi:/bin/sh\n' > "$R/etc/passwd"
+}
+ssh_outil() { NABZ_ESSAI_RACINE=$R NABZ_ESSAI_PATH=$t/ssh/outils sh /depot/nabz-rs/nabweb-rs/nabweb-ssh "$@"; }
+cle_a="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA camille@portable"
+lapin_ssh
+verifie "echo 'Carottes du jardin' | ssh_outil mot-de-passe >/dev/null && [ \"\$(cat \$R/chpasswd | tr '\n' ' ')\" = 'root:Carottes du jardin dietpi:Carottes du jardin pi:Carottes du jardin ' ]" \
+  "nabweb-ssh mot-de-passe : root, dietpi et pi"
+verifie "echo '$cle_a' | ssh_outil ajouter-cle >/dev/null && echo '$cle_a' | ssh_outil ajouter-cle >/dev/null && [ \"\$(cat \$R/root/.ssh/authorized_keys \$R/home/dietpi/.ssh/authorized_keys \$R/home/pi/.ssh/authorized_keys | uniq -c | tr -s ' ')\" = ' 3 $cle_a' ]" \
+  "nabweb-ssh ajouter-cle : pour chaque compte, une seule fois"
+echo 'command="x" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB' >> "$R/root/.ssh/authorized_keys"
+echo '# un commentaire' >> "$R/home/pi/.ssh/authorized_keys"
+verifie "[ \"\$(ssh_outil cles | wc -l)\" = 2 ] && ssh_outil cles | grep -qx '$cle_a' && ssh_outil cles | grep -q '^command='" \
+  "nabweb-ssh cles : les lignes de tous les comptes, sans doublon ni commentaire"
+verifie "echo AAAAC3NzaC1lZDI1NTE5AAAAIA | ssh_outil retirer-cle >/dev/null && ! grep -rq camille \$R/root/.ssh \$R/home && grep -q '^command=' \$R/root/.ssh/authorized_keys && [ -z \"\$(find \$R -name 'authorized_keys.*')\" ]" \
+  "nabweb-ssh retirer-cle : retirée partout, les autres lignes gardées, pas de fichier temporaire laissé"
+lapin_ssh
+: > "$R/ailleurs/cible"
+ln -s ../../ailleurs "$R/home/dietpi/.ssh"
+refuse "echo '$cle_a' | ssh_outil ajouter-cle 2>/dev/null" "nabweb-ssh ajouter-cle : .ssh en lien symbolique refusé"
+verifie "[ ! -s \$R/ailleurs/cible ] && [ ! -e \$R/ailleurs/authorized_keys ]" \
+  "nabweb-ssh : rien écrit au bout du lien"
+lapin_ssh
+mkdir -p "$R/home/pi/.ssh"
+echo "$cle_a" > "$R/ailleurs/cles"
+ln -s ../../../ailleurs/cles "$R/home/pi/.ssh/authorized_keys"
+refuse "echo AAAAC3NzaC1lZDI1NTE5AAAAIA | ssh_outil retirer-cle 2>/dev/null" \
+  "nabweb-ssh retirer-cle : authorized_keys en lien symbolique refusé"
+verifie "grep -q camille \$R/ailleurs/cles && [ -z \"\$(ssh_outil cles)\" ]" \
+  "nabweb-ssh : fichier au bout du lien intact, et pas lu par cles"
 
 # export-public.sh : un faux dépôt ; un .chor binaire avec une adresse privée fait échouer.
 d=$t/exporte

@@ -15,6 +15,10 @@ pub const TIMEZONE_TOOL: &str = "/usr/local/sbin/nabweb-timezone";
 /// never the password itself (`nabweb-password`, System page). Its rule is
 /// `nabweb-password.sudoers`, installed by `bascule.sh installer`.
 pub const PASSWORD_TOOL: &str = "/usr/local/sbin/nabweb-password";
+/// Advanced access (System page): the password of root and dietpi, the
+/// public SSH keys, read on the standard input of `nabweb-ssh` (its rule,
+/// `nabweb-ssh.sudoers`, names the four actions).
+pub const SSH_TOOL: &str = "/usr/local/sbin/nabweb-ssh";
 /// nabz reads the settings of all its services again on SIGUSR1.
 pub const RELOAD: [&str; 5] = [
     "/bin/systemctl",

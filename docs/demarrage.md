@@ -26,11 +26,16 @@ Selon les cartes, le lapin a un lecteur NFC (st25r391x, carte TagTagTag) ou un l
 
 1. si l'un des deux pilotes a trouvé son lecteur, rien à faire ;
 2. sinon, le lapin regarde quel lecteur répond sur le bus de la carte ;
-3. il active le bon pilote dans `/boot/config.txt` et met l'autre en commentaire ;
-4. il redémarre (LED bleues) pour charger le bon pilote.
+3. il active le bon pilote dans `config.txt` et met l'autre en commentaire
+   (`/boot/firmware/config.txt` sous Debian 13 Trixie, `/boot/config.txt` sous Raspbian 11) ;
+4. il redémarre (LED bleues) pour charger le bon pilote ; pas tant que DietPi s'installe
+   (`/boot/dietpi/.install_stage` présent et différent de `2`), qu'un redémarrage couperait :
+   avec l'image de nabz, le redémarrage est alors reporté à la fin de l'installation
+   (`nabz-suivi-installation`, qui redémarre une seule fois : DietPi lui-même ne redémarre
+   pas à la fin), sinon le bon pilote sert au redémarrage suivant.
 
 Cela n'arrive qu'une fois, par exemple après un changement de carte. Une copie de l'ancien
-fichier est gardée dans `/boot/config.txt.nabz-bak`, et le nouveau est écrit de façon à ne
+fichier est gardée à côté, dans `config.txt.nabz-bak`, et le nouveau est écrit de façon à ne
 jamais laisser un fichier à moitié écrit, même en cas de coupure.
 
 Différence avec pynab : quand la ligne du bon pilote manque, l'autre est aussi mise en

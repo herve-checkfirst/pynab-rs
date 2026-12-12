@@ -256,11 +256,7 @@ pub async fn voice_enrolled(db: &Client) -> Result<bool, AppError> {
 }
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabbirthdayd_config (id, times) VALUES (1, '09:00') ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabbirthdayd_config").await?;
     Ok(())
 }
 

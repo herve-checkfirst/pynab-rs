@@ -5,6 +5,7 @@
 {% if let Some(failure) = failure %}<p class="error">{{ failure }}</p>{% endif %}
 {% if let Some(error) = form_error %}<p class="error">{{ error }}</p>{% endif %}
 <p>{{ t.intro }}</p>
+<p class="note">{{ t.band }}</p>
 <form method="post" action="/connect">
 <section>
 <h2>{{ t.choose }}</h2>
@@ -18,12 +19,13 @@
 {% endfor %}
 </section>
 <section>
-<label for="hidden">{{ t.hidden }}</label>
-<input type="text" id="hidden" name="hidden" value="{{ hidden }}" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
-<p class="help">{{ t.hidden_help }}</p>
 <label for="password">{{ t.password }}</label>
-<input type="password" id="password" name="password" maxlength="64" autocomplete="off">
+<input type="password" id="password" name="password" maxlength="64" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+<label class="show"><input type="checkbox" onchange="document.getElementById('password').type = this.checked ? 'text' : 'password'">{{ t.show_password }}</label>
 <p class="help">{{ t.password_help }}</p>
+<label for="hidden">{{ t.hidden }}</label>
+<input type="text" id="hidden" name="hidden" value="{{ hidden }}" maxlength="32" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+<p class="help">{{ t.hidden_help }}</p>
 <button type="submit">{{ t.connect }}</button>
 </section>
 </form>

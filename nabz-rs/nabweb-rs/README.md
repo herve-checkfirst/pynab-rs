@@ -23,7 +23,7 @@ balises, appels JavaScript et pièges de l'interface Django (état de Django, ga
 | Gabarits | askama 0.16, compilés dans le binaire, dans `templates/` : ports des gabarits Django. |
 | Base | Le schéma appartient à nabweb-rs : `nabweb-rs migrate` (voir « Schéma de la base »). Sans ORM : tokio-postgres, une connexion ouverte au premier besoin et rouverte si PostgreSQL redémarre. Les singletons de Django (`Config.load()`) sont la ligne `id = 1`, créée avec les valeurs par défaut du modèle, répétées dans le code. |
 | Traductions | Les `.po` français, dans `locale/<application>/fr_FR/LC_MESSAGES/` : ceux des applications Django, déplacés ici sans changement, lus **à la compilation** (`build.rs`, `src/po.rs`) et fusionnés comme Django (la première application d'`INSTALLED_APPS` qui traduit gagne), plus `locale/nabweb-rs/fr_FR/LC_MESSAGES/nabweb-rs.po` pour les textes nouveaux. Sans traduction : l'anglais. Langue : celle du lapin (`nabd_config.locale`), comme le middleware de Django. |
-| Connexion | Nouvelle (Django n'en avait pas) : mot de passe, empreinte Argon2id dans `/etc/pynab/nabweb-password` (root:nabweb 0640), réglé par `nabweb-rs password`. Session : cookie signé (HMAC-SHA256, clé `/etc/pynab/secret_key` de Django), `HttpOnly`, `SameSite=Strict`, 30 jours, rien sur le serveur ; changer le mot de passe ferme toutes les sessions. |
+| Connexion | Nouvelle (Django n'en avait pas) : mot de passe facultatif (sans lui, l'interface est ouverte, comme avec pynab), empreinte Argon2id dans `/etc/pynab/nabweb-password` (root:nabweb 0640), réglé depuis la page Système ou par `nabweb-rs password`. Session : cookie signé (HMAC-SHA256, clé `/etc/pynab/secret_key` de Django), `HttpOnly`, `SameSite=Strict`, 30 jours, rien sur le serveur ; changer le mot de passe ferme toutes les sessions. |
 | CSRF | Jeton dérivé de la session, envoyé comme avec Django (champ `csrfmiddlewaretoken` ou en-tête `X-CSRFToken`, lu dans `<meta name="csrf-token">` par `static/nabweb/nabz/nabz.js`). En plus, toute requête qui modifie (POST, PUT…) dont l'en-tête `Origin` n'est pas l'adresse du lapin est refusée. |
 | Fonctionnement | Comme nabweb : utilisateur `nabweb`, socket `/run/nabweb.sock` de `nabweb.socket` (www-data:nabweb 0660 : seuls nginx et le groupe nabweb s'y connectent ; activation `LISTEN_FDS`), arrêt après `NABWEB_IDLE_EXIT_S` secondes sans requête (systemd garde la socket), actions privilégiées par `sudo -n` avec les règles de `nabweb.sudoers` (mêmes commandes ; celle du volume est dans
 `nabweb-volume.sudoers`, posée seulement si `/usr/local/sbin/nabz-volume` appartient à root), demandes à nabd sur `127.0.0.1:10543`, mêmes messages d'erreur que `nabcommon/services.py`. Unité : `nabweb.service` de ce dossier. |
@@ -46,8 +46,10 @@ Pages sans connexion :
   modifications) ; 204 et la langue du lapin (en-tête `X-Nabz-Locale`) si la requête porte une
   session, 401 sinon. Voir « Applications tierces » ci-dessous.
 
-Sans mot de passe enregistré, aucune page n'est accessible : la page de connexion indique la
-commande à lancer. C'est voulu (pas de premier mot de passe depuis le réseau).
+Sans mot de passe enregistré (fichier absent ou vide), l'interface est ouverte, comme avec
+pynab : toute requête reçoit une session sans connexion. Le mot de passe est facultatif ; il se
+choisit ou se retire sur la page Système (voir ci-dessous). Si le fichier existe mais ne se lit
+pas, aucune page n'est servie.
 
 ### Changer le mot de passe
 
@@ -61,6 +63,11 @@ actuel faux retient les essais suivants une seconde, comme la connexion. Deux ch
 même temps passent l'un après l'autre : le second vérifie son mot de passe actuel contre le
 nouveau. Le changement ferme toutes les sessions : la page de
 connexion s'ouvre, avec un message.
+
+**Retirer le mot de passe** (même formulaire, `remove=true`, avec le mot de passe actuel) fait
+écrire un fichier vide par le même outil : l'interface redevient ouverte, comme avec pynab. Sous
+la sauvegarde, le conseil de changer le mot de passe si l'archive se perd ne paraît que s'il y
+en a un.
 
 nabweb-rs (utilisateur `nabweb`) ne peut pas écrire dans `/etc/pynab` : il calcule le hash
 Argon2id du nouveau mot de passe et le passe, **sur l'entrée standard**, à l'outil
@@ -96,9 +103,10 @@ vérifie la règle.
 | `src/fetch.rs` | Le téléchargement d'une publication : HTTPS seulement, adresses du lapin, du lien local et (sauf réglage) du réseau local refusées. |
 | `src/appli_tool.rs` | L'outil root `nabweb-rs appli-tool` (lancé par `nabweb-appli`) : démarrer, arrêter, installer, désinstaller, remettre en ordre, SSH, réglages. |
 | `src/ssh.rs` | Le serveur SSH du lapin : unités cherchées, connexions ouvertes (ligne et outil). |
+| `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | La section « Accès avancé (SSH) » de la page Système, repliée : mot de passe de root et de dietpi, clés publiques. L'outil root `nabweb-ssh` (installé dans `/usr/local/sbin`, quatre actions permises par sa règle sudo) lit tout sur son entrée standard et revérifie la forme ; rien n'est journalisé. Avec un mot de passe sur l'interface, il est redemandé. |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone), `warren` (ligne Garenne). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone), `warren` (ligne Garenne). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
@@ -186,7 +194,8 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   avec la liste des migrations Django appliquées, `migrations/django_migrations.txt`.
   `migrations/reference-pynab.sql` est un instantané figé de la base qu'elles créaient sur un
   lapin (schéma et lignes ; fabrication en tête du fichier) : `test-web.sh` le charge et
-  vérifie que `nabweb-rs migrate` sur une base vide donne le même schéma (pg_dump normalisés
+  vérifie que `nabweb-rs migrate` sur une base vide donne le même schéma, aux valeurs par
+  défaut des réglages près (pg_dump normalisés
   par `migrations/normaliser-schema.sh`), hors des tables propres à nabz, dont il vérifie la
   présence à part ; un test de `src/migrate.rs` vérifie que `django_migrations.txt` et les
   lignes de `django_migrations` de l'instantané s'accordent ;
@@ -196,22 +205,38 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabpodcastd_config`, avec sa ligne unique, et `nabpodcastd_feed`), `0005_presence.sql` (tables
   `nabpresenced_config`, avec sa ligne unique, et `nabpresenced_phone`), `0006_warren.sql` (tables
   `nabwarrend_config`, avec sa ligne unique, `nabwarrend_member`, `nabwarrend_human` et
-  `nabwarrend_relay`, avec trois relais par défaut), tables nommées
+  `nabwarrend_relay`, avec trois relais par défaut), `0007_settings.sql` (nom `settings` : les
+  valeurs par défaut des réglages de chaque service, en base (`ALTER COLUMN … SET DEFAULT`),
+  celles des modèles de pynab ou de nabz pour ses propres services, et la ligne `id = 1` ;
+  `ON CONFLICT DO NOTHING` : un lapin qui a déjà ses lignes les garde), tables nommées
   `<app>_<modèle>` comme celles de Django ;
+- chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
+  sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
+  changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant
+  la 1.5, qui notait les réglages en 0006, le numéro de la Garenne : il se répare à la main).
+  `nabweb-rs migrate --check` dit ce qui serait fait, avec les mêmes refus : `nabz-upgrade` le
+  demande à la nouvelle version avant de l'installer. Il joue les migrations dans une
+  transaction annulée à la fin : rien n'est changé, mais leurs verrous sont pris le temps du
+  contrôle (une table dont un service se sert le fait attendre, 30 s au plus). Codes de sortie
+  de `migrate` et de `migrate --check` : 0 fait (ou rien à faire), **3** base refusée (elle le
+  sera encore demain : un numéro qui porte une autre migration, une base de Django incomplète,
+  une base inconnue), 1 toute autre erreur (PostgreSQL injoignable, verrou attendu trop
+  longtemps… : à réessayer plus tard). Des tests Postgres mènent au même schéma une base neuve,
+  une base de pynab et une base de la 1.4.0 ;
 - **adoption** d'une base existante (un lapin installé avec Django) : sans `nabz_migrations`
   (ou si elle est vide), si `django_migrations` contient toutes les migrations de la liste,
-  `0001_django` est notée appliquée (`adopted = true`) sans rien toucher, puis les migrations
+  `0001_django` est notée appliquée (`adopted = true`) sans la jouer, puis les migrations
   suivantes sont appliquées, dans la même transaction ; s'il en manque, `migrate` refuse et les
   nomme (lancer d'abord `manage.py migrate` de Django) ; des migrations Django inconnues de
   la liste sont signalées et ignorées. Une base qui a des tables mais aucune des deux tables
   de suivi est refusée ;
 - les tables `django_*` et `auth_*` restent ;
-- pas de données : les migrations Django n'en insèrent aucune, et les lignes de réglages (`id =
-  1`) sont créées (sauf celles de `nabpodcastd_config`, `nabpresenced_config` et `nabwarrend_config`, créées
-  par leur migration) avec leurs valeurs par défaut à la première lecture, par nabweb-rs ; nabz et
-  nabd-rs font sans (valeurs par défaut quand la ligne manque). Une base neuve marche donc telle
-  quelle ;
-- une nouvelle migration : `migrations/0007_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
+- les migrations Django n'insèrent aucune donnée ; les lignes de réglages (`id = 1`) viennent
+  de `0007_settings` (et de leur propre migration pour `nabpodcastd_config`,
+  `nabpresenced_config` et `nabwarrend_config`) ; nabweb-rs recrée à la première lecture celle
+  qui manque, par `INSERT … (id) VALUES (1)` : les valeurs par défaut ne sont qu'en base. Une
+  base neuve marche donc telle quelle ;
+- une nouvelle migration : `migrations/0008_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
   (`src/migrate.rs`). Les migrations ne reviennent pas en arrière : un retour à une version
   précédente du lapin garde le schéma, elles doivent donc rester compatibles avec la version
   d'avant (ajouts plutôt que suppressions).
@@ -223,7 +248,11 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
 
 ## Différences voulues avec Django
 
-- Connexion par mot de passe, contrôle de l'en-tête `Origin`.
+- Connexion par mot de passe facultatif, contrôle de l'en-tête `Origin`.
+- Contrôle de l'en-tête `Host` (comme `ALLOWED_HOSTS` de Django) : seuls le nom du lapin,
+  ce nom suivi de `.local`, `localhost` et une adresse IP sont acceptés ; sinon 400 et un
+  message qui dit d'ouvrir l'interface au nom en `.local` ou à l'adresse IP. Cela ferme la porte
+  aux pages d'autres sites qui feraient passer leur nom pour celui du lapin (DNS rebinding).
 - Ligne Horloge : une heure invalide (hors `HH:MM`, 0-23, 0-59) répond 400 sans rien
   enregistrer (Django enregistrait n'importe quel nombre, ou répondait 500) ; sans
   `/etc/timezone`, la ligne s'affiche quand même. L'enregistrement n'écrit plus
@@ -334,7 +363,8 @@ Nouveau, sans équivalent Django :
 | Chorégraphies | `/choreographies/` GET (menu) et ses routes JSON : `/choreographies/preview`, `/choreographies/stop` POST ; `/choreographies/usages` GET, PUT ; `/choreographies/library` GET ; `/choreographies/library/<nom>` GET, PUT, DELETE ; `/choreographies/library/<nom>/chor` GET ; `/choreographies/library/<nom>/rename` POST ; `/nabchor/rfid-data` GET, POST : voir « Chorégraphies » ci-dessous |
 | nabblockly | `/nabblockly/settings` GET (ligne de la page Connexions) ; POST `action=start|stop|restart` (formulaire, jeton CSRF) : voir « nabblockly » ci-dessous |
 | Applications tierces | `/services/applis/<nom>` GET (une ligne par manifeste : page Services, rubrique Jeux et surprises, pour les applications livrées avec nabz ; page Connexions pour celles installées depuis une adresse) ; POST `action=start\|stop\|uninstall\|confirm-uninstall\|cancel` (formulaire, jeton CSRF) ; `/services/externes` GET, POST `action=allow-install-from-address\|forbid-install-from-address\|allow-private-addresses\|forbid-private-addresses\|check\|install\|cancel` (ligne « Installer depuis une adresse », page Connexions ; mot de passe redemandé pour autoriser et installer) ; `/session` (pour nginx) : voir « Applications tierces » ci-dessous |
-| SSH | `/system-info/ssh` GET (ligne de la page Système, section Accès), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) |
+| SSH | `/system-info/ssh` GET (ligne de la page Système, section Accès), POST `action=enable\|disable\|confirm-disable\|cancel` (mot de passe redemandé pour activer) ; `/system-info/ssh-password` POST (mot de passe de root et de dietpi), `/system-info/ssh-key` POST (ajouter une clé publique), `/system-info/ssh-key/remove` POST (la retirer) : section « Accès avancé (SSH) », mot de passe de l'interface redemandé s'il y en a un |
+| Installation de DietPi | `/install/status` GET : `{"status": "installing"}` tant que la première installation de DietPi tourne, puis `{"status": "done"}` (mêmes mots que `/upgrade/status`) ; le bandeau de chaque page le suit (`nabz.js`) |
 | Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
 | Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles), pour la page Lapin ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
@@ -658,15 +688,17 @@ nabweb-rs/test-nginx.sh                                        # site nginx des 
 ./test-armv6.sh                                                # binaires ARMv6 sous qemu (arm1176)
 ```
 
-`test-web.sh` (Docker, images épinglées) crée deux PostgreSQL jetables, 15 et 13 (celui du
-lapin), et charge dans chacun la base de référence `migrations/reference-pynab.sql` (voir
-« Schéma de la base ») ; il lance sur PostgreSQL 15 les tests Rust marqués `#[ignore]` (ceux qui
-demandent la base : ceux de nabweb-rs, et ceux de nabz dont le nom contient `postgres`, voir
-`nabz-rs/src/testdb.rs`), puis joue `nabweb-rs migrate` sur les deux (base neuve, puis adoption
-de la base de référence). Les pages sont testées en Rust (faux nabd, faux `nabz-upgrade`) ;
-jusqu'à la 0.1.1, `parite.py` les comparait aussi à celles de Django. Les appels aux services de
-l'Internet (Météo-France, Mastodon, Telegram, serveur de messages) sont testés avec de faux
-serveurs. Toute page portée y ajoute ses lignes.
+`test-web.sh` (Docker, images épinglées) crée trois PostgreSQL jetables, 17 (celui de l'image de
+carte SD), 15 et 13 (celui du lapin sous Raspbian 11), et charge dans chacun la base de
+référence `migrations/reference-pynab.sql` (voir « Schéma de la base ») ; il lance sur
+PostgreSQL 17 et 15 les tests Rust marqués `#[ignore]` (ceux qui demandent la base : ceux de
+nabweb-rs, dont les cartes sur leur base migrée `nabweb_cards`, et ceux de nabz dont le nom
+contient `postgres`, voir `nabz-rs/src/testdb.rs`), puis
+joue `nabweb-rs migrate` sur les trois (base neuve, puis adoption de la base de référence). Les
+pages sont testées en Rust (faux nabd, faux `nabz-upgrade`) ; jusqu'à la 0.1.1, `parite.py` les
+comparait aussi à celles de Django. Les appels aux services de l'Internet (Météo-France,
+Mastodon, Telegram, serveur de messages) sont testés avec de faux serveurs. Toute page portée y
+ajoute ses lignes.
 
 En développement, sans systemd :
 

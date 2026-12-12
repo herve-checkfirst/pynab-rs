@@ -17,7 +17,7 @@ deux sont indépendants.
 
 ## Activer la Garenne
 
-Page **Services**, famille **Messages**, ligne **Garenne** : l'interrupteur de la ligne
+Page **Services**, rubrique **Messages**, ligne **Garenne** : l'interrupteur de la ligne
 l'active (elle est arrêtée par défaut). Au premier démarrage, le lapin se crée sa **clé Nostr**,
 gardée sur sa carte SD (voir [Vie privée et sécurité](#vie-privée-et-sécurité)). Le lapin n'a pas
 d'horloge à lui : tant qu'il n'a pas l'heure du réseau, la ligne affiche « En attente de l'heure »
@@ -68,10 +68,16 @@ le son d'adieu au départ d'un lapin.
 ## Les personnes autorisées à écrire au lapin
 
 Dans la section **Personnes autorisées à écrire au lapin**, ajoutez un nom et la clé publique
-Nostr de la personne (`npub1…`), telle que l'affiche son application Nostr. La ligne montre la
-clé publique du lapin, à laquelle elle écrira, en message privé (NIP-17 : Amethyst,
-0xchat, Primal, Coracle…). Damus envoie encore l'ancien format (NIP-04) : ses messages ne
-arrivent pas.
+Nostr de la personne (`npub1…`), telle que l'affiche son application Nostr. En haut de la ligne,
+la **Clé du lapin** (`npub1…`, bouton **Copier**) : c'est à elle que la personne écrit, en
+message privé, depuis Amethyst, 0xchat, Primal, Coracle… (NIP-17) ou **Damus** (qui envoie
+encore l'ancien format NIP-04, pris en charge lui aussi). Dès qu'une personne est autorisée, le
+lapin publie un profil (son nom, « Nabaztag (nabz) », sans image) et la liste de ses relais :
+l'application le trouve et affiche son nom.
+
+Damus envoie ses messages NIP-04 **à ses propres relais** : le lapin doit en avoir au moins un en
+commun avec la personne (`wss://nos.lol` est dans les relais par défaut des deux). Les applications
+NIP-17 récentes écrivent aux relais de messages que le lapin publie (NIP-17, kind 10050).
 
 Ce que le lapin fait d'un message :
 
@@ -85,8 +91,8 @@ y être inscrit, et le texte va à ce serveur pour être dit. Les messages d'une
 pas dans la liste sont ignorés, de même qu'un message de plus de dix minutes, ou écrit avant le
 démarrage du service : un lapin rallumé ne répète pas ce qu'il a déjà dit. Une personne peut
 envoyer six messages par minute ; les textes sont lus l'un après l'autre (quatre en attente au
-plus, les suivants ne sont pas lus). Les anciens messages privés (NIP-04) ne sont pas pris en
-charge.
+plus, les suivants ne sont pas lus). Mêmes règles pour les messages NIP-04 (Damus) ; ceux des
+autres sont écartés dès leur arrivée, sans calcul.
 
 ## Les relais
 
@@ -105,6 +111,14 @@ pas. Un relais perdu est rappelé de lui-même, de plus en plus espacé (jusqu'�
   dernier état de chaque lapin (chiffré, gardé par le relais) et l'adresse IP du lapin.
   **Jamais** la position des oreilles, les noms ni les textes, chiffrés pour chaque destinataire
   (NIP-44).
+- **Les messages NIP-04 (Damus)** montrent aux relais, en clair, qui écrit au lapin et quand
+  (NIP-17 le cache derrière une clé jetable) ; leur texte reste chiffré. Le lapin demande aux
+  relais les messages NIP-04 qui lui sont adressés, sans nommer les personnes de la liste : un
+  relais ne voit que celles qui lui écrivent vraiment, là où elles écrivent.
+- **Le profil public** du lapin (kind 0) et ses listes de relais (kinds 10002 et 10050), publiés
+  seulement tant qu'une personne est autorisée (repris, vides, ensuite), disent qu'il s'agit d'un
+  Nabaztag, son nom et ses relais publics : jamais les membres de la famille, jamais un relais de
+  la maison (`ws://`, adresse privée, nom en `.lan` ou `.local`).
 - **Ce que voit la famille** : le nom et les oreilles de chaque lapin.
 - **La clé du lapin** est dans `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, lisible par nabz
   seul. Elle est dans les [sauvegardes](nabzctl.md) (à garder privées), jamais en base ni dans

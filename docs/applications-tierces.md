@@ -13,7 +13,7 @@ les applications tierces s'appellent **applis** (`/opt/nabz/applis`, `/applis/<n
 `nabz-appli-<nom>`).
 
 Elles suivent toutes le même contrat, décrit ici : un manifeste, des unités systemd sans droits,
-une page servie par nginx derrière le mot de passe de l'interface, une ligne générique sur la
+une page servie par nginx derrière la même connexion que l'interface, une ligne générique sur la
 page Services (ou Connexions pour celles installées depuis une adresse). NabBlockly, plus
 ancien, n'y est pas encore passé : il garde sa propre ligne (page Connexions) et son port 8080.
 
@@ -85,8 +85,8 @@ sert à en installer : voir [Installer depuis une adresse](#installer-depuis-une
 mise à jour coupée en route (courant) laisse une ligne « pas entièrement installée » : le
 redémarrage du lapin remet la version d'avant ; on peut aussi la désinstaller.
 
-Sa page demande le même mot de passe que l'interface : sans session ouverte, on arrive sur la
-page de connexion.
+Sa page s'ouvre comme l'interface : librement si l'interface n'a pas de mot de passe, sinon
+après la connexion (sans session ouverte, on arrive sur la page de connexion).
 
 ## Le contrat
 
@@ -128,7 +128,7 @@ Une page :
 ```json
 {
   "title": {"fr": "Sudoku", "en": "Sudoku"},
-  "description": {"fr": "Des grilles à solution unique…", "en": "Grids with a single solution…"},
+  "description": {"fr": "Des grilles sur trois niveaux…", "en": "Grids on three levels…"},
   "version": "1.0.0"
 }
 ```
@@ -156,7 +156,7 @@ quel (sans `homepage` ni `web`, facultatifs) :
 | Champ | Règle |
 |---|---|
 | `title` | Nom affiché, en français (`fr`) et en anglais (`en`), 1 à 40 caractères chacun, sans caractère de contrôle ni caractère invisible de mise en forme (catégorie Unicode Cf : espaces de largeur nulle, sens du texte…). |
-| `description` | Une ou deux phrases, en français et en anglais, 1 à 400 caractères chacune, mêmes caractères interdits (pas de retour à la ligne). |
+| `description` | Une ou deux phrases, en français et en anglais, 1 à 400 caractères chacune, mêmes caractères interdits (pas de retour à la ligne). Courte de préférence : elle s'affiche aussi dans la ligne de la page Services, où une longue est coupée. |
 | `version` | 1 à 20 caractères parmi chiffres, lettres ASCII, `.`, `+`, `-` ; pour une mise à jour depuis une adresse, `MAJEUR.MINEUR.CORRECTIF` (semver) plus récente que l'installée. Pour une application de ce dépôt, celle de sa crate (un test le vérifie). |
 | `type` | Facultatif : `"page"` (sans le champ, comme avant la 1.2.0) ou `"service"`. Installée depuis une adresse : `"service"`, obligatoire. |
 | `web` | Facultatif, pour un service livré avec nabz seulement : `true` s'il a une page web (sa socket, comme une page). Refusé pour une page, qui en a toujours une, et pour une application installée depuis une adresse. |
@@ -555,8 +555,9 @@ Sur la page **Connexions**, la dernière ligne, **Installer depuis une adresse**
    refusé tant que PostgreSQL fait confiance à toute connexion locale (voir
    [PostgreSQL](#postgresql--passer-en--peer-)), comme chaque installation et chaque démarrage d'une
    application installée depuis une adresse. Avant d'autoriser : changer le mot de passe root du
-   lapin (celui de DietPi par défaut) ou n'accepter en SSH que les clés : un service n'y accède pas,
-   mais tout autre programme du lapin le peut. Les applications déjà installées restent, et on peut
+   lapin (celui de DietPi par défaut), page Système, section
+   [Accès avancé (SSH)](interface-web.md#accès-avancé-ssh) : un service n'atteint pas SSH, mais
+   tout autre programme du lapin le peut. Les applications déjà installées restent, et on peut
    toujours les démarrer, les arrêter, les désinstaller. **Interdire l'installation depuis une
    adresse** remet le réglage.
 2. Coller l'**adresse de la publication** (`https://…`, le dossier qui contient `SHA256SUMS`, ou

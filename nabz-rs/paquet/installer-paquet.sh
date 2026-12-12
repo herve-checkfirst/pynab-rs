@@ -49,9 +49,10 @@
 # encore avant le renommage. /opt/nabz/VERSION est écrit en dernier, après un sync : une
 # version annoncée est une version entièrement posée.
 #
-# La règle sudo du volume (nabweb-volume) n'est posée que si l'outil /usr/local/sbin/nabz-volume
-# (tagtagtag-mixerd, hors de ce dépôt) existe, appartient à root et n'est modifiable que par
-# root, son dossier aussi ; sinon elle est retirée.
+# L'outil du volume /usr/local/sbin/nabz-volume (paquet/nabz-volume : règle le volume par
+# tagtagtag-mixerd) est posé seulement s'il manque : un lapin qui a le sien le garde. La règle
+# sudo du volume (nabweb-volume) n'est posée que si cet outil existe, appartient à root et n'est
+# modifiable que par root, son dossier aussi ; sinon elle est retirée.
 #
 # nabz-bt (présence Bluetooth, ligne Accueil par le téléphone) : binaire, unités (socket et
 # service) et /opt/nabz/share/nabz-bt (activer-bluetooth.sh et sa règle udev). Rien n'est activé
@@ -380,7 +381,9 @@ FIN
 }
 
 # Une ligne par fichier de l'archive : source (dans l'archive), destination, droits, et
-# « si-absente » pour un fichier posé seulement s'il n'existe pas. Les fichiers statiques, le
+# « si-absente » pour un fichier posé seulement s'il n'existe pas. Les crochets du noyau
+# nabz-pilotes (sous Trixie) sont des liens vers share/nabz-pilotes, posés par install.sh : rien
+# à faire ici. Les fichiers statiques, le
 # modèle, la clé publique, share/nabz-wifi, share/applis et les applications tierces sont des
 # dossiers, remplacés en entier. VERSION n'y est pas : il est posé à part, en dernier. Le modèle des
 # commandes vocales (share/kws) est facultatif : absent de l'archive, celui du lapin est gardé
@@ -393,6 +396,7 @@ destinations() {
   echo "share/nabz-upgrade /opt/nabz/share/nabz-upgrade -"
   echo "share/nabz-wifi /opt/nabz/share/nabz-wifi -"
   echo "share/nabz-bt /opt/nabz/share/nabz-bt -"
+  echo "share/nabz-pilotes /opt/nabz/share/nabz-pilotes -"
   echo "share/nabz-wifi/nabz-wifi.conf /etc/nabz-wifi.conf 600 si-absente"
   # Le resolv.conf des services tiers (monté par leur unité : sans lui, ils ne démarrent pas).
   echo "share/applis /opt/nabz/share/applis -"
@@ -408,6 +412,9 @@ destinations() {
   # Même nom que le site de pynab, qu'il remplace (un seul default_server).
   echo "nginx/nabz /etc/nginx/sites-enabled/pynab 644"
   for f in "$paquet"/sbin/*; do echo "sbin/${f##*/} /usr/local/sbin/${f##*/} 755"; done
+  # L'outil du volume (tagtagtag-mixerd), posé s'il manque : un lapin qui a le sien le garde.
+  # Avant les règles sudo : celle du volume le demande.
+  echo "share/nabz-volume /usr/local/sbin/nabz-volume 755 si-absente"
   for f in "$paquet"/sudoers/*; do echo "sudoers/${f##*/} /etc/sudoers.d/${f##*/} 440"; done
   # Sons ajoutés depuis l'archive des données (paquet/sons-paquet.txt).
   if [ -d "$paquet/donnees" ]; then

@@ -1,0 +1,19 @@
+# La suite du premier démarrage de DietPi (dietpi-update, dietpi-software, lancés par
+# l'autologin de tty1) attend que le lapin soit sur la box : voir
+# /usr/local/sbin/nabz-attente-reseau (nabz-rs/image/attente-reseau.sh). Rien à faire une fois
+# DietPi installé (.install_stage à 2) : sortie immédiate.
+#
+# Tiré et ordonné par la surcharge getty@tty1.service.d/nabz-attente-reseau.conf (posée par
+# nabz-rs/image/dans-image.sh) : getty@tty1, donc l'autologin, ne démarre qu'après.
+[Unit]
+Description=Nabaztag: DietPi's first run waits for the Wi-Fi (access point Nabaztag-<nnn>)
+# .install_stage passe de -1 à 0 dans dietpi-firstboot.
+After=dietpi-firstboot.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Aussi longtemps qu'il faut : le point d'accès attend quelqu'un.
+TimeoutStartSec=infinity
+ExecStart=/usr/local/sbin/nabz-attente-reseau

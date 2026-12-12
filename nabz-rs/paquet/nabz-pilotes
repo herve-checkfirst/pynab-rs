@@ -1,0 +1,242 @@
+#!/bin/sh
+# Recompile les pilotes de la carte TagTagTag (son wm8960, oreilles, lecteurs NFC st25r391x et
+# RFID cr14) pour un noyau qu'apt installe, sous Debian 13 Trixie (noyau 6, forks de Wulfaz) :
+# le lapin garde ses pilotes après une mise à jour du noyau (plus besoin de le bloquer par
+# apt-mark hold). Sous Raspbian 11 (noyau 5.15, pilotes de pguyot), il n'est pas posé.
+#
+#   nabz-pilotes VERSION [CHEMIN_DE_L_IMAGE]   crochet du noyau (toujours code 0)
+#   nabz-pilotes --strict VERSION              install.sh : code non nul si un pilote échoue
+#   nabz-pilotes --aligner                     mise à jour ou retour arrière de nabz (code 0)
+#   nabz-pilotes --aligner --strict            install.sh : code non nul si un pilote n'est
+#                                              pas au commit ou ne compile pas
+#
+# install.sh le pose deux fois (liens vers /opt/nabz/share/nabz-pilotes/nabz-pilotes : une
+# mise à jour de nabz les met à jour du même coup ; run-parts suit les liens) :
+#  - /etc/kernel/postinst.d/nabz-pilotes, lancé par le paquet de l'image du noyau (arguments :
+#    VERSION CHEMIN_DE_L_IMAGE) ;
+#  - /etc/kernel/header_postinst.d/nabz-pilotes, lancé par le paquet de ses en-têtes (argument :
+#    VERSION).
+# Il faut les deux paquets sur le disque. Le crochet de l'image laisse faire celui des en-têtes
+# tant que le paquet des en-têtes de la même version n'est pas encore configuré, et ne recompile
+# pas si celui des en-têtes l'a fait après le déballage de l'image (marque dans
+# /var/lib/nabz/pilotes).
+#
+# La marque d'un noyau, /var/lib/nabz/pilotes/VERSION, posée quand tous les pilotes ont
+# compilé, contient une ligne « pilote commit » par pilote compilé : --aligner la compare à
+# pilotes.txt.
+#
+# Les pilotes sont ceux de pilotes.txt : celui d'à côté de ce script (paquet, dépôt, copie
+# installée), sinon, lancé par un lien de /etc/kernel, celui de /opt/nabz/share/nabz-pilotes.
+# install.sh les clone dans /opt/<dossier> : un dossier absent est sauté ; un dossier qui n'est
+# pas au commit épinglé, ou dont un fichier suivi par git a changé, est refusé (rien n'y est
+# compilé). Les fichiers non suivis (restes d'une compilation) ne comptent pas.
+#
+# --aligner : après une mise à jour ou un retour arrière (nabz-upgrade, une fois son témoin
+# retiré), ou install.sh (à l'installation, et quand on le relance), pilotes.txt a pu changer.
+# Rien hors de Debian 13 Trixie (pas
+# de crochet du noyau posé par install.sh). Chaque dossier à un autre commit, s'il est propre
+# (aucun fichier suivi modifié), est mis au commit épinglé : celui déjà dans le dépôt local s'il
+# y est (retour arrière au démarrage, sans réseau), sinon par git fetch, à la profondeur 1 ; un
+# dossier modifié à la main est laissé, et signalé ; un pilote ajouté à pilotes.txt est cloné.
+# Puis, si tous sont au commit, les pilotes sont recompilés (en mode --strict) pour chaque
+# noyau installé dont la marque ne porte pas les commits de pilotes.txt : relancé après une
+# coupure ou un échec, il reprend ; relancé sur des pilotes à jour, il ne fait rien. Ils
+# servent au redémarrage suivant.
+#
+# Le lecteur que nabboot (nabd-rs boot) a mis en commentaire dans config.txt (avec ou sans
+# paramètres, fin de ligne Windows comprise) y reste : « make install » le remettrait.
+#
+# apt lance ces crochets avec --exit-on-error : sans --strict, celui-ci sort toujours avec 0,
+# un échec de compilation ne casse jamais une mise à jour. Le journal de chaque noyau est dans
+# /var/lib/nabz/pilotes/compilation-VERSION.log (DietPi garde /var/log en mémoire et le vide).
+# Pour réessayer, en root : /etc/kernel/header_postinst.d/nabz-pilotes VERSION
+#
+# Repris du crochet pynab-drivers de Wulfaz (github.com/Wulfaz/pynab, branche trixie,
+# nabboot/pynab-drivers), qui a porté les pilotes au noyau 6.
+#
+# Pas de set -eu : sans --strict, le crochet va toujours au bout et sort avec 0.
+#
+# Essai à blanc (test-paquet.sh) : hors d'une copie installée (/usr, /opt, /etc),
+# NABZ_ESSAI_RACINE préfixe les chemins et NABZ_ESSAI_PATH passe en tête du PATH
+# (faux make, dpkg-query et git).
+PATH=/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin
+case $0 in /usr/* | /opt/* | /etc/*) RACINE="" ;; *) RACINE=${NABZ_ESSAI_RACINE:-} PATH=${NABZ_ESSAI_PATH:+$NABZ_ESSAI_PATH:}$PATH ;; esac
+export PATH
+strict=0 aligner=0
+if [ "${1:-}" = --aligner ]; then
+  aligner=1
+  shift
+fi
+if [ "${1:-}" = --strict ]; then
+  strict=1
+  shift
+fi
+version=${1:-}
+crochet=$(basename "$(dirname "$0")")
+modules=$RACINE/lib/modules/$version
+etat=$RACINE/var/lib/nabz/pilotes
+marque=$etat/$version
+journal=$etat/compilation-$version.log
+SOURCES=$RACINE/opt
+liste=$(dirname "$0")/pilotes.txt
+[ -f "$liste" ] || liste=$RACINE/opt/nabz/share/nabz-pilotes/pilotes.txt
+# Fin : code 0 pour un crochet, celui de l'échec avec --strict.
+sortir() { # CODE
+  if [ $strict -eq 1 ]; then exit "$1"; fi
+  exit 0
+}
+
+# Les lignes « pilote commit » de pilotes.txt : le contenu de la marque d'un noyau dont tous les
+# pilotes ont compilé.
+commits_de_la_liste() {
+  while read -r pilote _depot commit; do
+    case $pilote in '' | '#'*) continue ;; esac
+    echo "$pilote $commit"
+  done < "$liste"
+}
+
+if [ $aligner -eq 1 ]; then
+  [ -L "$RACINE/etc/kernel/header_postinst.d/nabz-pilotes" ] || exit 0
+  [ -f "$liste" ] || { echo "nabz : liste des pilotes absente ($liste)" >&2; sortir 1; }
+  reessayer="pour réessayer : $0 --aligner"
+  pas_au_commit=0
+  while read -r pilote depot commit; do
+    case $pilote in '' | '#'*) continue ;; esac
+    dossier=$SOURCES/$pilote
+    if [ ! -d "$dossier/.git" ]; then
+      # Ajouté à pilotes.txt après l'installation : cloné comme par install.sh (à côté, puis
+      # renommé).
+      rm -rf "$dossier.nouveau"
+      if git init -q "$dossier.nouveau" &&
+        git -C "$dossier.nouveau" fetch -q --depth 1 "$depot" "$commit" &&
+        git -C "$dossier.nouveau" checkout -q --detach "$commit" &&
+        mv "$dossier.nouveau" "$dossier"; then
+        echo "nabz : pilote $pilote cloné au commit $commit"
+      else
+        rm -rf "$dossier.nouveau"
+        echo "nabz : pilote $pilote pas cloné (réseau ?) ; $reessayer" >&2
+        pas_au_commit=1
+      fi
+      continue
+    fi
+    [ "$(git -C "$dossier" rev-parse HEAD 2>/dev/null)" != "$commit" ] || continue
+    if [ -n "$(git -C "$dossier" status --porcelain --untracked-files=no 2>&1)" ]; then
+      echo "nabz : $dossier modifié à la main, laissé tel quel : pilote $pilote pas mis au" \
+        "commit $commit (le ranger, puis relancer : $0 --aligner)" >&2
+      pas_au_commit=1
+      continue
+    fi
+    # Le commit déjà dans le dépôt local (celui d'avant une mise à jour : retour arrière, au
+    # démarrage, sans réseau) ; sinon, téléchargé.
+    if { git -C "$dossier" cat-file -e "$commit^{commit}" 2>/dev/null ||
+      git -C "$dossier" fetch -q --depth 1 "$depot" "$commit"; } &&
+      git -C "$dossier" checkout -q --detach "$commit"; then
+      echo "nabz : pilote $pilote mis au commit $commit"
+    else
+      echo "nabz : pilote $pilote pas mis au commit $commit (réseau ?) ; $reessayer" >&2
+      pas_au_commit=1
+    fi
+  done < "$liste"
+  # Un pilote pas au commit serait refusé : rien à compiler avant qu'il le soit.
+  [ $pas_au_commit -eq 0 ] || sortir 1
+  attendus=$(commits_de_la_liste)
+  recompiles=0 echecs=0
+  for construction in "$RACINE"/lib/modules/*/build; do
+    noyau=$(basename "$(dirname "$construction")")
+    [ -d "$RACINE/lib/modules/$noyau/kernel" ] || continue
+    [ "$(cat "$etat/$noyau" 2>/dev/null)" != "$attendus" ] || continue
+    if sh "$0" --strict "$noyau"; then
+      recompiles=$((recompiles + 1))
+    else
+      echecs=$((echecs + 1))
+    fi
+  done
+  if [ $echecs -gt 0 ]; then
+    echo "nabz : échec de la recompilation des pilotes pour $echecs noyau(x) (journaux dans" \
+      "$etat) ; $reessayer" >&2
+    sortir 1
+  fi
+  if [ $recompiles -gt 0 ]; then
+    echo "nabz : pilotes recompilés pour $recompiles noyau(x), chargés au prochain redémarrage"
+  fi
+  exit 0
+fi
+
+[ -n "$version" ] || sortir 2
+case $version in */* | .*) sortir 2 ;; esac
+if [ ! -d "$modules/kernel" ]; then
+  # Crochet des en-têtes avant le déballage de l'image : celui de l'image compilera.
+  sortir 0
+fi
+if [ ! -f "$modules/build/Makefile" ]; then
+  echo "nabz : pas d'en-têtes pour le noyau $version, pilotes TagTagTag non recompilés" \
+    "(installer linux-headers-$version, puis lancer /etc/kernel/header_postinst.d/nabz-pilotes $version)" >&2
+  sortir 1
+fi
+if [ ! -f "$liste" ]; then
+  echo "nabz : liste des pilotes absente ($liste), pilotes TagTagTag non recompilés" >&2
+  sortir 1
+fi
+if [ "$crochet" = postinst.d ]; then
+  # Une compilation prend un quart d'heure sur un Pi Zero : une seule par noyau.
+  etat_entetes=$(dpkg-query -W -f '${Status}' "linux-headers-$version" 2>/dev/null)
+  case $etat_entetes in
+    '' | *" ok installed") ;;
+    *)
+      # Le paquet des en-têtes est en cours d'installation : son crochet compilera.
+      exit 0
+      ;;
+  esac
+  liste_image=$RACINE/var/lib/dpkg/info/linux-image-$version.list
+  if [ -f "$marque" ] && [ -f "$liste_image" ] && [ "$marque" -nt "$liste_image" ]; then
+    # Le crochet des en-têtes a déjà compilé, après le déballage de cette image.
+    exit 0
+  fi
+fi
+
+cr=$(printf '\r')
+config=$RACINE/boot/config.txt
+[ -f "$RACINE/boot/firmware/config.txt" ] && config=$RACINE/boot/firmware/config.txt
+
+mkdir -p "$etat"
+echo "nabz : pilotes TagTagTag pour le noyau $version ($(date))" > "$journal"
+echoues="" compiles=""
+while read -r pilote _depot commit; do
+  case $pilote in '' | '#'*) continue ;; esac
+  dossier=$SOURCES/$pilote
+  [ -f "$dossier/Makefile" ] || continue
+  if [ "$(git -C "$dossier" rev-parse HEAD 2>/dev/null)" != "$commit" ] ||
+    [ -n "$(git -C "$dossier" status --porcelain --untracked-files=no 2>&1)" ]; then
+    echo "nabz : $dossier n'est pas au commit $commit attendu, ou a été modifié : pilote $pilote" \
+      "non compilé" | tee -a "$journal" >&2
+    echoues="$echoues $pilote"
+    continue
+  fi
+  echo "nabz : compilation du pilote $pilote pour le noyau $version"
+  # cr14 et st25r391x se partagent le lecteur : celui que nabboot a mis en commentaire le reste.
+  commente=0
+  case $pilote in
+    cr14 | st25r391x) grep -Eq "^#dtoverlay=$pilote(,.*)?$cr?\$" "$config" 2>/dev/null && commente=1 ;;
+  esac
+  # Les Makefile emploient $(PWD) : compiler depuis le dossier du pilote.
+  if (cd "$dossier" && make KERNELRELEASE="$version" && make install KERNELRELEASE="$version") \
+    >> "$journal" 2>&1; then
+    compiles="$compiles$pilote $commit
+"
+  else
+    echoues="$echoues $pilote"
+  fi
+  (cd "$dossier" && make clean KERNELRELEASE="$version") >> "$journal" 2>&1
+  if [ $commente -eq 1 ]; then
+    sed -i -E "s/^dtoverlay=$pilote((,.*)?$cr?)\$/#dtoverlay=$pilote\\1/" "$config"
+  fi
+done < "$liste"
+
+if [ -n "$echoues" ]; then
+  rm -f "$marque"
+  echo "nabz : échec de la compilation de$echoues (voir $journal) ; pour réessayer :" \
+    "/etc/kernel/header_postinst.d/nabz-pilotes $version" >&2
+  sortir 1
+fi
+printf %s "$compiles" > "$marque"
+sortir 0

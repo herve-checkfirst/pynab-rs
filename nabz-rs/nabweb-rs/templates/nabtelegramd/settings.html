@@ -1,8 +1,10 @@
-{#- The card of Telegram (pages/telegram.rs): the bot, the paired accounts, the pairing. #}
+{#- The card of Telegram (pages/telegram.rs): the bot, the paired accounts, the pairing. Its
+    summary names the paired accounts (the bot is named once, in the details); without any, the
+    last step of the setting up is said at the top, with its button. #}
 <details class="service" id="nabtelegramd" data-card="/nabtelegramd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">Telegram</span><span class="summary-text">{% if config.token.is_empty() %}{{ lang.t("No bot yet") }}{% else %}{{ bot }}{% endif %}</span></span>
+    <span><span class="name">Telegram</span><span class="summary-text">{% if config.token.is_empty() %}{{ lang.t("No bot yet") }}{% else if accounts.is_empty() %}{{ lang.t("No account paired") }}{% else %}{% for account in accounts %}{% if !loop.first %}, {% endif %}{{ account.name }}{% endfor %}{% endif %}</span></span>
     {% if config.token.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
   </summary>
   <div class="service-body">
@@ -11,6 +13,20 @@
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
     {% if !config.token.is_empty() %}
+    {% if accounts.is_empty() %}
+    <div class="alert warn setting" role="status">
+      <div><strong>{{ lang.t("Last step: pair your Telegram account") }}</strong></div>
+      <div class="field"><button type="button" class="btn primary" data-action="pair">{{ lang.t("Pair an account") }}</button></div>
+    </div>
+    {% endif %}
+    {% if let Some(pairing_code) = pairing_code %}
+    <div class="alert info" role="status">
+      {% if let Some(pairing_link) = pairing_link %}<p><a class="btn primary" href="{{ pairing_link }}" target="_blank" rel="noopener noreferrer">{{ lang.t("Open the bot in Telegram") }}<span class="visually-hidden"> {{ lang.t("(opens in a new tab)") }}</span></a></p>{% endif %}
+      <p>{{ pairing_help }}</p>
+      <p class="data">/start {{ pairing_code }}</p>
+      <p class="note">{{ pairing_validity }}</p>
+    </div>
+    {% endif %}
     <div class="setting">
       <div><span class="label">{{ bot }}</span></div>
       <div class="field"><button type="button" class="btn danger" data-action="forget" data-confirm="{{ lang.t("Forget this bot?") }}">{{ lang.t("Forget this bot") }}</button></div>
@@ -26,14 +42,9 @@
       <li class="empty">{{ lang.t("No account yet.") }}</li>
       {% endfor %}
     </ul>
-    {% if let Some(pairing_code) = pairing_code %}
-    <div class="alert info" role="status">
-      <p>{{ pairing_help }}</p>
-      <p class="data">/start {{ pairing_code }}</p>
-      <p class="note">{{ pairing_validity }}</p>
-    </div>
+    {% if !accounts.is_empty() %}
+    <div class="form-actions left"><button type="button" class="btn" data-action="pair">{{ lang.t("Pair an account") }}</button></div>
     {% endif %}
-    <div class="form-actions left"><button type="button" class="btn primary" data-action="pair">{{ lang.t("Pair an account") }}</button></div>
     {% else %}
     <form action="/nabtelegramd/settings" data-card-form data-action="token">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

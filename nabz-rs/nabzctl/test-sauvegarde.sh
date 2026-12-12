@@ -1,6 +1,7 @@
 #!/bin/sh
 # Sauvegarde et restauration de bout en bout (nabzctl backup, nabzctl restore, nabzctl recover)
-# contre un vrai PostgreSQL, 15 puis 13 (celui du lapin, Raspbian 11), dans Docker ; nabzctl et
+# contre un vrai PostgreSQL, 17 (Debian 13 Trixie, l'image de carte SD), 15 puis 13 (celui du
+# lapin, Raspbian 11), dans Docker ; nabzctl et
 # nabweb-rs compilés pour cette machine (./build.sh, x86_64). Rien n'est installé ni touché hors
 # d'un dossier jetable : les chemins du lapin sont sous une RACINE de test (NABZCTL_RACINE),
 # systemctl est le faux de tests/faux (il note ses appels), psql et pg_dump passent par
@@ -9,7 +10,7 @@
 #   nabz-rs/nabzctl/test-sauvegarde.sh
 #
 # Comme sur un lapin, l'administrateur de PostgreSQL ne joue que les instructions de nabzctl ; le
-# dump est joué par un psql connecté en rôle pynab : avec PostgreSQL 15, par l'utilisateur
+# dump est joué par un psql connecté en rôle pynab : avec PostgreSQL 17 et 15, par l'utilisateur
 # système nabweb du conteneur et la règle « peer map=nabz » qu'install.sh écrit (un lapin
 # installé par nabz) ; avec PostgreSQL 13, en « trust » (un lapin installé avec pynab).
 #
@@ -31,6 +32,13 @@
 #  9. un dump piégé, qui contourne le filtre par du SQL dynamique : commentaire du témoin posé
 #     sur la base en service, réglages de base et de rôle (lecture seule…) : la restauration
 #     les efface, et nabzctl recover ne prend pas ce commentaire pour un témoin.
+# Enfin, la migration d'un lapin de Raspbian 11 vers la carte Trixie (docs/installation.md) :
+# nabzctl backup sur PostgreSQL 13 (données : comptes, réglages des services, téléphone de
+# l'accueil, tags NFC, fichiers), puis nabzctl restore dans un PostgreSQL 17 neuf, préparé
+# comme le fait install.sh (rôle et base pynab, règle peer, postgresql-nabz.conf, nabweb-rs
+# migrate) : même base (pg_dump 17 des deux côtés), mêmes fichiers, migrate sans rien à faire,
+# tables à pynab, et pynab peut toujours créer dans le schéma public (fermé à PUBLIC depuis
+# PostgreSQL 15 : le propriétaire de la base y a droit par pg_database_owner).
 # La base est comparée par un pg_dump complet (schéma et lignes) avant et après. Les
 # conteneurs sont retirés avec leur volume (docker rm -fv), même après un échec. Les deux
 # PostgreSQL écoutent sur 127.0.0.1 seulement (réseau de l'hôte : psql dans le conteneur et
@@ -39,7 +47,8 @@ set -eu
 # Les dossiers du lapin de test, comme ceux du lapin : modifiables par leur propriétaire seul.
 umask 022
 # Mêmes images que nabweb-rs/test-web.sh, épinglées par empreinte (à changer ensemble) : leur
-# psql (15.20, 13.23) connaît \restrict (15.14 et 13.22 au moins).
+# psql (17.12, 15.20, 13.23) connaît \restrict (17.6, 15.14 et 13.22 au moins).
+POSTGRES17=postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
 POSTGRES15=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
 POSTGRES13=postgres:13-alpine@sha256:fb9065b6e3e213bdc07edd372a5b2a26245840b7fb65d1fd8b6700106d51805c
 ici=$(cd "$(dirname "$0")" && pwd)
@@ -103,18 +112,24 @@ empreinte_fichiers() {
     while IFS= read -r f; do printf '%s %s\n' "$(sha256sum < "$f" | cut -c1-64)" "$f"; done)
 }
 
-essai() {
+# serveur VERSION IMAGE PORT ACCÈS [NOM] : un PostgreSQL jetable, le rôle et la base pynab
+# créés comme par install.sh ; fixe c, admin, proprietaire, proprietaire_psql et
+# proprietaire_dump. Avec ACCÈS « peer », la règle d'install.sh ; avec « trust », un lapin
+# installé avec pynab.
+serveur() {
   version=$1 image=$2 port=$3 acces=$4
-  c=nabzctl-pg$version-$$
-  r=$t/lapin$version
-  echo "== PostgreSQL $version ($acces)"
+  c=nabzctl-pg$version${5:+-$5}-$$
   docker run -d --name "$c" --network host -e POSTGRES_HOST_AUTH_METHOD=trust "$image" \
     -c port="$port" -c listen_addresses=127.0.0.1 >/dev/null
   conteneurs="$conteneurs $c"
   # L'administrateur de PostgreSQL, comme nabzctl le lance (NABZCTL_PSQL), la base dans
   # PGDATABASE.
   admin="docker exec -i -e PGDATABASE $c psql -h 127.0.0.1 -p $port -U postgres"
-  until docker exec "$c" pg_isready -q -h 127.0.0.1 -p "$port" -U postgres 2>/dev/null; do sleep 1; done
+  until docker exec "$c" pg_isready -q -h 127.0.0.1 -p "$port" -U postgres 2>/dev/null; do
+    [ "$(docker inspect -f '{{.State.Running}}' "$c")" = true ] ||
+      echec "PostgreSQL $version ne démarre pas : $(docker logs --tail 3 "$c" 2>&1)"
+    sleep 1
+  done
   until $admin -X -q -d postgres -c 'SELECT 1' >/dev/null 2>&1; do sleep 1; done
   # Comme sur le lapin : rôle pynab, base pynab à lui (install.sh).
   $admin -X -q -v ON_ERROR_STOP=1 -d postgres -c "CREATE ROLE pynab LOGIN" \
@@ -141,6 +156,13 @@ essai() {
     proprietaire_psql="$proprietaire psql -h 127.0.0.1 -p $port"
     proprietaire_dump="$proprietaire pg_dump -h 127.0.0.1 -p $port"
   fi
+}
+
+essai() {
+  version=$1
+  r=$t/lapin$version
+  echo "== PostgreSQL $version ($4)"
+  serveur "$@"
   docker exec -i "$c" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U pynab -d pynab \
     < "$reference" >/dev/null
   # Le dump d'un lapin sous pynab, tel que backup_pynab_db de pynab_cli le fait.
@@ -348,6 +370,88 @@ essai() {
   docker rm -fv "$c" >/dev/null
 }
 
-essai 15 "$POSTGRES15" $((20000 + $$ % 20000)) peer
-essai 13 "$POSTGRES13" $((40001 + $$ % 20000)) trust
+# Migration d'un lapin de Raspbian 11 (PostgreSQL 13, installé avec pynab) vers la carte
+# Trixie (PostgreSQL 17, installé par install.sh) : nabzctl backup sur l'ancien, nabzctl
+# restore sur le neuf.
+migration_13_vers_17() {
+  echo "== Migration : sauvegarde sous PostgreSQL 13, restauration sous PostgreSQL 17"
+  # L'ancien lapin : base de référence migrée, des données dans chaque sorte de table.
+  r=$t/ancien
+  serveur 13 "$POSTGRES13" $((61001 + $$ % 2000)) trust ancien
+  ancien=$c port13=$port
+  docker exec -i "$c" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U pynab -d pynab \
+    < "$reference" >/dev/null
+  NABWEB_DATABASE="host=127.0.0.1 port=$port user=pynab dbname=pynab" "$bin/nabweb-rs" migrate >/dev/null
+  lapin "$r"
+  $admin -X -q -v ON_ERROR_STOP=1 -d pynab \
+    -c "INSERT INTO nabpresenced_phone (name, address) VALUES ('Bob', 'AA:BB:CC:DD:EE:02')" \
+    -c "INSERT INTO nabmqttd_config (id, enabled, host, username, password)
+        VALUES (1, true, 'mqtt.example.org', 'bob', 'secret-essai')
+        ON CONFLICT (id) DO UPDATE SET enabled = true, host = 'mqtt.example.org', username = 'bob'"
+  nabzctl backup "$t/migration.tar.gz" > "$t/sortie" 2>&1 || echec "backup sous 13 : $(cat "$t/sortie")"
+  ok "PostgreSQL 13 : sauvegarde de l'ancien lapin"
+
+  # Le lapin neuf : PostgreSQL 17 réglé par postgresql-nabz.conf (refusé au démarrage si un
+  # paramètre est inconnu), rôle et base comme install.sh, règle peer, nabweb-rs migrate.
+  r=$t/neuf
+  serveur 17 "$POSTGRES17" $((63001 + $$ % 2000)) peer neuf
+  neuf=$c port17=$port
+  docker cp "$nabz_rs/paquet/postgresql-nabz.conf" "$c:/var/lib/postgresql/data/nabz.conf"
+  docker exec "$c" sh -euc '
+    f=/var/lib/postgresql/data
+    chown postgres:postgres $f/nabz.conf
+    echo "include = '"'"'nabz.conf'"'"'" >> $f/postgresql.conf'
+  docker restart "$c" >/dev/null
+  until $admin -X -q -d postgres -c 'SELECT 1' >/dev/null 2>&1; do
+    [ "$(docker inspect -f '{{.State.Running}}' "$c")" = true ] ||
+      echec "PostgreSQL 17 refuse postgresql-nabz.conf : $(docker logs --tail 5 "$c" 2>&1)"
+    sleep 1
+  done
+  [ "$($admin -X -q -t -A -d postgres -c 'SHOW wal_level')" = minimal ] &&
+    [ "$($admin -X -q -t -A -d postgres -c 'SHOW shared_buffers')" = 16MB ] ||
+    echec "PostgreSQL 17 : postgresql-nabz.conf pas appliqué"
+  [ -z "$($admin -X -q -t -A -d postgres -c "SELECT name FROM pg_file_settings WHERE error IS NOT NULL AND sourcefile LIKE '%/nabz.conf'")" ] ||
+    echec "PostgreSQL 17 : paramètre refusé dans postgresql-nabz.conf"
+  # Et chacun de ses réglages bien pris (pas remplacé par un autre fichier).
+  [ "$($admin -X -q -t -A -d postgres -c "SELECT count(*) FROM pg_file_settings WHERE sourcefile LIKE '%/nabz.conf' AND NOT applied")" = 0 ] ||
+    echec "PostgreSQL 17 : réglage de postgresql-nabz.conf pas appliqué"
+  ok "PostgreSQL 17 : postgresql-nabz.conf accepté et appliqué"
+  NABWEB_DATABASE="host=127.0.0.1 port=$port user=pynab dbname=pynab" "$bin/nabweb-rs" migrate >/dev/null
+  lapin "$r"
+  echo autre > "$r/etc/pynab/secret_key"
+  echo '{"tags": []}' > "$r/opt/nabz/donnees/nabtags/etat/tags.json"
+  export NABWEB_DATABASE="host=127.0.0.1 port=$port user=pynab dbname=pynab"
+  nabzctl restore --yes "$t/migration.tar.gz" > "$t/sortie" 2>&1 || echec "restore sous 17 : $(cat "$t/sortie")"
+
+  # La même base, vue par le même pg_dump (celui de 17, qui lit aussi 13).
+  dump17() {
+    docker exec "$neuf" pg_dump -h 127.0.0.1 -p "$1" -U postgres --no-owner --no-privileges pynab |
+      grep -v -e '^--' -e '^\\restrict' -e '^\\unrestrict' -e '^$'
+  }
+  dump17 "$port13" > "$t/base-13"
+  dump17 "$port17" > "$t/base-17"
+  diff -u "$t/base-13" "$t/base-17" > "$t/diff-bases" || echec "bases différentes : $(head -n 40 "$t/diff-bases")"
+  grep -q "Bob" "$t/base-17" && grep -q "mqtt.example.org" "$t/base-17" || echec "données absentes après restore"
+  empreinte_fichiers "$t/ancien" > "$t/fichiers-13"
+  empreinte_fichiers "$t/neuf" > "$t/fichiers-17"
+  diff -u "$t/fichiers-13" "$t/fichiers-17" || echec "fichiers différents après restore"
+  ok "PostgreSQL 17 : restore de la sauvegarde de 13, base et fichiers identiques"
+  "$bin/nabweb-rs" migrate | grep -qx "Database up to date." || echec "nabweb-rs migrate après restore : pas à jour"
+  [ "$($admin -X -q -t -A -d pynab -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner <> 'pynab'")" = 0 ] ||
+    echec "restore sous 17 : tables qui n'appartiennent pas à pynab"
+  PGDATABASE=pynab PGUSER=pynab $proprietaire_psql -X -q -v ON_ERROR_STOP=1 \
+    -c "CREATE TABLE essai_droits (x integer)" -c "DROP TABLE essai_droits" ||
+    echec "restore sous 17 : pynab ne peut plus créer dans le schéma public"
+  [ "$(PGDATABASE=pynab PGUSER=pynab $proprietaire_psql -X -q -t -A -c "SELECT count(*) FROM nabpresenced_phone WHERE name = 'Bob'")" = 1 ] ||
+    echec "restore sous 17 : pynab (peer) ne lit pas ses tables"
+  ok "PostgreSQL 17 : nabweb-rs migrate sans rien à faire, tables à pynab, pynab crée dans public"
+  docker rm -fv "$ancien" "$neuf" >/dev/null
+}
+
+# Ports hors de la plage des ports éphémères de Linux (32768-60999), où un client de la
+# machine peut déjà en tenir un.
+essai 17 "$POSTGRES17" $((10000 + $$ % 5000)) peer
+essai 15 "$POSTGRES15" $((15000 + $$ % 5000)) peer
+essai 13 "$POSTGRES13" $((20000 + $$ % 5000)) trust
+migration_13_vers_17
 echo "Sauvegarde et restauration : tout est vert."

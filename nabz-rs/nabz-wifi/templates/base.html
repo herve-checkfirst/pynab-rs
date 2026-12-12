@@ -6,24 +6,33 @@
 <title>{{ ap_name }}</title>
 <style>
 * { box-sizing: border-box; }
-body { margin: 0; padding: 1rem; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #222; background: #f4f4f2; }
-main { max-width: 30rem; margin: 0 auto; }
-h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-.ap { color: #666; margin: 0 0 1rem; }
-section { background: #fff; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
-h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
-label.net { display: flex; align-items: center; gap: .6rem; padding: .6rem .2rem; border-bottom: 1px solid #eee; cursor: pointer; }
-label.net:last-of-type { border-bottom: 0; }
-.name { flex: 1; overflow-wrap: anywhere; }
-.bars { font-family: monospace; color: #2a7; letter-spacing: -1px; }
-.sec { font-size: .8rem; color: #777; }
-input[type=text], input[type=password] { width: 100%; font-size: 1rem; padding: .6rem; border: 1px solid #bbb; border-radius: .3rem; }
-input[type=radio] { width: 1.2rem; height: 1.2rem; }
-.help { font-size: .85rem; color: #666; margin: .25rem 0 .75rem; }
-button { font-size: 1.05rem; padding: .7rem 1rem; border: 0; border-radius: .3rem; background: #2a6fdb; color: #fff; width: 100%; }
-button.second { background: #e4e4e4; color: #222; }
-.error { background: #fde8e8; color: #8a1c1c; border-radius: .3rem; padding: .6rem; margin-bottom: 1rem; }
-.note { color: #666; font-size: .9rem; }
+:root { --bg: #eef0ed; --surface: #fbfcfa; --ink: #17191b; --ink-2: #555b60; --line: #d3d7d2;
+  --line-strong: #17191b; --action: #d9481c; --action-ink: #fff; --bad: #c0392b; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141617; --surface: #1c1f21; --ink: #e9ece8; --ink-2: #a2a9a4; --line: #2f3437;
+    --line-strong: #e9ece8; --action: #ff6a3a; --action-ink: #141617; --bad: #ff7b6b; color-scheme: dark; }
+}
+body { margin: 0; padding: 1.25rem 1rem 3rem; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+main { max-width: 28rem; margin: 0 auto; }
+h1 { font-size: 1.75rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; margin: 0; padding-bottom: .5rem; border-bottom: 2px solid var(--line-strong); }
+.ap { color: var(--ink-2); font-size: .875rem; margin: .4rem 0 1.25rem; font-family: ui-monospace, Menlo, monospace; }
+section { margin-bottom: 1.5rem; }
+h2 { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2); margin: 0; padding-bottom: .4rem; border-bottom: 1px solid var(--line); }
+label.net { display: flex; align-items: center; gap: .75rem; padding: .75rem .1rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.name { flex: 1; overflow-wrap: anywhere; font-weight: 500; }
+.bars { font-family: ui-monospace, Menlo, monospace; color: var(--ink-2); letter-spacing: -1px; }
+.sec { font-size: .75rem; color: var(--ink-2); }
+label { display: block; font-weight: 600; margin-top: 1rem; }
+input[type=text], input[type=password] { width: 100%; font: inherit; padding: .65rem .7rem; margin-top: .35rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+input:focus { outline: 2px solid var(--action); outline-offset: 1px; }
+input[type=radio], input[type=checkbox] { accent-color: var(--action); width: 1.15rem; height: 1.15rem; margin: 0; flex: none; }
+label.show { display: flex; align-items: center; gap: .5rem; font-weight: 400; font-size: .875rem; margin-top: .5rem; }
+.help { font-size: .8125rem; color: var(--ink-2); margin: .35rem 0 0; }
+button { font: 600 1rem/1 inherit; font-family: inherit; padding: .9rem 1rem; border: 1px solid var(--action); border-radius: 4px; background: var(--action); color: var(--action-ink); width: 100%; margin-top: 1.5rem; cursor: pointer; }
+button.second { background: transparent; color: var(--ink); border-color: var(--line-strong); margin-top: 0; }
+.error { border-left: 3px solid var(--bad); color: var(--bad); padding: .4rem .7rem; margin: 0 0 1rem; }
+.note { color: var(--ink-2); font-size: .875rem; }
+ol.next { padding-left: 1.2rem; } ol.next li { margin-bottom: .5rem; }
 </style>
 </head>
 <body>

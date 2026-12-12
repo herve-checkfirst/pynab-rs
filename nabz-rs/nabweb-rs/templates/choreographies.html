@@ -33,6 +33,8 @@
        data-text-stopped="{{ page.lang.t("Stopped.") }}"
        data-text-save="{{ page.lang.t("Save") }}"
        data-text-replace="{{ page.lang.t("Replace") }}"
+       data-text-erase-confirm="{{ page.lang.t("Erase everything?") }}"
+       data-text-replace-confirm="{{ page.lang.t("Replace?") }}"
        data-text-saved="{{ page.lang.pt("choreography", "Saved.") }}"
        data-text-open="{{ page.lang.t("Open") }}"
        data-text-rename="{{ page.lang.t("Rename") }}"
@@ -62,6 +64,7 @@
         <div class="form-actions left">
           <button type="button" class="btn small" id="chor-add">{{ page.lang.t("Add a step") }}</button>
           <button type="button" class="btn small" id="chor-clear">{{ page.lang.t("Start again") }}</button>
+          <button type="button" class="btn small" id="chor-random">{{ page.lang.t("At random") }}</button>
           <button type="button" class="btn small danger" id="chor-clear-confirm" hidden>{{ page.lang.t("Erase everything?") }}</button>
         </div>
       </div>
@@ -355,6 +358,7 @@
         total.className = milliseconds > limits.max_duration_ms ? "bad" : "note";
       }
       function changed(again) {
+        confirmButton.hidden = true;
         keep();
         if (again) { render(); } else { showTotal(); }
       }
@@ -381,21 +385,161 @@
         model.steps.push(emptyStep());
         changed(true);
       });
-      // Two clicks to erase, as for Delete (no modal dialog).
-      var clear = document.getElementById("chor-clear");
-      var clearConfirm = document.getElementById("chor-clear-confirm");
-      clear.addEventListener("click", function () { clearConfirm.hidden = !clearConfirm.hidden; });
-      clearConfirm.addEventListener("click", function () {
-        model = {tempo_ms: model.tempo_ms, steps: [emptyStep()]};
-        clearConfirm.hidden = true;
+      // Start again and At random replace the whole choreography: when there
+      // is work to lose, a second button asks first ("Erase everything?" or
+      // "Replace?"); any other change hides it again.
+      var confirmButton = document.getElementById("chor-clear-confirm");
+      var pendingAction = null;
+      function askFirst(action, question) {
+        var secondClick = !confirmButton.hidden && pendingAction === action;
+        pendingAction = action;
+        confirmButton.textContent = pageText(question);
+        confirmButton.hidden = secondClick;
+      }
+      confirmButton.addEventListener("click", function () { pendingAction(); });
+      // The model as it was last replaced, or the example (JSON): nothing to
+      // lose while unchanged.
+      var disposable = JSON.stringify(example());
+      // A new choreography: a new title and name too, so that saving it never
+      // replaces the one opened before.
+      function replace(newModel) {
+        stopSimulation();
+        say("", "");
+        model = newModel;
+        disposable = JSON.stringify(model);
+        titleInput.value = "";
+        nameInput.value = "";
+        nameTyped = false;
+        keepName();
+        showSaveButton();
         changed(true);
-      });
+      }
+      function startAgain() { replace({tempo_ms: model.tempo_ms, steps: [emptyStep()]}); }
+      function atRandom() { replace(randomChoreography()); }
+      function replaceOrAsk(action, question) {
+        if (JSON.stringify(model) === disposable) { action(); } else { askFirst(action, question); }
+      }
+      document.getElementById("chor-clear").addEventListener("click", function () { replaceOrAsk(startAgain, "erase-confirm"); });
+      document.getElementById("chor-random").addEventListener("click", function () { replaceOrAsk(atRandom, "replace-confirm"); });
       tempo.addEventListener("change", function () {
         var value = Math.round(Number(tempo.value) / 10) * 10;
         model.tempo_ms = Math.min(limits.tempo_max_ms, Math.max(limits.tempo_min_ms, isFinite(value) ? value : 100));
         tempo.value = model.tempo_ms;
         changed(false);
       });
+
+      // ---- At random: a choreography made up with Math.random, within the
+      // bounds of the page (limits):
+      //  - 8 to 16 steps, 5 to 15 s in all, the last step twice as long;
+      //  - 2 or 3 colours in harmony: a vivid hue and its neighbours, its
+      //    complement, or the two neighbours of its complement;
+      //  - short figures one after the other, every step setting the five
+      //    LEDs: wave, blink, breath, alike, alternate (see figures);
+      //  - the ears move on 2 to 4 steps only.
+      function randomChoreography() {
+        function between(low, high) { return low + Math.floor(Math.random() * (high - low + 1)); }
+        function pick(list) { return list[between(0, list.length - 1)]; }
+        function hex(value) { return ("0" + Math.round(value).toString(16)).slice(-2); }
+        // A hue (0 to 360 degrees) at full saturation to "#rrggbb"; lightness
+        // 0.5 is the vivid colour, below it the same colour dimmer.
+        function colour(hue, lightness) {
+          function channel(n) {
+            var k = (n + hue / 30) % 12;
+            var a = Math.min(lightness, 1 - lightness);
+            return hex(255 * (lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+          }
+          return "#" + channel(0) + channel(8) + channel(4);
+        }
+        // The five LEDs, in the order of LEDS.
+        function lights(values) {
+          var step = {};
+          LEDS.forEach(function (led, index) { step[led] = values[index]; });
+          return step;
+        }
+        function uniform(value) { return lights([value, value, value, value, value]); }
+
+        var base = Math.random() * 360;
+        var hues = pick([[0, 30], [0, 330, 30], [0, 180], [0, 150, 210]]).map(function (offset) {
+          return (base + offset) % 360;
+        });
+        var colours = hues.map(function (hue) { return colour(hue, 0.5); });
+        // Two different colours among colours.
+        function twoColours() {
+          var first = pick(colours);
+          return [first, pick(colours.filter(function (other) { return other !== first; }))];
+        }
+        // Each figure gives the LEDs of its steps.
+        var figures = {
+          // One of left, center, right lit after the other.
+          wave: function () {
+            var pair = twoColours();
+            var ground = Math.random() < 0.5 ? pair[1] : "off";
+            var sweep = LEDS.slice(1, 4);
+            if (Math.random() < 0.5) { sweep.reverse(); }
+            return sweep.map(function (lit) {
+              var step = uniform("off");
+              step.nose = step.bottom = ground;
+              step[lit] = pair[0];
+              return step;
+            });
+          },
+          blink: function () {
+            var on = uniform(pick(colours));
+            var off = uniform("off");
+            return [on, off, on, off];
+          },
+          // One colour, dim then bright then dim.
+          breath: function () {
+            var hue = pick(hues);
+            return [0.15, 0.3, 0.5, 0.3].map(function (lightness) { return uniform(colour(hue, lightness)); });
+          },
+          // Nose, center and bottom alike, against the sides.
+          alike: function () {
+            var pair = twoColours();
+            return [lights([pair[0], pair[1], pair[0], pair[1], pair[0]]),
+                    lights([pair[1], pair[0], pair[1], pair[0], pair[1]])];
+          },
+          // The sides against the center, nose and bottom off.
+          alternate: function () {
+            var pair = twoColours();
+            var first = lights(["off", pair[0], pair[1], pair[0], "off"]);
+            var second = lights(["off", pair[1], pair[0], pair[1], "off"]);
+            return [first, second, first, second];
+          }
+        };
+
+        var count = between(8, 16);
+        var leds = [];
+        var last = null;
+        while (leds.length < count - 1) {
+          last = pick(Object.keys(figures).filter(function (name) { return name !== last; }));
+          leds = leds.concat(figures[last]());
+        }
+        leds = leds.slice(0, count - 1);
+        var pair = twoColours();
+        leds.push(lights([pair[1], pair[0], pair[0], pair[0], pair[1]]));
+        var steps = leds.map(function (step) { return {ticks: 1, leds: step, ears: {}}; });
+
+        // The ears move on 2 to 4 distinct steps, drawn at random; most often
+        // both to the same position.
+        var free = steps.slice();
+        for (var moves = between(2, 4); moves > 0; moves--) {
+          var step = free.splice(between(0, free.length - 1), 1)[0];
+          var left = {position: between(0, limits.ear_position_max), backward: Math.random() < 0.5};
+          step.ears.left = left;
+          step.ears.right = Math.random() < 0.7 ? {position: left.position, backward: left.backward}
+                                                : {position: between(0, limits.ear_position_max), backward: Math.random() < 0.5};
+        }
+
+        // A tempo of 50 to 120 ms, then the ticks of a step for 5 to 15 s in
+        // all (the last step counts twice): between 3 and 33 ticks.
+        var tempo = 10 * between(5, 12);
+        var unit = (count + 1) * tempo;
+        var ticks = between(Math.ceil(5000 / unit), Math.floor(15000 / unit));
+        steps.forEach(function (step) { step.ticks = ticks; });
+        steps[count - 1].ticks = 2 * ticks;
+        return {tempo_ms: tempo, steps: steps};
+      }
 
       // ---- The rabbit of the page (rabbit.html).
       var timers = [];

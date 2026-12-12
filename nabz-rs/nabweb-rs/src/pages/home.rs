@@ -342,7 +342,7 @@ mod tests {
     /// Settings per day: Monday until 3 am is still Sunday, at the
     /// rabbit's time (nabz's clock does the same).
     #[test]
-    fn horaires_avant_trois_heures() -> anyhow::Result<()> {
+    fn times_before_3_am() -> anyhow::Result<()> {
         use crate::pages::clock::{ClockConfig, Times};
         let mut clock = ClockConfig {
             settings_per_day: true,
@@ -429,7 +429,7 @@ mod tests {
     /// fields are ignored, the language changes.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
-    async fn la_langue_seulement() -> anyhow::Result<()> {
+    async fn only_the_language() -> anyhow::Result<()> {
         use crate::auth::tests::PASSWORD;
         let test = TestApp::with_database(|settings| {
             settings.sudo = vec!["/nonexistent/sudo".to_owned()];
@@ -482,6 +482,51 @@ mod tests {
         // The old address of the page still leads to it.
         let moved = test.get("/connections").await?;
         assert_eq!(moved.status(), StatusCode::MOVED_PERMANENTLY);
+        Ok(())
+    }
+
+    /// Every row of the Services page, on a new database: a state tag in
+    /// its summary, and the on/off switch there for the services that have
+    /// one (Magic 8 Ball, welcome by phone, Warren). The Magic 8 Ball is on.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn consistent_rows_on_a_new_database() -> anyhow::Result<()> {
+        use crate::services::{Category, Place, cards_of};
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_lignes").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_lignes");
+        })?;
+        db::set_locale(&*test.app.db.client().await?, "en_US").await?;
+        for service in Category::ALL
+            .into_iter()
+            .flat_map(|category| cards_of(Place::Services(category)))
+        {
+            let card = body_text(test.get(&format!("/{}/settings", service.name)).await?).await?;
+            let summary = card
+                .split_once("<summary>")
+                .and_then(|(_, rest)| rest.split_once("</summary>"))
+                .map(|(summary, _)| summary)
+                .ok_or_else(|| anyhow::anyhow!("{}: no summary\n{card}", service.name))?;
+            assert!(
+                summary.contains("class=\"tag"),
+                "{}: {summary}",
+                service.name
+            );
+            // The on/off switch in the header of the row, visible without
+            // opening it, for the services that have one.
+            let switch = ["nab8balld", "nabpresenced", "nabwarrend"].contains(&service.name);
+            assert_eq!(
+                summary.contains("class=\"switch\""),
+                switch,
+                "{}: {summary}",
+                service.name
+            );
+        }
+        let guru = body_text(test.get("/nab8balld/settings").await?).await?;
+        assert!(guru.contains("<span class=\"tag ok\">on</span>"), "{guru}");
+        assert!(guru.contains("data-bool data-autosave checked>"), "{guru}");
         Ok(())
     }
 

@@ -8,6 +8,11 @@ son propre point d'accès Wi-Fi, auquel on se connecte avec un téléphone pour 
 réseau. nabz-wifi est plus léger (comitup occupait 18 Mo de mémoire en permanence) et plus
 prudent avec les réseaux déjà enregistrés.
 
+Un lapin installé depuis l'image de carte SD a nabz-wifi dès le premier démarrage : il ouvre son
+point d'accès tant qu'il ne connaît aucun réseau (voir
+[Installation](installation.md#pas-à-pas)). Ne passez pas par `dietpi-config` (Network
+Options) : il rendrait le Wi-Fi à DietPi, et nabz-wifi ne pourrait plus rien.
+
 [Retour au sommaire](README.md)
 
 ## Ce que fait le lapin
@@ -31,6 +36,11 @@ prudent avec les réseaux déjà enregistrés.
 | Orange | Le lapin essaie de se connecter. |
 | Vert | Connecté. |
 
+Pendant la première installation (image), deux signes de plus, avec un petit son toutes les
+30 secondes : nez **orange**, le réseau choisi n'a pas Internet (le point d'accès revient,
+choisissez-en un autre) ; nez **rouge**, l'installation n'a pas pu se faire (regravez la
+carte).
+
 ## Donner un réseau au lapin
 
 1. Attendez que le nez soit **rouge**.
@@ -42,9 +52,12 @@ prudent avec les réseaux déjà enregistrés.
    saisir) ». **Actualiser la liste** relance la recherche des réseaux.
 5. La page affiche « Le lapin essaie de se connecter à … ». Reconnectez le téléphone à votre
    réseau habituel.
-6. **Nez vert** : c'est gagné. L'interface du lapin est à l'adresse `http://nabaztag.local/`.
-7. **Échec** (mot de passe refusé, réseau introuvable…) : le point d'accès revient au bout
-   d'une minute environ. Reconnectez le téléphone à `Nabaztag-<nnn>` : le portail dit pourquoi.
+6. **Nez vert** : c'est gagné. L'interface du lapin est à l'adresse que donnait le portail,
+   `http://nabaztag-<nnn>.local/` (`http://nabaztag.local/` pour un lapin installé sans l'image).
+7. **Échec** (mot de passe refusé, réseau introuvable, réseau sans Internet pendant la
+   première installation) : le point d'accès revient au bout d'une minute environ (trois pour
+   un réseau sans Internet). Reconnectez le téléphone à `Nabaztag-<nnn>` : le portail dit
+   pourquoi.
 
 Le mot de passe d'un réseau Wi-Fi fait de 8 à 63 caractères ASCII imprimables (pas d'accents),
 ou 64 chiffres hexadécimaux.
@@ -67,7 +80,10 @@ configurer un lapin neuf avec n'importe quel téléphone. Deux conséquences :
 - le mot de passe Wi-Fi tapé sur le portail passe en clair par radio : quelqu'un à portée, à ce
   moment-là, pourrait le lire ;
 - quelqu'un à portée pourrait, en privant le lapin de sa box, lui faire rejoindre son propre
-  réseau.
+  réseau ;
+- quelqu'un connecté au point d'accès peut joindre le lapin. C'est pourquoi SSH est **coupé**
+  dans l'image : il ne s'allume que si vous l'activez (page Système, « Accès avancé (SSH) »),
+  après avoir choisi un mot de passe (sinon, c'est celui de l'image de DietPi, connu de tous).
 
 La parade : un mot de passe pour le point d'accès. En root sur le lapin, dans
 `/etc/nabz-wifi.conf`, décommentez la ligne `ap_password` et donnez-lui un mot de passe (de 8 à

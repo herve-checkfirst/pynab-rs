@@ -5,7 +5,7 @@
   <summary>
     <span class="chevron" aria-hidden="true"></span>
     <span><span class="name">{{ title }}</span><span class="summary-text">{{ description }}</span></span>
-    {% if unit.is_running() %}<span class="tag ok">{{ lang.pt("third-party application", "on") }}</span>{% else if unit.is_installed() %}<span class="tag">{{ lang.pt("third-party application", "off") }}</span>{% else %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% endif %}
+    {% if unit.is_running() %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else if unit.is_installed() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/services/applis/{{ name }}">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

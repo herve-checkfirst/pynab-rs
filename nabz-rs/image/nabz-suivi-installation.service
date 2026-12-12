@@ -1,0 +1,17 @@
+# Le premier démarrage vu de l'extérieur : animation pendant l'installation de DietPi, puis
+# bonjour (son, nez vert) une fois fini ; redémarrage si un nouveau noyau a été installé. Voir
+# /usr/local/sbin/nabz-suivi-installation (nabz-rs/image/suivi-installation.sh). Une seule
+# fois : la marque arrête le service ensuite. Posée et activée par nabz-rs/image/dans-image.sh.
+[Unit]
+Description=Nabaztag: show DietPi's first run (animation, then hello once done)
+After=nabd-rs.service
+ConditionPathExists=!/var/lib/nabz/installation-annoncee
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/nabz-suivi-installation
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

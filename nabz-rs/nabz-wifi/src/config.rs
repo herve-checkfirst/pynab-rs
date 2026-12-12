@@ -106,6 +106,15 @@ pub fn expand_ap_name(template: &str, id: &str, hostname: &str) -> Result<String
     Ok(name)
 }
 
+/// The host name of the rabbit on the network: `nabaztag-<nnn>`, the first
+/// three characters of its identifier, like its access point
+/// (`Nabaztag-<nnn>`). The only place that makes it (`nabz-wifi hostname`,
+/// called by the first boot of the image).
+pub fn host_name(id: &str) -> String {
+    let prefix: String = id.chars().take(3).collect();
+    format!("nabaztag-{}", prefix.to_ascii_lowercase())
+}
+
 /// The identifier in a JSON file `{"id": "6646"}` (comitup's format): ASCII
 /// letters and digits only, since it goes into the SSID.
 pub fn parse_id(text: &str) -> Option<String> {
@@ -137,7 +146,9 @@ pub fn find_id(own: &Path, comitup: &Path) -> Id {
 }
 
 /// The identifier of the rabbit (`find_id`), else a new random one (4
-/// digits, as comitup); saved in `own` when it was not there.
+/// digits, as comitup); saved in `own` when it was not there, written next
+/// to it then renamed, on disk: a power cut never leaves half a file (the
+/// name of the rabbit would change at the next boot).
 pub fn load_id(own: &Path, comitup: &Path) -> Result<String> {
     let id = match find_id(own, comitup) {
         Id::Own(id) => return Ok(id),
@@ -151,8 +162,15 @@ pub fn load_id(own: &Path, comitup: &Path) -> Result<String> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
     }
-    let text = serde_json::json!({ "id": id }).to_string();
-    std::fs::write(own, text + "\n").with_context(|| format!("writing {}", own.display()))?;
+    let text = serde_json::json!({ "id": id }).to_string() + "\n";
+    let new = own.with_extension("json.nouveau");
+    std::fs::File::create(&new)
+        .and_then(|mut file| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&new, own))
+        .with_context(|| format!("writing {}", own.display()))?;
     Ok(id)
 }
 
@@ -216,6 +234,13 @@ mod tests {
     }
 
     #[test]
+    fn host_names() {
+        assert_eq!(host_name("6646"), "nabaztag-664");
+        assert_eq!(host_name("Ab9"), "nabaztag-ab9");
+        assert_eq!(host_name("12"), "nabaztag-12");
+    }
+
+    #[test]
     fn identifiers() {
         assert_eq!(parse_id(r#"{"id": "6646"}"#), Some("6646".to_owned()));
         assert_eq!(parse_id(r#"{"id": "66 46"}"#), None);
@@ -252,6 +277,7 @@ mod tests {
         assert_eq!(id.len(), 4);
         assert!(id.chars().all(|c| c.is_ascii_digit()));
         assert_eq!(load_id(&own, &dir.path().join("absent.json"))?, id);
+        assert!(!dir.path().join("wifi.json.nouveau").exists());
         Ok(())
     }
 }

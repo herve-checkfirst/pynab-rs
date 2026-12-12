@@ -1,11 +1,13 @@
 //! Integration test of the warren: three rabbits in this process, each with
-//! the real core ([`Family`]) and its own connection ([`Relays`]) to a
-//! local Nostr relay (nabz-rs/test-garenne.sh starts it in Docker, image
-//! pinned by digest, and gives its address in NABZ_TEST_RELAIS). The nabd
-//! of each rabbit is a fake that keeps the packets of the effects.
+//! the real core of the service ([`Family`]) and its own Nostr hub ([`Hub`])
+//! connected to a local Nostr relay (nabz-rs/test-garenne.sh starts it in
+//! Docker, image pinned by digest, and gives its address in
+//! NABZ_TEST_RELAIS). The nabd of each rabbit is a fake that keeps the
+//! packets of the effects.
 //!
 //! Pairing A → B, then B → C (the family grows to three), ears of A on B and
-//! C, wink of C, a person's message allowed and another refused, then C
+//! C, wink of C, a person's message allowed and another refused (NIP-17,
+//! then NIP-04 as Damus writes), then C
 //! leaves. The whole in a few seconds: each step waits for what it needs
 //! (a subscription ready at the relay), never for a fixed time; a request
 //! of pairing sent twice is a failure.
@@ -16,19 +18,20 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use nostr::prelude::*;
 use serde_json::Value;
-use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::family::{self, CODE_SECS, Effect, Family, Output, Role};
 use super::protocol::{KIND_PAIRING, Members};
-use super::relay::{self, Incoming, RelayUrl, Relays};
-use super::{humans, pairing, rabbit};
+use super::{pairing, rabbit};
+use crate::nostr_hub::letters;
+use crate::nostr_hub::{Client, Hub, Incoming, RelayUrl};
 
 /// A rabbit: its warren, its relay, and what its fake nabd received.
 struct Rabbit {
     family: Family,
-    relays: Relays,
-    received: mpsc::Receiver<Incoming>,
+    /// Its own hub (one per rabbit), and the warren's client on it.
+    _hub: Hub,
+    nostr: Client,
     effects: Vec<Effect>,
     packets: Vec<Value>,
     /// The subscriptions the relay has (end of their stored events).
@@ -43,6 +46,7 @@ fn now() -> u64 {
 
 impl Rabbit {
     fn new(name: &str, url: &RelayUrl) -> Result<Rabbit> {
+        let hub = Hub::new()?;
         let mut family = Family::new(
             Keys::generate(),
             name.to_owned(),
@@ -50,13 +54,15 @@ impl Rabbit {
             (None, 0),
             0,
             now(),
+            hub.budget(),
         );
         family.set_join_every(1);
-        let (relays, received) = Relays::start(vec![url.clone()], relay::tls_config()?);
+        let nostr = hub.client("warren", super::admit(family.people()));
+        nostr.set_relays(vec![url.clone()]);
         let rabbit = Rabbit {
             family,
-            relays,
-            received,
+            _hub: hub,
+            nostr,
             effects: Vec::new(),
             packets: Vec::new(),
             ready: BTreeSet::new(),
@@ -67,7 +73,7 @@ impl Rabbit {
     }
 
     fn resubscribe(&self) {
-        self.relays.subscribe(self.family.subscriptions());
+        self.nostr.subscribe(self.family.subscriptions());
     }
 
     /// What the service does with an output (without the database).
@@ -76,10 +82,10 @@ impl Rabbit {
             if event.kind == Kind::from(KIND_PAIRING) {
                 self.pairing_sent += 1;
             }
-            self.relays.publish(event);
+            self.nostr.publish(event);
         }
         if let Some(state) = &output.state {
-            self.relays.publish_state(state);
+            self.nostr.publish_replaceable(state);
         }
         for effect in output.effects {
             self.packets.extend(rabbit::packets(&effect)?);
@@ -93,7 +99,7 @@ impl Rabbit {
 
     /// Takes what came from the relay, and the clock.
     fn step(&mut self) -> Result<()> {
-        while let Ok(incoming) = self.received.try_recv() {
+        while let Some(incoming) = self.nostr.try_recv() {
             let output = match incoming {
                 Incoming::Event(event) => self.family.received(&event, now()),
                 Incoming::Ready(id) => {
@@ -163,7 +169,7 @@ async fn garenne_relais_local() -> Result<()> {
         Rabbit::new("Carol", &url)?,
     );
     until(&mut [&mut anis, &mut bao, &mut carol], "connected", |r| {
-        r.iter().all(|rabbit| rabbit.relays.connected() == 1)
+        r.iter().all(|rabbit| rabbit.nostr.connected() == 1)
     })
     .await?;
     done(start, "trois lapins connectés au relais");
@@ -257,18 +263,21 @@ async fn garenne_relais_local() -> Result<()> {
     anis.family.set_humans(BTreeSet::from([lea.public_key()]));
     anis.resubscribe();
     until(&mut [&mut anis], "A's letters ready", |r| {
-        r[0].ready.contains("letters")
+        r[0].ready.contains("letters") && r[0].ready.contains("letters-nip04")
     })
     .await?;
-    let (person, _) = Relays::start(vec![url.clone()], relay::tls_config()?);
+    // Léa's application: a client of its own hub that only publishes.
+    let person_hub = Hub::new()?;
+    let person = person_hub.client("application", std::sync::Arc::new(|_| false));
+    person.set_relays(vec![url.clone()]);
     let deadline = Instant::now() + Duration::from_secs(30);
     while person.connected() == 0 {
         ensure!(Instant::now() < deadline, "person not connected");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let stranger = humans::wrap(&eve, &anis.family_key(), "Ouvre-toi", now())?;
+    let stranger = letters::wrap(&eve, &anis.family_key(), "Ouvre-toi", now())?;
     person.publish(&stranger);
-    let hello = humans::wrap(&lea, &anis.family_key(), "Bonne nuit les lapins", now())?;
+    let hello = letters::wrap(&lea, &anis.family_key(), "Bonne nuit les lapins", now())?;
     person.publish(&hello);
     let said = Effect::Say("Bonne nuit les lapins".to_owned());
     until(&mut [&mut anis], "letter", |r| r[0].effects.contains(&said)).await?;
@@ -282,6 +291,30 @@ async fn garenne_relais_local() -> Result<()> {
     done(
         start,
         "message NIP-17 de Léa (autorisée) lu ; celui d'Ève ignoré",
+    );
+
+    // Damus 1.17 writes in the older way (NIP-04): the relay sends both
+    // (the subscription names nobody), Eve's is dropped as it arrives,
+    // Léa's is said.
+    let stranger = letters::nip04_message(&eve, &anis.family_key(), "Ouvre-toi encore", now())?;
+    person.publish(&stranger);
+    let hello = letters::nip04_message(&lea, &anis.family_key(), "Bonjour de Damus", now())?;
+    person.publish(&hello);
+    let said = Effect::Say("Bonjour de Damus".to_owned());
+    until(&mut [&mut anis], "NIP-04 letter", |r| {
+        r[0].effects.contains(&said)
+    })
+    .await?;
+    ensure!(
+        !anis
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Say(text) if text.contains("encore"))),
+        "Eve's NIP-04 message must be ignored"
+    );
+    done(
+        start,
+        "message NIP-04 (Damus) de Léa lu ; celui d'Ève ignoré",
     );
 
     let left = carol.family.leave(now());
@@ -301,6 +334,71 @@ async fn garenne_relais_local() -> Result<()> {
         start.elapsed() < Duration::from_secs(3),
         "the whole in less than 3 s"
     );
+    Ok(())
+}
+
+/// One rabbit of a trial between two versions of nabz, each in its own
+/// process on the same local relay (`NABZ_ENTRE_VERSIONS`: `propose`, the
+/// rabbit that gives the code, or `accept`): marriage, ears both ways, a
+/// wink, a last move of the ears as an acknowledgement. Never run by the
+/// suites.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "trial between versions: NABZ_ENTRE_VERSIONS and NABZ_TEST_RELAIS"]
+async fn garenne_entre_versions() -> Result<()> {
+    let start = Instant::now();
+    let role = std::env::var("NABZ_ENTRE_VERSIONS").context("NABZ_ENTRE_VERSIONS")?;
+    let address = std::env::var("NABZ_TEST_RELAIS").context("NABZ_TEST_RELAIS")?;
+    let url = RelayUrl::parse(&address).context("relay address")?;
+    let proposes = role == "propose";
+    let mut me = Rabbit::new(if proposes { "Anis" } else { "Bao" }, &url)?;
+    until(&mut [&mut me], "connected", |r| r[0].nostr.connected() == 1).await?;
+    let role = if proposes {
+        Role::Propose
+    } else {
+        Role::Accept
+    };
+    me.pair(role, "carotte-lune-violon-tambour").await?;
+    until(&mut [&mut me], "married", |r| {
+        r[0].family.others().len() == 1
+    })
+    .await?;
+    done(start, "mariés");
+    let ears = |left: u8, right: u8| {
+        move |r: &[&mut Rabbit]| {
+            r[0].effects.iter().any(|effect| {
+                matches!(effect, Effect::Ears { left: l, right: r, .. } if (*l, *r) == (left, right))
+            })
+        }
+    };
+    let ms = || now() * 1000;
+    if proposes {
+        until(&mut [&mut me], "ears of Bao", ears(3, 12)).await?;
+        done(start, "oreilles de Bao reçues");
+        let moved = me.family.ears_moved(5, 9, ms());
+        me.apply(moved)?;
+        let pressed = me.family.pressed(ms());
+        me.apply(pressed)?;
+        until(&mut [&mut me], "acknowledgement of Bao", ears(1, 1)).await?;
+        done(start, "accusé de Bao reçu");
+    } else {
+        let moved = me.family.ears_moved(3, 12, ms());
+        me.apply(moved)?;
+        until(&mut [&mut me], "ears of Anis", ears(5, 9)).await?;
+        done(start, "oreilles d'Anis reçues");
+        until(&mut [&mut me], "wink of Anis", |r| {
+            r[0].effects.contains(&Effect::Wink)
+        })
+        .await?;
+        done(start, "clin d'œil d'Anis reçu");
+        let moved = me.family.ears_moved(1, 1, ms());
+        me.apply(moved)?;
+        // Long enough for Anis to read it.
+        let quiet = Instant::now() + Duration::from_secs(5);
+        until(&mut [&mut me], "acknowledgement sent", |_| {
+            Instant::now() > quiet
+        })
+        .await?;
+    }
     Ok(())
 }
 

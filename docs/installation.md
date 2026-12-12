@@ -2,34 +2,208 @@
 
 # Installation
 
-Deux cas : installer nabz sur un lapin neuf, ou passer à nabz un lapin qui tourne déjà avec
-pynab. Les commandes se lancent en SSH sur le lapin, en root.
+Trois cas : flasher une carte SD avec l'image de nabz (le plus simple pour un lapin neuf),
+installer nabz sur un système déjà en place, ou passer à nabz un lapin qui tourne déjà avec
+pynab. Avec l'image, les commandes se lancent sur votre ordinateur jusqu'au premier démarrage ;
+ensuite, comme dans les autres cas, en SSH sur le lapin, en root.
 
 [Retour au sommaire](README.md)
 
 ## Le matériel
 
 nabz a été mis au point sur un Nabaztag:tag avec la carte TagTagTag 2022 (lecteur NFC
-st25r391x), un Raspberry Pi Zero W et DietPi (Debian 11). Les pilotes de pynab restent
-nécessaires (son, oreilles, lecteur NFC) ; ils se compilent contre le noyau 5.15, qu'il faut
-garder bloqué :
+st25r391x), un Raspberry Pi Zero W et DietPi (Debian 11). Les pilotes de la carte restent
+nécessaires (son, oreilles, lecteur NFC) :
 
-```sh
-apt-mark hold raspberrypi-kernel raspberrypi-kernel-headers
-```
+- sous Debian 11 (Raspbian 11), ceux de pguyot, compilés contre le noyau 5.15, qu'il faut
+  garder bloqué :
+
+  ```sh
+  apt-mark hold raspberrypi-kernel raspberrypi-kernel-headers
+  ```
+
+- sous Debian 13 Trixie (l'image de nabz, ou `install.sh` sur DietPi Trixie), les forks de
+  [Wulfaz](https://github.com/Wulfaz) portés au noyau 6, épinglés par commit ; le crochet
+  `nabz-pilotes` les recompile à chaque noyau installé par apt : rien à bloquer. Une mise à
+  jour de nabz (ou son retour arrière) qui change de commit les y remet et les recompile
+  (sauf un dossier modifié à la main, signalé) ; ils servent au redémarrage suivant.
 
 Non essayés : la carte de 2019 avec un lecteur RFID CR14, et la carte Maker Faire 2018 (sans
 micro ni lecteur NFC).
 
-## Lapin neuf
+## Installer depuis l'image
+
+> **Attention.** L'image a été essayée sur un vrai lapin, mais pas encore tout : le lecteur
+> NFC, le Bluetooth et le micro restent à vérifier.
+
+L'image `nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` (page Releases du dépôt public,
+avec son `.sha256` ; le nom porte la date de fabrication et le commit, pour ne jamais confondre
+deux images) est DietPi pour Raspberry Pi Zero W (Debian 13 Trixie) avec nabz déjà installé, les
+pilotes de la carte compilés et le Bluetooth préparé. Elle ne contient rien d'unique : les
+clés (SSH, interface) sont générées au premier démarrage de chaque lapin. Comment elle est faite :
+[nabz-rs/image/README.md](../nabz-rs/image/README.md).
+
+### Ce qu'il faut
+
+- Une carte microSD et un lecteur de cartes : 4 Go suffisent pour flasher, 8 Go sont
+  conseillés.
+- Un outil pour graver la carte : [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
+  (système : « Use custom », puis le `.img.xz`), ou [balenaEtcher](https://etcher.balena.io/).
+- **Important** : quand Raspberry Pi Imager demande s'il faut personnaliser le système (nom,
+  Wi-Fi, SSH), répondez **Non**. Le lapin choisit son nom et son Wi-Fi lui-même ; ces réglages
+  pourraient gêner son installation.
+- Un téléphone, et le nom et le mot de passe du Wi-Fi de votre box. Le lapin ne capte que le
+  Wi-Fi **2,4 GHz** (une box réglée en 5 GHz seulement n'apparaîtra pas).
+
+Rien n'est à modifier sur la carte.
+
+### Pas à pas
+
+1. **Gravez** l'image sur la carte, mettez la carte dans le lapin, branchez-le. Le corps
+   s'allume en magenta ; tant que le lapin s'installe, la petite LED verte de sa carte bat
+   comme un cœur (si vous la voyez : elle est souvent cachée par la coque).
+2. Au bout d'une à deux minutes, **le nez passe au rouge** : le lapin a ouvert son propre
+   réseau Wi-Fi, `Nabaztag-123` (le numéro change d'un lapin à l'autre).
+3. Sur le téléphone, dans les réglages Wi-Fi, rejoignez **`Nabaztag-123`** (réseau sans mot
+   de passe). Une page s'ouvre toute seule ; sinon, ouvrez n'importe quelle adresse
+   `http://` dans le navigateur.
+4. Choisissez votre box dans la liste, tapez son mot de passe Wi-Fi, puis **Connecter**. La
+   page dit à quelle adresse vous retrouverez le lapin : **`http://nabaztag-123.local/`**.
+5. Le nez passe à l'**orange** (le lapin essaie), puis au **vert** (il est sur la box). Le
+   téléphone revient de lui-même sur votre box.
+6. Le lapin **s'installe** : 15 à 20 minutes après le choix du Wi-Fi (essais réels :
+   14 et 18 minutes, 23 à 25 minutes en tout depuis le branchement). Pendant ce temps, une animation des
+   LED revient toutes les 30 secondes. **Ne le débranchez pas.** À la fin, il peut redémarrer
+   une fois tout seul. L'interface s'ouvre déjà, avec un bandeau « Installation en
+   cours » (elle peut être lente, quand le lapin installe ses logiciels) ; la mise à jour y
+   attend la fin de l'installation.
+7. Quand c'est fini, **il dit bonjour** (son et nez vert), et le bandeau de l'interface
+   devient « C'est prêt ! ». Ouvrez
+   `http://nabaztag-123.local/` (sinon : l'adresse du lapin dans la liste des appareils de
+   votre box). L'interface est ouverte : réglez la langue et les services.
+
+**Si le mot de passe Wi-Fi était faux**, ou la box éteinte : nez orange, puis le réseau
+`Nabaztag-123` revient au bout d'une minute environ (nez rouge). Reconnectez-y le téléphone :
+la page dit pourquoi, recommencez. Pas besoin de regraver. C'est pareil plus tard, si le
+lapin perd le Wi-Fi (nouvelle box, nouveau mot de passe).
+
+**Si votre box n'a pas accès à Internet** (abonnement coupé, réseau d'un hôtel ou d'une gare
+qui demande de se connecter) : le lapin ne peut pas finir de s'installer. Au bout de trois
+minutes environ, il fait un petit son, son nez passe à l'orange, et le réseau `Nabaztag-123`
+revient. Reconnectez-y le téléphone : la page dit que ce réseau n'a pas Internet ; choisissez-en
+un autre (ou vérifiez la box), sans regraver.
+
+**Si le courant est coupé pendant l'installation**, rebranchez simplement le lapin : il
+reprend où il en était (cela rallonge seulement l'attente). Après dix reprises sans
+succès, le nez devient rouge et le lapin fait un petit son toutes les 30 secondes : regravez la
+carte.
+
+### Pour aller plus loin (facultatif)
+
+- **Mot de passe de l'interface.** Par défaut, tout appareil de votre réseau peut ouvrir
+  l'interface, comme avec pynab. Pour la protéger : page Système, ligne « Mot de passe de
+  l'interface ». Il se retire au même endroit.
+- **SSH.** Il est coupé : il ne s'allume que si vous l'activez, page Système, section repliée
+  « Accès avancé (SSH) ». Le compte `root` (et `dietpi`) a le mot de passe de l'image de
+  DietPi, `dietpi`, tant que vous n'en choisissez pas un, au même endroit, où l'on peut aussi
+  coller sa clé publique SSH. Choisissez-le **avant** d'activer SSH.
+- **Wi-Fi réglé d'avance, fuseau, pays.** L'image règle le pays `FR` (canaux Wi-Fi de la
+  France dès le démarrage) et le fuseau
+  `Europe/Paris` (le fuseau se change aussi dans l'interface). Le fichier `dietpi-wifi.txt` de
+  la carte n'est pas lu : le Wi-Fi passe par le réseau `Nabaztag-<nnn>` (nabz-wifi, voir
+  [nabz-rs/nabz-wifi/README.md](../nabz-rs/nabz-wifi/README.md)).
+- **Le Bluetooth** est prêt dès le premier démarrage : l'accueil par le téléphone se règle dans
+  la page Services (voir [Accueil](accueil.md)). Le micro : [Micro](micro.md).
+- **Ce qui se passe au premier démarrage** : clés propres au lapin et nom `nabaztag-<nnn>`
+  (`nabz-premier-demarrage`), agrandissement de la partition par DietPi, réseau par nabz-wifi,
+  puis mise à jour de DietPi (`nabz-attente-reseau` la retient jusqu'au Wi-Fi et la relance
+  après une panne), suivi par `nabz-suivi-installation`. Détails :
+  [nabz-rs/image/README.md](../nabz-rs/image/README.md).
+
+Les mises à jour suivantes passent par la section Mise à jour de la page Système, comme pour
+tout lapin.
+
+### Vérifier l'image (facultatif)
+
+Dans le dossier du téléchargement, la somme de contrôle (le fichier n'a pas été abîmé) :
+
+```sh
+sha256sum -c nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz.sha256         # Linux
+shasum -a 256 -c nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz.sha256      # macOS
+```
+
+Sous Windows (PowerShell), comparez à l'œil la valeur affichée avec celle du fichier `.sha256` :
+
+```powershell
+Get-FileHash nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz -Algorithm SHA256
+```
+
+Puis, si la version a son `.sha256.sig`, la signature (celui qui publie nabz a vérifié cette
+image et l'a prise pour la sienne) : elle se vérifie avec la clé publique du dépôt,
+[`nabz-rs/paquet/signature-versions.pub`](../nabz-rs/paquet/signature-versions.pub), celle
+qui signe aussi les mises à jour, et OpenSSL 3 (Linux ; sous macOS, celui de Homebrew,
+`openssl@3`) :
+
+```sh
+openssl pkeyutl -verify -pubin -inkey signature-versions.pub -rawin \
+  -in nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz.sha256 \
+  -sigfile nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz.sha256.sig
+```
+
+La réponse attendue : `Signature Verified Successfully`. La signature porte sur le fichier
+`.sha256`, pas sur l'image : elle dit que cette somme vient de celui qui publie nabz, et la
+somme, que l'image est bien celle-là, entière. Il faut les deux. Sans `.sha256.sig`, la somme
+seule dit que le téléchargement n'est pas abîmé, pas d'où vient l'image.
+
+### Passer un lapin de Raspbian 11 à l'image
+
+Un lapin qui tourne déjà avec nabz sous Raspbian 11 (Debian 11, PostgreSQL 13, pilotes de
+pguyot) passe à l'image (Debian 13 Trixie, PostgreSQL 17) avec ses réglages et ses données par
+une sauvegarde de [nabzctl](nabzctl.md#sauvegarde-et-restauration) :
+
+1. Mettez l'ancien lapin à la version de l'image (section Mise à jour de la page Système : une
+   sauvegarde d'un nabz plus récent que celui de l'image est refusée), puis sauvegardez-le
+   directement sur votre ordinateur (utilisateur `pi` sous Raspbian 11 ; l'archive passe par
+   la sortie standard, rien n'est laissé sur le lapin) :
+
+   ```sh
+   ssh pi@nabaztag.local sudo nabzctl backup - > lapin.tar.gz    # depuis votre ordinateur
+   ```
+
+   Elle contient les secrets du lapin (mot de passe de l'interface, jetons) : gardez-la à
+   l'abri.
+2. Éteignez le lapin et **mettez l'ancienne carte de côté, intacte**. Flashez l'image sur une
+   autre carte, et suivez le pas à pas ci-dessus. Puis, page Système : « Accès avancé (SSH) »,
+   choisissez le mot de passe de root (ou collez votre clé publique), et activez SSH.
+3. Sur le lapin neuf, restaurez la sauvegarde :
+
+   ```sh
+   scp lapin.tar.gz root@nabaztag-123.local:/root/   # depuis votre ordinateur
+   nabzctl restore /root/lapin.tar.gz                # sur le lapin, en root
+   ```
+
+   La base de PostgreSQL 13 est rechargée dans PostgreSQL 17, puis mise à jour par
+   `nabweb-rs migrate` ; les fichiers des services (tags NFC, chorégraphies, podcasts…), la
+   clé des sessions et le mot de passe de l'interface reviennent avec elle : inutile de choisir
+   ce mot de passe à nouveau. Effacez ensuite l'archive (`rm /root/lapin.tar.gz`) et
+   redémarrez le lapin (`reboot`).
+4. Vérifiez l'interface, les services et les tags NFC. La base vide de l'image reste sous le
+   nom `pynab_before_restore` jusqu'à la restauration suivante.
+
+**Retour arrière : l'ancienne carte, telle quelle, et rien d'autre.** Une sauvegarde faite sous
+PostgreSQL 17 ne se recharge pas dans PostgreSQL 13 (le SQL d'un `pg_dump` récent n'est pas
+compris par un PostgreSQL plus ancien) : ce que le lapin aura appris sur la nouvelle carte ne
+reviendra pas sur l'ancienne. Gardez celle-ci tant que le lapin neuf n'a pas fait ses preuves.
+
+## Lapin neuf, sans l'image
 
 > **Attention.** `install.sh` n'a pas encore été essayé sur un vrai lapin. Ce qui demande le
 > matériel (carte son, pilotes, LED, oreilles, lecteur NFC, Wi-Fi) n'a pas pu être vérifié.
 
 ### Ce qu'il faut
 
-- Un Raspberry Pi Zero W sous DietPi ou Raspberry Pi OS 11, connecté à Internet, avec un accès
-  SSH en root.
+- Un Raspberry Pi Zero W sous DietPi ou Raspberry Pi OS 11, ou DietPi sous Debian 13 Trixie,
+  connecté à Internet, avec un accès SSH en root.
 - Les quatre fichiers d'une version publiée (page Releases du dépôt public), dans un même
   dossier :
   - `nabz-X.Y.Z-armv6.tar.gz` : les programmes ;
@@ -78,12 +252,8 @@ Il peut être relancé sans risque : chaque étape vérifie ce qui est déjà fa
 
 ### Après l'installation
 
-1. Choisissez le mot de passe de l'interface web (voir [Interface web](interface-web.md)) :
-
-   ```sh
-   /opt/nabz/bin/nabweb-rs password
-   ```
-
+1. Facultatif : protégez l'interface par un mot de passe (page Système, voir
+   [Interface web](interface-web.md)).
 2. Si le script le demande, redémarrez le lapin (`reboot`) : pour charger les pilotes, ou pour
    que nabz-wifi prenne la main.
 3. Si le lapin ne connaissait aucun réseau Wi-Fi par NetworkManager (Raspberry Pi OS Lite, par
@@ -96,8 +266,10 @@ Il peut être relancé sans risque : chaque étape vérifie ce qui est déjà fa
 Sous DietPi, si `wlan0` est déclaré dans `/etc/network/interfaces`, NetworkManager le laisse de
 côté et nabz-wifi ne peut rien : le script le signale, la ligne est à retirer à la main.
 
-L'outil de volume `/usr/local/sbin/nabz-volume` (de tagtagtag-sound) ne fait pas partie de ce
-dépôt : sans lui, le réglage du volume de l'interface est indisponible.
+Le volume de l'interface passe par `/usr/local/sbin/nabz-volume`, posé par l'installation s'il
+manque (`nabz-rs/paquet/nabz-volume`) : il règle le haut-parleur par tagtagtag-mixerd (clé
+`speaker-base` de `/var/lib/tagtagtag-sound/mixer.conf`, gardée après un redémarrage). Un lapin
+qui a déjà le sien le garde.
 
 Les mises à jour suivantes passent par la section Mise à jour de la page Système : voir
 [Mises à jour](mise-a-jour.md).

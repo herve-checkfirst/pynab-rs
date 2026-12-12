@@ -21,25 +21,60 @@ Depuis un ordinateur ou un téléphone sur le même réseau que le lapin, ouvrez
 `http://nabaztag.local/` (le nom d'hôte du lapin suivi de `.local`), ou son adresse IP, que
 la box indique dans la liste des appareils.
 
+L'interface s'ouvre à ces adresses, et aussi au nom que la box donne au lapin (par exemple
+`nabaztag.home` ou `nabaztag.lan`). À une autre, elle répond « Adresse inconnue : ouvrez
+l'interface au nom du lapin (qui finit par .local) ou à son adresse IP. » Cela empêche une page
+d'un autre site de se faire passer pour le lapin.
+
+### Derrière un proxy
+
+Pour ouvrir l'interface sous un autre nom, par exemple `lapin.maison` servi par votre propre
+nginx, le proxy doit présenter le lapin sous son adresse IP, et traduire l'origine des pages
+vers cette adresse. Sans la première ligne, le lapin répond « Adresse inconnue » ; sans la
+seconde, les boutons qui changent quelque chose (Éteindre, Enregistrer…) répondent « La requête
+ne vient pas d'une page du lapin. » Avec un lapin en `192.0.2.20` :
+
+```nginx
+# Dans le bloc http : l'origine de lapin.maison, et elle seule, traduite.
+map $http_origin $lapin_origine {
+  "http://lapin.maison" "http://192.0.2.20";
+  default $http_origin;
+}
+
+server {
+  listen 80;
+  server_name lapin.maison;
+  location / {
+    proxy_pass http://192.0.2.20;
+    proxy_http_version 1.1;
+    proxy_set_header Host 192.0.2.20;
+    proxy_set_header Origin $lapin_origine;
+    proxy_read_timeout 20m;  # une sauvegarde peut être longue à télécharger
+  }
+}
+```
+
+Ne remplacez pas l'origine par une valeur fixe : une page d'un autre site passerait alors la
+vérification. Réservez aussi l'adresse du lapin dans la box, pour qu'elle ne change pas.
+
+nabblockly a son propre port, 8080 : le lien « Ouvrir nabblockly » garde le nom de la page et
+ajoute `:8080`. Derrière un proxy, relayez aussi ce port (même nom, port 8080, vers le port 8080
+du lapin), ou ouvrez nabblockly par le nom du lapin (`http://nabaztag.local:8080/`).
+
 L'interface démarre à la première requête et s'arrête d'elle-même après 15 minutes sans
 visite, pour libérer la mémoire : la première page peut mettre un instant à s'afficher.
 
 ## Le mot de passe
 
-C'est la grande nouveauté par rapport à pynab, dont l'interface était ouverte à tout le réseau.
+Facultatif, comme sous pynab : sans mot de passe, l'interface est ouverte à tout appareil de
+votre réseau, sans page de connexion.
 
-### Le premier mot de passe
+### Protéger l'interface
 
-Sans mot de passe enregistré, aucune page n'est accessible : la page de connexion l'indique et
-donne la commande à lancer. C'est voulu, pour que personne ne puisse choisir le premier mot de
-passe depuis le réseau. En SSH sur le lapin, en root :
-
-```sh
-/opt/nabz/bin/nabweb-rs password
-```
-
-La commande demande le mot de passe deux fois, sans l'afficher. Il doit faire de 8 à 1024
-caractères.
+Page **Système**, section **Accès**, ligne **Mot de passe de l'interface** : tapez
+deux fois le mot de passe (8 à 1024 caractères), puis **Choisir ce mot de passe**. La page de
+connexion s'ouvre ensuite. En SSH, `/opt/nabz/bin/nabweb-rs password` fait la même chose. Un
+lapin qui avait déjà un mot de passe le garde.
 
 ### Se connecter
 
@@ -60,10 +95,17 @@ passe et sa confirmation diffèrent. », ou un mot de passe trop court ou trop l
 changement ferme toutes les sessions ouvertes, sur tous les appareils : la page de connexion
 s'ouvre avec le message « Le mot de passe a été changé : connectez-vous avec le nouveau. »
 
+### Retirer le mot de passe
+
+Même ligne : le mot de passe actuel, puis **Retirer le mot de passe**. L'interface est de
+nouveau ouverte.
+
 ### Mot de passe oublié
 
-Relancez en root sur le lapin la commande du premier mot de passe,
-`/opt/nabz/bin/nabweb-rs password` : elle remplace l'ancien.
+Il faut un accès SSH au lapin, activé avant l'oubli (voir [Accès avancé (SSH)](#accès-avancé-ssh)).
+Connectez-vous en SSH, puis lancez en root la commande du premier mot de passe,
+`/opt/nabz/bin/nabweb-rs password` : elle remplace l'ancien. Sans accès SSH, il ne reste qu'à
+réinstaller le lapin depuis l'image.
 
 ## Le cadre
 
@@ -84,7 +126,7 @@ a échoué).
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
 | Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, écoute des sons du lapin). |
-| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur (Gourou, accueil par le téléphone, Garenne), l'interrupteur lui-même ; un clic ouvre la ligne sur ses réglages. |
+| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil par le téléphone, Garenne), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
@@ -108,6 +150,7 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
   est le seul accès au lapin. Désactiver alors qu'une connexion SSH est ouverte (port 22)
   demande confirmation : elle reste peut-être ouverte, mais personne ne pourra se reconnecter
   avant de réactiver SSH ici.
+- **Accès avancé (SSH)** (page Système) : voir [plus bas](#accès-avancé-ssh).
 - **Installer depuis une adresse** (page Connexions) : voir [Applications
   tierces](applications-tierces.md#installer-depuis-une-adresse).
 - **Sauvegarde** (page Système, section Sauvegarde) : **Télécharger une sauvegarde…** ouvre une
@@ -146,6 +189,24 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **nabblockly** : voir ci-dessous.
 - **Applications tierces** : voir ci-dessous.
 
+## Accès avancé (SSH)
+
+Seulement pour qui se connecte au lapin en SSH : rien ici n'est nécessaire pour se servir du
+lapin. Sur l'image, SSH est arrêté au départ.
+
+Page **Système**, section repliée **Accès avancé (SSH)** :
+
+- **Mot de passe de root et de dietpi** : tapez-le deux fois (8 à 128 caractères), puis
+  **Changer le mot de passe**. Tant que vous n'en choisissez pas, c'est celui de l'image de
+  DietPi, connu de tous : choisissez-en un avant d'activer SSH.
+- **Clé publique SSH** : collez le contenu d'un fichier `.pub` (une ligne), puis **Ajouter la
+  clé** ; elle est autorisée pour root et dietpi. Les clés déjà autorisées sont listées, chacune
+  avec **Retirer**.
+- Puis **Activer SSH**, section **Accès** (voir la ligne SSH plus haut).
+
+Si l'interface a un mot de passe, il est redemandé pour ces actions, qui donnent des droits sur
+le lapin. Rien de ce qui est tapé ici n'est écrit dans un journal.
+
 ## nabblockly
 
 nabblockly est un jeu de programmation par blocs, comme Scratch : depuis un navigateur, on
@@ -168,8 +229,16 @@ l'état normal.
 Quand il est en marche, le lien **Ouvrir nabblockly** ouvre sa page dans un nouvel onglet, à la
 même adresse que l'interface, port 8080 (par exemple `http://nabaztag.local:8080/`).
 
-Si le lapin n'a pas nabblockly (une installation neuve peut ne pas l'avoir), la ligne dit
-« nabblockly n'est pas installé sur ce lapin » et n'a aucun bouton.
+L'image de nabz installe nabblockly, arrêté ; un lapin venu de pynab garde le sien. Il tourne
+sans droits root, et sa distribution Erlang n'écoute que sur le lapin lui-même (sous pynab,
+elle était ouverte au réseau local, avec un cookie public). Si le lapin n'a pas nabblockly
+(installé avec `install.sh`, par exemple), la ligne dit « nabblockly n'est pas installé sur ce
+lapin » et n'a aucun bouton.
+
+Tant que la page de nabblockly est ouverte, nabblockly peut prendre la main sur le lapin (mode
+interactif) : les LED s'éteignent, les oreilles ne bougent plus et les animations habituelles
+s'arrêtent, le temps que les blocs commandent le lapin. Ce n'est pas une panne : fermez la page,
+ou arrêtez nabblockly, et le lapin reprend sa vie normale.
 
 Quand le lapin ouvre son point d'accès Wi-Fi (voir [Wi-Fi](wifi.md)), nabz-wifi arrête
 nabblockly ; il le relance une fois le lapin reconnecté, seulement s'il était démarré par la

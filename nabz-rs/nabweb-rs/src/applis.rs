@@ -218,7 +218,7 @@ impl Manifest {
             && !valid_homepage(homepage)
         {
             return Err(format!(
-                "homepage: https://…, {MAX_HOMEPAGE} characters at most, no space nor quote"
+                "homepage: https://…, {MAX_HOMEPAGE} characters at most, no space or quote"
             ));
         }
         if self.web && self.kind == Kind::Page {

@@ -177,6 +177,12 @@ svg.rabbit.awake .rabbit-led[data-led="right"] { fill: #3fae5a; }
 /* ---------- Sections of settings: lists of thin rows ---------- */
 .section { margin-bottom: 40px; }
 .section > h2 { font-size: var(--t-l); font-weight: 700; padding-bottom: 8px; border-bottom: 2px solid var(--line-strong); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+details.section > summary { list-style: none; cursor: pointer; }
+details.section > summary::-webkit-details-marker { display: none; }
+details.section > summary > h2 { font-size: var(--t-l); font-weight: 700; padding-bottom: 8px; border-bottom: 2px solid var(--line-strong); }
+details.section > summary > h2::after { content: " +"; color: var(--ink-2); font-weight: 400; }
+details.section[open] > summary > h2::after { content: " −"; }
+details.section > .note { margin: 12px 0; }
 .section > h2 small { font: 400 var(--t-s)/1.2 var(--font-text); color: var(--ink-2); }
 .intro { padding-block: 10px 4px; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 32px; padding: 14px 0; border-bottom: 1px solid var(--line); align-items: start; }

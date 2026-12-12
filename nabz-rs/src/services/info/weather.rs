@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 use tokio_postgres::Client;
@@ -32,45 +32,76 @@ const RAIN_INFO: &str = "nabweatherd_rain";
 /// A sky: its sound name and its animation.
 type Sky = (&'static str, &'static str);
 
-/// Sky of a Météo-France description.
+/// Sky of a Météo-France description, whatever its case. Météo-France
+/// sometimes answers in English although asked for French: those texts
+/// have the sky of their French counterpart, as the fork of pynab by Wulfaz
+/// classes them (Wulfaz/pynab, commit 1492035a). "Cloudy" and "Partly
+/// Cloudy" are left to the picture: Météo-France gives them for
+/// "Eclaircies" (sunny) as well as for cloudier skies.
 pub fn sky(description: &str) -> Option<Sky> {
-    Some(match description {
-        "Eclaircies" | "Peu nuageux" | "Ciel clair" | "Ensoleillé" => ("sunny", SUNNY),
-        "Ciel voilé" | "Ciel voilé nuit" | "Très nuageux" | "Couvert" | "Variable" => {
-            ("cloudy", CLOUDY)
+    Some(match description.trim().to_lowercase().as_str() {
+        // French, then English.
+        "eclaircies" | "peu nuageux" | "ciel clair" | "ensoleillé" | "sunny" | "clear sky" => {
+            ("sunny", SUNNY)
         }
-        "Rares averses"
-        | "Averses faibles"
-        | "Averses"
-        | "Pluies éparses"
-        | "Pluie"
-        | "Pluie modérée"
-        | "Pluie faible"
-        | "Pluie forte"
-        | "Risque de grêle"
-        | "Risque de grèle"
-        | "Bruine / Pluie faible"
-        | "Bruine"
-        | "Pluies éparses / Rares averses"
-        | "Pluie / Averses" => ("rainy", RAINY),
-        "Pluie et neige mêlées"
-        | "Neige / Averses de neige"
-        | "Neige"
-        | "Averses de neige"
-        | "Averses de neige faible"
-        | "Neige faible"
-        | "Neige forte"
-        | "Quelques flocons"
-        | "Pluie et neige"
-        | "Pluie verglaçante" => ("snowy", SNOWY),
-        "Brume ou bancs de brouillard"
-        | "Bancs de Brouillard"
-        | "Brouillard"
-        | "Brouillard dense"
-        | "Brouillard givrant"
-        | "Brume" => ("foggy", FOGGY),
-        "Pluies orageuses" | "Pluie orageuses" | "Orages" | "Orages avec grêle"
-        | "Averses orageuses" | "Risque d'orages" => ("stormy", STORMY),
+        "ciel voilé" | "ciel voilé nuit" | "très nuageux" | "couvert" | "variable" | "hazy sky"
+        | "very cloudy" | "overcast sky" => ("cloudy", CLOUDY),
+        "rares averses"
+        | "averses faibles"
+        | "averses"
+        | "pluies éparses"
+        | "pluie"
+        | "pluie modérée"
+        | "pluie faible"
+        | "pluie forte"
+        | "risque de grêle"
+        | "risque de grèle"
+        | "bruine / pluie faible"
+        | "bruine"
+        | "pluies éparses / rares averses"
+        | "pluie / averses"
+        | "showers"
+        | "slight showers"
+        | "rain"
+        | "slight rain"
+        | "moderate rain"
+        | "heavy rain"
+        | "drizzle" => ("rainy", RAINY),
+        "pluie et neige mêlées"
+        | "neige / averses de neige"
+        | "neige"
+        | "averses de neige"
+        | "averses de neige faible"
+        | "neige faible"
+        | "neige forte"
+        | "quelques flocons"
+        | "pluie et neige"
+        | "pluie verglaçante"
+        | "neige modérée"
+        | "averses de pluie et neige"
+        | "rain and snow"
+        | "mixed rain and snow showers"
+        | "snow"
+        | "slight snow"
+        | "moderate snow"
+        | "snow showers"
+        | "slight snow showers" => ("snowy", SNOWY),
+        "brume ou bancs de brouillard"
+        | "bancs de brouillard"
+        | "brouillard"
+        | "brouillard dense"
+        | "brouillard givrant"
+        | "brume"
+        | "brouillard dense givrant"
+        | "mist"
+        | "fog"
+        | "fog patches"
+        | "freezing fog"
+        | "dense freezing fog" => ("foggy", FOGGY),
+        "pluies orageuses" | "pluie orageuses" | "orages" | "orages avec grêle"
+        | "orage avec grêle" | "averses orageuses" | "risque d'orages" | "storms" => {
+            ("stormy", STORMY)
+        }
         _ => return None,
     })
 }
@@ -113,7 +144,11 @@ fn sky_of_day(day: &Value) -> Option<Sky> {
     }
     let icon = weather["icon"].as_str().unwrap_or_default();
     let found = sky_of_icon(icon);
-    tracing::warn!(description, icon, sky = ?found.map(|(name, _)| name), "unknown sky description");
+    // Found by its picture: nothing to worry about. Found nowhere: said.
+    match found {
+        Some((name, _)) => tracing::debug!(description, icon, sky = name, "sky by its picture"),
+        None => tracing::warn!(description, icon, "unknown sky description and picture"),
+    }
     found
 }
 
@@ -231,7 +266,10 @@ impl Weather {
         kind: &str,
         settings: &Settings,
     ) -> Result<()> {
-        let data = self.fetch(db, settings).await;
+        let data = self.fetch(db, settings).await.unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "download");
+            None
+        });
         if let Some(message) = self.message(kind, data.as_ref(), settings) {
             nabd.send(&message).await?;
         }
@@ -285,15 +323,14 @@ impl Info for Weather {
         ))
     }
 
-    async fn fetch(&mut self, _db: &Client, settings: &Settings) -> Option<Forecast> {
-        let place = settings.place?;
-        match self.download(place).await {
-            Ok(forecast) => Some(forecast),
-            Err(error) => {
-                tracing::warn!(%error, "weather forecast");
-                None
-            }
-        }
+    async fn fetch(&mut self, _db: &Client, settings: &Settings) -> Result<Option<Forecast>> {
+        let Some(place) = settings.place else {
+            return Ok(None);
+        };
+        self.download(place)
+            .await
+            .map(Some)
+            .context("weather forecast")
     }
 
     fn animations(
@@ -529,6 +566,67 @@ mod tests {
     }
 
     #[test]
+    fn english_skies() {
+        let name = |text: &str| sky(text).map(|(name, _)| name);
+        for (text, sky) in [
+            ("Sunny", "sunny"),
+            ("Clear sky", "sunny"),
+            ("Hazy sky", "cloudy"),
+            ("Very cloudy", "cloudy"),
+            ("Overcast sky", "cloudy"),
+            ("Showers", "rainy"),
+            ("Slight showers", "rainy"),
+            ("Rain", "rainy"),
+            ("Slight rain", "rainy"),
+            ("Moderate rain", "rainy"),
+            ("Heavy rain", "rainy"),
+            ("Drizzle", "rainy"),
+            ("Rain and snow", "snowy"),
+            ("Mixed rain and snow showers", "snowy"),
+            ("Snow", "snowy"),
+            ("Slight snow", "snowy"),
+            ("Moderate snow", "snowy"),
+            ("Snow showers", "snowy"),
+            ("Slight snow showers", "snowy"),
+            ("Mist", "foggy"),
+            ("Fog", "foggy"),
+            ("Fog patches", "foggy"),
+            ("Freezing fog", "foggy"),
+            ("Dense freezing fog", "foggy"),
+            ("Storms", "stormy"),
+            // French texts seen in the same answers.
+            ("Neige modérée", "snowy"),
+            ("Averses de pluie et neige", "snowy"),
+            ("Brouillard dense givrant", "foggy"),
+        ] {
+            assert_eq!(name(text), Some(sky), "{text}");
+        }
+        // Whatever the case and the spaces around.
+        assert_eq!(name("sunny "), Some("sunny"));
+        assert_eq!(name("BRUME"), Some("foggy"));
+        // Left to the picture: given for sunny and cloudy skies alike.
+        assert_eq!(name("Cloudy"), None);
+        assert_eq!(name("Partly Cloudy"), None);
+    }
+
+    #[test]
+    fn hail_storm_spellings() {
+        for text in [
+            "Orages avec grêle",
+            "Orage avec grêle",
+            "Risque de grêle",
+            "Risque de grèle",
+        ] {
+            let expected = if text.starts_with("Orage") {
+                "stormy"
+            } else {
+                "rainy"
+            };
+            assert_eq!(sky(text).map(|(name, _)| name), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
     fn skies_of_icons() {
         let name = |icon: &str| sky_of_icon(icon).map(|(name, _)| name);
         for (icon, sky) in [
@@ -572,6 +670,13 @@ mod tests {
         assert_eq!(name(&variable), Some("cloudy"));
         let english = day(serde_json::json!({"desc": "Light showers", "icon": "p12bisj"}));
         assert_eq!(name(&english), Some("rainy"));
+        let slight_rain = day(serde_json::json!({"desc": "Slight rain", "icon": "p13j"}));
+        assert_eq!(name(&slight_rain), Some("rainy"));
+        // "Cloudy": the picture decides.
+        let cloudy = day(serde_json::json!({"desc": "Cloudy", "icon": "p3j"}));
+        assert_eq!(name(&cloudy), Some("cloudy"));
+        let clearing = day(serde_json::json!({"desc": "Cloudy", "icon": "p2j"}));
+        assert_eq!(name(&clearing), Some("sunny"));
         assert_eq!(name(&day(serde_json::json!({"desc": "Nouveau"}))), None);
         assert_eq!(name(&day(Value::Null)), None);
         assert_eq!(name(&serde_json::json!({})), None);

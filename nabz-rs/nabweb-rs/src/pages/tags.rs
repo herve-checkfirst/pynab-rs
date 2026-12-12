@@ -47,32 +47,24 @@ impl IntoResponse for NotChosen {
     }
 }
 
-/// An application with a `json_data_base` (and a text column defaulting to
-/// "", unused by the tags).
+/// An application with a `json_data_base`: its service, prefix of its
+/// table `<service>_config`.
 struct LocalTags {
     service: &'static str,
-    column: &'static str,
 }
 
 const IFTTT: LocalTags = LocalTags {
     service: "nabiftttd",
-    column: "ifttt_key",
 };
 const RADIO: LocalTags = LocalTags {
     service: "nabradio",
-    column: "streaming_url",
 };
 const WEBHOOK: LocalTags = LocalTags {
     service: "nabwebhook",
-    column: "webhook_url",
 };
 
 async fn ensure(db: &Client, tags: &LocalTags) -> Result<(), AppError> {
-    let insert = format!(
-        "INSERT INTO {}_config (id, {}, json_data_base) VALUES (1, '', '') ON CONFLICT (id) DO NOTHING",
-        tags.service, tags.column
-    );
-    db::singleton(db, &insert).await?;
+    db::singleton(db, &format!("{}_config", tags.service)).await?;
     Ok(())
 }
 

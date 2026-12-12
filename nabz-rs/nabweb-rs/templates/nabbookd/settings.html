@@ -1,8 +1,10 @@
-{#- The card of the interactive books (pages/books.rs): set tag by tag, nothing to set here. #}
+{#- The card of the interactive books (pages/books.rs): set tag by tag, nothing to set here;
+    always on (a book's tag is read whenever it is shown). #}
 <details class="service" id="nabbookd" data-card="/nabbookd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
     <span><span class="name">{{ lang.t("Interactive books") }}</span><span class="summary-text">{{ lang.t("With an NFC tag") }}</span></span>
+    <span class="tag ok">{{ lang.pt("state", "on") }}</span>
   </summary>
   <div class="service-body">
     <p class="note intro">{{ lang.t_html("To use an interactive book, <a href='/rfid/'>configure its ztamp (or any NFC tag)</a> and show it to your Nabaztag") }}</p>

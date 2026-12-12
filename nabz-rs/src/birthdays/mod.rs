@@ -33,15 +33,6 @@ const CHOREOGRAPHY: &str = "urn:x-chor:streaming";
 const CHECK_DELAY: Duration = Duration::from_secs(30);
 const RETRY_DELAY: Duration = Duration::from_secs(600);
 
-/// The rabbit's time zone, as nabclockd reads it (/etc/timezone).
-fn rabbit_zone() -> TimeZone {
-    std::fs::read_to_string("/etc/timezone")
-        .ok()
-        .and_then(|name| TimeZone::get(name.trim()).ok())
-        .or_else(|| TimeZone::try_system().ok())
-        .unwrap_or(TimeZone::UTC)
-}
-
 async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
     let rows = db
         .query(
@@ -129,7 +120,7 @@ async fn performances(
                 name: wish.name.clone(),
             })
             .collect();
-        let zone = rabbit_zone();
+        let zone = crate::services::rabbit_zone();
         let now = Timestamp::now().as_second();
         let decision = schedule::due_or_next(
             saved.clone(),

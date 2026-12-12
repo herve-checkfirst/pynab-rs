@@ -22,8 +22,12 @@ After=local-fs.target sysinit.target
 Conflicts=shutdown.target
 Before=shutdown.target sockets.target nginx.service nabboot.service nabd-rs.service nabz.service nabweb.socket nabweb.service nabz-wifi.service nabblockly.service
 
+# Pas de délai de démarrage (TimeoutStartSec=infinity, celui d'un oneshot par défaut, écrit en
+# clair) : après un retour arrière, nabz-pilotes --aligner peut recompiler les pilotes (une
+# demi-heure sur un Pi Zero) ; l'interrompre ne servirait à rien.
 [Service]
 Type=oneshot
+TimeoutStartSec=infinity
 User=root
 ExecStart=/bin/mkdir -p /var/log/nginx
 ExecStart=/opt/nabz/bin/nabz-upgrade reprendre

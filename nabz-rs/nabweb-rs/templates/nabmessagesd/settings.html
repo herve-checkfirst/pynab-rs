@@ -3,7 +3,7 @@
 <details class="service" id="nabmessagesd" data-card="/nabmessagesd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Messages") }}</span><span class="summary-text">{% if config.enrolled %}{{ enrolled_as }}{% else %}{{ lang.t("Not enrolled") }}{% endif %}</span></span>
+    <span><span class="name">{{ lang.t("Messages") }}</span><span class="summary-text">{% if config.enrolled %}{{ enrolled_as }}{% else %}{{ lang.t("Not set up yet") }}{% endif %}</span></span>
     {% if config.enrolled && !config.last_error.is_empty() %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% else if config.enrolled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <div class="service-body">

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio_postgres::Client;
 
-use super::wait_or_reload;
+use super::{clock, wait_or_reload};
 use crate::choreographies::{self, Library, Usage};
 use crate::nabd::{self, Event, Nabd};
 
@@ -203,6 +203,10 @@ pub async fn run(
 ) -> Result<()> {
     let (table, frequency_column, next_column) = kind.columns();
     let mut events = nabd.events();
+    // The next time is drawn from the clock: wait until it is right. Without
+    // a battery, the Pi boots hours behind; a time drawn then is already past
+    // once the clock is set, and the performance would start at once.
+    while !clock::wait_synchronized(&mut reload, clock::synchronized_since_boot).await? {}
     // At boot, and after a voice command or a tag, the saved time is kept.
     let mut keep_saved = true;
     loop {

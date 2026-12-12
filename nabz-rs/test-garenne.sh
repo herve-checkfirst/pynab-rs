@@ -4,7 +4,8 @@
 # garenne_relais_local (src/warren/integration.rs) : trois lapins dans le même processus, chacun
 # avec le vrai cœur du service, sa propre connexion WebSocket au relais et un faux nabd qui
 # garde les paquets. Appairage A → B puis B → C, oreilles de A reproduites par B et C, clin d'œil
-# de C, message NIP-17 d'une personne autorisée (lu) et d'une autre (ignoré), départ de C.
+# de C, messages NIP-17 puis NIP-04 (Damus) d'une personne autorisée (lus) et d'une autre
+# (ignorés), départ de C.
 # Aucun accès à Internet ni au lapin ; le relais est retiré avec son volume, même après un échec.
 #
 #   nabz-rs/test-garenne.sh

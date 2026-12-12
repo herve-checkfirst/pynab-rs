@@ -28,22 +28,29 @@
 # Ensuite, dans l'interface : page Services, ligne « Accueil par le téléphone ». Défaire : voir
 # docs/accueil.md.
 #
-# Essai à blanc (test-paquet.sh) seulement avec NABZ_ESSAI=1 : RACINE préfixe les chemins (sans
-# la garde « en root ») ; SYSTEMCTL, APT_GET et DPKG_QUERY remplacent systemctl, apt-get et
-# dpkg-query. Sans NABZ_ESSAI=1, ces variables sont ignorées.
+# --image : dans l'image d'une carte SD en cours de fabrication (chroot de
+# nabz-rs/image/fabriquer-image.sh) : l'UART du Bluetooth se lit dans l'arbre des périphériques
+# du Pi Zero W de la partition de démarrage (bcm2708-rpi-zero-w.dtb, par fdtget de
+# device-tree-compiler) au lieu de /proc/device-tree, qui est celui de la machine qui fabrique.
+# Tout est prêt au premier démarrage.
+#
+# Essai à blanc (test-paquet.sh) : hors d'une copie installée (/usr, /opt, /etc),
+# NABZ_ESSAI_RACINE préfixe les chemins et NABZ_ESSAI_PATH passe en tête du PATH
+# (faux systemctl, apt-get, dpkg-query et fdtget) ; avec NABZ_ESSAI_RACINE, pas de garde « en
+# root ».
 set -eu
 PATH=/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin
+case $0 in /usr/* | /opt/* | /etc/*) RACINE="" ;; *) RACINE=${NABZ_ESSAI_RACINE:-} PATH=${NABZ_ESSAI_PATH:+$NABZ_ESSAI_PATH:}$PATH ;; esac
 export PATH
-RACINE=""
-SYSTEMCTL=systemctl
-APT_GET=apt-get
-DPKG_QUERY=dpkg-query
-if [ "${NABZ_ESSAI:-}" = 1 ]; then
-  RACINE=${RACINE_ESSAI:-}
-  SYSTEMCTL=${SYSTEMCTL_ESSAI:-systemctl}
-  APT_GET=${APT_GET_ESSAI:-apt-get}
-  DPKG_QUERY=${DPKG_QUERY_ESSAI:-dpkg-query}
-fi
+image=0
+case ${1:-} in
+  --image) image=1 ;;
+  '') ;;
+  *)
+    echo "usage : $0 [--image]" >&2
+    exit 2
+    ;;
+esac
 ici=$(cd "$(dirname "$0")" && pwd)
 PAQUETS="bluez bluez-firmware pi-bluetooth"
 LISTE_NOIRE=$RACINE/etc/modprobe.d/dietpi-disable_bluetooth.conf
@@ -85,23 +92,27 @@ for config in "$RACINE/boot/config.txt" "$RACINE/boot/firmware/config.txt"; do
 done
 
 echo "== bluetoothd masqué (nabz-bt parle à la puce sans lui)"
-$SYSTEMCTL disable --now bluetooth.service 2>/dev/null || true
-$SYSTEMCTL mask bluetooth.service
+systemctl disable bluetooth.service 2>/dev/null || true
+systemctl mask bluetooth.service
+# Arrêté s'il tourne ; sans systemd (image en fabrication), stop échoue sans conséquence.
+systemctl stop bluetooth.service 2>/dev/null || true
 # Un échec à partir d'ici laisse bluetoothd masqué : le dire.
 trap 'echo "échec : bluetoothd reste masqué (systemctl unmask bluetooth.service pour le rendre) ;" \
   "relancer ce script une fois le problème réglé" >&2' EXIT
 
 manquants=""
 for paquet in $PAQUETS; do
-  if ! $DPKG_QUERY -W -f '${Status}' "$paquet" 2>/dev/null | grep -q 'install ok installed'; then
-    manquants="$manquants $paquet"
-  fi
+  # « install ok installed », ou « hold ok installed » (paquet bloqué par apt-mark hold).
+  case $(dpkg-query -W -f '${Status}' "$paquet" 2>/dev/null) in
+    *" ok installed") ;;
+    *) manquants="$manquants $paquet" ;;
+  esac
 done
 if [ -n "$manquants" ]; then
   echo "== Paquets :$manquants"
-  DEBIAN_FRONTEND=noninteractive $APT_GET update -q
+  DEBIAN_FRONTEND=noninteractive apt-get update -q
   # shellcheck disable=SC2086 # une liste de noms de paquets
-  DEBIAN_FRONTEND=noninteractive $APT_GET install -y --no-install-recommends $manquants
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $manquants
 else
   echo "== Paquets déjà installés"
 fi
@@ -117,8 +128,23 @@ else
   echo "== Pas de liste noire du Bluetooth"
 fi
 
-# L'alias serial1 de l'arbre des périphériques désigne l'UART de la puce Bluetooth.
-alias_serial1=$(tr -d '\000' < "$RACINE/proc/device-tree/aliases/serial1" 2>/dev/null || true)
+# L'alias serial1 de l'arbre des périphériques désigne l'UART de la puce Bluetooth : celui du
+# système qui tourne, ou, dans une image, celui du Pi Zero W de la partition de démarrage.
+if [ $image -eq 1 ]; then
+  alias_serial1=""
+  dtb=""
+  for fichier in "$RACINE/boot/firmware/bcm2708-rpi-zero-w.dtb" "$RACINE/boot/bcm2708-rpi-zero-w.dtb"; do
+    if [ -f "$fichier" ]; then dtb=$fichier && break; fi
+  done
+  if [ -n "$dtb" ]; then
+    alias_serial1=$(fdtget -t s "$dtb" /aliases serial1 2>/dev/null || true)
+  else
+    echo "attention : bcm2708-rpi-zero-w.dtb introuvable (/boot/firmware, /boot) : l'UART du" \
+      "Bluetooth n'a pas pu être lu"
+  fi
+else
+  alias_serial1=$(tr -d '\000' < "$RACINE/proc/device-tree/aliases/serial1" 2>/dev/null || true)
+fi
 case $alias_serial1 in
   */"$PL011")
     if ! cmp -s "$ici/99-nabz-serial1.rules" "$REGLE"; then
@@ -134,8 +160,12 @@ case $alias_serial1 in
     ;;
 esac
 
-$SYSTEMCTL enable hciuart.service
-$SYSTEMCTL enable nabz-bt.socket
+systemctl enable hciuart.service
+systemctl enable nabz-bt.socket
 trap - EXIT
+if [ $image -eq 1 ]; then
+  echo "Bluetooth prêt pour l'accueil par le téléphone dès le premier démarrage."
+  exit 0
+fi
 echo "Bluetooth prêt pour l'accueil par le téléphone : redémarrer le lapin (reboot), puis vérifier :"
 echo "  hciconfig hci0   (après la première demande de nabz : UP RUNNING, sans PSCAN ni ISCAN)"

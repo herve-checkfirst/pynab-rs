@@ -34,6 +34,28 @@ use crate::i18n::{FormError, Lang, Texts};
 use crate::network::{ClientProfile, Failure, Psk, Ssid, VisibleNetwork};
 use crate::nm::HOTSPOT_ADDRESS;
 
+/// Written by nabz-attente-reseau (first boot of the image of nabz) when the
+/// network chosen has no internet and was forgotten: its name, said on the
+/// portal until it is removed (the internet reached).
+pub const NO_INTERNET: &str = "/run/nabz-sans-internet";
+/// Longest name read from [`NO_INTERNET`].
+const NO_INTERNET_NAME_MAX: usize = 64;
+
+/// The line said on the portal from the content of [`NO_INTERNET`], if the
+/// file exists: its first line, at most [`NO_INTERNET_NAME_MAX`]
+/// characters (pure: tested without the file).
+fn no_internet_line(lang: Lang, marker: Option<&str>) -> Option<String> {
+    let name: String = marker?
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(NO_INTERNET_NAME_MAX)
+        .collect();
+    Some(lang.no_internet(&name))
+}
+
 /// What the state machine publishes for the pages.
 #[derive(Debug)]
 pub struct View {
@@ -292,6 +314,7 @@ async fn connect(
         t: lang.texts(),
         ap_name: &shared.ap_name,
         ssid: &ssid,
+        host: &crate::hostname(),
     })
 }
 
@@ -351,6 +374,9 @@ struct TryingPage<'a> {
     t: &'a Texts,
     ap_name: &'a str,
     ssid: &'a str,
+    /// The name of the rabbit on the network (`nabaztag-664`: its
+    /// interface at `http://nabaztag-664.local/`).
+    host: &'a str,
 }
 
 /// The page of the portal; `selected` (hexadecimal) and `hidden` keep what
@@ -383,10 +409,15 @@ fn page(
                 }
             })
             .collect();
+        // The last attempt from the portal, else a network forgotten for
+        // want of internet.
         let failure = view
             .failure
             .as_ref()
-            .map(|(ssid, failure)| lang.last_attempt(&ssid.display(), *failure));
+            .map(|(ssid, failure)| lang.last_attempt(&ssid.display(), *failure))
+            .or_else(|| {
+                no_internet_line(lang, std::fs::read_to_string(NO_INTERNET).ok().as_deref())
+            });
         (networks, failure, view.scan_refused)
     };
     render(&PortalPage {
@@ -608,6 +639,19 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_network_without_internet_is_said() {
+        assert_eq!(no_internet_line(Lang::French, None), None);
+        let line = no_internet_line(Lang::French, Some("Livebox-1234\nrest\n"));
+        assert!(line.is_some_and(|line| line.contains("connecté à Livebox-1234, mais")));
+        let long = "x".repeat(200);
+        let line = no_internet_line(Lang::English, Some(&long)).unwrap_or_default();
+        assert!(line.contains(&"x".repeat(NO_INTERNET_NAME_MAX)));
+        assert!(!line.contains(&"x".repeat(NO_INTERNET_NAME_MAX + 1)));
+        let line = no_internet_line(Lang::English, Some(""));
+        assert!(line.is_some_and(|line| line.contains("the network chosen")));
+    }
+
     #[tokio::test]
     async fn a_valid_form_goes_to_the_state_machine() -> TestResult {
         let (shared, mut requests) = shared_with(vec![network("Freebox", 80, true)]);
@@ -616,6 +660,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("essaie de se connecter"));
         assert!(body.contains("Freebox"));
+        assert!(body.contains(&format!("http://{}.local/", crate::hostname())));
         match requests.try_recv()? {
             Request::Join(profile) => {
                 assert_eq!(profile.ssid, ssid("Freebox"));

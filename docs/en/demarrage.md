@@ -26,11 +26,16 @@ reader (CR14). The two drivers cannot be active together. At startup:
 
 1. if one of the two drivers has found its reader, there is nothing to do;
 2. otherwise, the rabbit looks at which reader answers on the board's bus;
-3. it enables the right driver in `/boot/config.txt` and comments out the other one;
-4. it restarts (blue LEDs) to load the right driver.
+3. it enables the right driver in `config.txt` and comments out the other one
+   (`/boot/firmware/config.txt` on Debian 13 Trixie, `/boot/config.txt` on Raspbian 11);
+4. it restarts (blue LEDs) to load the right driver; not while DietPi installs itself
+   (`/boot/dietpi/.install_stage` present and other than `2`), which a restart would cut
+   short: with the nabz image, the restart is then deferred to the end of the installation
+   (`nabz-suivi-installation`, which restarts once only: DietPi itself does not restart at the
+   end), otherwise the right driver is used from the next restart.
 
-This happens only once, for example after a board change. A copy of the old file is kept in
-`/boot/config.txt.nabz-bak`, and the new one is written in such a way that a half-written file
+This happens only once, for example after a board change. A copy of the old file is kept next to it,
+in `config.txt.nabz-bak`, and the new one is written in such a way that a half-written file
 is never left behind, even in case of a power cut.
 
 Difference with pynab: when the line for the right driver is missing, the other one is commented

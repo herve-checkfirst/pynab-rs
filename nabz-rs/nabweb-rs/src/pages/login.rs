@@ -71,7 +71,8 @@ pub async fn page(
     Query(query): Query<LoginQuery>,
 ) -> Result<Response, AppError> {
     let now = jiff::Timestamp::now().as_second();
-    if app.auth.session(&headers, now).is_some() {
+    // Open (no password): nothing to log in to.
+    if app.auth.is_open() || app.auth.session(&headers, now).is_some() {
         return Ok((StatusCode::SEE_OTHER, [(LOCATION, "/")]).into_response());
     }
     render(&app, false, query.changed).await

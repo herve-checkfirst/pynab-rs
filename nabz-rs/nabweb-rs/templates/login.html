@@ -1,5 +1,6 @@
-{#- Login page: no menu (its links need a session). Two states: the password is set (the form),
-    or not yet (the command to run on the rabbit). #}
+{#- Login page: no menu (its links need a session). Only when a password is set (System page):
+    without one the interface is open and this page sends to the home page. The other state: a
+    password file that cannot be read. #}
 <!DOCTYPE html>
 <html lang="{{ lang.code() }}">
   <head>
@@ -23,12 +24,7 @@
           <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Log in") }}</button></div>
         </form>
         {% else %}
-        <section>
-          <h2>{{ lang.t("Choose a password") }}</h2>
-          <p>{{ lang.t("Nobody can set this rabbit from the network yet. To choose the password of this interface, connect to the rabbit with SSH and run, as root:") }}</p>
-          <pre>nabweb-rs password</pre>
-          <p class="note">{{ lang.t("Then reload this page. Without SSH, the SD card is prepared from a computer: see the documentation, “Installation”.") }}</p>
-        </section>
+        <p class="alert bad" role="alert">{{ lang.t("The password of this interface cannot be read (see the journal of nabweb).") }}</p>
         {% endif %}
       </div>
     </main>

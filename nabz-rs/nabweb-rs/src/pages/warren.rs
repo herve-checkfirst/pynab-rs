@@ -792,6 +792,12 @@ mod tests {
         )
         .await?;
         assert!(card.contains("déjà dans une famille"), "{card}");
+        // The key of the rabbit at the top of the row, with its button.
+        let own = npub(&"a".repeat(64)).unwrap_or_default();
+        assert!(
+            card.contains(&format!("data-copy=\"{own}\"")) && card.contains(">Copier<"),
+            "{card}"
+        );
         assert!(
             card.contains("Lapin de Tom") && !card.contains("Parti") && !card.contains(">Moi<"),
             "{card}"

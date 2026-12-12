@@ -145,6 +145,10 @@ point d'accès), sinon il en tire un au hasard.
 dnsmasq, l'état du Wi-Fi, les connexions connues et les réseaux visibles, sans rien changer ;
 il sort avec 0 seulement si le lapin est client Wi-Fi.
 
+`nabz-wifi hostname` affiche le nom du lapin, `nabaztag-<nnn>` (les trois premiers chiffres de
+l'identifiant, tiré et enregistré s'il n'existe pas encore) : le premier démarrage de l'image
+le donne au système, pour que le portail, l'interface et la voix disent le même nom.
+
 ## Installation, bascule et retour
 
 Compiler (`./build.sh` dans `nabz-rs/`), puis copier depuis le serveur dans `/root/nabz-wifi/`

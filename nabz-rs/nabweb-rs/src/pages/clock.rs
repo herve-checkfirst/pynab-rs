@@ -89,7 +89,8 @@ pub struct ClockConfig {
     pub settings_per_day: bool,
 }
 
-/// Defaults of the Django model.
+/// Defaults of the Django model, the same as the database's
+/// (`migrations/0007_settings.sql`; a test compares them).
 impl Default for ClockConfig {
     fn default() -> Self {
         ClockConfig {
@@ -134,26 +135,11 @@ impl ClockConfig {
         ]
     }
 
-    /// Reads the singleton, created with the defaults if absent
-    /// (`Config.load()`).
+    /// Reads the singleton, created with the defaults of the database if
+    /// absent (`Config.load()`).
     pub async fn load(db: &Client) -> Result<ClockConfig> {
+        crate::db::singleton(db, "nabclockd_config").await?;
         let columns = columns();
-        let defaults = ClockConfig::default();
-        let (hours, flags) = (defaults.hours(), defaults.flags());
-        let placeholders: Vec<String> = (2..=columns.len() + 1).map(|n| format!("${n}")).collect();
-        let insert = format!(
-            "INSERT INTO nabclockd_config (id, {}) VALUES ($1, {}) ON CONFLICT (id) DO NOTHING",
-            columns.join(", "),
-            placeholders.join(", ")
-        );
-        let id = 1i32;
-        let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&id];
-        parameters.extend(hours.iter().map(|value| value as &(dyn ToSql + Sync)));
-        parameters.extend(flags.iter().map(|value| value as &(dyn ToSql + Sync)));
-        db.execute(&insert, &parameters)
-            .await
-            .context("nabclockd_config")?;
-
         let select = format!(
             "SELECT {} FROM nabclockd_config WHERE id = 1",
             columns.join(", ")
@@ -257,11 +243,13 @@ fn parse_time(field: &str, text: &str) -> Result<(i32, i32), String> {
     }
 }
 
-/// Time zone of the system, or "" if unknown (Django failed).
+/// Name of the time zone of the rabbit (`dates::rabbit_zone`: Debian 13
+/// Trixie, the image of nabz, has no /etc/timezone); "" if it has none.
 fn system_timezone(app: &App) -> String {
-    std::fs::read_to_string(&app.settings.timezone_file)
-        .map(|zone| zone.trim().to_owned())
+    crate::dates::rabbit_zone(&app.settings.timezone_file)
+        .iana_name()
         .unwrap_or_default()
+        .to_owned()
 }
 
 /// Changes the time zone of the system, if it is one of the list and
@@ -495,6 +483,30 @@ mod database_tests {
         std::fs::write(&script, body)?;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
         Ok(script.to_string_lossy().into_owned())
+    }
+
+    /// Without /etc/timezone (Debian 13), the zone of the system is the
+    /// one selected.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn card_without_etc_timezone() -> anyhow::Result<()> {
+        let scripts = tempfile::tempdir()?;
+        let test = clock_app(scripts.path()).await?;
+        std::fs::remove_file(&test.app.settings.timezone_file)?;
+        let card = body_text(test.get("/nabclockd/settings").await?).await?;
+        // The system's zone, if it has a name and is in the list.
+        let system = jiff::tz::TimeZone::try_system().ok();
+        let zone = system.as_ref().and_then(jiff::tz::TimeZone::iana_name);
+        if let Some(zone) = zone.filter(|zone| TIMEZONES.lines().any(|known| known == *zone)) {
+            assert!(
+                card.contains(&format!(
+                    "<option value=\"{zone}\" selected>{zone}</option>"
+                )),
+                "{card}"
+            );
+        }
+        assert!(!card.contains("Europe/Paris\" selected"), "{card}");
+        Ok(())
     }
 
     async fn clock_app(scripts: &Path) -> anyhow::Result<TestApp> {

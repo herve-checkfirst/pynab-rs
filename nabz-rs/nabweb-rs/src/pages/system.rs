@@ -217,6 +217,14 @@ struct SystemInfo {
     nabd: Nabd,
     /// Why the password was not changed.
     password_error: Option<Html>,
+    /// A password protects the interface (else it is open: the form sets
+    /// one, without a current password).
+    password_set: bool,
+    /// The public SSH keys of the accounts, and why the last change of the
+    /// advanced access was refused, or that it was made.
+    ssh_keys: crate::pages::ssh_access::Keys,
+    ssh_error: Option<Html>,
+    ssh_done: bool,
     /// Why the backup was not downloaded.
     backup_error: Option<Html>,
 }
@@ -244,6 +252,7 @@ impl Refusal {
         PASSWORD_REFUSALS
             .iter()
             .chain(&crate::pages::backup::REFUSALS)
+            .chain(&crate::pages::ssh_access::REFUSALS)
             .find(|refusal| refusal.code == code)
             .copied()
     }
@@ -282,6 +291,10 @@ pub async fn page(
         computer: device_model(),
         nabd: nabd_view(lang, &gestalt),
         password_error: error_of(PASSWORD_SECTION),
+        password_set: !app.auth.is_open(),
+        ssh_keys: crate::pages::ssh_access::keys(&app).await,
+        ssh_error: error_of(crate::pages::ssh_access::SECTION),
+        ssh_done: query.get("ssh").is_some_and(|done| done == "ok"),
         backup_error: error_of(BACKUP_SECTION),
         page,
     };
@@ -302,6 +315,9 @@ pub struct PasswordFields {
     current_password: String,
     new_password: String,
     confirm_password: String,
+    /// Remove the password (the interface opens again): the button
+    /// « Remove the password » sends `remove=true`.
+    remove: bool,
 }
 
 /// What became of the password.
@@ -311,6 +327,8 @@ enum PasswordChange {
     Kept,
     /// Changed: every session ends.
     Changed,
+    /// Removed: the interface is open again.
+    Removed,
 }
 
 /// Why the password was not changed.
@@ -359,7 +377,11 @@ async fn change(app: &App, fields: PasswordFields) -> Result<PasswordChange, Ref
         current_password,
         new_password,
         confirm_password,
+        remove,
     } = fields;
+    if remove {
+        return remove_password(app, current_password).await;
+    }
     if new_password.is_empty() && confirm_password.is_empty() {
         return Ok(PasswordChange::Kept);
     }
@@ -400,6 +422,24 @@ async fn change(app: &App, fields: PasswordFields) -> Result<PasswordChange, Ref
     Ok(PasswordChange::Changed)
 }
 
+/// The password removed (the current one given): the tool writes an empty
+/// file, and the interface is open again.
+async fn remove_password(app: &App, current_password: String) -> Result<PasswordChange, Refusal> {
+    let _change = app.auth.changes.lock().await;
+    if current_password.chars().count() > MAXIMUM_PASSWORD_CHARS
+        || !app.auth.check_password(current_password).await
+    {
+        tracing::warn!("password not removed: wrong current password");
+        return Err(WRONG_CURRENT);
+    }
+    if let Err(error) = app.privileged.run(&[PASSWORD_TOOL], Some("\n")).await {
+        tracing::error!("password not removed: {error:#}");
+        return Err(NOT_SAVED);
+    }
+    tracing::info!("password removed: the interface is open");
+    Ok(PasswordChange::Removed)
+}
+
 /// POST `/system-info/password`: the form of the password of the
 /// interface. Changed, every session ends: the login page says so.
 pub async fn change_password(
@@ -409,6 +449,10 @@ pub async fn change_password(
     match change(&app, fields).await {
         Ok(PasswordChange::Changed) => {
             crate::pages::login::see_other("/login?changed=true", &expired_session_cookie())
+        }
+        // A new session of the open interface on the next page.
+        Ok(PasswordChange::Removed) => {
+            crate::pages::login::see_other(PAGE, &expired_session_cookie())
         }
         // Empty fields: nothing to change.
         Ok(PasswordChange::Kept) => (
@@ -508,6 +552,7 @@ mod tests {
             current_password: current.to_owned(),
             new_password: new.to_owned(),
             confirm_password: confirm.to_owned(),
+            remove: false,
         }
     }
 
@@ -519,7 +564,11 @@ mod tests {
             settings.sudo = vec![
                 "sh".to_owned(),
                 "-c".to_owned(),
-                format!("cat > '{}'", file.display()),
+                // Only the password tool (the page also lists the SSH keys).
+                format!(
+                    "[ \"$1\" = {PASSWORD_TOOL} ] || exit 0; cat > '{}'",
+                    file.display()
+                ),
                 "sh".to_owned(),
             ];
         })
@@ -627,7 +676,7 @@ mod tests {
     /// The form: a refusal sends back to the page, which says why (its code
     /// in the address, never a password); a change ends the session.
     #[tokio::test]
-    async fn formulaire_du_mot_de_passe() -> anyhow::Result<()> {
+    async fn password_form() -> anyhow::Result<()> {
         let test = with_fake_tool()?;
         let page = body_text(test.get("/system-info/").await?).await?;
         assert!(page.contains("action=\"/system-info/password\""), "{page}");
@@ -674,10 +723,39 @@ mod tests {
         Ok(())
     }
 
+    /// Advice under the backup, given only while a password protects the
+    /// interface.
+    const CHANGE_IT: &str = "ce qui ferme toutes les sessions";
+
+    /// The button « Remove the password » of the page: the interface opens
+    /// again.
+    #[tokio::test]
+    async fn remove_button_opens_the_interface() -> anyhow::Result<()> {
+        let test = with_fake_tool()?;
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(page.contains("name=\"remove\" value=\"true\""), "{page}");
+        assert!(page.contains(CHANGE_IT), "{page}");
+        let removed = test
+            .post_form(
+                "/system-info/password",
+                &[("current_password", PASSWORD), ("remove", "true")],
+            )
+            .await?;
+        assert_eq!(removed.status(), StatusCode::SEE_OTHER);
+        assert!(test.app.auth.is_open());
+        // Without a password, the backup advice no longer asks to change it,
+        // and the row keeps its name. (Open interface: no session needed.)
+        let open = axum::extract::Request::get("/system-info/").body(Body::empty())?;
+        let page = body_text(test.send(open).await?).await?;
+        assert!(!page.contains(CHANGE_IT), "{page}");
+        assert!(page.contains(">Mot de passe de l"), "{page}");
+        Ok(())
+    }
+
     /// `refus` given twice (an address typed or kept): the page, never a
     /// 400; the last code says why.
     #[tokio::test]
-    async fn drapeau_refus_en_double() -> anyhow::Result<()> {
+    async fn refusal_flag_given_twice() -> anyhow::Result<()> {
         let test = with_fake_tool()?;
         let page = test
             .get("/system-info/?refus=password-mismatch&refus=password-wrong")
@@ -692,7 +770,7 @@ mod tests {
     /// A current password longer than any accepted one is wrong, without
     /// its hash (as at the login).
     #[tokio::test]
-    async fn mot_de_passe_actuel_trop_long() -> anyhow::Result<()> {
+    async fn current_password_too_long() -> anyhow::Result<()> {
         let test = with_fake_tool()?;
         let long = "r".repeat(MAXIMUM_PASSWORD_CHARS + 1);
         assert_eq!(
@@ -738,9 +816,10 @@ mod tests {
             "{prefix}"
         );
         let long = format!("$argon2id$v=19$m=19456,t=2,p=1$c2Fs${}", "A".repeat(240));
+        // Empty: the password removed (the interface open).
+        assert!(check("")? && check("\n")?);
         for bad in [
-            "",
-            "\n",
+            " \n",
             "radis-roses-789\n",
             "$argon2i$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA\n",
             "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFz aA\n",

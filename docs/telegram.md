@@ -45,7 +45,9 @@ le dit : « Ceci ne ressemble pas à un jeton donné par @BotFather. », ou « T
 jeton : … » avec la raison donnée par Telegram.
 
 Une fois le jeton accepté, la ligne affiche « Bot : @LapinDuSalonBot » et la liste des
-« Comptes associés », vide au départ. Le menu des commandes du bot est installé tout seul dans
+« Comptes associés », vide au départ : tant qu'aucun compte n'est associé, le résumé de la ligne
+dit « Aucun compte associé », et le haut de la ligne « Dernière étape : associez votre compte
+Telegram », avec le bouton **Associer un compte**. Le menu des commandes du bot est installé tout seul dans
 Telegram.
 
 ### 3. Associer un compte
@@ -54,8 +56,8 @@ Pour chaque personne qui pilotera le lapin :
 
 1. cliquez sur **Associer un compte**. La ligne affiche un code à usage unique, par exemple
    `/start K7PM-Q3XD`, « Valable 15 minutes, pour un seul compte. » ;
-2. sur le téléphone de cette personne, ouvrez le lien de la ligne (« ce lien ») et appuyez sur
-   **Démarrer**, ou envoyez au bot le texte `/start K7PM-Q3XD` ;
+2. sur le téléphone de cette personne, touchez **Ouvrir le bot dans Telegram** et appuyez sur
+   **Démarrer** ; ou envoyez au bot le texte `/start K7PM-Q3XD` ;
 3. le bot répond « C'est noté, je t'obéis maintenant ! », suivi de l'aide et des boutons.
 
 Le code accepte les minuscules, les espaces et l'absence de tiret. Il ne contient ni 0, ni O,

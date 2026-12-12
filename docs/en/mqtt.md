@@ -14,7 +14,7 @@ In the web interface, **Connections** page, **MQTT and Home Assistant** row:
 
 | Setting | Purpose |
 |---|---|
-| Connect to the broker | The switch of the row: turns the connection on or off, saved at once. |
+| Connect to the broker | The switch of the row, visible without opening it: turns the connection on or off, saved at once. |
 | Broker, port | The broker's address and its port: 8883 with TLS, 1883 without. |
 | TLS | Encrypts the connection (default). The broker's certificate is always checked. |
 | CA of the broker | Optional: the certificate (PEM) of the authority that signed the broker's, for a broker with a home-made certificate. Otherwise, the usual authorities. |

@@ -1,0 +1,127 @@
+#!/bin/sh
+# Accès avancé par SSH, réglé depuis l'interface (nabweb-rs : page Système, « Accès avancé
+# (SSH) »). Installé dans /usr/local/sbin, lancé par nabweb avec sudo (règle nabweb-ssh.sudoers :
+# ces quatre actions seulement). Tout ce qui vient de la page arrive sur l'entrée standard,
+# jamais sur la ligne de commande (visible de tous dans ps), et n'est jamais affiché.
+#
+#   nabweb-ssh mot-de-passe   une ligne : le mot de passe des comptes (chpasswd)
+#   nabweb-ssh cles           les lignes des authorized_keys des comptes, sans commentaire
+#                             ni doublon (la page montre les clés, et compte les autres)
+#   nabweb-ssh ajouter-cle    une ligne « TYPE BASE64 [COMMENTAIRE] » : ajoutée pour chaque
+#                             compte, si elle n'y est pas déjà
+#   nabweb-ssh retirer-cle    une ligne : le BASE64 d'une clé, retirée pour chaque compte
+#
+# Les comptes : root, et dietpi (DietPi) ou pi (Raspbian 11) s'ils existent. Un .ssh ou un
+# authorized_keys qui est un lien symbolique est refusé : l'outil, root, n'écrit jamais
+# ailleurs que dans le dossier du compte.
+#
+# nabweb-rs vérifie déjà ce qu'il envoie (longueur, type connu, base64, rien en tête de la
+# ligne) ; l'outil revérifie la forme, et refuse le reste (code 2). Code 1 : échec.
+#
+# Essai à blanc (test-paquet.sh) : hors d'une copie installée (/usr, /opt, /etc),
+# NABZ_ESSAI_RACINE préfixe les chemins et NABZ_ESSAI_PATH passe en tête du PATH
+# (faux chpasswd, chown, id).
+set -eu
+PATH=/usr/sbin:/sbin:/usr/bin:/bin
+case $0 in /usr/* | /opt/* | /etc/*) RACINE="" ;; *) RACINE=${NABZ_ESSAI_RACINE:-} PATH=${NABZ_ESSAI_PATH:+$NABZ_ESSAI_PATH:}$PATH ;; esac
+export PATH
+# Une ligne au plus de LIMITE octets.
+LIMITE=8192
+
+refuser() {
+  echo "refusé : $1" >&2
+  exit 2
+}
+
+# La première ligne de l'entrée standard (sans retour chariot), au plus LIMITE octets.
+ligne() {
+  l=$(head -c $((LIMITE + 1)) | head -n 1 | tr -d '\r')
+  [ "${#l}" -le "$LIMITE" ] || refuser "plus de $LIMITE octets"
+  printf '%s' "$l"
+}
+
+# Les comptes : root, et dietpi ou pi s'ils existent.
+comptes() {
+  echo root
+  for c in dietpi pi; do
+    if grep -q "^$c:" "$RACINE/etc/passwd" 2>/dev/null; then echo "$c"; fi
+  done
+}
+
+# Le dossier personnel d'un compte (/etc/passwd).
+maison() { # COMPTE
+  awk -F: -v u="$1" '$1 == u { print $6 }' "$RACINE/etc/passwd"
+}
+
+# Refuse un .ssh ou un authorized_keys qui est un lien symbolique.
+sans_lien() { # DOSSIER_PERSONNEL
+  [ ! -L "$1/.ssh" ] && [ ! -L "$1/.ssh/authorized_keys" ] ||
+    refuser "$1/.ssh : lien symbolique"
+}
+
+# Le fichier authorized_keys d'un compte, créé avec ses droits (700, 600, au compte).
+cles_de() { # COMPTE
+  m=$RACINE$(maison "$1")
+  [ -n "$m" ] && [ -d "$m" ] || refuser "dossier de $1 introuvable"
+  sans_lien "$m"
+  install -d -m 700 "$m/.ssh"
+  [ -f "$m/.ssh/authorized_keys" ] || : > "$m/.ssh/authorized_keys"
+  chmod 600 "$m/.ssh/authorized_keys"
+  chown -h "$1:" "$m/.ssh" "$m/.ssh/authorized_keys"
+  echo "$m/.ssh/authorized_keys"
+}
+
+# La clé, dans la forme permise : TYPE BASE64 [COMMENTAIRE] ; un type connu, du base64, un
+# commentaire de caractères simples.
+cle_valide() { # LIGNE
+  printf '%s\n' "$1" | grep -Eqx \
+    '(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._+:-][A-Za-z0-9@._+: -]{0,99})?'
+}
+
+case ${1:-} in
+  mot-de-passe)
+    mdp=$(ligne)
+    [ "${#mdp}" -ge 8 ] || refuser "mot de passe trop court"
+    [ "${#mdp}" -le 128 ] || refuser "mot de passe trop long"
+    case $mdp in *:*) refuser "deux-points interdits" ;; esac
+    printf '%s\n' "$mdp" | grep -q '^[[:print:]]*$' || refuser "caractère non imprimable"
+    for c in $(comptes); do printf '%s:%s\n' "$c" "$mdp"; done | chpasswd
+    echo "mot de passe changé"
+    ;;
+  cles)
+    for c in $(comptes); do
+      m=$RACINE$(maison "$c")
+      f=$m/.ssh/authorized_keys
+      # Un lien symbolique n'est pas lu (ajouter-cle et retirer-cle le refusent).
+      if [ -f "$f" ] && [ ! -L "$m/.ssh" ] && [ ! -L "$f" ]; then grep -v '^[[:blank:]]*\(#\|$\)' "$f" || true; fi
+    done | awk '!vu[$0]++'
+    ;;
+  ajouter-cle)
+    cle=$(ligne)
+    cle_valide "$cle" || refuser "clé invalide"
+    blob=$(printf '%s' "$cle" | cut -d' ' -f2)
+    for c in $(comptes); do
+      f=$(cles_de "$c")
+      if ! awk -v b="$blob" '$2 == b { trouve = 1 } END { exit !trouve }' "$f"; then
+        printf '%s\n' "$cle" >> "$f"
+      fi
+    done
+    echo "clé ajoutée"
+    ;;
+  retirer-cle)
+    blob=$(ligne)
+    printf '%s\n' "$blob" | grep -Eqx '[A-Za-z0-9+/]+={0,2}' || refuser "clé invalide"
+    for c in $(comptes); do
+      f=$(cles_de "$c")
+      nouveau=$(mktemp "$f.XXXXXX")
+      awk -v b="$blob" '$2 != b' "$f" > "$nouveau"
+      chmod 600 "$nouveau"
+      chown -h "$c:" "$nouveau"
+      mv -f "$nouveau" "$f"
+    done
+    echo "clé retirée"
+    ;;
+  *)
+    refuser "action inconnue (mot-de-passe, cles, ajouter-cle, retirer-cle)"
+    ;;
+esac

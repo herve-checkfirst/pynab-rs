@@ -38,15 +38,8 @@ const TAICHI: Kind = Kind {
     next: "next_taichi",
 };
 
-/// Default frequency of both models.
-const DEFAULT_FREQUENCY: i32 = 30;
-
 async fn load(db: &Client, kind: &Kind) -> Result<i32, AppError> {
-    let insert = format!(
-        "INSERT INTO {}_config (id, {}) VALUES (1, {DEFAULT_FREQUENCY}) ON CONFLICT (id) DO NOTHING",
-        kind.service, kind.frequency
-    );
-    db::singleton(db, &insert).await?;
+    db::singleton(db, &format!("{}_config", kind.service)).await?;
     let select = format!(
         "SELECT {} FROM {}_config WHERE id = 1",
         kind.frequency, kind.service

@@ -5,16 +5,18 @@
 //! the rabbit, what to save. The service (`mod.rs`) and the integration
 //! test run it the same way.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use nostr::prelude::*;
 
 use super::humans::{self, Request};
 use super::protocol::{
-    self, Entry, Gate, KIND_GIFT_WRAP, KIND_PAIRING, KIND_SIGNAL, KIND_STATE, MAX_MEMBERS, Members,
-    Pairing, Refusal, Signal, State, WINDOW_FUTURE_SECS, WINDOW_PAST_SECS,
+    self, Entry, KIND_GIFT_WRAP, KIND_PAIRING, KIND_SIGNAL, KIND_STATE, MAX_MEMBERS, Members,
+    Pairing, Signal, State,
 };
-use super::relay::Subscriptions;
+use crate::nostr_hub::gate::{Gate, Refusal, WINDOW_FUTURE_SECS, WINDOW_PAST_SECS};
+use crate::nostr_hub::letters::{Inbox, KIND_ENCRYPTED_DM, Letter, People};
+use crate::nostr_hub::{Budget, Subscriptions};
 
 /// The id of the subscription to the pairing (its end of stored events
 /// lets the request go).
@@ -26,16 +28,6 @@ const JOIN_EVERY_SECS: u64 = 20;
 /// … the first time once a relay has its subscription to the answer (end
 /// of its stored events), or after this long without it.
 const READY_WAIT_SECS: u64 = 5;
-/// A person's message is taken if written at most this long ago…
-const LETTER_SECS: u64 = 600;
-/// … and not before the start of the service (minus this): a restart does
-/// not say again what was said.
-const LETTER_BEFORE_START_SECS: u64 = 60;
-/// The most messages taken from one person in a minute.
-const LETTERS_PER_MINUTE: u32 = 6;
-/// Gift wraps are dated up to two days back (NIP-59).
-const WRAP_BACK_SECS: u64 = 2 * 24 * 3600;
-const WRAP_LIMIT: usize = 50;
 
 /// The side of a pairing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +83,9 @@ pub struct Output {
     pub pairing_end: Option<PairingEnd>,
     /// Refused events (counted).
     pub refused: Vec<Refusal>,
+    /// A stored event was refused for want of budget (or of rate): to
+    /// ask the relays again a little later.
+    pub ask_again: bool,
 }
 
 /// A pairing in progress.
@@ -116,7 +111,8 @@ pub struct Family {
     me: PublicKey,
     name: String,
     members: Members,
-    humans: BTreeSet<PublicKey>,
+    /// The messages of the people allowed in the row.
+    inbox: Inbox,
     gate: Gate,
     /// Last ears, and when they were moved (ms).
     ears: Option<(u8, u8)>,
@@ -127,10 +123,6 @@ pub struct Family {
     /// When the last state was signed (s): the next one is later, even if
     /// the clock went back (relays keep the latest of a replaceable kind).
     last_state: u64,
-    /// The people's messages already taken: id, date (s).
-    letters: HashMap<String, u64>,
-    /// For each person, the minute and the messages taken in it.
-    letter_rates: HashMap<PublicKey, (u64, u32)>,
     /// The request of the side that accepts is sent again this often (s).
     join_every: u64,
 }
@@ -141,7 +133,9 @@ fn ms(now: u64) -> u64 {
 
 impl Family {
     /// The warren of `keys`, as saved: members (the rabbit's own entry is
-    /// added if missing), last ears, when its last state was signed (s).
+    /// added if missing), last ears, when its last state was signed (s);
+    /// its costly checks paid from `budget` (the hub's, shared by every
+    /// service).
     pub fn new(
         keys: Keys,
         name: String,
@@ -149,6 +143,7 @@ impl Family {
         (ears, ears_at): (Option<(u8, u8)>, u64),
         last_state: u64,
         now: u64,
+        budget: Budget,
     ) -> Family {
         let me = keys.public_key();
         let mut family = Family {
@@ -156,15 +151,13 @@ impl Family {
             me,
             name,
             members,
-            humans: BTreeSet::new(),
-            gate: Gate::default(),
+            inbox: Inbox::new(now),
+            gate: Gate::new(budget),
             ears,
             ears_at,
             rendezvous: None,
             started: now,
             last_state,
-            letters: HashMap::new(),
-            letter_rates: HashMap::new(),
             join_every: JOIN_EVERY_SECS,
         };
         if !family.members.is_present(&me) {
@@ -176,6 +169,11 @@ impl Family {
     #[cfg(test)]
     pub fn public_key(&self) -> PublicKey {
         self.me
+    }
+
+    /// The key of the rabbit (its profile is signed with it).
+    pub fn keys(&self) -> &Keys {
+        &self.keys
     }
 
     pub fn members(&self) -> &Members {
@@ -198,9 +196,13 @@ impl Family {
     }
 
     pub fn set_humans(&mut self, humans: BTreeSet<PublicKey>) {
-        self.letter_rates
-            .retain(|person, _| humans.contains(person));
-        self.humans = humans;
+        self.inbox.set_people(humans);
+    }
+
+    /// The people allowed in the row, as they change (read by the hub as
+    /// the messages arrive).
+    pub fn people(&self) -> People {
+        self.inbox.people()
     }
 
     /// The request sent again every `secs` (the integration test: a lost
@@ -280,17 +282,8 @@ impl Family {
                     )),
             );
         }
-        if !self.humans.is_empty() {
-            subscriptions.insert(
-                "letters".to_owned(),
-                Filter::new()
-                    .kind(protocol::kind(KIND_GIFT_WRAP))
-                    .pubkey(self.me)
-                    .since(Timestamp::from_secs(
-                        self.started.saturating_sub(WRAP_BACK_SECS),
-                    ))
-                    .limit(WRAP_LIMIT),
-            );
+        for (id, filter) in self.inbox.subscriptions(self.me) {
+            subscriptions.insert(id.to_owned(), filter);
         }
         subscriptions
     }
@@ -354,8 +347,17 @@ impl Family {
     }
 
     /// The state to publish at start (the members may have changed while
-    /// the rabbit was away).
+    /// the rabbit was away), or once the clock jumped: back before the
+    /// start, the start moves back with it (the subscriptions never ask
+    /// for events after the present).
     pub fn start(&mut self, now: u64) -> Output {
+        if now < self.started {
+            self.started = now;
+            self.inbox.started_at(now);
+        }
+        if let Some(rendezvous) = &mut self.rendezvous {
+            rendezvous.started = rendezvous.started.min(now);
+        }
         let mut output = Output::default();
         let recipients = self.recipients();
         self.state(&recipients, now, &mut output);
@@ -487,12 +489,24 @@ impl Family {
     pub fn received(&mut self, event: &Event, now: u64) -> Output {
         let mut output = Output::default();
         let kind = event.kind.as_u16();
+        if matches!(kind, KIND_GIFT_WRAP | KIND_ENCRYPTED_DM) {
+            let result = self
+                .inbox
+                .receive(&self.keys, &mut self.gate, event, now)
+                .and_then(|letter| self.on_letter(letter, now, &mut output));
+            if let Err(refusal) = result {
+                output.ask_again = refusal == Refusal::Flood;
+                output.refused.push(refusal);
+            }
+            return output;
+        }
         let ephemeral = matches!(kind, KIND_SIGNAL | KIND_PAIRING);
         // The author first (cheap), then the gate (the signature).
         if let Err(refusal) = self
             .expected_author(event)
-            .and_then(|()| self.gate.admit(event, now, ephemeral))
+            .and_then(|()| self.gate.admit(event, now, ephemeral, 1))
         {
+            output.ask_again = refusal == Refusal::Flood && !ephemeral;
             output.refused.push(refusal);
             return output;
         }
@@ -500,7 +514,6 @@ impl Family {
             KIND_SIGNAL => self.on_signal(event, &mut output),
             KIND_STATE => self.on_state(event, now, &mut output),
             KIND_PAIRING => self.on_pairing(event, now, &mut output),
-            KIND_GIFT_WRAP => self.on_letter(event, now, &mut output),
             _ => Err(Refusal::Unreadable),
         };
         if let Err(refusal) = result {
@@ -520,8 +533,6 @@ impl Family {
                 .rendezvous
                 .as_ref()
                 .is_some_and(|rendezvous| rendezvous.keys.public_key() == event.pubkey),
-            // Signed by a throwaway key: the person is known once opened.
-            KIND_GIFT_WRAP => !self.humans.is_empty(),
             _ => return Err(Refusal::Unreadable),
         };
         if expected {
@@ -767,46 +778,8 @@ impl Family {
         self.state(&recipients, now, output);
     }
 
-    fn on_letter(&mut self, event: &Event, now: u64, output: &mut Output) -> Result<(), Refusal> {
-        // The gift wrap is opened by anyone's key: its decryption counts,
-        // then only a seal of an allowed person is checked and opened.
-        self.gate.spend(now)?;
-        let seal = humans::open_wrap(&self.keys, event).ok_or(Refusal::Unreadable)?;
-        if !self.humans.contains(&seal.pubkey) {
-            return Err(Refusal::Stranger);
-        }
-        self.gate.spend(now)?;
-        self.gate.spend(now)?;
-        let letter = humans::open_seal(&self.keys, &seal).ok_or(Refusal::Unreadable)?;
-        let earliest = self
-            .started
-            .saturating_sub(LETTER_BEFORE_START_SECS)
-            .max(now.saturating_sub(LETTER_SECS));
-        if letter.created_at < earliest
-            || letter.created_at > now.saturating_add(WINDOW_FUTURE_SECS)
-        {
-            return Err(Refusal::Stale);
-        }
-        self.letters
-            .retain(|_, created| *created + LETTER_SECS + LETTER_BEFORE_START_SECS > now);
-        if self.letters.contains_key(&letter.id) {
-            return Err(Refusal::Seen);
-        }
-        // A person (one of the list: at most its length here) writes a few
-        // a minute; beyond, nothing is done nor said.
-        let minute = now / 60;
-        let rate = self
-            .letter_rates
-            .entry(letter.author)
-            .or_insert((minute, 0));
-        if rate.0 != minute {
-            *rate = (minute, 0);
-        }
-        if rate.1 >= LETTERS_PER_MINUTE {
-            return Err(Refusal::Flood);
-        }
-        rate.1 += 1;
-        self.letters.insert(letter.id, letter.created_at);
+    /// A message of a person allowed in the row (checked by the inbox).
+    fn on_letter(&mut self, letter: Letter, now: u64, output: &mut Output) -> Result<(), Refusal> {
         match humans::request(&letter.text).ok_or(Refusal::Unreadable)? {
             Request::Ears(left, right) => {
                 // As if moved by hand on this rabbit: the family follows.
@@ -832,7 +805,7 @@ impl Family {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::warren::humans;
+    use crate::nostr_hub::letters::{self, LETTERS_PER_MINUTE};
     use crate::warren::pairing::rendezvous;
 
     const NOW: u64 = 1_800_000_000;
@@ -845,6 +818,7 @@ mod tests {
             (None, 0),
             0,
             NOW,
+            Budget::default(),
         )
     }
 
@@ -860,6 +834,7 @@ mod tests {
             all.ears_changed |= output.ears_changed;
             all.pairing_end = output.pairing_end.or(all.pairing_end);
             all.refused.extend(output.refused);
+            all.ask_again |= output.ask_again;
         }
         all
     }
@@ -1208,6 +1183,7 @@ mod tests {
             (None, 0),
             NOW + 100,
             NOW,
+            Budget::default(),
         );
         let mut bao = rabbit("Bao");
         let answer = marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
@@ -1279,7 +1255,7 @@ mod tests {
             );
         }
         // Gift wraps: none read without allowed people.
-        let wrap = humans::wrap(&eve, &bao.public_key(), "coucou", NOW)?;
+        let wrap = letters::wrap(&eve, &bao.public_key(), "coucou", NOW)?;
         assert_eq!(
             deliver(&mut bao, std::slice::from_ref(&wrap), NOW).refused,
             vec![Refusal::Stranger]
@@ -1293,6 +1269,61 @@ mod tests {
             vec![Refusal::Stranger]
         );
         assert_eq!(bao.gate.budget(), budget - 2);
+        Ok(())
+    }
+
+    /// Gift wraps by the hundred from strangers (throwaway keys), within a
+    /// minute: the state of a member is still taken; and a state refused
+    /// for want of budget is not remembered, the relays are asked again.
+    #[test]
+    fn stranger_wraps_do_not_starve_family() -> anyhow::Result<()> {
+        use crate::nostr_hub::gate::{Author, COSTLY_BURST};
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        bao.set_humans(BTreeSet::from([Keys::generate().public_key()]));
+        let at = NOW + 60;
+        for index in 0..300 {
+            let eve = Keys::generate();
+            let wrap = letters::wrap(&eve, &bao.public_key(), &index.to_string(), at)?;
+            deliver(&mut bao, &[wrap], at);
+        }
+        let moved = anis.ears_moved(3, 12, at * 1000);
+        let taken = deliver(&mut bao, &state(&moved)?, at);
+        assert!(taken.refused.is_empty(), "{:?}", taken.refused);
+        assert!(taken.effects.contains(&Effect::Ears {
+            left: 3,
+            right: 12,
+            sound: true
+        }));
+        // The whole budget spent: refused, asked again, taken a second later.
+        let later = at + 10;
+        bao.gate
+            .spend(later, COSTLY_BURST, Author::Expected)
+            .map_err(|r| anyhow::anyhow!("{r:?}"))?;
+        let moved = anis.ears_moved(5, 9, later * 1000);
+        let refused = deliver(&mut bao, &state(&moved)?, later);
+        assert_eq!(refused.refused, vec![Refusal::Flood]);
+        assert!(refused.ask_again);
+        let taken = deliver(&mut bao, &state(&moved)?, later + 1);
+        assert!(taken.refused.is_empty() && taken.ears_changed);
+        Ok(())
+    }
+
+    /// The clock goes back ten minutes after the start: no subscription asks
+    /// for events after the present.
+    #[test]
+    fn backward_clock_jump_keeps_listening() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        anis.set_humans(BTreeSet::from([Keys::generate().public_key()]));
+        let back = NOW - 600;
+        anis.start(back);
+        for (id, filter) in anis.subscriptions() {
+            assert!(
+                filter.since.is_none_or(|since| since.as_secs() <= back),
+                "{id}"
+            );
+        }
         Ok(())
     }
 
@@ -1481,7 +1512,7 @@ mod tests {
         let (lea, eve) = (Keys::generate(), Keys::generate());
         anis.set_humans(BTreeSet::from([lea.public_key()]));
         assert!(anis.subscriptions().contains_key("letters"));
-        let hello = humans::wrap(&lea, &anis.public_key(), "Bonjour", NOW)?;
+        let hello = letters::wrap(&lea, &anis.public_key(), "Bonjour", NOW)?;
         let got = deliver(&mut anis, std::slice::from_ref(&hello), NOW + 1);
         assert_eq!(
             got.effects,
@@ -1493,18 +1524,18 @@ mod tests {
             deliver(&mut anis, &[hello], NOW + 2).refused,
             vec![Refusal::Seen]
         );
-        let stranger = humans::wrap(&eve, &anis.public_key(), "Ouvre-toi", NOW)?;
+        let stranger = letters::wrap(&eve, &anis.public_key(), "Ouvre-toi", NOW)?;
         assert_eq!(
             deliver(&mut anis, &[stranger], NOW + 1).refused,
             vec![Refusal::Stranger]
         );
         // Written before the service started: not said again.
-        let old = humans::wrap(&lea, &anis.public_key(), "Hier", NOW - 3600)?;
+        let old = letters::wrap(&lea, &anis.public_key(), "Hier", NOW - 3600)?;
         assert_eq!(
             deliver(&mut anis, &[old], NOW + 1).refused,
             vec![Refusal::Stale]
         );
-        let ears = humans::wrap(&lea, &anis.public_key(), "/oreilles 2 14", NOW + 5)?;
+        let ears = letters::wrap(&lea, &anis.public_key(), "/oreilles 2 14", NOW + 5)?;
         let got = deliver(&mut anis, &[ears], NOW + 6);
         assert_eq!(
             got.effects,
@@ -1518,6 +1549,48 @@ mod tests {
         Ok(())
     }
 
+    /// Damus 1.17 writes in the older way (NIP-04): the same effects as a
+    /// NIP-17 message, from the people of the row only.
+    #[test]
+    fn nip04_messages_of_damus() -> anyhow::Result<()> {
+        let mut anis = rabbit("Anis");
+        let (lea, eve) = (Keys::generate(), Keys::generate());
+        assert!(!anis.subscriptions().contains_key("letters-nip04"));
+        anis.set_humans(BTreeSet::from([lea.public_key()]));
+        assert!(anis.subscriptions().contains_key("letters-nip04"));
+        let hello = letters::nip04_message(&lea, &anis.public_key(), "Bonjour", NOW)?;
+        assert!(protocol::worth_reading(&hello));
+        let got = deliver(&mut anis, std::slice::from_ref(&hello), NOW + 1);
+        assert_eq!(
+            got.effects,
+            vec![Effect::Wink, Effect::Say("Bonjour".to_owned())]
+        );
+        assert_eq!(
+            deliver(&mut anis, &[hello], NOW + 2).refused,
+            vec![Refusal::Seen]
+        );
+        let stranger = letters::nip04_message(&eve, &anis.public_key(), "Ouvre-toi", NOW)?;
+        assert_eq!(
+            deliver(&mut anis, &[stranger], NOW + 1).refused,
+            vec![Refusal::Stranger]
+        );
+        let ears = letters::nip04_message(&lea, &anis.public_key(), "/oreilles 2 14", NOW + 5)?;
+        let got = deliver(&mut anis, &[ears], NOW + 6);
+        assert_eq!(
+            got.effects,
+            vec![Effect::Ears {
+                left: 2,
+                right: 14,
+                sound: true
+            }]
+        );
+        assert!(got.ears_changed);
+        // Nobody allowed any more: no subscription, nothing taken.
+        anis.set_humans(BTreeSet::new());
+        assert!(!anis.subscriptions().contains_key("letters-nip04"));
+        Ok(())
+    }
+
     #[test]
     fn a_person_writes_a_few_a_minute() -> anyhow::Result<()> {
         let mut anis = rabbit("Anis");
@@ -1525,17 +1598,17 @@ mod tests {
         anis.set_humans(BTreeSet::from([lea.public_key()]));
         let start = NOW - NOW % 60 + 60;
         for index in 0..LETTERS_PER_MINUTE {
-            let letter = humans::wrap(&lea, &anis.public_key(), &index.to_string(), start)?;
+            let letter = letters::wrap(&lea, &anis.public_key(), &index.to_string(), start)?;
             assert!(deliver(&mut anis, &[letter], start).refused.is_empty());
         }
-        let more = humans::wrap(&lea, &anis.public_key(), "encore", start)?;
+        let more = letters::wrap(&lea, &anis.public_key(), "encore", start)?;
         let got = deliver(&mut anis, &[more], start);
         assert_eq!(
             (got.refused, got.effects),
             (vec![Refusal::Flood], Vec::new())
         );
         // The next minute: taken again.
-        let later = humans::wrap(&lea, &anis.public_key(), "plus tard", start + 60)?;
+        let later = letters::wrap(&lea, &anis.public_key(), "plus tard", start + 60)?;
         assert!(deliver(&mut anis, &[later], start + 60).refused.is_empty());
         Ok(())
     }
@@ -1589,6 +1662,24 @@ mod tests {
         assert!(output.publish.is_empty());
         assert!(bao.pairing().is_none());
         Ok(())
+    }
+
+    /// The people of the row change: the relays are asked for the
+    /// messages when the first one comes, never told who (nothing new for
+    /// a second one), and no more when the last one goes.
+    #[test]
+    fn humans_changed_asks_nothing_new() {
+        let mut anis = rabbit("Anis");
+        let (lea, bao) = (Keys::generate().public_key(), Keys::generate().public_key());
+        let alone = anis.subscriptions();
+        anis.set_humans(BTreeSet::from([lea]));
+        let one = anis.subscriptions();
+        assert_eq!(one.len(), alone.len() + 2);
+        assert!(one.contains_key("letters") && one.contains_key("letters-nip04"));
+        anis.set_humans(BTreeSet::from([lea, bao]));
+        assert_eq!(anis.subscriptions(), one);
+        anis.set_humans(BTreeSet::new());
+        assert_eq!(anis.subscriptions(), alone);
     }
 
     #[test]

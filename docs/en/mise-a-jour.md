@@ -22,7 +22,12 @@ The latest published version is checked at most once a day (every ten minutes af
 **Check now** asks again right away. Without Internet access, the page says so: "The published
 versions cannot be read. Not connected to the internet?"
 
-In the menu, a badge on "System" flags a new version (its number), on every page.
+In the menu, a badge on "System" flags a new version (its number), on every page. The date of
+the check says "just now" during the first minute.
+
+**While a new rabbit installs itself** (the SD card image, while DietPi installs itself),
+nothing is checked or offered: the buttons are greyed, the page says "Upgrades are possible once
+the rabbit has finished its installation."
 
 ## Upgrading
 
@@ -35,7 +40,11 @@ In the menu, a badge on "System" flags a new version (its number), on every page
    4. backup of the installed version;
    5. installation;
    6. restarting the services;
-   7. version installed.
+   7. version installed. Under Debian 13 (the image), if the board's drivers change, step 7
+      first says "Mise à jour presque finie : préparation du son (jusqu'à 30 minutes), ne
+      débranchez pas" (upgrade almost over: preparing the sound, up to 30 minutes, do not
+      unplug): the new version is already in place, the rabbit rebuilds its drivers for the
+      next start.
 3. During the restart, the page shows "Web server is restarting", then reloads by itself:
    "Upgrade finished, reloading page".
 
@@ -78,8 +87,36 @@ kept, in `/var/backups/`). After installation, it restarts its services and watc
 must answer (its login page, open even when a password protects the interface).
 
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
-then shows in red the last line of the log, of the form "Échec à l'étape n : …" (failed at
-step n).
+says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
+
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.5.0 could not be
+  done: the rabbit stayed at version 1.4.0, nothing is lost.";
+- after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
+  lost.";
+- if going back could not finish: "… and going back to version 1.4.0 is not finished: it will be
+  done by itself at the next start of the rabbit."
+
+That version is no longer announced as new (no badge); the button becomes **Try again**. A
+successful upgrade, a newer version published, or that version installed another way (by hand)
+clears the message.
+
+Without Internet (steps 1 and 2: the router off, a download cut), nothing is recorded: the page
+says "The rabbit could not reach the Internet: check that the router is on and connected, then
+try again.", and the version stays announced.
+
+Before installing at all, the rabbit asks the new version whether it recognizes its database
+(`nabweb-rs migrate --check`, changing nothing): see [Database refused](#database-refused). If
+that check could not be done (the database out of reach for now), nothing is installed or
+recorded: try again later.
+
+### Database refused
+
+"Version 1.5.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
+stayed at version 1.4.0." This rabbit's database has migrations the new version does not know
+(the same number for another one): the case of a rabbit that went through a trial version.
+Nothing is lost, the rabbit goes on with its version. Trying again will change nothing: report
+it on the repository ("Issues" page), with the log of the upgrade (System page, Upgrade
+section).
 
 The database schema, for its part, stays up to date: each version keeps a schema that the
 previous one can read.
@@ -165,7 +202,8 @@ installation.
 
 If the power is cut, or the program interrupted, in the middle of an installation, the rabbit
 knows it (a marker stays in place). At the next startup, before starting its services, it puts
-back the backup of the previous version. You then just have to start the upgrade again.
+back the backup of the previous version (without touching the drivers: the start does not
+wait), and the page says the upgrade could not be done. You then just have to start it again.
 
 The same goes for the data move: the resume puts the data back in its old place along with the
 rest (from the 0.1.3 copy, or by moving it again if the new version was already in place).

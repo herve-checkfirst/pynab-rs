@@ -42,7 +42,7 @@ dit : « Enrôlement refusé : … ».
 
 ## Recevoir des messages
 
-Une fois enrôlé, le lapin relève ses messages à intervalle régulier : 5 minutes par défaut,
+Une fois enrôlé, le lapin relève ses messages à intervalle régulier : chaque minute par défaut,
 réglable dans la ligne (« Relever toutes les (minutes) », de 1 à 1440), puis **Enregistrer**.
 **Relever maintenant** relève tout de suite. La ligne indique la dernière relève (« Dernière
 relève : … ») et, s'il y en a eu une, l'erreur rencontrée.

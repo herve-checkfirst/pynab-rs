@@ -137,6 +137,10 @@ at random.
 dnsmasq, the Wi-Fi state, the known connections and the visible networks, without changing
 anything; it exits with 0 only if the rabbit is a Wi-Fi client.
 
+`nabz-wifi hostname` prints the rabbit's name, `nabaztag-<nnn>` (the first three digits of the
+identifier, drawn and recorded if there is none yet): the image's first boot gives it to the
+system, so that the portal, the interface and the voice say the same name.
+
 ## Installation, switch and rollback
 
 Build (`./build.sh` in `nabz-rs/`), then copy from the server into `/root/nabz-wifi/` on the

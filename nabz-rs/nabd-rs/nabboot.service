@@ -6,6 +6,11 @@
 [Unit]
 Description=Nabaztag boot script, initializing leds (nabd-rs boot)
 Before=nabd-rs.service
+# config.txt est sur la partition FAT : attendre son montage. RequiresMountsFor vaut aussi pour
+# les points de montage au-dessus : sous Debian 13 Trixie, boot-firmware.mount (la FAT) ; sous
+# Raspbian 11, pas de boot-firmware.mount, mais boot.mount (la FAT y est sur /boot), attendu
+# lui aussi, et c'est ce qu'il faut.
+RequiresMountsFor=/boot/firmware
 
 [Service]
 Type=oneshot

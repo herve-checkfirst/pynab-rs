@@ -316,7 +316,8 @@ async fn run_loop_postgres() -> Result<()> {
     // The Clock always awake (wake up and go to sleep at 00:00): whatever the
     // time of the test, its schedule says "awake".
     db.batch_execute(&format!(
-        "INSERT INTO nabclockd_config (id, wakeup_hour, wakeup_min, sleep_hour, sleep_min, \
+        "DELETE FROM nabclockd_config; \
+         INSERT INTO nabclockd_config (id, wakeup_hour, wakeup_min, sleep_hour, sleep_min, \
          chime_hour, play_wakeup_sleep_sounds, settings_per_day{}) VALUES (1, 0, 0, 0, 0, \
          false, false, false{}); \
          UPDATE nabpresenced_config SET enabled = true, absence_minutes = 5, \

@@ -15,6 +15,10 @@
 #     ne sait pas vérifier une signature Ed25519 en ligne de commande), puis la
 #     somme de l'archive, sa liste (un seul dossier nabz-<version>/, ni lien, ni chemin absolu,
 #     ni « .. »), la déballe, puis vérifie les sommes du contenu et son VERSION ;
+#     puis demande à la nouvelle version si elle reconnaît la base (« nabweb-rs migrate
+#     --check », rien n'est changé) : code 3, refusée (une autre migration sous le même
+#     numéro), rien n'est installé et l'échec est noté ; un autre code, contrôle impossible
+#     pour l'instant (base injoignable…), rien n'est installé ni noté : réessayer plus tard ;
 #  4. garde une sauvegarde de la version en place dans /var/backups/nabz-<ancienne> (lisible
 #     par root seul ; les deux dernières sont gardées), sans les données (ni /opt/nabz/donnees,
 #     ni celles encore dans /opt/pynab : jamais copiées, jamais remises par tar) ;
@@ -25,7 +29,11 @@
 #     tournent, redémarre nabz-wifi en dernier s'il est activé, puis juge : services actifs à
 #     chaque mesure, sans redémarrage automatique (NRestarts), et l'interface qui répond à une
 #     requête HTTP à travers nginx ;
-#  7. fin : la nouvelle version est en place.
+#  7. fin : la nouvelle version est en place, le témoin et toute note d'échec retirés ; sous
+#     Debian 13 Trixie, les pilotes de la carte mis au commit de son pilotes.txt et recompilés
+#     s'il le faut (pilotes_aligner, aussi après un retour arrière : jusqu'à une demi-heure,
+#     annoncée comme la préparation du son). Une coupure à ce moment ne défait rien et n'est
+#     pas un échec.
 #
 # nabz-wifi : la mise à jour pose son binaire, son unité et bascule.sh (installer-paquet.sh),
 # mais ne passe JAMAIS de comitup à nabz-wifi d'elle-même (c'est bascule.sh activer, à la
@@ -57,6 +65,13 @@
 # s'il reprend au démarrage une installation coupée après sa propre pose.
 # Si elle est interrompue (coupure de courant, signal), le témoin reste : la sauvegarde est
 # remise au lancement suivant, ou au démarrage du lapin (nabz-upgrade-reprise.service).
+# Une mise à jour qui n'a pas pu se faire à partir de l'étape 3 (contrôles, installation, retour
+# arrière, coupure pendant l'installation) est notée dans /var/lib/nabz/nabz-upgrade-echec :
+# version demandée (version=), version où est le lapin (revenu=), ce qui s'est passé (etat=
+# rien-installe, base-refusee, revenu ou retour-en-attente), date. La page Système le dit en
+# clair, et ne réannonce pas cette version comme nouvelle (« Réessayer ») tant que le lapin ne
+# l'a pas. Une mise à jour réussie retire le fichier. Un échec aux étapes 1 et 2 (pas
+# d'Internet, téléchargement coupé) n'est pas noté : la version reste annoncée.
 # Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Système (section Mise à jour) : sa dernière ligne
 # est l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ». Pas
 # dans /var/log : le RAMlog de DietPi le vide chaque heure et à l'arrêt, alors qu'il sert après
@@ -96,6 +111,10 @@ CLE_PUBLIQUE=$RACINE/opt/nabz/share/nabz-upgrade/signature-versions.pub
 JOURNAL=$RACINE/var/lib/nabz/nabz-upgrade.log
 SAUVEGARDES=$RACINE/var/backups
 TEMOIN=$RACINE/var/lib/nabz/upgrade-en-cours
+# La version demandée, à côté du témoin (une version d'avant ne lit que le témoin) : la reprise
+# au démarrage note l'échec.
+TEMOIN_VERSION=$RACINE/var/lib/nabz/upgrade-en-cours-version
+ECHEC=$RACINE/var/lib/nabz/nabz-upgrade-echec
 VERROU=$RACINE/run/nabz-upgrade.lock
 ETAPES=7
 # Le dossier des données, et celui de pynab, où elles étaient jusqu'à la 0.1.3. Mêmes valeurs
@@ -115,6 +134,10 @@ FICHIERS="/etc/nabz-wifi.conf"
 ETAPE=0
 ETAPE_TEXTE="Début"
 travail=""
+# La version demandée, à partir de l'étape 3 (pour noter un échec), et ce qui a fait échouer
+# avant l'installation, s'il faut le dire (base-refusee).
+DEMANDEE=""
+REFUS=""
 
 usage() {
   cat >&2 <<'FIN'
@@ -258,9 +281,32 @@ fin() {
       reprendre redemarrer ||
         echo "retour arrière impossible : il sera retenté au prochain lancement ou démarrage"
     fi
+    if [ -n "$DEMANDEE" ]; then
+      if [ -f "$TEMOIN" ]; then
+        noter_echec retour-en-attente
+      elif [ "$ETAPE" -ge 5 ]; then
+        noter_echec revenu
+      else
+        noter_echec "${REFUS:-rien-installe}"
+      fi
+    fi
     echo "Échec à l'étape $ETAPE : $ETAPE_TEXTE"
   fi
   exit "$code"
+}
+
+# Note l'échec de la mise à jour vers DEMANDEE, la version où est le lapin (après un retour
+# arrière, celle d'avant) et ce qui s'est passé (voir l'en-tête). Écrit à côté puis renommé.
+noter_echec() { # ETAT
+  mkdir -p "$(dirname "$ECHEC")"
+  printf 'version=%s\nrevenu=%s\netat=%s\ndate=%s\n' "$DEMANDEE" "$(version_installee)" "$1" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ECHEC.nouveau" &&
+    mv -f "$ECHEC.nouveau" "$ECHEC"
+}
+
+# Le témoin retiré : la version d'avant est remise, ou la nouvelle est en place.
+retirer_temoin() {
+  rm -f "$TEMOIN" "$TEMOIN_VERSION"
 }
 
 # dash ne lance pas le piège EXIT sur un signal : chaque signal sort, ce qui le lance.
@@ -416,7 +462,7 @@ restaurer() {
       retirer "$reste" || true
     done
   done < "$sauvegarde/remplaces"
-  programmes | while read -r chemin; do rm -rf "$RACINE/$chemin"; done
+  programmes | while read -r chemin; do rm -rf "$RACINE/${chemin:?}"; done
   tar -C "$RACINE/" --anchored --exclude="${DONNEES_PYNAB#/}" --exclude="${DONNEES_PYNAB#/}/*" \
     -xpf "$sauvegarde/fichiers.tar"
   # Retour à une version 0.1.3 ou antérieure, qui n'a pas de dossier des données : les dossiers
@@ -483,8 +529,25 @@ verrouiller_applis() {
   }
 }
 
+# Sous Debian 13 Trixie : les pilotes de la carte au commit de pilotes.txt de la version
+# installée, recompilés s'il le faut (nabz-pilotes --aligner, qui ne fait rien ailleurs ni si
+# tout est déjà compilé). Toujours après le retrait du témoin : une coupure pendant la
+# compilation (une demi-heure sur un Pi Zero) ne défait pas la version installée ; un échec se
+# signale et se reprend au --aligner suivant, sans défaire la mise à jour. À blanc (RACINE),
+# rien.
+pilotes_aligner() {
+  [ -z "$RACINE" ] || return 0
+  # Sa sortie d'un bloc, à la fin : pendant la compilation, la dernière ligne du journal (que
+  # montre la page) reste l'étape annoncée, pas une ligne du compilateur.
+  sortie=$(/opt/nabz/share/nabz-pilotes/nabz-pilotes --aligner 2>&1) || true
+  if [ -n "$sortie" ]; then echo "$sortie"; fi
+}
+
 # Si une installation a été interrompue (témoin présent), remet sa sauvegarde, puis, avec
-# « redemarrer », relance les services (ils tournent : ce n'est pas le démarrage du lapin).
+# « redemarrer », aligne les pilotes et relance les services (ils tournent : ce n'est pas le
+# démarrage du lapin). Au démarrage, les pilotes ne sont pas touchés : le témoin présent, la
+# nouvelle version n'avait pas encore aligné les siens, et une recompilation tiendrait le
+# démarrage (nabz, l'interface) muet une demi-heure ; la mise à jour suivante les alignera.
 reprendre() {
   [ -f "$TEMOIN" ] || return 0
   sauvegarde=$(tr -d '\r\n' < "$TEMOIN")
@@ -499,8 +562,11 @@ reprendre() {
   }
   echo "Mise à jour interrompue : retour à la sauvegarde $sauvegarde"
   restaurer "$sauvegarde" || return 1
-  rm -f "$TEMOIN"
-  if [ "${1:-}" = redemarrer ]; then redemarrer || true; fi
+  retirer_temoin
+  if [ "${1:-}" = redemarrer ]; then
+    pilotes_aligner
+    redemarrer || true
+  fi
   echo "Sauvegarde $sauvegarde remise"
 }
 
@@ -638,6 +704,7 @@ installer() {
   echo "installée : $installee, publiée : $DISPONIBLE"
   if ! plus_recente "$DISPONIBLE" "$installee"; then
     echo "Déjà à jour ($installee)"
+    rm -f "$ECHEC"
     return 0
   fi
   if [ -z "$URL_ARCHIVE" ] || [ -z "$URL_SOMMES" ] || [ -z "$URL_SIGNATURE" ]; then
@@ -661,6 +728,7 @@ installer() {
   curl_https --max-time 900 -o "$travail/$archive" "$URL_ARCHIVE"
 
   etape 3 "Vérification de la signature et des sommes"
+  DEMANDEE=$DISPONIBLE
   # Code 1 : signature fausse ; autre code (sous-commande inconnue de clap : 2 ; binaire
   # absent : 127) : le nabweb-rs installé ne sait pas vérifier. Jamais d'installation sans.
   # shellcheck disable=SC2086 # une commande et ses arguments
@@ -700,6 +768,24 @@ installer() {
     echo "l'archive n'est pas la version $DISPONIBLE"
     return 1
   }
+  # La base vue par la nouvelle version, sans rien changer. Code 3 : refusée (le même numéro
+  # de migration pour une autre, essai réel de l'image d'avant la 1.5 vers la 1.4.0), rien
+  # n'est installé, l'échec est noté. Un autre code : le contrôle n'a pas pu se faire (base
+  # injoignable…), rien n'est installé ni noté, la version reste annoncée.
+  if "$paquet/bin/nabweb-rs" migrate --check; then
+    echo "base de données reconnue par la version $DISPONIBLE"
+  else
+    code=$?
+    if [ "$code" -eq 3 ]; then
+      echo "la version $DISPONIBLE ne reconnaît pas la base de données de ce lapin : rien n'est installé"
+      REFUS=base-refusee
+      return 1
+    fi
+    echo "la version $DISPONIBLE n'a pas pu contrôler la base de données (code $code)"
+    DEMANDEE=""
+    ETAPE_TEXTE="contrôle de la base de données impossible pour l'instant, réessayez plus tard"
+    return 1
+  fi
 
   etape 4 "Sauvegarde de la version $installee"
   sauvegarde=$SAUVEGARDES/nabz-$installee
@@ -710,6 +796,7 @@ installer() {
   verrouiller_applis
   # Témoin écrit (et sur disque) avant la première copie : une coupure ensuite sera défaite.
   mkdir -p "$(dirname "$TEMOIN")"
+  echo "$DISPONIBLE" > "$TEMOIN_VERSION"
   echo "$sauvegarde" > "$TEMOIN.nouveau"
   mv -f "$TEMOIN.nouveau" "$TEMOIN"
   sync
@@ -718,18 +805,25 @@ installer() {
     wifi_active || echo "nabz-wifi non activé (comitup en place) : fichiers posés, pas de" \
       "bascule (à la main : /opt/nabz/share/nabz-wifi/bascule.sh activer)"
     if redemarrer && services_sains; then
-      rm -f "$TEMOIN"
-      etape 7 "Version $DISPONIBLE installée"
+      # La nouvelle version est en place : plus rien à défaire ni d'échec à noter, même si
+      # les pilotes sont coupés en route.
+      retirer_temoin
+      DEMANDEE=""
+      rm -f "$ECHEC"
       # Les sauvegardes plus anciennes que la précédente sont retirées (place sur la carte SD).
       ls -1dt "$SAUVEGARDES"/nabz-* 2>/dev/null | tail -n +3 | while read -r vieille; do
         rm -rf "$vieille"
       done
+      etape 7 "Mise à jour presque finie : préparation du son (jusqu'à 30 minutes), ne débranchez pas"
+      pilotes_aligner
+      etape 7 "Version $DISPONIBLE installée"
       return 0
     fi
   fi
   echo "retour à la version $installee"
   restaurer "$sauvegarde"
-  rm -f "$TEMOIN"
+  retirer_temoin
+  pilotes_aligner
   redemarrer || true
   if services_sains; then
     echo "Retour à la version $installee fait"
@@ -747,7 +841,15 @@ reprendre_au_demarrage() {
   mkdir -p "$(dirname "$JOURNAL")"
   exec >> "$JOURNAL" 2>&1
   echo "Démarrage du lapin, $(date '+%Y-%m-%d %H:%M:%S')"
-  reprendre
+  DEMANDEE=$(tr -d '\r\n' < "$TEMOIN_VERSION" 2>/dev/null || true)
+  version_valide "$DEMANDEE" || DEMANDEE=""
+  # La mise à jour coupée (courant, signal) est notée : la page le dit.
+  if reprendre; then
+    if [ -n "$DEMANDEE" ]; then noter_echec revenu; fi
+  else
+    if [ -n "$DEMANDEE" ]; then noter_echec retour-en-attente; fi
+    return 1
+  fi
 }
 
 case ${1:-} in

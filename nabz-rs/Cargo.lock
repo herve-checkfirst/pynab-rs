@@ -19,6 +19,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
+dependencies = [
+ "cfg-if",
+ "cipher",
+ "cpufeatures 0.2.17",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1024,7 +1035,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hci-sys"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "libc",
 ]
@@ -1441,7 +1452,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1682,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1693,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "nabclient"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1703,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "nabd-rs"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1729,14 +1740,14 @@ dependencies = [
 
 [[package]]
 name = "nabpresence"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "nabchor",
 ]
 
 [[package]]
 name = "nabtags"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1745,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1785,15 +1796,17 @@ dependencies = [
 
 [[package]]
 name = "nabweb-settings"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
+ "jiff",
  "nabtags",
+ "tempfile",
 ]
 
 [[package]]
 name = "nabz"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1806,6 +1819,7 @@ dependencies = [
  "nabclient",
  "nabpresence",
  "nabtags",
+ "nabweb-settings",
  "nostr",
  "quick-xml",
  "reqwest",
@@ -1829,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-bt"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "hci-sys",
@@ -1857,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-sudoku"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1879,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-wifi"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "askama",
@@ -1903,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "nabzctl"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1976,6 +1990,7 @@ version = "0.45.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61e233a6b2d9fefae074aaf44b9affa77945047a58f0c56c003030015d2f5bf5"
 dependencies = [
+ "aes",
  "base64 0.22.1",
  "bech32",
  "bip39",
@@ -4174,7 +4189,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "cc",
 ]

@@ -87,6 +87,18 @@ struct ChoreographiesPage {
     usages: Vec<(&'static str, &'static str)>,
 }
 
+/// The bounds of the model, for the script of the page.
+fn limits() -> String {
+    json!({
+        "max_steps": MAX_STEPS,
+        "tempo_min_ms": TEMPO_MIN_MS,
+        "tempo_max_ms": TEMPO_MAX_MS,
+        "max_duration_ms": MAX_DURATION_MS,
+        "ear_position_max": EAR_POSITION_MAX,
+    })
+    .to_string()
+}
+
 pub async fn page(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
@@ -94,14 +106,7 @@ pub async fn page(
     let locale = app.locale().await?;
     let page = ChoreographiesPage {
         page: app.page(&locale, &session, "/choreographies/"),
-        limits: json!({
-            "max_steps": MAX_STEPS,
-            "tempo_min_ms": TEMPO_MIN_MS,
-            "tempo_max_ms": TEMPO_MAX_MS,
-            "max_duration_ms": MAX_DURATION_MS,
-            "ear_position_max": EAR_POSITION_MAX,
-        })
-        .to_string(),
+        limits: limits(),
         usages: Usage::ALL
             .into_iter()
             .map(|usage| (usage.key(), usage_label(usage)))
@@ -683,6 +688,87 @@ mod tests {
 
     fn saved_model(title: &str) -> Value {
         json!({"title": title, "choreography": red_nose()})
+    }
+
+    /// The buttons under the timeline and the question before replacing,
+    /// in both languages (the template alone: no database).
+    #[test]
+    fn editor_buttons_are_translated() -> anyhow::Result<()> {
+        for (lang, texts) in [
+            (
+                Lang::English,
+                ["Start again", "At random", "Erase everything?", "Replace?"],
+            ),
+            (
+                Lang::French,
+                [
+                    "Tout recommencer",
+                    "Au hasard",
+                    "Tout effacer ?",
+                    "Remplacer ?",
+                ],
+            ),
+        ] {
+            let page = ChoreographiesPage {
+                page: Page {
+                    lang,
+                    path: "/choreographies/",
+                    csrf_token: String::new(),
+                    hostname: "nabaztag".into(),
+                    statics: crate::app::Statics::of(Path::new("")),
+                    installing: false,
+                    password_set: false,
+                },
+                limits: limits(),
+                usages: Vec::new(),
+            }
+            .render()?;
+            let [start_again, random, erase, replace] = texts;
+            for expected in [
+                format!(r#"id="chor-clear">{start_again}</button>"#),
+                format!(r#"id="chor-random">{random}</button>"#),
+                format!(r#"data-text-erase-confirm="{erase}""#),
+                format!(r#"data-text-replace-confirm="{replace}""#),
+                format!("var limits = {};", limits()),
+            ] {
+                assert!(page.contains(&expected), "{lang:?}: {expected}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Every shape the generator of the page (randomChoreography) can give:
+    /// 8 to 16 steps, a tempo of 50 to 120 ms, the fewest and the most ticks
+    /// of its formula, the last step twice as long, ears at the ends of
+    /// their range. All last 5 to 15 s and pass the check of the server.
+    #[test]
+    fn random_choreographies_pass_the_check() -> anyhow::Result<()> {
+        let lit = json!({"nose": "#ec1313", "left": "off", "center": "#13ecec",
+                         "right": "off", "bottom": "#ec1313"});
+        let ears = json!({"left": {"position": EAR_POSITION_MAX, "backward": true},
+                          "right": {"position": 0, "backward": false}});
+        for count in 8..=16_u32 {
+            for tempo_ms in (50..=120_u32).step_by(10) {
+                // As in the page: ticks between ceil(5000 / unit) and floor(15000 / unit).
+                let unit = (count + 1) * tempo_ms;
+                for ticks in [5000_u32.div_ceil(unit), 15000 / unit] {
+                    let total = unit * ticks;
+                    assert!(
+                        (5000..=15000).contains(&total),
+                        "{count} × {tempo_ms} ms: {total} ms"
+                    );
+                    let mut steps: Vec<Value> = (0..count)
+                        .map(|_| json!({"ticks": ticks, "leds": lit, "ears": {}}))
+                        .collect();
+                    steps[0]["ears"] = ears.clone();
+                    steps[count as usize - 1]["ticks"] = json!(2 * ticks);
+                    let choreography: Choreography =
+                        serde_json::from_value(json!({"tempo_ms": tempo_ms, "steps": steps}))?;
+                    choreography.check()?;
+                }
+            }
+        }
+        Ok(())
     }
 
     #[tokio::test]

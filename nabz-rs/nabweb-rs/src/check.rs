@@ -8,7 +8,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, Password};
 use crate::commands::{
     APPLI_TOOL, BACKUP, NABBLOCKLY_RESTART, NABBLOCKLY_START, NABBLOCKLY_STOP, PASSWORD_TOOL,
     RELOAD, TIMEZONE_TOOL,
@@ -95,13 +95,19 @@ fn check_keys(settings: &Settings) -> Vec<Outcome> {
         ))],
         Ok(auth) => vec![
             Outcome::Ok(format!("secret key {}", settings.secret_key_file.display())),
-            if auth.password_hash().is_some() {
-                Outcome::Ok(format!("password {}", settings.password_file.display()))
-            } else {
-                Outcome::Failed(format!(
-                    "no password in {}: the interface stays closed (as root: nabweb-rs password)",
+            match auth.password() {
+                Password::Open => Outcome::Ok(format!(
+                    "no password in {}: the interface is open (a password can be set on the \
+                     System page)",
                     settings.password_file.display()
-                ))
+                )),
+                Password::Set(_) => {
+                    Outcome::Ok(format!("password {}", settings.password_file.display()))
+                }
+                Password::Unreadable => Outcome::Failed(format!(
+                    "password {} unreadable: the interface stays closed",
+                    settings.password_file.display()
+                )),
             },
         ],
     }
@@ -225,14 +231,19 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(failed.len(), 4, "{outcomes:#?}");
-        assert!(failed[0].starts_with("no password"), "{failed:?}");
-        assert!(failed[1].starts_with("PostgreSQL"), "{failed:?}");
+        assert_eq!(failed.len(), 3, "{outcomes:#?}");
         assert!(
-            failed[2].contains("nabz-volume") && failed[3].contains("nabz-volume 50"),
+            outcomes.iter().any(
+                |outcome| matches!(outcome, Outcome::Ok(text) if text.starts_with("no password"))
+            ),
+            "{outcomes:?}"
+        );
+        assert!(failed[0].starts_with("PostgreSQL"), "{failed:?}");
+        assert!(
+            failed[1].contains("nabz-volume") && failed[2].contains("nabz-volume 50"),
             "{failed:?}"
         );
-        assert!(failed[2].contains("nabweb-volume.sudoers"), "{failed:?}");
+        assert!(failed[1].contains("nabweb-volume.sudoers"), "{failed:?}");
         assert!(outcomes.contains(&Outcome::Ok(format!("sudo: {PASSWORD_TOOL}"))));
         assert!(
             sudo_commands()

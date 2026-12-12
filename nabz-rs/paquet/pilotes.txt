@@ -1,0 +1,11 @@
+# Les pilotes de la carte TagTagTag pour le noyau 6 (Debian 13 Trixie : 6.18), un par ligne :
+# dossier dans /opt, dépôt, commit épinglé. Forks de Wulfaz (github.com/Wulfaz), portés au
+# noyau 6 (branche kernel-6.18, qui compile pour les noyaux 6.12 et 6.18), sous licence GPL 2.
+# La seule liste : install.sh (clone), nabz-pilotes (refus d'un dossier à un autre commit) et
+# nabz-rs/image/dans-conteneur.sh (vérifications) la lisent ; l'ordre est celui de la
+# compilation. Changer un commit : relire le changement, puis le reporter ici seulement
+# (nabz-pilotes --aligner met les lapins à jour).
+wm8960 https://github.com/Wulfaz/wm8960 6ff5d00ff57ae3b64f5afd8d97dc395cee10664b
+tagtagtag-ears https://github.com/Wulfaz/tagtagtag-ears 353c91e107d1fe53b45377e3641dc32c362e4259
+st25r391x https://github.com/Wulfaz/st25r391x b80d6cecb3f25504eeeed61293eb7e8ff931bc41
+cr14 https://github.com/Wulfaz/cr14 42234debe19488decd0d31d71a34fddbfd1b83d2

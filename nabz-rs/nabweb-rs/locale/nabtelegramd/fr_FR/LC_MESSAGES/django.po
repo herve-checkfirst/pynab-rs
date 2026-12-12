@@ -37,8 +37,20 @@ msgid "No account yet."
 msgstr "Aucun compte pour l'instant."
 
 #, python-format
-msgid "On the phone, open <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">this link</a> and press Start, or send to @%(name)s:"
-msgstr "Sur le téléphone, ouvrez <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">ce lien</a> et appuyez sur Démarrer, ou envoyez à @%(name)s :"
+msgid "On the phone of the person, open the bot in Telegram and press Start; or send to @%(name)s:"
+msgstr "Sur le téléphone de la personne, ouvrez le bot dans Telegram et appuyez sur Démarrer ; ou envoyez à @%(name)s :"
+
+msgid "On the phone of the person, send to the bot:"
+msgstr "Sur le téléphone de la personne, envoyez au bot :"
+
+msgid "Open the bot in Telegram"
+msgstr "Ouvrir le bot dans Telegram"
+
+msgid "Last step: pair your Telegram account"
+msgstr "Dernière étape : associez votre compte Telegram"
+
+msgid "No account paired"
+msgstr "Aucun compte associé"
 
 #, python-format
 msgid "Valid %(minutes)s minutes, for one account."

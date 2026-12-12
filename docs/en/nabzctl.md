@@ -189,8 +189,8 @@ to the browser as it is written, named `nabz-sauvegarde-YYYYMMDD-HHMM.tar.gz`. S
 - **the folders written by the services** in `/opt/nabz/donnees`, with the permissions of each
   file: the choreographies saved and their use (`nabchor/choreographies/nabchor`,
   `nabchor/etat`), the tags remembered (`nabtags/etat`), the Nostr key of the
-  [warren](garenne.md) (`nabwarrend/etat`), the messages received, the wishes
-  synthesized and the episodes of the podcasts (often the largest). The rest of the folder (the
+  [Warren](garenne.md) (`nabwarrend/etat`), the messages received, the wishes
+  synthesised and the episodes of the podcasts (often the largest). The rest of the folder (the
   sounds and choreographies of the services) comes with nabz;
 - **the settings** outside the database: the key of the sessions and the password of the
   interface (`/etc/pynab/secret_key`, `/etc/pynab/nabweb-password`), the access point of nabz-wifi

@@ -312,6 +312,35 @@
   // back anyway.
   var DOWNLOAD_HOLD = 10 * 60 * 1000;
 
+  // A button that copies its data-copy (a key to give): the clipboard of the browser, or, on
+  // a page in plain HTTP (no clipboard there), a field selected for a moment.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      field.select();
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+      document.body.removeChild(field);
+      if (copied) resolve(); else reject(new Error('copy'));
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-copy]');
+    if (!button) return;
+    copyText(button.getAttribute('data-copy')).then(function () {
+      notify(pageText('copied', button));
+    }, function () {
+      notify(pageText('copy-failed', button), true);
+    });
+  });
+
   document.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-dialog]');
     if (!button) return;
@@ -383,7 +412,7 @@
   //                               fragment of HTML, replaces the card;
   //   button[data-action]        sends action=… (and data-id as id) with the fields of its form;
   //   select[data-action]        the same on a change, with its own value;
-  //   input[data-autosave]       submits its form on a change (the switch of a summary);
+  //   input[data-autosave]       submits its form on a change (the on/off switch in a row's header);
   //   input[data-bool]           a checkbox sent as true or false;
   //   button[data-reload]        loads the card again (Reset);
   //   [data-shown-when="f=v"]    shown only while the field f is v (a fieldset hidden so is
@@ -603,7 +632,7 @@
     }
   });
 
-  // The switch of a summary turns the service on or off without opening its line.
+  // The switch in the header of a row turns the service on or off without opening the row.
   document.addEventListener('click', function (event) {
     var toggle = event.target.closest('summary .switch');
     if (!toggle) return;
@@ -720,6 +749,8 @@
     var upgrade = document.getElementById('badge-upgrade');
     if (upgrade) {
       request('GET', '/upgrade/status').then(acceptedAnswer).then(function (answer) {
+        // 'installing': DietPi installs itself, no upgrade before the end.
+        if (answer.status === 'installing') return;
         if (answer.status === 'ok') {
           if (!answer.newer) return;
           upgrade.textContent = answer.latest;
@@ -1131,6 +1162,29 @@
     });
   }
 
+  // ---------- The banner « Installation in progress » ----------
+
+  // While DietPi installs itself, the state is asked every 30 s: once over, the banner says the
+  // rabbit is ready (the System page is reloaded: its upgrade was greyed). During the
+  // installation, the interface answers, maybe slowly: a failed request is asked again later.
+  function setUpInstallBanner() {
+    var banner = document.getElementById('installing-banner');
+    if (!banner) return;
+    function ask() {
+      request('GET', '/install/status').then(acceptedAnswer).then(function (answer) {
+        if (answer.status === 'installing') {
+          setTimeout(ask, 30000);
+          return;
+        }
+        banner.textContent = banner.getAttribute('data-ready');
+        banner.classList.remove('warn');
+        banner.classList.add('ok');
+        if (document.getElementById('upgrade')) setTimeout(function () { location.reload(); }, 3000);
+      }).catch(function () { setTimeout(ask, 30000); });
+    }
+    setTimeout(ask, 30000);
+  }
+
   // ---------- Start ----------
 
   function start() {
@@ -1144,6 +1198,7 @@
     setUpSounds();
     setUpTags();
     setUpUpgrade();
+    setUpInstallBanner();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

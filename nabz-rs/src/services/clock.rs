@@ -7,12 +7,14 @@
 //! sleep") or the head button override the schedule until it agrees.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use jiff::civil::Weekday;
 use serde_json::json;
 use tokio::sync::watch;
+use tokio::time::Instant;
 use tokio_postgres::Client;
 
 use crate::choreographies::{Library, Usage};
@@ -89,6 +91,44 @@ pub fn decide(
         actions.push(Action::ResetLastChime);
     }
     actions
+}
+
+/// A state reported by nabd (`asleep_now`, any state but "playing"), after
+/// `last_reported` (None: none yet), the clock having asked for `requested`
+/// with its last sleep or wakeup packet (None: nothing pending). Returns the
+/// override to save, and what is still requested.
+///
+/// nabd only falls asleep or wakes up when a client asks it to. A change
+/// the clock did not ask for came from someone else (Telegram, MQTT,
+/// nabzctl, an application…): it is kept as a sleep or wakeup tag is, until
+/// the schedule agrees, instead of being reverted at the next minute (pynab,
+/// commit 19a9c78b). Each change between asleep and awake ends the request.
+/// How long the clock's own sleep or wakeup request is remembered: nabd
+/// follows it within seconds (after the sound, if any). A request never
+/// followed (nabd busy, restarted) must not hide, later, a change asked by
+/// another client.
+const REQUEST_KEPT: Duration = Duration::from_secs(5 * 60);
+
+/// The clock's request (asleep or not, and when it was sent) still pending
+/// at `now`: forgotten after [`REQUEST_KEPT`].
+fn pending_request(requested: Option<(bool, Instant)>, now: Instant) -> Option<bool> {
+    requested
+        .filter(|(_, sent)| now.saturating_duration_since(*sent) < REQUEST_KEPT)
+        .map(|(asleep, _)| asleep)
+}
+
+pub fn follow_external_change(
+    last_reported: Option<bool>,
+    asleep_now: bool,
+    requested: Option<bool>,
+) -> (Option<bool>, Option<bool>) {
+    match last_reported {
+        Some(before) if before != asleep_now => {
+            let external = requested != Some(asleep_now);
+            (external.then_some(asleep_now), None)
+        }
+        _ => (None, requested),
+    }
 }
 
 /// What the schedule of `day` says at (`hour`, `minute`), without the
@@ -180,8 +220,38 @@ pub(crate) async fn set_override(db: &Client, value: Option<bool>) -> Result<()>
     Ok(())
 }
 
-/// The clock was synchronized (NTP) since boot: until then, no chime nor sleep.
+/// Set once the clock is synchronized ([`watch_synchronization`]), never
+/// cleared.
+static SYNCHRONIZED: AtomicBool = AtomicBool::new(false);
+
+/// The clock was synchronized (NTP) since boot: until then, no chime or
+/// sleep. Cheap (an atomic): every service may ask as often as it likes.
 pub(crate) fn synchronized_since_boot() -> bool {
+    SYNCHRONIZED.load(Ordering::Relaxed)
+}
+
+/// Looks every [`SYNCHRONIZED_POLL`] whether the clock is synchronized,
+/// away from the services' thread, until the first yes, which is kept
+/// (without systemd-timesyncd, the kernel says "unsynchronized" again some
+/// hours after the last adjustment: the clock stays right meanwhile). Two
+/// signs: the file systemd-timesyncd touches when it sets the clock, newer
+/// than the boot; or, without it (DietPi stops timesyncd once the clock is
+/// set, and the file goes with it), the kernel's own flag, as `timedatectl`
+/// reads it (NTPSynchronized: adjtimex, STA_UNSYNC cleared).
+pub async fn watch_synchronization() {
+    loop {
+        let synchronized =
+            tokio::task::spawn_blocking(|| timesyncd_since_boot() || kernel_synchronized()).await;
+        if synchronized.unwrap_or(false) {
+            break;
+        }
+        tokio::time::sleep(SYNCHRONIZED_POLL).await;
+    }
+    SYNCHRONIZED.store(true, Ordering::Relaxed);
+    tracing::info!("clock synchronized");
+}
+
+fn timesyncd_since_boot() -> bool {
     let boot = std::fs::read_to_string("/proc/stat").ok().and_then(|stat| {
         stat.lines()
             .find_map(|line| line.strip_prefix("btime "))
@@ -192,6 +262,42 @@ pub(crate) fn synchronized_since_boot() -> bool {
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok());
     matches!((boot, synchronized), (Some(boot), Some(synchronized)) if synchronized.as_secs() > boot)
+}
+
+/// The clock is looked at this often until it is synchronized.
+const SYNCHRONIZED_POLL: Duration = Duration::from_secs(5);
+
+/// Waits until `synchronized` (a service whose dates must be right: the
+/// warren signs and checks the dates of its Nostr events); Ok(false): the
+/// settings changed meanwhile (`reload`: to read again).
+pub(crate) async fn wait_synchronized(
+    reload: &mut watch::Receiver<()>,
+    synchronized: impl Fn() -> bool,
+) -> Result<bool> {
+    while !synchronized() {
+        tokio::select! {
+            () = tokio::time::sleep(SYNCHRONIZED_POLL) => {}
+            changed = reload.changed() => {
+                changed?;
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// `timedatectl show -p NTPSynchronized --value`: "yes" or "no".
+fn kernel_synchronized() -> bool {
+    std::process::Command::new("timedatectl")
+        .args(["show", "--property=NTPSynchronized", "--value"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| output.status.success() && says_yes(&output.stdout))
+}
+
+fn says_yes(output: &[u8]) -> bool {
+    output.trim_ascii() == b"yes"
 }
 
 async fn chime(nabd: &Nabd, hour: i8) -> Result<()> {
@@ -233,8 +339,11 @@ pub async fn run(
         .as_deref()
         .filter(|s| *s != "playing")
         .map(|s| s == "asleep");
+    // The last state nabd reported (asleep or not), and the one the clock
+    // asked for (follow_external_change).
+    let mut last_reported = asleep;
+    let mut requested: Option<(bool, Instant)> = None;
     let mut last_chime: Option<i8> = None;
-    let mut synchronized = false;
     let mut warned = false;
     // The idle state that follows a sleep/wakeup sound must not count as
     // "the rabbit just went idle".
@@ -243,8 +352,7 @@ pub async fn run(
     loop {
         let settings = read_settings(&db).await?;
         let now = super::local_now();
-        synchronized = synchronized || synchronized_since_boot();
-        if synchronized {
+        if synchronized_since_boot() {
             let actions = decide(
                 &settings,
                 (now.hour(), now.minute()),
@@ -266,6 +374,7 @@ pub async fn run(
                         }
                         nabd.send(&json!({"type": "sleep"})).await?;
                         asleep = None;
+                        requested = Some((true, Instant::now()));
                     }
                     Action::WakeUp => {
                         if settings.play_sounds {
@@ -274,6 +383,7 @@ pub async fn run(
                         }
                         nabd.send(&json!({"type": "wakeup"})).await?;
                         asleep = None;
+                        requested = Some((false, Instant::now()));
                     }
                     Action::Chime(hour) => {
                         chime(&nabd, hour).await?;
@@ -283,7 +393,7 @@ pub async fn run(
                 }
             }
         } else if !warned {
-            tracing::warn!("clock not synchronized: no chime nor sleep for now");
+            tracing::warn!("clock not synchronized: no chime or sleep for now");
             warned = true;
         }
         let wait = Duration::from_secs(u64::try_from(60 - now.second()).unwrap_or(60));
@@ -293,6 +403,18 @@ pub async fn run(
             event = nabd::next_event(&mut events) => match event {
                 None => return Ok(()),
                 Some(Event::State(state)) if state != "playing" => {
+                    let asleep_now = state == "asleep";
+                    let (external, still_requested) = follow_external_change(
+                        last_reported,
+                        asleep_now,
+                        pending_request(requested, Instant::now()),
+                    );
+                    if let Some(value) = external {
+                        tracing::info!(asleep = value, "sleep or wakeup asked by another client: kept");
+                        set_override(&db, Some(value)).await?;
+                    }
+                    requested = requested.filter(|_| still_requested.is_some());
+                    last_reported = Some(asleep_now);
                     if settings.play_sounds && state == "idle" {
                         if ignore_next_idle {
                             ignore_next_idle = false;
@@ -325,6 +447,32 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without the network time, the service waits (paused time: the
+    /// minutes pass in an instant); a change of the settings stops the wait.
+    #[tokio::test(start_paused = true)]
+    async fn unsynchronized_clock_delays_the_service() -> Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (changed, mut reload) = watch::channel(());
+        let looks = AtomicUsize::new(0);
+        let start = tokio::time::Instant::now();
+        let ready =
+            wait_synchronized(&mut reload, || looks.fetch_add(1, Ordering::Relaxed) >= 3).await?;
+        assert!(ready);
+        assert_eq!(start.elapsed(), SYNCHRONIZED_POLL * 3);
+        let never = wait_synchronized(&mut reload, || false);
+        changed.send(())?;
+        assert!(!never.await?);
+        Ok(())
+    }
+
+    #[test]
+    fn timedatectl_answer() {
+        assert!(says_yes(b"yes\n"));
+        assert!(!says_yes(b"no\n"));
+        assert!(!says_yes(b""));
+        assert!(!says_yes(b"yes, maybe"));
+    }
 
     fn settings(wake: (i32, i32), sleep: (i32, i32)) -> Settings {
         Settings {
@@ -401,6 +549,77 @@ mod tests {
     }
 
     #[test]
+    fn sleep_or_wakeup_asked_by_another_client() {
+        // Asleep without the clock asking (Telegram, MQTT…): kept.
+        assert_eq!(
+            follow_external_change(Some(false), true, None),
+            (Some(true), None)
+        );
+        assert_eq!(
+            follow_external_change(Some(true), false, None),
+            (Some(false), None)
+        );
+        // Asked by the clock: nothing, and the request is over.
+        assert_eq!(
+            follow_external_change(Some(false), true, Some(true)),
+            (None, None)
+        );
+        assert_eq!(
+            follow_external_change(Some(true), false, Some(false)),
+            (None, None)
+        );
+        // The opposite of the request: someone else was faster.
+        assert_eq!(
+            follow_external_change(Some(true), false, Some(true)),
+            (Some(false), None)
+        );
+        // First state reported: nothing to compare with.
+        assert_eq!(follow_external_change(None, true, None), (None, None));
+        assert_eq!(
+            follow_external_change(None, true, Some(true)),
+            (None, Some(true))
+        );
+        // No change (idle after the sound before a sleep): the request waits.
+        assert_eq!(
+            follow_external_change(Some(false), false, Some(true)),
+            (None, Some(true))
+        );
+    }
+
+    /// An old request of the clock, never followed, is forgotten: a change
+    /// seen later is another client's.
+    #[test]
+    fn old_request_forgotten() {
+        let sent = Instant::now();
+        assert_eq!(pending_request(Some((true, sent)), sent), Some(true));
+        let later = sent + REQUEST_KEPT - Duration::from_secs(1);
+        assert_eq!(pending_request(Some((false, sent)), later), Some(false));
+        assert_eq!(
+            pending_request(Some((true, sent)), sent + REQUEST_KEPT),
+            None
+        );
+        assert_eq!(pending_request(None, sent), None);
+    }
+
+    /// The override saved after an external sleep: no wakeup at the next
+    /// minute, while the schedule says awake; at the scheduled bedtime, the
+    /// override is cleared and the schedule rules again.
+    #[test]
+    fn external_sleep_overrides_schedule() {
+        let mut s = settings((7, 0), (22, 0));
+        let (saved, _) = follow_external_change(Some(false), true, None);
+        s.sleep_override = saved;
+        assert_eq!(
+            decide(&s, (15, 10), Weekday::Monday, Some(true), None),
+            vec![Action::ResetLastChime]
+        );
+        assert_eq!(
+            decide(&s, (22, 0), Weekday::Monday, Some(true), None),
+            vec![Action::ClearOverride]
+        );
+    }
+
+    #[test]
     fn settings_per_day() {
         let mut s = settings((7, 0), (22, 0));
         s.settings_per_day = true;
@@ -436,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn jour_des_reglages_aux_changements_d_heure() {
+    fn day_of_the_settings_at_clock_changes() {
         let at = |text: &str| text.parse::<jiff::Zoned>().ok();
         // Spring: at 03:30 (clocks jumped from 02:00 to 03:00), Sunday.
         assert_eq!(

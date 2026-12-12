@@ -23,6 +23,7 @@ pub mod podcasts;
 pub mod presence;
 pub mod rfid;
 pub mod ssh;
+pub mod ssh_access;
 pub mod system;
 pub mod tags;
 pub mod telegram;

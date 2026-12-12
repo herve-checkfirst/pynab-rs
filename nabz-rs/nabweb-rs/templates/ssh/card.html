@@ -28,6 +28,7 @@
       </div>
       {%- else %}
       {%- if !running || !enabled %}
+      <p class="note warn">{{ lang.t("Before enabling it, choose a password in the section « Advanced access (SSH) » of this page: until then, it is the one of DietPi's image, known to all.") }}</p>
       {%- if password_asked %}
       <label for="ssh-password" class="note">{{ lang.t("Interface password (asked again for the actions that give rights):") }}</label>
       <input type="password" name="password" id="ssh-password" autocomplete="current-password" maxlength="1024">

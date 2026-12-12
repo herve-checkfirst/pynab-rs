@@ -71,6 +71,14 @@ impl RelayUrl {
     }
 }
 
+impl RelayUrl {
+    /// Is it a relay of the house (`ws://`, or a host of the local network
+    /// even in `wss://`)? Never named beyond the house.
+    pub fn of_the_house(&self) -> bool {
+        !self.secure || of_the_house(&self.host)
+    }
+}
+
 /// Is `host` (checked, lower case) on the local network?
 fn of_the_house(host: &str) -> bool {
     if let Ok(address) = host.parse::<Ipv4Addr>() {

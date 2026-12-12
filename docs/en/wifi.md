@@ -7,6 +7,11 @@ the same: the rabbit connects to a network it knows; if it finds none, it opens 
 access point, which you join with a phone to give it the right network. nabz-wifi is lighter
 (comitup took up 18 MB of memory at all times) and more careful with networks already saved.
 
+A rabbit installed from the SD card image has nabz-wifi from its first boot: it opens its
+access point as long as it knows no network (see
+[Installation](installation.md#step-by-step)). Do not use `dietpi-config` (Network Options): it
+would hand the Wi-Fi back to DietPi, and nabz-wifi could do nothing.
+
 [Back to contents](README.md)
 
 ## What the rabbit does
@@ -30,6 +35,10 @@ access point, which you join with a phone to give it the right network. nabz-wif
 | Orange | The rabbit is trying to connect. |
 | Green | Connected. |
 
+During the first installation (image), two more signs, with a short sound every 30 seconds:
+**orange** nose, the network chosen has no Internet (the access point comes back, choose
+another one); **red** nose, the installation could not be done (write the card again).
+
 ## Giving the rabbit a network
 
 1. Wait for the nose to turn **red**.
@@ -41,9 +50,12 @@ access point, which you join with a phone to give it the right network. nabz-wif
    **Refresh the list** scans for networks again.
 5. The page shows "The rabbit is trying to connect to ...". Reconnect the phone to your usual
    network.
-6. **Green nose**: you're done. The rabbit's interface is at `http://nabaztag.local/`.
-7. **Failure** (password rejected, network not found...): the access point comes back after
-   about a minute. Reconnect the phone to `Nabaztag-<nnn>`: the portal tells you why.
+6. **Green nose**: you're done. The rabbit's interface is at the address the portal gave,
+   `http://nabaztag-<nnn>.local/` (`http://nabaztag.local/` for a rabbit installed without the
+   image).
+7. **Failure** (password rejected, network not found, network without Internet during the
+   first installation): the access point comes back after about a minute (three for a network
+   without Internet). Reconnect the phone to `Nabaztag-<nnn>`: the portal tells you why.
 
 A Wi-Fi network password is 8 to 63 printable ASCII characters (no accents), or 64 hexadecimal
 digits.
@@ -66,7 +78,10 @@ rabbit with any phone. Two consequences:
 - the Wi-Fi password typed on the portal goes over the air in clear text: someone in range, at
   that moment, could read it;
 - someone in range could, by cutting the rabbit off from its router, make it join their own
-  network.
+  network;
+- someone connected to the access point can reach the rabbit. This is why SSH is **off** in the
+  image: it only starts if you enable it (System page, "Advanced access (SSH)"), after choosing
+  a password (else it is the one of DietPi's image, known to all).
 
 The countermeasure: a password for the access point. As root on the rabbit, in
 `/etc/nabz-wifi.conf`, uncomment the `ap_password` line and give it a password (8 to 63 ASCII

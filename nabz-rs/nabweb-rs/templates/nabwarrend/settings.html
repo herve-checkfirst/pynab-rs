@@ -15,6 +15,12 @@
     {% if !pairing_news.is_empty() %}<p class="alert ok" role="status">{{ pairing_news }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     {% if enabled && waiting_clock %}<p class="alert" role="status">{{ lang.t("Waiting for the network time: the rabbit has no clock of its own, the warren starts as soon as it has the time.") }}</p>{% endif %}
+    {% if !npub.is_empty() %}
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Key of the rabbit") }}</span><p class="note">{{ lang.t("Its address on Nostr: to give to the people who write to it, or to find it in a Nostr application (Damus…).") }}</p></div>
+      <div class="field"><span class="data" id="nabwarrend-npub">{{ npub }}</span><button type="button" class="btn small" data-copy="{{ npub }}" data-text-copied="{{ lang.t("Key copied.") }}" data-text-copy-failed="{{ lang.t("Could not copy: select the key and copy it by hand.") }}">{{ lang.t("Copy") }}</button></div>
+    </div>
+    {% endif %}
 
     {% if enabled %}
     <h3>{{ lang.t("Family") }}</h3>
@@ -77,8 +83,7 @@
     {% endif %}
 
     <h3>{{ lang.t("People allowed to write to the rabbit") }}</h3>
-    <p class="note">{{ lang.t("From a Nostr application (private message, NIP-17), to the key of the rabbit below. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored.") }}</p>
-    {% if !npub.is_empty() %}<p class="note">{{ lang.t("Key of the rabbit:") }} <span class="data">{{ npub }}</span></p>{% endif %}
+    <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored.") }}</p>
     <div class="scroll">
       <table class="table">
         <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>

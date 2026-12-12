@@ -2,10 +2,12 @@
 {% block content %}
 <h1>{{ t.trying_title }}</h1>
 <p class="ap">{{ ap_name }}</p>
-<section>
 <p>{{ t.trying }} <strong>{{ ssid }}</strong>.</p>
-<p>{{ t.trying_nose }}</p>
-<p>{{ t.trying_then }}</p>
+<ol class="next">
+<li>{{ t.trying_nose }}</li>
+<li>{{ t.trying_leave }}</li>
+<li>{{ t.trying_install }}</li>
+<li>{{ t.trying_then }} <strong>http://{{ host }}.local/</strong> {{ t.trying_other }}</li>
+</ol>
 <p class="note">{{ t.trying_failure }}</p>
-</section>
 {% endblock %}

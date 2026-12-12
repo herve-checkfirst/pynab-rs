@@ -73,11 +73,7 @@ struct Config {
 }
 
 async fn load(db: &Client) -> Result<Config, AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabmastodond_config (id, instance) VALUES (1, '') ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabmastodond_config").await?;
     let row = db
         .query_one(
             "SELECT instance, client_id, client_secret, redirect_uri, access_token, username, \

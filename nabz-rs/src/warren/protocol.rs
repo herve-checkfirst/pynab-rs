@@ -1,8 +1,8 @@
 //! The messages of the warren on Nostr (`docs/protocole-garenne.md`): their
 //! kinds, their clear contents (JSON, version 1), the envelope that encrypts
 //! one content for every member at once (NIP-44 v2, one ciphertext per
-//! recipient), the members as a last-writer-wins set, and the gate every
-//! received event goes through (signature, age, replay, rate).
+//! recipient), the members as a last-writer-wins set. The gate every
+//! received event goes through is the Nostr hub's (`nostr_hub::gate`).
 //!
 //! Nothing here touches the network, the database or nabd: pure functions
 //! and small states, the time given.
@@ -22,11 +22,8 @@ pub const KIND_SIGNAL: u16 = 20934;
 pub const KIND_STATE: u16 = 10934;
 /// Ephemeral, signed by the key of the code: the pairing.
 pub const KIND_PAIRING: u16 = 20935;
-/// A message of a person (NIP-17 in a NIP-59 gift wrap), its seal and its
-/// rumor.
-pub const KIND_GIFT_WRAP: u16 = 1059;
-pub const KIND_SEAL: u16 = 13;
-pub const KIND_PRIVATE_MESSAGE: u16 = 14;
+/// A message of a person (NIP-17, or NIP-04 from Damus), read by the Nostr hub.
+pub use crate::nostr_hub::letters::{KIND_ENCRYPTED_DM, KIND_GIFT_WRAP, MAX_WRAP};
 
 /// Version of the clear contents.
 pub const VERSION: u8 = 1;
@@ -43,26 +40,6 @@ pub const MAX_EAR: u8 = 16;
 /// envelope of a family holds at most [`MAX_MEMBERS`] of them.
 pub const MAX_CIPHERTEXT: usize = 8 * 1024;
 const MAX_ENVELOPE: usize = MAX_MEMBERS * (MAX_CIPHERTEXT + 80);
-/// The largest gift wrap opened (its content, base64).
-pub const MAX_WRAP: usize = 24 * 1024;
-/// An ephemeral event is taken if made at most this long ago…
-pub const WINDOW_PAST_SECS: u64 = 120;
-/// … or this far in the future (clocks a little apart).
-pub const WINDOW_FUTURE_SECS: u64 = 30;
-/// The most events taken from one author in a minute.
-pub const MAX_PER_MINUTE: u32 = 30;
-/// The most authors counted in a minute (each gift wrap has its own
-/// throwaway key): beyond, a new author waits for the next minute.
-const MAX_AUTHORS: usize = 256;
-/// The most costly checks (a signature, a NIP-44 decryption) at once…
-pub const COSTLY_BURST: u32 = 120;
-/// … and in a second beyond them (a few milliseconds each on a Pi Zero).
-pub const COSTLY_PER_SECOND: u32 = 20;
-/// Ids of the events seen, kept this long (beyond the window: replays are
-/// refused by their age).
-const SEEN_SECS: u64 = 600;
-/// The most ids kept: beyond, the oldest go first.
-const MAX_SEEN: usize = 2048;
 /// Departures kept in the members (so that a late message of the one who
 /// left does not bring them back), then forgotten.
 pub const TOMBSTONE_SECS: u64 = 30 * 24 * 3600;
@@ -78,7 +55,7 @@ pub fn worth_reading(event: &Event) -> bool {
     let largest = match event.kind.as_u16() {
         KIND_SIGNAL | KIND_STATE => MAX_ENVELOPE,
         KIND_PAIRING => MAX_CIPHERTEXT,
-        KIND_GIFT_WRAP => MAX_WRAP,
+        KIND_GIFT_WRAP | KIND_ENCRYPTED_DM => MAX_WRAP,
         _ => return false,
     };
     event.content.len() <= largest && event.tags.len() <= MAX_WIRE
@@ -372,136 +349,9 @@ pub fn open_from_self(keys: &Keys, content: &str) -> Option<String> {
     nip44::decrypt(keys.secret_key(), &keys.public_key(), content).ok()
 }
 
-/// Why an event was not taken (counted, never logged with its content).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
-    /// Its id or signature is wrong.
-    Forged,
-    /// Already seen (another relay, or a replay).
-    Seen,
-    /// Made too long ago, or in the future.
-    Stale,
-    /// Its author sent too many this minute.
-    Flood,
-    /// Its author is not of the family (nor an allowed person).
-    Stranger,
-    /// Not readable: not for us, another version, invalid values.
-    Unreadable,
-}
-
-/// The gate of the received events: replay, age, rate, then signature.
-/// Its caller checks the author first (a member, the key of the code):
-/// a stranger costs no signature check.
-#[derive(Debug)]
-pub struct Gate {
-    /// Id of each event taken, and when it was taken (s).
-    seen: HashMap<EventId, u64>,
-    /// The minute counted in `rates` (s / 60).
-    minute: u64,
-    /// The events taken from each author this minute.
-    rates: HashMap<PublicKey, u32>,
-    /// The costly checks left (signatures, decryptions)…
-    budget: u32,
-    /// … counted at this second.
-    budget_at: u64,
-}
-
-impl Default for Gate {
-    fn default() -> Gate {
-        Gate {
-            seen: HashMap::new(),
-            minute: 0,
-            rates: HashMap::new(),
-            budget: COSTLY_BURST,
-            budget_at: 0,
-        }
-    }
-}
-
-impl Gate {
-    /// Checks `event` received at `now` (s); `ephemeral`: its age counts
-    /// (a state, whatever its age, must not come from the future either).
-    /// An event let through is remembered: the same id never again.
-    pub fn admit(&mut self, event: &Event, now: u64, ephemeral: bool) -> Result<(), Refusal> {
-        self.roll(now);
-        if self.seen.contains_key(&event.id) {
-            return Err(Refusal::Seen);
-        }
-        let made = event.created_at.as_secs();
-        if made > now.saturating_add(WINDOW_FUTURE_SECS)
-            || (ephemeral && made.saturating_add(WINDOW_PAST_SECS) < now)
-        {
-            return Err(Refusal::Stale);
-        }
-        let count = self.rates.get(&event.pubkey).copied().unwrap_or(0);
-        if count >= MAX_PER_MINUTE || (count == 0 && self.rates.len() >= MAX_AUTHORS) {
-            return Err(Refusal::Flood);
-        }
-        // Last: the costly check, once the cheap ones passed.
-        self.spend(now)?;
-        event.verify().map_err(|_| Refusal::Forged)?;
-        self.rates.insert(event.pubkey, count + 1);
-        self.remember(event.id, now);
-        Ok(())
-    }
-
-    /// One costly check (a signature, a decryption) at `now`: refused
-    /// beyond [`COSTLY_BURST`] at once and [`COSTLY_PER_SECOND`] after.
-    pub fn spend(&mut self, now: u64) -> Result<(), Refusal> {
-        let elapsed = now.saturating_sub(self.budget_at);
-        if elapsed > 0 {
-            let refill = u32::try_from(elapsed)
-                .unwrap_or(u32::MAX)
-                .saturating_mul(COSTLY_PER_SECOND);
-            self.budget = self.budget.saturating_add(refill).min(COSTLY_BURST);
-            self.budget_at = now;
-        }
-        self.budget = self.budget.checked_sub(1).ok_or(Refusal::Flood)?;
-        Ok(())
-    }
-
-    /// A new minute: the counts start again, the old ids go.
-    fn roll(&mut self, now: u64) {
-        let minute = now / 60;
-        if minute != self.minute {
-            self.minute = minute;
-            self.rates.clear();
-            self.seen
-                .retain(|_, taken| taken.saturating_add(SEEN_SECS) > now);
-        }
-    }
-
-    fn remember(&mut self, id: EventId, now: u64) {
-        if self.seen.len() >= MAX_SEEN {
-            // All recent (a flood of valid events): the oldest half goes.
-            let mut times: Vec<u64> = self.seen.values().copied().collect();
-            times.sort_unstable();
-            let median = times[times.len() / 2];
-            self.seen.retain(|_, taken| *taken > median);
-            if self.seen.len() >= MAX_SEEN {
-                // All taken in the same second.
-                self.seen.clear();
-            }
-        }
-        self.seen.insert(id, now);
-    }
-
-    #[cfg(test)]
-    pub fn budget(&self) -> u32 {
-        self.budget
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn event(keys: &Keys, kind_number: u16, content: &str, created: u64) -> Event {
-        EventBuilder::new(kind(kind_number), content)
-            .custom_created_at(Timestamp::from_secs(created))
-            .finalize(keys)
-            .unwrap_or_else(|error| unreachable!("{error}"))
-    }
 
     #[test]
     fn envelope_for_each_member_only() -> anyhow::Result<()> {
@@ -561,7 +411,7 @@ mod tests {
         }
         let message = format!(r#"["EVENT","states",{}]"#, sent.as_json());
         assert!(
-            message.len() < super::super::relay::MAX_MESSAGE,
+            message.len() < crate::nostr_hub::MAX_MESSAGE,
             "{}",
             message.len()
         );
@@ -611,102 +461,6 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<State>(refused).is_err(), "{refused}");
         }
-    }
-
-    #[test]
-    fn gate_refuses_forged_stale_replayed_and_floods() -> anyhow::Result<()> {
-        let alice = Keys::generate();
-        let now = 1_800_000_000;
-        let mut gate = Gate::default();
-        let fresh = event(&alice, KIND_SIGNAL, "a", now - 5);
-        assert_eq!(gate.admit(&fresh, now, true), Ok(()));
-        // The same from a second relay, or replayed later.
-        assert_eq!(gate.admit(&fresh, now, true), Err(Refusal::Seen));
-        assert_eq!(gate.admit(&fresh, now + 60, true), Err(Refusal::Seen));
-        let old = event(&alice, KIND_SIGNAL, "b", now - WINDOW_PAST_SECS - 1);
-        assert_eq!(gate.admit(&old, now, true), Err(Refusal::Stale));
-        let future = event(&alice, KIND_SIGNAL, "c", now + WINDOW_FUTURE_SECS + 1);
-        assert_eq!(gate.admit(&future, now, true), Err(Refusal::Stale));
-        // A state is taken whatever its age.
-        let state = event(&alice, KIND_STATE, "d", now - 86_400);
-        assert_eq!(gate.admit(&state, now, false), Ok(()));
-        // Content changed after the signature: refused.
-        let mut forged = event(&alice, KIND_SIGNAL, "e", now);
-        forged.content = "changé".to_owned();
-        assert_eq!(gate.admit(&forged, now, true), Err(Refusal::Forged));
-        // Signature of another event.
-        let mut swapped = event(&alice, KIND_SIGNAL, "f", now);
-        swapped.sig = fresh.sig;
-        assert_eq!(gate.admit(&swapped, now, true), Err(Refusal::Forged));
-        // Flood: at most MAX_PER_MINUTE a minute for one author.
-        let bob = Keys::generate();
-        let start = now - now % 60;
-        for index in 0..MAX_PER_MINUTE {
-            let sent = event(&bob, KIND_SIGNAL, &index.to_string(), start);
-            assert_eq!(gate.admit(&sent, start, true), Ok(()));
-        }
-        let more = event(&bob, KIND_SIGNAL, "encore", start);
-        assert_eq!(gate.admit(&more, start, true), Err(Refusal::Flood));
-        // The next minute: taken again.
-        assert_eq!(gate.admit(&more, start + 60, true), Ok(()));
-        Ok(())
-    }
-
-    #[test]
-    fn gate_budget_of_costly_checks() {
-        let mut gate = Gate::default();
-        let now = 1_800_000_000;
-        for _ in 0..COSTLY_BURST {
-            assert_eq!(gate.spend(now), Ok(()));
-        }
-        assert_eq!(gate.spend(now), Err(Refusal::Flood));
-        assert_eq!(gate.spend(now + 1), Ok(()));
-        assert_eq!(gate.budget(), COSTLY_PER_SECOND - 1);
-        // A clock that goes back gives nothing.
-        assert_eq!(gate.spend(now - 100), Ok(()));
-        assert_eq!(gate.budget(), COSTLY_PER_SECOND - 2);
-    }
-
-    /// Ten thousand authors, half of their signatures forged, over a few
-    /// minutes: the memory of the gate stays bounded.
-    #[test]
-    fn rates_memory_is_bounded() -> anyhow::Result<()> {
-        let mut gate = Gate::default();
-        let start = 1_800_000_000;
-        let mut taken = 0;
-        for index in 0..10_000u64 {
-            let now = start + index / 30;
-            let keys = Keys::generate();
-            let mut sent = event(&keys, KIND_SIGNAL, "x", now);
-            if index % 2 == 1 {
-                sent.content = "changé".to_owned();
-            }
-            if gate.admit(&sent, now, true).is_ok() {
-                taken += 1;
-            }
-            assert!(gate.rates.len() <= MAX_AUTHORS);
-            assert!(gate.seen.len() <= MAX_SEEN);
-        }
-        // The budget let some through, never the forged ones.
-        assert!(taken > 0 && taken <= 5_000, "{taken}");
-        Ok(())
-    }
-
-    #[test]
-    fn gate_memory_is_bounded() -> anyhow::Result<()> {
-        let mut gate = Gate::default();
-        let authors: Vec<Keys> = (0..200).map(|_| Keys::generate()).collect();
-        let start = 1_800_000_000;
-        for index in 0..(MAX_SEEN + 10) {
-            // Valid events at the pace the rates and the budget allow.
-            let now = start + index as u64 / COSTLY_PER_SECOND as u64;
-            let keys = &authors[index % authors.len()];
-            let sent = event(keys, KIND_SIGNAL, &index.to_string(), now);
-            gate.admit(&sent, now, true)
-                .map_err(|r| anyhow::anyhow!("{r:?}"))?;
-        }
-        assert!(gate.seen.len() <= MAX_SEEN);
-        Ok(())
     }
 
     fn entry(name: &str, present: bool, at: u64) -> Entry {

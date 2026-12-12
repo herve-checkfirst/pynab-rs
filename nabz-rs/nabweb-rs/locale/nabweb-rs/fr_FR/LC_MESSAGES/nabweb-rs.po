@@ -358,6 +358,9 @@ msgstr "Tout recommencer"
 msgid "Erase everything?"
 msgstr "Tout effacer ?"
 
+msgid "Replace?"
+msgstr "Remplacer ?"
+
 msgid "Preview of the rabbit"
 msgstr "Aperçu du lapin"
 
@@ -649,7 +652,7 @@ msgstr "Le nom d'utilisateur est trop long ou contient des caractères de contr�
 msgid "The password is too long or holds control characters."
 msgstr "Le mot de passe est trop long ou contient des caractères de contrôle."
 
-msgid "A topic has levels separated by /, without + nor # (the prefix: 64 characters at most)."
+msgid "A topic has levels separated by /, without + or # (the prefix: 64 characters at most)."
 msgstr "Un sujet a des niveaux séparés par /, sans + ni # (le préfixe : 64 caractères au plus)."
 
 msgid "Changing the broker, the port, TLS, the CA or the user forgets the saved password: type it again."
@@ -1087,6 +1090,9 @@ msgctxt "SSH server"
 msgid "Stopped"
 msgstr "Arrêté"
 
+msgid "Before enabling it, choose a password in the section « Advanced access (SSH) » of this page: until then, it is the one of DietPi's image, known to all."
+msgstr "Avant de l'activer, choisissez un mot de passe dans la section « Accès avancé (SSH) » de cette page : jusque-là, c'est celui de l'image de DietPi, connu de tous."
+
 msgid "SSH lets you act on the rabbit from a computer, with the password of its system user. Without it, this interface is the only way in: if it stops answering, only the SD card can be repaired."
 msgstr "SSH permet d'agir sur le lapin depuis un ordinateur, avec le mot de passe de son utilisateur système. Sans lui, cette interface est le seul accès : si elle ne répond plus, il ne reste qu'à réparer la carte SD."
 
@@ -1279,14 +1285,17 @@ msgstr "Le lapin"
 msgid "Interface password"
 msgstr "Mot de passe de l'interface"
 
-msgid "Choose a password"
-msgstr "Choisir un mot de passe"
+msgid "The password of this interface cannot be read (see the journal of nabweb)."
+msgstr "Le mot de passe de cette interface ne peut pas être lu (voir le journal de nabweb)."
 
-msgid "Nobody can set this rabbit from the network yet. To choose the password of this interface, connect to the rabbit with SSH and run, as root:"
-msgstr "Personne ne peut encore régler ce lapin depuis le réseau. Pour fixer le mot de passe de l'interface, connectez-vous au lapin en SSH et lancez, en root :"
+msgid "Optional. Today anyone on your home network can open this interface. With a password, it will be asked on each new device."
+msgstr "Facultatif. Aujourd'hui, tout appareil de votre réseau peut ouvrir cette interface. Avec un mot de passe, il sera demandé sur chaque nouvel appareil."
 
-msgid "Then reload this page. Without SSH, the SD card is prepared from a computer: see the documentation, “Installation”."
-msgstr "Puis rechargez cette page. Sans SSH, la carte SD se prépare depuis un ordinateur : voir la documentation, « Installation »."
+msgid "Set the password"
+msgstr "Choisir ce mot de passe"
+
+msgid "Remove the password"
+msgstr "Retirer le mot de passe"
 
 # Page Lapin.
 
@@ -1463,8 +1472,8 @@ msgstr "Quand tout le monde est parti"
 msgid "Remove this podcast?"
 msgstr "Retirer ce podcast ?"
 
-msgid "Not enrolled"
-msgstr "Pas enrôlé"
+msgid "Not set up yet"
+msgstr "Pas encore configuré"
 
 msgid "Forget this server?"
 msgstr "Oublier ce serveur ?"
@@ -1637,8 +1646,12 @@ msgstr "Allumé depuis"
 msgid "HAT board"
 msgstr "Carte HAT"
 
-msgid "The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place. If it is lost or shared, change the interface password (that ends every session)."
-msgstr "L'archive contient vos jetons et mots de passe, et de quoi ouvrir une session sur cette interface : gardez-la en lieu sûr. Si elle est perdue ou partagée, changez le mot de passe de l'interface (ce qui ferme toutes les sessions)."
+msgid "The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place."
+msgstr "L'archive contient vos jetons et mots de passe, et de quoi ouvrir une session sur cette interface : gardez-la en lieu sûr."
+
+# Only when a password protects the interface.
+msgid "If it is lost or shared, change the interface password (that ends every session)."
+msgstr "Si elle est perdue ou partagée, changez le mot de passe de l'interface (ce qui ferme toutes les sessions)."
 
 msgid "Reboot or shut down the rabbit"
 msgstr "Redémarrer ou éteindre le lapin"
@@ -1768,21 +1781,15 @@ msgstr "Pas très bien : le lapin a une adresse locale, mais pas Internet (véri
 msgid "Bad: the rabbit has no address (check your Wi-Fi access point or its DHCP server)."
 msgstr "Mauvais : le lapin n'a pas d'adresse (vérifiez votre point d'accès Wi-Fi ou son serveur DHCP)."
 
-# The state of a row, for a third-party application (an application: feminine).
-msgctxt "third-party application"
-msgid "on"
-msgstr "active"
-
-msgctxt "third-party application"
-msgid "off"
-msgstr "arrêtée"
-
 #, python-format
 msgid "Please enter the name of the rabbit (%(max)s characters at most)."
 msgstr "Indiquez le nom du lapin (%(max)s caractères au plus)."
 
 msgid "Origin checking failed."
 msgstr "La requête ne vient pas d'une page du lapin."
+
+msgid "Unknown address: open the interface at the name of the rabbit (ending in .local) or at its IP address."
+msgstr "Adresse inconnue : ouvrez l'interface au nom du lapin (qui finit par .local) ou à son adresse IP."
 
 msgid "Login required."
 msgstr "Connexion requise."
@@ -1869,11 +1876,23 @@ msgstr "Demandé : ce sera fait dès que le lapin sera connecté."
 msgid "People allowed to write to the rabbit"
 msgstr "Personnes autorisées à écrire au lapin"
 
-msgid "From a Nostr application (private message, NIP-17), to the key of the rabbit below. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored."
-msgstr "Depuis une appli Nostr (message privé, NIP-17), à la clé du lapin ci-dessous. Oreilles : /oreilles 4 12 (ou /ears) ; tout autre texte : un clin d'œil rose, puis le texte lu à voix haute si c'est permis plus bas. Les messages des autres sont ignorés."
+msgid "From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored."
+msgstr "Depuis une appli Nostr (message privé : NIP-17, ou NIP-04 comme Damus), à la clé du lapin ci-dessus. Oreilles : /oreilles 4 12 (ou /ears) ; tout autre texte : un clin d'œil rose, puis le texte lu à voix haute si c'est permis plus bas. Les messages des autres sont ignorés."
 
-msgid "Key of the rabbit:"
-msgstr "Clé du lapin :"
+msgid "Key of the rabbit"
+msgstr "Clé du lapin"
+
+msgid "Its address on Nostr: to give to the people who write to it, or to find it in a Nostr application (Damus…)."
+msgstr "Son adresse sur Nostr : à donner aux personnes qui lui écrivent, ou pour le trouver dans une appli Nostr (Damus…)."
+
+msgid "Copy"
+msgstr "Copier"
+
+msgid "Key copied."
+msgstr "Clé copiée."
+
+msgid "Could not copy: select the key and copy it by hand."
+msgstr "Copie impossible : sélectionnez la clé et copiez-la à la main."
 
 msgid "Remove this person?"
 msgstr "Retirer cette personne ?"
@@ -1968,3 +1987,86 @@ msgstr "Les autres lapins affichent les mêmes mots pour lui."
 
 msgid "The family has its most rabbits: no code to give."
 msgstr "La famille a le plus de lapins possible : pas de code à donner."
+
+# Accès avancé (SSH), page Système (pages/ssh_access.rs).
+
+msgid "Advanced access (SSH)"
+msgstr "Accès avancé (SSH)"
+
+msgid "Only for those who log in to the rabbit with SSH (account root, dietpi or pi). Nothing here is needed to use the rabbit."
+msgstr "Seulement pour qui se connecte au lapin en SSH (compte root, dietpi ou pi). Rien ici n'est nécessaire pour se servir du lapin."
+
+msgid "Done."
+msgstr "C'est fait."
+
+msgid "Password of root and dietpi (or pi)"
+msgstr "Mot de passe de root et de dietpi (ou pi)"
+
+msgid "Until you choose one, it is the one of DietPi's image: choose one before enabling SSH."
+msgstr "Tant que vous n'en choisissez pas, c'est celui de l'image de DietPi : choisissez-en un avant d'activer SSH."
+
+msgid "Public SSH key"
+msgstr "Clé publique SSH"
+
+msgid "Paste your public key (the content of a .pub file, one line): it is allowed for root and dietpi (or pi)."
+msgstr "Collez votre clé publique (le contenu d'un fichier .pub, une ligne) : elle est autorisée pour root et dietpi (ou pi)."
+
+msgid "Other lines of authorized_keys, not managed here, are kept as they are: %(count)s."
+msgstr "Autres lignes d'authorized_keys, non gérées ici, gardées telles quelles : %(count)s."
+
+msgid "Add the key"
+msgstr "Ajouter la clé"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "The interface password is wrong."
+msgstr "Le mot de passe de l'interface est faux."
+
+msgid "The password needs 8 to 128 characters, without a colon (:) or accents."
+msgstr "Le mot de passe doit faire de 8 à 128 caractères, sans deux-points (:) ni accents."
+
+msgid "The password and its confirmation differ."
+msgstr "Le mot de passe et sa confirmation diffèrent."
+
+msgid "This is not a public SSH key (one line: type, key, comment; nothing before the type)."
+msgstr "Ce n'est pas une clé publique SSH (une ligne : type, clé, commentaire ; rien avant le type)."
+
+msgid "The change could not be made (see the journal of nabweb)."
+msgstr "Le changement n'a pas pu être fait (voir le journal de nabweb)."
+
+# Mise à jour : pendant l'installation de DietPi, après un échec (pages/upgrade.rs).
+msgid "Upgrades are possible once the rabbit has finished its installation."
+msgstr "Les mises à jour seront possibles quand le lapin aura fini son installation."
+
+#, python-format
+msgid "The upgrade to version %(version)s could not be done: the rabbit went back to version %(back)s, nothing is lost."
+msgstr "La mise à jour vers la version %(version)s n'a pas pu se faire : le lapin est revenu à la version %(back)s, rien n'est perdu."
+
+msgid "The upgrade to version %(version)s could not be done: the rabbit stayed at version %(back)s, nothing is lost."
+msgstr "La mise à jour vers la version %(version)s n'a pas pu se faire : le lapin est resté en version %(back)s, rien n'est perdu."
+
+msgid "Version %(version)s does not recognise the database of this rabbit: nothing was installed, the rabbit stayed at version %(back)s."
+msgstr "La version %(version)s ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le lapin est resté en version %(back)s."
+
+msgid "The upgrade to version %(version)s could not be done, and going back to version %(back)s is not finished: it will be done by itself at the next start of the rabbit."
+msgstr "La mise à jour vers la version %(version)s n'a pas pu se faire, et le retour à la version %(back)s n'est pas fini : il se fera tout seul au prochain démarrage du lapin."
+
+msgid "The rabbit could not reach the Internet: check that the router is on and connected, then try again."
+msgstr "Le lapin n'arrive pas à joindre Internet : vérifiez que la box est allumée et connectée, puis réessayez."
+
+msgid "What to do: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>the help on upgrades</a>."
+msgstr "Que faire : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>l'aide sur les mises à jour</a>."
+
+msgid "Try again"
+msgstr "Réessayer"
+
+msgid "just now"
+msgstr "à l'instant"
+
+# Bandeau de l'installation (base.html, nabz.js).
+msgid "Installation in progress… Do not unplug the rabbit: it is finishing its installation (15 to 20 minutes after the Wi-Fi is chosen). Meanwhile, this page answers, maybe slowly. The rabbit says hello when it is done."
+msgstr "Installation en cours… Ne débranchez pas le lapin : il termine son installation (15 à 20 minutes après le choix du Wi-Fi). Pendant ce temps, cette page répond, parfois lentement. Le lapin dit bonjour quand c'est fini."
+
+msgid "Ready! The rabbit has finished its installation."
+msgstr "C'est prêt ! Le lapin a fini son installation."

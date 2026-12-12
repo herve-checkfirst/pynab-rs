@@ -41,7 +41,7 @@ says so: "Enrolment refused: ...".
 
 ## Receiving messages
 
-Once enrolled, the rabbit checks its messages at regular intervals: every 5 minutes by
+Once enrolled, the rabbit checks its messages at regular intervals: every minute by
 default, adjustable in the row ("Check every (minutes)", from 1 to 1440), then **Save**.
 **Check now** checks right away. The row shows the last check ("Last check: ...") and, if
 there was one, the error encountered.

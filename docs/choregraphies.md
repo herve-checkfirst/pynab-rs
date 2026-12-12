@@ -35,6 +35,10 @@ La durée totale s'affiche à côté de la durée d'un temps ; elle passe en rou
 4. Au-dessus de chaque colonne, quatre boutons : déplacer l'étape vers la gauche ou la droite,
    la dupliquer (« + »), la supprimer (« × »). « Ajouter une étape » en ajoute une vide à la fin.
    « Tout recommencer », puis « Tout effacer ? », repart d'une seule étape vide.
+   « Au hasard » invente une chorégraphie : de 8 à 16 étapes, de 5 à 15 secondes, en 2 ou 3
+   couleurs qui vont ensemble ; recliquez pour en tirer une autre. Si la chorégraphie en cours a
+   été retouchée, « Remplacer ? » demande confirmation. Le titre et le nom sont vidés, pour ne
+   pas écraser par mégarde une chorégraphie enregistrée.
 
 Ce qu'une étape ne règle pas reste comme à l'étape précédente : une étape vide est une pause.
 

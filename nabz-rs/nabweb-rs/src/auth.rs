@@ -1,7 +1,10 @@
 //! Password, sessions and CSRF tokens.
 //!
 //! - The password: its Argon2id hash (PHC string) in a file readable by root
-//!   and nabweb only, set by `nabweb-rs password`.
+//!   and nabweb only, set on the System page or by `nabweb-rs password`.
+//!   Optional, as in pynab: without it (no file, or an empty one), the
+//!   interface is open and every visitor gets a session (`session_or_open`);
+//!   a file that exists but cannot be read keeps it closed.
 //! - The session: a cookie signed with Django's secret key (HMAC-SHA256),
 //!   `issued:nonce:password-tag:signature`. Nothing is stored on the server:
 //!   it ends after `SESSION_LIFETIME`, or when the password changes (the tag
@@ -43,6 +46,17 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone)]
 pub struct Session {
     nonce: String,
+}
+
+/// The password of the interface, as its file says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Password {
+    /// No password (no file, or an empty one): the interface is open.
+    Open,
+    /// Its Argon2id hash.
+    Set(String),
+    /// A file that cannot be read: the interface stays closed.
+    Unreadable,
 }
 
 pub struct Auth {
@@ -102,34 +116,88 @@ impl Auth {
             .is_ok_and(|signature| self.mac(purpose, data).verify_slice(&signature).is_ok())
     }
 
-    /// The password hash, if a password is set.
-    pub fn password_hash(&self) -> Option<String> {
-        let hash = std::fs::read_to_string(&self.password_file).ok()?;
-        let hash = hash.trim();
-        (!hash.is_empty()).then(|| hash.to_owned())
+    /// The password file, read once.
+    pub fn password(&self) -> Password {
+        match std::fs::read_to_string(&self.password_file) {
+            Ok(hash) if hash.trim().is_empty() => Password::Open,
+            Ok(hash) => Password::Set(hash.trim().to_owned()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Password::Open,
+            Err(_) => Password::Unreadable,
+        }
     }
 
-    /// Ties the sessions to the password: changing it closes them.
-    fn password_tag(&self, hash: &str) -> String {
-        self.sign("password", hash).chars().take(16).collect()
+    /// Whether the interface is open: no password file, or an empty one.
+    pub fn is_open(&self) -> bool {
+        self.password() == Password::Open
+    }
+
+    /// The password hash, if a password is set.
+    pub fn password_hash(&self) -> Option<String> {
+        match self.password() {
+            Password::Set(hash) => Some(hash),
+            Password::Open | Password::Unreadable => None,
+        }
+    }
+
+    /// Ties the sessions to the password: changing it closes them. None:
+    /// the file cannot be read, no session.
+    fn password_tag(&self, password: &Password) -> Option<String> {
+        let key = match password {
+            Password::Open => "",
+            Password::Set(hash) => hash,
+            Password::Unreadable => return None,
+        };
+        Some(self.sign("password", key).chars().take(16).collect())
+    }
+
+    /// A new session issued at `now` (Unix time), and the value of its
+    /// cookie.
+    fn new_session_with(&self, password: &Password, now: i64) -> Result<(Session, String)> {
+        let tag = self
+            .password_tag(password)
+            .context("password file unreadable")?;
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|error| anyhow::anyhow!("random: {error}"))?;
+        let nonce = BASE64.encode(nonce);
+        let payload = format!("{now}:{nonce}:{tag}");
+        let cookie = format!("{payload}:{}", self.sign("session", &payload));
+        Ok((Session { nonce }, cookie))
     }
 
     /// Value of the cookie of a new session, issued at `now` (Unix time).
     pub fn new_session(&self, now: i64) -> Result<String> {
-        let hash = self.password_hash().context("no password")?;
-        let mut nonce = [0u8; 16];
-        getrandom::fill(&mut nonce).map_err(|error| anyhow::anyhow!("random: {error}"))?;
-        let payload = format!(
-            "{now}:{}:{}",
-            BASE64.encode(nonce),
-            self.password_tag(&hash)
-        );
-        Ok(format!("{payload}:{}", self.sign("session", &payload)))
+        Ok(self.new_session_with(&self.password(), now)?.1)
     }
 
     /// The session of a request, if its cookie is valid at `now`.
     pub fn session(&self, headers: &HeaderMap, now: i64) -> Option<Session> {
-        let cookie = cookie(headers, SESSION_COOKIE)?;
+        self.session_of(cookie(headers, SESSION_COOKIE)?, now, &self.password())
+    }
+
+    /// The session of a request (the password file read once): its own,
+    /// if its cookie is valid at `now`; else, on the open interface, a new
+    /// one with the value of its cookie, to set on the answer. None: a
+    /// password is set and the request has no valid session.
+    pub fn session_or_open(
+        &self,
+        headers: &HeaderMap,
+        now: i64,
+    ) -> Option<(Session, Option<String>)> {
+        let password = self.password();
+        if let Some(session) = cookie(headers, SESSION_COOKIE)
+            .and_then(|cookie| self.session_of(cookie, now, &password))
+        {
+            return Some((session, None));
+        }
+        if password != Password::Open {
+            return None;
+        }
+        let (session, cookie) = self.new_session_with(&password, now).ok()?;
+        Some((session, Some(cookie)))
+    }
+
+    /// The session of a cookie value, if valid at `now`.
+    fn session_of(&self, cookie: &str, now: i64, password: &Password) -> Option<Session> {
         let (payload, signature) = cookie.rsplit_once(':')?;
         if !self.verify("session", payload, signature) {
             return None;
@@ -144,7 +212,7 @@ impl Auth {
         if !(-60..lifetime).contains(&age) {
             return None;
         }
-        (tag == self.password_tag(&self.password_hash()?)).then(|| Session {
+        (Some(tag.to_owned()) == self.password_tag(password)).then(|| Session {
             nonce: nonce.to_owned(),
         })
     }
@@ -160,6 +228,10 @@ impl Auth {
     /// Whether `session` gave the password again less than
     /// CONFIRMATION_WINDOW ago (the expired ones are forgotten).
     pub fn recently_confirmed(&self, session: &Session) -> bool {
+        // Open: there is no password to give again.
+        if self.is_open() {
+            return true;
+        }
         let Ok(mut confirmed) = self.confirmed.lock() else {
             return false;
         };
@@ -191,10 +263,13 @@ impl Auth {
     }
 
     /// Is this the password? A wrong one holds the next attempts a while.
+    /// Open (no password): any answer goes.
     pub async fn check_password(&self, password: String) -> bool {
         let _attempt = self.attempts.lock().await;
-        let Some(hash) = self.password_hash() else {
-            return false;
+        let hash = match self.password() {
+            Password::Open => return true,
+            Password::Set(hash) => hash,
+            Password::Unreadable => return false,
         };
         let valid = tokio::task::spawn_blocking(move || {
             Argon2::default()
@@ -390,7 +465,7 @@ pub mod tests {
     /// The password given again opens the actions that give rights for
     /// this session only.
     #[tokio::test]
-    async fn confirmation_par_mot_de_passe() -> Result<()> {
+    async fn confirmation_by_password() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let auth = auth_with_password(directory.path())?;
         let now = jiff::Timestamp::now().as_second();
@@ -447,9 +522,48 @@ pub mod tests {
         );
         std::fs::write(directory.path().join("password"), &real)?;
         assert!(auth.check_password(PASSWORD.into()).await);
-        let unset = Auth::new(b"key", &directory.path().join("none"))?;
-        assert!(!unset.check_password(PASSWORD.into()).await);
-        assert!(unset.new_session(0).is_err());
+        Ok(())
+    }
+
+    /// Without a password the interface is open: a session for everyone,
+    /// any password checks; setting one ends those sessions, removing it
+    /// (empty file) opens again. An unreadable file keeps it closed.
+    #[tokio::test]
+    async fn open_interface() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let file = directory.path().join("none");
+        let open = Auth::new(b"key", &file)?;
+        let now = 1_800_000_000;
+        assert!(open.is_open());
+        assert!(open.check_password(String::new()).await);
+        let none = HeaderMap::new();
+        let (session, cookie) = open.session_or_open(&none, now).context("open session")?;
+        let cookie = cookie.context("no cookie for the new session")?;
+        assert!(open.recently_confirmed(&session));
+        assert!(open.session(&with_cookie(&cookie)?, now).is_some());
+        // With its cookie: the same session, no new cookie.
+        let (again, new_cookie) = open
+            .session_or_open(&with_cookie(&cookie)?, now)
+            .context("session lost")?;
+        assert_eq!(again.nonce, session.nonce);
+        assert!(new_cookie.is_none());
+        std::fs::write(&file, quick_hash(PASSWORD)?)?;
+        assert!(!open.is_open());
+        let hash = std::fs::read_to_string(&file)?;
+        assert_eq!(open.password(), Password::Set(hash.trim().to_owned()));
+        assert!(open.session_or_open(&none, now).is_none());
+        assert!(open.session(&with_cookie(&cookie)?, now).is_none());
+        assert!(!open.check_password(String::new()).await);
+        std::fs::write(&file, "\n")?;
+        assert!(open.is_open());
+        assert!(open.session(&with_cookie(&cookie)?, now).is_some());
+        // A directory in place of the file: unreadable, closed.
+        std::fs::remove_file(&file)?;
+        std::fs::create_dir(&file)?;
+        assert_eq!(open.password(), Password::Unreadable);
+        assert!(open.session_or_open(&none, now).is_none());
+        assert!(open.session(&with_cookie(&cookie)?, now).is_none());
+        assert!(!open.check_password(String::new()).await);
         Ok(())
     }
 

@@ -13,24 +13,35 @@
     <h2>{{ page.lang.t("Upgrade") }}{% if let Some(last_check) = upgrade.last_check %} <small>{{ page.lang.t("Last check:") }} {{ last_check }}</small>{% endif %}</h2>
     <div class="setting">
       <div>
+        {% if upgrade.installing %}
+        <span class="label">{{ page.lang.t("Upgrades are possible once the rabbit has finished its installation.") }}</span>
+        {% else %}
+        {% if let Some(failure) = upgrade.failure %}<p class="alert warn" role="status">{{ failure }}</p>{% endif %}
+        {% if upgrade.database_refused %}<p class="note">{{ page.lang.t_html("What to do: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>the help on upgrades</a>.") }}</p>{% endif %}
         {% match upgrade.release %}
         {% when Some(Release::Known { latest, newer }) %}
-        <span class="label">{% if newer %}{{ page.lang.blocktrans("Version %(version)s is available", [("version", latest.as_str())]) }}{% else %}{{ page.lang.t("Up to date") }} <span class="data">{{ latest }}</span>{% endif %}</span>
+        <span class="label">{% if newer %}{{ page.lang.blocktrans("Version %(version)s is available", [("version", latest.as_str())]) }}{% else %}{{ page.lang.t("Up to date") }}{% endif %}</span>
         {% when Some(Release::Unknown(message)) %}
         <span class="label warn">{% if let Some(message) = message %}{{ message }}{% else %}{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}{% endif %}</span>
         {% when None %}
         <span class="label">{{ page.lang.t("Checking the published versions…") }}</span>
         {% endmatch %}
+        {% endif %}
         <p class="note">{{ page.lang.t("Installed version:") }} <span class="data">{% if upgrade.installed.is_empty() %}{{ page.lang.t("unknown") }}{% else %}{{ upgrade.installed }}{% endif %}</span>.
           {{ page.lang.t("The rabbit downloads the published version, checks it, keeps a copy of the installed one, and goes back to it by itself if the services do not start again.") }}</p>
       </div>
       <div class="field">
+        {% if upgrade.installing %}
+        <button type="button" class="btn primary" disabled>{{ page.lang.t("Upgrade now") }}</button>
+        <button type="button" class="btn" disabled>{{ page.lang.t("Check now") }}</button>
+        {% else %}
         {% if upgrade.release.as_ref().is_some_and(Release::newer) %}
         <button type="button" class="btn primary" id="upgrade-start"
                 data-confirm="{{ page.lang.t("Upgrade the rabbit now?") }}"
-                data-confirm-note="{{ page.lang.t("This may take a while. Do not restart the rabbit before the end.") }}">{{ page.lang.t("Upgrade now") }}</button>
+                data-confirm-note="{{ page.lang.t("This may take a while. Do not restart the rabbit before the end.") }}">{% if upgrade.failure.is_some() %}{{ page.lang.t("Try again") }}{% else %}{{ page.lang.t("Upgrade now") }}{% endif %}</button>
         {% endif %}
         <button type="button" class="btn" data-post="/upgrade/checknow" data-then="reload">{{ page.lang.t("Check now") }}</button>
+        {% endif %}
       </div>
     </div>
     {% if !upgrade.log.is_empty() %}
@@ -90,6 +101,7 @@
     <div data-card="/system-info/ssh" data-pending>
       <div class="setting"><div><span class="label">{{ page.lang.t("SSH (Secure shell)") }}</span></div><div class="field note">{{ page.lang.t("Loading…") }}</div></div>
     </div>
+    {% if password_set %}
     <form method="post" action="/system-info/password" class="setting" id="password">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
       <div>
@@ -101,13 +113,80 @@
         <label for="currentPassword" class="note">{{ page.lang.t("Current password") }}</label>
         <input type="password" id="currentPassword" name="current_password" autocomplete="current-password" required>
         <label for="newPassword" class="note">{{ page.lang.t("New password") }}</label>
+        <input type="password" id="newPassword" name="new_password" autocomplete="new-password">
+        <label for="confirmPassword" class="note">{{ page.lang.t("Confirm the new password") }}</label>
+        <input type="password" id="confirmPassword" name="confirm_password" autocomplete="new-password">
+        <button type="submit" class="btn">{{ page.lang.t("Change the password") }}</button>
+        <button type="submit" class="btn danger" name="remove" value="true">{{ page.lang.t("Remove the password") }}</button>
+      </div>
+    </form>
+    {% else %}
+    <form method="post" action="/system-info/password" class="setting" id="password">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div>
+        <span class="label">{{ page.lang.t("Interface password") }}</span>
+        <p class="note">{{ page.lang.t("Optional. Today anyone on your home network can open this interface. With a password, it will be asked on each new device.") }}</p>
+      </div>
+      <div class="field stack">
+        {% if let Some(error) = password_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
+        <label for="newPassword" class="note">{{ page.lang.t("New password") }}</label>
         <input type="password" id="newPassword" name="new_password" autocomplete="new-password" required>
         <label for="confirmPassword" class="note">{{ page.lang.t("Confirm the new password") }}</label>
         <input type="password" id="confirmPassword" name="confirm_password" autocomplete="new-password" required>
+        <button type="submit" class="btn">{{ page.lang.t("Set the password") }}</button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+
+  <details class="section" id="ssh-access"{% if ssh_error.is_some() || ssh_done %} open{% endif %}>
+    <summary><h2>{{ page.lang.t("Advanced access (SSH)") }}</h2></summary>
+    <p class="note">{{ page.lang.t("Only for those who log in to the rabbit with SSH (account root, dietpi or pi). Nothing here is needed to use the rabbit.") }}</p>
+    {% if let Some(error) = ssh_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
+    {% if ssh_done %}<p class="alert ok" role="status">{{ page.lang.t("Done.") }}</p>{% endif %}
+    <form method="post" action="/system-info/ssh-password#ssh-access" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div>
+        <span class="label">{{ page.lang.t("Password of root and dietpi (or pi)") }}</span>
+        <p class="note">{{ page.lang.t("Until you choose one, it is the one of DietPi's image: choose one before enabling SSH.") }}</p>
+      </div>
+      <div class="field stack">
+        <label for="sshPassword" class="note">{{ page.lang.t("New password") }}</label>
+        <input type="password" id="sshPassword" name="password" autocomplete="new-password" required>
+        <label for="sshConfirm" class="note">{{ page.lang.t("Confirm the new password") }}</label>
+        <input type="password" id="sshConfirm" name="confirm" autocomplete="new-password" required>
+        {% if password_set %}<label class="note">{{ page.lang.t("Interface password") }} <input type="password" name="interface_password" autocomplete="current-password"></label>{% endif %}
         <button type="submit" class="btn">{{ page.lang.t("Change the password") }}</button>
       </div>
     </form>
-  </section>
+    <form method="post" action="/system-info/ssh-key#ssh-access" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div>
+        <span class="label">{{ page.lang.t("Public SSH key") }}</span>
+        <p class="note">{{ page.lang.t("Paste your public key (the content of a .pub file, one line): it is allowed for root and dietpi (or pi).") }}</p>
+      </div>
+      <div class="field stack">
+        <textarea name="key" rows="3" class="data" spellcheck="false" autocapitalize="off" required></textarea>
+        {% if password_set %}<label class="note">{{ page.lang.t("Interface password") }} <input type="password" name="interface_password" autocomplete="current-password"></label>{% endif %}
+        <button type="submit" class="btn">{{ page.lang.t("Add the key") }}</button>
+      </div>
+    </form>
+    {% if ssh_keys.others > 0 %}<p class="note">{{ page.lang.blocktrans("Other lines of authorized_keys, not managed here, are kept as they are: %(count)s.", [("count", ssh_keys.others.to_string().as_str())]) }}</p>{% endif %}
+    {% for key in ssh_keys.keys %}
+    <form method="post" action="/system-info/ssh-key/remove#ssh-access" class="setting">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <input type="hidden" name="key" value="{{ key.blob }}">
+      <div>
+        <span class="label data">{{ key.fingerprint }}</span>
+        <p class="note">{{ key.kind }}{% if !key.comment.is_empty() %} · {{ key.comment }}{% endif %}</p>
+      </div>
+      <div class="field">
+        {% if password_set %}<label class="note">{{ page.lang.t("Interface password") }} <input type="password" name="interface_password" autocomplete="current-password"></label>{% endif %}
+        <button type="submit" class="btn danger">{{ page.lang.t("Remove") }}</button>
+      </div>
+    </form>
+    {% endfor %}
+  </details>
 
   <section class="section" id="backup">
     <h2>{{ page.lang.t("Backup") }}</h2>
@@ -115,7 +194,7 @@
       <div>
         <span class="label">{{ page.lang.t("Download a backup") }}</span>
         <p class="note">{{ page.lang.t("The settings of the rabbit and of its services, its saved choreographies, its remembered tags, its messages and its podcast episodes, in one archive.") }}</p>
-        <p class="note warn">{{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place. If it is lost or shared, change the interface password (that ends every session).") }}</p>
+        <p class="note warn">{{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place.") }}{% if password_set %} {{ page.lang.t("If it is lost or shared, change the interface password (that ends every session).") }}{% endif %}</p>
       </div>
       <div class="field stack">
         {% if let Some(error) = backup_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
@@ -135,11 +214,11 @@ sudo nabzctl restore /root/{{ page.lang.pt("command", "FILE") }}</pre>
       <form method="post" action="/system-info/backup#backup" data-download>
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
         <h2>{{ page.lang.t("Download a backup") }}</h2>
-        <p class="note">{{ page.lang.t("Give the interface password again.") }} {{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place. If it is lost or shared, change the interface password (that ends every session).") }}</p>
-        <div class="field stack">
+        <p class="note">{% if password_set %}{{ page.lang.t("Give the interface password again.") }} {% endif %}{{ page.lang.t("The archive holds your tokens and passwords, and what it takes to open a session on this interface: keep it in a safe place.") }}{% if password_set %} {{ page.lang.t("If it is lost or shared, change the interface password (that ends every session).") }}{% endif %}</p>
+        {% if password_set %}<div class="field stack">
           <label for="backupPassword" class="note">{{ page.lang.t("Interface password") }}</label>
           <input type="password" id="backupPassword" name="password" autocomplete="current-password" required>
-        </div>
+        </div>{% endif %}
         <div class="form-actions">
           <button type="button" class="btn" data-close>{{ page.lang.t("Cancel") }}</button>
           <button type="submit" class="btn primary">{{ page.lang.t("Download") }}</button>

@@ -14,7 +14,7 @@ Dans l'interface web, page **Connexions**, ligne **MQTT et Home Assistant** :
 
 | Réglage | Rôle |
 |---|---|
-| Se connecter au broker | L'interrupteur de la ligne : active ou coupe la connexion, enregistré aussitôt. |
+| Se connecter au broker | L'interrupteur de la ligne, visible sans l'ouvrir : active ou coupe la connexion, enregistré aussitôt. |
 | Broker, port | L'adresse du broker et son port : 8883 avec TLS, 1883 sans. |
 | TLS | Chiffre la connexion (par défaut). Le certificat du broker est toujours vérifié. |
 | Autorité du broker | Facultatif : le certificat (PEM) de l'autorité qui a signé celui du broker, pour un broker à certificat maison. Sinon, les autorités habituelles. |

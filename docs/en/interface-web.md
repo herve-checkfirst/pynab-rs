@@ -20,25 +20,60 @@ From a computer or a phone on the same network as the rabbit, open `http://nabaz
 (the rabbit's host name followed by `.local`), or its IP address, which your internet box shows
 in its list of devices.
 
+The interface opens at these addresses, and also at the name your box gives the rabbit (for
+instance `nabaztag.home` or `nabaztag.lan`). At another one, it answers "Unknown address: open
+the interface at the name of the rabbit (ending in .local) or at its IP address." This stops a
+page of another site from passing itself off as the rabbit.
+
+### Behind a proxy
+
+To open the interface under another name, for instance `rabbit.home.example` served by your
+own nginx, the proxy must present the rabbit under its IP address, and translate the origin of
+the pages to that address. Without the first line, the rabbit answers "Unknown address";
+without the second, the buttons that change something (Shut down, Save…) answer "Origin
+checking failed." With a rabbit at `192.0.2.20`:
+
+```nginx
+# In the http block: the origin of rabbit.home.example, and it alone, translated.
+map $http_origin $rabbit_origin {
+  "http://rabbit.home.example" "http://192.0.2.20";
+  default $http_origin;
+}
+
+server {
+  listen 80;
+  server_name rabbit.home.example;
+  location / {
+    proxy_pass http://192.0.2.20;
+    proxy_http_version 1.1;
+    proxy_set_header Host 192.0.2.20;
+    proxy_set_header Origin $rabbit_origin;
+    proxy_read_timeout 20m;  # a backup can take long to download
+  }
+}
+```
+
+Do not replace the origin with a fixed value: a page of another site would then pass the
+check. Also reserve the rabbit's address in your box, so that it does not change.
+
+nabblockly has its own port, 8080: the "Open nabblockly" link keeps the name of the page and
+adds `:8080`. Behind a proxy, relay this port too (same name, port 8080, to port 8080 of the
+rabbit), or open nabblockly at the rabbit's name (`http://nabaztag.local:8080/`).
+
 The interface starts on the first request and stops by itself after 15 minutes without a
 visit, to free memory: the first page may take a moment to appear.
 
 ## The password
 
-This is the big change compared with pynab, whose interface was open to the whole network.
+Optional, as in pynab: without a password, the interface is open to any device of your
+network, without a login page.
 
-### The first password
+### Protecting the interface
 
-With no password saved, no page is accessible: the login page says so and gives the command to
-run. This is intentional, so that nobody can choose the first password from the network. Over
-SSH on the rabbit, as root:
-
-```sh
-/opt/nabz/bin/nabweb-rs password
-```
-
-The command asks for the password twice, without displaying it. It must be 8 to 1024
-characters long.
+**System** page, **Access** section, row **Interface password**: type the
+password twice (8 to 1024 characters), then **Set the password**. The login page opens next.
+Over SSH, `/opt/nabz/bin/nabweb-rs password` does the same. A rabbit that already had a
+password keeps it.
 
 ### Logging in
 
@@ -48,7 +83,7 @@ The "Log out" button is at the top right.
 
 ### Changing the password
 
-**System** page, **Access** section, **Password of the interface** row:
+**System** page, **Access** section, **Interface password** row:
 
 1. "Current password": the password in use;
 2. "New password" and "Confirm the new password": the new one, twice;
@@ -59,10 +94,16 @@ confirmation differ.", or a password that is too short or too long. The change c
 sessions, on all devices: the login page opens with the message "The password has been changed:
 log in with the new one."
 
+### Removing the password
+
+Same row: the current password, then **Remove the password**. The interface is open again.
+
 ### Forgotten password
 
-Run the first-password command again as root on the rabbit,
-`/opt/nabz/bin/nabweb-rs password`: it replaces the old one.
+You need SSH access to the rabbit, enabled before the password was forgotten (see
+[Advanced access (SSH)](#advanced-access-ssh)). Log in over SSH, then run the first-password
+command as root, `/opt/nabz/bin/nabweb-rs password`: it replaces the old one. Without SSH
+access, the only way left is to reinstall the rabbit from the image.
 
 ## The frame
 
@@ -81,7 +122,7 @@ with a Bluetooth problem, the enrolled messages whose last check failed).
 | Page (menu) | Address | Contents |
 |---|---|---|
 | Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Put to sleep** or **Wake up**, **Tai chi**, **Surprise**, **Tell the weather**. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, listening to the rabbit's sounds). |
-| Services | `/services/` | What the rabbit does by itself, by category: **House** (welcome by phone, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has a switch (Magic 8 Ball, welcome by phone, Warren), the switch itself; a click opens the row on its settings. |
+| Services | `/services/` | What the rabbit does by itself, by category: **House** (welcome by phone, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, welcome by phone, Warren), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The radio and the webhook are set tag by tag, on the NFC tags page. |
@@ -140,6 +181,23 @@ New or redone pages and settings, each described separately:
 - **nabblockly**: see below.
 - **Third-party applications**: see below.
 
+## Advanced access (SSH)
+
+Only for those who log in to the rabbit over SSH: nothing here is needed to use the rabbit. On
+the image, SSH starts off stopped.
+
+**System** page, folded section **Advanced access (SSH)**:
+
+- **Password of root and dietpi**: type it twice (8 to 128 characters), then **Change the
+  password**. Until you choose one, it is the one of DietPi's image, known to everyone: choose
+  one before enabling SSH.
+- **Public SSH key**: paste the content of a `.pub` file (one line), then **Add the key**; it is
+  allowed for root and dietpi. The keys already allowed are listed, each with **Remove**.
+- Then **Enable SSH**, **Access** section (see the SSH row above).
+
+If the interface has a password, it is asked again for these actions, which give rights on the
+rabbit. Nothing typed here is written to a log.
+
 ## nabblockly
 
 nabblockly is a block programming game, like Scratch: from a browser, you put blocks together
@@ -162,8 +220,16 @@ normal state.
 When it is running, the **Open nabblockly** link opens its page in a new tab, at the same
 address as the interface, port 8080 (for example `http://nabaztag.local:8080/`).
 
-If the rabbit does not have nabblockly (a new installation may not have it), the row says
-"nabblockly is not installed on this rabbit" and has no buttons.
+The nabz image installs nabblockly, stopped; a rabbit coming from pynab keeps its own. It runs
+without root rights, and its Erlang distribution listens on the rabbit itself only (under
+pynab, it was open to the local network, with a public cookie). If the rabbit does not have
+nabblockly (installed with `install.sh`, for instance), the row says "nabblockly is not
+installed on this rabbit" and has no buttons.
+
+While the nabblockly page is open, nabblockly may take control of the rabbit (interactive
+mode): the LEDs go off, the ears stop moving and the usual animations stop, while the blocks
+drive the rabbit. This is not a fault: close the page, or stop nabblockly, and the rabbit goes
+back to its normal life.
 
 When the rabbit opens its Wi-Fi access point (see [Wi-Fi](wifi.md)), nabz-wifi stops
 nabblockly; it starts it again once the rabbit is reconnected, only if it had been started by

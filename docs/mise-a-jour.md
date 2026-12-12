@@ -24,7 +24,11 @@ une erreur). **Vérifier maintenant** redemande tout de suite. Sans accès à In
 dit : « Les versions publiées ne peuvent pas être lues. Pas de connexion à internet ? »
 
 Dans le menu, une pastille sur « Système » signale une nouvelle version (son numéro), sur toutes
-les pages.
+les pages. La date de vérification dit « à l'instant » dans la première minute.
+
+**Pendant l'installation d'un lapin neuf** (l'image de carte SD, tant que DietPi s'installe),
+rien n'est vérifié ni proposé : les boutons sont grisés, la page dit « Les mises à jour seront
+possibles quand le lapin aura fini son installation. »
 
 ## Mettre à jour
 
@@ -37,7 +41,10 @@ les pages.
    4. sauvegarde de la version installée ;
    5. installation ;
    6. redémarrage des services ;
-   7. version installée.
+   7. version installée. Sous Debian 13 (l'image), si les pilotes de la carte changent,
+      l'étape 7 dit d'abord « Mise à jour presque finie : préparation du son (jusqu'à 30
+      minutes), ne débranchez pas » : la nouvelle version est déjà en place, le lapin
+      recompile ses pilotes pour le prochain démarrage.
 3. Pendant le redémarrage, la page affiche « Redémarrage du serveur web », puis se recharge
    d'elle-même : « Mise à jour terminée, rechargement de la page ».
 
@@ -80,8 +87,37 @@ surveille pendant 20 secondes : chaque service doit rester actif sans redémarre
 l'interface web doit répondre (sa page de connexion, ouverte même quand un mot de passe protège
 l'interface).
 
-Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page affiche
-alors en rouge la dernière ligne du journal, de la forme « Échec à l'étape n : … ».
+Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page le dit
+en clair (le détail reste dans le journal, « Échec à l'étape n : … ») :
+
+- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.5.0 n'a pas
+  pu se faire : le lapin est resté en version 1.4.0, rien n'est perdu. » ;
+- après l'installation défaite : « … le lapin est revenu à la version 1.4.0, rien n'est
+  perdu. » ;
+- si le retour lui-même n'a pas pu finir : « … et le retour à la version 1.4.0 n'est pas fini :
+  il se fera tout seul au prochain démarrage du lapin. »
+
+Cette version n'est plus annoncée comme nouvelle (pas de pastille) ; le bouton devient
+**Réessayer**. Une mise à jour réussie, une version plus récente publiée, ou cette version
+installée autrement (à la main) efface ce message.
+
+Sans Internet (étapes 1 et 2 : la box éteinte, un téléchargement coupé), rien n'est noté : la
+page dit « Le lapin n'arrive pas à joindre Internet : vérifiez que la box est allumée et
+connectée, puis réessayez. », et la version reste annoncée.
+
+Avant même d'installer, le lapin demande à la nouvelle version si elle reconnaît sa base de
+données (`nabweb-rs migrate --check`, sans rien changer) : voir [Base refusée](#base-refusée).
+Si ce contrôle n'a pas pu se faire (la base injoignable pour l'instant), rien n'est installé ni
+noté : réessayez plus tard.
+
+### Base refusée
+
+« La version 1.5.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
+lapin est resté en version 1.4.0. » La base de ce lapin a des migrations que la nouvelle version
+ne connaît pas (le même numéro pour une autre) : c'est le cas d'un lapin passé par une version
+d'essai. Rien n'est perdu, le lapin continue avec sa version. Réessayer ne changera rien :
+signalez-le sur le dépôt (page « Issues »), avec le journal de la mise à jour (page Système,
+section Mise à jour).
 
 Le schéma de la base de données, lui, reste à jour : chaque version garde un schéma que la
 précédente sait lire.
@@ -166,7 +202,8 @@ l'interface, au début de l'installation.
 
 Si le courant est coupé, ou le programme interrompu, au milieu d'une installation, le lapin le
 sait (un témoin reste en place). Au démarrage suivant, avant de lancer ses services, il remet la
-sauvegarde de la version d'avant. Il suffit ensuite de relancer la mise à jour.
+sauvegarde de la version d'avant (sans toucher aux pilotes : le démarrage n'attend pas), et la
+page dit que la mise à jour n'a pas pu se faire. Il suffit ensuite de la relancer.
 
 Pendant le déménagement des données, c'est pareil : la reprise remet les données à leur ancien
 endroit avec le reste (par la copie de la 0.1.3, ou en les déplaçant de nouveau si la nouvelle

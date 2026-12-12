@@ -1,0 +1,110 @@
+name: Image
+# PROPOSITION, à relire avant de l'activer : pas encore exporté. Pour l'activer, l'ajouter à
+# outils/export-public.sh (comme github-release.yml), en .github/workflows/image.yml du dépôt
+# public.
+#
+# Quand une version est publiée, fabrique son image de carte SD
+# (nabz-rs/image/fabriquer-image.sh) et la joint à la release :
+# nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz et son .sha256.
+#
+# Pourquoi à la publication, et pas dans release.yml : la CI ne signe pas (signer-version.sh,
+# sur le PC de celui qui publie, joint SHA256SUMS.sig puis publie le brouillon). L'image se
+# fabrique donc à partir des archives publiées et signées, vérifiées par la clé du dépôt, comme
+# sur un lapin. signer-version.sh publie avec le jeton de gh (celui d'une personne) : l'événement
+# « published » lance bien ce workflow (ceux du GITHUB_TOKEN ne lancent rien).
+#
+# Deux jobs : « image » fabrique avec un jeton en lecture seule (le code de la version et le
+# conteneur privilégié n'ont jamais le droit d'écrire dans le dépôt) et rend l'image en
+# artefact ; « joindre », avec le droit d'écrire, la joint à la release sans rien exécuter
+# du dépôt. Ensuite, sur le PC de celui qui publie : signer-version.sh --image vX.Y.Z (signe
+# la somme de l'image, hors CI).
+#
+# Durée : une à deux heures sur un exécuteur ubuntu-latest (4 cœurs, installation et
+# compilation des pilotes émulées par qemu ; 45 min sur un PC à 8 cœurs) ; image compressée
+# d'environ 670 Mo, sous la limite de 2 Gio par fichier d'une release. Conteneur Docker
+# privilégié (périphériques loop) et émulation ARM dans binfmt_misc : possibles sur les
+# exécuteurs hébergés par GitHub.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: "Étiquette d'une version publiée (vX.Y.Z)"
+        required: true
+
+permissions: {}
+
+env:
+  ETIQUETTE: ${{ github.event.release.tag_name || inputs.etiquette }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      # git plutôt qu'actions/checkout : rien à épingler de plus (dépôt public).
+      - name: Code
+        run: |
+          set -eu
+          echo "$ETIQUETTE" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' ||
+            { echo "étiquette refusée : $ETIQUETTE"; exit 1; }
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$ETIQUETTE"
+          git checkout -q FETCH_HEAD
+      # L'image décompressée et agrandie occupe environ 4 Gio, plus la copie compressée.
+      - name: Place
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h .
+      - name: Image
+        run: |
+          set -eu
+          debut=$(date +%s)
+          # La version de l'image est celle du dépôt à l'étiquette (nabz-rs/Cargo.toml) : ls
+          # échoue si elle n'est pas celle de l'étiquette.
+          nabz-rs/image/fabriquer-image.sh --emulation --sortie "$RUNNER_TEMP/image"
+          echo "durée : $(( ($(date +%s) - debut) / 60 )) min"
+          ls -l "$RUNNER_TEMP/image/nabz-${ETIQUETTE#v}-"*.img.xz
+      # actions/upload-artifact v7.0.2, épinglée par son commit.
+      - name: Artefact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image
+          path: |
+            ${{ runner.temp }}/image/*.img.xz
+            ${{ runner.temp }}/image/*.img.xz.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  joindre:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # actions/download-artifact v8.0.2, épinglée par son commit.
+      - name: Artefact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: image
+          path: image
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # ETIQUETTE, la même que celle du job image, y a déjà été vérifiée (needs: image).
+        # Une seule image par version : si la release en a déjà une (workflow relancé à la
+        # main), rien n'est joint ; la retirer d'abord pour la remplacer.
+        run: |
+          set -eu
+          if gh release view "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' | grep -q '\.img\.xz$'; then
+            echo "la release $ETIQUETTE a déjà une image : rien n'est joint" >&2
+            exit 1
+          fi
+          gh release upload "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" image/*.img.xz image/*.img.xz.sha256
+          ls -l image

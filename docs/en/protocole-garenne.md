@@ -4,10 +4,11 @@
 
 The messages the rabbits of the [Warren](garenne.md) exchange over Nostr. Specific to nabz
 (version 1 of the contents), implemented in `nabz-rs/src/warren/`: `protocol.rs` (messages,
-envelope, checks), `pairing.rs` (code), `family.rs` (the core, without network), `relay.rs`
-(WebSocket to the relays), `humans.rs` (messages of the people); the address of a relay and the
-number of rabbits of a family are in `nabz-rs/nabpresence/src/warren.rs`, read the same way by the
-row.
+envelope), `pairing.rs` (code), `family.rs` (the core, without network), `humans.rs` (what the
+people ask); the connection to the relays, the check of the events received, the messages of the
+people and the key of the rabbit belong to the Nostr hub, `nabz-rs/src/nostr_hub/`
+([Nostr in nabz](nostr.md)); the address of a relay and the number of rabbits of a family are in
+`nabz-rs/nabpresence/src/warren.rs`, read the same way by the row.
 
 [Back to contents](README.md)
 
@@ -27,6 +28,18 @@ All are signed Nostr events (NIP-01).
 | 20934 | ephemeral: **wink** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
 | 1059 | message of a person (NIP-17) | a throwaway key (NIP-59) | `p` of the rabbit | encrypted seal |
+| 4 | message of a person (NIP-04, Damus), received | the person | `p` of the rabbit | encrypted text (NIP-04) |
+| 0 | profile of the rabbit, published | the rabbit | none | `{"name","display_name","about"}` |
+| 10002 | relays of the rabbit (NIP-65), published | the rabbit | `r` of each `wss://` relay | empty |
+| 10050 | message relays of the rabbit (NIP-17), published | the rabbit | `relay` of each `wss://` relay | empty |
+
+The kinds 4, 0, 10002 and 10050 (coming version, see [Versions](versions.md)) only concern people
+and their applications: the messages between rabbits do not change, a rabbit of that version
+marries a 1.4.0 rabbit. The profile and the lists of relays are published only if at least one
+person is allowed (taken back, empty, when nobody is any more), again at each connection to a
+relay, and again when the relays, the name or the time change (their date only grows); they name
+neither the family nor a relay of the house (`ws://`, private address, local name, even in
+`wss://`).
 
 The ears and the members have **one channel**: the state. A rabbit publishes it each time its
 ears move and each time the members it knows change; the relays keep the last one of each rabbit,
@@ -132,26 +145,42 @@ An event is taken if it passes, in this order (the cheap checks first):
 3. duplicates (the same event from several relays, or replayed);
 4. age: a wink or a pairing made less than 120 s ago (or 30 s in the future); a state, whatever
    its age, but not from the future;
-5. rate: 30 events a minute per author, 256 authors a minute at most;
-6. a global budget of the costly operations (signature check, decryption): 120 at once, then 20
-   a second;
-7. the check of the id and of the signature;
-8. the content (version, bounded values).
+5. rate: 30 events a minute per author, 256 authors a minute at most; the wraps of the messages of
+   people (throwaway keys) apart: 60 a minute at most;
+6. the id (a hash, out of the budget); a forged signature already seen is refused without any
+   computation;
+7. a global budget of the costly operations (signature check, decryption): 120 at once, then 20
+   a second, the whole cost of an event paid at once **before** it is remembered (refused for want
+   of budget, it is read from another relay, or asked again of the relays 30 s later); the wraps
+   never take the half kept for the authors expected (members, code, people): strangers cannot
+   starve the family;
+8. the signature;
+9. the content (version, bounded values).
 
 The logs only give reasons for refusals, never a full key, a name or a text.
 
 ## Messages of people
 
 Subscription to the 1059 events addressed to the rabbit (`#p`), dated two days back at most
-(NIP-59 moves their date back), 50 at most, only if the list of people is not empty. Unwrapping:
-the wrap (NIP-44, throwaway key: one decryption, counted in the budget), then the kind 13 seal: if
+(NIP-59 moves their date back), 50 at most, only if the list of people is not empty. A wrap
+already opened (the rabbit keeps 512), or dated more than two days before the earliest message
+taken, is refused without any computation. Unwrapping: the wrap (NIP-44, throwaway key: its
+signature and one decryption, counted in the budget), then the kind 13 seal: if
 it is not signed by a person of the list, the message is refused **before** its signature is
 checked and it is opened; otherwise its signature, then the unsigned kind 14 rumor, whose author
 must be the signer of the seal. The message is taken if the rumor is less than ten minutes old
 and not from before the start of the service (minus a minute), if it was not seen already, and
 within 6 messages a minute per person. `/oreilles L R` (or `/ears L R`) moves the ears; any other
 text makes a wink and, if allowed, is read aloud: cut at 280 characters, one text after the other,
-4 waiting at most. The rabbit does not answer. NIP-04 is not supported.
+4 waiting at most. The rabbit does not answer.
+
+NIP-04 (Damus 1.17): subscription to the 4 events addressed to the rabbit (`#p`), since the
+start of the service (minus a minute), 50 at most, without naming the people of the list. A
+message of an author not in the list is dropped as it arrives, before any computation;
+otherwise: size, `p` of the rabbit, date, already read, duplicates, rate, then signature and
+decryption (paid together from the budget), and the same
+rules as NIP-17 (ten minutes, not before the start, already seen, 6 messages a minute per person,
+NIP-04 and NIP-17 together).
 
 ## Transport
 
@@ -165,7 +194,9 @@ publications, then the state (a request waits for its answer: its subscription g
 message is sent to every connected relay; a lost wink is not sent again. Without news from a relay
 for 150 s (a ping every 60 s), the rabbit reconnects; a lost connection is retried after 2 s, then
 twice as long after each failure, up to 5 minutes, ± 20 %. Messages of 80 KiB at most, 32 waiting
-at most. Relay authentication (NIP-42) is not done.
+at most: beyond, they are lost (the relay does not wait) and the stored events are asked again
+30 s later. An event is read only for a subscription sent to that relay, and if it matches its
+filter. Relay authentication (NIP-42) is not done.
 
 ## What the relays see
 
@@ -173,7 +204,9 @@ The content is encrypted, the metadata is not: the `p` tags (who writes to whom)
 kinds 10934, 20934 and 20935 are nabz's own (a relay knows these are rabbits), the date and the
 size of each event show the activity (an ear moved, a wink), and the replaceable state of each
 rabbit stays stored, with the list of its recipients. The relay also sees the IP address of the
-rabbit.
+rabbit. A NIP-04 message shows its author in clear (NIP-17 hides it); the NIP-04 subscription of
+the rabbit names nobody: a relay only sees the people who really write to the rabbit, where they
+write. The profile and the lists of relays are public, while a person is allowed.
 
 ## Tests
 

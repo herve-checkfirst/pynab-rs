@@ -7,6 +7,80 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.5.0
+
+**Installation sans rien connaître.** Une image de carte SD prête, essayée sur un vrai lapin :
+on la grave, on branche le lapin, on choisit sa box depuis son téléphone, et c'est tout.
+
+- **Image de carte SD** `nabz-1.5.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` : DietPi pour
+  Raspberry Pi Zero W sous Debian 13 Trixie (noyau 6.18), avec nabz installé, les pilotes de la
+  carte TagTagTag compilés et le Bluetooth préparé, sans rien d'unique (clés générées au premier
+  démarrage). Fabriquée dans Docker par `nabz-rs/image/fabriquer-image.sh`, à partir de la 1.5.
+  Voir [Installation](installation.md#installer-depuis-limage).
+- **Premier démarrage** : sans Wi-Fi connu, le lapin ouvre le point d'accès `Nabaztag-<nnn>`
+  (nabz-wifi) et son portail, où l'on choisit sa box. L'installation de DietPi reprend alors
+  toute seule, même après une coupure de courant ; une animation montre qu'il travaille ; il
+  redémarre une seule fois si un nouveau noyau le demande, et dit bonjour à la fin (15 à 20
+  minutes). Nom `nabaztag-<nnn>.local` dès le début, pays France (Wi-Fi réglé pour la France,
+  canaux 12 et 13 compris), heure de Paris, français, heure du réseau tenue.
+- **nabblockly dans l'image**, arrêté par défaut (Connexions > nabblockly le démarre) : compilé
+  avec l'Erlang de Trixie, sans droits root, sa distribution Erlang limitée au lapin lui-même.
+- **Signes du nez** : rouge = le point d'accès attend qu'on choisisse sa box ; orange avec un son
+  = le réseau choisi n'a pas Internet (après 3 minutes, le lapin rouvre son point d'accès et le
+  portail dit pourquoi) ; rouge avec un son toutes les 30 secondes = l'installation a échoué.
+- **Interface ouverte sans mot de passe**, comme pynab. Un mot de passe peut être choisi ou
+  retiré dans la page Système (ligne « Mot de passe de l'interface »). L'interface ne s'ouvre
+  qu'au nom du lapin (en `.local`, ou celui que donne la box) ou à son adresse IP : une page d'un
+  autre site ne peut pas la piloter. Un bandeau « Installation en cours » s'affiche tant que
+  DietPi s'installe ; les pages répondent pendant ce temps, parfois lentement.
+- **SSH coupé par défaut.** Nouvelle section **Accès avancé (SSH)** de la page Système : activer
+  SSH, choisir le mot de passe de `root` et `dietpi` (et `pi` sous Raspbian 11), coller une clé
+  publique. Rien de cela n'est nécessaire pour se servir du lapin.
+- **Mises à jour plus sûres et mieux expliquées** : la nouvelle version contrôle la base du lapin
+  *avant* de s'installer (`nabweb-rs migrate --check`, code 3 = base refusée) ; après un échec, la
+  page dit justement ce qui s'est passé (« est resté en », « est revenu à », retour en attente) ;
+  une coupure d'Internet n'est plus prise pour un échec ; la recompilation des pilotes s'annonce
+  (« préparation du son, jusqu'à 30 minutes, ne débranchez pas »). Une coupure de courant pendant
+  une mise à jour est notée au redémarrage.
+- **Journaux bornés** : logrotate installé, plus de journal des requêtes de nginx ; le journal de
+  systemd est gardé d'un démarrage à l'autre, borné.
+- **Chorégraphies** : bouton **Au hasard**, qui invente une chorégraphie (8 à 16 étapes, 5 à 15
+  secondes, 2 ou 3 couleurs qui vont ensemble). « Remplacer ? » demande confirmation si la
+  chorégraphie en cours a été retouchée ; le titre et le nom sont vidés pour ne pas écraser une
+  chorégraphie enregistrée.
+- **Page Services plus claire** : le même état « actif » ou « arrêté » sur chaque ligne,
+  « Pas encore configuré » au lieu de « Pas enrôlé » (Messages), description du Sudoku
+  raccourcie. Les interrupteurs (Gourou, Accueil par le téléphone, Garenne, MQTT) restent dans
+  l'en-tête de la ligne, visibles sans la déplier.
+- **Telegram** : sans compte associé, la ligne affiche « Dernière étape : associez votre compte
+  Telegram » ; le code s'accompagne d'un bouton **Ouvrir le bot dans Telegram**.
+- **Réglages par défaut** de chaque service dès l'installation (sur une base neuve, la météo
+  tournait en rond), posés dans la base (migration `0007_settings`). Sur un lapin neuf, les
+  messages sont relevés chaque minute. Un service en panne est relancé plus tard, les autres
+  continuent.
+- **Météo et qualité de l'air** : après un échec (pas encore de réseau), nouvel essai après 1, 2,
+  4… minutes. Les descriptions anglaises de Météo-France sont reconnues (classes du fork de pynab
+  de Wulfaz), ainsi que « Neige modérée », « Averses de pluie et neige », « Brouillard dense
+  givrant » et « Orage avec grêle ».
+- **Horloge** : un sommeil ou un réveil demandé par un autre moyen (Telegram, MQTT, `nabzctl`,
+  une application) est gardé au lieu d'être défait dans la minute (comme le correctif de pynab
+  19a9c78b). L'heure du réseau est reconnue aussi quand DietPi arrête timesyncd, sans bloquer
+  le lapin. Fuseau lu dans `/etc/localtime` quand `/etc/timezone` manque (Debian 13).
+- **Volume réglable sur un lapin neuf** : l'outil `nabz-volume` est livré.
+- **Debian 13 Trixie** : `install.sh` compile les pilotes des forks de
+  [Wulfaz](https://github.com/Wulfaz) portés au noyau 6 (épinglés) pour chaque noyau installé ;
+  le crochet `nabz-pilotes` les recompile à chaque nouveau noyau. Raspbian 11 ne change pas.
+  PostgreSQL 17 pris en charge.
+- **Damus** écrit au lapin : la Garenne prend aussi les messages privés NIP-04 de Damus (des
+  seules personnes autorisées). Le lapin publie un profil et ses relais ; sa clé s'affiche en haut
+  de la ligne Garenne avec un bouton **Copier**. Voir [Garenne](garenne.md).
+- Refonte interne : Nostr passe dans un socle commun de nabz, prêt pour d'autres services ; la
+  Garenne en est le premier. Rien ne change entre lapins : un lapin 1.5.0 parle avec un lapin
+  1.4.0. Voir [Nostr dans nabz](nostr.md).
+- La documentation commence par un encadré « Pour commencer » et décrit l'Accès avancé (SSH) et
+  le mot de passe oublié. Remerciements à Violet et à Olivier Mével, à Paul Guyot et aux
+  contributeurs de pynab, à Wulfaz et à F. Laurens.
+
 ## 1.4.0
 
 - **Garenne** (ligne du même nom, page Services, rubrique Messages ; arrêtée par défaut) : des

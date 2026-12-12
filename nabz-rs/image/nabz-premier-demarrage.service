@@ -1,0 +1,27 @@
+# Premier démarrage d'un lapin flashé avec l'image de nabz : identifiant et nom nabaztag-<nnn>,
+# clé secrète de l'interface, clés d'hôte SSH, certificat de PostgreSQL, générés sur le lapin (rien d'unique dans l'image). Voir
+# /usr/local/sbin/nabz-premier-demarrage (nabz-rs/image/premier-demarrage.sh). Une seule fois :
+# la marque arrête le service ensuite.
+#
+# Tôt (avant sysinit.target, la racine montée) : tout ce qui se sert de ces clés vient après.
+# PostgreSQL : par la surcharge postgresql@.service.d/nabz-premier-demarrage.conf.
+[Unit]
+Description=Nabaztag: first boot of the image (name and unique keys)
+DefaultDependencies=no
+# Après dietpi-fs_partition_resize, qui copie dietpi.txt de la partition de démarrage sur
+# /boot/dietpi.txt (DietPi v10.9.3 de l'image épinglée : fs_partition_resize.sh, lignes 112 à
+# 124 ; il est déjà avant local-fs-pre.target, l'ordre est ici écrit en clair). Sans cette
+# unité (autre système), la ligne ne fait rien.
+After=local-fs.target systemd-random-seed.service dietpi-fs_partition_resize.service
+# Avant nabz-wifi (après sysinit.target) : le point d'accès prend l'identifiant écrit ici.
+Before=sysinit.target shutdown.target dietpi-firstboot.service dropbear.service nabweb.service avahi-daemon.service
+Conflicts=shutdown.target
+ConditionPathExists=!/var/lib/nabz/premier-demarrage
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/nabz-premier-demarrage
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,73 @@
+#!/bin/sh
+# Volume du haut-parleur du lapin, de 0 à 100, pour l'interface (nabweb-rs : GET et POST
+# /nabz/volume, par sudo ; règle nabweb-volume.sudoers). Installé en /usr/local/sbin/nabz-volume
+# par install.sh et installer-paquet.sh, seulement s'il n'y en a pas déjà un (un lapin qui a le
+# sien le garde).
+#
+#   nabz-volume        affiche le volume (0 à 100)
+#   nabz-volume N      le règle à N (0 à 100), puis l'affiche
+#
+# Le son passe par tagtagtag-mixerd (pilote wm8960 de la carte TagTagTag), qui remet ses propres
+# valeurs du mélangeur à chaque changement : un « amixer sset » n'aurait pas d'effet durable. Le
+# volume est donc la clé speaker-base de sa configuration (/var/lib/tagtagtag-sound/mixer.conf,
+# « Playback Volume » du wm8960 : 0 muet, puis de -127 dB à 0 dB par pas de 0,5 dB jusqu'à 255),
+# que mixerd relit sur SIGUSR1 ; gardée après un redémarrage. Les autres lignes du fichier
+# (micro réglé par nabd-rs…) restent telles quelles.
+#
+# Échelle : 0 muet ; de 1 à 100, speaker-base de 156 à 255, soit de -49,5 dB à 0 dB, un pas de
+# 0,5 dB par point : une échelle que l'oreille entend régulière. Sans réglage, mixerd prend 255
+# (100).
+#
+# Essai à blanc (test-paquet.sh) : hors d'une copie installée (/usr, /opt, /etc),
+# NABZ_ESSAI_RACINE préfixe les chemins.
+set -eu
+case $0 in /usr/* | /opt/* | /etc/*) RACINE="" ;; *) RACINE=${NABZ_ESSAI_RACINE:-} ;; esac
+CONF=$RACINE/var/lib/tagtagtag-sound/mixer.conf
+PID=$RACINE/run/tagtagtag-mixerd.pid
+CLE=speaker-base
+# speaker-base pour le volume 1 : 155 + volume.
+BASE=155
+
+# Le volume (0 à 100) d'une valeur de speaker-base (0 à 255).
+volume_de() { # VALEUR
+  if [ "$1" -le "$BASE" ]; then
+    echo 0
+  else
+    echo $(($1 - BASE))
+  fi
+}
+
+# La valeur de speaker-base dans CONF, 255 si absente ou illisible (le défaut de mixerd).
+valeur() {
+  v=$(sed -n "s/^[[:blank:]]*${CLE}[[:blank:]]*=[[:blank:]]*\([0-9]\{1,3\}\)[[:blank:]]*\$/\1/p" \
+    "$CONF" 2>/dev/null | tail -n 1)
+  if [ -n "$v" ] && [ "$v" -le 255 ]; then echo "$v"; else echo 255; fi
+}
+
+case $# in
+  0) ;;
+  1)
+    case $1 in
+      '' | *[!0-9]*) echo "usage : nabz-volume [0-100]" >&2; exit 2 ;;
+    esac
+    # Pas de zéros en tête (lus en octal par le shell), pas plus de 100.
+    n=$(printf '%s' "$1" | sed 's/^0*\(.\)/\1/')
+    [ "${#n}" -le 3 ] && [ "$n" -le 100 ] || { echo "volume : de 0 à 100" >&2; exit 2; }
+    if [ "$n" -eq 0 ]; then nouvelle=0; else nouvelle=$((BASE + n)); fi
+    mkdir -p "$(dirname "$CONF")"
+    # Le fichier réécrit à côté puis renommé : jamais à moitié écrit ; la ligne remplacée, ou
+    # ajoutée.
+    {
+      if [ -f "$CONF" ]; then grep -v "^[[:blank:]]*${CLE}[[:blank:]]*=" "$CONF" || true; fi
+      echo "$CLE=$nouvelle"
+    } > "$CONF.nouveau"
+    chmod 644 "$CONF.nouveau"
+    mv -f "$CONF.nouveau" "$CONF"
+    # mixerd relit sa configuration ; absent, il la lira au démarrage.
+    if [ -s "$PID" ]; then
+      kill -USR1 "$(tr -cd '0-9' < "$PID")" 2>/dev/null || true
+    fi
+    ;;
+  *) echo "usage : nabz-volume [0-100]" >&2; exit 2 ;;
+esac
+volume_de "$(valeur)"

@@ -1,6 +1,7 @@
 //! The application: shared state, routes, and the checks every request goes
 //! through (activity, login, Origin, CSRF, security headers).
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,7 +12,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::header::{
-    ACCEPT, CONTENT_LANGUAGE, CONTENT_TYPE, HOST, LOCATION, ORIGIN, REFERRER_POLICY,
+    ACCEPT, CONTENT_LANGUAGE, CONTENT_TYPE, HOST, LOCATION, ORIGIN, REFERRER_POLICY, SET_COOKIE,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -28,7 +29,7 @@ use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
     home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, rfid, ssh,
-    system, tags, telegram, upgrade, warren, weather,
+    ssh_access, system, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -133,6 +134,11 @@ impl App {
         }
     }
 
+    /// DietPi is still installing (the image of nabz): read at each call.
+    pub fn installing(&self) -> bool {
+        installing(&self.settings.install_stage)
+    }
+
     /// What the base template needs.
     pub fn page(&self, locale: &str, session: &Session, path: &'static str) -> Page {
         Page {
@@ -141,8 +147,33 @@ impl App {
             csrf_token: self.auth.csrf_token(session),
             hostname: hostname(),
             statics: Statics::of(&self.settings.static_dir),
+            installing: self.installing(),
+            password_set: !self.auth.is_open(),
         }
     }
+}
+
+/// Whether DietPi is still installing, by the rule shared with nabd-rs and
+/// the scripts of the image: its install stage (`stage_file`,
+/// `Settings::install_stage`) is 2 once done, the file absent outside
+/// DietPi; anything else (0 or 1 during its first run, 15 to 20 minutes
+/// once the Wi-Fi is chosen) is an installation going on. Read at each
+/// request (a small file): a page opened during the installation learns its
+/// end without nabweb-rs restarting.
+pub fn installing(stage_file: &Path) -> bool {
+    std::fs::read_to_string(stage_file).is_ok_and(|stage| stage.trim() != "2")
+}
+
+/// GET `/install/status`: `{"status": "installing"}` or `{"status":
+/// "done"}`, the words of `/upgrade/status`, for the banner of every page
+/// (nabz.js), which says when the installation is over. Reads no database.
+async fn install_status(State(app): State<Arc<App>>) -> Response {
+    let status = if app.installing() {
+        "installing"
+    } else {
+        "done"
+    };
+    axum::Json(serde_json::json!({ "status": status })).into_response()
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -188,6 +219,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/rfid/forget", post(rfid::forget))
         .route("/system-info/", get(system::page))
         .route("/system-info/password", post(system::change_password))
+        .route("/system-info/ssh-password", post(ssh_access::set_password))
+        .route("/system-info/ssh-key", post(ssh_access::add_key))
+        .route("/system-info/ssh-key/remove", post(ssh_access::remove_key))
         // New in nabz 1.4: the backup, downloaded (nabzctl backup -).
         .route("/system-info/backup", post(backup::download))
         .route("/system-info/test/{test}", post(system::hardware_test))
@@ -209,6 +243,7 @@ pub fn router(app: Arc<App>) -> Router {
             get(|| async { moved_permanently("/system-info/#upgrade") }),
         )
         .route("/upgrade/status", get(upgrade::status))
+        .route("/install/status", get(install_status))
         .route("/upgrade/checknow", post(upgrade::check_now))
         .route("/upgrade/now", get(upgrade::progress).post(upgrade::start))
         .route(
@@ -420,6 +455,10 @@ pub struct Page {
     /// Name of the rabbit on the network, in the brand bar.
     pub hostname: String,
     pub statics: Statics,
+    /// DietPi's first run is not over: the pages say so.
+    pub installing: bool,
+    /// A password protects the interface (else no Log out).
+    pub password_set: bool,
 }
 
 impl Page {
@@ -640,6 +679,18 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
 }
 
 async fn check(app: &App, request: Request, next: Next) -> Response {
+    let host = request
+        .headers()
+        .get(HOST)
+        .and_then(|host| host.to_str().ok());
+    if !host.is_some_and(|host| host_allowed(host, &system_name())) {
+        return refusal(
+            app,
+            StatusCode::BAD_REQUEST,
+            "Unknown address: open the interface at the name of the rabbit (ending in .local) or at its IP address.",
+        )
+        .await;
+    }
     let changes = !matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS | Method::TRACE
@@ -651,7 +702,9 @@ async fn check(app: &App, request: Request, next: Next) -> Response {
         return next.run(request).await;
     }
     let now = jiff::Timestamp::now().as_second();
-    let Some(session) = app.auth.session(request.headers(), now) else {
+    // The open interface (no password): a session for every visitor, its
+    // cookie set on the answer.
+    let Some((session, new_cookie)) = app.auth.session_or_open(request.headers(), now) else {
         // Pages, and the forms they post as browsers do (a session that
         // ended meanwhile), open on the login page; scripts get an error.
         return if wants_page(&request) {
@@ -669,7 +722,60 @@ async fn check(app: &App, request: Request, next: Next) -> Response {
         request
     };
     request.extensions_mut().insert(session);
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if let Some(cookie) = new_cookie
+        && let Ok(value) = HeaderValue::from_str(&crate::auth::session_cookie(&cookie))
+    {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+/// The name of the system, as the `Host` of a request may give it (the
+/// tests speak to "lapin.local").
+fn system_name() -> String {
+    if cfg!(test) {
+        "lapin".to_owned()
+    } else {
+        hostname()
+    }
+}
+
+/// Suffixes that only a local network resolves: `.local` (mDNS) and the
+/// names boxes give their devices (`.lan`, `.home`…). Public DNS never
+/// answers them, so a site of the Internet cannot borrow them.
+const LOCAL_SUFFIXES: [&str; 6] = [
+    "local",
+    "lan",
+    "home",
+    "home.arpa",
+    "internal",
+    "localdomain",
+];
+
+/// Whether the `Host` of a request names this rabbit: an IP address,
+/// `localhost`, its name alone or followed by a local suffix (lapin.local,
+/// lapin.lan…), with a port or not. Any other name is refused: a page of
+/// another site whose name was made to point at the rabbit (DNS rebinding)
+/// cannot use the interface.
+fn host_allowed(host: &str, system: &str) -> bool {
+    if let Some(bracketed) = host.strip_prefix('[') {
+        return bracketed.split_once(']').is_some_and(|(address, port)| {
+            address.parse::<std::net::Ipv6Addr>().is_ok()
+                && (port.is_empty() || port.starts_with(':'))
+        });
+    }
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    let name = name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase();
+    let system = system.to_ascii_lowercase();
+    let own_name = !system.is_empty()
+        && name.strip_prefix(system.as_str()).is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .strip_prefix('.')
+                    .is_some_and(|suffix| LOCAL_SUFFIXES.contains(&suffix))
+        });
+    own_name || name == "localhost" || name.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 /// A request that changes something comes from a page of the rabbit: its
@@ -787,6 +893,8 @@ pub mod tests {
                 timezone_file: directory.path().join("timezone"),
                 upgrade_log: directory.path().join("nabz-upgrade.log"),
                 old_upgrade_log: directory.path().join("old-nabz-upgrade.log"),
+                upgrade_failure: directory.path().join("nabz-upgrade-echec"),
+                install_stage: directory.path().join(".install_stage"),
                 nabd: "127.0.0.1:9".into(),
                 sudo: vec!["/nonexistent/sudo".into()],
                 ..Settings::default()
@@ -802,18 +910,35 @@ pub mod tests {
             })
         }
 
-        /// With the test database (`test-web.sh`), emptied of the
-        /// settings the tests use.
+        /// With a database of the cards, `nabweb_cards`, on the
+        /// PostgreSQL of `test-web.sh`: made once, migrated as on a rabbit
+        /// (the defaults of the settings are in the database), emptied of
+        /// the settings the tests use.
         pub async fn with_database(adjust: impl FnOnce(&mut Settings)) -> anyhow::Result<TestApp> {
-            let database = std::env::var("NABWEB_TEST_DATABASE")
+            let base = std::env::var("NABWEB_TEST_DATABASE")
                 .map_err(|_| anyhow::anyhow!("NABWEB_TEST_DATABASE: run test-web.sh"))?;
-            let test = TestApp::new(move |settings| {
+            let (admin, connection) = tokio_postgres::connect(&base, tokio_postgres::NoTls).await?;
+            tokio::spawn(connection);
+            let exists = admin
+                .query_opt(
+                    "SELECT 1 FROM pg_database WHERE datname = 'nabweb_cards'",
+                    &[],
+                )
+                .await?
+                .is_some();
+            if !exists {
+                admin.batch_execute("CREATE DATABASE nabweb_cards").await?;
+            }
+            let database = format!("{base} dbname=nabweb_cards");
+            let (mut db, connection) =
+                tokio_postgres::connect(&database, tokio_postgres::NoTls).await?;
+            tokio::spawn(connection);
+            crate::migrate::migrate(&mut db).await?;
+            db.batch_execute(RESET).await?;
+            TestApp::new(move |settings| {
                 settings.database = database;
                 adjust(settings);
-            })?;
-            let db = test.app.db.client().await?;
-            db.batch_execute(RESET).await?;
-            Ok(test)
+            })
         }
 
         pub async fn get(&self, uri: &str) -> anyhow::Result<Response> {
@@ -840,7 +965,13 @@ pub mod tests {
             self.send(request).await
         }
 
-        pub async fn send(&self, request: Request) -> anyhow::Result<Response> {
+        /// Sends `request`, as a browser would, with a `Host` (the rabbit's
+        /// name, "lapin.local") if it has none.
+        pub async fn send(&self, mut request: Request) -> anyhow::Result<Response> {
+            request
+                .headers_mut()
+                .entry(HOST)
+                .or_insert(HeaderValue::from_static("lapin.local"));
             Ok(router(Arc::clone(&self.app)).oneshot(request).await?)
         }
 
@@ -1037,8 +1168,115 @@ pub mod tests {
         let page = test
             .send(Request::get("/login").body(Body::empty())?)
             .await?;
-        assert_eq!(page.status(), StatusCode::OK);
-        assert!(body_text(page).await?.contains("nabweb-rs password"));
+        // Open, as in pynab: no login page, the interface itself (a page
+        // that needs no database).
+        assert_eq!(page.status(), StatusCode::SEE_OTHER);
+        assert_eq!(page.headers()[LOCATION], "/");
+        let home = test
+            .send(
+                Request::get("/system-info/")
+                    .header(axum::http::header::HOST, "lapin.local")
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(home.status(), StatusCode::OK);
+        assert!(home.headers().contains_key(SET_COOKIE));
+        Ok(())
+    }
+
+    /// The same rule as nabd-rs and the image: 2 or no file, done.
+    #[test]
+    fn dietpi_installing() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let stage = directory.path().join(".install_stage");
+        assert!(!installing(&stage));
+        for (content, expected) in [("2\n", false), ("0\n", true), ("1", true), ("-1\n", true)] {
+            std::fs::write(&stage, content)?;
+            assert_eq!(installing(&stage), expected, "{content:?}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn install_status_words() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let stage = directory.path().join(".install_stage");
+        let test = TestApp::new({
+            let stage = stage.clone();
+            move |settings| settings.install_stage = stage
+        })?;
+        assert_eq!(
+            body_json(test.get("/install/status").await?).await?["status"],
+            "done"
+        );
+        std::fs::write(&stage, "1\n")?;
+        assert_eq!(
+            body_json(test.get("/install/status").await?).await?["status"],
+            "installing"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hosts_of_the_rabbit() {
+        for host in [
+            "lapin.local",
+            "lapin.local:80",
+            "LAPIN.Local",
+            "lapin.local.",
+            "lapin",
+            "lapin.lan",
+            "lapin.home",
+            "lapin.home.arpa",
+            "localhost:8000",
+            "192.0.2.20",
+            "192.0.2.20:80",
+            "[fe80::1]",
+            "[::1]:80",
+        ] {
+            assert!(host_allowed(host, "lapin"), "{host}");
+        }
+        for host in [
+            "evil.example",
+            "lapin.evil.example",
+            "lapin.local.evil.example",
+            "lapinou.local",
+            "lapin.vpn",
+            "lapin.lan.evil.example",
+            "",
+            "[fe80::1",
+            "[evil]",
+            "[::1]x",
+        ] {
+            assert!(!host_allowed(host, "lapin"), "{host}");
+        }
+        // No system name: only addresses and localhost.
+        assert!(!host_allowed(".local", ""));
+        assert!(host_allowed("198.51.100.2", ""));
+    }
+
+    /// DNS rebinding: a page of another site whose name points at the
+    /// rabbit is refused, even the public pages; no Host is refused too.
+    #[tokio::test]
+    async fn other_hosts_refused() -> anyhow::Result<()> {
+        let test = TestApp::new(|_| {})?;
+        for host in ["evil.example", "lapin.evil.example:80"] {
+            let request = Request::get("/login")
+                .header(HOST, host)
+                .body(Body::empty())?;
+            let response = test.send(request).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{host}");
+            let text = body_text(response).await?;
+            assert!(text.contains("Adresse inconnue"), "{text}");
+        }
+        let without = router(Arc::clone(&test.app))
+            .oneshot(Request::get("/login").body(Body::empty())?)
+            .await?;
+        assert_eq!(without.status(), StatusCode::BAD_REQUEST);
+        let login = test
+            .send(Request::get("/login").body(Body::empty())?)
+            .await?;
+        assert_eq!(login.status(), StatusCode::OK);
         Ok(())
     }
 

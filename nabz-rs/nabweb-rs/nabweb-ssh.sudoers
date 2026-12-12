@@ -1,0 +1,5 @@
+# Accès avancé par SSH (nabweb-rs : page Système) : mot de passe de root et de dietpi, clés
+# publiques. Ces quatre actions seulement ; ce qui vient de la page arrive sur l'entrée standard,
+# vérifié par l'outil. Installé par installer-paquet.sh dans /etc/sudoers.d/nabweb-ssh après
+# vérification par visudo -c.
+nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-ssh mot-de-passe, /usr/local/sbin/nabweb-ssh cles, /usr/local/sbin/nabweb-ssh ajouter-cle, /usr/local/sbin/nabweb-ssh retirer-cle

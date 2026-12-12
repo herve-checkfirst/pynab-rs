@@ -6,6 +6,12 @@ Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 [f-laurens](https://github.com/f-laurens/pynab) fork) for Nabaztag and Nabaztag:tag rabbits
 fitted with a TagTagTag board and a Raspberry Pi Zero W.
 
+> **Getting started.** Download the SD card image of the latest release from the
+> [Releases page](https://github.com/herve-checkfirst/pynab-rs/releases) (the `nabz-….img.xz` file), write it to a micro-SD card
+> (with Raspberry Pi Imager or balenaEtcher), then follow
+> [Installing from the image](docs/en/installation.md#installing-from-the-image). The rest of this
+> page is about what is inside the rabbit and the repository.
+
 Everything that runs on the rabbit is rewritten in Rust: the daemons, the web settings interface,
 Wi-Fi, boot, upgrades. No more Python or Django on the rabbit. It does the same things as pynab,
 with keyword voice commands and a few extra services, for a fraction of the memory:
@@ -28,8 +34,8 @@ original f-laurens base.
 
 ## What changes compared with pynab
 
-- **Password-protected web interface**, changeable from the System page
-  ([docs](docs/en/interface-web.md)).
+- **Web interface** open on the home network, as with pynab; an optional password protects it,
+  chosen on the System page ([docs](docs/en/interface-web.md)).
 - **Keyword voice commands** (`nabz-kws`, 10 MB for the duration of one listen) instead of Kaldi
   and Snips (about 150 MB, in swap on the Pi Zero) ([docs](docs/en/commandes-vocales.md)).
 - **Microphone page**: checks the microphone and searches for the best setting
@@ -38,8 +44,8 @@ original f-laurens base.
   ([docs](docs/en/messages.md)), birthdays ([docs](docs/en/anniversaires.md)), podcasts
   ([docs](docs/en/podcasts.md)), welcome by phone (Bluetooth) ([docs](docs/en/accueil.md)).
 - **Wi-Fi through `nabz-wifi`** instead of comitup ([docs](docs/en/wifi.md)).
-- **Third-party applications**: programs that add their own page to the rabbit, protected by
-  the interface password, starting with a **Sudoku** the rabbit plays along with
+- **Third-party applications**: programs that add their own page to the rabbit, behind the
+  same login as the interface, starting with a **Sudoku** the rabbit plays along with
   ([docs](docs/en/applications-tierces.md), [Sudoku](docs/en/sudoku.md)).
 - **Signed upgrades** from published releases, with automatic rollback and resumption after a
   power cut ([docs](docs/en/mise-a-jour.md)).
@@ -58,7 +64,7 @@ original f-laurens base.
 | Program | Language | Role |
 |---|---|---|
 | `nabd-rs` | Rust | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and serves the [nabd protocol](PROTOCOL.en.md) on `127.0.0.1:10543`. |
-| `nabz` | Rust | The 18 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 7 additions: Telegram, voice messages, birthdays, podcasts, the MQTT link with Home Assistant, the welcome by phone, and the warren (families of rabbits over Nostr). |
+| `nabz` | Rust | The 18 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 7 additions: Telegram, voice messages, birthdays, podcasts, the MQTT link with Home Assistant, the welcome by phone, and the Warren (families of rabbits over Nostr). |
 | `nabz-bt` | Rust | The presence of the phones over Bluetooth, for the welcome: a small daemon that keeps a single capability (`CAP_NET_RAW`), the only one to touch the chip, started on demand; neither history nor log of the comings and goings. |
 | `nabz-kws` | Rust | Voice commands (keywords), started by nabd-rs for the duration of one listen. |
 | `nabweb-rs` | Rust | The web interface: one settings row per service, NFC tags, choreographies, connections, system (upgrade included), microphone. Runs as the `nabweb` user, started on demand (`nabweb.socket`), stopped after 15 min without a request; its privileged actions go through sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). It owns the database schema (`nabweb-rs migrate`). |
@@ -67,7 +73,7 @@ original f-laurens base.
 | `nabz-upgrade` | sh | Upgrades from published, signed releases, with automatic rollback. |
 | `nabzctl` | Rust | The rabbit from the command line (replaces pynab_cli): nabd protocol, services, logs, volume, backup and restoration ([docs](docs/en/nabzctl.md)). |
 | PostgreSQL | | The settings, shared by `nabweb-rs` (which writes) and `nabz` (which reads). |
-| `nabz-sudoku` | Rust | The [Sudoku](docs/en/sudoku.md), first [third-party application](docs/en/applications-tierces.md): page under `/applis/sudoku/`, protected by the interface password, without privileges (`DynamicUser`), stopped by default, started from the Services page. |
+| `nabz-sudoku` | Rust | The [Sudoku](docs/en/sudoku.md), first [third-party application](docs/en/applications-tierces.md): page under `/applis/sudoku/`, behind the same login as the interface, without privileges (`DynamicUser`), stopped by default, started from the Services page. |
 | NabBlockly | Erlang | Block programming of choreographies ([separate repository](https://github.com/pguyot/nabblockly), port 8080). |
 
 When a settings row is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUSR1 to
@@ -78,29 +84,41 @@ When a settings row is saved, `nabweb-rs` writes to PostgreSQL then sends SIGUSR
 | Directory | Contents |
 |---|---|
 | `docs/` | Documentation for rabbit owners. |
-| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), the third-party applications (`applis/`) and `paquet/` (release archive, installation, upgrade, Python removal). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
+| `nabz-rs/` | The Rust workspace (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), the third-party applications (`applis/`), `paquet/` (release archive, installation, upgrade, Python removal) and `image/` (SD card image). See [nabz-rs/README.en.md](nabz-rs/README.en.md). |
 | `donnees/` | The services' sounds and choreographies (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installed in the rabbit's data directory, `/opt/nabz/donnees/<service>/` (read by `nabd-rs`, `nabz` and `nabweb-rs`). |
 | `nabz-voix/` | The message server (Python, Docker): it turns texts into speech for the Messages service. See [nabz-voix/README.en.md](nabz-voix/README.en.md). |
 | `comitup-callback.sh` | The comitup (Wi-Fi) callback, kept on the rabbit as long as comitup is installed or `/etc/nabz-wifi.conf` calls it; `nabz-wifi` now does its job itself. |
 | `PROTOCOL.md`, `PROTOCOL.en.md` | The JSON protocol between `nabd-rs` and the services. |
 | `pyproject.toml` | The `ruff` configuration for the Python code that remains, outside the rabbit. |
-| `outils/` | Repository tools: export of the public repository (`export-public.sh`), generation of the error sounds (`sons-erreur.py`). Not in the public repository. |
-| `.forgejo/` | CI of the private forge (checks on every push, releases). Not in the public repository, which has its own. |
+| `outils/` | The author's tools: export of this repository (`export-public.sh`), generation of the error sounds (`sons-erreur.py`). Only in the author's working copy. |
+| `.forgejo/` | The author's CI (checks on every push, releases), only in the author's working copy; `.github/` publishes the releases of this repository. |
 
 ## Hardware
 
-Tested on a Nabaztag:tag with the 2022 TagTagTag board (st25r391x NFC reader), a
-Pi Zero W and DietPi (Debian 11). The pynab drivers are still required:
-[wm8960 sound](https://github.com/pguyot/wm8960/tree/tagtagtag-sound),
-[ears](https://github.com/pguyot/tagtagtag-ears),
-[NFC st25r391x](https://github.com/pguyot/st25r391x) (or [CR14](https://github.com/pguyot/cr14),
-2019 boards, not tested in Rust). They build against kernel 5.15: keep
-`raspberrypi-kernel` and `raspberrypi-kernel-headers` held (`apt-mark hold`).
+Tested on a Nabaztag:tag with the 2022 TagTagTag board (st25r391x NFC reader) and a
+Pi Zero W:
+
+- **on Raspbian 11** (DietPi, Debian 11), with pguyot's drivers:
+  [wm8960 sound](https://github.com/pguyot/wm8960/tree/tagtagtag-sound),
+  [ears](https://github.com/pguyot/tagtagtag-ears),
+  [NFC st25r391x](https://github.com/pguyot/st25r391x) (or [CR14](https://github.com/pguyot/cr14),
+  2019 boards, not tested in Rust). They build against kernel 5.15: keep
+  `raspberrypi-kernel` and `raspberrypi-kernel-headers` held (`apt-mark hold`);
+- **on Debian 13 Trixie** (the [image](nabz-rs/image/README.en.md), kernel 6), with the forks of
+  [Wulfaz](https://github.com/Wulfaz) ported to kernel 6 (branch `kernel-6.18`):
+  [wm8960](https://github.com/Wulfaz/wm8960),
+  [tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
+  [st25r391x](https://github.com/Wulfaz/st25r391x) and [cr14](https://github.com/Wulfaz/cr14),
+  pinned in [pilotes.txt](nabz-rs/paquet/pilotes.txt) and rebuilt for each kernel.
 
 The Maker Faire 2018 board (no microphone, no NFC) has not been tested.
 
 ## Installing, upgrading
 
+- **New rabbit, from the image**: an SD card to flash, DietPi (Debian 13 Trixie) with nabz
+  installed and the drivers built. Tried on a rabbit; the NFC reader, Bluetooth and the
+  microphone remain to be checked. See
+  [docs/en/installation.md](docs/en/installation.md#installing-from-the-image).
 - **New rabbit**: `install.sh`, in the archive of a published release, with nabz-wifi instead
   of comitup. Not yet tried on a rabbit. See [docs/en/installation.md](docs/en/installation.md).
 - **Upgrade**: the "Upgrade" page of the interface (`nabz-upgrade`), from published, signed
@@ -149,7 +167,35 @@ tests (`test-web.sh`) use a frozen snapshot of the database Django created on a 
 | `python` | The Python fork before the switch to Rust (Python daemons, voice). |
 | `release` | The f-laurens base (pynab `fl`), to track upstream. |
 
+## Thanks
+
+- **Violet**, who created the Nabaztag, and **Olivier Mével** ([omevel](https://github.com/omevel)),
+  the mother of the rabbits: without that idea and that tenderness, no rabbit would ever have
+  wiggled its ears.
+- **Paul Guyot** ([pguyot](https://github.com/pguyot)) and the contributors of
+  [pynab](https://github.com/nabaztag2018/pynab): pynab, which nabz rewrites; and, from Paul
+  Guyot, the TagTagTag board and the original drivers (sound, ears, NFC and RFID readers).
+- **[Wulfaz](https://github.com/Wulfaz)**: the port of the drivers to kernel 6, and
+  [Wulfaz/pynab](https://github.com/Wulfaz/pynab) (branch `trixie`), which showed the way to
+  Debian 13; the `nabz-pilotes` hook takes up its `pynab-drivers`, and the English weather takes
+  up its classification of the skies.
+- **F. Laurens** ([f-laurens](https://github.com/f-laurens)): the fork
+  [f-laurens/pynab](https://github.com/f-laurens/pynab) (branch `fl`), the original base of nabz;
+  contributions to pynab (PR #434, #441, #443, #444, #445…); and
+  [pynab_cli](https://github.com/f-laurens/pynab_cli), whose scripts and test packets `nabzctl`
+  takes up ([nabz-rs/nabzctl/tests/pynab_cli/](nabz-rs/nabzctl/tests/pynab_cli/README.md)).
+- **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)): the system of the
+  image.
+- And, credited where they serve: the LED driver
+  [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) (BSD), the
+  [nostr](https://github.com/rust-nostr/nostr) crate (MIT) and the French
+  [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039/french.txt) list (MIT) for the
+  [Warren](docs/en/garenne.md#credits), the access point configuration of
+  [comitup](https://github.com/davesteele/comitup) (GPL 2 or later) for nabz-wifi.
+
 ## Licence
 
 GPL 3.0, like pynab ([LICENSE](LICENSE)). The C LED driver (`nabz-rs/ws281x-sys/vendor/`) is
-under a BSD licence ([its licence](nabz-rs/ws281x-sys/vendor/LICENSE)).
+under a BSD licence ([its licence](nabz-rs/ws281x-sys/vendor/LICENSE)). The kernel drivers
+(pguyot, Wulfaz) are under GPL 2: they are not copied into this repository, but cloned at their
+pinned commit on installation (see [the image](nabz-rs/image/README.en.md#the-drivers-thanks-to-wulfaz)).

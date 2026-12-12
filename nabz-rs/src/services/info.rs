@@ -4,6 +4,12 @@
 //!
 //! The card's "Now" button sets the next performance to now with a type
 //! ("today", "tomorrow"); "info" only refreshes the LEDs.
+//!
+//! A download that fails (no network yet, at the first boot of the image)
+//! is tried again a minute later, not one interval later (an hour for the
+//! air quality): the LEDs show the information soon after the network comes.
+//! Each new failure doubles the wait (1, 2, 4… minutes, never more than the
+//! interval); a success starts again from a minute.
 
 pub mod airquality;
 pub mod weather;
@@ -20,6 +26,8 @@ use crate::nabd::{self, Event, Nabd};
 
 /// Refresh of the LEDs only.
 pub const INFO: &str = "info";
+/// Wait before trying a failed download again, the first time.
+const RETRY: SignedDuration = SignedDuration::from_mins(1);
 
 /// One information service.
 #[allow(async_fn_in_trait)] // used with static dispatch only
@@ -35,8 +43,10 @@ pub trait Info {
         &mut self,
         db: &Client,
     ) -> Result<(Option<Timestamp>, Option<String>, Self::Settings)>;
-    /// Data from the Internet (None: unavailable).
-    async fn fetch(&mut self, db: &Client, settings: &Self::Settings) -> Option<Self::Data>;
+    /// Data from the Internet: None when there is nothing to fetch (no
+    /// place set), an error when the download failed.
+    async fn fetch(&mut self, db: &Client, settings: &Self::Settings)
+    -> Result<Option<Self::Data>>;
     /// LED animations: (info id, animation or None to clear).
     fn animations(
         &self,
@@ -92,6 +102,18 @@ pub fn schedule(
     }
 }
 
+/// When to try again after `failures` failed downloads in a row (pure, 1
+/// or more): `RETRY` doubled at each new failure, never more than the
+/// interval.
+pub fn retry_after_failure(failures: u32, interval: SignedDuration, now: Timestamp) -> Timestamp {
+    let doublings = failures.saturating_sub(1).min(16);
+    let wait = RETRY
+        .checked_mul(1 << doublings)
+        .unwrap_or(interval)
+        .min(interval);
+    now + wait
+}
+
 /// Message packet: signature, then the sounds.
 pub fn message_packet(service: &str, sounds: &[String]) -> Value {
     json!({
@@ -102,14 +124,28 @@ pub fn message_packet(service: &str, sounds: &[String]) -> Value {
     })
 }
 
+/// How the download of a performance went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Download {
+    Done,
+    Failed,
+}
+
+/// Shows (and says, unless `kind` is `INFO`) the information.
 async fn perform<I: Info>(
     service: &mut I,
     db: &Client,
     nabd: &Nabd,
     kind: &str,
     settings: &I::Settings,
-) -> Result<()> {
-    let data = service.fetch(db, settings).await;
+) -> Result<Download> {
+    let (data, download) = match service.fetch(db, settings).await {
+        Ok(data) => (data, Download::Done),
+        Err(error) => {
+            tracing::warn!(service = I::NAME, error = format!("{error:#}"), "download");
+            (None, Download::Failed)
+        }
+    };
     for (info_id, animation) in service.animations(data.as_ref(), settings) {
         let mut packet = json!({"type": "info", "info_id": info_id});
         if let Some(animation) = animation {
@@ -122,7 +158,7 @@ async fn perform<I: Info>(
     {
         nabd.send(&message).await?;
     }
-    Ok(())
+    Ok(download)
 }
 
 /// Refreshes the LEDs at the service's interval and performs when the
@@ -136,18 +172,27 @@ pub async fn run<I: Info>(
     let table = format!("{}_config", I::NAME);
     let mut events = nabd.events();
     let mut reason = Reason::Boot;
+    // Failed downloads in a row.
+    let mut failures = 0;
     loop {
         let (saved_when, saved_kind, settings) = service.settings(&db).await?;
         let saved = saved_when.zip(saved_kind.clone());
         let now = Timestamp::now();
         let (when, kind) = schedule(saved.clone(), reason, I::interval(), now);
         if when <= now {
-            perform(&mut service, &db, &nabd, &kind, &settings).await?;
+            let download = perform(&mut service, &db, &nabd, &kind, &settings).await?;
             service.after_perform(&db, &nabd, &settings).await?;
             reason = Reason::Performed;
+            // After a failed download, the LEDs only, soon.
+            failures = match download {
+                Download::Done => 0,
+                Download::Failed => failures + 1,
+            };
+            let retry = (download == Download::Failed)
+                .then(|| retry_after_failure(failures, I::interval(), Timestamp::now()));
             db.execute(
-                &format!("UPDATE {table} SET next_performance_date = NULL, next_performance_type = NULL WHERE id = 1"),
-                &[],
+                &format!("UPDATE {table} SET next_performance_date = $1, next_performance_type = $2 WHERE id = 1"),
+                &[&retry, &retry.map(|_| INFO)],
             )
             .await?;
             service.after_schedule(&db).await?;
@@ -213,6 +258,46 @@ mod tests {
         assert_eq!(
             schedule(Some(later.clone()), Reason::Performed, hour, now),
             later
+        );
+    }
+
+    #[test]
+    fn retry_soon_after_a_failure() {
+        let now = Timestamp::now();
+        let minute = SignedDuration::from_mins(1);
+        let hour = SignedDuration::from_hours(1);
+        // Air quality (an hour), weather (five minutes): a minute later.
+        assert_eq!(retry_after_failure(1, hour, now), now + minute);
+        assert_eq!(
+            retry_after_failure(1, SignedDuration::from_mins(5), now),
+            now + minute
+        );
+        // Then 2, 4, 8… minutes, up to the interval.
+        let waits: Vec<i64> = (1..=8)
+            .map(|failures| {
+                now.duration_until(retry_after_failure(failures, hour, now))
+                    .as_mins()
+            })
+            .collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+        assert_eq!(retry_after_failure(u32::MAX, hour, now), now + hour);
+        assert_eq!(
+            retry_after_failure(4, SignedDuration::from_mins(5), now),
+            now + SignedDuration::from_mins(5)
+        );
+        // Never later than the interval.
+        let thirty = SignedDuration::from_secs(30);
+        assert_eq!(retry_after_failure(1, thirty, now), now + thirty);
+        // Saved after the performance, it is kept until due.
+        let retry = (retry_after_failure(1, hour, now), INFO.to_owned());
+        assert_eq!(
+            schedule(
+                Some(retry.clone()),
+                Reason::Performed,
+                SignedDuration::from_hours(1),
+                now
+            ),
+            retry
         );
     }
 }

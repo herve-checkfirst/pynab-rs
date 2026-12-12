@@ -3,16 +3,22 @@
 //! (/lib/systemd/system-shutdown/nabboot) at the very end of a halt.
 //!
 //! - start: the system LED of the Pi (ACT) off, the five LEDs magenta,
+//!   (while DietPi installs itself, the ACT LED beats instead: a discreet
+//!   sign of life for the minutes before the access point; `act_trigger`),
 //!   then, if no NFC/RFID driver has found its reader, the driver of the
-//!   reader on the I2C bus enabled in /boot/config.txt, and a reboot (LEDs
-//!   blue);
+//!   reader on the I2C bus enabled in config.txt (/boot/firmware/config.txt
+//!   if it exists, else /boot/config.txt), and a reboot (LEDs blue), unless
+//!   DietPi is installing itself: then only the marker `DEFERRED_REBOOT`,
+//!   and nabz-suivi-installation (image of nabz) reboots once DietPi is
+//!   done, in its single reboot of the first boot;
 //! - stop: the five LEDs off.
 //!
-//! The decisions are pure functions (`act_led`, `switch_overlay`,
-//! `reader_of`), tested without hardware.
+//! The decisions are pure functions (`act_led`, `act_trigger`,
+//! `switch_overlay`, `reader_of`), tested without hardware, and
+//! `config_txt` and `dietpi`, tested on a temporary directory.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -26,11 +32,26 @@ pub const SHUTDOWN: Rgb = BLACK;
 /// driver: blue.
 pub const SWITCHING: Rgb = (0, 0, 255);
 
-const CONFIG_TXT: &str = "/boot/config.txt";
-/// Copy of config.txt kept before it is modified.
-const CONFIG_BACKUP: &str = "/boot/config.txt.nabz-bak";
-/// The new config.txt, written then renamed (same FAT filesystem).
-const CONFIG_TEMPORARY: &str = "/boot/config.txt.nabz-tmp";
+/// The config.txt the firmware reads, relative to the root: on the FAT
+/// partition, mounted on /boot/firmware under Debian 13 Trixie (DietPi, the
+/// nabz image), on /boot under Raspbian 11.
+const CONFIG_TXT_TRIXIE: &str = "boot/firmware/config.txt";
+const CONFIG_TXT_BULLSEYE: &str = "boot/config.txt";
+/// DietPi's install stage, relative to the root: -1 before its first boot,
+/// 0 and 1 while it installs itself (dietpi-software), 2 once done. Absent
+/// outside DietPi (Raspbian 11).
+const DIETPI_INSTALL_STAGE: &str = "boot/dietpi/.install_stage";
+/// The stage at which DietPi is installed.
+const DIETPI_INSTALLED: &str = "2";
+/// Relative to the root: the marker of a reboot deferred by `start` while
+/// DietPi installs itself, read by nabz-suivi-installation (image of nabz).
+/// Removed at each boot: that boot read the switched config.txt.
+const DEFERRED_REBOOT: &str = "var/lib/nabz/redemarrage-differe";
+/// Copy of config.txt kept before it is modified (same directory).
+const CONFIG_BACKUP: &str = "config.txt.nabz-bak";
+/// The new config.txt, written then renamed (same directory, same FAT
+/// filesystem).
+const CONFIG_TEMPORARY: &str = "config.txt.nabz-tmp";
 /// Absolute path: nabboot.service runs before PATH matters.
 const REBOOT: &str = "/sbin/reboot";
 /// Devices of the two NFC/RFID drivers: one of them loaded and found its reader.
@@ -65,6 +86,26 @@ pub fn act_led(release: &str) -> Option<ActLed> {
         name: if major >= 6 { "ACT" } else { "led0" },
         brightness: if major >= 5 { "0" } else { "255" },
     })
+}
+
+/// Whether DietPi is installing itself (its first run, image of nabz). The
+/// same rule everywhere (nabz-suivi-installation, nabweb-rs): installed at
+/// stage 2, or without an install stage (Raspbian 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DietPi {
+    Installing,
+    Installed,
+}
+
+/// The trigger of the system LED at boot: `none` (off, as pynab), but
+/// `heartbeat` while DietPi installs itself (image of nabz): the rabbit
+/// shows it is alive during the first minutes, before its access point.
+/// nabz-suivi-installation turns it off once DietPi is installed.
+pub fn act_trigger(dietpi: DietPi) -> &'static str {
+    match dietpi {
+        DietPi::Installing => "heartbeat",
+        DietPi::Installed => "none",
+    }
 }
 
 /// The two readers, and their device tree overlays.
@@ -102,6 +143,66 @@ pub fn reader_of(st25r391x_identity: Option<u8>, cr14_probe: Option<u8>) -> Opti
         Some(Reader::Cr14)
     } else {
         None
+    }
+}
+
+/// The config.txt the firmware reads, under `root` (`/` on the rabbit):
+/// `CONFIG_TXT_TRIXIE` if it exists, else `CONFIG_TXT_BULLSEYE`, links
+/// followed (`canonicalize`). The real file is returned, not the link:
+/// replacing it by a rename next to it keeps the link (a rename over the
+/// link would turn it into a file the firmware does not read). A broken
+/// link or a directory named config.txt is an error, with its cause.
+pub fn config_txt(root: &Path) -> Result<PathBuf> {
+    let trixie = root.join(CONFIG_TXT_TRIXIE);
+    let path = if trixie.exists() {
+        trixie
+    } else {
+        root.join(CONFIG_TXT_BULLSEYE)
+    };
+    let real = std::fs::canonicalize(&path).with_context(|| format!("no {}", path.display()))?;
+    anyhow::ensure!(real.is_file(), "{} is not a file", real.display());
+    Ok(real)
+}
+
+/// Whether DietPi is installing itself, under `root` (`/` on the rabbit):
+/// its install stage present and not yet `DIETPI_INSTALLED`. Outside DietPi
+/// (no install stage, Raspbian 11), installed. An install stage that cannot
+/// be read (other than absent) counts as installing, with a warning: no
+/// reboot that could cut an installation short.
+pub fn dietpi(root: &Path) -> DietPi {
+    let path = root.join(DIETPI_INSTALL_STAGE);
+    match std::fs::read_to_string(&path) {
+        Ok(stage) if stage.trim() == DIETPI_INSTALLED => DietPi::Installed,
+        Ok(_) => DietPi::Installing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => DietPi::Installed,
+        Err(error) => {
+            tracing::warn!(
+                "reading {}: {error}; DietPi taken as installing",
+                path.display()
+            );
+            DietPi::Installing
+        }
+    }
+}
+
+/// Writes the marker of a deferred reboot under `root`.
+fn defer_reboot(root: &Path) -> Result<()> {
+    let marker = root.join(DEFERRED_REBOOT);
+    if let Some(directory) = marker.parent() {
+        std::fs::create_dir_all(directory)
+            .with_context(|| format!("creating {}", directory.display()))?;
+    }
+    std::fs::write(&marker, "").with_context(|| format!("writing {}", marker.display()))
+}
+
+/// Removes the marker of a deferred reboot under `root`, if any.
+fn forget_deferred_reboot(root: &Path) -> Result<()> {
+    let marker = root.join(DEFERRED_REBOOT);
+    match std::fs::remove_file(&marker) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("removing {}", marker.display()))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -172,11 +273,23 @@ pub fn switch_overlay(config: &str, reader: Reader) -> Option<String> {
 /// `nabd-rs boot start`: the system LED off, the LEDs magenta, the driver
 /// of the reader. The LEDs are not fatal: the reader matters more.
 pub fn start() -> Result<()> {
-    if let Err(error) = system_led_off() {
+    // This boot read config.txt: a reboot deferred before it is done.
+    if let Err(error) = forget_deferred_reboot(Path::new("/")) {
+        tracing::warn!("{error:#}");
+    }
+    if let Err(error) = system_led(act_trigger(dietpi(Path::new("/")))) {
         tracing::warn!("system LED: {error:#}");
     }
     set_leds_or_warn(BOOT);
     configure_reader()
+}
+
+fn reboot() -> Result<()> {
+    let status = std::process::Command::new(REBOOT)
+        .status()
+        .with_context(|| format!("running {REBOOT}"))?;
+    anyhow::ensure!(status.success(), "{REBOOT}: {status}");
+    Ok(())
 }
 
 /// `nabd-rs boot stop`: the LEDs off. The system LED is left alone: it
@@ -202,14 +315,19 @@ fn set_leds_or_warn(colour: Rgb) {
     }
 }
 
-fn system_led_off() -> Result<()> {
+/// The system LED with `trigger`; off (its brightness) with `none`.
+fn system_led(trigger: &str) -> Result<()> {
     let release = rustix::system::uname();
     let release = release.release().to_string_lossy();
     let led = act_led(&release).with_context(|| format!("kernel release {release:?}"))?;
     let base = Path::new("/sys/class/leds").join(led.name);
-    for (file, value) in [("trigger", "none"), ("brightness", led.brightness)] {
+    let write = |file: &str, value: &str| {
         let path = base.join(file);
-        std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))?;
+        std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
+    };
+    write("trigger", trigger)?;
+    if trigger == "none" {
+        write("brightness", led.brightness)?;
     }
     Ok(())
 }
@@ -237,27 +355,36 @@ fn configure_reader() -> Result<()> {
         tracing::info!("no NFC or RFID reader on the I2C bus");
         return Ok(());
     };
+    let path = config_txt(Path::new("/"))?;
+    // The copy and the new file next to the real config.txt (same FAT
+    // filesystem: the rename stays atomic).
+    let directory = path.parent().unwrap_or(Path::new("/"));
     let config =
-        std::fs::read_to_string(CONFIG_TXT).with_context(|| format!("reading {CONFIG_TXT}"))?;
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     let Some(new) = switch_overlay(&config, reader) else {
         return Ok(());
     };
     replace_file(
-        Path::new(CONFIG_TXT),
-        Path::new(CONFIG_BACKUP),
-        Path::new(CONFIG_TEMPORARY),
+        &path,
+        &directory.join(CONFIG_BACKUP),
+        &directory.join(CONFIG_TEMPORARY),
         &new,
     )?;
+    if dietpi(Path::new("/")) == DietPi::Installing {
+        tracing::info!(
+            overlay = reader.overlay(),
+            config = %path.display(),
+            "reader driver switched; DietPi is installing itself: reboot deferred to its end"
+        );
+        return defer_reboot(Path::new("/"));
+    }
     tracing::info!(
         overlay = reader.overlay(),
+        config = %path.display(),
         "reader driver switched, rebooting"
     );
     set_leds_or_warn(SWITCHING);
-    let status = std::process::Command::new(REBOOT)
-        .status()
-        .with_context(|| format!("running {REBOOT}"))?;
-    anyhow::ensure!(status.success(), "{REBOOT}: {status}");
-    Ok(())
+    reboot()
 }
 
 /// Replaces `path` by `content` without ever leaving it half written (a
@@ -299,6 +426,141 @@ mod tests {
         assert_eq!(act_led("10.0"), led("ACT", "0"));
         assert_eq!(act_led("rpi"), None);
         assert_eq!(act_led(""), None);
+    }
+
+    #[test]
+    fn led_systeme_qui_bat_pendant_l_installation_de_dietpi() {
+        assert_eq!(act_trigger(DietPi::Installed), "none");
+        assert_eq!(act_trigger(DietPi::Installing), "heartbeat");
+    }
+
+    /// A temporary root with /boot only (Raspbian 11), canonicalized (the
+    /// temporary directory may itself be under a link).
+    fn racine() -> Result<(tempfile::TempDir, PathBuf)> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().canonicalize()?;
+        std::fs::create_dir(root.join("boot"))?;
+        Ok((directory, root))
+    }
+
+    /// The same, with /boot/firmware (Trixie).
+    fn racine_trixie() -> Result<(tempfile::TempDir, PathBuf)> {
+        let (directory, root) = racine()?;
+        std::fs::create_dir(root.join("boot/firmware"))?;
+        Ok((directory, root))
+    }
+
+    #[test]
+    fn config_txt_aucun() -> Result<()> {
+        // Neither file: /boot/config.txt named.
+        let (_directory, root) = racine_trixie()?;
+        let error = config_txt(&root).map(|path| path.display().to_string());
+        let error = format!("{:#}", error.err().context("config.txt found")?);
+        assert!(
+            error.starts_with(&format!("no {}", root.join("boot/config.txt").display())),
+            "{error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn config_txt_de_raspbian_11() -> Result<()> {
+        // Raspbian 11: /boot only, no /boot/firmware.
+        let (_directory, root) = racine()?;
+        std::fs::write(root.join("boot/config.txt"), "")?;
+        assert_eq!(config_txt(&root)?, root.join("boot/config.txt"));
+        Ok(())
+    }
+
+    #[test]
+    fn config_txt_de_trixie() -> Result<()> {
+        // Trixie: /boot/firmware/config.txt, even if /boot has one too.
+        let (_directory, root) = racine_trixie()?;
+        std::fs::write(root.join("boot/config.txt"), "")?;
+        std::fs::write(root.join("boot/firmware/config.txt"), "")?;
+        assert_eq!(config_txt(&root)?, root.join("boot/firmware/config.txt"));
+        Ok(())
+    }
+
+    #[test]
+    fn config_txt_lien_suivi_et_garde() -> Result<()> {
+        // /boot/config.txt links to the real file: the real file is
+        // returned, and replacing it keeps the link.
+        let (_directory, root) = racine()?;
+        std::fs::create_dir(root.join("boot/vrai"))?;
+        std::fs::write(root.join("boot/vrai/config.txt"), "old\n")?;
+        let link = root.join("boot/config.txt");
+        std::os::unix::fs::symlink("vrai/config.txt", &link)?;
+        let path = config_txt(&root)?;
+        assert_eq!(path, root.join("boot/vrai/config.txt"));
+        let directory = path.parent().context("config.txt without a directory")?;
+        replace_file(
+            &path,
+            &directory.join(CONFIG_BACKUP),
+            &directory.join(CONFIG_TEMPORARY),
+            "new\n",
+        )?;
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&link)?, "new\n");
+        Ok(())
+    }
+
+    #[test]
+    fn config_txt_lien_casse_ou_dossier_refuses() -> Result<()> {
+        // Trixie: a directory named config.txt in /boot/firmware is an
+        // error, even with a file in /boot.
+        let (_directory, root) = racine_trixie()?;
+        std::fs::create_dir(root.join("boot/firmware/config.txt"))?;
+        std::fs::write(root.join("boot/config.txt"), "")?;
+        assert!(config_txt(&root).is_err());
+        // Raspbian 11: a broken link is an error; repaired, its file.
+        let (_directory, root) = racine()?;
+        std::os::unix::fs::symlink("nulle-part/config.txt", root.join("boot/config.txt"))?;
+        assert!(config_txt(&root).is_err());
+        std::fs::create_dir(root.join("boot/nulle-part"))?;
+        std::fs::write(root.join("boot/nulle-part/config.txt"), "")?;
+        assert_eq!(config_txt(&root)?, root.join("boot/nulle-part/config.txt"));
+        Ok(())
+    }
+
+    #[test]
+    fn dietpi_installe_ou_pas() -> Result<()> {
+        // Raspbian 11: no install stage, installed.
+        let (_directory, root) = racine()?;
+        assert_eq!(dietpi(&root), DietPi::Installed);
+        // DietPi: installed at stage 2 only, line ending or not.
+        std::fs::create_dir(root.join("boot/dietpi"))?;
+        for (stage, expected) in [
+            ("-1\n", DietPi::Installing),
+            ("0\n", DietPi::Installing),
+            ("1", DietPi::Installing),
+            ("", DietPi::Installing),
+            ("2\n", DietPi::Installed),
+            ("2\r\n", DietPi::Installed),
+            (" 2 \n", DietPi::Installed),
+            ("abc", DietPi::Installing),
+        ] {
+            std::fs::write(root.join(DIETPI_INSTALL_STAGE), stage)?;
+            assert_eq!(dietpi(&root), expected, "{stage:?}");
+        }
+        // An install stage that cannot be read (a directory): installing.
+        std::fs::remove_file(root.join(DIETPI_INSTALL_STAGE))?;
+        std::fs::create_dir(root.join(DIETPI_INSTALL_STAGE))?;
+        assert_eq!(dietpi(&root), DietPi::Installing);
+        Ok(())
+    }
+
+    #[test]
+    fn redemarrage_differe() -> Result<()> {
+        let (_directory, root) = racine_trixie()?;
+        // Nothing to forget: fine.
+        forget_deferred_reboot(&root)?;
+        // Deferred (parent directories created), then forgotten at boot.
+        defer_reboot(&root)?;
+        assert!(root.join(DEFERRED_REBOOT).exists());
+        forget_deferred_reboot(&root)?;
+        assert!(!root.join(DEFERRED_REBOOT).exists());
+        Ok(())
     }
 
     #[test]

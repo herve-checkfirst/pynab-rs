@@ -86,14 +86,9 @@ pub fn format_utc(lang: Lang, instant: jiff::Timestamp, pattern: &str) -> String
     format(lang, instant.to_zoned(TimeZone::UTC).datetime(), pattern)
 }
 
-/// The time zone of the rabbit (`/etc/timezone`, as nabclockd), or the one
-/// of the system.
-pub fn rabbit_zone(timezone_file: &std::path::Path) -> TimeZone {
-    std::fs::read_to_string(timezone_file)
-        .ok()
-        .and_then(|name| TimeZone::get(name.trim()).ok())
-        .unwrap_or_else(TimeZone::system)
-}
+/// The time zone of the rabbit (`nabweb_settings::rabbit_zone`, the same
+/// as nabz's).
+pub use nabweb_settings::rabbit_zone;
 
 /// The `duration` filter of nabweb (pynab: nabweb/templatetags/duration_filter.py):
 /// hours and minutes of a number of seconds.

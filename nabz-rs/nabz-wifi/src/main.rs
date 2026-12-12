@@ -42,6 +42,10 @@ enum Command {
     /// networks; changes nothing. Exit status 0 only when connected as a
     /// client (3 otherwise).
     Check,
+    /// Print the host name of the rabbit, `nabaztag-<nnn>`, from its
+    /// identifier (drawn and saved if there is none yet): the name the
+    /// image of nabz gives the rabbit at its first boot.
+    Hostname,
 }
 
 /// Longest clean-up when nabz-wifi stops.
@@ -68,6 +72,12 @@ fn main() -> ExitCode {
         // Configuration and identifier read before the runtime starts.
         Command::Run => setup().and_then(|setup| runtime()?.block_on(run(setup))),
         Command::Check => runtime().and_then(|runtime| runtime.block_on(check())),
+        Command::Hostname => {
+            config::load_id(ID_PATH.as_ref(), COMITUP_ID_PATH.as_ref()).map(|id| {
+                println!("{}", config::host_name(&id));
+                ExitCode::SUCCESS
+            })
+        }
     };
     result.unwrap_or_else(|error| {
         tracing::error!(error = format!("{error:#}"), "nabz-wifi stopped");

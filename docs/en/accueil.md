@@ -51,7 +51,7 @@ default), outside the **quiet hours** (22:00 to 08:00 by default). It never come
 
 - for the first state seen after the rabbit (or nabz) starts, nor after a change of address: the
   rabbit does not know since when the phone was there;
-- while the rabbit's clock is not synchronized since it started (it may show any time): as
+- while the rabbit's clock is not synchronised since it started (it may show any time): as
   during quiet hours.
 
 The gesture is played at once if the rabbit is free; if it sleeps or is busy for more than
@@ -61,6 +61,10 @@ A **problem** (Bluetooth not ready, chip that does not answer) is never taken fo
 the state stays as it was, and the row shows the problem.
 
 ## Setting up Bluetooth (once)
+
+**Rabbit installed from the nabz image** (see [Installation](installation.md#installing-from-the-image)):
+this step is already done, when the image was built (`activer-bluetooth.sh --image`); nothing
+to run, go on to [Setting the welcome](#setting-the-welcome).
 
 On a rabbit under DietPi, Bluetooth is off: it must be set up once, by hand. **No upgrade does
 it**: it installs packages and changes how the system starts. Over SSH, as root:
@@ -162,7 +166,7 @@ At the first return, if the sleep asked by the welcome is still there, it is lif
 Clock decides**: the rabbit wakes up if its schedule wants it awake, stays asleep if it is night
 for the Clock. A rabbit without schedule is woken up explicitly; the welcome remembers it, and
 puts it back to sleep at the next departure. A return during quiet hours (or before the clock is
-synchronized) leaves the rabbit asleep until they end: the wake-up is owed, then done. Waking up
+synchronised) leaves the rabbit asleep until they end: the wake-up is owed, then done. Waking up
 may take up to a minute (the Clock looks every minute).
 
 "Everyone is away" means: nobody at home and at least one phone away; a phone still unknown (not
@@ -187,7 +191,7 @@ The comings and goings of a household must not become a history of its habits.
   the last answer, to the minute. A state that does not change is written again every 15 minutes
   at most. **Nothing is kept more than 24 hours**: nabz empties what is older (or dated in the
   future, if the rabbit's clock went back) at its start, every hour and at the first
-  synchronization of the clock, the row before showing it; after each purge, the table is
+  synchronisation of the clock, the row before showing it; after each purge, the table is
   vacuumed (`VACUUM`), so that old versions of the rows do not stay long on the SD card. There
   is no table of history. Turning the welcome off empties every state. The state in nabz's
   memory goes with it.

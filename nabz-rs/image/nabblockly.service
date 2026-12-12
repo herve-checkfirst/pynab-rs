@@ -1,0 +1,23 @@
+# NabBlockly (github.com/pguyot/nabblockly), installé par l'image de nabz : programmation par
+# blocs, port 8080. Arrêté par défaut ; Connexions > nabblockly le démarre (et l'active au
+# démarrage), nabz-wifi l'arrête quand le point d'accès s'ouvre. Sans root. N'écoutent que
+# sur 127.0.0.1 : la distribution Erlang, aux nom et cookie publics du dépôt
+# (inet_dist_use_interface dans config/vm.args), et epmd (epmd.socket.d/nabz.conf posé par
+# dans-image.sh ; ERL_EPMD_ADDRESS pour un epmd lancé par nabblockly lui-même).
+[Unit]
+Description=NabBlockly: block programming of the rabbit (port 8080)
+After=nabd-rs.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=nabz
+Group=nabz
+WorkingDirectory=/opt/nabz/donnees/nabblockly
+Environment=HOME=/nonexistent ERL_EPMD_ADDRESS=127.0.0.1 ERL_CRASH_DUMP=/dev/null
+ExecStart=/opt/nabz/donnees/nabblockly/_build/default/rel/nabblockly/bin/nabblockly foreground
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

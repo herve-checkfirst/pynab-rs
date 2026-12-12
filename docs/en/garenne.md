@@ -17,8 +17,8 @@ it is: the two are independent.
 
 ## Turning the Warren on
 
-Services page, **Messages** family, **Warren** row: the switch of the row turns it on (it is off
-by default). On its first start, the rabbit creates its **Nostr key**, kept on its SD card (see
+Services page, **Messages** category, **Warren** row: the switch of the row turns it on (it is
+off by default). On its first start, the rabbit creates its **Nostr key**, kept on its SD card (see
 [Privacy and security](#privacy-and-security)). The rabbit has no clock of its own: until it gets
 the network time, the row shows "Waiting for the network time" and the Warren waits.
 
@@ -66,9 +66,16 @@ the farewell sound when a rabbit leaves.
 ## The people allowed to write to the rabbit
 
 In the **People allowed to write to the rabbit** section, add a name and the public Nostr key of
-the person (`npub1…`), as their Nostr application shows it. The row shows the public key of the
-rabbit, to which they will write, as a private message (NIP-17: Amethyst, 0xchat, Primal,
-Coracle…). Damus still sends the older format (NIP-04): its messages do not arrive.
+the person (`npub1…`), as their Nostr application shows it. At the top of the row, the **Key of
+the rabbit** (`npub1…`, **Copy** button): the person writes to it, as a private message, from
+Amethyst, 0xchat, Primal, Coracle… (NIP-17) or **Damus** (which still sends the older NIP-04
+format, supported too). Once a person is allowed, the rabbit publishes a profile (its name,
+"Nabaztag (nabz)", no picture) and the list of its relays: the application finds it and shows its
+name.
+
+Damus sends its NIP-04 messages **to its own relays**: the rabbit must share at least one with the
+person (`wss://nos.lol` is among the default relays of both). Recent NIP-17 applications write to
+the message relays the rabbit publishes (NIP-17, kind 10050).
 
 What the rabbit does with a message:
 
@@ -82,7 +89,8 @@ enrolled there, and the text goes to that server to be spoken. Messages of a per
 list are ignored, and so is a message older than ten minutes, or written before the service
 started: a rabbit switched back on does not repeat what it already said. A person can send six
 messages a minute; the texts are read one after the other (four waiting at most, the next ones are
-not read). The old private messages (NIP-04) are not supported.
+not read). The same rules hold for the NIP-04 messages (Damus); those of others are dropped as
+they arrive, without any computation.
 
 ## The relays
 
@@ -100,6 +108,14 @@ back on its own, more and more spaced out (up to 5 minutes).
   rabbits (their kinds of messages are nabz's own), the last state of each rabbit (encrypted, kept
   by the relay) and the IP address of the rabbit. **Never** the position of the ears, the names
   nor the texts, encrypted for each recipient (NIP-44).
+- **The NIP-04 messages (Damus)** show the relays, in clear, who writes to the rabbit and when
+  (NIP-17 hides it behind a throwaway key); their text stays encrypted. The rabbit asks the relays
+  for the NIP-04 messages addressed to it, without naming the people of the list: a relay only
+  sees those who really write to it, where they write.
+- **The public profile** of the rabbit (kind 0) and its lists of relays (kinds 10002 and 10050),
+  published only while a person is allowed (taken back, empty, after), say that it is a Nabaztag,
+  its name and its public relays: never the members of the family, never a relay of the house
+  (`ws://`, private address, name in `.lan` or `.local`).
 - **What the family sees**: the name and the ears of each rabbit.
 - **The key of the rabbit** is in `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, readable by
   nabz only. It is in the [backups](nabzctl.md) (keep them private), never in the database nor in

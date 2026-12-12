@@ -8,6 +8,16 @@
 //!
 //! No git repository on the rabbit any more: Django's page (`GitInfo`,
 //! commits of each repository) is replaced.
+//!
+//! While DietPi installs itself (the image of nabz, `App::installing`), no
+//! check and no upgrade: the button is greyed, the badge says nothing (an
+//! upgrade then would compete with DietPi's own). After an upgrade that
+//! could not be done (`Settings::upgrade_failure`, written by
+//! nabz-upgrade), the page says plainly what happened, and the same version
+//! is no longer announced as new: it is offered again as « Try again ».
+//! Once that version (or a later one) is installed, by hand for instance,
+//! the failure is forgotten. A failure before the checks (no Internet, a
+//! download cut) is not written: the page says to check the router.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -149,8 +159,114 @@ fn tail(text: &str, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+/// What happened to an upgrade that could not be done (`etat=` of the
+/// failure file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureState {
+    /// Refused before the installation (`rien-installe`).
+    NothingInstalled,
+    /// The new version does not recognise the database (`base-refusee`).
+    DatabaseRefused,
+    /// Installed, then undone (`revenu`; also a file without `etat=`,
+    /// written before 1.5).
+    WentBack,
+    /// Going back is not finished: done at the next start (`retour-en-attente`).
+    BackPending,
+}
+
+/// An upgrade that could not be done, as nabz-upgrade wrote it
+/// (`version=` the version asked, `revenu=` the one the rabbit is at).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub version: String,
+    pub back: String,
+    pub state: FailureState,
+}
+
+/// The failure file (pure: tested without the file); None without the
+/// version or the version the rabbit is at.
+pub fn parse_failure(text: &str) -> Option<Failure> {
+    let value = |key: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let state = match value("etat").as_deref() {
+        Some("rien-installe") => FailureState::NothingInstalled,
+        Some("base-refusee") => FailureState::DatabaseRefused,
+        Some("retour-en-attente") => FailureState::BackPending,
+        _ => FailureState::WentBack,
+    };
+    Some(Failure {
+        version: value("version")?,
+        back: value("revenu")?,
+        state,
+    })
+}
+
+/// The failure, unless the version installed is already the one that
+/// failed or a later one (installed by hand since, for instance).
+fn current_failure(text: &str, installed: &str) -> Option<Failure> {
+    let failure = parse_failure(text)?;
+    match crate::externes::is_newer(&failure.version, installed) {
+        Some(false) => None,
+        _ => Some(failure),
+    }
+}
+
+async fn failure(app: &App) -> Option<Failure> {
+    let text = tokio::fs::read_to_string(&app.settings.upgrade_failure)
+        .await
+        .ok()?;
+    current_failure(&text, &installed(&app.settings.version_file).await)
+}
+
+/// Said after an upgrade that could not be done, for each [`FailureState`].
+const STAYED: &str = "The upgrade to version %(version)s could not be done: the rabbit stayed at version %(back)s, nothing is lost.";
+const DATABASE_REFUSED: &str = "Version %(version)s does not recognise the database of this rabbit: nothing was installed, the rabbit stayed at version %(back)s.";
+const FAILED: &str = "The upgrade to version %(version)s could not be done: the rabbit went back to version %(back)s, nothing is lost.";
+const BACK_PENDING: &str = "The upgrade to version %(version)s could not be done, and going back to version %(back)s is not finished: it will be done by itself at the next start of the rabbit.";
+/// Said when the upgrade stopped before the checks (steps 1 and 2: the
+/// releases read, the download), with no failure written.
+const NO_INTERNET: &str = "The rabbit could not reach the Internet: check that the router is on and connected, then try again.";
+/// Said while DietPi installs itself.
+const INSTALLING: &str = "Upgrades are possible once the rabbit has finished its installation.";
+
+fn failure_message(lang: Lang, failure: &Failure) -> Html {
+    let msgid = match failure.state {
+        FailureState::NothingInstalled => STAYED,
+        FailureState::DatabaseRefused => DATABASE_REFUSED,
+        FailureState::WentBack => FAILED,
+        FailureState::BackPending => BACK_PENDING,
+    };
+    lang.blocktrans(
+        msgid,
+        [
+            ("version", failure.version.as_str()),
+            ("back", failure.back.as_str()),
+        ],
+    )
+}
+
+/// The failure of the upgrade to `latest`, if that is the last one tried.
+fn failed_for(failure: Option<Failure>, release: Option<&Release>) -> Option<Failure> {
+    let failure = failure?;
+    match release {
+        Some(Release::Known { latest, .. }) if *latest != failure.version => None,
+        _ => Some(failure),
+    }
+}
+
 /// What the System page shows of the upgrade.
 pub struct UpgradeSection {
+    /// DietPi still installing: no check, the button greyed.
+    pub installing: bool,
+    /// The last upgrade, to the version published, could not be done.
+    pub failure: Option<Html>,
+    /// It was refused by the database: the page links to the help.
+    pub database_refused: bool,
     /// The version installed, empty if unknown.
     pub installed: String,
     /// `None` while `nabz-upgrade verifier` runs.
@@ -161,16 +277,37 @@ pub struct UpgradeSection {
     pub log: String,
 }
 
+/// How long ago the last check was: « just now » under a minute (never
+/// « 0 minutes ago »).
+fn checked_ago(lang: Lang, age: Duration) -> Html {
+    if age < Duration::from_secs(60) {
+        return Html(lang.t("just now").to_owned());
+    }
+    let since = timesince(lang, i64::try_from(age.as_secs()).unwrap_or(i64::MAX));
+    lang.blocktrans(
+        "%(last_check_since)s ago",
+        [("last_check_since", since.as_str())],
+    )
+}
+
 pub async fn section(app: &Arc<App>, lang: Lang) -> UpgradeSection {
-    let checked = release_for_page(app).await;
-    let last_check = checked.as_ref().map(|(_, age)| {
-        let since = timesince(lang, i64::try_from(age.as_secs()).unwrap_or(i64::MAX));
-        lang.blocktrans(
-            "%(last_check_since)s ago",
-            [("last_check_since", since.as_str())],
-        )
-    });
+    let installing = app.installing();
+    let checked = if installing {
+        None
+    } else {
+        release_for_page(app).await
+    };
+    let last_check = checked.as_ref().map(|(_, age)| checked_ago(lang, *age));
+    let failure = failed_for(
+        failure(app).await,
+        checked.as_ref().map(|(release, _)| release),
+    );
     UpgradeSection {
+        installing,
+        database_refused: failure
+            .as_ref()
+            .is_some_and(|failure| failure.state == FailureState::DatabaseRefused),
+        failure: failure.map(|failure| failure_message(lang, &failure)),
         installed: installed(&app.settings.version_file).await,
         release: checked.map(|(release, _)| release),
         last_check,
@@ -180,22 +317,33 @@ pub async fn section(app: &Arc<App>, lang: Lang) -> UpgradeSection {
 
 /// GET `/upgrade/status`: the badge of every page (`base.html`). Without
 /// `message`, the badge shows its own translated message.
+/// While DietPi installs itself, `{"status": "installing"}` (nothing asked);
+/// a version whose upgrade could not be done is not `newer` (`failed`).
 pub async fn status(State(app): State<Arc<App>>) -> Response {
+    if app.installing() {
+        return axum::Json(json!({"status": "installing"})).into_response();
+    }
     let (release, _) = release(&app, false).await;
+    let failed = failed_for(failure(&app).await, Some(&release)).is_some();
     let body = match release {
         Release::Known { latest, newer } => json!({
             "status": "ok",
             "installed": installed(&app.settings.version_file).await,
             "latest": latest,
-            "newer": newer,
+            "newer": newer && !failed,
+            "failed": failed,
         }),
         Release::Unknown(message) => json!({"status": "error", "message": message}),
     };
     axum::Json(body).into_response()
 }
 
-/// POST `/upgrade/checknow`: asks again.
+/// POST `/upgrade/checknow`: asks again (not while DietPi installs itself).
 pub async fn check_now(State(app): State<Arc<App>>) -> Response {
+    if app.installing() {
+        let lang = page_lang(&app).await;
+        return json_error(StatusCode::CONFLICT, lang.t(INSTALLING));
+    }
     release(&app, true).await;
     axum::Json(json!({"status": "ok"})).into_response()
 }
@@ -229,6 +377,14 @@ const BACKUP_RUNNING: &str =
 /// How nabz-upgrade starts the last line of its log when it fails
 /// (« Échec à l'étape n : … »).
 const FAILURE_LINE: &str = "Échec";
+
+/// Whether the last line of the log is a failure at step 1 or 2 (the
+/// releases read, the download): the Internet was not reached.
+fn failed_before_checks(last_log_line: &str) -> bool {
+    ["Échec à l'étape 1 :", "Échec à l'étape 2 :"]
+        .iter()
+        .any(|start| last_log_line.starts_with(start))
+}
 
 /// The value of `key` in the output of `systemctl show`, empty if absent.
 fn show_value<'a>(show: &'a str, key: &str) -> &'a str {
@@ -391,7 +547,22 @@ pub async fn progress(State(app): State<Arc<App>>) -> Response {
         UpgradeState::Locked => {
             json!({"status": "error", "message": page_lang(&app).await.t(LOCKED)})
         }
-        UpgradeState::Failed => json!({"status": "error", "message": last_log_line(&app).await}),
+        // Said plainly when nabz-upgrade wrote what happened.
+        UpgradeState::Failed => match failure(&app).await {
+            Some(failure) => json!({
+                "status": "error",
+                "message": failure_message(page_lang(&app).await, &failure).0,
+            }),
+            None => {
+                let line = last_log_line(&app).await;
+                let message = if failed_before_checks(&line) {
+                    page_lang(&app).await.t(NO_INTERNET).to_owned()
+                } else {
+                    line
+                };
+                json!({"status": "error", "message": message})
+            }
+        },
     };
     axum::Json(body).into_response()
 }
@@ -403,6 +574,10 @@ pub async fn start(State(app): State<Arc<App>>) -> Response {
     if app.backups.available_permits() == 0 {
         let lang = page_lang(&app).await;
         return json_error(StatusCode::CONFLICT, lang.t(BACKUP_RUNNING));
+    }
+    if app.installing() {
+        let lang = page_lang(&app).await;
+        return json_error(StatusCode::CONFLICT, lang.t(INSTALLING));
     }
     if matches!(
         state(&app).await,
@@ -663,7 +838,7 @@ mod tests {
         let status = body_json(test.get("/upgrade/status").await?).await?;
         assert_eq!(
             status,
-            json!({"status": "ok", "installed": "0.1.0", "latest": "0.2.0", "newer": true})
+            json!({"status": "ok", "installed": "0.1.0", "latest": "0.2.0", "newer": true, "failed": false})
         );
         // Kept: a tool that would now fail is not asked again.
         tools(directory.path(), "exit 1")?;
@@ -688,6 +863,19 @@ mod tests {
             failed,
             json!({"status": "error", "message": "Échec à l'étape 5 : installation"})
         );
+        // nabz-upgrade noted what happened: said plainly (the page's language).
+        std::fs::write(
+            &test.app.settings.upgrade_failure,
+            "version=0.2.0\nrevenu=0.1.0\n",
+        )?;
+        let failed = body_json(test.get("/upgrade/now").await?).await?;
+        let message = failed["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("0.2.0") && message.contains("0.1.0"),
+            "{failed}"
+        );
+        assert!(message.contains("rien n'est perdu"), "{failed}");
+        std::fs::remove_file(&test.app.settings.upgrade_failure)?;
         std::fs::write(&log, "Mise à jour\n")?;
         let start = test
             .send(test.request("POST", "/upgrade/now")?.body(Body::empty())?)
@@ -874,6 +1062,131 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("id=\"upgrade-start\""), "{body}");
+        Ok(())
+    }
+
+    #[test]
+    fn echec_d_une_mise_a_jour() {
+        assert_eq!(
+            parse_failure("version=1.5.0\nrevenu=1.4.0\ndate=2026-12-11T21:40:00Z\n"),
+            Some(Failure {
+                version: "1.5.0".to_owned(),
+                back: "1.4.0".to_owned(),
+                state: FailureState::WentBack,
+            })
+        );
+        let state = |etat: &str| {
+            parse_failure(&format!("version=1.5.0\nrevenu=1.4.0\netat={etat}\n"))
+                .map(|failure| failure.state)
+        };
+        assert_eq!(state("rien-installe"), Some(FailureState::NothingInstalled));
+        assert_eq!(state("base-refusee"), Some(FailureState::DatabaseRefused));
+        assert_eq!(state("revenu"), Some(FailureState::WentBack));
+        assert_eq!(state("retour-en-attente"), Some(FailureState::BackPending));
+        assert_eq!(parse_failure("version=1.5.0\n"), None);
+        assert_eq!(parse_failure("version=\nrevenu=1.4.0"), None);
+        let failure = || parse_failure("version=1.5.0\nrevenu=1.4.0");
+        // Said for the version that failed, or when the versions are unknown;
+        // not once a newer one is published.
+        assert!(failed_for(failure(), Some(&known("1.5.0", true))).is_some());
+        assert!(failed_for(failure(), None).is_some());
+        assert!(failed_for(failure(), Some(&known("1.5.1", true))).is_none());
+        assert!(failed_for(None, Some(&known("1.5.0", true))).is_none());
+    }
+
+    /// A failure is forgotten once its version, or a later one, is
+    /// installed (by hand, for instance); kept when the version installed
+    /// is unknown.
+    #[test]
+    fn echec_perime_apres_installation() {
+        let text = "version=1.5.0\nrevenu=1.4.0\n";
+        assert!(current_failure(text, "1.4.0").is_some());
+        assert!(current_failure(text, "").is_some());
+        assert!(current_failure(text, "1.5.0").is_none());
+        assert!(current_failure(text, "1.5.1").is_none());
+    }
+
+    #[test]
+    fn echec_avant_les_controles() {
+        assert!(failed_before_checks(
+            "Échec à l'étape 1 : Recherche de la dernière version"
+        ));
+        assert!(failed_before_checks("Échec à l'étape 2 : Téléchargement"));
+        assert!(!failed_before_checks("Échec à l'étape 3 : signature"));
+        assert!(!failed_before_checks("Échec à l'étape 10 : x"));
+        let lang = Lang::of_locale("fr_FR");
+        assert_ne!(lang.t(NO_INTERNET), NO_INTERNET);
+        for msgid in [STAYED, DATABASE_REFUSED, FAILED, BACK_PENDING] {
+            assert!(crate::i18n::has_french(msgid), "{msgid}");
+        }
+    }
+
+    #[test]
+    fn derniere_verification_a_l_instant() {
+        let lang = Lang::of_locale("fr_FR");
+        assert_eq!(checked_ago(lang, Duration::ZERO).0, "à l'instant");
+        assert_eq!(checked_ago(lang, Duration::from_secs(59)).0, "à l'instant");
+        assert!(checked_ago(lang, Duration::from_secs(120)).0.contains('2'));
+    }
+
+    /// While DietPi installs itself: nothing asked, nothing started, the
+    /// badge silent.
+    #[tokio::test]
+    async fn rien_pendant_l_installation_de_dietpi() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let count = directory.path().join("count");
+        tools(
+            directory.path(),
+            &format!(
+                "echo x >> '{}'; echo disponible=0.2.0; echo etat=nouvelle",
+                count.display()
+            ),
+        )?;
+        let stage = directory.path().join(".install_stage");
+        std::fs::write(&stage, "1\n")?;
+        let test = TestApp::new({
+            let stage = stage.clone();
+            let adjust = adjust(directory.path());
+            move |settings: &mut nabweb_settings::Settings| {
+                adjust(settings);
+                settings.install_stage = stage;
+            }
+        })?;
+        assert_eq!(
+            body_json(test.get("/upgrade/status").await?).await?["status"],
+            "installing"
+        );
+        let refused = test
+            .send(test.request("POST", "/upgrade/now")?.body(Body::empty())?)
+            .await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert!(!count.exists());
+        // Installation over: the same nabweb-rs asks again.
+        std::fs::write(&stage, "2\n")?;
+        assert_eq!(
+            body_json(test.get("/upgrade/status").await?).await?["latest"],
+            "0.2.0"
+        );
+        Ok(())
+    }
+
+    /// After an upgrade that could not be done, the same version is no
+    /// longer announced as new.
+    #[tokio::test]
+    async fn version_en_echec_plus_annoncee() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        tools(
+            directory.path(),
+            "echo installee=0.1.0; echo disponible=0.2.0; echo etat=nouvelle",
+        )?;
+        let test = TestApp::new(adjust(directory.path()))?;
+        std::fs::write(
+            &test.app.settings.upgrade_failure,
+            "version=0.2.0\nrevenu=0.1.0\n",
+        )?;
+        let status = body_json(test.get("/upgrade/status").await?).await?;
+        assert_eq!(status["newer"], false, "{status}");
+        assert_eq!(status["failed"], true, "{status}");
         Ok(())
     }
 }

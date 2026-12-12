@@ -163,13 +163,13 @@ impl Info for AirQuality {
         ))
     }
 
-    async fn fetch(&mut self, db: &Client, settings: &Settings) -> Option<usize> {
+    async fn fetch(&mut self, db: &Client, settings: &Settings) -> Result<Option<usize>> {
         let now = Timestamp::now();
         if let Some((cached, until, level)) = &self.cache
             && cached == settings
             && *until > now
         {
-            return Some(*level);
+            return Ok(Some(*level));
         }
         match self.download(settings).await {
             Ok((level, city)) => {
@@ -185,12 +185,9 @@ impl Info for AirQuality {
                 if let Err(error) = result {
                     tracing::warn!(%error, "saving the station");
                 }
-                Some(level)
+                Ok(Some(level))
             }
-            Err(error) => {
-                tracing::warn!(%error, "air quality");
-                None
-            }
+            Err(error) => Err(error.context("air quality")),
         }
     }
 
@@ -244,7 +241,7 @@ mod tests {
     /// (`nabclient::colours`, test `couleurs_de_nabz_acceptees` of
     /// nabd-rs for the literal ones).
     #[test]
-    fn couleurs_acceptees_par_nabd() {
+    fn colours_accepted_by_nabd() {
         for level in 0..3 {
             let animation = animation(level);
             assert_eq!(
@@ -295,6 +292,26 @@ mod tests {
                 .is_none()
         );
         assert!(service.animations(None, &settings("always"))[0].1.is_none());
+    }
+
+    /// Asked offline (the download failed): the rabbit says so, not
+    /// silence.
+    #[test]
+    fn no_data_said_when_asked() {
+        let Ok(service) = AirQuality::new() else {
+            return;
+        };
+        let settings = Settings {
+            index: "aqi".to_owned(),
+            visual: "always".to_owned(),
+            place: None,
+        };
+        assert_eq!(
+            service
+                .message("today", None, &settings)
+                .map(|message| message["body"][0]["audio"].clone()),
+            Some(json!(["nabairqualityd/no-data-error.mp3"]))
+        );
     }
 
     #[test]

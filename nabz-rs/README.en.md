@@ -42,7 +42,7 @@ mode.
   `nabpresenced_config` and `nabpresenced_phone` tables: see `docs/en/accueil.md`; nabz asks
   nabz-bt whether each phone answers, one question at a time, 6 s apart, every phone every 60 s
   ± 15 % whatever its state, gone after 3 misses in a row; a failure is never a departure;
-  greeting after the absence set, outside quiet hours and with a synchronized clock, never for
+  greeting after the absence set, outside quiet hours and with a synchronised clock, never for
   the first state; nothing of a person in the log, no state kept more than 24 h). Telegram and
   MQTT perform the same actions through `src/actions.rs` (sleep, tai chi, mood, dance, weather,
   podcast, shutdown).
@@ -53,6 +53,10 @@ mode.
   of its chapter, table `nabbookd_bookmark` per book and voice of 64 characters at most, pynab
   #121; no bookmark at chapter 1, a bookmark beyond the last chapter is forgotten),
   **nabmastodond** (rabbit marriage via Mastodon).
+- Nostr in the core (`src/nostr_hub/`: one connection to the relays shared by the services, the
+  key of the rabbit, the check of the messages received, NIP-17 and NIP-04) and its first
+  service, the **Warren** (`src/warren/`, Warren row, tables `nabwarrend_*`): see
+  `docs/en/nostr.md` and `docs/en/garenne.md`.
 
 nabz plays the choreographies composed in the Choreographies page of nabweb-rs
 (`nabz-rs/src/choreographies.rs`, on the shared `nabchor` library): it reads
@@ -143,9 +147,10 @@ visible linear steps).
 stopped.
 
 `nabd-rs boot start|stop` replaces pynab's nabboot (`nabboot.py`): at boot
-(`nabboot.service`), Pi system LED off (`ACT` from kernel 6, `led0` before), five magenta
+(`nabboot.service`), the small green LED of the Raspberry Pi off (`ACT` from kernel 6, `led0` before), five magenta
 LEDs, then, if neither `/dev/nfc0` nor `/dev/rfid0` exists, the reader present on the I2C bus
-(st25r391x or cr14, read over SMBus at address 0x50) is enabled in `/boot/config.txt` and the
+(st25r391x or cr14, read over SMBus at address 0x50) is enabled in `config.txt`
+(`/boot/firmware/config.txt` if it exists, Trixie, otherwise `/boot/config.txt`, Raspbian 11) and the
 rabbit reboots (blue LEDs); at shutdown (`nabboot.shutdown`, run by systemd-shutdown), LEDs
 off. A nabd-rs subcommand rather than one more binary: same LED driver (`ws281x-sys`), same
 settings, nothing more to install. Intended difference: when the reader's `dtoverlay=` line is
@@ -173,15 +178,16 @@ workflows of the forge's CI (`ci.yaml` and `release.yaml`).
 ./build.sh clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings
 ./build.sh fmt --all
 ./test-armv6.sh                                         # ARMv6 binaries under qemu-arm -cpu arm1176
-nabweb-rs/test-web.sh                                   # nabweb-rs with PostgreSQL 15 and 13
-nabzctl/test-sauvegarde.sh                              # backup and restoration, PostgreSQL 15 and 13
-./test-garenne.sh                                       # the warren: three rabbits on a local Nostr relay
+nabweb-rs/test-web.sh                                   # nabweb-rs with PostgreSQL 17, 15 and 13
+nabzctl/test-sauvegarde.sh                              # backup and restoration, 17, 15, 13
+./test-garenne.sh                                       # the Warren: three rabbits on a local Nostr relay
 paquet/test-paquet.sh && paquet/test-systemd.sh         # the package, dry, then under a real systemd
 ```
 
-The images of PostgreSQL (15 and 13, that of the rabbit) are pinned by digest in
-`nabweb-rs/test-web.sh` and `nabzctl/test-sauvegarde.sh`, **to be changed together**; their psql
-must know `\restrict` (13.22 and 15.14 at least), with which nabzctl opens a restoration.
+The images of PostgreSQL (17, that of the SD card image under Trixie; 15; 13, that of the
+rabbit under Raspbian 11) are pinned by digest in `nabweb-rs/test-web.sh` and
+`nabzctl/test-sauvegarde.sh`, **to be changed together**; their psql must know `\restrict`
+(13.22, 15.14 and 17.6 at least), with which nabzctl opens a restoration.
 
 `test-armv6.sh` runs the binaries under emulation of the Pi Zero's processor (ARMv6, no
 NEON): startup, Argon2 password, login to nabweb-rs, TLS handshake (ring) against a local
@@ -191,6 +197,9 @@ instruction stops the program there. The CI runs it after the ARMv6 build.
 The Pi Zero W is **ARMv6**: the target is `arm-unknown-linux-musleabihf` (static binary, no
 dependency on the rabbit's glibc). An ARMv7 binary (`armv7-…`, the target of tutorials for
 Pi 3/4) crashes on it with "Illegal instruction". TLS: rustls (no OpenSSL to build).
+
+Test names: one language per file, that of the tests already there (French or English); a test
+of nabz that needs PostgreSQL has `postgres` in its name: `nabweb-rs/test-web.sh` picks them so.
 
 Testing the `nabd-rs` protocol without hardware, on the server (port 10543 free):
 
@@ -218,7 +227,7 @@ permissions, 0755 at most), `settings/<name>` (the settings, `SETTINGS`), and la
 folders saved, size and SHA-256 of every file. When read, in raw mode: long name bounded
 (4 KiB), PAX header, link, folder or device refused, path checked (neither absolute, nor `..`,
 nor `.`, nor control character, 16 levels at most under a known folder), text from the archive
-sanitized before it is shown, decompressed size bounded. `WRITTEN_FOLDERS` is the copy of the
+sanitised before it is shown, decompressed size bounded. `WRITTEN_FOLDERS` is the copy of the
 folders that the end of `installer-paquet.sh` creates with another owner than root; the test
 `dossiers_ecrits_de_l_installation` compares them, and compares those of nabz with the
 `ReadWritePaths` of `nabz.service`.
@@ -332,7 +341,7 @@ changes.
   back), during the clean-up, then `recover` or a new restoration; a witness comment without a
   file; SIGINT during the preparation (given up), SIGTERM, SIGHUP and SIGINT after the swap
   (normal end);
-- `nabzctl/test-sauvegarde.sh`: end to end against PostgreSQL 15 (rule `peer map=nabz` of
+- `nabzctl/test-sauvegarde.sh`: end to end against PostgreSQL 17 and 15 (rule `peer map=nabz` of
   install.sh, the dump played by the user `nabweb`) and 13 (`trust`, as a rabbit installed with
   pynab), reference database of a pynab rabbit migrated; database, files and settings compared;
   cuts and `recover`; the dump of pynab_cli; a dump trapped with dynamic SQL (a fake witness on
@@ -348,19 +357,22 @@ space of the SD card, the time taken on a Pi Zero, Dropbear for `--host`.
 ## Publishing a release, updating the rabbit
 
 The rabbit updates itself from the published and signed releases of the public repository,
-without Python, git or token. The files are in `paquet/`:
+without Python, git or token. The files are in `paquet/` (the SD card image is in `image/`:
+see [image/README.en.md](image/README.en.md)):
 
 | File | Role |
 |---|---|
 | `fabriquer-paquet.sh VERSION` | The archive `nabz-VERSION-armv6.tar.gz` (folder `nabz-VERSION/`: `bin/` the binaries (`nabz-wifi` and `nabzctl` included) and `nabz-upgrade`, `share/nabweb/static`, `share/kws`, `share/nabz-upgrade/signature-versions.pub`, `share/nabz-wifi/` (`bascule.sh` and `nabz-wifi.conf`, the default configuration), `share/applis/resolv.conf` (the public DNS resolvers of the third-party services), `systemd/` the units (`nabz-wifi.service` included, and `nabblockly.service.d/nabz.conf`, the override of NabBlockly's unit for its new folder), `systemd-shutdown/nabboot`, `nginx/nabz`, `applis/` the third-party applications (each folder `nabz-rs/applis/<name>` that has a manifest: manifest and program `nabz-<name>`, their units in `systemd/`), `sbin/` the tools (`nabweb-appli` included, and `nabzctl`, which runs `/opt/nabz/bin/nabzctl`), `sudoers/`, `donnees/` the sounds added since the data archive (`sons-paquet.txt`), the installation scripts, `VERSION`, `SHA256SUMS` of the contents), `nabz-donnees-VERSION.tar.gz` (sounds and choreographies of the repository's `donnees/`, unpacked into `/opt/nabz/donnees` on a new rabbit) and `SHA256SUMS` of both. Reproducible. Fails without the public key (`signature-versions.pub`). The voice command model (`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is optional, as it is absent from the public repository: without it, no `share/kws` in the archive ("paquet sans commandes vocales"), and the update keeps the model already installed on the rabbit. |
-| `installer-paquet.sh` | Installs the contents of an unpacked archive: the sudo rules are checked by visudo first, each file is written next to its destination then renamed into place, `VERSION` last; the volume rule is installed only if `/usr/local/sbin/nabz-volume` is owned by root alone; `/etc/nabz-wifi.conf` (600) only if it does not exist yet, never overwritten. Enables `nabz-upgrade-reprise.service` and `nabzctl-reprise.service`, nothing else: neither nabz-wifi nor the third-party applications, which are installed stopped. First, it **moves the data** still in `/opt/pynab` (rabbits up to 0.1.3) to the data directory `/opt/nabz/donnees`: the `sounds`, `choreographies` and `etat` folders of each `nab*/`, and the whole of `nabblockly`, each with `mv` (atomic, permissions kept). Everything is checked before anything is stopped or moved: same file system, no destination already there (nothing is overwritten), folders to move (NabBlockly included) modifiable only by root and the owner of `/opt/pynab`. Root never walks the folders that nabz and nabweb write (received messages, wishes, episodes, `nabchor/`, `nabtags/`). nabz and nabweb (service and socket) are stopped during the move, and NabBlockly too if it is running; nabweb's socket is started again (`--no-block`) when the script exits, whether it succeeded or not, nabz by the caller, and NabBlockly by a transient unit (`systemd-run … flock /run/nabz-upgrade.lock systemctl start --no-block nabblockly.service`) that waits for the end of the upgrade, 0.1.3 rollback included: it then starts from the right folder. Only the absolute links of NabBlockly's release are rewritten (`find -P -xdev … -exec`), and only if some are left; the sounds and choreographies of the services become root's (as root only); a link that leads nowhere, a link left in place of a data folder (never moved) and `/opt/pynab` still written in NabBlockly are reported in the log, without control characters. When run again, it picks up where it stopped. The Python code stays. It also creates the folders written by nabz and nabweb (the only list of the package, which the `ReadWritePaths` of `nabz.service` and the `WRITTEN_FOLDERS` of nabzctl match, compared by a test). `--liste` lists the paths it replaces or creates, and the data to move at their current location (`/opt/pynab/…`), after checking that `/var/backups` has room to copy them (the backup of a `nabz-upgrade` of 0.1.3 or earlier copies them, and its rollback restores them); `--donnees-pynab` lists the live data still in `/opt/pynab` (for `retrait-python.sh`). |
+| `installer-paquet.sh` | Installs the contents of an unpacked archive: the sudo rules are checked by visudo first, each file is written next to its destination then renamed into place, `VERSION` last; the volume tool `/usr/local/sbin/nabz-volume` (`paquet/nabz-volume`) only if it is missing, the volume rule only if it is owned by root alone; `/etc/nabz-wifi.conf` (600) only if it does not exist yet, never overwritten. Enables `nabz-upgrade-reprise.service` and `nabzctl-reprise.service`, nothing else: neither nabz-wifi nor the third-party applications, which are installed stopped. First, it **moves the data** still in `/opt/pynab` (rabbits up to 0.1.3) to the data directory `/opt/nabz/donnees`: the `sounds`, `choreographies` and `etat` folders of each `nab*/`, and the whole of `nabblockly`, each with `mv` (atomic, permissions kept). Everything is checked before anything is stopped or moved: same file system, no destination already there (nothing is overwritten), folders to move (NabBlockly included) modifiable only by root and the owner of `/opt/pynab`. Root never walks the folders that nabz and nabweb write (received messages, wishes, episodes, `nabchor/`, `nabtags/`). nabz and nabweb (service and socket) are stopped during the move, and NabBlockly too if it is running; nabweb's socket is started again (`--no-block`) when the script exits, whether it succeeded or not, nabz by the caller, and NabBlockly by a transient unit (`systemd-run … flock /run/nabz-upgrade.lock systemctl start --no-block nabblockly.service`) that waits for the end of the upgrade, 0.1.3 rollback included: it then starts from the right folder. Only the absolute links of NabBlockly's release are rewritten (`find -P -xdev … -exec`), and only if some are left; the sounds and choreographies of the services become root's (as root only); a link that leads nowhere, a link left in place of a data folder (never moved) and `/opt/pynab` still written in NabBlockly are reported in the log, without control characters. When run again, it picks up where it stopped. The Python code stays. It also creates the folders written by nabz and nabweb (the only list of the package, which the `ReadWritePaths` of `nabz.service` and the `WRITTEN_FOLDERS` of nabzctl match, compared by a test). `--liste` lists the paths it replaces or creates, and the data to move at their current location (`/opt/pynab/…`), after checking that `/var/backups` has room to copy them (the backup of a `nabz-upgrade` of 0.1.3 or earlier copies them, and its rollback restores them); `--donnees-pynab` lists the live data still in `/opt/pynab` (for `retrait-python.sh`). |
 | `nabz-upgrade` | The update (POSIX sh, as root, run by `nabweb-upgrade.service`): latest release via the API (HTTPS only), comparison with `/opt/nabz/VERSION`, download, **signature** of `SHA256SUMS` checked by the installed `nabweb-rs` and public key (`verify-signature`), archive checksum, archive refused if it contains a link, an absolute path or `..`, checksums of the contents, backup of the current version in `/var/backups/nabz-<old>` (readable by root only; the last two are kept; the data directory `/opt/nabz/donnees` is left out, and the rollback never empties it), installation, `nabweb-rs migrate`, restart of nabd-rs then nabz, nabweb stopped (its socket starts it again on demand), `nginx -t` and reload, then, last, nabz-wifi if it is enabled (never a switch from comitup: see below); then 20 s of monitoring (4 checks): nabd-rs, nabz, nabz-wifi if enabled, and `nabweb.socket` must be active at every check, without any automatic restart (`NRestarts`), and a request to `http://127.0.0.1/` through nginx must get an answer. Otherwise, it rolls back to the backup automatically: the data moved by the installation is first moved back to `/opt/pynab` with `mv` (`ramener`), NabBlockly's links rewritten back, and `tar` never writes in `/opt/pynab`. In practice, the upgrade that follows 0.1.3 is run by the `nabz-upgrade` of 0.1.3, which does not know about the move: its backup copies the listed data, and its rollback (which empties `/opt/nabz`) restores that copy; this script only moves data back when, at boot, it resumes an installation cut off after it was itself put in place. A marker (`/var/lib/nabz/upgrade-en-cours`) covers an interrupted installation (power cut, signal): the backup is restored at the next run or at boot (`nabz-upgrade reprendre`, via `nabz-upgrade-reprise.service`). Only one runs at a time (lock `/run/nabz-upgrade.lock`, root's alone, which `nabzctl restore` and `nabzctl backup` take too). Log: `/var/lib/nabz/nabz-upgrade.log` (outside `/var/log`, which DietPi's RAMlog empties every hour; opened in append mode), ending with "Échec à l'étape n : …" after a failure. `nabz-upgrade verifier` (without root) gives the installed version and the latest published one (Upgrade section of the System page). |
 | `nabz-upgrade-reprise.service` | At boot (without the default dependencies, which made an ordering cycle with `nabweb.socket`; see `test-systemd.sh`), before nginx, the services (nabz-wifi included), their sockets and NabBlockly: recreates `/var/log/nginx` (DietPi's RAMlog) and restores the backup of an interrupted update. Replaces `nabweb-boot.service`. |
-| `signer-version.sh vX.Y.Z` | On the publisher's PC: signs and publishes the CI draft (see "Release signing"). |
+| `signer-version.sh vX.Y.Z` | On the publisher's PC: signs and publishes the CI draft; with `--image`, then signs the SD card image's checksum (see "Release signing"). |
 | `signature-versions.pub` | The releases' public key (Ed25519, PEM), shipped in the archive. |
 | `test-paquet.sh` | The dry run (Docker): version comparison, reproducible archive, update on a throwaway tree with a fake forge (fake `curl`), fake `systemctl`, `nginx`, `visudo`, `psql` and `nabweb-rs verify-signature` (simulated with OpenSSL 3), and a throwaway signing key: signature missing, from another key or of a modified `SHA256SUMS`, installed `nabweb-rs` too old; refused archives (checksum, truncated, wrong version or folder, link, `..`, http address); rollbacks (services down or looping, silent interface, `migrate`, visudo, `nginx -t`); package without the voice command model (the installed model is kept, rollback included); nabz-wifi (files installed, configuration never overwritten, restarted and checked only if enabled, no switch, rollback with or without a previous configuration); installation killed then resumed; SIGTERM; two updates at once; backup rotation; moving the data from a 0.1.3 rabbit whose `nabz-upgrade` is the 0.1.3 one as released (`essais/nabz-upgrade-0.1.3`): owners, permissions and links kept, NabBlockly's links rewritten, rollback by the old and by the new `nabz-upgrade`, power cut then resume by either, half-done move or rollback finished, destination already full (nothing overwritten), data neither copied nor touched by later updates; `retrait-python.sh` and `export-public.sh` dry runs. |
 | `test-systemd.sh [UNIT]` | The run under a real systemd (privileged Debian 11 container, systemd 247 as on the rabbit, image pinned by digest, removed at the end; needs the network): a rabbit at 0.1.3 (units, data in `/opt/pynab`, NabBlockly enabled, fake nginx and binaries), backup and marker as 0.1.3 makes them, real installation (`installer-paquet.sh` from a `fabriquer-paquet.sh` archive), then six times a power cut (`docker kill`) and a boot (`docker start`): resume done, no "ordering cycle" in the journal, no job left, system "running", NabBlockly started from `/opt/pynab`; then an installation followed by the 0.1.3 rollback: NabBlockly started afterwards, in `/opt/pynab`. `UNIT` tries another resume unit: `essais/nabz-upgrade-reprise-0.1.3.service` (the 0.1.3 one) makes it fail. |
-| `install.sh` | Installation of a new rabbit, without Python, from the unpacked archive and the data archive (signature checked by the archive's `nabweb-rs` and key, checksums): system packages (NetworkManager included, installed without being started if missing), kernel drivers, users, key, PostgreSQL ("peer" access), programs, `migrate`, data (in `/opt/nabz/donnees`), services, and nabz-wifi enabled instead of comitup (started immediately if the rabbit is already a Wi-Fi client of NetworkManager, otherwise at reboot; the rabbit's identifier is drawn by nabz-wifi itself). Can be rerun. Not yet tried on a rabbit; what requires the hardware (sound card, drivers, LEDs…) has not been tried. |
+| `install.sh` | Installation of a new rabbit, without Python, from the unpacked archive and the data archive (signature checked by the archive's `nabweb-rs` and key, checksums): system packages (NetworkManager included, installed without being started if missing), kernel drivers, users, key, PostgreSQL ("peer" access), programs, `migrate`, data (in `/opt/nabz/donnees`), services, and nabz-wifi enabled instead of comitup (started immediately if the rabbit is already a Wi-Fi client of NetworkManager, otherwise at reboot; the rabbit's identifier is generated by nabz-wifi itself). Can be rerun. With `--image` (in the chroot of the image build): nothing is started, the signature is not checked again (the build did it), the kernels are those of `/lib/modules`, PostgreSQL is stopped on exit. Not yet tried on a rabbit; what requires the hardware (sound card, drivers, LEDs…) has not been tried. |
+| `nabz-pilotes`, `pilotes.txt` | Under Debian 13 Trixie, the kernel hook (`/etc/kernel/postinst.d` and `header_postinst.d`, installed from `/opt/nabz/share/nabz-pilotes` by `installer-paquet.sh`) that rebuilds the TagTagTag board's drivers for each kernel apt installs, and the list of those drivers, each pinned by commit (also read by `install.sh` and the image build). `--strict`: non-zero exit code on any failure (`install.sh`). |
+| `nabz-cle-secrete` | The interface's secret key (`/etc/pynab/secret_key`), generated if missing: by `install.sh`, or at the first boot of a rabbit flashed with the image. |
 | `retrait-python.sh` | For a rabbit moved from pynab to nabz: to be run from the unpacked archive folder (it uses `installer-paquet.sh --donnees-pynab`, the same rule as the move); refuses if an upgrade is running (same lock), if the database has not been adopted by `nabweb-rs migrate`, if nginx does not serve the static files from `/opt/nabz`, if `/opt/nabz/donnees` is missing, if live data is left in `/opt/pynab` (move not done: upgrade nabz first; or a link in place of a data folder, to sort out by hand) or a link in `/opt/nabz/donnees` points to `/opt/pynab` (checked again just before removing), reports the files in `/etc` that still mention `/opt/pynab`, states what it will remove (Python units, and all of `/opt/pynab`: Python code, `venv`, `venv.avant-main`), asks for confirmation (`--oui` to not ask), keeps the data (`/opt/nabz/donnees`, NabBlockly and its unit included), `comitup-callback.sh` (alone in `/opt/pynab`) as long as comitup is there or `/etc/nabz-wifi.conf` calls it, the database; touches nothing nabz-wifi uses (`/var/lib/comitup`, NetworkManager). To be run by hand, once everything is validated. |
 | `github-release.yml` | The public repository's workflow (`.github/workflows/release.yml`): on a `v*` tag, tests, ARMv6 binaries, archive, GitHub release **as a draft** with the `GITHUB_TOKEN`. |
 
@@ -388,7 +400,8 @@ Each release holds nabz-bt: its binary, its units (`nabz-bt.socket`, `nabz-bt.se
 `/opt/nabz/share/nabz-bt` (`activer-bluetooth.sh` and the udev rule `99-nabz-serial1.rules`).
 The update neither enables nor starts anything, installs no package and touches neither DietPi's
 blacklist nor udev: `activer-bluetooth.sh`, run by hand once, sets Bluetooth up and enables the
-socket (see [docs/en/accueil.md](../docs/en/accueil.md)). A running nabz-bt is stopped before
+socket (see [docs/en/accueil.md](../docs/en/accueil.md)); the SD card image runs it at build
+time (`activer-bluetooth.sh --image`). A running nabz-bt is stopped before
 nabz restarts: its socket starts the new one at the next question, and is started again if it is
 enabled (after a rollback that left it stopped, for instance). A rollback stops socket and
 service before putting the files back, then starts the socket again (`--no-block`) if the
@@ -462,7 +475,11 @@ Then, for each release:
 2. on the PC: `nabz-rs/paquet/signer-version.sh vX.Y.Z` (requires `gh` logged in, OpenSSL 3
    at least, `sha256sum`; `NABZ_CLE_SIGNATURE` points to another key). It downloads the draft,
    checks the checksums, signs, verifies the signature with `signature-versions.pub`, attaches
-   `SHA256SUMS.sig` and publishes the draft. The rabbits then see it.
+   `SHA256SUMS.sig` and publishes the draft. The rabbits then see it;
+3. if the SD card image is built (`github-image.yml`, once enabled): when it is attached to the
+   release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` downloads the image, checks its
+   checksum, signs its `.sha256` and attaches `.sha256.sig` (docs/en/installation.md,
+   "Checking the image").
 
 Changing the key: the new public key must first reach the rabbits in a release signed by the
 old one.

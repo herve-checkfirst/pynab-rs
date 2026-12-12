@@ -290,14 +290,9 @@ async fn send_message(
         .ok_or_else(unexpected)
 }
 
-/// The singleton, created with the defaults of the model.
+/// The singleton, created with the defaults of the database if absent.
 pub async fn ensure(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabmessagesd_config (id, server_url, token, rabbit_name, poll_minutes, last_error) \
-         VALUES (1, '', '', '', 5, '') ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabmessagesd_config").await?;
     Ok(())
 }
 

@@ -6,6 +6,12 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 [f-laurens](https://github.com/f-laurens/pynab)) pour les lapins Nabaztag et Nabaztag:tag
 équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W.
 
+> **Pour commencer.** Téléchargez l'image de carte SD de la dernière version, sur la
+> [page Releases](https://github.com/herve-checkfirst/pynab-rs/releases) (le fichier `nabz-….img.xz`), gravez-la sur une carte
+> micro-SD (avec Raspberry Pi Imager ou balenaEtcher), puis suivez
+> [Installer depuis l'image](docs/installation.md#installer-depuis-limage). La suite de cette page
+> parle de ce qu'il y a dans le lapin et dans le dépôt.
+
 Tout ce qui tourne sur le lapin est réécrit en Rust : les démons, l'interface web de réglage,
 le Wi-Fi, le démarrage, la mise à jour. Plus de Python ni de Django sur le lapin. Il fait la
 même chose qu'avec pynab, avec des commandes vocales par mots-clés et quelques services en plus,
@@ -29,8 +35,8 @@ est la base f-laurens d'origine.
 
 ## Ce qui change par rapport à pynab
 
-- **Interface web protégée par un mot de passe**, changeable depuis la page Système
-  ([docs](docs/interface-web.md)).
+- **Interface web** ouverte sur le réseau de la maison, comme avec pynab ; un mot de passe
+  facultatif la protège, à choisir sur la page Système ([docs](docs/interface-web.md)).
 - **Commandes vocales par mots-clés** (`nabz-kws`, 10 Mo le temps d'une écoute) au lieu de Kaldi
   et Snips (environ 150 Mo, en swap sur le Pi Zero) ([docs](docs/commandes-vocales.md)).
 - **Page Micro** : vérification du micro et recherche du meilleur réglage
@@ -40,7 +46,7 @@ est la base f-laurens d'origine.
   ([docs](docs/podcasts.md)), accueil par le téléphone (Bluetooth) ([docs](docs/accueil.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
 - **Applications tierces** : des programmes qui s'ajoutent au lapin avec leur propre page,
-  protégée par le mot de passe de l'interface, à commencer par un **Sudoku** auquel le lapin joue
+  derrière la même connexion que l'interface, à commencer par un **Sudoku** auquel le lapin joue
   ([docs](docs/applications-tierces.md), [Sudoku](docs/sudoku.md)).
 - **Mises à jour signées** depuis les versions publiées, avec retour arrière automatique et
   reprise après une coupure ([docs](docs/mise-a-jour.md)).
@@ -70,7 +76,7 @@ est la base f-laurens d'origine.
 | `nabz-upgrade` | sh | La mise à jour depuis les versions publiées et signées, avec retour arrière automatique. |
 | `nabzctl` | Rust | Le lapin en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration ([docs](docs/nabzctl.md)). |
 | PostgreSQL | | Les réglages, partagés par `nabweb-rs` (qui écrit) et `nabz` (qui lit). |
-| `nabz-sudoku` | Rust | Le [Sudoku](docs/sudoku.md), première [application tierce](docs/applications-tierces.md) : page sous `/applis/sudoku/`, protégée par le mot de passe de l'interface, sans droits (`DynamicUser`), arrêtée par défaut, démarrée depuis la page Services. |
+| `nabz-sudoku` | Rust | Le [Sudoku](docs/sudoku.md), première [application tierce](docs/applications-tierces.md) : page sous `/applis/sudoku/`, derrière la même connexion que l'interface, sans droits (`DynamicUser`), arrêtée par défaut, démarrée depuis la page Services. |
 | NabBlockly | Erlang | Programmation des chorégraphies par blocs ([dépôt séparé](https://github.com/pguyot/nabblockly), port 8080). |
 
 Quand on enregistre une ligne de réglages, `nabweb-rs` écrit dans PostgreSQL puis envoie
@@ -82,29 +88,41 @@ services.
 | Dossier | Contenu |
 |---|---|
 | `docs/` | La documentation pour les propriétaires de lapins. |
-| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), les applications tierces (`applis/`) et `paquet/` (archive des versions, installation, mise à jour, retrait de Python). Voir [nabz-rs/README.md](nabz-rs/README.md). |
+| `nabz-rs/` | L'espace de travail Rust (`nabz`, `nabd-rs/`, `kws/`, `nabweb-rs/`, `nabz-wifi/`, `nabchor/`, `nabtags/`, `nabclient/`, `nabzctl/`, `nabweb-settings/`, `ws281x-sys/`), les applications tierces (`applis/`), `paquet/` (archive des versions, installation, mise à jour, retrait de Python) et `image/` (image de carte SD). Voir [nabz-rs/README.md](nabz-rs/README.md). |
 | `donnees/` | Les sons et chorégraphies des services (`donnees/<service>/sounds`, `donnees/<service>/choreographies`), installés dans le dossier des données du lapin, `/opt/nabz/donnees/<service>/` (lus par `nabd-rs`, `nabz` et `nabweb-rs`). |
 | `nabz-voix/` | Le serveur de messages (Python, Docker) : il transforme les textes en parole pour le service Messages. Voir [nabz-voix/README.md](nabz-voix/README.md). |
 | `comitup-callback.sh` | Le rappel de comitup (Wi-Fi), gardé sur le lapin tant que comitup est installé ou que `/etc/nabz-wifi.conf` l'appelle ; `nabz-wifi` fait lui-même ce qu'il faisait. |
 | `PROTOCOL.md`, `PROTOCOL.en.md` | Le protocole JSON entre `nabd-rs` et les services. |
 | `pyproject.toml` | La configuration de `ruff` pour le Python qui reste hors du lapin. |
-| `outils/` | Les outils du dépôt : export du dépôt public (`export-public.sh`), génération des sons d'erreur (`sons-erreur.py`). Absent du dépôt public. |
-| `.forgejo/` | La CI de la forge privée (vérification à chaque envoi, versions). Absente du dépôt public, qui a la sienne. |
+| `outils/` | Les outils de l'auteur : export de ce dépôt (`export-public.sh`), génération des sons d'erreur (`sons-erreur.py`). Seulement dans sa copie de travail. |
+| `.forgejo/` | La CI de l'auteur (vérification à chaque envoi, versions), seulement dans sa copie de travail ; `.github/` publie les versions de ce dépôt. |
 
 ## Matériel
 
-Testé sur un Nabaztag:tag avec la carte TagTagTag 2022 (lecteur NFC st25r391x), un
-Pi Zero W et DietPi (Debian 11). Les pilotes de pynab restent nécessaires :
-[son wm8960](https://github.com/pguyot/wm8960/tree/tagtagtag-sound),
-[oreilles](https://github.com/pguyot/tagtagtag-ears),
-[NFC st25r391x](https://github.com/pguyot/st25r391x) (ou [CR14](https://github.com/pguyot/cr14),
-cartes 2019, non testé en Rust). Ils se compilent contre le noyau 5.15 : garder
-`raspberrypi-kernel` et `raspberrypi-kernel-headers` bloqués (`apt-mark hold`).
+Testé sur un Nabaztag:tag avec la carte TagTagTag 2022 (lecteur NFC st25r391x) et un
+Pi Zero W :
+
+- **sous Raspbian 11** (DietPi, Debian 11), avec les pilotes de pguyot :
+  [son wm8960](https://github.com/pguyot/wm8960/tree/tagtagtag-sound),
+  [oreilles](https://github.com/pguyot/tagtagtag-ears),
+  [NFC st25r391x](https://github.com/pguyot/st25r391x) (ou [CR14](https://github.com/pguyot/cr14),
+  cartes 2019, non testé en Rust). Ils se compilent contre le noyau 5.15 : garder
+  `raspberrypi-kernel` et `raspberrypi-kernel-headers` bloqués (`apt-mark hold`) ;
+- **sous Debian 13 Trixie** (l'[image](nabz-rs/image/README.md), noyau 6), avec les forks de
+  [Wulfaz](https://github.com/Wulfaz) portés au noyau 6 (branche `kernel-6.18`) :
+  [wm8960](https://github.com/Wulfaz/wm8960),
+  [tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
+  [st25r391x](https://github.com/Wulfaz/st25r391x) et [cr14](https://github.com/Wulfaz/cr14),
+  épinglés dans [pilotes.txt](nabz-rs/paquet/pilotes.txt) et recompilés à chaque noyau.
 
 La carte Maker Faire 2018 (sans micro ni NFC) n'a pas été testée.
 
 ## Installer, mettre à jour
 
+- **Lapin neuf, depuis l'image** : une carte SD à flasher, DietPi (Debian 13 Trixie) avec nabz
+  installé et les pilotes compilés. Essayée sur un lapin ; restent à vérifier le lecteur NFC, le
+  Bluetooth et le micro. Voir
+  [docs/installation.md](docs/installation.md#installer-depuis-limage).
 - **Lapin neuf** : `install.sh`, dans l'archive d'une version publiée, avec nabz-wifi à la place
   de comitup. Pas encore essayé sur un lapin. Voir [docs/installation.md](docs/installation.md).
 - **Mise à jour** : page « Mise à jour » de l'interface (`nabz-upgrade`), depuis les versions
@@ -154,7 +172,35 @@ garde.
 | `python` | Le fork Python avant le passage en Rust (démons Python, voix). |
 | `release` | La base f-laurens (pynab `fl`), pour suivre l'amont. |
 
+## Remerciements
+
+- **Violet**, qui a créé le Nabaztag, et **Olivier Mével** ([omevel](https://github.com/omevel)),
+  la maman des lapins : sans cette idée et cette tendresse, aucun lapin n'aurait remué les
+  oreilles.
+- **Paul Guyot** ([pguyot](https://github.com/pguyot)) et les contributeurs de
+  [pynab](https://github.com/nabaztag2018/pynab) : pynab, dont nabz est la réécriture ; et, de
+  Paul Guyot, la carte TagTagTag et les pilotes d'origine (son, oreilles, lecteurs NFC et RFID).
+- **[Wulfaz](https://github.com/Wulfaz)** : le portage des pilotes au noyau 6, et
+  [Wulfaz/pynab](https://github.com/Wulfaz/pynab) (branche `trixie`), qui a montré la voie vers
+  Debian 13 ; le crochet `nabz-pilotes` reprend son `pynab-drivers`, et la météo en anglais
+  reprend son classement des ciels.
+- **F. Laurens** ([f-laurens](https://github.com/f-laurens)) : le fork
+  [f-laurens/pynab](https://github.com/f-laurens/pynab) (branche `fl`), base d'origine de nabz ;
+  ses contributions à pynab (PR #434, #441, #443, #444, #445…) ; et
+  [pynab_cli](https://github.com/f-laurens/pynab_cli), dont `nabzctl` reprend les scripts et les
+  paquets de test ([nabz-rs/nabzctl/tests/pynab_cli/](nabz-rs/nabzctl/tests/pynab_cli/README.md)).
+- **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)) : le système de
+  l'image.
+- Et, crédités là où ils servent : le pilote des LED
+  [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) (BSD), la crate
+  [nostr](https://github.com/rust-nostr/nostr) (MIT) et la liste française de
+  [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039/french.txt) (MIT) pour la
+  [Garenne](docs/garenne.md#crédits), la configuration du point d'accès de
+  [comitup](https://github.com/davesteele/comitup) (GPL 2 ou plus) pour nabz-wifi.
+
 ## Licence
 
 GPL 3.0, comme pynab ([LICENSE](LICENSE)). Le pilote C des LED (`nabz-rs/ws281x-sys/vendor/`)
-est sous licence BSD ([sa licence](nabz-rs/ws281x-sys/vendor/LICENSE)).
+est sous licence BSD ([sa licence](nabz-rs/ws281x-sys/vendor/LICENSE)). Les pilotes du noyau
+(pguyot, Wulfaz) sont sous licence GPL 2 : ils ne sont pas copiés dans ce dépôt, mais clonés à
+leur commit épinglé à l'installation (voir [l'image](nabz-rs/image/README.md#les-pilotes--merci-à-wulfaz)).

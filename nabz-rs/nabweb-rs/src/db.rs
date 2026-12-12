@@ -3,18 +3,16 @@
 //! shared with nabz and nabd-rs. No ORM: one module per table family, plain
 //! queries.
 //!
-//! Django's singletons (pynab: nabcommon/singleton_model.py) are the row `id = 1`,
-//! created with the defaults of the model on first read (`get_or_create`):
-//! the defaults live in Django's models, not in the database, so they are
-//! repeated here.
+//! Django's singletons (pynab: nabcommon/singleton_model.py) are the row `id = 1`.
+//! Their defaults live in the database (`migrations/0007_settings.sql`),
+//! which creates the row; a card creates it again if it was deleted
+//! ([`singleton`]).
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use tokio::sync::Mutex;
 use tokio_postgres::Client;
-
-use crate::i18n::DEFAULT_LOCALE;
 
 /// One connection, opened on first use and again after it is lost
 /// (PostgreSQL restarted): nabweb-rs serves one person at a time.
@@ -66,23 +64,21 @@ impl Database {
     }
 }
 
-/// Creates a singleton with its defaults if absent: `insert` is an
-/// `INSERT … ON CONFLICT (id) DO NOTHING` without parameters.
-pub async fn singleton(db: &Client, insert: &str) -> Result<()> {
-    db.execute(insert, &[])
-        .await
-        .with_context(|| insert.to_owned())?;
+/// Creates the singleton of `table` with the defaults of the database if
+/// absent. `table` is one of ours, never a user's input.
+pub async fn singleton(db: &Client, table: &str) -> Result<()> {
+    db.execute(
+        &format!("INSERT INTO {table} (id) VALUES (1) ON CONFLICT (id) DO NOTHING"),
+        &[],
+    )
+    .await
+    .with_context(|| format!("{table}: settings row"))?;
     Ok(())
 }
 
 /// Locale of the rabbit (`nabd_config`; pynab: nabd/i18n.py).
 pub async fn locale(db: &Client) -> Result<String> {
-    db.execute(
-        "INSERT INTO nabd_config (id, locale) VALUES (1, $1) ON CONFLICT (id) DO NOTHING",
-        &[&DEFAULT_LOCALE],
-    )
-    .await
-    .context("nabd_config")?;
+    singleton(db, "nabd_config").await?;
     let row = db
         .query_one("SELECT locale FROM nabd_config WHERE id = 1", &[])
         .await

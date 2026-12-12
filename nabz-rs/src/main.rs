@@ -19,6 +19,7 @@ mod http;
 mod messages;
 mod mqtt;
 mod nabd;
+mod nostr_hub;
 mod podcasts;
 mod presence;
 mod services;
@@ -84,10 +85,94 @@ const SUBSCRIPTIONS: &[&str] = &[
     "asr/nabweatherd",
 ];
 
-async fn run() -> Result<()> {
+/// What every service may need; each start gets its own copies.
+#[derive(Clone)]
+struct Shared {
+    db: Arc<tokio_postgres::Client>,
+    nabd: Arc<nabd::Nabd>,
+    state: watch::Receiver<Option<String>>,
+    reload: watch::Receiver<()>,
+    /// The Nostr hub: shared by every service that speaks Nostr (the warren),
+    /// no connection until one asks for relays.
+    nostr: nostr_hub::Hub,
+}
+
+/// Starts every service, each supervised: one that fails is started again
+/// later (after `pause`, doubled up to `services::RESTART_PAUSE_MAX`), the
+/// others go on (services::supervise).
+fn start_services(
+    shared: Shared,
+    pause: std::time::Duration,
+) -> tokio::task::JoinSet<std::convert::Infallible> {
     use services::info::{self, airquality::AirQuality, weather::Weather};
     use services::random::{self, Kind};
 
+    let mut services = tokio::task::JoinSet::new();
+    let mut start = |name: &'static str, service: fn(Shared) -> services::Service| {
+        let shared = shared.clone();
+        services.spawn(services::supervise(
+            name,
+            move || {
+                let mut shared = shared.clone();
+                // A service (started again) reads its settings first: a
+                // reload asked before is not one for it.
+                shared.reload.mark_unchanged();
+                service(shared)
+            },
+            pause,
+            services::RESTART_PAUSE_MAX,
+        ));
+    };
+    start("telegram", |s| {
+        Box::pin(telegram::run(s.db, s.nabd, s.state, s.reload))
+    });
+    start("MQTT", |s| {
+        Box::pin(mqtt::run(s.db, s.nabd, s.state, s.reload))
+    });
+    start("podcasts", |s| {
+        Box::pin(podcasts::run(s.db, s.nabd, s.reload))
+    });
+    start("messages", |s| {
+        Box::pin(messages::run(s.db, s.nabd, s.reload))
+    });
+    start("birthdays", |s| {
+        Box::pin(birthdays::run(s.db, s.nabd, s.reload))
+    });
+    start("clock", |s| {
+        Box::pin(services::clock::run(s.db, s.nabd, s.state, s.reload))
+    });
+    start("taichi", |s| {
+        Box::pin(random::run(Kind::Taichi, s.db, s.nabd, s.reload))
+    });
+    start("surprises", |s| {
+        Box::pin(random::run(Kind::Surprise, s.db, s.nabd, s.reload))
+    });
+    start("radio, webhook and IFTTT", |s| {
+        Box::pin(services::tags::run(s.db, s.nabd))
+    });
+    start("magic 8 ball", |s| {
+        Box::pin(services::interactive::eightball(s.db, s.reload))
+    });
+    start("books", |s| Box::pin(services::interactive::books(s.db)));
+    start("mastodon", |s| {
+        Box::pin(services::mastodon::run(s.db, s.reload))
+    });
+    start("warren", |s| {
+        Box::pin(warren::run(s.db, s.nabd, s.nostr, s.reload))
+    });
+    start("welcome by phone", |s| {
+        Box::pin(presence::run(s.db, s.nabd, s.reload))
+    });
+    start("air quality", |s| {
+        Box::pin(async move { info::run(AirQuality::new()?, s.db, s.nabd, s.reload).await })
+    });
+    start("weather", |s| {
+        Box::pin(async move { info::run(Weather::new()?, s.db, s.nabd, s.reload).await })
+    });
+    services
+}
+
+async fn run() -> Result<()> {
     // First of all: the settings cards may ask for a reload (SIGUSR1, sent by
     // systemctl kill) while nabz is still connecting; the default action
     // would kill it.
@@ -97,136 +182,18 @@ async fn run() -> Result<()> {
     let (nabd, nabd_state, nabd_reader) = nabd::Nabd::connect(nabd::ADDRESS, SUBSCRIPTIONS).await?;
     let nabd = Arc::new(nabd);
     let (reload_sender, reload) = watch::channel(());
+    tokio::spawn(services::clock::watch_synchronization());
 
-    let mut services = tokio::task::JoinSet::new();
-    let mut start =
-        |name: &'static str,
-         service: std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>| {
-            services.spawn(async move { (name, service.await) });
-        };
-    start(
-        "telegram",
-        Box::pin(telegram::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            nabd_state.clone(),
-            reload.clone(),
-        )),
-    );
-    start(
-        "MQTT",
-        Box::pin(mqtt::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            nabd_state.clone(),
-            reload.clone(),
-        )),
-    );
-    start(
-        "podcasts",
-        Box::pin(podcasts::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "messages",
-        Box::pin(messages::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "birthdays",
-        Box::pin(birthdays::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "clock",
-        Box::pin(services::clock::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            nabd_state,
-            reload.clone(),
-        )),
-    );
-    start(
-        "taichi",
-        Box::pin(random::run(
-            Kind::Taichi,
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "surprises",
-        Box::pin(random::run(
-            Kind::Surprise,
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "radio, webhook and IFTTT",
-        Box::pin(services::tags::run(Arc::clone(&db), Arc::clone(&nabd))),
-    );
-    start(
-        "magic 8 ball",
-        Box::pin(services::interactive::eightball(
-            Arc::clone(&db),
-            reload.clone(),
-        )),
-    );
-    start(
-        "books",
-        Box::pin(services::interactive::books(Arc::clone(&db))),
-    );
-    start(
-        "mastodon",
-        Box::pin(services::mastodon::run(Arc::clone(&db), reload.clone())),
-    );
-    start(
-        "warren",
-        Box::pin(warren::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "welcome by phone",
-        Box::pin(presence::run(
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "air quality",
-        Box::pin(info::run(
-            AirQuality::new()?,
-            Arc::clone(&db),
-            Arc::clone(&nabd),
-            reload.clone(),
-        )),
-    );
-    start(
-        "weather",
-        Box::pin(info::run(
-            Weather::new()?,
-            Arc::clone(&db),
-            Arc::clone(&nabd),
+    let mut services = start_services(
+        Shared {
+            db,
+            nabd,
+            state: nabd_state,
             reload,
-        )),
+            nostr: nostr_hub::Hub::new()?,
+        },
+        services::RESTART_PAUSE,
     );
-
     info!(
         version = env!("CARGO_PKG_VERSION"),
         services = services.len(),
@@ -240,12 +207,8 @@ async fn run() -> Result<()> {
     };
     tokio::select! {
         Some(ended) = services.join_next() => {
-            // A service never ends by itself: an error (systemd restarts us).
-            let (name, result) = ended.context("a service panicked")?;
-            match result {
-                Ok(()) => bail!("service {name} stopped"),
-                Err(error) => return Err(error.context(format!("service {name} failed"))),
-            }
+            // A supervisor never ends (services::supervise).
+            match ended.context("a service supervisor panicked")? {}
         }
         result = nabd_reader.run() => result?,
         _ = db_task => bail!("PostgreSQL connection lost"),
@@ -288,4 +251,93 @@ async fn check() -> Result<()> {
         .status();
     info!(%status, "HTTPS (rustls): ok");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    use super::*;
+
+    /// The logs of the test, kept to be read.
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if let Ok(mut logs) = self.0.lock() {
+                logs.extend_from_slice(bytes);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A fake nabd on its address: the state "idle" on each connection,
+    /// then whatever nabz sends is read and dropped.
+    async fn fake_nabd() -> Result<()> {
+        let listener = tokio::net::TcpListener::bind(nabd::ADDRESS).await?;
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (reader, mut writer) = stream.into_split();
+                    writer
+                        .write_all(b"{\"type\":\"state\",\"state\":\"idle\"}\n")
+                        .await?;
+                    let mut lines = BufReader::new(reader).lines();
+                    while lines.next_line().await?.is_some() {}
+                    anyhow::Ok(())
+                });
+            }
+        });
+        Ok(())
+    }
+
+    /// The test that was missing (a rabbit installed from the image went
+    /// round in circles: « no weather settings »): on a new database, made
+    /// by the migrations of nabweb-rs alone, every service starts and keeps
+    /// running, none fails.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn every_service_runs_on_a_new_database_postgres() -> Result<()> {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _logging = tracing::subscriber::set_default(subscriber);
+        let db = Arc::new(testdb::scratch_database("nabz_base_neuve").await?);
+        fake_nabd().await?;
+        let (nabd, state, reader) = nabd::Nabd::connect(nabd::ADDRESS, SUBSCRIPTIONS).await?;
+        tokio::spawn(reader.run());
+        let (_reload_sender, reload) = watch::channel(());
+        let mut services = start_services(
+            Shared {
+                db,
+                nabd: Arc::new(nabd),
+                state,
+                reload,
+                nostr: nostr_hub::Hub::new()?,
+            },
+            Duration::from_secs(3600),
+        );
+        assert_eq!(services.len(), 16);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        services.abort_all();
+        let logs = logs
+            .0
+            .lock()
+            .map(|logs| String::from_utf8_lossy(&logs).into_owned())
+            .unwrap_or_default();
+        for failure in ["service failed", "service stopped", "service panicked"] {
+            assert!(!logs.contains(failure), "{logs}");
+        }
+        Ok(())
+    }
 }

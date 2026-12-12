@@ -3,10 +3,12 @@
 # Le protocole de la Garenne
 
 Les messages qu'échangent les lapins de la [Garenne](garenne.md) sur Nostr. Propre à nabz (version
-1 du contenu), implémenté dans `nabz-rs/src/warren/` : `protocol.rs` (messages, enveloppe,
-contrôles), `pairing.rs` (code), `family.rs` (le cœur, sans réseau), `relay.rs` (WebSocket vers
-les relais), `humans.rs` (messages des personnes) ; l'adresse d'un relais et le nombre de lapins
-d'une famille sont dans `nabz-rs/nabpresence/src/warren.rs`, lus de la même façon par la ligne.
+1 du contenu), implémenté dans `nabz-rs/src/warren/` : `protocol.rs` (messages, enveloppe),
+`pairing.rs` (code), `family.rs` (le cœur, sans réseau), `humans.rs` (ce que demandent les
+personnes) ; la connexion aux relais, le contrôle des événements reçus, les messages des personnes
+et la clé du lapin sont au socle Nostr, `nabz-rs/src/nostr_hub/` ([Nostr dans nabz](nostr.md)) ;
+l'adresse d'un relais et le nombre de lapins d'une famille sont dans
+`nabz-rs/nabpresence/src/warren.rs`, lus de la même façon par la ligne.
 
 [Retour au sommaire](README.md)
 
@@ -26,6 +28,18 @@ Tous sont des événements Nostr signés (NIP-01).
 | 20934 | éphémère : **clin d'œil** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
 | 1059 | message d'une personne (NIP-17) | une clé jetable (NIP-59) | `p` du lapin | sceau chiffré |
+| 4 | message d'une personne (NIP-04, Damus), reçu | la personne | `p` du lapin | texte chiffré (NIP-04) |
+| 0 | profil du lapin, publié | le lapin | aucun | `{"name","display_name","about"}` |
+| 10002 | relais du lapin (NIP-65), publié | le lapin | `r` de chaque relais `wss://` | vide |
+| 10050 | relais des messages du lapin (NIP-17), publié | le lapin | `relay` de chaque relais `wss://` | vide |
+
+Les kinds 4, 0, 10002 et 10050 (version à venir, voir [Les versions](versions.md)) ne concernent
+que les personnes et leurs applications : les messages entre lapins ne changent pas, un lapin de
+cette version se marie avec un lapin 1.4.0. Le profil et les listes de relais ne sont publiés que
+si au moins une personne est autorisée (repris, vides, quand il n'y en a plus), republiés à chaque
+connexion à un relais, et de nouveau quand les relais, le nom ou l'heure changent (leur date ne
+fait que croître) ; ils ne nomment ni la famille ni un relais de la maison (`ws://`, adresse
+privée, nom local, même en `wss://`).
 
 Il n'y a **qu'un canal** pour les oreilles et les membres : l'état. Un lapin le publie à chaque
 mouvement de ses oreilles et à chaque changement des membres qu'il connaît ; les relais gardent
@@ -132,27 +146,41 @@ Un événement est pris s'il passe, dans l'ordre (les contrôles bon marché d'a
 3. les doublons (le même événement reçu de plusieurs relais, ou rejoué) ;
 4. l'âge : un clin d'œil ou un appairage daté de moins de 120 s (ou de 30 s dans le futur) ; un
    état, quel que soit son âge, mais pas du futur ;
-5. le débit : 30 événements par minute et par auteur, 256 auteurs par minute au plus ;
-6. un budget global des opérations coûteuses (vérification de signature, déchiffrement) : 120
-   d'un coup, puis 20 par seconde ;
-7. la vérification de l'identifiant et de la signature ;
-8. le contenu (version, valeurs bornées).
+5. le débit : 30 événements par minute et par auteur, 256 auteurs par minute au plus ; les
+   enveloppes des messages des personnes (clé jetable) à part : 60 par minute au plus ;
+6. l'identifiant (un hachage, sans budget) ; une fausse signature déjà vue est refusée sans calcul ;
+7. un budget global des opérations coûteuses (vérification de signature, déchiffrement) : 120
+   d'un coup, puis 20 par seconde, tout le coût d'un événement payé d'un coup **avant** qu'il soit
+   mémorisé (refusé faute de budget, il sera lu d'un autre relais, ou redemandé aux relais 30 s
+   plus tard) ; les enveloppes ne prennent jamais la moitié gardée aux auteurs attendus (membres,
+   code, personnes) : des inconnus ne peuvent pas affamer la famille ;
+8. la signature ;
+9. le contenu (version, valeurs bornées).
 
 Les journaux ne donnent que des raisons de refus, jamais de clé complète, de nom ni de texte.
 
 ## Les messages des personnes
 
 Abonnement aux événements 1059 adressés au lapin (`#p`), datés de deux jours au plus (NIP-59
-recule leur date), 50 au plus, seulement si la liste des personnes n'est pas vide. Déballage :
-enveloppe (NIP-44, clé jetable : un déchiffrement, compté dans le budget), puis le sceau kind 13 :
+recule leur date), 50 au plus, seulement si la liste des personnes n'est pas vide. Une enveloppe
+déjà ouverte (le lapin en garde 512), ou datée de plus de deux jours avant le plus ancien message
+accepté, est refusée sans calcul. Déballage : enveloppe (NIP-44, clé jetable : sa signature et un
+déchiffrement, comptés dans le budget), puis le sceau kind 13 :
 s'il n'est pas signé par une personne de la liste, le message est refusé **avant** de vérifier sa
 signature et de l'ouvrir ; sinon sa signature, puis la rumeur kind 14 non signée, dont l'auteur
 doit être celui du sceau. Le message est pris si la rumeur date de moins de dix minutes et pas
 d'avant le démarrage du service (moins une minute), s'il n'a pas déjà été vu, et dans la limite de
 6 messages par minute et par personne. `/oreilles G D` (ou `/ears G D`) bouge les oreilles ; tout
 autre texte fait un clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un
-texte après l'autre, 4 en attente au plus. Le lapin ne répond pas. NIP-04 n'est pas pris en
-charge.
+texte après l'autre, 4 en attente au plus. Le lapin ne répond pas.
+
+NIP-04 (Damus 1.17) : abonnement aux événements 4 adressés au lapin (`#p`), depuis le démarrage
+du service (moins une minute), 50 au plus, sans nommer les personnes de la liste. Un message d'un
+auteur hors de la liste est écarté dès son arrivée, avant tout calcul ; sinon : taille, `p` du
+lapin, date, déjà lu, doublons, débit, puis signature et déchiffrement (payés ensemble dans le
+budget), et les mêmes règles que
+NIP-17 (dix minutes, pas d'avant le démarrage, déjà vu, 6 messages par minute et par personne,
+NIP-04 et NIP-17 ensemble).
 
 ## Le transport
 
@@ -166,8 +194,10 @@ puis publications, puis état (une demande attend sa réponse : son abonnement p
 Un message est envoyé à tous les relais connectés ; un clin d'œil perdu n'est pas renvoyé. Sans
 nouvelles d'un relais pendant 150 s (un ping toutes les 60 s), le lapin s'y reconnecte ; une
 connexion perdue est retentée après 2 s, puis le double à chaque échec, jusqu'à 5 minutes, à
-± 20 %. Messages de 80 Kio au plus, 32 en attente au plus. L'authentification des relais (NIP-42)
-n'est pas faite.
+± 20 %. Messages de 80 Kio au plus, 32 en attente au plus : au-delà, ils sont perdus (le relais
+n'attend pas) et les événements stockés sont redemandés 30 s plus tard. Un événement n'est lu que
+pour un abonnement envoyé à ce relais, et s'il correspond à son filtre. L'authentification des
+relais (NIP-42) n'est pas faite.
 
 ## Ce que voient les relais
 
@@ -175,7 +205,10 @@ Le contenu est chiffré, pas les métadonnées : les tags `p` (qui écrit à qui
 kinds 10934, 20934 et 20935 sont propres à nabz (un relais sait qu'il s'agit de lapins), la date
 et la taille de chaque événement montrent l'activité (une oreille bougée, un clin d'œil), et
 l'état remplaçable de chaque lapin reste stocké, avec la liste de ses destinataires. Le relais
-voit aussi l'adresse IP du lapin.
+voit aussi l'adresse IP du lapin. Un message NIP-04 montre son auteur en clair (NIP-17 le cache) ;
+l'abonnement NIP-04 du lapin ne nomme personne : un relais ne voit que les personnes qui écrivent
+vraiment au lapin, là où elles écrivent. Le profil et les listes de relais sont publics, tant
+qu'une personne est autorisée.
 
 ## Les essais
 

@@ -111,6 +111,23 @@ de l'auteur : voir
 [nabz-rs/README.md](../nabz-rs/README.md), « Signature des versions ». Un lapin refuse une
 version non signée, ou signée par une autre clé que celle qu'il a.
 
+### Fabriquer l'image de carte SD
+
+```sh
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.5.0          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
+```
+
+Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
+`nabz-1.5.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi pour
+Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
+compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker,
+dans un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
+`--emulation` enregistre l'émulation ARM dans `binfmt_misc` de la machine, le temps qu'elle
+reste allumée. L'image se fabrique à partir de la 1.5. Comptez trois quarts d'heure et
+8 Gio libres. Le détail (étapes, vérifications,
+épingles, mise à jour de l'image de DietPi) : [nabz-rs/image/README.md](../nabz-rs/image/README.md).
+
 ### Ce que fait la CI
 
 À chaque envoi : format, clippy pour la cible ARMv6, tests sur x86_64, compilation ARMv6, essai
@@ -118,7 +135,10 @@ sous qemu, et `ruff check` pour le peu de Python qui reste dans le dépôt (scri
 entraînement du modèle, outils ; Django l'a quitté après la 0.1.3). Sur une étiquette
 `vX.Y.Z` du dépôt public, le workflow de publication (`nabz-rs/paquet/github-release.yml`, placé
 en `.github/workflows/release.yml`) refait les tests, compile, fabrique l'archive et crée une
-release en brouillon ; la signature se fait ensuite hors de la CI.
+release en brouillon ; la signature se fait ensuite hors de la CI. Proposé, pas encore
+activé : `nabz-rs/image/github-image.yml` (`.github/workflows/image.yml`), qui fabrique l'image
+de carte SD d'une version quand elle est publiée (signée), et la joint à sa release ; sa somme
+est ensuite signée hors de la CI (`signer-version.sh --image`).
 
 ## ARMv7 : Raspberry Pi Zero 2 W, Pi 3 et Pi 4 en 32 bits
 

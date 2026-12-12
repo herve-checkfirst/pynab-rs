@@ -21,7 +21,8 @@ available memory).
 - **No more Python on the rabbit.** The eighteen services (eleven from pynab, seven added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
-- **A password-protected web interface**, with a password you can change from the **System** page.
+- **An open web interface, as with pynab**, which an optional password set on the **System**
+  page can protect.
 - **Lightweight voice commands**: a closed list of keywords recognised on the rabbit itself,
   instead of pynab's sentence recognition, which is too heavy for the Pi Zero.
 - **A choreography generator**: a timeline of the LEDs and ears, an animated preview, and the
@@ -32,7 +33,7 @@ available memory).
   podcasts, the welcome by phone, the Warren (families of rabbits that move their ears
   together).
 - **More robust Wi-Fi**: `nabz-wifi` replaces comitup.
-- **Third-party applications**, with their own page behind the password of the interface: the
+- **Third-party applications**, with their own page behind the same login as the interface: the
   first one is a [Sudoku](sudoku.md) the rabbit plays along with.
 - **Signed upgrades**, with an automatic return to the previous version if something goes
   wrong, and recovery after a power cut.
@@ -42,7 +43,7 @@ available memory).
 
 | Feature | In one sentence | Page |
 |---|---|---|
-| Web interface | The rabbit's settings pages, now protected by a password. | [Web interface](interface-web.md) |
+| Web interface | The rabbit's settings pages, open as with pynab, with an optional password. | [Web interface](interface-web.md) |
 | Microphone setup | A step-by-step assistant that checks the microphone and looks for the best setting for voice commands. | [Microphone](micro.md) |
 | NFC tags | The tag applications, including "Shut down the rabbit", and the non-writable tags that the rabbit remembers by their identifier. | [NFC tags](tags-nfc.md) |
 | Interactive books | A book left unfinished resumes at the start of the chapter it was left in. | [NFC tags](tags-nfc.md#interactive-books) |
@@ -57,10 +58,10 @@ available memory).
 | Welcome by phone | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome by phone](accueil.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
 | Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
-| Installation | Install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
+| Installation | Flash the nabz image on an SD card, install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
 | Startup | The LEDs at startup and shutdown, detection of the NFC or RFID reader. | [Startup](demarrage.md) |
 | Sudoku | A sudoku in the browser, which the rabbit plays along with: progress LEDs, ears lowered at a mistake, a dance at the victory, a hint by a press on its head. | [Sudoku](sudoku.md) |
-| Third-party applications | The contract of the programs added to the rabbit with their own page (manifest, units without privileges, password of the interface), and how to install one. | [Third-party applications](applications-tierces.md) |
+| Third-party applications | The contract of the programs added to the rabbit with their own page (manifest, units without privileges, same login as the interface), and how to install one. | [Third-party applications](applications-tierces.md) |
 | nabzctl | The rabbit from the command line, in place of pynab_cli: state, ears, packets of the protocol, services, logs, volume, backup and restoration. | [nabzctl](nabzctl.md) |
 | Building | Build the programs yourself, for the Pi Zero W (ARMv6) and beyond. | [Building](compilation.md) |
 
@@ -122,3 +123,5 @@ from Django").
   get married and move their ears together, shared with pynab.
 - [The Warren protocol](protocole-garenne.md): the Nostr messages the rabbits of a family
   exchange, specific to nabz.
+- [Nostr in nabz](nostr.md): the Nostr core shared by the services (relays, key, check of the
+  messages), for whoever writes a service.

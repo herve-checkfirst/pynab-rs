@@ -68,6 +68,10 @@ l'état reste ce qu'il était, et la ligne affiche le problème.
 
 ## Préparer le Bluetooth (une fois)
 
+**Lapin installé depuis l'image de nabz** (voir [Installation](installation.md#installer-depuis-limage)) :
+cette étape est déjà faite, à la fabrication de l'image (`activer-bluetooth.sh --image`) ; rien
+à lancer, passez à [Régler l'accueil](#régler-laccueil).
+
 Sur un lapin sous DietPi, le Bluetooth est coupé : il faut le préparer une fois, à la main.
 **Aucune mise à jour ne le fait** : cela installe des paquets et change le démarrage du système.
 En SSH, en root :

@@ -82,12 +82,7 @@ async fn get_me(app: &App, token: &str) -> Result<Value, String> {
 }
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabtelegramd_config (id, token, bot_username, pairing_code) \
-         VALUES (1, '', '', '') ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabtelegramd_config").await?;
     Ok(())
 }
 
@@ -114,6 +109,9 @@ struct Settings {
     bot: Html,
     accounts: Vec<Account>,
     pairing_code: Option<String>,
+    /// The link that opens the bot with the code (`/start` sent by Start);
+    /// None while the bot's name is not known.
+    pairing_link: Option<String>,
     pairing_help: Html,
     pairing_validity: Html,
 }
@@ -147,10 +145,12 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         });
     }
     let pending = !code.is_empty() && expires.is_some_and(|expires| Timestamp::now() < expires);
-    let link = format!(
-        "https://t.me/{bot_username}?start={}",
-        code.replace('-', "")
-    );
+    let link = (!bot_username.is_empty()).then(|| {
+        format!(
+            "https://t.me/{bot_username}?start={}",
+            code.replace('-', "")
+        )
+    });
     let name = [("name", bot_username.as_str())];
     let settings = Settings {
         csrf_token: card.csrf_token,
@@ -167,12 +167,19 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             )
         },
         accounts,
-        pairing_help: lang.blocktrans(
-            "On the phone, open <a href=\"%(pairing_link)s\" target=\"_blank\" rel=\"noopener noreferrer\">this link</a> \
-             and press Start, or send to @%(name)s:",
-            [("name", bot_username.as_str()), ("pairing_link", link.as_str())],
-        ),
+        pairing_help: if bot_username.is_empty() {
+            Html(
+                lang.t("On the phone of the person, send to the bot:")
+                    .to_owned(),
+            )
+        } else {
+            lang.blocktrans(
+                "On the phone of the person, open the bot in Telegram and press Start; or send to @%(name)s:",
+                name,
+            )
+        },
         pairing_code: pending.then_some(code),
+        pairing_link: link,
         pairing_validity: lang.blocktrans(
             "Valid %(minutes)s minutes, for one account.",
             [("minutes", PAIRING_MINUTES.to_string().as_str())],
@@ -344,6 +351,18 @@ mod tests {
         )
         .await?;
         assert!(card.contains("@LapinBot</a>"), "{card}");
+        // The bot named once; no account yet: said in the summary, and the
+        // last step at the top, with its button.
+        assert_eq!(card.matches("@LapinBot</a>").count(), 1, "{card}");
+        assert!(
+            card.contains("<span class=\"summary-text\">No account paired</span>"),
+            "{card}"
+        );
+        assert!(
+            card.contains("Last step: pair your Telegram account"),
+            "{card}"
+        );
+        assert_eq!(card.matches("data-action=\"pair\"").count(), 1, "{card}");
         // A token whose bot name is not known: the bot said without it.
         db.execute("UPDATE nabtelegramd_config SET bot_username = ''", &[])
             .await?;
@@ -363,7 +382,19 @@ mod tests {
                 .await?,
         )
         .await?;
-        assert!(card.contains("https://t.me/LapinBot?start="), "{card}");
+        let code = card
+            .split_once("<p class=\"data\">/start ")
+            .and_then(|(_, rest)| rest.split_once("</p>"))
+            .map(|(code, _)| code.to_owned())
+            .ok_or_else(|| anyhow::anyhow!("no code\n{card}"))?;
+        assert!(
+            card.contains(&format!(
+                "<a class=\"btn primary\" href=\"https://t.me/LapinBot?start={}\"",
+                code.replace('-', "")
+            )),
+            "{card}"
+        );
+        assert!(card.contains("Open the bot in Telegram"), "{card}");
         assert!(card.contains("Valid 15 minutes"), "{card}");
         db.execute(
             "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, 'Élise', '2026-03-05 10:00+00')",
@@ -375,6 +406,12 @@ mod tests {
             card.contains("Élise <span class=\"note\">· 5 March 2026</span>"),
             "{card}"
         );
+        // An account: named in the summary, no last step any more.
+        assert!(
+            card.contains("<span class=\"summary-text\">Élise</span>"),
+            "{card}"
+        );
+        assert!(!card.contains("Last step"), "{card}");
         test.post_form("/nabtelegramd/settings", &[("action", "forget")])
             .await?;
         assert!(

@@ -35,6 +35,10 @@ The total length is shown next to the length of a tick; it turns red beyond
 4. Above each column, four buttons: move the step left or right, duplicate it ("+"), delete it
    ("×"). "Add a step" adds an empty one at the end.
    "Start again", then "Erase everything?", goes back to a single empty step.
+   "At random" makes up a choreography: 8 to 16 steps, 5 to 15 seconds, in 2 or 3 colours that
+   go together; click again for another one. If the current choreography was edited,
+   "Replace?" asks first. The title and the name are emptied, so that a saved choreography is
+   never overwritten by mistake.
 
 Whatever a step does not set stays as it was in the previous step: an empty step is a pause.
 

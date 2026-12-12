@@ -28,10 +28,10 @@
             <option value="dark">{{ page.lang.t("Dark") }}</option>
             <option value="psyche">Psyché</option>
           </select>
-          <form method="post" action="/logout">
+          {% if page.password_set %}<form method="post" action="/logout">
             <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
             <button type="submit" class="link-button">{{ page.lang.t("Log out") }}</button>
-          </form>
+          </form>{% endif %}
         </div>
       </header>
       <nav class="menu" aria-label="{{ page.lang.t("Pages") }}">
@@ -47,6 +47,7 @@
         </ul>
       </nav>
       <main>
+        {% if page.installing %}<p class="alert warn" role="status" id="installing-banner" data-ready="{{ page.lang.t("Ready! The rabbit has finished its installation.") }}">{{ page.lang.t("Installation in progress… Do not unplug the rabbit: it is finishing its installation (15 to 20 minutes after the Wi-Fi is chosen). Meanwhile, this page answers, maybe slowly. The rabbit says hello when it is done.") }}</p>{% endif %}
         {% block content %}{% endblock %}
       </main>
     </div>

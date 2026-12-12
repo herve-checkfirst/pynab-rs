@@ -13,7 +13,7 @@ third-party applications are called **applis** (`/opt/nabz/applis`, `/applis/<na
 `nabz-appli-<name>`).
 
 They all follow the contract described here: a manifest, systemd units without privileges, a
-page served by nginx behind the password of the web interface, and a generic row on the
+page served by nginx behind the same login as the web interface, and a generic row on the
 Services page (or Connections for those installed from an address). NabBlockly, which came
 earlier, has not moved to it yet: it keeps its own row (Connections page) and port 8080.
 
@@ -85,8 +85,8 @@ The last row of the **Connections** page, **Install from an address**, installs 
 "not fully installed" row: restarting the rabbit puts the previous version back; it can also be
 uninstalled.
 
-Its page asks for the same password as the interface: without an open session, you land on the
-login page.
+Its page opens as the interface does: freely if the interface has no password, otherwise after
+logging in (without an open session, you land on the login page).
 
 ## The contract
 
@@ -127,7 +127,7 @@ these fields (an unknown field gets the manifest rejected). A page:
 ```json
 {
   "title": {"fr": "Sudoku", "en": "Sudoku"},
-  "description": {"fr": "Des grilles à solution unique…", "en": "Grids with a single solution…"},
+  "description": {"fr": "Des grilles sur trois niveaux…", "en": "Grids on three levels…"},
   "version": "1.0.0"
 }
 ```
@@ -155,7 +155,7 @@ is (without `homepage` nor `web`, optional):
 | Field | Rule |
 |---|---|
 | `title` | Display name, in French (`fr`) and English (`en`), 1 to 40 characters each, no control characters nor invisible formatting characters (Unicode category Cf: zero-width spaces, text direction…). |
-| `description` | One or two sentences, in French and English, 1 to 400 characters each, the same characters refused (no line breaks). |
+| `description` | One or two sentences, in French and English, 1 to 400 characters each, the same characters refused (no line breaks). Short preferably: it also shows in the row of the Services page, where a long one is cut. |
 | `version` | 1 to 20 characters among digits, ASCII letters, `.`, `+`, `-`; for an update from an address, `MAJOR.MINOR.PATCH` (semver) newer than the installed one. For an application of this repository, the version of its crate (a test checks it). |
 | `type` | Optional: `"page"` (without the field, as before 1.2.0) or `"service"`. Installed from an address: `"service"`, required. |
 | `web` | Optional, for a service delivered with nabz only: `true` if it has a web page (its socket, as a page). Refused for a page, which always has one, and for an application installed from an address. |
@@ -544,8 +544,9 @@ On the **Connections** page, the last row, **Install from an address**:
    refused while PostgreSQL trusts every local connection (see
    [PostgreSQL](#postgresql-switching-to-peer)), as is every installation and every start of an
    application installed from an address. Before allowing it: change the rabbit's root password
-   (DietPi's default one) or only accept keys over SSH: a service does not reach SSH, but any
-   other program of the rabbit can. Applications already installed stay, and can
+   (DietPi's default one), System page, section
+   [Advanced access (SSH)](interface-web.md#advanced-access-ssh): a service does not reach SSH,
+   but any other program of the rabbit can. Applications already installed stay, and can
    still be started, stopped, uninstalled. **Forbid installation from an address** puts the
    setting back.
 2. Paste the **address of the publication** (`https://…`, the folder that holds `SHA256SUMS`, or

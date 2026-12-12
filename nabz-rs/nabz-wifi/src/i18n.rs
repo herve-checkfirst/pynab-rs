@@ -50,26 +50,45 @@ impl Lang {
         }
     }
 
-    /// Why an attempt failed.
+    /// Why an attempt failed, in plain words (no « DHCP » nor
+    /// « NetworkManager »: the details are in the log).
     pub fn failure(self, failure: Failure) -> String {
         let french = self == Lang::French;
         let text = match failure {
             Failure::WrongPassword if french => "mot de passe refusé",
             Failure::WrongPassword => "password rejected",
-            Failure::NotFound if french => "réseau introuvable",
-            Failure::NotFound => "network not found",
-            Failure::NoAddress if french => "pas d'adresse IP reçue (DHCP)",
-            Failure::NoAddress => "no IP address received (DHCP)",
+            Failure::NotFound if french => {
+                "réseau introuvable (le lapin ne voit que les réseaux 2,4 GHz : vérifiez que la box en a un)"
+            }
+            Failure::NotFound => {
+                "network not found (the rabbit only sees 2.4 GHz networks: check that the box has one)"
+            }
+            Failure::NoAddress if french => "la box n'a pas donné d'adresse au lapin",
+            Failure::NoAddress => "the box gave the rabbit no address",
             Failure::Timeout if french => "pas de réponse à temps",
             Failure::Timeout => "no answer in time",
-            Failure::Replaced if french => "NetworkManager a choisi un autre réseau",
-            Failure::Replaced => "NetworkManager chose another network",
-            Failure::Internal if french => "erreur de NetworkManager (voir le journal)",
-            Failure::Internal => "NetworkManager error (see the log)",
-            Failure::Other(code) if french => return format!("échec (code {code})"),
-            Failure::Other(code) => return format!("failure (code {code})"),
+            Failure::Replaced if french => "le lapin a rejoint un autre réseau qu'il connaît",
+            Failure::Replaced => "the rabbit joined another network it knows",
+            Failure::Internal | Failure::Other(_) if french => "échec inattendu, réessayez",
+            Failure::Internal | Failure::Other(_) => "unexpected failure, try again",
         };
         text.to_owned()
+    }
+
+    /// The network chosen has no internet (first boot of the image of nabz:
+    /// nabz-attente-reseau forgot it after a few minutes, and wrote its name
+    /// in [`crate::portal::NO_INTERNET`]); `name` empty if unknown.
+    pub fn no_internet(self, name: &str) -> String {
+        match (self, name.is_empty()) {
+            (Lang::French, false) => format!(
+                "Le lapin s'est connecté à {name}, mais n'a pas pu joindre Internet. Vérifiez que la box est bien reliée à Internet, ou choisissez un autre réseau."
+            ),
+            (Lang::French, true) => "Le lapin s'est connecté au réseau choisi, mais n'a pas pu joindre Internet. Vérifiez que la box est bien reliée à Internet, ou choisissez un autre réseau.".to_owned(),
+            (Lang::English, false) => format!(
+                "The rabbit joined {name}, but could not reach the internet. Check that the box is connected to the internet, or choose another network."
+            ),
+            (Lang::English, true) => "The rabbit joined the network chosen, but could not reach the internet. Check that the box is connected to the internet, or choose another network.".to_owned(),
+        }
     }
 
     /// The line of the last attempt: « Dernier essai, Maison : mot de passe
@@ -110,6 +129,7 @@ pub enum FormError {
 pub struct Texts {
     pub title: &'static str,
     pub intro: &'static str,
+    pub band: &'static str,
     pub choose: &'static str,
     pub none_seen: &'static str,
     pub secured: &'static str,
@@ -118,6 +138,7 @@ pub struct Texts {
     pub hidden_help: &'static str,
     pub password: &'static str,
     pub password_help: &'static str,
+    pub show_password: &'static str,
     pub connect: &'static str,
     pub rescan: &'static str,
     pub scan_refused: &'static str,
@@ -125,7 +146,10 @@ pub struct Texts {
     pub trying_title: &'static str,
     pub trying: &'static str,
     pub trying_nose: &'static str,
+    pub trying_leave: &'static str,
+    pub trying_install: &'static str,
     pub trying_then: &'static str,
+    pub trying_other: &'static str,
     pub trying_failure: &'static str,
     pub no_network: &'static str,
     pub invalid_ssid: &'static str,
@@ -137,15 +161,19 @@ pub struct Texts {
 
 const FRENCH: Texts = Texts {
     title: "Wi-Fi du lapin",
-    intro: "Choisissez le réseau Wi-Fi auquel le lapin doit se connecter.",
+    intro: "Choisissez votre box dans la liste, tapez son mot de passe Wi-Fi, puis \
+            Connecter.",
+    band: "Le lapin ne capte que le Wi-Fi 2,4 GHz : une box réglée en 5 GHz seulement \
+           n'apparaît pas dans la liste.",
     choose: "Réseaux visibles",
     none_seen: "Aucun réseau vu.",
     secured: "protégé",
     open: "sans mot de passe",
-    hidden: "Réseau caché (nom à saisir)",
+    hidden: "Ou un réseau absent de la liste (nom à saisir)",
     hidden_help: "Laissez vide pour utiliser le réseau coché.",
     password: "Mot de passe",
     password_help: "Laissez vide pour un réseau sans mot de passe.",
+    show_password: "Afficher le mot de passe",
     connect: "Connecter",
     rescan: "Actualiser la liste",
     scan_refused: "Le lapin ne peut pas chercher les réseaux pendant qu'il est point \
@@ -153,9 +181,13 @@ const FRENCH: Texts = Texts {
     busy: "Le lapin est occupé : réessayez dans quelques secondes.",
     trying_title: "Connexion en cours",
     trying: "Le lapin essaie de se connecter à",
-    trying_nose: "Son nez deviendra vert s'il y arrive.",
-    trying_then: "Reconnectez ce téléphone à votre réseau habituel : l'interface du lapin \
-                  sera à l'adresse http://nabaztag.local/.",
+    trying_nose: "Son nez devient orange pendant l'essai, puis vert s'il y arrive.",
+    trying_leave: "Vous pouvez quitter ce réseau : le téléphone revient de lui-même sur \
+                   votre box.",
+    trying_install: "Au premier démarrage, le lapin s'installe ensuite tout seul (une heure \
+                     environ) : ne le débranchez pas.",
+    trying_then: "Quand il a dit bonjour, ouvrez son interface :",
+    trying_other: "(sinon, l'adresse du lapin dans la liste des appareils de la box)",
     trying_failure: "En cas d'échec, le point d'accès du lapin revient dans une minute \
                      environ : reconnectez-y ce téléphone, le portail dira pourquoi.",
     no_network: "Choisissez un réseau ou saisissez le nom d'un réseau caché.",
@@ -170,15 +202,18 @@ const FRENCH: Texts = Texts {
 
 const ENGLISH: Texts = Texts {
     title: "Rabbit Wi-Fi",
-    intro: "Choose the Wi-Fi network the rabbit should connect to.",
+    intro: "Choose your router in the list, type its Wi-Fi password, then Connect.",
+    band: "The rabbit only receives 2.4 GHz Wi-Fi: a router set to 5 GHz only does not \
+           show in the list.",
     choose: "Visible networks",
     none_seen: "No network seen.",
     secured: "secured",
     open: "no password",
-    hidden: "Hidden network (type its name)",
+    hidden: "Or a network missing from the list (type its name)",
     hidden_help: "Leave empty to use the checked network.",
     password: "Password",
     password_help: "Leave empty for a network without a password.",
+    show_password: "Show the password",
     connect: "Connect",
     rescan: "Refresh the list",
     scan_refused: "The rabbit cannot look for networks while it is an access point: the \
@@ -186,9 +221,13 @@ const ENGLISH: Texts = Texts {
     busy: "The rabbit is busy: try again in a few seconds.",
     trying_title: "Connecting",
     trying: "The rabbit is trying to connect to",
-    trying_nose: "Its nose will turn green if it succeeds.",
-    trying_then: "Reconnect this phone to your usual network: the rabbit's interface will \
-                  be at http://nabaztag.local/.",
+    trying_nose: "Its nose turns orange while it tries, then green if it succeeds.",
+    trying_leave: "You can leave this network: the phone goes back to your router by \
+                   itself.",
+    trying_install: "On its first boot, the rabbit then installs itself (about an hour): do \
+                     not unplug it.",
+    trying_then: "Once it has said hello, open its interface:",
+    trying_other: "(else, the rabbit's address in the router's list of devices)",
     trying_failure: "If it fails, the rabbit's access point comes back in about a minute: \
                      reconnect this phone to it, the portal will tell why.",
     no_network: "Choose a network or type the name of a hidden one.",
@@ -228,18 +267,51 @@ mod tests {
             Lang::French.failure(Failure::WrongPassword),
             "mot de passe refusé"
         );
+        // No code, no jargon.
         assert_eq!(
             Lang::English.failure(Failure::Other(36)),
-            "failure (code 36)"
+            "unexpected failure, try again"
         );
+        for failure in [
+            Failure::WrongPassword,
+            Failure::NotFound,
+            Failure::NoAddress,
+            Failure::Timeout,
+            Failure::Replaced,
+            Failure::Internal,
+            Failure::Other(36),
+        ] {
+            for lang in [Lang::French, Lang::English] {
+                let text = lang.failure(failure);
+                for jargon in ["DHCP", "NetworkManager", "36"] {
+                    assert!(!text.contains(jargon), "{text}");
+                }
+            }
+        }
+        assert!(Lang::French.failure(Failure::NotFound).contains("2,4 GHz"));
+        assert!(Lang::English.failure(Failure::NotFound).contains("2.4 GHz"));
         // The French colon has a space before it, the English one not.
         assert_eq!(
             Lang::French.last_attempt("Maison", Failure::WrongPassword),
             "Dernier essai, Maison : mot de passe refusé"
         );
         assert_eq!(
-            Lang::English.last_attempt("Maison", Failure::NotFound),
-            "Last attempt, Maison: network not found"
+            Lang::English.last_attempt("Maison", Failure::Timeout),
+            "Last attempt, Maison: no answer in time"
+        );
+    }
+
+    #[test]
+    fn no_internet() {
+        assert!(
+            Lang::French
+                .no_internet("Maison")
+                .starts_with("Le lapin s'est connecté à Maison, mais")
+        );
+        assert!(
+            Lang::English
+                .no_internet("")
+                .starts_with("The rabbit joined the network chosen")
         );
     }
 }

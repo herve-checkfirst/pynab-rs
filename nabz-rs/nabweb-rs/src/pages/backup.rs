@@ -437,7 +437,7 @@ mod tests {
     fn with_nabzctl(script: &str) -> anyhow::Result<TestApp> {
         TestApp::new(|settings| {
             let script = format!(
-                "touch '{}'; [ \"$*\" = '/opt/nabz/bin/nabzctl backup -' ] || exit 9; {script}",
+                "[ \"$*\" = '/opt/nabz/bin/nabzctl backup -' ] || exit 9; touch '{}'; {script}",
                 settings.data_dir.join("lance").display()
             );
             settings.sudo = vec!["sh".into(), "-c".into(), script, "sudo".into()];

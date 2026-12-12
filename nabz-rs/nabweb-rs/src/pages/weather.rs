@@ -39,19 +39,9 @@ fn or_empty(value: Option<String>) -> String {
     value.unwrap_or_default()
 }
 
-/// The weather singleton, created with the defaults of the model.
+/// The weather singleton, created with the defaults of the database if absent.
 pub async fn ensure_weather(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabweatherd_config (id, location, location_user_friendly, unit, \
-         weather_animation_type, weather_frequency, next_performance_weather_vocal_flag, \
-         weather_playtime_hour, weather_playtime_min) VALUES (1, \
-         '{\"insee\": \"75056\", \"name\": \"Paris 14\", \"lat\": 48.8331, \"lon\": 2.3264, \
-         \"country\": \"FR\", \"admin\": \"Île-de-France\", \"admin2\": \"75\", \
-         \"postCode\": \"75014\"}', 'Paris 14 - Île-de-France (75) - FR', 1, \
-         'weather_and_rain', 0, 0, 7, 0) ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabweatherd_config").await?;
     Ok(())
 }
 
@@ -315,12 +305,7 @@ struct AirSettings {
 }
 
 async fn ensure_air(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabairqualityd_config (id, index_airquality, visual_airquality) \
-         VALUES (1, 'aqi', 'always') ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabairqualityd_config").await?;
     Ok(())
 }
 

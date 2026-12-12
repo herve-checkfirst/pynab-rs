@@ -1,15 +1,19 @@
-//! The settings of nabweb-rs that nabzctl shares, without input nor
+//! The settings of nabweb-rs that nabzctl shares, without input or
 //! output: the paths of the data, of the secret key and of the password
 //! ([`Settings`]), the database of nabz ([`DATABASE`], [`DATABASE_ROLE`]),
 //! the folders of the third-party applications ([`NABZ_APPLIS_DIR`],
-//! [`ExternalPaths`]) and the tool of the speaker volume ([`volume`]).
+//! [`ExternalPaths`]) and the tool of the speaker volume ([`volume`]). One
+//! reading of files, shared with nabz: the time zone of the rabbit
+//! ([`rabbit_zone`]).
 
 mod external;
 mod settings;
 pub mod volume;
+mod zone;
 
 pub use external::ExternalPaths;
 pub use settings::Settings;
+pub use zone::{TIMEZONE_FILE, rabbit_zone};
 
 /// The third-party applications delivered with nabz, `<name>/`.
 pub const NABZ_APPLIS_DIR: &str = "/opt/nabz/applis";

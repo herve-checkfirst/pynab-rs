@@ -56,11 +56,7 @@ struct Config {
 }
 
 async fn load(db: &Client) -> Result<Config, AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nab8balld_config (id, enabled) VALUES (1, true) ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nab8balld_config").await?;
     let row = db
         .query_one("SELECT enabled FROM nab8balld_config WHERE id = 1", &[])
         .await?;

@@ -7,6 +7,77 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.5.0
+
+**Installing without knowing anything.** A ready SD card image, tried on a real rabbit: write
+it, plug the rabbit in, choose your box from your phone, and that's all.
+
+- **SD card image** `nabz-1.5.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz`: DietPi for Raspberry
+  Pi Zero W on Debian 13 Trixie (kernel 6.18), with nabz installed, the drivers of the TagTagTag
+  board built and Bluetooth prepared, with nothing unique (keys generated on first boot). Built in
+  Docker by `nabz-rs/image/fabriquer-image.sh`, from 1.5 on. See
+  [Installation](installation.md#installing-from-the-image).
+- **First boot**: with no known Wi-Fi, the rabbit opens the access point `Nabaztag-<nnn>`
+  (nabz-wifi) and its portal, where you choose your box. DietPi's installation then goes on by
+  itself, even after a power cut; an animation shows it is working; it reboots once if a new
+  kernel asks for it, and says hello at the end (15 to 20 minutes). Name
+  `nabaztag-<nnn>.local` from the start, country France (Wi-Fi set for France, channels 12 and 13
+  included), Paris time, French, network time kept.
+- **nabblockly in the image**, stopped by default (Connections > nabblockly starts it): built
+  with the Erlang of Trixie, without root rights, its Erlang distribution limited to the rabbit
+  itself.
+- **Nose signs**: red = the access point waits for you to choose your box; orange with a sound =
+  the chosen network has no Internet (after 3 minutes, the rabbit opens its access point again
+  and the portal says why); red with a sound every 30 seconds = the installation failed.
+- **Interface open without a password**, as with pynab. A password can be chosen or removed in
+  the System page (row "Interface password"). The interface only opens at the rabbit's name (in
+  `.local`, or the one the box gives) or at its IP address: a page of another site cannot drive
+  it. An "Installation in progress" banner shows while DietPi installs; pages answer meanwhile,
+  maybe slowly.
+- **SSH off by default.** New **Advanced access (SSH)** section of the System page: enable SSH,
+  choose the password of `root` and `dietpi` (and `pi` on Raspbian 11), paste a public key. None
+  of this is needed to use the rabbit.
+- **Safer, better explained upgrades**: the new version checks the rabbit's database *before*
+  installing (`nabweb-rs migrate --check`, exit code 3 = database refused); after a failure, the
+  page says what really happened ("stayed at", "went back to", going back pending); an Internet
+  outage is no longer taken for a failure; rebuilding the drivers is announced ("preparing the
+  sound, up to 30 minutes, do not unplug"). A power cut during an upgrade is noted on restart.
+- **Bounded logs**: logrotate installed, no more nginx access log; systemd's journal is kept
+  across boots, bounded.
+- **Choreographies**: **At random** button, which makes up a choreography (8 to 16 steps, 5 to
+  15 seconds, 2 or 3 colours that go together). "Replace?" asks first if the current
+  choreography was edited; the title and name are emptied so that a saved choreography is never
+  overwritten.
+- **Clearer Services page**: the same "active" or "stopped" state on every row, "Not configured
+  yet" instead of "Not enrolled" (Messages), shorter Sudoku description. The switches (Magic 8
+  Ball, welcome by phone, Warren, MQTT) stay in the row header, visible without unfolding it.
+- **Telegram**: with no account linked, the row shows "Last step: link your Telegram account";
+  the code comes with an **Open the bot in Telegram** button.
+- **Default settings** of every service from the installation (on a new database, the weather
+  went round in circles), set in the database (migration `0007_settings`). On a new rabbit,
+  messages are fetched every minute. A failing service is restarted later, the others go on.
+- **Weather and air quality**: after a failure (no network yet), new try after 1, 2, 4…
+  minutes. Météo-France's English descriptions are recognised (classes of Wulfaz's pynab fork),
+  as well as « Neige modérée », « Averses de pluie et neige », « Brouillard dense givrant » and
+  « Orage avec grêle ».
+- **Clock**: sleep or wake-up asked by another means (Telegram, MQTT, `nabzctl`, an app) is kept
+  instead of being undone within the minute (as pynab's fix 19a9c78b). Network time is also
+  recognised when DietPi stops timesyncd, without blocking the rabbit. Time zone read from
+  `/etc/localtime` when `/etc/timezone` is missing (Debian 13).
+- **Volume settable on a new rabbit**: the `nabz-volume` tool is shipped.
+- **Debian 13 Trixie**: `install.sh` builds the drivers of [Wulfaz](https://github.com/Wulfaz)'s
+  forks ported to kernel 6 (pinned) for every installed kernel; the `nabz-pilotes` hook rebuilds
+  them for every new kernel. Raspbian 11 does not change. PostgreSQL 17 supported.
+- **Damus** writes to the rabbit: the Warren also takes Damus's NIP-04 direct messages (from
+  allowed people only). The rabbit publishes a profile and its relays; its key shows at the top
+  of the Warren row with a **Copy** button. See [Warren](garenne.md).
+- Internal rework: Nostr moves into a common base of nabz, ready for other services; the Warren
+  is the first. Nothing changes between rabbits: a 1.5.0 rabbit talks with a 1.4.0 rabbit. See
+  [Nostr in nabz](nostr.md).
+- The documentation starts with a "Getting started" box and describes Advanced access (SSH) and
+  the forgotten password. Thanks to Violet and Olivier Mével, to Paul Guyot and pynab's
+  contributors, to Wulfaz and to F. Laurens.
+
 ## 1.4.0
 
 - **Warren** (row of the same name, Services page, Messages category; off by default): rabbits

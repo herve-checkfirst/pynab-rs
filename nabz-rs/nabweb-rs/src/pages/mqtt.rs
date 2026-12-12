@@ -27,11 +27,7 @@ const MAX_BASE_TOPIC: usize = 128;
 const MAX_DISCOVERY_PREFIX: usize = 64;
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
-    db::singleton(
-        db,
-        "INSERT INTO nabmqttd_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
-    )
-    .await?;
+    db::singleton(db, "nabmqttd_config").await?;
     Ok(())
 }
 
@@ -201,7 +197,7 @@ fn checked(form: &HashMap<String, String>) -> Result<Config, &'static str> {
             && !valid_topic(&config.discovery_prefix, MAX_DISCOVERY_PREFIX)
     {
         return Err(
-            "A topic has levels separated by /, without + nor # (the prefix: 64 characters at most).",
+            "A topic has levels separated by /, without + or # (the prefix: 64 characters at most).",
         );
     }
     Ok(config)
