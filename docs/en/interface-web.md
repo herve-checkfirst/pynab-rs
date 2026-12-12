@@ -121,13 +121,14 @@ with a Bluetooth problem, the enrolled messages whose last check failed).
 
 | Page (menu) | Address | Contents |
 |---|---|---|
-| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Put to sleep** or **Wake up**, **Tai chi**, **Surprise**, **Tell the weather**. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, listening to the rabbit's sounds). |
+| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Put to sleep** or **Wake up**, **Tai chi**, **Surprise**, **Tell the weather**. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds). |
 | Services | `/services/` | What the rabbit does by itself, by category: **House** (welcome by phone, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, welcome by phone, Warren), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The radio and the webhook are set tag by tag, on the NFC tags page. |
 | System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), the **state** (name, address, Wi-Fi, system, nabd), the **hardware** (tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation). |
 | Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED, and the links to the documentation and the repository. |
+| History | `/history/` | The Nabaztag from 2003 to today, with its sources (at the bottom of the menu). |
 
 The old addresses still work: `/upgrade/` leads to the Upgrade section of the System page
 (`/system-info/#upgrade`). A service row opens directly from its address, for example
@@ -178,8 +179,19 @@ New or redone pages and settings, each described separately:
 - **Podcasts**: see [Podcasts](podcasts.md).
 - **Welcome by phone**: see [Welcome by phone](accueil.md).
 - **MQTT and Home Assistant**: see [MQTT](mqtt.md).
+- **Bass and treble**: see below.
 - **nabblockly**: see below.
 - **Third-party applications**: see below.
+
+### Bass and treble
+
+**Rabbit** page, **Voice** section, under the volume: two sliders, **Bass** and **Treble**, from
+−6 to +6 dB. At 0 (the starting setting), the sound stays as it is. The setting holds for every
+sound of the rabbit (its sounds, the radio, the podcasts, the choreographies), applies at once,
+even to the sound playing, and stays after a restart. The rabbit's sound card has no tone
+control: nabd-rs filters the sound, at a very low cost on the Pi Zero. Raising the bass or the
+treble first lowers the whole sound by the same amount (up to 6 dB), so that it does not clip:
+turn the volume up if needed.
 
 ## Advanced access (SSH)
 

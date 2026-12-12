@@ -100,8 +100,10 @@ Les lapins d'une famille doivent avoir **au moins un relais en commun**. Trois r
 sont proposés par défaut, choisis après essai : `wss://nos.lol`, `wss://relay.primal.net` et
 `wss://nostr.mom`. La ligne en montre le nombre de connectés ; on peut en retirer ou en ajouter
 (huit au plus, adresse `wss://` ; `ws://`, non chiffré, seulement pour un relais de la maison :
-un nom sans point, en `.local` ou `.lan`, ou une adresse privée). Un relais qui exige une authentification (NIP-42) ne convient
-pas. Un relais perdu est rappelé de lui-même, de plus en plus espacé (jusqu'à 5 minutes).
+un nom sans point, en `.local` ou `.lan`, ou une adresse privée). Un relais qui exige une
+authentification (NIP-42, souvent pour lire les messages privés) convient aussi : le lapin lui
+prouve sa clé, tout seul. Un relais perdu est rappelé de lui-même, de plus en plus espacé (jusqu'à 5
+minutes).
 
 ## Vie privée et sécurité
 

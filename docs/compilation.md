@@ -108,18 +108,18 @@ nabz-rs/paquet/fabriquer-paquet.sh 0.2.0
 Les archives sont reproductibles : mêmes sources, mêmes archives. Une version installable par la
 section Mise à jour de la page Système doit en plus être signée (`SHA256SUMS.sig`) avec la clé
 de l'auteur : voir
-[nabz-rs/README.md](../nabz-rs/README.md), « Signature des versions ». Un lapin refuse une
+[Publier une version](dev/publier.md#signature-des-versions). Un lapin refuse une
 version non signée, ou signée par une autre clé que celle qu'il a.
 
 ### Fabriquer l'image de carte SD
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.5.0          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.6.0          # la version publiée
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
 ```
 
 Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
-`nabz-1.5.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi pour
+`nabz-1.6.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi pour
 Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
 compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker,
 dans un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
@@ -170,8 +170,9 @@ essayé.
 
 ## Pour aller plus loin
 
-- [nabz-rs/README.md](../nabz-rs/README.md) : compiler, tester le protocole sans matériel,
-  déployer à la main, publier une version.
+- [nabz-rs/README.md](../nabz-rs/README.md) : compiler, tester le protocole sans matériel.
+- [La documentation des contributeurs](dev/README.md) : la batterie des essais,
+  l'environnement Docker, déployer à la main, publier une version.
 - [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md) : les tests de l'interface, et
   ceux de nabz, avec une base PostgreSQL (`test-web.sh`).
 - [nabz-rs/kws/README.md](../nabz-rs/kws/README.md) : entraîner un modèle de commandes vocales.

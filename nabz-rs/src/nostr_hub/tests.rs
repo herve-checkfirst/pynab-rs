@@ -519,6 +519,128 @@ async fn relay_cannot_route_to_unknown_subscription() -> Result<()> {
     Ok(())
 }
 
+/// A relay that asks the rabbit to prove its key (NIP-42): it answers with
+/// an event signed by its key, for this relay and this challenge; once the
+/// relay accepts it, the subscription it closed for want of it and the
+/// replaceable event it refused are sent again; the others are not.
+#[tokio::test]
+async fn relay_asking_authentication_is_answered() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    let keys = Keys::generate();
+    hub.set_keys(&keys);
+    let client = hub.client("warren", every());
+    client.subscribe(Subscriptions::from([
+        ("letters".to_owned(), Filter::new().kind(Kind::GiftWrap)),
+        ("states".to_owned(), Filter::new().kind(Kind::from(10934))),
+    ]));
+    let state = EventBuilder::new(Kind::from(10934), "état").finalize(&keys)?;
+    client.publish_replaceable(&state);
+    client.set_relays(vec![relay.url.clone()]);
+    let connection = [
+        relay.next_kind().await?,
+        relay.next_kind().await?,
+        relay.next_kind().await?,
+        relay.next_kind().await?,
+    ];
+    assert_eq!(connection, ['+', 'R', 'R', 'E']);
+    relay.say.send(
+        r#"["CLOSED","warren:letters","auth-required: DMs to their owner only"]"#.to_owned(),
+    )?;
+    relay.say.send(format!(
+        r#"["OK","{}",false,"auth-required: sign in first"]"#,
+        state.id
+    ))?;
+    relay.say.send(r#"["AUTH","défi-42"]"#.to_owned())?;
+    let answer = relay.next().await?;
+    let Ok(ClientMessage::Auth(event)) = ClientMessage::from_json(&answer) else {
+        anyhow::bail!("not an AUTH: {answer}");
+    };
+    event.verify()?;
+    assert_eq!(event.pubkey, keys.public_key());
+    let theirs = nostr::types::RelayUrl::parse(&relay.url.to_string())?;
+    assert!(nostr::nips::nip42::is_valid_auth_event(
+        &event, &theirs, "défi-42"
+    ));
+    relay
+        .say
+        .send(format!(r#"["OK","{}",true,""]"#, event.id))?;
+    let letters = relay.next().await?;
+    assert!(
+        letters.starts_with(r#"["REQ","warren:letters""#),
+        "{letters}"
+    );
+    let again = relay.next().await?;
+    assert!(again.contains(&state.id.to_hex()), "{again}");
+    // Nothing more: the subscription the relay kept is not asked again.
+    let publication = EventBuilder::new(Kind::from(20934), "oreilles").finalize(&keys)?;
+    client.publish(&publication);
+    assert!(relay.next().await?.contains(&publication.id.to_hex()));
+    Ok(())
+}
+
+/// A relay that refuses for lack of authentication after its `OK`: the
+/// subscription is sent again at once, once only.
+#[tokio::test]
+async fn refused_after_the_authentication_is_sent_again() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    let keys = Keys::generate();
+    hub.set_keys(&keys);
+    let client = hub.client("warren", every());
+    client.subscribe(Subscriptions::from([(
+        "letters".to_owned(),
+        Filter::new().kind(Kind::GiftWrap),
+    )]));
+    client.set_relays(vec![relay.url.clone()]);
+    assert_eq!(
+        [relay.next_kind().await?, relay.next_kind().await?],
+        ['+', 'R']
+    );
+    relay.say.send(r#"["AUTH","défi"]"#.to_owned())?;
+    let answer = relay.next().await?;
+    let Ok(ClientMessage::Auth(event)) = ClientMessage::from_json(&answer) else {
+        anyhow::bail!("not an AUTH: {answer}");
+    };
+    relay
+        .say
+        .send(format!(r#"["OK","{}",true,""]"#, event.id))?;
+    let closed = r#"["CLOSED","warren:letters","auth-required: not yet"]"#;
+    relay.say.send(closed.to_owned())?;
+    let letters = relay.next().await?;
+    assert!(
+        letters.starts_with(r#"["REQ","warren:letters""#),
+        "{letters}"
+    );
+    // Refused again: not asked a third time.
+    relay.say.send(closed.to_owned())?;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let publication = EventBuilder::new(Kind::from(20934), "oreilles").finalize(&keys)?;
+    client.publish(&publication);
+    assert!(relay.next().await?.contains(&publication.id.to_hex()));
+    Ok(())
+}
+
+/// Without the key of the rabbit (no service gave it), a challenge is not
+/// answered: the connection goes on.
+#[tokio::test]
+async fn no_key_no_answer() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    let client = hub.client("warren", every());
+    client.set_relays(vec![relay.url.clone()]);
+    assert_eq!(relay.next_kind().await?, '+');
+    relay.say.send(r#"["AUTH","défi"]"#.to_owned())?;
+    let keys = Keys::generate();
+    let publication = EventBuilder::new(Kind::from(20934), "oreilles").finalize(&keys)?;
+    // The challenge read before the publication (one task reads both).
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client.publish(&publication);
+    assert_eq!(relay.next_kind().await?, 'E');
+    assert_eq!(client.connected(), 1);
+    Ok(())
+}
+
 /// A service that does not read loses its events (and is told so); the
 /// other services of the same relay still get theirs.
 #[tokio::test]

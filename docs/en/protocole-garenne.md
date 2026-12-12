@@ -196,7 +196,18 @@ for 150 s (a ping every 60 s), the rabbit reconnects; a lost connection is retri
 twice as long after each failure, up to 5 minutes, ± 20 %. Messages of 80 KiB at most, 32 waiting
 at most: beyond, they are lost (the relay does not wait) and the stored events are asked again
 30 s later. An event is read only for a subscription sent to that relay, and if it matches its
-filter. Relay authentication (NIP-42) is not done.
+filter.
+
+A relay that asks the rabbit to prove its key (NIP-42, `["AUTH", <challenge>]`) gets at once an
+event of kind 22242 signed by the rabbit's key, with the tags `relay` (the address of the
+connection, as it is kept) and `challenge`; four challenges at most per connection, of 256 bytes
+at most. The rabbit answers any relay that asks: it is up to the relay to check that the `relay`
+tag holds its own address. A relay that does not check it could be replayed, by another relay,
+the answer the rabbit gave to that one. Once the authentication is accepted (`OK`), or after 5 s
+without an answer, the subscriptions the relay had closed and the replaceable events it had
+refused for lack of authentication (`auth-required:`) are sent to it again; such a refusal that
+comes later is sent again at once, once only per subscription (never a loop). Another
+publication refused is lost, as with an unreachable relay.
 
 ## What the relays see
 

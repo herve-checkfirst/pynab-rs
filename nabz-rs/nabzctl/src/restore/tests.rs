@@ -20,7 +20,7 @@ const DUMP: &str = "--\n-- PostgreSQL database dump\n--\nCREATE TABLE public.t (
 
 /// The files of the written folders, and one that is not in them (a sound
 /// of a service).
-const WRITTEN: [(&str, &str); 4] = [
+const WRITTEN: [(&str, &str); 5] = [
     (
         "opt/nabz/donnees/nabchor/etat/usages.json",
         "{\"danse\": []}",
@@ -30,6 +30,10 @@ const WRITTEN: [(&str, &str); 4] = [
         "chor",
     ),
     ("opt/nabz/donnees/nabtags/etat/tags.json", "{\"tags\": []}"),
+    (
+        "opt/nabz/donnees/nabtags/etat/tag-names.json",
+        "{\"names\": {}}",
+    ),
     (
         "opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes/Émission du jour/1.mp3",
         "mp3",
@@ -271,6 +275,7 @@ fn sauvegarde_puis_restauration() -> Result<()> {
             "database/pynab.sql",
             "data/nabchor/choreographies/nabchor/danse.chor",
             "data/nabchor/etat/usages.json",
+            "data/nabtags/etat/tag-names.json",
             "data/nabtags/etat/tags.json",
             "data/nabpodcastd/sounds/nabpodcastd/episodes/Émission du jour/1.mp3",
             "settings/secret_key",

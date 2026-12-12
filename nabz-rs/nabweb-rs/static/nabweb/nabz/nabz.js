@@ -876,6 +876,49 @@
     if (test) test.addEventListener('click', function () { playSound({ folder: 'nabsurprised' }, test); });
   }
 
+  // Bass and treble (GET/POST /nabz/tone, whole dB from -6 to 6): the sliders are enabled
+  // once nabd-rs has said the setting; each change is sent 450 ms after the last move. Only
+  // the answer to the last change sent is shown: an older one, arriving late, would move the
+  // sliders back.
+  function setUpTone() {
+    var section = document.getElementById('tone');
+    if (!section) return;
+    var sliders = section.querySelectorAll('input[type="range"]');
+    var show = function (tone) {
+      sliders.forEach(function (slider) {
+        var gain = Number(tone[slider.name]);
+        slider.value = gain;
+        section.querySelector('[data-tone-shown="' + slider.name + '"]').textContent =
+          (gain > 0 ? '+' : '') + gain + ' dB';
+      });
+    };
+    var current = function () {
+      var tone = {};
+      sliders.forEach(function (slider) { tone[slider.name] = parseInt(slider.value, 10); });
+      return tone;
+    };
+    var timer;
+    var sent = 0;
+    request('GET', '/nabz/tone').then(checkedAnswer).then(function (answer) {
+      show(answer);
+      sliders.forEach(function (slider) { slider.disabled = false; });
+    }).catch(function () {
+      section.querySelectorAll('[data-tone-shown]').forEach(function (shown) { shown.textContent = '—'; });
+    });
+    sliders.forEach(function (slider) {
+      slider.addEventListener('input', function () {
+        show(current());
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          var number = ++sent;
+          request('POST', '/nabz/tone', current()).then(checkedAnswer)
+            .then(function (answer) { if (number === sent) show(answer); })
+            .catch(function (failure) { if (number === sent) notify(failure.message, true); });
+        }, 450);
+      });
+    });
+  }
+
   function playSound(body, button) {
     busy(button, true);
     request('POST', '/nabz/sounds/play', body).then(checkedAnswer)
@@ -925,7 +968,8 @@
   // rows of its application (GET <data-url of the application>?data=…&uid=…), then write it:
   // the application turns its rows into the data of the tag (POST to the same address,
   // {"data": …}), and /rfid/write writes tech, uid, picture, app and data. A tag that cannot
-  // be written is remembered by the rabbit instead (/rfid/remember, /rfid/forget). The
+  // be written is remembered by the rabbit instead (/rfid/remember, /rfid/forget), with the
+  // name typed (kept by nabweb-rs only, given back by /rfid/read). The
   // answers of read, write and remember: {"status": "ok" | "timeout" | "error", "message"}.
 
   function setUpTags() {
@@ -999,6 +1043,7 @@
       if (tag.remembered) status += ' – ' + sectionText('remembered');
       section.querySelector('[data-tag-status]').textContent = status;
       form.elements.picture.value = picture ? picture.value : '255';
+      form.elements.name.value = tag.name || '';   // only a remembered tag has one
       appChoice.value = app ? app.value : '255';
       foreignData = tag.support === 'foreign-data';
       locked = Boolean(tag.locked);
@@ -1195,6 +1240,7 @@
     loadCards();
     setUpRabbitPanel();
     setUpVolume();
+    setUpTone();
     setUpSounds();
     setUpTags();
     setUpUpgrade();

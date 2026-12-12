@@ -1,0 +1,7 @@
+{#- The History page, in the frame of the other pages: the text in the language of the
+    interface, written whole in each language (not translated sentence by sentence). #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("History") }}{% endblock %}
+{% block content %}
+  {% if page.lang.code() == "fr" %}{% include "history/fr.html" %}{% else %}{% include "history/en.html" %}{% endif %}
+{% endblock %}

@@ -38,8 +38,14 @@ In addition to pynab's:
 The "Shut down the rabbit" tag does the same as the buttons of the System page or
 a triple click on the head button. It is not acted on during the minute following the start of
 the services program (when the rabbit starts, or after an upgrade): a tag left on the nose
-does not shut it down, nor make it restart in a
-loop. Wait at least ten seconds after shutdown before unplugging the rabbit.
+does not shut it down, nor make it restart in a loop. Wait at least ten seconds after shutdown
+before unplugging the rabbit.
+
+To find the right tag in the drawer, the **Shut the rabbit down with a tag** section, at the
+bottom of the page, shows the "Shut down the rabbit" tags the rabbit remembers (see
+[below](#tags-that-cannot-be-written)), for each one: its name if it has one, its picture and the
+picture's name, the action (Shut down or Reboot) and its identifier. A written tag is not listed:
+the rabbit keeps no copy of what it writes to a tag.
 
 ## Interactive books
 
@@ -61,7 +67,10 @@ them itself**, by their identifier:
 
 1. Read the tag as usual: the page explains that it cannot be written, and still shows the
    image and the application.
-2. Choose the application and its settings.
+2. Choose the application and its settings. Give it a **name** if you like (optional, 60
+   characters at most), for example "blue key ring, hall drawer": the page shows it when the tag is
+   read again, and in the "Shut the rabbit down with a tag" section. The name is only kept with the
+   next step.
 3. Click **Remember on the rabbit**. There is no need to put the tag back.
 
 Every time the rabbit sees that tag, it acts as if the tag carried that application. The
@@ -74,7 +83,11 @@ away.
 The rabbit remembers 200 tags at most. They are kept in
 `/opt/nabz/donnees/nabtags/etat/tags.json`, with the rabbit's other data, which upgrades do not
 touch (except, once, [moving the data](mise-a-jour.md#moving-the-data) after 0.1.3); a
-remembered tag only works on that rabbit.
+remembered tag only works on that rabbit. The name of a tag stays on the rabbit, in a file of its
+own (`tag-names.json`, beside `tags.json`): it is neither written to the log nor given to the
+services, and it is deleted when the rabbit forgets the tag; the backup (`nabzctl backup`) keeps it
+with the tag. If the rabbit goes back to 1.5, it keeps its remembered tags and ignores their names.
+A written tag has no name: the rabbit keeps no copy of what it writes to a tag.
 
 The technical details are in the `nabz-rs/nabtags` crate and in
 [PROTOCOL.en.md](../../PROTOCOL.en.md) (`rfid_event` packets, `remembered` field).

@@ -59,43 +59,24 @@
           </div>
           <div class="field">
             <select id="tag-picture" name="picture">
-              <option value="30">{{ page.lang.t("NFC Tag Blue") }}</option>
-              <option value="31">{{ page.lang.t("NFC Tag Violet") }}</option>
-              <option value="32">{{ page.lang.t("NFC Tag Red") }}</option>
-              <option value="33">{{ page.lang.t("NFC Tag Orange") }}</option>
+              {%- for option in picture_options %}
+              {%- if let Some((number, name)) = option %}
+              <option value="{{ number }}">{{ page.lang.t(name) }}</option>
+              {%- else %}
               <option disabled>──────────</option>
-              <option value="255">{{ page.lang.t("Unknown") }}</option>
-              <option disabled>──────────</option>
-              <option value="1">{{ page.lang.t("Violet Rabbit") }}</option>
-              <option value="2">{{ page.lang.t("Blue note") }}</option>
-              <option value="3">{{ page.lang.t("Red heart") }}</option>
-              <option value="4">{{ page.lang.t("Orange apple") }}</option>
-              <option value="5">{{ page.lang.t("Orange teacup") }}</option>
-              <option value="6">{{ page.lang.t("Violet rocket") }}</option>
-              <option value="7">{{ page.lang.t("Green cabbage") }}</option>
-              <option value="8">{{ page.lang.t("Blue dog") }}</option>
-              <option value="9">{{ page.lang.t("Red flower") }}</option>
-              <option value="10">{{ page.lang.t("Green snail") }}</option>
-              <option value="11">{{ page.lang.t("Yellow smile") }}</option>
-              <option value="12">{{ page.lang.t("Yellow gift") }}</option>
-              <option value="13">{{ page.lang.t("Green bike") }}</option>
-              <option value="14">{{ page.lang.t("Violet key") }}</option>
-              <option value="15">{{ page.lang.t("Blue can") }}</option>
-              <option disabled>──────────</option>
-              <option value="16">{{ page.lang.t("Dark moderate green") }}</option>
-              <option value="17">{{ page.lang.t("Grayish blue") }}</option>
-              <option value="18">{{ page.lang.t("Vivid orange") }}</option>
-              <option value="19">{{ page.lang.t("Bright yellow") }}</option>
-              <option value="20">{{ page.lang.t("Dark cyan") }}</option>
-              <option value="21">{{ page.lang.t("Vivid pink") }}</option>
-              <option value="22">{{ page.lang.t("Pure yellow") }}</option>
-              <option value="23">{{ page.lang.t("Darker vivid orange") }}</option>
-              <option disabled>──────────</option>
-              <option value="24">{{ page.lang.t("Nanoztag kiwi") }}</option>
-              <option value="25">{{ page.lang.t("Nanoztag azur") }}</option>
-              <option value="26">{{ page.lang.t("Nanoztag black") }}</option>
+              {%- endif %}
+              {%- endfor %}
             </select>
             <img class="picture" src="/static/nabweb/ztamps/255.jpg" data-picture-of="picture" data-picture-src="/static/nabweb/ztamps/{}.jpg" width="64" height="64" alt="">
+          </div>
+        </div>
+        <div class="setting">
+          <div>
+            <label for="tag-name">{{ page.lang.t("Name (optional)") }}</label>
+            <p class="note">{{ page.lang.t("To find the tag again later, for example \"blue key ring, hall drawer\". Only kept if you press Remember on the rabbit.") }}</p>
+          </div>
+          <div class="field">
+            <input type="text" id="tag-name" name="name" maxlength="{{ max_name }}" autocomplete="off" class="grow">
           </div>
         </div>
         <div class="setting">
@@ -137,6 +118,31 @@
   <section class="section" id="shutdown-tag">
     <h2>{{ page.lang.t("Shut the rabbit down with a tag") }}</h2>
     <p class="note intro">{{ page.lang.t("To unplug the rabbit without damaging its SD card, first shut it down with an NFC tag.") }}</p>
+    {%- if shutdown_tags.is_empty() %}
     <p class="note">{{ page.lang.t_html("Above, configure a tag with the application <b>Shut down the rabbit</b> and the action Shut down (or Reboot), then write it. Put on the rabbit's nose, this tag shuts it down cleanly.") }}</p>
+    {%- else %}
+    <p class="note">{{ page.lang.t("Remembered tags that shut the rabbit down or restart it:") }}</p>
+    <ul class="lines" data-shutdown-tags>
+      {%- for tag in shutdown_tags %}
+      <li>
+        {%- if let Some((number, _)) = tag.picture %}
+        <img class="picture" src="/static/nabweb/ztamps/{{ number }}.jpg" width="64" height="64" alt="">
+        {%- endif %}
+        <span class="grow">
+          {%- if !tag.name.is_empty() %}
+          <strong data-tag-name><bdi>{{ tag.name }}</bdi></strong>
+          <span class="note">{{ page.lang.t(tag.action) }}</span>
+          {%- else %}
+          <strong>{{ page.lang.t(tag.action) }}</strong>
+          {%- endif %}
+          {%- if let Some((_, picture)) = tag.picture %}
+          <span class="note">{{ page.lang.t(picture) }}</span>
+          {%- endif %}
+          <span class="note data">{{ page.lang.t("UID") }} {{ tag.uid }}</span>
+        </span>
+      </li>
+      {%- endfor %}
+    </ul>
+    {%- endif %}
   </section>
 {% endblock %}

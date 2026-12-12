@@ -1,0 +1,312 @@
+[English](../en/dev/publier.md) · **Français**
+
+# Publier une version
+
+Pour les mainteneurs : publier une version, ce que contient son paquet, comment le lapin se met
+à jour, et la signature. Les chemins sont ceux du dossier `nabz-rs/`, sauf mention contraire.
+Les gestes à la main sur un lapin (première mise en place de `nabz-upgrade`, PostgreSQL,
+binaires posés un à un) sont dans [Déployer à la main](deployer-a-la-main.md).
+
+[Retour au sommaire](README.md)
+
+## En bref
+
+1. **La version** : le numéro dans le `Cargo.toml` de chaque crate de l'espace de travail (et
+   celui de la racine, `[workspace.package]`), dans `applis/sudoku/Cargo.toml` et son
+   `manifeste.json`, puis `Cargo.lock` (`./build.sh build --workspace` le met à jour) ; un
+   commit à lui. Les exemples de version de la documentation suivent : messages de la mise à jour
+   ([mise-a-jour.md](../mise-a-jour.md)), commande de fabrication de l'image
+   ([compilation.md](../compilation.md)), en français et en anglais.
+2. **Les notes de version** : les écrire dans [docs/versions.md](../versions.md) et
+   [docs/en/versions.md](../en/versions.md), alignées.
+3. **La batterie complète** passe : `nabz-rs/batterie.sh` (voir [La batterie](batterie.md)).
+4. **L'étiquette** `vX.Y.Z` poussée sur le dépôt public : `github-release.yml` crée la release
+   en brouillon, sans corps (voir [Signature des versions](#signature-des-versions)). Y mettre les
+   notes : `gh release edit vX.Y.Z --notes-file …`, jamais un corps vide.
+5. **La signature** : `paquet/signer-version.sh vX.Y.Z`, sur le PC de celui qui publie ; la
+   release est alors publiée, et les lapins la voient.
+6. **L'image de carte SD**, si elle est fabriquée : `paquet/signer-version.sh --image vX.Y.Z`
+   une fois l'image jointe (voir [Fabriquer et tester l'image](image.md)). Puis changer le lien
+   unique vers l'image et le nom de son fichier : [docs/installation.md](../installation.md),
+   « Télécharger l'image », et [README.md](../../README.md) (et leurs versions anglaises).
+
+## Le paquet et la mise à jour
+
+Le lapin se met à jour depuis les versions publiées et signées (releases) du dépôt public, sans
+Python ni git ni jeton. Les fichiers sont dans `paquet/` (l'image de carte SD, elle, dans
+`image/` : voir [image/README.md](../../nabz-rs/image/README.md)) :
+
+### `fabriquer-paquet.sh VERSION`
+
+L'archive `nabz-VERSION-armv6.tar.gz` (dossier `nabz-VERSION/` : `bin/` les binaires (`nabz-wifi` et
+`nabzctl` compris) et `nabz-upgrade`, `share/nabweb/static`, `share/kws`,
+`share/nabz-upgrade/signature-versions.pub`, `share/nabz-wifi/` (`bascule.sh` et `nabz-wifi.conf`,
+la configuration par défaut), `share/applis/resolv.conf` (les résolveurs DNS publics des services
+tiers), `systemd/` les unités (`nabz-wifi.service` comprise, et `nabblockly.service.d/nabz.conf`, la
+surcharge de l'unité de NabBlockly pour son nouveau dossier), `systemd-shutdown/nabboot`,
+`nginx/nabz`, `applis/` les applications tierces (chaque dossier `nabz-rs/applis/<nom>` qui a un
+manifeste : manifeste et programme `nabz-<nom>`, leurs unités dans `systemd/`), `sbin/` les outils
+(dont `nabweb-appli`, et `nabzctl`, qui lance `/opt/nabz/bin/nabzctl`), `sudoers/`, `donnees/` les
+sons ajoutés depuis l'archive des données (`sons-paquet.txt`), les scripts d'installation,
+`VERSION`, `SHA256SUMS` du contenu), `nabz-donnees-VERSION.tar.gz` (sons et chorégraphies du dossier
+`donnees/` du dépôt, déballés dans `/opt/nabz/donnees` sur un lapin neuf) et `SHA256SUMS` des deux.
+Reproductible. Échoue sans la clé publique (`signature-versions.pub`). Le modèle des commandes
+vocales (`kws/modele/kws-v1.onnx` et `.json`, ou le dossier `MODELE_KWS`) est facultatif, car absent
+du dépôt public : sans lui, pas de `share/kws` dans l'archive (« paquet sans commandes vocales »),
+et la mise à jour garde le modèle déjà installé sur le lapin.
+
+### `installer-paquet.sh`
+
+Pose le contenu d'une archive déballée : règles sudo vérifiées par visudo d'abord, chaque fichier
+écrit à côté puis renommé, `VERSION` en dernier ; l'outil du volume `/usr/local/sbin/nabz-volume`
+(`paquet/nabz-volume`) seulement s'il manque, la règle du volume seulement s'il est à root seul ;
+`/etc/nabz-wifi.conf` (600) seulement si elle n'existe pas, jamais écrasée. Active
+`nabz-upgrade-reprise.service` et `nabzctl-reprise.service`, rien d'autre (pas nabz-wifi, ni les
+applications tierces, posées arrêtées). D'abord, **déménage les données** encore dans `/opt/pynab`
+(jusqu'à la 0.1.3) vers le dossier des données `/opt/nabz/donnees` : les dossiers `sounds`,
+`choreographies` et `etat` de chaque `nab*/`, et `nabblockly` en entier, chacun par `mv` (atomique,
+droits gardés). Tout est vérifié avant de rien arrêter ni déplacer : même système de fichiers,
+aucune destination déjà là (rien n'est écrasé), dossiers à déménager (NabBlockly compris)
+modifiables seulement par root et le propriétaire de `/opt/pynab`. Root ne parcourt jamais les
+dossiers que nabz et nabweb écrivent (messages reçus, vœux, épisodes, `nabchor/`, `nabtags/`). nabz
+et nabweb (service et socket) sont arrêtés pendant le déménagement, NabBlockly aussi s'il tourne ;
+la socket de nabweb est relancée (`--no-block`) à la sortie, réussie ou non, nabz par l'appelant, et
+NabBlockly par une unité passagère
+(`systemd-run … flock /run/nabz-upgrade.lock systemctl start --no-block nabblockly.service`) qui
+attend la fin de la mise à jour, retour arrière de la 0.1.3 compris : il part alors du bon dossier.
+Seuls les liens absolus de la release de NabBlockly sont réécrits (`find -P -xdev … -exec`), et
+seulement s'il en reste ; les sons et chorégraphies des services passent à root (en root
+seulement) ; un lien qui ne mène nulle part, un lien laissé à la place d'un dossier de données
+(jamais déplacé) et `/opt/pynab` encore écrit dans NabBlockly sont signalés au journal, sans
+caractères de contrôle. Relancé, il reprend. Le code Python reste. Crée aussi les dossiers écrits
+par nabz et nabweb (seule liste du paquet, à laquelle correspondent les `ReadWritePaths` de
+`nabz.service` et les `WRITTEN_FOLDERS` de nabzctl, comparés par un test). `--liste` donne les
+chemins remplacés ou créés, et les données à déménager à leur ancien endroit (`/opt/pynab/…`), après
+avoir vérifié que `/var/backups` a la place de les copier (la sauvegarde d'un `nabz-upgrade` de la
+0.1.3 ou d'avant les copie, et son retour arrière les remet) ; `--donnees-pynab` donne les données
+vivantes encore dans `/opt/pynab` (pour `retrait-python.sh`).
+
+### `nabz-upgrade`
+
+La mise à jour (POSIX sh, en root, lancée par `nabweb-upgrade.service`) : dernière release par l'API
+(HTTPS seulement), comparaison avec `/opt/nabz/VERSION`, téléchargement, **signature** de
+`SHA256SUMS` vérifiée par le `nabweb-rs` et la clé publique installés (`verify-signature`), somme de
+l'archive, archive refusée si elle contient un lien, un chemin absolu ou `..`, sommes du contenu,
+sauvegarde de la version en place dans `/var/backups/nabz-<ancienne>` (root seul, les deux dernières
+gardées ; sans le dossier des données `/opt/nabz/donnees`, que le retour arrière ne vide jamais),
+installation, `nabweb-rs migrate`, redémarrage de nabd-rs puis nabz, arrêt de nabweb (sa socket le
+relance), `nginx -t` et rechargement, puis, en dernier, nabz-wifi s'il est activé (jamais de bascule
+depuis comitup : voir plus bas) ; puis contrôle pendant 20 s (4 mesures) : nabd-rs, nabz, nabz-wifi
+s'il est activé, et `nabweb.socket` actifs à chaque mesure, aucun redémarrage automatique
+(`NRestarts`), et une requête à `http://127.0.0.1/` à travers nginx qui répond. Sinon, retour
+automatique à la sauvegarde ; les données déménagées par l'installation reviennent d'abord à
+`/opt/pynab` par `mv` (`ramener`), liens de NabBlockly réécrits dans l'autre sens, et `tar` n'écrit
+jamais dans `/opt/pynab`. En pratique, c'est le `nabz-upgrade` de la 0.1.3 qui fait la mise à jour
+suivante : il ne connaît pas le déménagement, sa sauvegarde copie les données listées, et son retour
+arrière (qui vide `/opt/nabz`) remet cette copie ; celui-ci ne ramène des données qu'en reprenant au
+démarrage une installation coupée après sa propre pose. Un témoin (`/var/lib/nabz/upgrade-en-cours`)
+couvre une installation interrompue (coupure, signal) : la sauvegarde est remise au lancement
+suivant ou au démarrage (`nabz-upgrade reprendre`, par `nabz-upgrade-reprise.service`). Une seule à
+la fois (verrou `/run/nabz-upgrade.lock`, à root seul, que `nabzctl restore` et `nabzctl backup`
+prennent aussi). Journal : `/var/lib/nabz/nabz-upgrade.log` (hors de `/var/log`, que le RAMlog de
+DietPi vide chaque heure ; ouvert en ajout), terminé par « Échec à l'étape n : … » après un échec.
+`nabz-upgrade verifier` (sans root) donne la version installée et la dernière publiée (section Mise
+à jour de la page Système).
+
+### `nabz-upgrade-reprise.service`
+
+Au démarrage (sans les dépendances par défaut, qui faisaient un cycle d'ordre avec `nabweb.socket` ;
+voir `test-systemd.sh`), avant nginx, les services (nabz-wifi compris), leurs sockets et
+NabBlockly : recrée `/var/log/nginx` (RAMlog de DietPi) et remet la sauvegarde d'une mise à jour
+interrompue. Remplace `nabweb-boot.service`.
+
+### `signer-version.sh vX.Y.Z`
+
+Sur le PC de celui qui publie : signe et publie le brouillon de la CI ; avec `--image`, signe
+ensuite la somme de l'image de carte SD (voir « Signature des versions »).
+
+### `signature-versions.pub`
+
+La clé publique des versions (Ed25519, PEM), livrée dans l'archive.
+
+### `test-paquet.sh`
+
+L'essai à blanc (Docker) : comparaison des versions, archive reproductible, mise à jour sur une
+arborescence jetable avec une fausse forge (faux `curl`), de faux `systemctl`, `nginx`, `visudo`,
+`psql` et `nabweb-rs verify-signature` (simulé par OpenSSL 3), et une clé de signature jetable :
+signature absente, d'une autre clé ou d'un `SHA256SUMS` changé, `nabweb-rs` installé trop ancien ;
+archives refusées (somme, tronquée, mauvaise version ou dossier, lien, `..`, adresse en http) ;
+retours arrière (services en panne ou en boucle, interface muette, `migrate`, visudo, `nginx -t`) ;
+paquet sans modèle des commandes vocales (le modèle installé est gardé, retour arrière compris) ;
+nabz-wifi (fichiers posés, configuration jamais écrasée, redémarré et contrôlé seulement s'il est
+activé, pas de bascule, retour arrière avec ou sans configuration d'avant) ; installation tuée puis
+reprise ; SIGTERM ; deux mises à jour à la fois ; rotation des sauvegardes ; déménagement des
+données depuis un lapin en 0.1.3 dont le `nabz-upgrade` est celui de la 0.1.3 tel que publié
+(`essais/nabz-upgrade-0.1.3`) : propriétaires, droits et liens gardés, liens de NabBlockly réécrits,
+retour arrière par l'ancien et par le nouveau `nabz-upgrade`, coupure puis reprise par l'un ou
+l'autre, déménagement ou retour à moitié faits finis, destination déjà pleine (rien d'écrasé),
+données ni copiées ni touchées par les mises à jour suivantes ; `retrait-python.sh` et
+`export-public.sh` à blanc.
+
+### `test-systemd.sh [UNITÉ]`
+
+L'essai sous un vrai systemd (conteneur Debian 11 privilégié, systemd 247 comme sur le lapin, image
+épinglée par empreinte, effacée à la fin ; il faut le réseau) : lapin en 0.1.3 (unités, données dans
+`/opt/pynab`, NabBlockly activé, nginx et binaires factices), sauvegarde et témoin comme la 0.1.3,
+vraie installation (`installer-paquet.sh` d'une archive de `fabriquer-paquet.sh`), puis six fois
+coupure (`docker kill`) et démarrage (`docker start`) : reprise faite, aucun « ordering cycle » au
+journal, aucune tâche en attente, système « running », NabBlockly parti de `/opt/pynab` ; puis une
+installation suivie du retour arrière de la 0.1.3 : NabBlockly relancé ensuite, dans `/opt/pynab`.
+`UNITÉ` essaie une autre unité de reprise : `essais/nabz-upgrade-reprise-0.1.3.service` (celle de la
+0.1.3) le fait échouer.
+
+### `install.sh`
+
+L'installation d'un lapin neuf, sans Python, depuis l'archive déballée et celle des données
+(signature vérifiée par le `nabweb-rs` et la clé de l'archive, sommes) : paquets du système
+(NetworkManager compris, installé sans être démarré s'il manque), pilotes du noyau, utilisateurs,
+clé, PostgreSQL (accès « peer »), programmes, `migrate`, données (dans `/opt/nabz/donnees`),
+services, et nabz-wifi activé à la place de comitup (démarré tout de suite si le lapin est déjà
+client Wi-Fi de NetworkManager, sinon au redémarrage ; l'identifiant du lapin est généré par
+nabz-wifi lui-même). Relançable. Avec `--image` (dans le chroot de la fabrication de l'image) : rien
+n'est démarré, la signature n'est pas revérifiée (la fabrication l'a fait), les noyaux sont ceux de
+`/lib/modules`, PostgreSQL est arrêté à la sortie. Essayé sur un vrai lapin par l'image
+(`--image`) ; sans `--image`, sur un lapin déjà en marche, pas encore.
+
+### `nabz-pilotes`, `pilotes.txt`
+
+Sous Debian 13 Trixie, le crochet du noyau (`/etc/kernel/postinst.d` et `header_postinst.d`, posé
+depuis `/opt/nabz/share/nabz-pilotes` par `installer-paquet.sh`) qui recompile les pilotes de la
+carte TagTagTag pour chaque noyau installé par apt, et la liste de ces pilotes, chacun épinglé par
+commit (lue aussi par `install.sh` et la fabrication de l'image). `--strict` : code ≠ 0 au moindre
+échec (`install.sh`).
+
+### `nabz-cle-secrete`
+
+La clé secrète de l'interface (`/etc/pynab/secret_key`), générée si elle manque : par `install.sh`,
+ou au premier démarrage d'un lapin flashé avec l'image.
+
+### `retrait-python.sh`
+
+Pour un lapin passé de pynab à nabz : à lancer depuis le dossier déballé de l'archive (il se sert
+d'`installer-paquet.sh --donnees-pynab`, même règle que le déménagement) ; refuse si une mise à jour
+tourne (même verrou), si la base n'est pas adoptée par `nabweb-rs migrate`, si nginx ne sert pas les
+statiques de `/opt/nabz`, si `/opt/nabz/donnees` manque, s'il reste une donnée vivante dans
+`/opt/pynab` (déménagement pas fait : mettre nabz à jour d'abord ; ou un lien à la place d'un
+dossier de données, à ranger à la main) ou un lien de `/opt/nabz/donnees` vers `/opt/pynab` (vérifié
+encore juste avant de supprimer), signale les fichiers de `/etc` qui citent encore `/opt/pynab`, dit
+ce qu'il va supprimer (unités Python, et `/opt/pynab` en entier : code Python, `venv`,
+`venv.avant-main`), demande confirmation (`--oui` pour ne pas demander), garde les données
+(`/opt/nabz/donnees`, NabBlockly et son unité compris), `comitup-callback.sh` (seul dans
+`/opt/pynab`) tant que comitup est là ou que `/etc/nabz-wifi.conf` l'appelle, la base ; ne touche à
+rien dont nabz-wifi se sert (`/var/lib/comitup`, NetworkManager). À lancer à la main, une fois tout
+validé.
+
+### `github-release.yml`
+
+Le workflow du dépôt public (`.github/workflows/release.yml`) : sur une étiquette `v*`, tests,
+binaires ARMv6, archive, release GitHub **en brouillon** avec le `GITHUB_TOKEN`.
+
+L'API interrogée par défaut est
+`https://api.github.com/repos/herve-checkfirst/pynab-rs/releases/latest` ; une autre (HTTPS)
+se règle dans `/etc/nabz/upgrade.conf` (`releases_url=…`) ou par `NABZ_RELEASES_URL`.
+
+Pourquoi un script shell plutôt que du Rust : la mise à jour enchaîne des commandes du système
+(`curl`, `sha256sum`, `tar`, `install`, `systemctl`, `nginx -t`), remplace les
+binaires Rust eux-mêmes, et s'essaie à blanc comme `bascule.sh`. Le script lit le JSON de l'API
+avec `sed` (champs `tag_name` et `browser_download_url`, communs à GitHub et Forgejo) et refuse
+toute étiquette qui n'est pas `X.Y.Z` ou `vX.Y.Z`.
+
+Les migrations du schéma ne reviennent pas en arrière : une version doit garder un schéma
+lisible par la précédente (voir `nabweb-rs/README.md`, « Schéma de la base »).
+
+## nabz-bt et la mise à jour
+
+Chaque version contient nabz-bt : son binaire, ses unités (`nabz-bt.socket`, `nabz-bt.service`)
+et `/opt/nabz/share/nabz-bt` (`activer-bluetooth.sh` et la règle udev `99-nabz-serial1.rules`).
+La mise à jour n'active ni ne démarre rien, n'installe aucun paquet et ne touche ni à la liste
+noire de DietPi ni à udev : c'est `activer-bluetooth.sh`, lancé à la main une fois, qui prépare
+le Bluetooth et active la socket (voir [docs/accueil.md](../accueil.md)) ; l'image de carte
+SD le lance à la fabrication (`activer-bluetooth.sh --image`). Un nabz-bt qui
+tourne est arrêté avant le redémarrage de nabz : sa socket lance le nouveau à la demande
+suivante, et elle est relancée si elle est activée (après un retour arrière qui l'avait laissée
+arrêtée, par exemple). Le retour arrière arrête socket et service avant de remettre les fichiers,
+puis relance la socket (`--no-block`) si la version remise la connaît et qu'elle est activée ; une
+version qui ne la connaît pas la laisse arrêtée.
+
+## nabz-wifi et la mise à jour
+
+Chaque version contient nabz-wifi ; la mise à jour remplace son binaire, son unité et
+`/opt/nabz/share/nabz-wifi/bascule.sh`, pose `/etc/nabz-wifi.conf` (600) si elle manque et ne
+l'écrase jamais. Elle **ne bascule jamais** de comitup à nabz-wifi d'elle-même :
+
+- **nabz-wifi activé** (bascule déjà faite) : il est redémarré après tous les autres services et
+  après nginx, puis contrôlé comme eux (actif à chaque mesure, `NRestarts`). Le redémarrage ne
+  coupe pas le Wi-Fi par lequel passe souvent la mise à jour : arrêté, nabz-wifi laisse le réseau
+  tel quel ; relancé, il trouve la connexion active et ne fait que la surveiller.
+- **comitup en place** : les fichiers sont posés, rien n'est activé ni démarré (le journal le
+  dit). La bascule reste à la main, le lapin connecté : `/opt/nabz/share/nabz-wifi/bascule.sh
+  activer` (voir [nabz-wifi/README.md](../../nabz-rs/nabz-wifi/README.md)).
+
+Le contrôle ne regarde jamais le réseau : les processus (actifs, `NRestarts`) et l'interface en
+local (`http://127.0.0.1/`). Une brève reconnexion du Wi-Fi ne fait donc pas revenir en arrière :
+nabz-wifi reste actif pendant ce temps, attend 30 s que NetworkManager se reconnecte, et
+n'arrête nginx (ce qui ferait échouer la requête) qu'en point d'accès, après la recherche et
+l'essai des réseaux connus, d'ordinaire après la fin du contrôle. Une coupure longue au même
+moment peut faire revenir en arrière, sans danger. Un nabz-wifi qui plante en boucle fait
+revenir en arrière : mieux vaut l'ancien qu'un lapin qui ne saurait plus ouvrir son point
+d'accès. Le retour arrière remet l'ancien binaire et l'ancienne unité, et la configuration
+telle qu'elle était (retirée si la version défaite l'avait créée).
+
+## Signature des versions
+
+Chaque version publiée porte `SHA256SUMS.sig`, la signature Ed25519 de son `SHA256SUMS`.
+
+- **Signature** : sur le PC de celui qui publie, jamais en CI (la clé privée ne le quitte pas),
+  par `openssl` 3 (`pkeyutl -sign -rawin`), pas de minisign.
+- **Vérification sur le lapin** : par `nabweb-rs verify-signature CLÉ FICHIER SIGNATURE`
+  (code 0 si valide, 1 sinon), pas par openssl : l'OpenSSL 1.1.1 de Raspbian 11 n'a pas
+  `pkeyutl -rawin` et ne vérifie pas l'Ed25519 en ligne de commande. `nabz-upgrade` emploie le
+  `nabweb-rs` et la clé publique **déjà installés** (`/opt/nabz/bin/nabweb-rs`,
+  `/opt/nabz/share/nabz-upgrade/signature-versions.pub`), jamais ceux de l'archive
+  téléchargée, avant toute extraction ; il refuse une version non signée ou mal signée, et
+  aussi quand le `nabweb-rs` installé ne connaît pas encore `verify-signature` : la première
+  version signée s'installe à la main (`installer-paquet.sh`, voir
+  [Déployer à la main](deployer-a-la-main.md#première-mise-en-place-sur-le-lapin)).
+- **Installation neuve** (`install.sh`) : `SHA256SUMS.sig` est obligatoire, vérifié par le
+  `nabweb-rs` et la clé publique **de l'archive** elle-même. La confiance repose donc sur cette
+  clé : avant de lancer `install.sh`, comparer son empreinte (aussi affichée par `install.sh`)
+  avec celle du dépôt public :
+
+  ```sh
+  sha256sum share/nabz-upgrade/signature-versions.pub     # dans l'archive déballée
+  sha256sum nabz-rs/paquet/signature-versions.pub          # dans le dépôt (ou sa page web)
+  ```
+
+Une fois, créer la clé (phrase de passe demandée), la ranger, et mettre la clé publique dans le
+dépôt :
+
+```sh
+mkdir -p ~/.config/nabz
+openssl genpkey -algorithm ed25519 -aes-256-cbc -out ~/.config/nabz/signature-versions.pem
+chmod 600 ~/.config/nabz/signature-versions.pem
+# Sauvegarde hors du PC (clé USB, gestionnaire de mots de passe) : sans elle, plus de version
+# que les lapins acceptent.
+openssl pkey -in ~/.config/nabz/signature-versions.pem -pubout -out nabz-rs/paquet/signature-versions.pub
+```
+
+Puis, pour chaque version :
+
+1. étiquette `vX.Y.Z` poussée sur le dépôt public : la CI (`github-release.yml`) crée la
+   release **en brouillon** avec les archives et `SHA256SUMS` ;
+2. sur le PC : `nabz-rs/paquet/signer-version.sh vX.Y.Z` (demande `gh` connecté, OpenSSL 3
+   au moins, `sha256sum` ; `NABZ_CLE_SIGNATURE` désigne une autre clé). Il télécharge le brouillon,
+   vérifie les sommes, signe, vérifie la signature avec `signature-versions.pub`, joint
+   `SHA256SUMS.sig` et publie le brouillon. Les lapins la voient alors ;
+3. si l'image de carte SD est fabriquée (`github-image.yml`, une fois activé) : quand elle est
+   jointe à la release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` télécharge l'image,
+   vérifie sa somme, signe son `.sha256` et joint `.sha256.sig` (docs/installation.md,
+   « Vérifier l'image »).
+
+Changer de clé : la nouvelle clé publique doit d'abord arriver sur les lapins dans une version
+signée par l'ancienne.

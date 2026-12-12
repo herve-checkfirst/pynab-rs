@@ -340,6 +340,9 @@ msgstr "La commande a échoué : %(error)s"
 msgid "Choreographies"
 msgstr "Chorégraphies"
 
+msgid "History"
+msgstr "Histoire"
+
 msgid "Make the lights and ears of the rabbit dance. Each column is a step: choose a colour in the palette, then click the LEDs of the step; set the position of the ears and the length of the step. What a step does not set stays as it was. At the end, the rabbit gets back to its usual state."
 msgstr "Faites danser les lumières et les oreilles du lapin. Chaque colonne est une étape : choisissez une couleur dans la palette, puis cliquez sur les LED de l'étape ; réglez la position des oreilles et la durée de l'étape. Ce qu'une étape ne règle pas reste comme avant. À la fin, le lapin reprend son état habituel."
 
@@ -590,6 +593,9 @@ msgstr "Les tags retenus n'ont pas pu être lus sur le lapin : rien n'a été ch
 
 msgid "The remembered tags could not be written on the rabbit."
 msgstr "Les tags retenus n'ont pas pu être écrits sur le lapin."
+
+msgid "The tag is remembered, but its name could not be saved."
+msgstr "Le tag est retenu, mais son nom n'a pas pu être enregistré."
 
 # Ligne MQTT et Home Assistant (pynab #423, #453).
 msgid "MQTT and Home Assistant"
@@ -1626,6 +1632,15 @@ msgstr "Action"
 msgid "Shut the rabbit down with a tag"
 msgstr "Éteindre le lapin avec un tag"
 
+msgid "Remembered tags that shut the rabbit down or restart it:"
+msgstr "Tags retenus qui éteignent ou redémarrent le lapin :"
+
+msgid "Name (optional)"
+msgstr "Nom (facultatif)"
+
+msgid "To find the tag again later, for example \"blue key ring, hall drawer\". Only kept if you press Remember on the rabbit."
+msgstr "Pour retrouver le tag, par exemple « porte-clés bleu, tiroir de l'entrée ». Gardé seulement si vous cliquez sur Retenir sur le lapin."
+
 msgid "To unplug the rabbit without damaging its SD card, first shut it down with an NFC tag."
 msgstr "Pour débrancher le lapin sans abîmer sa carte SD, éteignez-le d'abord avec un tag NFC."
 
@@ -2070,3 +2085,24 @@ msgstr "Installation en cours… Ne débranchez pas le lapin : il termine son in
 
 msgid "Ready! The rabbit has finished its installation."
 msgstr "C'est prêt ! Le lapin a fini son installation."
+
+msgid "Bass and treble"
+msgstr "Basses et aigus"
+
+msgid "More or less bass and treble, for every sound of the rabbit. 0: the sound as it is. More bass or treble makes the sound a little quieter: turn the volume up if needed."
+msgstr "Plus ou moins de basses et d'aigus, pour tous les sons du lapin. 0 : le son tel quel. Plus de basses ou d'aigus rend le son moins fort : montez le volume si besoin."
+
+msgid "Bass and treble: whole numbers from −6 to +6."
+msgstr "Basses et aigus : nombres entiers de −6 à +6."
+
+msgid "The bass and treble could not be set: the rabbit is not answering."
+msgstr "Les basses et aigus n'ont pas pu être réglés : le lapin ne répond pas."
+
+msgid "The volume could not be set: the rabbit is not answering."
+msgstr "Le volume n'a pas pu être réglé : le lapin ne répond pas."
+
+msgid "Bass"
+msgstr "Basses"
+
+msgid "Treble"
+msgstr "Aigus"

@@ -107,18 +107,18 @@ From the binaries in `target/arm-unknown-linux-musleabihf/release/`, the script 
 
 The archives are reproducible: same sources, same archives. A release installable through the
 Upgrade section of the System page must also be signed (`SHA256SUMS.sig`) with the author's key: see
-[nabz-rs/README.en.md](../../nabz-rs/README.en.md), "Release signing". A rabbit refuses an
+[Publishing a release](dev/publier.md#release-signing). A rabbit refuses an
 unsigned release, or one signed with a key other than the one it has.
 
 ### Making the SD card image
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.5.0          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.6.0          # the published version
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
 ```
 
 The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
-`nabz-1.5.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image for
+`nabz-1.6.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image for
 Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
 for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
 **privileged** container (loop devices to mount the image's partitions); `--emulation`
@@ -169,7 +169,9 @@ tried.
 ## Going further
 
 - [nabz-rs/README.en.md](../../nabz-rs/README.en.md): building, testing the protocol without
-  hardware, deploying by hand, publishing a release.
+  hardware.
+- [Documentation for contributors](dev/README.md): the test battery, the Docker
+  environment, deploying by hand, publishing a release.
 - [nabz-rs/nabweb-rs/README.en.md](../../nabz-rs/nabweb-rs/README.en.md): the tests of the
   interface, and those of nabz, with a PostgreSQL database (`test-web.sh`).
 - [nabz-rs/kws/README.en.md](../../nabz-rs/kws/README.en.md): training a voice command model.

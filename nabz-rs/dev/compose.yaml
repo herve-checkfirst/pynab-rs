@@ -1,0 +1,214 @@
+# L'environnement de travail sans lapin, dans Docker : compiler, lancer les tests qui demandent
+# PostgreSQL, et ouvrir l'interface web (nabweb-rs, derrière le site nginx du lapin) avec une
+# base et nabd-rs lancé sans matériel. Voir docs/dev/environnement.md.
+#
+#   cd nabz-rs/dev
+#   docker compose up                      l'interface, sur http://localhost:8080/
+#   docker compose run --rm cargo          les binaires ARMv6, comme ../build.sh
+#   docker compose run --rm cargo test --workspace --locked --target x86_64-unknown-linux-gnu
+#   docker compose run --rm tests          les tests qui demandent PostgreSQL
+#   docker compose down -v                 tout arrêter, et effacer la base et les données
+#
+# Les conteneurs tournent sous NABZ_UID:NABZ_GID (défaut 1000:1000), le propriétaire attendu
+# des fichiers compilés dans nabz-rs/target : NABZ_UID=$(id -u) NABZ_GID=$(id -g) docker compose …
+#
+# Les images sont épinglées par empreinte dans ../epingles.sh, les mêmes que celles des scripts :
+# compose les lit dans .env, un lien vers ce fichier (d'où « cd nabz-rs/dev » d'abord).
+name: nabz-dev
+
+x-rust: &rust
+  # Même image que ../build.sh.
+  image: ${IMAGE_RUST:?lancer docker compose dans nabz-rs/dev, où .env est un lien vers ../epingles.sh}
+  user: "${NABZ_UID:-1000}:${NABZ_GID:-1000}"
+  working_dir: /src/nabz-rs
+  volumes:
+    # Tout le dépôt, comme build.sh : les tests lisent les sons de donnees/.
+    - ../..:/src
+    # Le registre cargo, partagé avec build.sh.
+    - nabz-cargo:/cargo
+  environment:
+    - CARGO_HOME=/cargo
+    - CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER=arm-unknown-linux-musleabihf-gcc
+    # Transmis seulement s'il est défini sur la machine.
+    - CARGO_BUILD_JOBS
+
+# PostgreSQL 17, celui de l'image de carte SD (Debian 13 Trixie). Rôle pynab sans mot de passe
+# (trust) : la base n'est jointe que depuis ce réseau de compose, aucun port n'est publié.
+x-postgres: &postgres
+  image: ${IMAGE_POSTGRES_17:?lancer docker compose dans nabz-rs/dev, où .env est un lien vers ../epingles.sh}
+  environment:
+    - POSTGRES_USER=pynab
+    - POSTGRES_HOST_AUTH_METHOD=trust
+  healthcheck:
+    test: ["CMD", "psql", "-X", "-q", "-U", "pynab", "-d", "pynab", "-c", "SELECT 1"]
+    interval: 2s
+    retries: 30
+
+services:
+  # ---- Outils : seulement par « docker compose run ».
+
+  # cargo, dans l'image de build.sh ; sans argument, les binaires ARMv6 du lapin.
+  cargo:
+    <<: *rust
+    profiles: [outils]
+    entrypoint: [cargo]
+    command: [build, --release, --workspace, --locked, --target, arm-unknown-linux-musleabihf]
+
+  # Les tests qui demandent PostgreSQL (marqués #[ignore]), comme nabweb-rs/test-web.sh, sur la
+  # base de référence d'un lapin installé avec pynab ; test-web.sh fait en plus PostgreSQL 15 et
+  # 13, et la comparaison des schémas.
+  tests:
+    <<: *rust
+    profiles: [tests]
+    depends_on:
+      base-tests:
+        condition: service_healthy
+    environment:
+      - CARGO_HOME=/cargo
+      - CARGO_BUILD_JOBS
+      - NABWEB_TEST_DATABASE=host=base-tests user=pynab dbname=pynab
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        cargo test -p nabweb-rs --target x86_64-unknown-linux-gnu -- --include-ignored --test-threads=1 &&
+        cargo test -p nabz --target x86_64-unknown-linux-gnu -- --ignored --test-threads=1 postgres
+
+  # La base des tests : jetable (en mémoire), chargée au premier démarrage avec la base de
+  # référence (un lapin installé avec pynab).
+  base-tests:
+    <<: *postgres
+    profiles: [tests]
+    tmpfs: /var/lib/postgresql/data
+    volumes:
+      - ../nabweb-rs/migrations/reference-pynab.sql:/docker-entrypoint-initdb.d/reference-pynab.sql:ro
+
+  # ---- L'interface : « docker compose up ».
+
+  # nabd-rs et nabweb-rs compilés pour la machine (x86_64), à chaque « up » : rapide une fois
+  # la première compilation faite.
+  binaires:
+    <<: *rust
+    entrypoint: [cargo]
+    command: [build, --locked, -p, nabd-rs, -p, nabweb-rs, --target, x86_64-unknown-linux-gnu]
+
+  # Le dossier des données du lapin (/opt/nabz/donnees) : une copie de donnees/ du dépôt, faite
+  # une fois dans un volume, où nabweb-rs écrit aussi (chorégraphies, tags retenus et leurs
+  # noms) sans toucher au dépôt. Après un changement dans donnees/ : « docker compose down -v ».
+  # Et l'état de nabd-rs (/var/lib/nabz : canal du micro, basses et aigus), dans le volume etat.
+  # Les dossiers où nabweb-rs et les services écrivent (WRITTEN_FOLDERS de nabzctl), absents de
+  # donnees/ du dépôt, sont créés comme sur le lapin.
+  donnees:
+    <<: *rust
+    user: root
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        [ -e /opt/nabz/donnees/nabd ] || cp -r /src/donnees/. /opt/nabz/donnees/;
+        cd /opt/nabz/donnees &&
+        mkdir -p nabchor/choreographies/nabchor nabchor/etat nabtags/etat
+        nabmessagesd/sounds/nabmessagesd/received nabbirthdayd/sounds/nabbirthdayd/voices
+        nabpodcastd/sounds/nabpodcastd/episodes &&
+        chown -R "${NABZ_UID:-1000}:${NABZ_GID:-1000}" /opt/nabz/donnees /var/lib/nabz
+    volumes:
+      - ../..:/src:ro
+      - donnees:/opt/nabz/donnees
+      - etat:/var/lib/nabz
+
+  # La base de l'interface : gardée d'un « up » à l'autre (volume base), vide au départ comme
+  # celle d'un lapin neuf ; nabweb-rs migrate y pose le schéma. Seulement par sa socket locale,
+  # comme sur le lapin : nabd-rs et nabweb-rs n'y vont pas autrement (base-tests reste en TCP).
+  base:
+    <<: *postgres
+    command: ["postgres", "-c", "listen_addresses="]
+    volumes:
+      - base:/var/lib/postgresql/data
+      # La socket locale, que nabd-rs et nabweb-rs joignent comme sur le lapin.
+      - postgresql:/var/run/postgresql
+
+  # nabd-rs, le vrai, sans matériel : ni LED, ni oreilles, ni bouton, ni son, ni lecteur NFC
+  # (il le dit dans son journal, et répond quand même au protocole). Il écoute sur
+  # 127.0.0.1:10543 de son conteneur, dont nabweb-rs et nginx partagent le réseau.
+  nabd:
+    <<: *rust
+    depends_on:
+      binaires:
+        condition: service_completed_successfully
+      donnees:
+        condition: service_completed_successfully
+      base:
+        condition: service_healthy
+    entrypoint: [target/x86_64-unknown-linux-gnu/debug/nabd-rs]
+    command: [run, --pidfile, /tmp/nabd.pid]
+    environment:
+      # Plus de détails dans le journal : RUST_LOG=debug docker compose up.
+      - RUST_LOG=${RUST_LOG:-info}
+    volumes:
+      - ../..:/src:ro
+      - donnees:/opt/nabz/donnees:ro
+      - etat:/var/lib/nabz
+      - postgresql:/run/postgresql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/10543"]
+      interval: 2s
+      retries: 30
+    ports:
+      # L'interface (nginx, ci-dessous), sur la machine seulement : elle n'a pas de mot de passe.
+      - "127.0.0.1:8080:8080"
+
+  # nabweb-rs : le schéma de la base (migrate), puis l'interface sur 127.0.0.1:8000, derrière
+  # nginx. Ni mot de passe (pas de fichier), ni sudo : les actions privilégiées (rechargement de
+  # nabz, mot de passe, volume, mise à jour…) échouent, et le disent.
+  nabweb:
+    <<: *rust
+    network_mode: service:nabd
+    depends_on:
+      nabd:
+        condition: service_healthy
+    environment:
+      - NABWEB_DATABASE=host=/run/postgresql user=pynab dbname=pynab
+      - NABWEB_STATIC=/src/nabz-rs/nabweb-rs/static
+      - NABWEB_SECRET_KEY_FILE=/tmp/secret_key
+      - NABWEB_PASSWORD_FILE=/tmp/nabweb-password
+      - RUST_LOG=${RUST_LOG:-info}
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n' > /tmp/secret_key &&
+        target/x86_64-unknown-linux-gnu/debug/nabweb-rs migrate &&
+        exec target/x86_64-unknown-linux-gnu/debug/nabweb-rs serve --listen 127.0.0.1:8000
+    volumes:
+      - ../..:/src:ro
+      - donnees:/opt/nabz/donnees
+      - postgresql:/run/postgresql
+
+  # Le site nginx du lapin (nabweb-rs/nginx-site.conf), tel quel à trois lignes près : port
+  # 8080, pas d'IPv6, nabweb-rs en TCP au lieu de sa socket systemd. Même nginx que
+  # nabweb-rs/test-nginx.sh : 1.18, choisi pour être fidèle au lapin sous Raspbian 11, pas pour
+  # sa sécurité (il n'a plus de correctifs) ; il n'est jamais publié au-delà de 127.0.0.1.
+  nginx:
+    image: ${IMAGE_NGINX:?lancer docker compose dans nabz-rs/dev, où .env est un lien vers ../epingles.sh}
+    network_mode: service:nabd
+    depends_on:
+      nabweb:
+        condition: service_started
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        sed -e 's/listen 80 default_server deferred;/listen 8080;/'
+        -e '/listen \[::\]:80/d'
+        -e 's|server unix:/run/nabweb.sock|server 127.0.0.1:8000|'
+        /site.conf > /etc/nginx/conf.d/default.conf &&
+        exec nginx -g 'daemon off;'
+    volumes:
+      - ../nabweb-rs/nginx-site.conf:/site.conf:ro
+      - ../nabweb-rs/static:/opt/nabz/share/nabweb/static:ro
+
+volumes:
+  # Le même volume que build.sh.
+  nabz-cargo:
+    name: nabz-cargo
+    external: true
+  base:
+  donnees:
+  etat:
+  postgresql:

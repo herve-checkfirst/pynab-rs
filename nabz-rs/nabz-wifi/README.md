@@ -153,8 +153,8 @@ le donne au système, pour que le portail, l'interface et la voix disent le mêm
 
 Compiler (`./build.sh` dans `nabz-rs/`), puis copier depuis le serveur dans `/root/nabz-wifi/`
 du lapin (réservé à root : pas `/tmp`, où un autre compte pourrait changer les fichiers),
-avec leurs empreintes : voir [nabz-rs/README.md](../README.md), « Déployer », `F_WIFI`. Puis,
-en root dans `/root/nabz-wifi/`, le lapin **connecté** au Wi-Fi :
+avec leurs empreintes : voir [Déployer à la main](../../docs/dev/deployer-a-la-main.md#nabz-wifi),
+`F_WIFI`. Puis, en root dans `/root/nabz-wifi/`, le lapin **connecté** au Wi-Fi :
 
 ```sh
 ./bascule.sh etat        # qui gère le Wi-Fi
@@ -176,9 +176,9 @@ Une version de nabz (`nabz-upgrade`, page Mise à jour, ou `install.sh`) contien
 binaire, unité, `/opt/nabz/share/nabz-wifi/bascule.sh`, et `/etc/nabz-wifi.conf` posée en 600
 seulement si elle n'existe pas (jamais écrasée). La mise à jour **ne bascule jamais** d'elle-même :
 sous comitup, elle ne fait que poser les fichiers ; si nabz-wifi est déjà activé, elle le
-redémarre en dernier et le compte dans son contrôle (voir [nabz-rs/README.md](../README.md),
-« Publier une version, mettre à jour le lapin »). La bascule d'un lapin à jour se fait alors
-sans copier de fichiers, le lapin **connecté** au Wi-Fi :
+redémarre en dernier et le compte dans son contrôle (voir
+[Publier une version](../../docs/dev/publier.md#nabz-wifi-et-la-mise-à-jour)). La bascule d'un lapin
+à jour se fait alors sans copier de fichiers, le lapin **connecté** au Wi-Fi :
 
 ```sh
 /opt/nabz/share/nabz-wifi/bascule.sh activer   # même vérification qu'installer, puis la bascule

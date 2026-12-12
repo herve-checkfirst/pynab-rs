@@ -183,6 +183,9 @@ For those who want to know, or to go back by hand:
 - The channel goes into `/var/lib/nabz/micro.json` (for example `{"channel": 1}`), read again
   for each voice command.
 - No recording is kept: each recording is measured, then forgotten.
+- During a recording, as during a voice command, the NFC reader of the 2022 cards stops looking
+  for tags: its field disturbs the left microphone. It starts again right after. A tag
+  already on the nose is not counted twice; one put on during the pause is seen at the end.
 
 Going back by hand, as root: put back into `mixer.conf` the `microphone-enabled`,
 `input1-base` and `capture-base` lines from `mixer.conf.avant-calibration` (the whole copy

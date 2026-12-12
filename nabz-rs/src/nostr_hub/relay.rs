@@ -7,10 +7,12 @@
 //! gives each event and each end of stored events to the client of its
 //! subscription, if that subscription was sent here and the event matches
 //! it, without ever waiting for the client (a client too slow loses the
-//! event: the pings go on). A relay that fails changes nothing for the
-//! others. Nothing of what goes through is logged: only the relay's number
-//! and what went wrong.
+//! event: the pings go on). A relay that asks the rabbit to prove its key
+//! (NIP-42) is answered ([`super::auth`]). A relay that fails changes
+//! nothing for the others. Nothing of what goes through is logged: only
+//! the relay's number and what went wrong.
 
+use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,6 +28,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+use super::auth::{Again, Auth};
 use super::{Clients, Incoming, Publication, RelayUrl, Replaceable};
 
 /// First wait before reconnecting; doubled at each failure…
@@ -102,6 +105,16 @@ pub(super) struct Link {
     pub clients: watch::Receiver<Clients>,
     pub replaceables: watch::Receiver<Vec<Replaceable>>,
     pub connected: Arc<AtomicUsize>,
+    pub keys: watch::Receiver<Option<Keys>>,
+}
+
+/// What a message of the relay asks of the connection.
+#[derive(Debug, PartialEq, Eq)]
+enum Asked {
+    /// To answer this challenge (NIP-42).
+    Challenge(String),
+    /// To send again what was refused before the authentication.
+    Again(Again),
 }
 
 impl Link {
@@ -148,6 +161,7 @@ impl Link {
         update(&mut socket, &mut sent, self.subscriptions()).await?;
         let mut replaced = Replaced::new();
         replace(&mut socket, &mut replaced, self.replaceables()).await?;
+        let mut auth = Auth::default();
         let mut last_heard = Instant::now();
         let mut ping = tokio::time::interval_at(Instant::now() + PING_AFTER, PING_AFTER);
         loop {
@@ -181,9 +195,24 @@ impl Link {
                     let message = message.context("closed by the relay")??;
                     last_heard = Instant::now();
                     match message {
-                        Message::Text(text) => self.handle(text.as_str(), &sent),
+                        Message::Text(text) => {
+                            match self.handle(text.as_str(), &sent, &mut auth) {
+                                Some(Asked::Challenge(challenge)) => {
+                                    self.authenticate(&mut socket, &mut auth, &challenge).await?;
+                                }
+                                Some(Asked::Again(again)) => {
+                                    self.again(&mut socket, &sent, &mut replaced, &again).await?;
+                                }
+                                None => {}
+                            }
+                        }
                         Message::Close(_) => bail!("closed by the relay"),
                         _ => {}
+                    }
+                }
+                () = sleep_until(auth.deadline()) => {
+                    if let Some(again) = auth.waited() {
+                        self.again(&mut socket, &sent, &mut replaced, &again).await?;
                     }
                 }
                 _ = ping.tick() => {
@@ -194,6 +223,42 @@ impl Link {
                 }
             }
         }
+    }
+
+    /// Answers the `challenge` of the relay with the key of the rabbit (if
+    /// given, and the challenge within bounds).
+    async fn authenticate<S>(&self, socket: &mut S, auth: &mut Auth, challenge: &str) -> Result<()>
+    where
+        S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+    {
+        let keys = self.keys.borrow().clone();
+        match keys.and_then(|keys| auth.answer(&keys, &self.url, challenge)) {
+            Some(answer) => {
+                let message = ClientMessage::auth(answer).as_json();
+                socket.send(Message::text(message)).await?;
+            }
+            None => tracing::debug!(relay = self.number, "relay: authentication not answered"),
+        }
+        Ok(())
+    }
+
+    /// Sends again what the relay refused for lack of authentication.
+    async fn again<S>(
+        &mut self,
+        socket: &mut S,
+        sent: &Sent,
+        replaced: &mut Replaced,
+        again: &Again,
+    ) -> Result<()>
+    where
+        S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+    {
+        send_again(socket, sent, &again.subscriptions).await?;
+        if again.replaceables {
+            replaced.clear();
+            replace(socket, replaced, self.replaceables()).await?;
+        }
+        Ok(())
     }
 
     /// Did the client `name` ask this relay?
@@ -250,18 +315,43 @@ impl Link {
     /// A message of the relay: an event or an end of stored events goes to
     /// the client of its subscription, if that subscription was `sent`
     /// here, the event matches it and the client takes it; never waiting
-    /// for the client. The rest (answers, notices, a subscription gone)
+    /// for the client. The authentication (NIP-42) goes to `auth`, which
+    /// says what to do. The rest (answers, notices, a subscription gone)
     /// only counts for the logs.
-    fn handle(&self, text: &str, sent: &Sent) {
+    fn handle(&self, text: &str, sent: &Sent, auth: &mut Auth) -> Option<Asked> {
         let (id, event) = match RelayMessage::from_json(text) {
             Ok(RelayMessage::Event {
                 subscription_id,
                 event,
             }) => (subscription_id.into_owned(), Some(event.into_owned())),
             Ok(RelayMessage::EndOfStoredEvents(id)) => (id.into_owned(), None),
+            Ok(RelayMessage::Auth { challenge }) => {
+                return Some(Asked::Challenge(challenge.into_owned()));
+            }
             other => {
+                match &other {
+                    Ok(RelayMessage::Ok {
+                        event_id,
+                        status,
+                        message,
+                    }) => {
+                        if let Some(again) = auth.ok(*event_id, *status, message) {
+                            return Some(Asked::Again(again));
+                        }
+                    }
+                    Ok(RelayMessage::Closed {
+                        subscription_id,
+                        message,
+                    }) => {
+                        let id = subscription_id.as_str();
+                        if let Some(again) = auth.closed(id, sent.contains_key(id), message) {
+                            return Some(Asked::Again(again));
+                        }
+                    }
+                    _ => {}
+                }
                 Link::note(self.number, other);
-                return;
+                return None;
             }
         };
         let id = id.as_str();
@@ -270,24 +360,20 @@ impl Link {
                 relay = self.number,
                 "relay: event of a subscription not asked"
             );
-            return;
+            return None;
         };
         if let Some(event) = &event
             && !filter.match_event(event, MatchEventOptions::new())
         {
             tracing::debug!(relay = self.number, "relay: event out of its subscription");
-            return;
+            return None;
         }
-        let Some((name, own)) = id.split_once(':') else {
-            return;
-        };
+        let (name, own) = id.split_once(':')?;
         let clients = self.clients.borrow();
-        let Some(client) = clients.iter().find(|client| client.name == name) else {
-            return;
-        };
+        let client = clients.iter().find(|client| client.name == name)?;
         let incoming = match event {
             Some(event) if (client.admit)(&event) => Incoming::Event(Box::new(event)),
-            Some(_) => return,
+            Some(_) => return None,
             None => Incoming::Ready(own.to_owned()),
         };
         match client.sender.try_send(incoming) {
@@ -302,6 +388,7 @@ impl Link {
                 );
             }
         }
+        None
     }
 
     /// What a relay said that no client takes, for the logs.
@@ -316,6 +403,14 @@ impl Link {
             Ok(_) => {}
             Err(_) => tracing::debug!(relay = number, "unreadable message from a relay"),
         }
+    }
+}
+
+/// Until `deadline`, or forever without one.
+async fn sleep_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -349,6 +444,20 @@ where
         }
     }
     *sent = wanted;
+    Ok(())
+}
+
+/// Sends again the subscriptions `ids` still wanted (closed by the relay
+/// before the authentication).
+async fn send_again<S>(socket: &mut S, sent: &Sent, ids: &BTreeSet<String>) -> Result<()>
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    for (id, (filter, _)) in sent.iter().filter(|(id, _)| ids.contains(*id)) {
+        let request =
+            ClientMessage::req(SubscriptionId::new(id.as_str()), vec![filter.clone()]).as_json();
+        socket.send(Message::text(request)).await?;
+    }
     Ok(())
 }
 

@@ -1,0 +1,132 @@
+[English](../en/dev/securite.md) · **Français**
+
+# Modèle de sécurité
+
+Ce que nabz protège, comment, et ce qu'il laisse ouvert exprès. La règle : les fonctions de
+base marchent sans rien régler (« ma mère sait le faire »), la sécurité en plus se choisit
+après coup, mais **rien n'est ouvert par défaut qui donnerait le lapin à un inconnu**. Pour
+signaler une faille, voir [Contribuer](../../CONTRIBUTING.md#signaler-une-faille).
+
+[Retour au sommaire](README.md)
+
+## L'interface web
+
+### Ouverte par défaut, mot de passe facultatif
+
+L'interface répond sans mot de passe sur le réseau de la maison, comme avec pynab : un lapin
+neuf se règle depuis un navigateur, sans compte à créer ni mot de passe à retenir. Un mot de
+passe se choisit ensuite sur la page Système ([docs/interface-web.md](../interface-web.md#le-mot-de-passe)) :
+
+- il est gardé en empreinte Argon2id (`/etc/pynab/nabweb-password`), jamais en clair, jamais sur
+  une ligne de commande ni dans un journal ; l'outil root `nabweb-password` l'écrit, l'empreinte
+  arrivant sur son entrée standard ;
+- les actions qui donnent des droits sur le lapin (accès SSH, installation depuis une adresse)
+  le redemandent ;
+- le cookie de session est signé par la clé de `/etc/pynab/secret_key`, générée sur chaque
+  lapin (`nabz-cle-secrete`), et marqué `SameSite=Strict`.
+
+Pourquoi ouverte : le réseau de la maison est la frontière, comme pour la box ou l'imprimante.
+Ce qui pourrait sortir le lapin de cette frontière est refusé par défaut, même sans mot de
+passe : les deux contrôles suivants, SSH, l'installation depuis une adresse.
+
+### Le contrôle de Host (DNS rebinding)
+
+Un site de l'Internet peut faire pointer un de ses noms vers l'adresse du lapin, puis lire
+l'interface depuis le navigateur d'une personne de la maison. nabweb-rs refuse donc toute
+requête dont l'en-tête `Host` n'est pas le lapin : une adresse IP, `localhost`, son nom seul ou
+suivi d'un suffixe que seul le réseau local résout (`.local`, `.lan`, `.home`, `.home.arpa`,
+`.internal`, `.localdomain`), avec ou sans port (`host_allowed`,
+`nabz-rs/nabweb-rs/src/app.rs`). Sinon : « Adresse inconnue » (400).
+
+### Le contrôle d'Origin
+
+Une requête qui change quelque chose (tout sauf GET, HEAD, OPTIONS, TRACE) doit venir d'une
+page du lapin : si le navigateur envoie `Origin`, il doit valoir `http://` ou `https://` suivi
+du `Host` (`same_origin`). Elle porte aussi le jeton CSRF de la session (`csrfmiddlewaretoken`,
+comme sous Django). Sinon : 403.
+
+### Derrière un proxy
+
+Pour servir l'interface sous un autre nom (`lapin.maison`), le proxy présente le lapin sous son
+adresse IP et traduit l'origine des pages vers cette adresse, et seulement celle-là : voir
+[docs/interface-web.md, « Derrière un proxy »](../interface-web.md#derrière-un-proxy). Ne jamais
+remplacer l'origine par une valeur fixe : une page d'un autre site passerait le contrôle.
+
+### En-têtes
+
+Chaque réponse porte `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: same-origin` et `Cross-Origin-Opener-Policy: same-origin` (`guard`, même
+fichier).
+
+## Sans root, autant que possible
+
+| Programme | Utilisateur | Bornes |
+|---|---|---|
+| nabz | `nabz` | Système en lecture seule sauf ses dossiers (`ProtectSystem=strict`, `ReadWritePaths`), pas de nouveaux privilèges, pas de périphériques, 64 Mio au plus (`nabz.service`). |
+| nabweb-rs | `nabweb` | Sa socket n'accepte que nginx et le groupe nabweb ; ses actions privilégiées passent par sudo (ci-dessous). |
+| nabz-bt | dynamique | La seule capacité `CAP_NET_RAW`, ni IP, ni PostgreSQL, ni D-Bus, 16 Mio (`nabz-bt.service`). |
+| NabBlockly | `nabz` | Sa distribution Erlang n'écoute que sur 127.0.0.1 (sous pynab : ouverte au réseau, cookie public). |
+| applications tierces | dynamique | Ni capacité, ni base, ni réseau local, ni boucle locale ([applications tierces](../applications-tierces.md#sécurité)). |
+| enfants de nabd-rs | `nobody` | Le décodage des sons et `curl` : un fichier forgé n'atteint pas root. |
+
+En root : nabd-rs (le matériel), nabz-wifi (le réseau), nabz-upgrade et nabzctl (les fichiers
+système), et les outils sudo. Voir [Architecture](architecture.md#qui-tourne-en-root).
+
+## Sudo, les actions privilégiées
+
+nabweb-rs ne devient jamais root. Chaque action privilégiée est une règle de
+`nabz-rs/nabweb-rs/*.sudoers`, vérifiée par `visudo -c` avant d'être posée :
+
+- des **commandes exactes**, sans joker : `systemctl kill --signal=SIGUSR1 --kill-who=main
+  nabz.service`, `systemctl start --no-block nabweb-upgrade.service`, `nabzctl backup -`… ;
+- les outils qui prennent une valeur (fuseau horaire, mot de passe, applications, SSH) la
+  lisent sur leur **entrée standard** et la vérifient eux-mêmes ; la règle n'accepte aucun
+  argument (`""`) ou une liste fermée (`nabz-volume 0` à `100`) ;
+- `env_reset` et un `secure_path` fixe : ni l'environnement ni le `PATH` de nabweb ne passent ;
+- la règle du volume n'est posée que si `/usr/local/sbin/nabz-volume` appartient à root et
+  n'est modifiable que par root, dossier compris.
+
+## SSH coupé par défaut
+
+Sur l'image, le serveur SSH (Dropbear) est désactivé (`nabz-rs/image/finir-image.sh`). On
+l'active sur la page Système, section « Accès avancé (SSH) », après avoir choisi un mot de
+passe pour root et dietpi (celui de l'image de DietPi est connu de tous) ou ajouté une clé
+publique ([docs/interface-web.md](../interface-web.md#accès-avancé-ssh)). Le port de nabd n'est
+jamais ouvert au réseau : `nabzctl --host` passe par `ssh -W`.
+
+## La base de données
+
+Un lapin neuf (`install.sh`, l'image) règle PostgreSQL en « peer » : seuls les utilisateurs
+système `nabz`, `nabweb` et root entrent dans le rôle `pynab`, par la socket locale. Un lapin
+passé de pynab reste en « trust » (toute connexion locale) tant qu'on ne le change pas à la main
+([Déployer à la main](deployer-a-la-main.md#postgresql--de--trust--à--peer--sur-un-lapin-existant)) ;
+l'installation d'une application depuis une adresse est alors refusée.
+
+## Les versions signées
+
+Chaque version publiée porte `SHA256SUMS.sig`, la signature **Ed25519** de son `SHA256SUMS`,
+faite hors de la CI sur le PC de celui qui publie (la clé privée ne le quitte pas).
+`nabz-upgrade` la vérifie avec le `nabweb-rs` et la clé publique **déjà installés**, avant toute
+extraction, puis les sommes de l'archive et de son contenu ; il refuse une archive qui contient
+un lien, un chemin absolu ou `..`. Une mise à jour qui ne tient pas revient d'elle-même à la
+version d'avant. Le détail : [Publier une version](publier.md#signature-des-versions).
+
+## Les applications tierces signées
+
+Une application installée depuis une adresse est une publication signée (Ed25519) par son
+auteur : la première installation retient sa clé (confiance à la première utilisation), les
+suivantes doivent être signées par la même. L'installation depuis une adresse est **interdite
+par défaut** ; l'autoriser demande le mot de passe et montre un avertissement. Une telle
+application n'est qu'un service, sans page : servie sur la même origine que l'interface, une page
+pourrait lire l'interface. Le détail : [le modèle de
+confiance](../applications-tierces.md#le-modèle-de-confiance).
+
+## Ce qui reste ouvert, exprès
+
+- **Le port 10543 de nabd** et `/run/nabd-applis.sock` sont ouverts à tout programme du lapin
+  (pas au réseau) : c'est le protocole de pynab, que les services et NabBlockly emploient. Un
+  programme du lapin peut donc piloter le lapin, et l'éteindre.
+- **L'interface sans mot de passe** est ouverte à tout le réseau de la maison : un invité sur
+  le Wi-Fi peut régler le lapin. Un mot de passe l'empêche, pour qui le souhaite.
+- **HTTP sans TLS** sur le réseau de la maison : pas de certificat à gérer sur un Pi Zero. Un
+  proxy en HTTPS devant le lapin est possible (voir plus haut).

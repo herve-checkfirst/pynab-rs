@@ -1,0 +1,132 @@
+**English** · [Français](../../dev/securite.md)
+
+# Security model
+
+What nabz protects, how, and what it leaves open on purpose. The rule: the basic functions work
+without setting anything up ("my mother can do it"), extra security is chosen afterwards, but
+**nothing is open by default that would hand the rabbit to a stranger**. To report a
+vulnerability, see [Contributing](../../../CONTRIBUTING.en.md#reporting-a-vulnerability).
+
+[Back to contents](README.md)
+
+## The web interface
+
+### Open by default, optional password
+
+The interface answers without a password on the home network, as with pynab: a new rabbit is
+set up from a browser, with no account to create nor password to remember. A password is chosen
+afterwards on the System page ([docs/en/interface-web.md](../interface-web.md#the-password)):
+
+- it is kept as an Argon2id hash (`/etc/pynab/nabweb-password`), never in clear, never on a
+  command line nor in a log; the root tool `nabweb-password` writes it, the hash coming on its
+  standard input;
+- the actions that give rights over the rabbit (SSH access, installation from an address) ask
+  for it again;
+- the session cookie is signed with the key of `/etc/pynab/secret_key`, generated on each
+  rabbit (`nabz-cle-secrete`), and marked `SameSite=Strict`.
+
+Why open: the home network is the boundary, as for the box or the printer. What could take the
+rabbit beyond that boundary is refused by default, even without a password: the next two
+checks, SSH, installation from an address.
+
+### The Host check (DNS rebinding)
+
+A site of the Internet can make one of its names point at the rabbit's address, then read the
+interface from the browser of someone in the house. nabweb-rs therefore refuses any request
+whose `Host` header is not the rabbit: an IP address, `localhost`, its name alone or followed by
+a suffix that only the local network resolves (`.local`, `.lan`, `.home`, `.home.arpa`,
+`.internal`, `.localdomain`), with or without a port (`host_allowed`,
+`nabz-rs/nabweb-rs/src/app.rs`). Otherwise: "Unknown address" (400).
+
+### The Origin check
+
+A request that changes something (anything but GET, HEAD, OPTIONS, TRACE) must come from a page
+of the rabbit: if the browser sends `Origin`, it must be `http://` or `https://` followed by the
+`Host` (`same_origin`). It also carries the session's CSRF token (`csrfmiddlewaretoken`, as
+under Django). Otherwise: 403.
+
+### Behind a proxy
+
+To serve the interface under another name (`lapin.maison`), the proxy presents the rabbit under
+its IP address and translates the origin of the pages to that address, and only that one: see
+[docs/en/interface-web.md, "Behind a proxy"](../interface-web.md#behind-a-proxy). Never replace
+the origin with a fixed value: a page of another site would pass the check.
+
+### Headers
+
+Each answer carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: same-origin` and `Cross-Origin-Opener-Policy: same-origin` (`guard`, same
+file).
+
+## Without root, as far as possible
+
+| Program | User | Bounds |
+|---|---|---|
+| nabz | `nabz` | Read-only system except its folders (`ProtectSystem=strict`, `ReadWritePaths`), no new privileges, no devices, 64 MiB at most (`nabz.service`). |
+| nabweb-rs | `nabweb` | Its socket only accepts nginx and the nabweb group; its privileged actions go through sudo (below). |
+| nabz-bt | dynamic | The single capability `CAP_NET_RAW`, no IP, no PostgreSQL, no D-Bus, 16 MiB (`nabz-bt.service`). |
+| NabBlockly | `nabz` | Its Erlang distribution only listens on 127.0.0.1 (under pynab: open to the network, public cookie). |
+| third-party applications | dynamic | No capability, no database, no local network, no loopback ([third-party applications](../applications-tierces.md#security)). |
+| children of nabd-rs | `nobody` | Sound decoding and `curl`: a forged file does not reach root. |
+
+As root: nabd-rs (the hardware), nabz-wifi (the network), nabz-upgrade and nabzctl (system
+files), and the sudo tools. See [Architecture](architecture.md#who-runs-as-root).
+
+## Sudo, the privileged actions
+
+nabweb-rs never becomes root. Each privileged action is a rule of
+`nabz-rs/nabweb-rs/*.sudoers`, checked by `visudo -c` before being installed:
+
+- **exact commands**, without wildcards: `systemctl kill --signal=SIGUSR1 --kill-who=main
+  nabz.service`, `systemctl start --no-block nabweb-upgrade.service`, `nabzctl backup -`…;
+- the tools that take a value (time zone, password, applications, SSH) read it on their
+  **standard input** and check it themselves; the rule accepts no argument (`""`) or a closed
+  list (`nabz-volume 0` to `100`);
+- `env_reset` and a fixed `secure_path`: neither nabweb's environment nor its `PATH` get
+  through;
+- the volume rule is only installed if `/usr/local/sbin/nabz-volume` belongs to root and can
+  only be changed by root, folder included.
+
+## SSH off by default
+
+On the image, the SSH server (Dropbear) is disabled (`nabz-rs/image/finir-image.sh`). It is
+enabled on the System page, section "Advanced access (SSH)", after choosing a password for root
+and dietpi (the one of the DietPi image is known to everyone) or adding a public key
+([docs/en/interface-web.md](../interface-web.md#advanced-access-ssh)). nabd's port is never
+open to the network: `nabzctl --host` goes through `ssh -W`.
+
+## The database
+
+A new rabbit (`install.sh`, the image) sets PostgreSQL to "peer": only the system users `nabz`,
+`nabweb` and root get into the `pynab` role, through the local socket. A rabbit moved from pynab
+stays in "trust" (any local connection) until it is changed by hand
+([Deploying by hand](deployer-a-la-main.md#postgresql-from-trust-to-peer-on-an-existing-rabbit));
+installing an application from an address is then refused.
+
+## Signed releases
+
+Each published release carries `SHA256SUMS.sig`, the **Ed25519** signature of its `SHA256SUMS`,
+made outside the CI on the publisher's PC (the private key never leaves it). `nabz-upgrade`
+checks it with the **already installed** `nabweb-rs` and public key, before any extraction, then
+the checksums of the archive and of its contents; it refuses an archive that contains a link, an
+absolute path or `..`. An upgrade that does not hold rolls back by itself to the previous
+version. The details: [Publishing a release](publier.md#release-signing).
+
+## Signed third-party applications
+
+An application installed from an address is a publication signed (Ed25519) by its author: the
+first installation remembers its key (trust on first use), the next ones must be signed by the
+same key. Installation from an address is **forbidden by default**; allowing it asks for the
+password and shows a warning. Such an application is only a service, without a page: served on
+the same origin as the interface, a page could read the interface. The details: [the trust
+model](../applications-tierces.md#the-trust-model).
+
+## What stays open, on purpose
+
+- **nabd's port 10543** and `/run/nabd-applis.sock` are open to every program of the rabbit
+  (not to the network): it is pynab's protocol, which the services and NabBlockly use. A program
+  of the rabbit can therefore drive the rabbit, and shut it down.
+- **The interface without a password** is open to the whole home network: a guest on the Wi-Fi
+  can set up the rabbit. Setting a password prevents this, if you want.
+- **HTTP without TLS** on the home network: no certificate to manage on a Pi Zero. A proxy in
+  HTTPS in front of the rabbit is possible (see above).

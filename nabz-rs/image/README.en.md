@@ -266,8 +266,8 @@ before replacing the file and `DIETPI_CLE_EMPREINTE`.
 |---|---|
 | DietPi image (2026-11-23, kernel 6.18.60) | `DIETPI_SHA256_EPINGLEE`, dans-conteneur.sh |
 | DietPi key (MichaIng) | [dietpi-michaing.asc](dietpi-michaing.asc), checked against `DIETPI_CLE_EMPREINTE` (dans-conteneur.sh) |
-| Build Docker image | `IMAGE_DOCKER`, [epingles.sh](epingles.sh) |
-| ARM emulation | `IMAGE_BINFMT`, [epingles.sh](epingles.sh) |
+| Build Docker image | `IMAGE_DOCKER`, [../epingles.sh](../epingles.sh) |
+| ARM emulation | `IMAGE_BINFMT`, [../epingles.sh](../epingles.sh) |
 | Drivers (wm8960, tagtagtag-ears, st25r391x, cr14) | [paquet/pilotes.txt](../paquet/pilotes.txt) |
 
 The values are only in these places (not copied here).

@@ -34,6 +34,12 @@ gives (often the full name of its owner) is never kept, logged or shown.
   sometimes misses a question. A departure is thus seen 2 to 3 minutes after it.
 - A phone **away** that comes back is seen at the next question: within about a minute (a little
   more when several phones wait for their turn).
+- But the rabbit **counts it as home only once it has seen it without a break for 30 seconds**:
+  the person is through the door, no longer in the hall of the building or in the street. It
+  thus needs two answers in a row, at least 30 s apart: since the rabbit asks once a minute, the
+  greeting (and the waking of a sleeping rabbit) comes with the next question, about a minute
+  after the first answer. A miss during this wait starts the count again (the phone stays
+  away); a Bluetooth problem changes nothing.
 - **One question at a time** for the whole house, their starts at least 6 seconds apart. The
   Bluetooth chip of the Pi Zero W shares its antenna with the Wi-Fi, which slows down during a
   call (latency from 11 ms to about 320 ms on average, peaks of 1.9 s, measured): hence these

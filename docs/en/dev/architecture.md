@@ -1,0 +1,186 @@
+**English** · [Français](../../dev/architecture.md)
+
+# Architecture
+
+The programs of the rabbit, who talks to whom, where the data is, and who runs as root. Each
+statement points to the file that sets it: when in doubt, the file is right.
+
+[Back to contents](README.md)
+
+## Overview
+
+```text
+browser ──HTTP :80──▶ nginx ──/run/nabweb.sock──▶ nabweb-rs ──sudo──▶ root tools
+                        │                          │    │             (systemctl, nabz-upgrade…)
+                        │ /applis/<name>/          │    └──SIGUSR1──▶ nabz
+                        ▼                          │                   │
+               third-party application             │ settings          │ settings
+                        │                          ▼                   ▼
+                        │                   ┌──────────────────────────────┐
+                        │                   │ PostgreSQL (database pynab)  │
+                        │                   └──────────────────────────────┘
+                        │ /run/nabd-applis.sock
+                        ▼
+                 ┌─────────────┐ ◀──TCP 127.0.0.1:10543── nabz, nabweb-rs, nabz-wifi,
+                 │   nabd-rs   │                          NabBlockly, nabzctl
+                 └─────────────┘
+                  hardware: LEDs, ears, button, sound, NFC reader, microphone
+                  children: arecord and nabz-kws, sound decoder and curl (nobody)
+
+nabz ──/run/nabz-bt.sock──▶ nabz-bt (Bluetooth)
+```
+
+nabd-rs also reads the rabbit's language from PostgreSQL. Each arrow is described below.
+
+## The processes
+
+| Program | Unit | User | Role |
+|---|---|---|---|
+| `nabd-rs` | `nabd-rs.service` | root | The hardware and the [nabd protocol](../../../PROTOCOL.en.md). |
+| `nabd-rs boot` | `nabboot.service`, `nabboot.shutdown` | root | The LEDs at boot and shutdown, the choice of the NFC reader's driver. |
+| `nabz-kws` | none (child of nabd-rs) | that of nabd-rs | Keyword recognition, for the time of one listening. |
+| `nabz` | `nabz.service` | `nabz` | The eighteen services, in one process. |
+| `nabweb-rs` | `nabweb.socket`, `nabweb.service` | `nabweb` | The web interface and the database schema. |
+| nginx | `nginx.service` (Debian) | `www-data` | Port 80: static files, interface, third-party applications. |
+| `nabz-wifi` | `nabz-wifi.service` | root | The Wi-Fi: known networks, else access point and portal. |
+| `nabz-bt` | `nabz-bt.socket`, `nabz-bt.service` | dynamic (`DynamicUser`) | Phone presence over Bluetooth. |
+| `nabz-upgrade` | `nabweb-upgrade.service`, `nabz-upgrade-reprise.service` | root | The upgrade, and its resumption at boot. |
+| `nabzctl` | `nabzctl-reprise.service` (resumption only) | root | Command-line administration. |
+| NabBlockly | `nabblockly.service` | `nabz` | Block programming (Erlang), port 8080, stopped by default. |
+| third-party applications | `nabz-appli-<name>.socket`, `.service` | dynamic | Added programs ([third-party applications](../applications-tierces.md)). |
+| PostgreSQL | `postgresql.service` (Debian) | `postgres` | The `pynab` database: the settings. |
+
+The units are in the repository: `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.service`,
+`nabz-rs/nabweb-rs/nabweb.{socket,service}` and `nabweb-upgrade.service`,
+`nabz-rs/nabz-wifi/nabz-wifi.service`, `nabz-rs/nabz-bt/nabz-bt.{socket,service}`,
+`nabz-rs/paquet/nabz-upgrade-reprise.service`, `nabz-rs/nabzctl/nabzctl-reprise.service`,
+`nabz-rs/image/nabblockly.service`, `nabz-rs/applis/<name>/`.
+
+### nabd-rs: the hardware
+
+- Listens on **TCP 127.0.0.1:10543** (never the network: `nabclient::ADDRESS`,
+  `nabd-rs/src/nabd.rs`) and on the Unix socket **`/run/nabd-applis.sock`** (0666), through
+  which third-party applications, whose loopback is closed, reach it.
+- Root: `/dev/mem` for the LEDs, the GPIO, the ears, the NFC reader, shutting the system down
+  (`nabd-rs.service`).
+- Its children do not have its rights when it is root: sound decoding (`nabd-rs decode`) and
+  `curl` (radios) run as `nobody` (`nabd-rs/src/hw/sound.rs`). Voice commands start `arecord`
+  and `nabz-kws listen` (`nabd-rs/src/voice.rs`).
+- Reads the rabbit's language from PostgreSQL, through the local socket
+  (`nabd-rs/src/config.rs`).
+
+### nabz: the services
+
+- Connects to nabd-rs on 127.0.0.1:10543; the interactive services (Magic 8 Ball, books) and
+  Mastodon each open their own connection (`nabz-rs/src/services/interactive.rs`).
+- Reads its settings from PostgreSQL (socket `/var/run/postgresql`, role `pynab`, database
+  `pynab`: `nabz-rs/src/db.rs`), and writes there what its services keep themselves (last
+  fetch, state of the welcome…).
+- **SIGUSR1**: reads the settings of all its services again (`nabz-rs/src/main.rs`). nabweb-rs
+  sends it after each save.
+- Asks nabz-bt whether a phone answers, through `/run/nabz-bt.sock` (root:nabz, 0660:
+  `nabz-bt.socket`).
+- Read-only system except its folders (`ReadWritePaths` of `nabz.service`).
+
+### nabweb-rs: the interface
+
+- nginx gets port 80 and passes the requests to `/run/nabweb.sock`. The socket belongs to
+  `www-data:nabweb`, 0660: only nginx and the nabweb group connect to it (`nabweb.socket`). The
+  first request starts `nabweb.service`; it stops after 15 minutes without requests
+  (`NABWEB_IDLE_EXIT_S=900`).
+- Writes the settings to PostgreSQL, then sends SIGUSR1 to nabz with
+  `sudo systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service`.
+- Talks to nabd-rs (127.0.0.1:10543) to play a sound or a choreography, read or write a tag,
+  tune the microphone, put the rabbit to sleep or shut it down.
+- **Owns the database schema**: `nabweb-rs migrate` applies the migrations of
+  `nabz-rs/nabweb-rs/migrations/` (see [Writing a service](ecrire-un-service.md)).
+- Its privileged actions go through sudo, with fixed commands (see
+  [Security model](securite.md#sudo-the-privileged-actions)).
+- Static files do not go through it: nginx serves them from `/opt/nabz/share/nabweb/static`
+  (`nabz-rs/nabweb-rs/nginx-site.conf`).
+
+### The others
+
+- **nabz-wifi** (root, like comitup, which it replaces): NetworkManager over D-Bus, access point
+  `Nabaztag-<nnn>` and its portal on port 80 (nginx is stopped in access point mode), dnsmasq as
+  a child; the nose colour through nabd-rs; stops NabBlockly when the access point opens and
+  starts it again on return if it was enabled (`nabz-rs/nabz-wifi/src/host.rs`). See
+  [nabz-wifi/README.en.md](../../../nabz-rs/nabz-wifi/README.en.md).
+- **nabz-bt**: started by its socket, under a dynamic user with the single capability
+  `CAP_NET_RAW`; `nabz-bt up`, run as root just before (`ExecStartPre=+`), powers the
+  controller on. No IP address at all (`IPAddressDeny=any`).
+- **nabz-upgrade** (sh, root): nabweb-rs starts it with
+  `sudo systemctl start --no-block nabweb-upgrade.service`; at boot,
+  `nabz-upgrade-reprise.service` restores the backup of an interrupted upgrade. See
+  [Publishing a release](publier.md#the-package-and-the-update).
+- **nabzctl**: as root, by hand; nabweb-rs only asks it for the backup
+  (`sudo /opt/nabz/bin/nabzctl backup -`). `nabzctl-reprise.service` finishes an interrupted
+  restoration at boot. See [docs/en/nabzctl.md](../nabzctl.md).
+- **NabBlockly**: as `nabz`, port 8080, reaches nabd-rs on 127.0.0.1:10543; its Erlang
+  distribution only listens on 127.0.0.1 (`ERL_EPMD_ADDRESS`, `nabz-rs/image/nabblockly.service`).
+  Stopped by default; the nabblockly row of the Connections page starts it through sudo.
+- **Third-party applications**: nginx serves their page under `/applis/<name>/` after asking
+  nabweb-rs for the session; they reach nabd-rs through `/run/nabd-applis.sock`. See
+  [Third-party applications](../applications-tierces.md).
+
+## Who talks to whom
+
+| From | To | Through |
+|---|---|---|
+| browser | nginx | HTTP, port 80 (nabz-wifi's portal in access point mode) |
+| nginx | nabweb-rs | `/run/nabweb.sock` |
+| nginx | third-party application | `/run/nabz-appli-<name>.sock`, after nabweb-rs's `/session` |
+| nabweb-rs, nabz, nabz-wifi, NabBlockly, nabzctl | nabd-rs | TCP 127.0.0.1:10543 ([protocol](../../../PROTOCOL.en.md)) |
+| third-party application | nabd-rs | `/run/nabd-applis.sock` |
+| nabweb-rs | PostgreSQL | socket `/var/run/postgresql`, role `pynab` (writes the settings) |
+| nabz, nabd-rs | PostgreSQL | same socket (nabz reads and writes; nabd-rs reads the language) |
+| nabweb-rs | nabz | SIGUSR1, through `sudo systemctl kill` |
+| nabweb-rs | root | sudo, rules of `nabz-rs/nabweb-rs/*.sudoers` |
+| nabz | nabz-bt | `/run/nabz-bt.sock` |
+| nabd-rs | nabz-kws, decoder, curl | child processes |
+
+From a PC, `nabzctl --host` goes through `ssh -W 127.0.0.1:10543`: nabd's port is never open
+to the network ([docs/en/nabzctl.md](../nabzctl.md)).
+
+## Where the data is
+
+| Path | Contents | Written by |
+|---|---|---|
+| `/opt/nabz/bin/` | The binaries, `nabz-upgrade` | the installation |
+| `/opt/nabz/share/` | Interface static files, voice command model (`kws/`), release public key (`nabz-upgrade/`), `nabz-wifi/`, `nabz-bt/`, `applis/resolv.conf`, `nabz-pilotes` | the installation |
+| `/opt/nabz/applis/<name>/` | The third-party applications delivered with nabz (manifest and program) | the installation |
+| `/opt/nabz/VERSION` | The installed version, written last | the installation |
+| `/opt/nabz/donnees/` | The data directory: sounds and choreographies of each service (`<service>/sounds`, `<service>/choreographies`), composed choreographies (`nabchor/`), remembered tags and their names (`nabtags/`), NabBlockly | the installation; nabz and nabweb-rs for their folders |
+| `/opt/nabz-applis/<name>/` | The applications installed from an address | the `nabweb-appli` tool (root) |
+| `/etc/pynab/secret_key`, `/etc/pynab/nabweb-password` | Session key, Argon2 hash of the password | `nabz-cle-secrete`, `nabweb-password` (root) |
+| `/etc/nabz-wifi.conf` | nabz-wifi's settings (0600) | the installation, never overwritten |
+| `/etc/nabz/upgrade.conf` | Address of the releases (optional) | the administrator |
+| `/var/lib/nabz/` | Rabbit identifier (`wifi.json`), microphone channel (`micro.json`), bass and treble (`tone.json`), marker and log of the upgrade | nabz-wifi, nabd-rs, nabz-upgrade |
+| `/var/lib/nabzctl/restoration` | The marker of a restoration in progress (root only) | nabzctl |
+| `/var/backups/nabz-<version>/` | The last two versions, for the rollback | nabz-upgrade |
+| PostgreSQL, database `pynab` | The settings of each service (`<service>_config`…) | nabweb-rs, nabz |
+
+The folders nabz writes are exactly its `ReadWritePaths`: received messages, birthday wishes,
+podcast episodes, Warren state (`nabz.service`). The same list is in `installer-paquet.sh`
+(which creates them) and in nabzctl's `WRITTEN_FOLDERS` (which backs them up); a test compares
+them. Up to 0.1.3, the data was in `/opt/pynab`: see
+[docs/en/mise-a-jour.md](../mise-a-jour.md#moving-the-data).
+
+## Who runs as root
+
+| Root | Why |
+|---|---|
+| `nabd-rs`, `nabboot` | The hardware (`/dev/mem`, GPIO, drivers), shutting the system down. |
+| `nabz-wifi` | NetworkManager, systemd, the portal's port 80, dnsmasq. |
+| `nabz-upgrade`, `nabzctl` | Installing system files, stopping and starting the services. |
+| `nabz-bt up` | Powering the Bluetooth controller on (the daemon itself only has `CAP_NET_RAW`). |
+| the sudo tools | One action each, on checked words (see [security](securite.md)). |
+
+Without root: `nabz` (`nabz`), `nabweb-rs` (`nabweb`), NabBlockly (`nabz`), nginx (`www-data`
+for its worker processes), `nabz-bt` and the third-party applications (dynamic users), the
+children of nabd-rs that read data from outside (`nobody`).
+
+## The languages of the code
+
+The code, its comments and its logs are in English; the documentation is in French (the
+reference) and in English, aligned; the scripts and the systemd units are commented in French.

@@ -18,7 +18,8 @@
 # l'image de build.sh par Docker.
 set -eu
 cd "$(dirname "$0")"
-IMAGE=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+# shellcheck source=SCRIPTDIR/epingles.sh
+. ./epingles.sh
 DIR=${1:-target/arm-unknown-linux-musleabihf/release}
 
 if ! command -v qemu-arm >/dev/null 2>&1; then
@@ -26,7 +27,7 @@ if ! command -v qemu-arm >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq && apt-get install -y -qq --no-install-recommends qemu-user curl openssl >/dev/null
   else
-    exec docker run --rm -v "$PWD":/src -w /src "$IMAGE" ./test-armv6.sh "$DIR"
+    exec docker run --rm -v "$PWD":/src -w /src "$IMAGE_RUST" ./test-armv6.sh "$DIR"
   fi
 fi
 

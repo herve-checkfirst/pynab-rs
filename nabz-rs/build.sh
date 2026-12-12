@@ -10,9 +10,10 @@
 # CARGO_BUILD_JOBS, s'il est défini, est transmis (CARGO_BUILD_JOBS=2 ./build.sh …).
 set -eu
 cd "$(dirname "$0")"
-IMAGE=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+# shellcheck source=SCRIPTDIR/epingles.sh
+. ./epingles.sh
 [ $# -gt 0 ] || set -- build --release --workspace --locked --target arm-unknown-linux-musleabihf
 exec docker run --rm --user "$(id -u):$(id -g)" \
   -e CARGO_HOME=/cargo -e CARGO_BUILD_JOBS -e CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER=arm-unknown-linux-musleabihf-gcc \
   -v nabz-cargo:/cargo -v "$PWD/..":/src -w /src/nabz-rs \
-  "$IMAGE" cargo "$@"
+  "$IMAGE_RUST" cargo "$@"

@@ -18,6 +18,13 @@
 //! the services would run its new action at once: the sleep tag put the
 //! rabbit to sleep while it was being written (pynab #389). A failed write
 //! goes back to discovery.
+//!
+//! While the microphone records (a voice command, a take of the microphone
+//! check), the discovery is paused ([`Reader::pause`]): the field of the
+//! reader disturbs the left microphone (pynab #413). The reader goes idle,
+//! as between two discoveries, and starts again once the pause ends; a tag
+//! on the nose meanwhile is still followed (its removal reported, never a
+//! new detection), a write request waits.
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -304,6 +311,10 @@ pub struct WriteRequest {
 enum Input {
     Message(u8, Vec<u8>),
     Write(WriteRequest),
+    /// A pause of the discovery begins ([`Reader::pause`])…
+    Pause,
+    /// … or ends.
+    Resume,
     Closed,
 }
 
@@ -353,6 +364,7 @@ impl Reader {
                     output: device,
                     inputs: receiver,
                     writes: VecDeque::new(),
+                    paused: false,
                     idle: true,
                     events,
                 };
@@ -365,6 +377,29 @@ impl Reader {
 
     pub fn write(&self, request: WriteRequest) {
         let _ = self.inputs.send(Input::Write(request));
+    }
+
+    /// Pauses the discovery (field off) until the [`Paused`] is dropped,
+    /// whatever happens meanwhile. One pause at a time: nabd-rs takes one
+    /// only from the idle state, which a take and a voice command leave for
+    /// "recording" under the same lock.
+    pub fn pause(&self) -> Paused {
+        let _ = self.inputs.send(Input::Pause);
+        Paused {
+            inputs: self.inputs.clone(),
+        }
+    }
+}
+
+/// The discovery paused while this lives ([`Reader::pause`]).
+#[must_use = "the NFC reader resumes as soon as this is dropped"]
+pub struct Paused {
+    inputs: mpsc::Sender<Input>,
+}
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        let _ = self.inputs.send(Input::Resume);
     }
 }
 
@@ -387,6 +422,8 @@ struct Fsm {
     inputs: mpsc::Receiver<Input>,
     /// Write requests received while busy.
     writes: VecDeque<WriteRequest>,
+    /// The discovery is paused ([`Reader::pause`]).
+    paused: bool,
     /// The reader is idle (field off), as far as we know.
     idle: bool,
     events: UnboundedSender<Detection>,
@@ -404,7 +441,8 @@ impl Fsm {
         Ok(())
     }
 
-    /// Next device message within `timeout` (write requests are queued).
+    /// Next device message within `timeout` (write requests are queued,
+    /// pauses noted).
     fn message(&mut self, timeout: Duration) -> Result<Option<(u8, Vec<u8>)>> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -419,12 +457,24 @@ impl Fsm {
                     return Ok(Some((kind, payload)));
                 }
                 Ok(Input::Write(request)) => self.writes.push_back(request),
+                Ok(Input::Pause) => self.paused = true,
+                Ok(Input::Resume) => self.paused = false,
                 Ok(Input::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                     bail!("device closed")
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
             }
         }
+    }
+
+    /// Waits, idle, for the end of the pause of the discovery.
+    fn wait_resumed(&mut self) -> Result<()> {
+        self.go_idle()?;
+        while self.paused {
+            // The device says nothing while idle: only the inputs count.
+            self.message(TICK)?;
+        }
+        Ok(())
     }
 
     /// Field off. An idle reader does not acknowledge: wait a little only.
@@ -505,6 +555,10 @@ impl Fsm {
     fn run(&mut self) -> Result<()> {
         loop {
             self.go_idle()?;
+            if self.paused {
+                self.wait_resumed()?;
+                continue;
+            }
             if let Some(request) = self.writes.pop_front() {
                 if let Some(tag) = self.write(request)? {
                     self.wait_removal(&tag)?;
@@ -513,7 +567,7 @@ impl Fsm {
             }
             self.discover(ALL_PROTOCOLS, DISCOVER_SELECT)?;
             let tag = loop {
-                if !self.writes.is_empty() {
+                if !self.writes.is_empty() || self.paused {
                     break None;
                 }
                 if let Some((SELECTED_TAG, payload)) = self.message(TICK)? {
@@ -576,12 +630,20 @@ impl Fsm {
         self.go_idle()
     }
 
-    /// Reports the removal of the tag (or stops for a write request).
+    /// Reports the removal of the tag (or stops for a write request). A
+    /// pause meanwhile: the field off until its end, then the tag is looked
+    /// for again (never reported as a new one).
     fn wait_removal(&mut self, tag: &Tag) -> Result<()> {
         self.go_idle()?;
         self.discover(protocol_mask(tag.kind), 0)?;
         let mut deadline = Instant::now() + REMOVED_TIMEOUT;
         loop {
+            if self.paused {
+                self.wait_resumed()?;
+                self.discover(protocol_mask(tag.kind), 0)?;
+                deadline = Instant::now() + REMOVED_TIMEOUT;
+                continue;
+            }
             if !self.writes.is_empty() {
                 // Written, then its removal waited for again (run).
                 return Ok(());
@@ -835,6 +897,7 @@ mod tests {
                 output: File::from(OwnedFd::from(ours)),
                 inputs: receiver,
                 writes: VecDeque::new(),
+                paused: false,
                 idle: true,
                 events,
             };
@@ -874,6 +937,28 @@ mod tests {
             assert_eq!(self.request()?, IDLE_MODE_REQUEST);
             self.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
             Ok(written)
+        }
+
+        /// The reader handle of this device (its pause).
+        fn reader(&self) -> Reader {
+            Reader {
+                inputs: self.inputs.clone(),
+            }
+        }
+
+        /// Nothing is sent to the device for `during`.
+        fn silent(&mut self, during: Duration) -> Result<bool> {
+            self.socket.set_read_timeout(Some(during))?;
+            let mut byte = [0u8; 1];
+            let silent = match self.socket.read(&mut byte) {
+                Err(error) => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ),
+                Ok(_) => false,
+            };
+            self.socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            Ok(silent)
         }
 
         /// The device goes away: the reader stops with an error.
@@ -951,6 +1036,82 @@ mod tests {
         let removed = device.events.blocking_recv();
         assert_eq!(removed.as_ref().map(|d| d.removed), Some(true));
         assert!(device.events.try_recv().is_err());
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// pynab #413: the field off while the microphone records, the
+    /// discovery again after.
+    #[test]
+    fn pause_coupe_la_decouverte_jusqu_a_la_reprise() -> Result<()> {
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        let paused = device.reader().pause();
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        assert!(device.silent(TICK * 3)?, "no discovery while paused");
+        drop(paused);
+        let (kind, payload) = device.request_with_payload()?;
+        assert_eq!(kind, DISCOVER_MODE_REQUEST);
+        assert_eq!(payload.get(..8), Some(&ALL_PROTOCOLS.to_le_bytes()[..]));
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// A tag on the nose when the pause begins: the field off, then only
+    /// its removal looked for (its protocol, without selecting), never a
+    /// new detection that would run its action again.
+    #[test]
+    fn pause_pendant_un_tag_pose() -> Result<()> {
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        // A tag of an unknown model: reported at once, without reading it.
+        device.answer(SELECTED_TAG, &[17, 1, 2, 3, 4, 5, 0x00, 0, 0xD0])?;
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        let detected = device.events.blocking_recv();
+        assert_eq!(detected.as_ref().map(|d| d.removed), Some(false));
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        let paused = device.reader().pause();
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        assert!(device.silent(REMOVED_TIMEOUT + TICK)?);
+        drop(paused);
+        let (kind, payload) = device.request_with_payload()?;
+        assert_eq!(kind, DISCOVER_MODE_REQUEST);
+        assert_eq!(payload.last(), Some(&0), "without selecting");
+        assert_eq!(
+            payload.get(..8),
+            Some(&protocol_mask(TYPE_ST25TB).to_le_bytes()[..])
+        );
+        // Then lifted: its removal only.
+        let removed = device.events.blocking_recv();
+        assert_eq!(removed.as_ref().map(|d| d.removed), Some(true));
+        assert!(device.events.try_recv().is_err());
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// A write request during a pause waits for its end.
+    #[test]
+    fn ecriture_attend_la_fin_de_la_pause() -> Result<()> {
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        let paused = device.reader().pause();
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        let (done, written) = oneshot::channel();
+        device.inputs.send(Input::Write(WriteRequest {
+            kind: TYPE_T2T,
+            id: vec![4, 1, 2, 3, 4, 5, 6],
+            data: TagData::encode(0, 12, None),
+            done,
+        }))?;
+        assert!(device.silent(TICK * 3)?, "no write while paused");
+        drop(paused);
+        assert_eq!(device.request()?, SELECT_TAG);
+        device.answer(SELECTED_TAG, &[2, 0x44])?;
+        assert_eq!(written.blocking_recv(), Ok(false));
         assert!(device.close());
         Ok(())
     }

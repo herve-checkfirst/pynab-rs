@@ -106,6 +106,49 @@ pub fn valid_uid(uid: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b':')
 }
 
+/// Longest name of a remembered tag (« porte-clés bleu, tiroir de l'entrée »).
+pub const MAX_NAME: usize = 60;
+
+/// The name of a tag as the NFC tags page takes it: spaces trimmed, at most
+/// MAX_NAME characters, without control characters nor invisible ones
+/// ([`invisible`]); empty: no name.
+pub fn tidy_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    (name.chars().count() <= MAX_NAME && !name.chars().any(|c| c.is_control() || invisible(c)))
+        .then_some(name)
+}
+
+/// A character of the Unicode categories Cf (format: the bidirectional
+/// marks and overrides that turn a text round, the zero-width spaces and
+/// joiners, the soft hyphen, the byte order mark…), Zl and Zp (line and
+/// paragraph separators): invisible, or changing how the text around is
+/// shown. The list of Unicode 16.
+pub fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
 /// Data of a tag: printable, at most MAX_DATA characters.
 pub fn valid_data(data: &str) -> bool {
     data.chars().count() <= MAX_DATA && !data.chars().any(char::is_control)
@@ -163,6 +206,53 @@ impl Remembered {
         u64::try_from(text.len())
             .is_ok_and(|length| length <= MAX_FILE_BYTES)
             .then_some(text)
+    }
+}
+
+/// The file of the names, relative to the data directory: beside the
+/// tags, saved with them by nabzctl, but nabweb-rs's alone (nabd-rs never
+/// reads it, and the file of the tags keeps the format of 1.5: a nabz
+/// brought back to 1.5 still reads it).
+pub const NAMES_FILE: &str = "nabtags/etat/tag-names.json";
+
+/// The names given to remembered tags on the NFC tags page, by uid. Local:
+/// never logged, never sent to nabd-rs nor elsewhere.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Names {
+    pub names: BTreeMap<String, String>,
+}
+
+impl Names {
+    /// The file read back; None if it is not valid (JSON, bounds, a name
+    /// empty or not tidy).
+    pub fn parse(text: &str) -> Option<Names> {
+        let names: Names = serde_json::from_str(text).ok()?;
+        let valid = names.names.len() <= MAX_TAGS
+            && names.names.iter().all(|(uid, name)| {
+                valid_uid(uid) && !name.is_empty() && tidy_name(name) == Some(name.as_str())
+            });
+        valid.then_some(names)
+    }
+
+    /// The name of the tag `uid`, if it has one.
+    pub fn of(&self, uid: &str) -> Option<&str> {
+        self.names.get(uid).map(String::as_str)
+    }
+
+    /// Gives `uid` the name `name` (tidy; empty: no name any more).
+    pub fn set(&mut self, uid: &str, name: &str) {
+        if name.is_empty() {
+            self.names.remove(uid);
+        } else {
+            self.names.insert(uid.to_owned(), name.to_owned());
+        }
+    }
+
+    /// The file as nabweb-rs writes it (indented); at most MAX_TAGS names
+    /// of MAX_NAME characters: always small.
+    pub fn to_file(&self) -> Option<Vec<u8>> {
+        serde_json::to_vec_pretty(self).ok()
     }
 }
 
@@ -228,6 +318,92 @@ mod tests {
         assert!(usual.to_file().is_some_and(|text| Remembered::parse(
             std::str::from_utf8(&text).unwrap_or_default()
         ) == Some(usual.clone())));
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(tidy_name(""), Some(""));
+        assert_eq!(tidy_name("   "), Some(""));
+        assert_eq!(
+            tidy_name("  porte-clés bleu, tiroir de l'entrée "),
+            Some("porte-clés bleu, tiroir de l'entrée")
+        );
+        assert_eq!(
+            tidy_name("<b>Zoé</b> & \"Léo\""),
+            Some("<b>Zoé</b> & \"Léo\"")
+        );
+        let longest = "é".repeat(MAX_NAME);
+        assert_eq!(tidy_name(&longest), Some(longest.as_str()));
+        assert_eq!(tidy_name(&format!(" {longest} ")), Some(longest.as_str()));
+        assert_eq!(tidy_name(&"é".repeat(MAX_NAME + 1)), None);
+        for refused in [
+            "a\nb",
+            "a\u{7}b",
+            "a\u{85}b",
+            "a\u{202E}b",
+            "a\u{2066}b",
+            "a\u{200B}b",
+            "a\u{FEFF}b",
+            "a\u{AD}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+        ] {
+            assert_eq!(tidy_name(refused), None, "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn file_of_the_names() -> anyhow::Result<()> {
+        let mut names = Names::default();
+        names.set("d0:02", "porte-clés bleu, tiroir de l'entrée");
+        names.set("e0:04", "");
+        let text = String::from_utf8(names.to_file().unwrap_or_default())?;
+        assert_eq!(Names::parse(&text), Some(names.clone()));
+        assert_eq!(
+            names.of("d0:02"),
+            Some("porte-clés bleu, tiroir de l'entrée")
+        );
+        assert_eq!(names.of("e0:04"), None);
+        names.set("d0:02", "");
+        assert_eq!(names, Names::default());
+        for refused in [
+            "",
+            "{",
+            r#"{"names": {"D0": "carte"}}"#,
+            r#"{"names": {"d0": ""}}"#,
+            r#"{"names": {"d0": " carte"}}"#,
+            r#"{"names": {"d0": "a\tb"}}"#,
+            r#"{"names": {"d0": "a\u202Eb"}}"#,
+            r#"{"names": {"d0": 1}}"#,
+            r#"{"names": {}, "extra": 1}"#,
+        ] {
+            assert_eq!(Names::parse(refused), None, "{refused}");
+        }
+        Ok(())
+    }
+
+    /// The file of the tags written by this version holds the fields of
+    /// 1.5 only: a nabz brought back to 1.5 (which refuses any other field)
+    /// still reads it.
+    #[test]
+    fn tags_file_keeps_the_format_of_1_5() -> anyhow::Result<()> {
+        let tags = Remembered {
+            tags: BTreeMap::from([(
+                "d0:02".to_owned(),
+                Tag {
+                    app: "nabshutdown".to_owned(),
+                    picture: 3,
+                    data: "reboot".to_owned(),
+                },
+            )]),
+        };
+        let file: serde_json::Value = serde_json::from_slice(&tags.to_file().unwrap_or_default())?;
+        let fields: Vec<&str> = file["tags"]["d0:02"]
+            .as_object()
+            .map(|tag| tag.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        assert_eq!(fields, ["app", "data", "picture"]);
+        Ok(())
     }
 
     #[test]

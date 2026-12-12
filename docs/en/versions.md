@@ -7,6 +7,50 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.6.0
+
+**More accurate day to day.** A welcome that waits until you are through the door, the Warren with
+the relays that ask for authentication, a microphone the NFC reader no longer disturbs, shutdown
+tags easy to find.
+
+- **A less hasty welcome by phone**: a phone that comes back counts as home only once it has been
+  seen without a break for 30 seconds (two answers in a row, at least 30 s apart). The greeting, and
+  the waking of a sleeping rabbit, no longer play while you are still in the hall of the building;
+  they come about a minute after the first answer. A miss during the wait starts the count again.
+  Departures do not change. See [Welcome](accueil.md#how-it-works).
+- **Warren: relays with authentication (NIP-42)**. A relay that asks the rabbit to prove its key
+  (often to read the private messages) gets an answer signed with the rabbit's key; once the
+  authentication is accepted, the subscriptions and the state it had refused are sent to it
+  again, and so are those it refuses afterwards (once each). These relays now work. See
+  [Warren](garenne.md#the-relays).
+- **A cleaner left microphone** (pynab #413): the NFC reader of the 2022 cards stops looking for
+  tags during a voice command and during a recording of the microphone check (its field
+  disturbed the left microphone), and starts again right after, even after an error. A tag already
+  on the nose is not counted twice; one put on during the pause is seen at the end. See
+  [Microphone](micro.md#what-the-page-does-behind-the-scenes).
+- **NFC tags**: the "Shut the rabbit down with a tag" section shows the remembered tags that
+  shut the rabbit down or reboot it (thumbnail, picture name, action, identifier), to find the
+  right one in the drawer. A remembered tag can be given a **name** ("blue key ring, hall drawer"),
+  kept on the rabbit only. See [NFC tags](tags-nfc.md).
+- **Bass and treble**: two sliders under the volume (Rabbit page), from −6 to +6 dB, for every
+  sound of the rabbit, applied at once and kept. Filtered by nabd-rs (the sound card has no tone
+  control), without clipping; at 0, the sound is not touched. See
+  [Web interface](interface-web.md#bass-and-treble).
+- **Installation**: a single link to the image of 1.5.0
+  (<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0>; 1.6.0 has no image: the image
+  of 1.5.0 is the base, then "Upgrade" brings the latest version), a last step "Upgrade" from the
+  System page, and a step by step of Raspberry Pi Imager in plain sentences. See
+  [Installation](installation.md#downloading-the-image).
+- A History page: the Nabaztag from 2003 to today, with its sources. See
+  [Web interface](interface-web.md#the-pages).
+- Documentation for contributors in `docs/en/dev/` (architecture, security model, writing a service,
+  working without a rabbit, building the image, publishing, deploying by hand) and
+  `CONTRIBUTING.en.md`, in French and English.
+- `nabz-rs/batterie.sh`: the full test battery (except the full image build, the switchovers and the
+  Warren: see [The battery](dev/batterie.md)) in one command, step by step, with one log per step.
+- `nabz-rs/dev/compose.yaml`: build for the rabbit, run the tests with PostgreSQL and open the
+  interface without a rabbit, in Docker.
+
 ## 1.5.0
 
 **Installing without knowing anything.** A ready SD card image, tried on a real rabbit: write

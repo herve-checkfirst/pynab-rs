@@ -6,11 +6,12 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 [f-laurens](https://github.com/f-laurens/pynab)) pour les lapins Nabaztag et Nabaztag:tag
 équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W.
 
-> **Pour commencer.** Téléchargez l'image de carte SD de la dernière version, sur la
-> [page Releases](https://github.com/herve-checkfirst/pynab-rs/releases) (le fichier `nabz-….img.xz`), gravez-la sur une carte
-> micro-SD (avec Raspberry Pi Imager ou balenaEtcher), puis suivez
-> [Installer depuis l'image](docs/installation.md#installer-depuis-limage). La suite de cette page
-> parle de ce qu'il y a dans le lapin et dans le dépôt.
+> **Pour commencer.** Téléchargez l'image de carte SD, sur la
+> [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (le fichier
+> `nabz-….img.xz`), gravez-la sur une carte micro-SD (avec Raspberry Pi Imager ou balenaEtcher),
+> puis suivez [Installer depuis l'image](docs/installation.md#installer-depuis-limage) : le lapin
+> passe ensuite à la dernière version par la page Système. La suite de cette page parle de ce qu'il
+> y a dans le lapin et dans le dépôt.
 
 Tout ce qui tourne sur le lapin est réécrit en Rust : les démons, l'interface web de réglage,
 le Wi-Fi, le démarrage, la mise à jour. Plus de Python ni de Django sur le lapin. Il fait la
@@ -28,7 +29,9 @@ la mémoire totale moins la mémoire disponible.
 
 **La documentation pour les propriétaires de lapins est dans [docs/](docs/README.md)** :
 interface web et mot de passe, réglage du micro, Telegram, commandes vocales, messages,
-anniversaires, podcasts, Wi-Fi, mises à jour, installation, `nabzctl`, compilation.
+anniversaires, podcasts, Wi-Fi, mises à jour, installation, `nabzctl`, compilation. **Celle des
+contributeurs est dans [docs/dev/](docs/dev/README.md)** (architecture, écrire un service,
+sécurité, essais, publication) ; pour proposer un changement : [CONTRIBUTING.md](CONTRIBUTING.md).
 
 La branche `python` garde le fork Python tel qu'il était avant le passage en Rust ; `release`
 est la base f-laurens d'origine.
@@ -128,10 +131,10 @@ La carte Maker Faire 2018 (sans micro ni NFC) n'a pas été testée.
 - **Mise à jour** : page « Mise à jour » de l'interface (`nabz-upgrade`), depuis les versions
   publiées et signées. Voir [docs/mise-a-jour.md](docs/mise-a-jour.md).
 - **Lapin installé avec pynab** : le passage se fait pièce par pièce, chacune avec son retour
-  (voir [docs/installation.md](docs/installation.md) et [nabz-rs/README.md](nabz-rs/README.md),
-  « Déployer ») ; une fois tout validé, `retrait-python.sh` retire Python, Django et leurs
-  unités (tout `/opt/pynab`), en gardant les données, qu'une mise à jour depuis la 0.1.3 ou
-  antérieure a déménagées dans `/opt/nabz/donnees`.
+  (voir [docs/installation.md](docs/installation.md) et
+  [Déployer à la main](docs/dev/deployer-a-la-main.md#déployer)) ; une fois tout validé,
+  `retrait-python.sh` retire Python, Django et leurs unités (tout `/opt/pynab`), en gardant les
+  données, qu'une mise à jour depuis la 0.1.3 ou antérieure a déménagées dans `/opt/nabz/donnees`.
 
 ## Compiler et tester
 
@@ -149,7 +152,13 @@ nabweb-rs/test-bascule.sh                               # bascule de l'interface
 nabweb-rs/test-nginx.sh                                 # site nginx des applications tierces (nginx 1.18)
 nabz-wifi/test-bascule.sh                               # bascule du Wi-Fi, à blanc
 paquet/test-paquet.sh                                   # archive et mise à jour, à blanc
+./batterie.sh                                           # tous les essais, une étape à la fois
+cd dev && docker compose up                             # l'interface sans lapin : http://localhost:8080/
 ```
+
+La batterie et ses étapes : [docs/dev/batterie.md](docs/dev/batterie.md) ; l'environnement
+Docker (compilation, tests avec PostgreSQL, interface contre nabd-rs sans matériel) :
+[docs/dev/environnement.md](docs/dev/environnement.md).
 
 Le Pi Zero W est **ARMv6** : la cible est `arm-unknown-linux-musleabihf` (binaire statique). Un
 binaire ARMv7 y plante (« Illegal instruction »). Voir
@@ -203,4 +212,5 @@ garde.
 GPL 3.0, comme pynab ([LICENSE](LICENSE)). Le pilote C des LED (`nabz-rs/ws281x-sys/vendor/`)
 est sous licence BSD ([sa licence](nabz-rs/ws281x-sys/vendor/LICENSE)). Les pilotes du noyau
 (pguyot, Wulfaz) sont sous licence GPL 2 : ils ne sont pas copiés dans ce dépôt, mais clonés à
-leur commit épinglé à l'installation (voir [l'image](nabz-rs/image/README.md#les-pilotes--merci-à-wulfaz)).
+leur commit épinglé à l'installation (voir
+[l'image](nabz-rs/image/README.md#les-pilotes--merci-à-wulfaz)).

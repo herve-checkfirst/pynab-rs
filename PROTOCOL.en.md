@@ -24,6 +24,7 @@
 - [`rfid_write` packets](#rfid_write-packets)
 - [`gestalt`, `test`, `config-update` and `shutdown` packets](#gestalt-test-config-update-and-shutdown-packets)
 - [`mic_test`, `mic_apply` and `mic_restore` packets](#mic_test-mic_apply-and-mic_restore-packets)
+- [`tone` packets](#tone-packets)
 
 ## Introduction
 
@@ -465,3 +466,21 @@ the file. Responses:
 `"restored"` is `false` if there was nothing to restore (no `mic_apply` before: the current
 setting is already the original one). The error class is `"MicrophoneError"`, or `"StateError"`
 (with `"state"`) during a take or a voice command.
+
+## `tone` packets
+
+The bass and treble of the speaker, applied by nabd-rs to every sound (the WM8960 chip has no
+tone control): two shelving filters, around 200 Hz and around 4 kHz, from −6 to +6 dB in whole
+decibels; bass and treble both at 0 (the default) leave the sound unchanged. The setting is kept in
+`/var/lib/nabz/tone.json` and also applies to the sound playing.
+
+- `{"type":"tone","request_id":request_id}`: the setting in force;
+- `{"type":"tone","request_id":request_id,"bass":bass,"treble":treble}`: changes and keeps it.
+
+Answers:
+
+- `{"type":"response","request_id":request_id,"status":"ok","bass":bass,"treble":treble}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+The error class is `"MalformedPacket"` (a value missing, not whole or outside −6 to 6) or
+`"ToneError"` (the file could not be written: nothing is changed).

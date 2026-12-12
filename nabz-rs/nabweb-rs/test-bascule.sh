@@ -6,10 +6,11 @@
 #   nabz-rs/nabweb-rs/test-bascule.sh
 set -eu
 cd "$(dirname "$0")"
-IMAGE=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. ../epingles.sh
 BINAIRE=../target/x86_64-unknown-linux-gnu/debug/nabweb-rs
 [ -x "$BINAIRE" ] || { echo "Compiler d'abord : ./build.sh build -p nabweb-rs --target x86_64-unknown-linux-gnu" >&2; exit 1; }
-docker run --rm -i -v "$PWD":/crate:ro -v "$PWD/$BINAIRE":/nabweb-rs:ro "$IMAGE" sh -eu -c '
+docker run --rm -i -v "$PWD":/crate:ro -v "$PWD/$BINAIRE":/nabweb-rs:ro "$IMAGE_RUST" sh -eu -c '
   dossier=$(mktemp -d) && cd "$dossier"
   cp /crate/bascule.sh /crate/nabweb.service /crate/nabweb-password /crate/nabweb-password.sudoers .
   cp /nabweb-rs nabweb-rs

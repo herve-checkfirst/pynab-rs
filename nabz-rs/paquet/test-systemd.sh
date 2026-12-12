@@ -149,8 +149,9 @@ if [ -n "$unite" ] && [ ! -f "$unite" ]; then
   echo "unité absente : $unite" >&2
   exit 2
 fi
-# Debian 11 (bullseye), image épinglée par son empreinte.
-DEBIAN=debian@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd
+# Debian 11 (bullseye), image épinglée par son empreinte (IMAGE_DEBIAN_SYSTEMD).
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. ../epingles.sh
 IMAGE=nabz-essai-systemd:$$
 CONTENEUR=nabz-essai-systemd-$$
 nettoyer() {
@@ -163,7 +164,7 @@ verifie() { if eval "$1"; then reussis=$((reussis + 1)); echo "ok   $2"; else ec
 
 # L'image : Debian 11 et systemd, faite par docker commit (sans dépendre de buildx).
 # Paquets d'archive.debian.org : Debian 11 n'y bouge plus (deb.debian.org la retire peu à peu).
-docker run --name "$CONTENEUR-image" "$DEBIAN" sh -euc '
+docker run --name "$CONTENEUR-image" "$IMAGE_DEBIAN_SYSTEMD" sh -euc '
   printf "deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n" \
     > /etc/apt/sources.list
   apt-get update -q
@@ -392,7 +393,7 @@ glibc=$(mktemp -d)
 trap 'nettoyer; rm -rf "$glibc"' EXIT
 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} ../build.sh build --locked --target x86_64-unknown-linux-gnu \
   -p nabweb-rs -p nabz-bt > /dev/null 2>&1
-docker run --rm --user "$(id -u):$(id -g)" -v "$glibc":/sortie "$(sed -n 's/^IMAGE=//p' ../build.sh)" \
+docker run --rm --user "$(id -u):$(id -g)" -v "$glibc":/sortie "$IMAGE_RUST" \
   cp -L /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1 /sortie/
 docker cp "$glibc/." "$CONTENEUR:/opt/glibc"
 dans sh -c 'printf "#!/bin/sh\nexec /opt/glibc/ld-linux-x86-64.so.2 --library-path /opt/glibc /depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug/nabweb-rs \"\$@\"\n" > /opt/nabz/bin/nabweb-rs'

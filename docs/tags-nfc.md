@@ -11,8 +11,8 @@ l'interface web.
 
 ## Configurer un tag
 
-1. Page **Tags NFC**, cliquez sur **Configurer un tag**, puis posez le tag sous le nez du lapin quand
-   il devient rouge.
+1. Page **Tags NFC**, cliquez sur **Configurer un tag**, puis posez le tag sous le nez du lapin
+   quand il devient rouge.
 2. La page affiche la technologie du tag, son identifiant (UID) et son état.
 3. Choisissez l'image et l'application, puis les réglages de l'application s'il y en a.
 4. Cliquez sur **Écrire le tag** et reposez le tag sous le nez rouge, jusqu'au message de
@@ -36,8 +36,15 @@ En plus de celles de pynab :
 
 Le tag « Éteindre le lapin » fait la même chose que les boutons de la page Système
 ou qu'un triple clic sur le bouton de la tête. Il n'est pas suivi dans la minute qui suit le
-démarrage du programme des services (au démarrage du lapin, ou après une mise à jour) : un tag oublié sur le nez ne l'éteint pas, ni ne le fait redémarrer en
-boucle. Attendez au moins dix secondes après l'extinction avant de débrancher le lapin.
+démarrage du programme des services (au démarrage du lapin, ou après une mise à jour) : un tag
+oublié sur le nez ne l'éteint pas, ni ne le fait redémarrer en boucle. Attendez au moins dix
+secondes après l'extinction avant de débrancher le lapin.
+
+Pour retrouver le bon tag dans le tiroir, la rubrique **Éteindre le lapin avec un tag**, en bas
+de la page, montre les tags « Éteindre le lapin » que le lapin a retenus (voir
+[plus bas](#les-tags-que-lon-ne-peut-pas-écrire)), pour chacun : son nom s'il en a un, son image et
+le nom de l'image, l'action (Éteindre ou Redémarrer) et son identifiant. Un tag écrit n'y figure
+pas : le lapin ne garde pas de copie de ce qu'il écrit sur un tag.
 
 ## Les livres interactifs
 
@@ -59,7 +66,10 @@ lapin peut alors **les retenir lui-même**, par leur identifiant :
 
 1. Lisez le tag comme d'habitude : la page explique qu'il ne peut pas être écrit, et montre tout
    de même l'image et l'application.
-2. Choisissez l'application et ses réglages.
+2. Choisissez l'application et ses réglages. Donnez-lui un **nom** si vous voulez (facultatif,
+   60 caractères au plus), par exemple « porte-clés bleu, tiroir de l'entrée » : la page le montre
+   quand on relit ce tag, et dans la rubrique « Éteindre le lapin avec un tag ». Le nom n'est gardé
+   qu'avec l'étape suivante.
 3. Cliquez sur **Retenir sur le lapin**. Il n'est pas besoin de reposer le tag.
 
 À chaque fois que le lapin voit ce tag, il agit comme si le tag portait cette application. Le
@@ -72,7 +82,11 @@ Le lapin retient 200 tags au plus. Ils sont gardés dans
 `/opt/nabz/donnees/nabtags/etat/tags.json`, avec les autres données du lapin, que les mises à
 jour ne touchent pas (sauf, une fois, le
 [déménagement des données](mise-a-jour.md#le-déménagement-des-données) qui suit la 0.1.3) ; un
-tag retenu ne marche que sur ce lapin-là.
+tag retenu ne marche que sur ce lapin-là. Le nom d'un tag reste sur le lapin, dans un fichier à part
+(`tag-names.json`, à côté de `tags.json`) : il n'est ni écrit dans le journal, ni donné aux
+services, et il est effacé quand le lapin oublie le tag ; la sauvegarde (`nabzctl backup`) le garde
+avec le tag. Si le lapin revient à la 1.5, il garde ses tags retenus et ignore leurs noms. Un tag
+écrit n'a pas de nom : le lapin ne garde pas de copie de ce qu'il écrit sur un tag.
 
 Le détail technique est dans la crate `nabz-rs/nabtags` et dans [PROTOCOL.md](../PROTOCOL.md)
 (paquets `rfid_event`, champ `remembered`).

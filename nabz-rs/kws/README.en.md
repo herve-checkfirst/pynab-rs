@@ -74,6 +74,7 @@ Settings, through environment variables of `nabd-rs.service` (`Environment=`), a
 | `NABD_KWS_THRESHOLD` | `0.6` (minimum probability, from 0 to 1) |
 | `NABD_KWS_CHANNEL` | microphone channel, `0` (left) or `1` (right); without it, the one chosen on the "Microphone" page (`micro.json`), otherwise `1` |
 | `NABD_MICRO_FILE` | `/var/lib/nabz/micro.json` (the channel chosen on the "Microphone" page) |
+| `NABD_TONE_FILE` | `/var/lib/nabz/tone.json` (the bass and treble, set on the "Rabbit" page) |
 | `NABD_MIXER_CONF` | `/var/lib/tagtagtag-sound/mixer.conf` (tagtagtag-mixerd settings, "Microphone" page) |
 | `NABD_MIXERD_PID` | `/run/tagtagtag-mixerd.pid` (PID of tagtagtag-mixerd, "Microphone" page) |
 
@@ -213,8 +214,8 @@ nabz-kws dataset --speech ~/dev/kws-donnees --background ~/dev/kws-fonds --out ~
 
 Each example is cut down to its loudest second and a half, then copied 8 times
 (`--variants`) with random changes: speed ±10 %, volume, position in the window,
-background sound 5 to 25 dB below the voice, hiss. 1500 windows of background only (`--silences`) make
-up the `silence` class. Output: `features.npy`, `labels.npy`, `meta.json`.
+background sound 5 to 25 dB below the voice, hiss. 1500 windows of background only (`--silences`)
+make up the `silence` class. Output: `features.npy`, `labels.npy`, `meta.json`.
 
 ### 3. Training and export
 
@@ -249,7 +250,8 @@ Real voices help much more than additional synthetic voices.
 
 ## Installing on the rabbit
 
-The files, from the server (see also the `nabz-rs` README, "Deploying"):
+The files, from the server (see also
+[Deploying by hand](../../docs/en/dev/deployer-a-la-main.md#deploying)):
 
 | On the server | On the rabbit |
 |---|---|

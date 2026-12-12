@@ -134,7 +134,7 @@ elif [ ! -f "$PUBLICATION/SHA256SUMS.sig" ]; then
 fi
 # Installation neuve : la clé et le vérificateur sont ceux de cette archive. La confiance
 # repose donc sur la clé publique du dépôt : comparer l'empreinte affichée avec celle de
-# nabz-rs/paquet/signature-versions.pub (voir nabz-rs/README.md, « Signature des versions »).
+# nabz-rs/paquet/signature-versions.pub (voir docs/dev/publier.md, « Signature des versions »).
 # nabweb-rs vérifie l'Ed25519 : l'OpenSSL 1.1.1 de Raspbian 11 ne le sait pas.
 echo "clé publique de l'archive : $(sha256sum share/nabz-upgrade/signature-versions.pub | cut -d' ' -f1)"
 if [ $image -eq 0 ]; then

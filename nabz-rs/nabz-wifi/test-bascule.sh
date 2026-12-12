@@ -7,8 +7,9 @@
 #   nabz-rs/nabz-wifi/test-bascule.sh
 set -eu
 cd "$(dirname "$0")"
-IMAGE=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
-docker run --rm -i -v "$PWD":/crate:ro "$IMAGE" sh -eu -c '
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. ../epingles.sh
+docker run --rm -i -v "$PWD":/crate:ro "$IMAGE_RUST" sh -eu -c '
   dossier=$(mktemp -d) && cd "$dossier"
   cp /crate/bascule.sh /crate/nabz-wifi.service /crate/nabz-wifi.conf .
   printf "#!/bin/sh\necho binaire\n" > nabz-wifi

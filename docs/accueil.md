@@ -37,6 +37,12 @@ n'est ni gardé, ni journalisé, ni montré.
   téléphone en veille rate parfois une demande. Un départ est donc vu 2 à 3 minutes après lui.
 - Un téléphone **absent** qui revient est vu à la demande suivante : en une minute environ (un
   peu plus quand plusieurs téléphones attendent leur tour).
+- Mais le lapin **ne le compte à la maison qu'après l'avoir vu sans interruption pendant
+  30 secondes** : la personne a passé la porte, elle n'est plus dans le couloir de l'immeuble
+  ou dans la rue. Il lui faut donc deux réponses de suite, à 30 s au moins l'une de l'autre :
+  avec la cadence d'une minute, l'accueil (et le réveil du lapin endormi) vient à la demande
+  d'après, environ une minute après la première réponse. Un raté pendant cette attente remet
+  le compte à zéro (le téléphone reste absent) ; un problème du Bluetooth ne change rien.
 - **Une seule demande à la fois** pour toute la maison, leurs débuts à 6 secondes au moins l'un
   de l'autre. La puce Bluetooth du Pi Zero W partage son antenne avec le Wi-Fi, qui ralentit
   pendant un appel (latence de 11 ms à environ 320 ms en moyenne, pointes de 1,9 s, mesurées) :

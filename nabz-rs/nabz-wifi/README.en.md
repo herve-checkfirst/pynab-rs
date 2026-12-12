@@ -145,8 +145,8 @@ system, so that the portal, the interface and the voice say the same name.
 
 Build (`./build.sh` in `nabz-rs/`), then copy from the server into `/root/nabz-wifi/` on the
 rabbit (root only: not `/tmp`, where another account could change the files), with their
-checksums: see [nabz-rs/README.en.md](../README.en.md), "Deploying", `F_WIFI`. Then, as root in
-`/root/nabz-wifi/`, with the rabbit **connected** to Wi-Fi:
+checksums: see [Deploying by hand](../../docs/en/dev/deployer-a-la-main.md#nabz-wifi), `F_WIFI`.
+Then, as root in `/root/nabz-wifi/`, with the rabbit **connected** to Wi-Fi:
 
 ```sh
 ./bascule.sh etat        # which program manages the Wi-Fi
@@ -168,9 +168,9 @@ A nabz release (`nabz-upgrade`, Upgrade page, or `install.sh`) contains nabz-wif
 unit, `/opt/nabz/share/nabz-wifi/bascule.sh`, and `/etc/nabz-wifi.conf` written with mode 600
 only if it does not exist (never overwritten). The upgrade **never switches** on its own: under
 comitup, it only puts the files in place; if nabz-wifi is already enabled, it restarts it last
-and includes it in its check (see [nabz-rs/README.en.md](../README.en.md), "Publishing a
-release, updating the rabbit"). An up-to-date rabbit is then switched without copying any
-files, with the rabbit **connected** to Wi-Fi:
+and includes it in its check (see
+[Publishing a release](../../docs/en/dev/publier.md#nabz-wifi-and-the-update)). An up-to-date rabbit
+is then switched without copying any files, with the rabbit **connected** to Wi-Fi:
 
 ```sh
 /opt/nabz/share/nabz-wifi/bascule.sh activer   # same check as installer, then the switch

@@ -74,6 +74,7 @@ Réglages, par variables d'environnement de `nabd-rs.service` (`Environment=`), 
 | `NABD_KWS_THRESHOLD` | `0.6` (probabilité minimale, de 0 à 1) |
 | `NABD_KWS_CHANNEL` | canal du micro, `0` (gauche) ou `1` (droit) ; sans elle, celui choisi sur la page « Micro » (`micro.json`), sinon `1` |
 | `NABD_MICRO_FILE` | `/var/lib/nabz/micro.json` (le canal choisi sur la page « Micro ») |
+| `NABD_TONE_FILE` | `/var/lib/nabz/tone.json` (les basses et aigus, réglés sur la page « Lapin ») |
 | `NABD_MIXER_CONF` | `/var/lib/tagtagtag-sound/mixer.conf` (réglages de tagtagtag-mixerd, page « Micro ») |
 | `NABD_MIXERD_PID` | `/run/tagtagtag-mixerd.pid` (PID de tagtagtag-mixerd, page « Micro ») |
 
@@ -249,7 +250,8 @@ Les voix réelles aident beaucoup plus que des voix de synthèse de plus.
 
 ## Installer sur le lapin
 
-Les fichiers, depuis le serveur (voir aussi le README de `nabz-rs`, « Déployer ») :
+Les fichiers, depuis le serveur (voir aussi
+[Déployer à la main](../../docs/dev/deployer-a-la-main.md#déployer)) :
 
 | Sur le serveur | Sur le lapin |
 |---|---|

@@ -493,7 +493,7 @@ PostgreSQL donne, `SHOW hba_file`, sinon ceux de `/etc/postgresql/*/main/`) a un
 de méthode `trust`, locale ou en TCP : il le relit à chaque fois (le fichier a pu changer depuis
 l'autorisation). Le passage en
 « peer » n'est pas fait automatiquement ; la procédure (en root, avec son retour arrière) est
-dans [`nabz-rs/README.md`](../nabz-rs/README.md#postgresql--de--trust--à--peer--sur-un-lapin-existant).
+dans [Déployer à la main](dev/deployer-a-la-main.md#postgresql--de--trust--à--peer--sur-un-lapin-existant).
 Un lapin neuf (`install.sh`) est déjà en « peer ».
 
 ## Écrire une application

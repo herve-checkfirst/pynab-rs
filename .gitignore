@@ -4,12 +4,14 @@
 # Compilations Rust (nabz-rs/target, archives d'essai de fabriquer-paquet.sh comprises).
 target/
 
-# Secrets : clé privée de signature des versions (voir nabz-rs/README.md, « Signature des
+# Secrets : clé privée de signature des versions (voir docs/dev/publier.md, « Signature des
 # versions » ; la clé publique, en .pub, est versionnée), réglages locaux.
 *.pem
 *.key
 .env
 .env.*
+# Sauf celui de l'environnement Docker : un lien vers nabz-rs/epingles.sh, sans secret.
+!/nabz-rs/dev/.env
 
 # Enregistrements de voix et prises du micro : jamais dans le dépôt (vie privée).
 *.raw

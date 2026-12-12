@@ -271,8 +271,8 @@ keyserver.ubuntu.com) et dans la documentation de DietPi avant de remplacer le f
 |---|---|
 | Image de DietPi (2026-11-23, noyau 6.18.60) | `DIETPI_SHA256_EPINGLEE`, dans-conteneur.sh |
 | Clé de DietPi (MichaIng) | [dietpi-michaing.asc](dietpi-michaing.asc), vérifiée par `DIETPI_CLE_EMPREINTE` (dans-conteneur.sh) |
-| Image Docker de fabrication | `IMAGE_DOCKER`, [epingles.sh](epingles.sh) |
-| Émulation ARM | `IMAGE_BINFMT`, [epingles.sh](epingles.sh) |
+| Image Docker de fabrication | `IMAGE_DOCKER`, [../epingles.sh](../epingles.sh) |
+| Émulation ARM | `IMAGE_BINFMT`, [../epingles.sh](../epingles.sh) |
 | Pilotes (wm8960, tagtagtag-ears, st25r391x, cr14) | [paquet/pilotes.txt](../paquet/pilotes.txt) |
 
 Les valeurs ne sont qu'à ces endroits (pas recopiées ici).

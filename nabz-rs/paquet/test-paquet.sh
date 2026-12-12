@@ -71,9 +71,10 @@ set -eu
 if [ "${1:-}" != --dedans ]; then
   cd "$(dirname "$0")"
   # Même image que nabz-rs/build.sh (openssl, flock, git, strings, visudo s'y trouvent).
-  IMAGE=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+  # shellcheck source=SCRIPTDIR/../epingles.sh
+  . ../epingles.sh
   depot=$(cd ../.. && pwd)
-  exec docker run --rm -v "$depot":/depot:ro "$IMAGE" sh -eu /depot/nabz-rs/paquet/test-paquet.sh --dedans
+  exec docker run --rm -v "$depot":/depot:ro "$IMAGE_RUST" sh -eu /depot/nabz-rs/paquet/test-paquet.sh --dedans
 fi
 
 # ---- Dans le conteneur.
@@ -433,6 +434,28 @@ export NABZ_RELEASES_URL=https://forge.test/latest.json
 # /opt/nabz/donnees (le nabz-upgrade d'après la 0.1.3 ne voit que ce cas ; le déménagement
 # depuis une 0.1.3 est essayé plus bas, avec le nabz-upgrade de la 0.1.3). SON_ANCIEN : un son
 # du lapin, que la mise à jour remplace et que le retour arrière remet.
+# Les réglages que gardent les lapins : tags.json tel que l'écrit nabz 1.5.0, puis ceux de la
+# 1.6.0 (noms des tags, un fichier des noms mis de côté, basses et aigus).
+cat > "$t/tags-1.5.json" <<'FIN'
+{
+  "tags": {
+    "d0:02": {
+      "app": "nabshutdown",
+      "picture": 3,
+      "data": "reboot"
+    }
+  }
+}
+FIN
+cat > "$t/tag-names.json" <<'FIN'
+{
+  "names": {
+    "d0:02": "porte-clés bleu"
+  }
+}
+FIN
+echo '{' > "$t/tag-names.json.invalide"
+echo '{"bass":2,"treble":-1}' > "$t/tone.json"
 lapin() {
   # Une relance différée de NabBlockly d'un essai précédent ne doit rien écrire ici.
   pkill -f "flock $t/racine/" || true
@@ -449,6 +472,11 @@ lapin() {
   SON_ANCIEN=$RACINE/opt/nabz/donnees/nabweatherd/sounds/fr_FR/nabweatherd/no-data-error.mp3
   mkdir -p "$(dirname "$SON_ANCIEN")"
   echo "ancien son" > "$SON_ANCIEN"
+  # Les tags retenus, leurs noms (et un fichier des noms mis de côté), les basses et aigus.
+  mkdir -p "$RACINE/opt/nabz/donnees/nabtags/etat" "$RACINE/var/lib/nabz"
+  cp "$t/tags-1.5.json" "$RACINE/opt/nabz/donnees/nabtags/etat/tags.json"
+  cp "$t/tag-names.json" "$t/tag-names.json.invalide" "$RACINE/opt/nabz/donnees/nabtags/etat/"
+  cp "$t/tone.json" "$RACINE/var/lib/nabz/tone.json"
   # Un service installé depuis une adresse (docs/applications-tierces.md) : ni arrêté, ni
   # relancé, ni retiré par une mise à jour de nabz ou son retour arrière.
   mkdir -p "$RACINE/opt/nabz-applis/potager"
@@ -471,6 +499,15 @@ potager_desactive() {
     journal | grep -q "nabz-appli-potager.service arrêtée et désactivée"
 }
 journal() { cat "$RACINE/var/lib/nabz/nabz-upgrade.log"; }
+# Les tags retenus du lapin, leurs noms, le fichier des noms mis de côté et les basses et
+# aigus, à l'octet près.
+tags_intacts() {
+  etat_tags=$RACINE/opt/nabz/donnees/nabtags/etat
+  cmp -s "$t/tags-1.5.json" "$etat_tags/tags.json" &&
+    cmp -s "$t/tag-names.json" "$etat_tags/tag-names.json" &&
+    cmp -s "$t/tag-names.json.invalide" "$etat_tags/tag-names.json.invalide" &&
+    cmp -s "$t/tone.json" "$RACINE/var/lib/nabz/tone.json"
+}
 version() { tr -d ' \r\n' < "$RACINE/opt/nabz/VERSION"; }
 # Refusée avant l'installation : rien n'a changé, rien ne traîne, l'échec est annoncé.
 rien_installe() {
@@ -508,6 +545,7 @@ verifie "grep -qx installee=0.1.0 sortie && grep -qx disponible=0.2.0 sortie && 
 
 mettre_a_jour
 verifie "installe" "installer : VERSION 0.2.0, journal 7/7"
+verifie "tags_intacts" "tags retenus, leurs noms et tone.json gardés tels quels"
 verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/nabz-upgrade ]" "binaires installés"
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
 verifie "[ ! -e \$RACINE/opt/nabz/share/nabweb/static/nabweb/js ]" "anciens statiques (jQuery) retirés"
@@ -750,7 +788,7 @@ verifie "rien_installe && journal | grep -q \"chemin avec\" && [ ! -e \$RACINE/v
 lapin
 touch "$RACINE/en-panne"
 refuse "$up installer" "services en panne : échec annoncé"
-verifie "revenu" "services en panne : retour à la 0.1.0"
+verifie "revenu && tags_intacts" "services en panne : retour à la 0.1.0, tags retenus, noms et tone.json intacts"
 verifie "[ ! -e \$RACINE/etc/systemd/system/nabboot.service ] && [ ! -e \$RACINE/lib/systemd/system-shutdown/nabboot ]" \
   "retour : fichiers nouveaux retirés"
 verifie "grep -q \"systemctl stop nabz-appli-sudoku.service\" \$RACINE/appels && [ ! -e \$RACINE/opt/nabz/applis ] && [ ! -e \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ ! -e \$RACINE/usr/local/sbin/nabweb-appli ]" \

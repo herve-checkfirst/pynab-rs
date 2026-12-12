@@ -29,7 +29,7 @@
 # Les archives sont reproductibles (ordre, dates et propriétaires fixés). Employé par la CI
 # (github-release.yml dans le dépôt public, et la CI de la forge).
 #
-# La clé publique des versions (signature-versions.pub, voir nabz-rs/README.md, « Signature
+# La clé publique des versions (signature-versions.pub, voir docs/dev/publier.md, « Signature
 # des versions ») est obligatoire : c'est avec elle que le lapin vérifiera les versions
 # suivantes. CLE_PUBLIQUE en désigne une autre (essais : test-paquet.sh).
 #

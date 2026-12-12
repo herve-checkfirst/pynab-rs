@@ -17,6 +17,7 @@ nabz).
 |---|---|
 | `mod.rs` | `Hub` : le socle Nostr du lapin, un par processus (créé par `main.rs`) ; `Client` : ce que tient un service. |
 | `relay.rs` | Une tâche par relais : WebSocket (tokio-tungstenite sur notre rustls), reconnexion de 2 s à 5 min (± 20 %), ping toutes les 60 s, abandon après 150 s de silence, messages de 80 Kio au plus, tampon de lecture de 16 Kio. |
+| `auth.rs` | L'authentification auprès d'un relais qui la demande (NIP-42) : réponse signée par la clé du lapin (donnée au socle par `Hub::set_keys`), quatre défis au plus par connexion ; abonnements et événements remplaçables refusés faute d'elle renvoyés une fois acceptée. |
 | `gate.rs` | Le contrôle de tout événement reçu : rejeu, âge, débit par auteur, signature ; budget de vérifications coûteuses **commun** à tous les services, payé d'un coup avant qu'un événement soit mémorisé ; plafond à part pour les gift wraps, qui ne prennent jamais la moitié du budget gardée aux auteurs attendus ; mémoire bornée. |
 | `letters.rs` | Les messages privés des personnes autorisées : NIP-17 (enveloppe, sceau, rumeur) et NIP-04 (Damus) ; date, auteur et « déjà lu » vérifiés avant toute signature, fenêtre de dix minutes, pas d'avant le démarrage, anti-rejeu, six par minute et par personne. |
 | `identity.rs` | La clé du lapin : `nabwarrend/etat/nostr.key` (chemin de la 1.4.0, gardé), 0600, jamais remplacée, jamais journalisée, sauvegardée par nabzctl. |

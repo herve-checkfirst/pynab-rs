@@ -26,7 +26,9 @@ tags, JavaScript calls and pitfalls of the Django interface (state of Django, ke
 | Login | New (Django had none): optional password (without one, the interface is open, as with pynab), Argon2id hash in `/etc/pynab/nabweb-password` (root:nabweb 0640), set from the System page or by `nabweb-rs password`. Session: signed cookie (HMAC-SHA256, Django's key `/etc/pynab/secret_key`), `HttpOnly`, `SameSite=Strict`, 30 days, nothing on the server; changing the password closes all sessions. |
 | CSRF | Token derived from the session, sent as with Django (field `csrfmiddlewaretoken` or header `X-CSRFToken`, read from `<meta name="csrf-token">` by `static/nabweb/nabz/nabz.js`). In addition, any modifying request (POST, PUT…) whose `Origin` header is not the rabbit's address is refused. |
 | Operation | Like nabweb: user `nabweb`, socket `/run/nabweb.sock` from `nabweb.socket` (www-data:nabweb 0660: only nginx and the nabweb group connect to it; `LISTEN_FDS` activation), exits after `NABWEB_IDLE_EXIT_S` seconds without a request (systemd keeps the socket), privileged actions through `sudo -n` with the rules of `nabweb.sudoers` (same commands; the volume one is in
-`nabweb-volume.sudoers`, installed only if `/usr/local/sbin/nabz-volume` is owned by root), requests to nabd on `127.0.0.1:10543`, same error messages as `nabcommon/services.py`. Unit: `nabweb.service` in this directory. |
+`nabweb-volume.sudoers`, installed only if `/usr/local/sbin/nabz-volume` is owned by root), requests
+to nabd on `127.0.0.1:10543`, same error messages as `nabcommon/services.py`. Unit: `nabweb.service`
+in this directory. |
 | Static files | **nginx serves all of `/static/`** (Django never served the static files on the rabbit). The files are in `static/` of this directory (`static/nabweb/`, `static/nabbookd/`, taken from `nabweb/static/` and `nabbookd/static/`), installed in `/opt/nabz/share/nabweb/static` (`NABWEB_STATIC`); nginx site: `nginx-site.conf`. nabweb-rs only computes the `?v=` fingerprint of the nabz theme (modification date, like the `nabz_static` tag). |
 | JSON | The responses read by the JavaScript keep exactly their fields. |
 | Internet services | Météo-France (place search), Mastodon, Telegram (`getMe`), message server: reqwest with rustls, like nabz; responses read up to 256 KiB (`src/http.rs`, like `nabz-rs/src/http.rs`), no redirect followed, errors without the URL. Their addresses are settings: the tests replace them with fake servers. |
@@ -200,14 +202,13 @@ signature, RSA and EC keys, invalid PEM.
 - the following migrations are nabz's, without a Django model: `0002_mqtt.sql` (table
   `nabmqttd_config` of the MQTT row), `0003_bookmarks.sql` (name `bookmarks`, table
   `nabbookd_bookmark`, the books' bookmarks), `0004_podcasts.sql` (tables `nabpodcastd_config`,
-  with its single record, and `nabpodcastd_feed`), `0005_presence.sql` (tables `nabpresenced_config`,
-  with its single record, and `nabpresenced_phone`), `0006_warren.sql` (tables
-  `nabwarrend_config`, with its single record, `nabwarrend_member`, `nabwarrend_human` and
-  `nabwarrend_relay`, with three default relays), `0007_settings.sql` (name `settings`: the
-  default values of the settings of every service, in the database (`ALTER COLUMN … SET
-  DEFAULT`), those of pynab's models or of nabz for its own services, and the record `id = 1`;
-  `ON CONFLICT DO NOTHING`: a rabbit that already has its records keeps them), tables named
-  `<app>_<model>` like Django's;
+  with its single record, and `nabpodcastd_feed`), `0005_presence.sql` (tables
+  `nabpresenced_config`, with its single record, and `nabpresenced_phone`), `0006_warren.sql`
+  (tables `nabwarrend_config`, with its single record, `nabwarrend_member`, `nabwarrend_human` and
+  `nabwarrend_relay`, with three default relays), `0007_settings.sql` (name `settings`: the default
+  values of the settings of every service, in the database (`ALTER COLUMN … SET DEFAULT`), those of
+  pynab's models or of nabz for its own services, and the record `id = 1`; `ON CONFLICT DO NOTHING`:
+  a rabbit that already has its records keeps them), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -285,7 +286,7 @@ the `nabz` map (nabz, nabweb and root → pynab, `pg_ident.conf`) on a fresh ins
   log of the last upgrade (`/var/lib/nabz/nabz-upgrade.log`, or the pre-0.1.2 one,
   `/var/log/nabz-upgrade.log`, if it is more recent and not empty; the last 32 KiB).
   "Upgrade now" starts
-  `nabweb-upgrade.service` (`nabz-upgrade installer`, see `nabz-rs/README.en.md`); an
+  `nabweb-upgrade.service` (`nabz-upgrade installer`, see `docs/en/dev/publier.md`); an
   interrupted upgrade (power cut) is resumed at boot by
   `nabz-upgrade-reprise.service` (`nabz-upgrade reprendre`, before nginx and the rabbit's
   services, `nabz-rs/paquet/`), which replaces `nabweb-boot.service`; the progress
@@ -351,7 +352,7 @@ Phase 3 (done): the rest of the interface.
 | System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below) |
 | Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`) |
 | Help | `/help/`, `/help/weather`, `/help/airquality` |
-| Addresses without a final `/` | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies` (and `/services`, `/connections`) GET: 301 to the same address followed by `/` (Django's `APPEND_SLASH`) |
+| Addresses without a final `/` | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (and `/services`, `/connections`) GET: 301 to the same address followed by `/` (Django's `APPEND_SLASH`) |
 
 New, with no Django equivalent:
 
@@ -366,6 +367,7 @@ New, with no Django equivalent:
 | Backup | `/system-info/backup` POST `password` (form, CSRF token; password asked again): the archive of `nabzctl backup -`, downloaded; see "Backup" below |
 | MQTT | `/nabmqttd/settings` GET, POST (row of the Connections page): see "MQTT" below |
 | Interface of nabz 1.4 | `/connections/` GET (and `/connections` → 301): the Connections page; `/services/status` GET: `{"status": "ok", "problems": N}`, the services that need attention (badge of the menu); `/nabz/state` GET: the state of the rabbit (nabd's gestalt: asleep or not, position of the ears), for the Rabbit page; `/nabz/sleep` POST `{"asleep": true\|false}`: sleep or wake up now, as the tag and Telegram do (`sleep_wakeup_override` of the clock, then `sleep` or `wakeup` to nabd); `/system-info/password` POST: the form of the password of the interface (System page) |
+| Interface of nabz 1.6 | `/nabz/tone` GET, POST: bass and treble (Rabbit page), kept by nabd-rs (`tone.json`); `/history/` GET: the History page |
 | "Shut down the rabbit" tag | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode`: `shutdown` or `reboot`, the text written on the tag), in the NFC tags page |
 | Podcasts | `/nabpodcastd/settings` GET, POST (row of the Services page, News category); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number in the Podcasts row, the text written on the tag), in the NFC tags page: see "Podcasts" below |
 | Welcome by phone | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome by phone" below |
@@ -410,12 +412,18 @@ nabz (names, moments, paths, `usages.json`) are in the `nabchor` crate (`../nabc
 
 A tag that cannot be written (locked, read-only, unsupported chip) can be
 remembered by the rabbit, by its uid (pynab #419): `/rfid/remember` POST (`uid`, `picture`,
-`app`: a name or 255, `data`: the one returned by the application's form),
+`app`: a name or 255, `data`: the one returned by the application's form, optional `name`: see
+"Names" below),
 `/rfid/forget` POST (`uid`). The NFC tags page script that offers "Remember on the rabbit" and
 "Forget" is a separate block.
 
 - **File**: `<NABWEB_DATA_DIR>/nabtags/etat/tags.json` (crate `nabtags`, which describes its
   contract), read by nabd-rs at each detection. Only `etat` belongs to nabweb.
+- **Names**: `name` (optional, 60 characters without control characters) goes to
+  `<NABWEB_DATA_DIR>/nabtags/etat/tag-names.json` (`nabtags::Names`), which nabd-rs does not
+  read: `tags.json` keeps the format of 1.5. An empty name or a forgotten tag removes the name;
+  an unreadable file of names gives a page without names; an invalid one is set aside
+  (`tag-names.json.invalide`, in place of an older one) before it is written again. Never logged.
 - **Writes**: one lock (`App::remembered_tags`), `write_whole`; an unreadable or
   invalid file is never rewritten; a file that would exceed 64 KiB (which nabd-rs would refuse
   entirely) is not written.
@@ -596,7 +604,8 @@ the side of nabweb-rs:
   main unit (the socket of a page, the service unit of a service; read as that of nabblockly,
   `src/units.rs`), Start and Stop (one
   action at a time, lock shared with nabblockly; the buttons are sent with
-  the fields of the form by `static/nabweb/nabz/nabz.js`, attribute `data-action`), `Open <display name>` link to `/applis/<name>/`;
+  the fields of the form by `static/nabweb/nabz/nabz.js`, attribute `data-action`),
+  `Open <display name>` link to `/applis/<name>/`;
 - Start, Stop and Uninstall go through `sudo -n /usr/local/sbin/nabweb-appli`
   (`Privileged::appli_tool`), the request (`start <name>`, `stop <name>`…) on the standard
   input; rule without argument in `nabweb.sudoers`, checked by `nabweb-rs check`. The script
@@ -646,9 +655,10 @@ which going back leaves in place. Django stays installed during the observation 
 refuses to proceed without it.
 
 1. Build (`./build.sh`) and copy to the rabbit, into `/tmp/nabweb-rs/`, as for nabz
-   (`nabz-rs/README.en.md`, "Deploying"): `target/arm-unknown-linux-musleabihf/release/nabweb-rs`,
-   `nabweb-rs/nabweb.service`, `nabweb-rs/bascule.sh`, `nabweb-rs/nabweb-password`,
-   `nabweb-rs/nabweb-password.sudoers`. Compare the checksums.
+   (`docs/en/dev/deployer-a-la-main.md`, "Deploying"):
+   `target/arm-unknown-linux-musleabihf/release/nabweb-rs`, `nabweb-rs/nabweb.service`,
+   `nabweb-rs/bascule.sh`, `nabweb-rs/nabweb-password`, `nabweb-rs/nabweb-password.sudoers`. Compare
+   the checksums.
 2. As root on the rabbit, in `/tmp/nabweb-rs/`:
    ```sh
    ./bascule.sh mot-de-passe   # the user chooses the password (at least 8 characters)
@@ -666,8 +676,8 @@ key, the password, PostgreSQL, the pages' sudo rules (`sudo -n -l <commande>`) a
 only: the pages are shown without it).
 
 The procedure is dry-run by `test-bascule.sh` (Docker, throwaway tree,
-systemctl replaced by `echo`): refusal without a password, setting the password, switchover (with the password tool and its sudo rule),
-state, going back, refusal when the check fails.
+systemctl replaced by `echo`): refusal without a password, setting the password, switchover (with
+the password tool and its sudo rule), state, going back, refusal when the check fails.
 
 ## Tests
 

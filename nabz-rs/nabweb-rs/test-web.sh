@@ -20,15 +20,11 @@
 # tests Rust ont leurs faux nabd, sans systemd. Les conteneurs PostgreSQL sont retirés avec
 # leur volume (docker rm -v), même après un échec.
 set -eu
-# PostgreSQL 17, 15, puis 13 : mêmes empreintes dans nabzctl/test-sauvegarde.sh, à changer
-# ensemble (leur psql doit connaître \restrict : 17.6, 15.14 et 13.22 au moins).
-# La version de Debian 13 Trixie (l'image de carte SD) : 17.12.
-POSTGRES17=postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
-POSTGRES15=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
-# La version du lapin (Raspbian 11) : le schéma y est joué aussi.
-POSTGRES13=postgres:13-alpine@sha256:fb9065b6e3e213bdc07edd372a5b2a26245840b7fb65d1fd8b6700106d51805c
-RUST=ghcr.io/rust-cross/rust-musl-cross@sha256:90fc4876d17c21346e55dfd4a344924b72c3bb38380749647461cd9595174789
+# PostgreSQL 17 (celui de Debian 13 Trixie, l'image de carte SD), 15, puis 13 (celui du lapin
+# sous Raspbian 11 : le schéma y est joué aussi), épinglés dans ../epingles.sh.
 depot=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. "$depot/nabz-rs/epingles.sh"
 reference=$depot/nabz-rs/nabweb-rs/migrations/reference-pynab.sql
 # Les schémas comparés.
 schemas=$(mktemp -d /tmp/nabweb-schemas.XXXXXX)
@@ -53,11 +49,11 @@ echec() {
 echo "== PostgreSQL et base de référence (reference-pynab.sql)"
 docker network create "$reseau" >/dev/null
 docker run -d --name "$base" --network "$reseau" \
-  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$POSTGRES15" >/dev/null
+  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$IMAGE_POSTGRES_15" >/dev/null
 docker run -d --name "$base13" --network "$reseau" \
-  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$POSTGRES13" >/dev/null
+  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$IMAGE_POSTGRES_13" >/dev/null
 docker run -d --name "$base17" --network "$reseau" \
-  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$POSTGRES17" >/dev/null
+  -e POSTGRES_USER=pynab -e POSTGRES_HOST_AUTH_METHOD=trust "$IMAGE_POSTGRES_17" >/dev/null
 for serveur in "$base17" "$base" "$base13"; do
   until docker exec "$serveur" pg_isready -q -U pynab 2>/dev/null; do sleep 1; done
   # pg_isready répond pendant l'initialisation de l'image : la base pynab doit exister.
@@ -70,7 +66,7 @@ cargo() {
   docker run --rm --network "$reseau" --user "$(id -u):$(id -g)" \
     -e CARGO_HOME=/cargo -e CARGO_BUILD_JOBS -e NABWEB_TEST_DATABASE="$connexion" \
     -v nabz-cargo:/cargo -v "$depot":/src -w /src/nabz-rs \
-    "$RUST" "$@"
+    "$IMAGE_RUST" "$@"
 }
 for serveur in "$base17" "$base"; do
   echo "== Tests Rust (avec la base, $serveur)"
@@ -126,7 +122,7 @@ sans_defaut() {
 }
 migrer() {
   docker run --rm --network "$reseau" --user "$(id -u):$(id -g)" -v "$depot":/src:ro \
-    -e NABWEB_DATABASE="host=$1 user=pynab dbname=$2" "$RUST" "$binaire" migrate
+    -e NABWEB_DATABASE="host=$1 user=pynab dbname=$2" "$IMAGE_RUST" "$binaire" migrate
 }
 schema() {
   docker exec "$1" pg_dump -U pynab --schema-only --no-owner --no-privileges \

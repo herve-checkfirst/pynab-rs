@@ -24,6 +24,7 @@
 - [Paquets `rfid_write`](#paquets-rfid_write)
 - [Paquets `gestalt`, `test`, `config-update` et `shutdown`](#paquets-gestalt-test-config-update-et-shutdown)
 - [Paquets `mic_test`, `mic_apply` et `mic_restore`](#paquets-mic_test-mic_apply-et-mic_restore)
+- [Paquets `tone`](#paquets-tone)
 
 ## Introduction
 
@@ -466,3 +467,21 @@ le fichier. Réponses :
 `"restored"` vaut `false` s'il n'y avait rien à rétablir (aucun `mic_apply` avant : le réglage en
 place est déjà celui d'origine). La classe d'erreur est `"MicrophoneError"`, ou `"StateError"`
 (avec `"state"`) pendant une prise ou une commande vocale.
+
+## Paquets `tone`
+
+Les basses et les aigus du haut-parleur, appliqués par nabd-rs à tous les sons (la puce WM8960
+n'a pas de réglage de tonalité) : deux filtres en plateau, vers 200 Hz et vers 4 kHz, de −6 à
++6 dB, en décibels entiers ; basses et aigus à 0 (le réglage par défaut) laissent le son tel
+quel. Le réglage est gardé dans `/var/lib/nabz/tone.json` et s'applique aussi au son en cours.
+
+- `{"type":"tone","request_id":request_id}` : le réglage en vigueur ;
+- `{"type":"tone","request_id":request_id,"bass":bass,"treble":treble}` : le change et le garde.
+
+Réponses :
+
+- `{"type":"response","request_id":request_id,"status":"ok","bass":bass,"treble":treble}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+La classe d'erreur est `"MalformedPacket"` (une valeur absente, pas entière ou hors de −6 à 6) ou
+`"ToneError"` (le fichier n'a pas pu être écrit : rien n'est changé).

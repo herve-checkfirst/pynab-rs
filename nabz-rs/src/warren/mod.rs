@@ -386,6 +386,7 @@ impl Session {
             now(),
             hub.budget(),
         );
+        hub.set_keys(family.keys());
         let nostr = hub.client("warren", admit(family.people()));
         let (derived_sender, derived) = mpsc::channel(4);
         let http = crate::voice::http_client()?;

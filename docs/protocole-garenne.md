@@ -196,8 +196,19 @@ nouvelles d'un relais pendant 150 s (un ping toutes les 60 s), le lapin s'y reco
 connexion perdue est retentée après 2 s, puis le double à chaque échec, jusqu'à 5 minutes, à
 ± 20 %. Messages de 80 Kio au plus, 32 en attente au plus : au-delà, ils sont perdus (le relais
 n'attend pas) et les événements stockés sont redemandés 30 s plus tard. Un événement n'est lu que
-pour un abonnement envoyé à ce relais, et s'il correspond à son filtre. L'authentification des
-relais (NIP-42) n'est pas faite.
+pour un abonnement envoyé à ce relais, et s'il correspond à son filtre.
+
+Un relais qui demande au lapin de prouver sa clé (NIP-42, `["AUTH", <défi>]`) reçoit aussitôt un
+événement de kind 22242 signé par la clé du lapin, avec les tags `relay` (l'adresse de la
+connexion, telle qu'elle est gardée) et `challenge` ; quatre défis au plus par connexion, de
+256 octets au plus. Le lapin répond à tout relais qui le demande : c'est au relais de vérifier que
+le tag `relay` porte bien sa propre adresse. Un relais qui ne la vérifie pas pourrait se faire
+rejouer, par un autre relais, la réponse que le lapin lui a donnée. Une fois l'authentification
+acceptée (`OK`), ou après 5 s sans réponse, les abonnements que le relais avait fermés et les
+événements remplaçables qu'il avait refusés faute d'authentification (`auth-required:`) lui sont
+renvoyés ; un refus de ce genre qui arrive ensuite est renvoyé aussitôt, une seule fois par
+abonnement (jamais de boucle). Une autre publication refusée est perdue, comme pour un relais
+absent.
 
 ## Ce que voient les relais
 

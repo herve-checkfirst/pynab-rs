@@ -63,6 +63,24 @@
         <button type="button" class="btn small" id="volume-test">{{ page.lang.t("Test") }}</button>
       </div>
     </div>
+    <div class="setting" id="tone">
+      <div>
+        <span class="label">{{ page.lang.t("Bass and treble") }}</span>
+        <p class="note">{{ page.lang.t("More or less bass and treble, for every sound of the rabbit. 0: the sound as it is. More bass or treble makes the sound a little quieter: turn the volume up if needed.") }}</p>
+      </div>
+      <div class="field stack">
+        <div class="field">
+          <label for="tone-bass">{{ page.lang.t("Bass") }}</label>
+          <input type="range" id="tone-bass" name="bass" min="-6" max="6" step="1" disabled class="grow">
+          <output class="data" for="tone-bass" data-tone-shown="bass">…</output>
+        </div>
+        <div class="field">
+          <label for="tone-treble">{{ page.lang.t("Treble") }}</label>
+          <input type="range" id="tone-treble" name="treble" min="-6" max="6" step="1" disabled class="grow">
+          <output class="data" for="tone-treble" data-tone-shown="treble">…</output>
+        </div>
+      </div>
+    </div>
     <div class="setting">
       <div>
         <label for="sound-folders">{{ page.lang.t("The rabbit's sounds") }}</label>

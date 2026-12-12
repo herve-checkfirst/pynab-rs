@@ -125,13 +125,14 @@ a échoué).
 
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
-| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, écoute des sons du lapin). |
+| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin). |
 | Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil par le téléphone, Garenne), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
 | Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation). |
 | Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
+| Histoire | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
 
 Les anciennes adresses restent valables : `/upgrade/` mène à la section Mise à jour de la page
 Système (`/system-info/#upgrade`). Une ligne de service s'ouvre directement par son adresse, par
@@ -186,8 +187,19 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Podcasts** : voir [Podcasts](podcasts.md).
 - **Accueil par le téléphone** : voir [Accueil par le téléphone](accueil.md).
 - **MQTT et Home Assistant** : voir [MQTT](mqtt.md).
+- **Basses et aigus** : voir ci-dessous.
 - **nabblockly** : voir ci-dessous.
 - **Applications tierces** : voir ci-dessous.
+
+### Basses et aigus
+
+Page **Lapin**, rubrique **Voix**, sous le volume : deux curseurs, **Basses** et **Aigus**, de
+−6 à +6 dB. À 0 (le réglage de départ), le son reste tel quel. Le réglage vaut pour tous les sons
+du lapin (ses sons, la radio, les podcasts, les chorégraphies), s'applique aussitôt, même au son
+en cours, et reste après un redémarrage. La carte son du lapin n'a pas de réglage de tonalité :
+c'est nabd-rs qui filtre le son, pour un coût très faible sur le Pi Zero. Monter les basses ou
+les aigus baisse d'abord tout le son d'autant (jusqu'à 6 dB), pour qu'il ne sature pas : montez
+le volume si besoin.
 
 ## Accès avancé (SSH)
 

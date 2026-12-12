@@ -7,6 +7,52 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.6.0
+
+**Plus juste au quotidien.** Un accueil qui attend qu'on ait passé la porte, la Garenne avec les
+relais qui demandent une authentification, un micro que le lecteur NFC ne brouille plus, des
+tags d'extinction faciles à retrouver.
+
+- **Accueil par le téléphone moins pressé** : un téléphone qui revient n'est compté à la maison
+  qu'après avoir été vu sans interruption pendant 30 secondes (deux réponses de suite à 30 s au
+  moins l'une de l'autre). L'accueil, et le réveil du lapin endormi, ne se jouent plus quand on
+  est encore dans le couloir de l'immeuble ; ils viennent environ une minute après la première
+  réponse. Un raté pendant l'attente remet le compte à zéro. Les départs ne changent pas. Voir
+  [Accueil](accueil.md#comment-ça-marche).
+- **Garenne : relais avec authentification (NIP-42)**. Un relais qui demande au lapin de prouver
+  sa clé (souvent pour lire les messages privés) reçoit une réponse signée par la clé du lapin ;
+  une fois l'authentification acceptée, les abonnements et l'état qu'il avait refusés lui sont
+  renvoyés, et aussi ceux qu'il refuse ensuite (une fois chacun). Ces relais conviennent
+  désormais. Voir [Garenne](garenne.md#les-relais).
+- **Micro gauche plus propre** (pynab #413) : le lecteur NFC des cartes 2022 cesse de chercher
+  les tags pendant une commande vocale et pendant une prise de la vérification du micro (son
+  champ brouillait le micro gauche), et reprend aussitôt après, même en cas d'erreur. Un tag
+  déjà sur le nez n'est pas compté deux fois ; un tag posé pendant la pause est vu à la fin.
+  Voir [Micro](micro.md#ce-que-fait-la-page-en-coulisse).
+- **Tags NFC** : la rubrique « Éteindre le lapin avec un tag » montre les tags retenus qui
+  éteignent ou redémarrent le lapin (vignette, nom de l'image, action, identifiant), pour
+  retrouver le bon dans le tiroir. Un tag retenu peut recevoir un **nom** (« porte-clés
+  bleu, tiroir de l'entrée »), gardé sur le lapin seulement. Voir [Tags NFC](tags-nfc.md).
+- **Basses et aigus** : deux curseurs sous le volume (page Lapin), de −6 à +6 dB, pour tous les
+  sons du lapin, appliqués aussitôt et gardés. Filtrés par nabd-rs (la carte son n'a pas de
+  réglage de tonalité), sans saturation ; à 0, le son n'est pas touché. Voir
+  [Interface web](interface-web.md#basses-et-aigus).
+- **Installation** : un lien unique vers l'image de la 1.5.0
+  (<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0> ; la 1.6.0 n'a pas
+  d'image : l'image de la 1.5.0 sert de base, puis « Mettre à jour » amène la dernière version),
+  une dernière étape « Mettre à jour » par la page Système, et un pas à pas de Raspberry Pi
+  Imager en phrases simples. Voir [Installation](installation.md#télécharger-limage).
+- Une page Histoire : le Nabaztag de 2003 à aujourd'hui, avec ses sources. Voir
+  [Interface web](interface-web.md#les-pages).
+- Documentation des contributeurs dans `docs/dev/` (architecture, modèle de sécurité, écrire un
+  service, travailler sans lapin, fabriquer l'image, publier, déployer à la main) et
+  `CONTRIBUTING.md`, en français et en anglais.
+- `nabz-rs/batterie.sh` : la batterie complète des essais (hors image complète, bascules,
+  Garenne : voir [La batterie](dev/batterie.md)) en une commande, étape par étape, avec un
+  journal par étape.
+- `nabz-rs/dev/compose.yaml` : compiler pour le lapin, lancer les tests avec PostgreSQL et
+  ouvrir l'interface sans lapin, dans Docker.
+
 ## 1.5.0
 
 **Installation sans rien connaître.** Une image de carte SD prête, essayée sur un vrai lapin :

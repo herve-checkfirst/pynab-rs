@@ -90,7 +90,7 @@ l'interface).
 Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page le dit
 en clair (le détail reste dans le journal, « Échec à l'étape n : … ») :
 
-- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.5.0 n'a pas
+- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.6.0 n'a pas
   pu se faire : le lapin est resté en version 1.4.0, rien n'est perdu. » ;
 - après l'installation défaite : « … le lapin est revenu à la version 1.4.0, rien n'est
   perdu. » ;
@@ -112,7 +112,7 @@ noté : réessayez plus tard.
 
 ### Base refusée
 
-« La version 1.5.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
+« La version 1.6.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
 lapin est resté en version 1.4.0. » La base de ce lapin a des migrations que la nouvelle version
 ne connaît pas (le même numéro pour une autre) : c'est le cas d'un lapin passé par une version
 d'essai. Rien n'est perdu, le lapin continue avec sa version. Réessayer ne changera rien :
@@ -257,7 +257,7 @@ Une autre source, en HTTPS, se règle dans `/etc/nabz/upgrade.conf`, par une lig
 
 Un lapin passé de pynab à nabz avant l'arrivée des versions signées doit installer la première
 à la main ; les suivantes passent par la page Système. La marche à suivre est dans
-[nabz-rs/README.md](../nabz-rs/README.md), « Première mise en place sur le lapin ».
+[Déployer à la main](dev/deployer-a-la-main.md#première-mise-en-place-sur-le-lapin).
 
 Le détail technique (contenu de l'archive, publication et signature d'une version) est dans
-[nabz-rs/README.md](../nabz-rs/README.md), « Publier une version, mettre à jour le lapin ».
+[Publier une version](dev/publier.md).

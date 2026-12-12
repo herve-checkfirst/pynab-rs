@@ -40,6 +40,7 @@ use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
 use crate::nfc;
 use crate::perform;
+use crate::tone::Tone;
 use crate::voice::{self, Kws};
 
 pub const ADDRESS: &str = "127.0.0.1:10543";
@@ -992,6 +993,7 @@ impl Nabd {
                     });
                 }
             },
+            "tone" => self.tone(packet, connection),
             "mic_restore" => {
                 if self.microphone_in_use() {
                     self.respond(Some(&packet), busy(self.state(), None), connection);
@@ -1391,7 +1393,8 @@ impl Nabd {
 
     /// Listens to a voice command: purple nose, listen.mp3, recording until
     /// `stop` (or the limit), acquired.mp3 during the recognition; then the
-    /// command to the services, or failed/*.mp3. Back to idle.
+    /// command to the services, or failed/*.mp3. Back to idle. The NFC
+    /// reader is paused from listen.mp3 to the end of the recording.
     async fn listen_voice(self: &Arc<Self>, kws: &Kws, stop: &CancellationToken) {
         {
             // Under the idle lock: the worker may have started a packet
@@ -1408,12 +1411,14 @@ impl Nabd {
         }
         // Ends the info animations (the worker waits while recording).
         self.wake.notify_one();
+        let nfc_paused = self.pause_nfc();
         self.hw
             .leds
             .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
         self.hw.play_resources(&["asr/listen.mp3"], None).await;
         let started = std::time::Instant::now();
         let recognising = kws.record(stop).await;
+        drop(nfc_paused);
         let recorded = started.elapsed();
         let time = now();
         let heard = match recognising {
@@ -1483,6 +1488,42 @@ impl Nabd {
         });
     }
 
+    /// The `tone` packet: with `bass` and `treble`, keeps and applies them
+    /// (to the sound playing too); without, says them. The answer always
+    /// holds the bass and treble in force.
+    fn tone(self: &Arc<Self>, packet: Packet, connection: ConnectionId) {
+        let setting = self.hw.sound.tone().clone();
+        let asked = !(packet.contains_key("bass") || packet.contains_key("treble"));
+        let answer = |tone: Tone| {
+            let mut answer = status("ok");
+            answer.insert("bass".to_owned(), json!(tone.bass));
+            answer.insert("treble".to_owned(), json!(tone.treble));
+            answer
+        };
+        if asked {
+            return self.respond(Some(&packet), answer(setting.get()), connection);
+        }
+        let Some(tone) = Tone::from_json(&Value::Object(packet.clone())) else {
+            let message = format!(
+                "bass and treble: whole numbers from -{0} to {0}",
+                crate::tone::MAX_GAIN
+            );
+            return self.respond(Some(&packet), malformed(&message), connection);
+        };
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            let kept = tokio::task::spawn_blocking(move || setting.apply(tone)).await;
+            let reply = match kept.map_err(anyhow::Error::from).and_then(|kept| kept) {
+                Ok(()) => answer(tone),
+                Err(failure) => {
+                    tracing::warn!(error = format!("{failure:#}"), "tone setting not kept");
+                    error("ToneError", &format!("{failure:#}"))
+                }
+            };
+            nabd.respond(Some(&packet), reply, connection);
+        });
+    }
+
     /// A take or a voice command is recording: the setting of the
     /// microphone must not change meanwhile.
     fn microphone_in_use(&self) -> bool {
@@ -1490,9 +1531,17 @@ impl Nabd {
         shared.state == State::Recording || shared.listening.is_some()
     }
 
+    /// The field of the NFC reader off until the guard is dropped (an
+    /// error included; a panic aborts nabd-rs in release, and its reader
+    /// with it): it disturbs the left microphone (pynab #413). None without
+    /// a reader.
+    fn pause_nfc(&self) -> Option<nfc::Paused> {
+        self.nfc.as_ref().map(nfc::Reader::pause)
+    }
+
     /// A take of the microphone check, only while idle (state "recording"
     /// meanwhile, as for a voice command): purple nose, listen.mp3, the
-    /// take, its levels in the answer. Back to idle before the answer, so
+    /// take (the NFC reader paused), its levels in the answer. Back to idle before the answer, so
     /// that the next take finds the rabbit idle.
     async fn do_mic_test(
         self: &Arc<Self>,
@@ -1529,6 +1578,7 @@ impl Nabd {
         }
         // Ends the info animations (the worker waits while recording).
         self.wake.notify_one();
+        let nfc_paused = self.pause_nfc();
         self.hw
             .leds
             .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
@@ -1541,6 +1591,7 @@ impl Nabd {
             self.hw.sound.stop();
         }
         let measured = self.micro.test(test).await;
+        drop(nfc_paused);
         self.transition_to(State::Idle).await;
         let answer = match measured {
             Ok(fields) => {
@@ -2598,6 +2649,59 @@ mod tests {
         let answer = page.response("r2").await?;
         assert_eq!(answer["status"], "ok", "{answer}");
         assert_eq!(answer["restored"], false);
+        Ok(())
+    }
+
+    /// Bass and treble: said, set within bounds (the test player keeps
+    /// them in memory only), refused out of bounds, said again.
+    #[tokio::test]
+    async fn basses_et_aigus() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut page = Service::connect(&daemon).await?;
+        page.send(json!({"type": "tone", "request_id": "t0"}))
+            .await?;
+        let answer = page.response("t0").await?;
+        assert_eq!(
+            (
+                answer["status"].clone(),
+                answer["bass"].clone(),
+                answer["treble"].clone()
+            ),
+            (json!("ok"), json!(0), json!(0)),
+            "{answer}"
+        );
+        page.send(json!({"type": "tone", "request_id": "t1", "bass": 4, "treble": -6}))
+            .await?;
+        let answer = page.response("t1").await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(
+            daemon.nabd.hw.sound.tone().get(),
+            Tone {
+                bass: 4,
+                treble: -6
+            }
+        );
+        for (id, refused) in [
+            (
+                "t2",
+                json!({"type": "tone", "request_id": "t2", "bass": 7, "treble": 0}),
+            ),
+            ("t3", json!({"type": "tone", "request_id": "t3", "bass": 1})),
+            (
+                "t4",
+                json!({"type": "tone", "request_id": "t4", "bass": "1", "treble": 0}),
+            ),
+        ] {
+            page.send(refused).await?;
+            assert_eq!(page.response(id).await?["class"], "MalformedPacket", "{id}");
+        }
+        page.send(json!({"type": "tone", "request_id": "t5"}))
+            .await?;
+        let answer = page.response("t5").await?;
+        assert_eq!(
+            (answer["bass"].clone(), answer["treble"].clone()),
+            (json!(4), json!(-6))
+        );
         Ok(())
     }
 

@@ -6,11 +6,12 @@ Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 [f-laurens](https://github.com/f-laurens/pynab) fork) for Nabaztag and Nabaztag:tag rabbits
 fitted with a TagTagTag board and a Raspberry Pi Zero W.
 
-> **Getting started.** Download the SD card image of the latest release from the
-> [Releases page](https://github.com/herve-checkfirst/pynab-rs/releases) (the `nabz-….img.xz` file), write it to a micro-SD card
-> (with Raspberry Pi Imager or balenaEtcher), then follow
-> [Installing from the image](docs/en/installation.md#installing-from-the-image). The rest of this
-> page is about what is inside the rabbit and the repository.
+> **Getting started.** Download the SD card image from the
+> [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (the
+> `nabz-….img.xz` file), write it to a micro-SD card (with Raspberry Pi Imager or balenaEtcher),
+> then follow [Installing from the image](docs/en/installation.md#installing-from-the-image): the
+> rabbit then moves to the latest version from the System page. The rest of this page is about what
+> is inside the rabbit and the repository.
 
 Everything that runs on the rabbit is rewritten in Rust: the daemons, the web settings interface,
 Wi-Fi, boot, upgrades. No more Python or Django on the rabbit. It does the same things as pynab,
@@ -27,7 +28,9 @@ bot: total memory minus available memory.
 
 **Documentation for rabbit owners is in [docs/en/](docs/en/README.md)**: web interface and
 password, microphone tuning, Telegram, voice commands, messages, birthdays, podcasts, Wi-Fi,
-upgrades, installation, `nabzctl`, building.
+upgrades, installation, `nabzctl`, building. **Documentation for contributors is in
+[docs/en/dev/](docs/en/dev/README.md)** (architecture, writing a service, security, tests,
+publishing); to propose a change: [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 
 The `python` branch keeps the Python fork as it was before the switch to Rust; `release` is the
 original f-laurens base.
@@ -125,7 +128,7 @@ The Maker Faire 2018 board (no microphone, no NFC) has not been tested.
   releases. See [docs/en/mise-a-jour.md](docs/en/mise-a-jour.md).
 - **Rabbit installed with pynab**: the switch is done piece by piece, each with its own way back
   (see [docs/en/installation.md](docs/en/installation.md) and
-  [nabz-rs/README.en.md](nabz-rs/README.en.md), "Deploying"); once everything is validated,
+  [Deploying by hand](docs/en/dev/deployer-a-la-main.md#deploying)); once everything is validated,
   `retrait-python.sh` removes Python, Django and their units (all of `/opt/pynab`), keeping the
   data, which an upgrade from 0.1.3 or earlier moved to `/opt/nabz/donnees`.
 
@@ -145,7 +148,13 @@ nabweb-rs/test-bascule.sh                               # interface switchover, 
 nabweb-rs/test-nginx.sh                                 # nginx site of the third-party applications (nginx 1.18)
 nabz-wifi/test-bascule.sh                               # Wi-Fi switchover, dry run
 paquet/test-paquet.sh                                   # archive and upgrade, dry run
+./batterie.sh                                           # every test, one step at a time
+cd dev && docker compose up                             # the interface without a rabbit: http://localhost:8080/
 ```
+
+The battery and its steps: [docs/en/dev/batterie.md](docs/en/dev/batterie.md); the Docker
+environment (building, tests with PostgreSQL, interface against nabd-rs without hardware):
+[docs/en/dev/environnement.md](docs/en/dev/environnement.md).
 
 The Pi Zero W is **ARMv6**: the target is `arm-unknown-linux-musleabihf` (static binary). An
 ARMv7 binary crashes on it ("Illegal instruction"). See
@@ -198,4 +207,5 @@ tests (`test-web.sh`) use a frozen snapshot of the database Django created on a 
 GPL 3.0, like pynab ([LICENSE](LICENSE)). The C LED driver (`nabz-rs/ws281x-sys/vendor/`) is
 under a BSD licence ([its licence](nabz-rs/ws281x-sys/vendor/LICENSE)). The kernel drivers
 (pguyot, Wulfaz) are under GPL 2: they are not copied into this repository, but cloned at their
-pinned commit on installation (see [the image](nabz-rs/image/README.en.md#the-drivers-thanks-to-wulfaz)).
+pinned commit on installation (see
+[the image](nabz-rs/image/README.en.md#the-drivers-thanks-to-wulfaz)).

@@ -2,8 +2,8 @@
 # Bascule de l'interface web de Django vers nabweb-rs, et retour à Django (phase 4).
 #
 # À lancer en root sur le lapin, dans le dossier où ont été copiés nabweb-rs, nabweb.service,
-# nabweb-password, nabweb-password.sudoers et ce script (comme pour nabz : nabz-rs/README.md,
-# « Déployer ») :
+# nabweb-password, nabweb-password.sudoers et ce script (comme pour nabz :
+# docs/dev/deployer-a-la-main.md, « Déployer ») :
 #
 #   ./bascule.sh etat          quelle interface sert les pages
 #   ./bascule.sh mot-de-passe  règle le mot de passe de l'interface (sans lui, elle reste fermée)

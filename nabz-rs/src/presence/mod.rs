@@ -11,8 +11,9 @@
 //! each phone, when it was last seen, and the problem of Bluetooth as a
 //! whole. The name a phone gives over Bluetooth never reaches nabz.
 //!
-//! - A greeting ([`greeting`]) when a phone comes back after at least the
-//!   absence of the card, outside quiet hours (and only once the clock is
+//! - A greeting ([`greeting`]) when a phone comes back (seen without a miss
+//!   for [`household::SEEN_BEFORE_ARRIVAL`]) after at least the absence of
+//!   the card, outside quiet hours (and only once the clock is
 //!   synchronized); never for the first state after nabz starts (or after a
 //!   change of the phone's address).
 //! - Sleep while everyone is away (off by default): see [`sleep`].

@@ -15,7 +15,7 @@
 #   --sortie DOSSIER  où écrire l'image (défaut : nabz-rs/target/image) ;
 #   --cache DOSSIER   où garder les téléchargements (défaut : SORTIE/cache) ;
 #   --emulation       enregistre d'abord l'émulation ARM dans binfmt_misc de la machine
-#                     (tonistiigi/binfmt, épinglé dans epingles.sh ; jusqu'au prochain
+#                     (tonistiigi/binfmt, épinglé dans ../epingles.sh ; jusqu'au prochain
 #                     redémarrage). Sans elle, l'émulation doit déjà être là (vérifié).
 #
 # Écrit dans SORTIE : nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz et son .sha256 (la
@@ -23,7 +23,7 @@
 # changements pas enregistrés : deux images différentes n'ont jamais le même nom), écrits
 # seulement si la fabrication réussit.
 #
-# Tout se passe dans un conteneur Docker (Debian 13, épinglée par empreinte dans epingles.sh)
+# Tout se passe dans un conteneur Docker (Debian 13, épinglée par empreinte dans ../epingles.sh)
 # PRIVILÉGIÉ : il lui faut des périphériques loop pour monter les partitions de l'image. Il
 # n'utilise que ceux qu'il crée, sur son propre fichier, et les libère toujours en sortant (voir
 # dans-conteneur.sh). Son nom est fixe (nabz-image) : une seule fabrication à la fois sur la
@@ -46,8 +46,8 @@ set -eu
 ici=$(cd "$(dirname "$0")" && pwd)
 nabz_rs=$(dirname "$ici")
 depot=$(dirname "$nabz_rs")
-# shellcheck source=SCRIPTDIR/epingles.sh
-. "$ici/epingles.sh"
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. "$ici/../epingles.sh"
 
 usage() {
   sed -n '2,/^set -eu/p' "$0" | sed -e '/^set -eu/d' -e 's/^# \{0,1\}//' >&2

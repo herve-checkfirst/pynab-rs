@@ -481,7 +481,7 @@ address while the `pg_hba.conf` in use (the one PostgreSQL gives, `SHOW hba_file
 `/etc/postgresql/*/main/`) has an active line of method `trust`, local or over TCP: it reads it
 again each time (the file may have changed since the installation was allowed). The switch to
 "peer" is not done automatically; the procedure (as root, with its way back) is in
-[`nabz-rs/README.en.md`](../../nabz-rs/README.en.md#postgresql-from-trust-to-peer-on-an-existing-rabbit).
+[Deploying by hand](dev/deployer-a-la-main.md#postgresql-from-trust-to-peer-on-an-existing-rabbit).
 A new rabbit (`install.sh`) is already in "peer".
 
 ## Writing an application

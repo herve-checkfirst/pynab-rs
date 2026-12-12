@@ -9,7 +9,9 @@
 //! - [`gate`]: replay, age, rate, signature, the budget of costly checks;
 //! - [`letters`]: the private messages of the people a service allows;
 //! - [`identity`]: the key of the rabbit; [`profile`]: what it says of
-//!   itself (name, relays).
+//!   itself (name, relays);
+//! - [`auth`]: the answer to a relay that asks the rabbit to prove its key
+//!   (NIP-42), with the key given by [`Hub::set_keys`].
 //!
 //! The hub connects to the relays its clients ask (at most [`MAX_RELAYS`],
 //! the clients taken in the order of their names), and to none without a
@@ -22,6 +24,7 @@
 //! relays loses events (counted: [`Client::take_lost`]) rather than
 //! holding the connections.
 
+mod auth;
 pub(crate) mod gate;
 pub(crate) mod identity;
 pub(crate) mod letters;
@@ -110,6 +113,8 @@ struct Shared {
     clients: watch::Sender<Clients>,
     replaceables: watch::Sender<Vec<Replaceable>>,
     connected: Arc<AtomicUsize>,
+    /// The key of the rabbit, for the relays that ask it (NIP-42).
+    keys: watch::Sender<Option<Keys>>,
     budget: Budget,
     links: Mutex<Links>,
 }
@@ -142,6 +147,7 @@ impl Hub {
             clients: watch::channel(Clients::new()).0,
             replaceables: watch::channel(Vec::new()).0,
             connected: Arc::new(AtomicUsize::new(0)),
+            keys: watch::channel(None).0,
             budget: Budget::default(),
             links: Mutex::new(Links::default()),
         })))
@@ -190,6 +196,12 @@ impl Hub {
             received,
             lost,
         }
+    }
+
+    /// The key the rabbit proves to a relay that asks it (NIP-42): without
+    /// it, such a relay is not answered.
+    pub fn set_keys(&self, keys: &Keys) {
+        self.0.keys.send_replace(Some(keys.clone()));
     }
 
     /// The budget of costly checks, shared by the gates of every service.
@@ -244,6 +256,7 @@ impl Shared {
                 clients: self.clients.subscribe(),
                 replaceables: self.replaceables.subscribe(),
                 connected: Arc::clone(&self.connected),
+                keys: self.keys.subscribe(),
             };
             links
                 .running

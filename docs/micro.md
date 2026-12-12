@@ -189,6 +189,9 @@ Pour qui veut savoir, ou revenir en arrière à la main :
 - Le canal va dans `/var/lib/nabz/micro.json` (par exemple `{"channel": 1}`), relu à chaque
   commande vocale.
 - Aucun enregistrement n'est gardé : chaque prise est mesurée, puis oubliée.
+- Pendant une prise, comme pendant une commande vocale, le lecteur NFC des cartes 2022 s'arrête
+  de chercher les tags : son champ brouille le micro gauche. Il reprend aussitôt après. Un tag
+  déjà sur le nez n'est pas compté deux fois ; un tag posé pendant la pause est vu à la fin.
 
 Revenir en arrière à la main, en root : remettre dans `mixer.conf` les lignes
 `microphone-enabled`, `input1-base` et `capture-base` de `mixer.conf.avant-calibration` (la

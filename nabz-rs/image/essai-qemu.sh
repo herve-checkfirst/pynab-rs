@@ -39,8 +39,8 @@ dossier=$(dirname "$image")
 nom=$(basename "$image" .img.xz)
 ici=$(cd "$(dirname "$0")" && pwd)
 # Même image que fabriquer-image.sh.
-# shellcheck source=SCRIPTDIR/epingles.sh
-. "$ici/epingles.sh"
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. "$ici/../epingles.sh"
 # Ce dossier, en lecture seule : verifie.sh.
 exec docker run --rm -v "$dossier":/images -v "$ici":/image:ro \
   -e NOM="$nom" -e MINUTES="$minutes" -e HOTE="$(id -u):$(id -g)" \

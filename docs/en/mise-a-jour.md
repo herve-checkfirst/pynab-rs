@@ -89,7 +89,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.5.0 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.6.0 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";
@@ -111,7 +111,7 @@ recorded: try again later.
 
 ### Database refused
 
-"Version 1.5.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
+"Version 1.6.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
 stayed at version 1.4.0." This rabbit's database has migrations the new version does not know
 (the same number for another one): the case of a rabbit that went through a trial version.
 Nothing is lost, the rabbit goes on with its version. Trying again will change nothing: report
@@ -257,8 +257,7 @@ same key.
 
 A rabbit moved from pynab to nabz before signed versions arrived must install the first one by
 hand; the following ones go through the System page. The procedure is in
-[nabz-rs/README.en.md](../../nabz-rs/README.en.md), "First setup on the rabbit".
+[Deploying by hand](dev/deployer-a-la-main.md#first-setup-on-the-rabbit).
 
 The technical details (archive contents, publishing and signing a version) are in
-[nabz-rs/README.en.md](../../nabz-rs/README.en.md), "Publishing a release, updating the
-rabbit".
+[Publishing a release](dev/publier.md).

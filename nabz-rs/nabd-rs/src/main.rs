@@ -34,6 +34,8 @@ mod ndef;
 mod nfc;
 mod perform;
 mod resources;
+mod settings;
+mod tone;
 mod voice;
 
 #[derive(Parser)]
@@ -155,7 +157,7 @@ async fn run(pidfile: &Path) -> Result<()> {
     let hw = Hardware {
         leds: leds.clone(),
         ears,
-        sound: Sound::default(),
+        sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
         locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
         data_dir: PathBuf::from(resources::DATA_DIR),
         power: hw::Power::SYSTEM,

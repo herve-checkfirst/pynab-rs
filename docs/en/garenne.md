@@ -98,8 +98,9 @@ The rabbits of a family must share **at least one relay**. Three public relays a
 default, chosen after a trial: `wss://nos.lol`, `wss://relay.primal.net` and `wss://nostr.mom`.
 The row shows how many are connected; relays can be removed or added (eight at most, `wss://`
 address; `ws://`, unencrypted, only for a relay of the house: a name without a dot, in `.local`
-or `.lan`, or a private address). A relay that requires authentication (NIP-42) does not fit. A lost relay is called
-back on its own, more and more spaced out (up to 5 minutes).
+or `.lan`, or a private address). A relay that requires authentication (NIP-42, often to read the
+private messages) works too: the rabbit proves its identity with its key, automatically. A lost
+relay is called back on its own, more and more spaced out (up to 5 minutes).
 
 ## Privacy and security
 

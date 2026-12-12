@@ -119,7 +119,10 @@ Django »).
 - [Les versions](versions.md) : ce que change chaque version publiée.
 - [Les sons ajoutés](sons.md) : les sons générés par synthèse vocale, et leurs licences.
 - [README du dépôt](../README.md) : présentation, matériel, branches.
-- [nabz-rs/README.md](../nabz-rs/README.md) : les programmes Rust, la publication des versions.
+- [nabz-rs/README.md](../nabz-rs/README.md) : les programmes Rust.
+- [La documentation des contributeurs](dev/README.md) : architecture, écrire un service,
+  sécurité, batterie des essais, environnement sans lapin, image, publication des versions ;
+  et [Contribuer](../CONTRIBUTING.md).
 - [PROTOCOL.md](../PROTOCOL.md) : le protocole entre `nabd-rs` et les services.
 - [Le protocole du mariage par Mastodon](protocole-mastodon.md) : les messages qu'échangent deux
   lapins pour se marier et bouger leurs oreilles ensemble, communs avec pynab.

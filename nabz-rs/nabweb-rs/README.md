@@ -26,7 +26,9 @@ balises, appels JavaScript et pièges de l'interface Django (état de Django, ga
 | Connexion | Nouvelle (Django n'en avait pas) : mot de passe facultatif (sans lui, l'interface est ouverte, comme avec pynab), empreinte Argon2id dans `/etc/pynab/nabweb-password` (root:nabweb 0640), réglé depuis la page Système ou par `nabweb-rs password`. Session : cookie signé (HMAC-SHA256, clé `/etc/pynab/secret_key` de Django), `HttpOnly`, `SameSite=Strict`, 30 jours, rien sur le serveur ; changer le mot de passe ferme toutes les sessions. |
 | CSRF | Jeton dérivé de la session, envoyé comme avec Django (champ `csrfmiddlewaretoken` ou en-tête `X-CSRFToken`, lu dans `<meta name="csrf-token">` par `static/nabweb/nabz/nabz.js`). En plus, toute requête qui modifie (POST, PUT…) dont l'en-tête `Origin` n'est pas l'adresse du lapin est refusée. |
 | Fonctionnement | Comme nabweb : utilisateur `nabweb`, socket `/run/nabweb.sock` de `nabweb.socket` (www-data:nabweb 0660 : seuls nginx et le groupe nabweb s'y connectent ; activation `LISTEN_FDS`), arrêt après `NABWEB_IDLE_EXIT_S` secondes sans requête (systemd garde la socket), actions privilégiées par `sudo -n` avec les règles de `nabweb.sudoers` (mêmes commandes ; celle du volume est dans
-`nabweb-volume.sudoers`, posée seulement si `/usr/local/sbin/nabz-volume` appartient à root), demandes à nabd sur `127.0.0.1:10543`, mêmes messages d'erreur que `nabcommon/services.py`. Unité : `nabweb.service` de ce dossier. |
+`nabweb-volume.sudoers`, posée seulement si `/usr/local/sbin/nabz-volume` appartient à root),
+demandes à nabd sur `127.0.0.1:10543`, mêmes messages d'erreur que `nabcommon/services.py`. Unité :
+`nabweb.service` de ce dossier. |
 | Statique | **nginx sert tout `/static/`** (Django ne servait jamais les fichiers statiques sur le lapin). Les fichiers sont dans `static/` de ce dossier (`static/nabweb/`, `static/nabbookd/`, venus de `nabweb/static/` et `nabbookd/static/`), installés dans `/opt/nabz/share/nabweb/static` (`NABWEB_STATIC`) ; site nginx : `nginx-site.conf`. nabweb-rs calcule seulement l'empreinte `?v=` du thème nabz (date de modification, comme la balise `nabz_static`). |
 | JSON | Les réponses lues par le JavaScript gardent exactement leurs champs. |
 | Services de l'Internet | Météo-France (recherche de lieu), Mastodon, Telegram (`getMe`), serveur de messages : reqwest avec rustls, comme nabz ; réponses lues jusqu'à 256 Kio (`src/http.rs`, comme `nabz-rs/src/http.rs`), aucune redirection suivie, erreurs sans l'URL. Leurs adresses sont des réglages : les tests les remplacent par de faux serveurs. |
@@ -287,7 +289,7 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   journal de la dernière mise à jour (`/var/lib/nabz/nabz-upgrade.log`, ou celui d'avant la
   0.1.2, `/var/log/nabz-upgrade.log`, s'il est plus récent et non vide ; les 32 derniers Kio).
   « Mettre à jour » lance
-  `nabweb-upgrade.service` (`nabz-upgrade installer`, voir `nabz-rs/README.md`) ; une mise à
+  `nabweb-upgrade.service` (`nabz-upgrade installer`, voir `docs/dev/publier.md`) ; une mise à
   jour interrompue (coupure de courant) est reprise au démarrage par
   `nabz-upgrade-reprise.service` (`nabz-upgrade reprendre`, avant nginx et les services du
   lapin, `nabz-rs/paquet/`), qui remplace `nabweb-boot.service` ; la progression
@@ -353,7 +355,7 @@ Phase 3 (faite) : le reste de l'interface.
 | Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST ; nouveaux : `/system-info/password` POST (mot de passe de l'interface, section Accès), `/system-info/backup` POST (voir « Sauvegarde » ci-dessous) |
 | Mise à jour (refaite) | `/upgrade/` GET (depuis nabz 1.4 : 301 vers `/system-info/#upgrade`, la section Mise à jour de la page Système) ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) |
 | Aide | `/help/`, `/help/weather`, `/help/airquality` |
-| Adresses sans `/` final | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies` (et `/services`, `/connections`) GET : 301 vers la même adresse suivie de `/` (`APPEND_SLASH` de Django) |
+| Adresses sans `/` final | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (et `/services`, `/connections`) GET : 301 vers la même adresse suivie de `/` (`APPEND_SLASH` de Django) |
 
 Nouveau, sans équivalent Django :
 
@@ -368,6 +370,7 @@ Nouveau, sans équivalent Django :
 | Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
 | Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles), pour la page Lapin ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
+| Interface de nabz 1.6 | `/nabz/tone` GET, POST : les basses et les aigus (page Lapin), gardés par nabd-rs (`tone.json`) ; `/history/` GET : la page Histoire |
 | Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page Tags NFC |
 | Podcasts | `/nabpodcastd/settings` GET, POST (ligne de la page Services, rubrique Infos) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la ligne Podcasts, texte écrit sur le tag), dans la page Tags NFC : voir « Podcasts » ci-dessous |
 | Accueil par le téléphone | `/nabpresenced/settings` GET, POST (ligne de la page Services, rubrique Maison) : voir « Accueil par le téléphone » ci-dessous |
@@ -413,12 +416,18 @@ nabz (noms, moments, chemins, `usages.json`) sont dans la crate `nabchor` (`../n
 
 Un tag que l'on ne peut pas écrire (verrouillé, en lecture seule, puce non gérée) peut être
 retenu par le lapin, par son uid (pynab #419) : `/rfid/remember` POST (`uid`, `picture`,
-`app` : un nom ou 255, `data` : celle que renvoie le formulaire de l'application),
+`app` : un nom ou 255, `data` : celle que renvoie le formulaire de l'application, `name`
+facultatif : voir « Noms » ci-dessous),
 `/rfid/forget` POST (`uid`). Le script de la page Tags NFC qui propose « Retenir sur le lapin » et
 « Oublier » est un bloc à part.
 
 - **Fichier** : `<NABWEB_DATA_DIR>/nabtags/etat/tags.json` (crate `nabtags`, qui en décrit le
   contrat), lu par nabd-rs à chaque détection. Seul `etat` appartient à nabweb.
+- **Noms** : `name` (facultatif, 60 caractères sans caractère de contrôle) va dans
+  `<NABWEB_DATA_DIR>/nabtags/etat/tag-names.json` (`nabtags::Names`), que nabd-rs ne lit pas :
+  `tags.json` garde le format de la 1.5. Un nom vide ou un tag oublié retire le nom ; un fichier
+  des noms illisible donne une page sans noms ; invalide, il est mis de côté
+  (`tag-names.json.invalide`, à la place d'un plus ancien) avant d'être réécrit. Jamais journalisé.
 - **Écritures** : un verrou (`App::remembered_tags`), `write_whole` ; un fichier illisible ou
   invalide n'est jamais réécrit ; un fichier qui dépasserait 64 Kio (que nabd-rs refuserait en
   entier) n'est pas écrit.
@@ -433,8 +442,8 @@ lue par nabz (`src/mqtt/`, voir `docs/mqtt.md`) : table `nabmqttd_config` (migra
 réglages changent.
 
 - Le mot de passe n'est jamais renvoyé à la page ; un champ vide le garde, sauf si le broker, le
-  port, TLS, l'autorité ou l'utilisateur changent (il faut alors le ressaisir : jamais envoyé à un autre
-  broker) ; « Oublier le mot de passe » l'efface.
+  port, TLS, l'autorité ou l'utilisateur changent (il faut alors le ressaisir : jamais envoyé à un
+  autre broker) ; « Oublier le mot de passe » l'efface.
 - Vérifiés : le broker (nom ou adresse), le port, l'autorité (PEM, 16 Kio), l'utilisateur et le
   mot de passe (sans caractère de contrôle), le sujet (128) et le préfixe de découverte (64),
   sans `+` ni `#` ; la ligne prévient d'une connexion sans TLS vers un broker hors du réseau
@@ -557,10 +566,11 @@ une fenêtre (`<dialog>`, `data-dialog` et `data-download` de `nabz.js`), vérif
 connexion (`Auth::check_password` : Argon2id, une seconde d'attente après un mot de passe faux).
 Puis :
 
-- un refus, quel qu'il soit, renvoie à la page Système (303 vers `/system-info/?refus=<code>#backup`),
-  qui affiche une raison courte et traduite dans la section Sauvegarde (`system::Refusal`) : mot
-  de passe faux (`backup-password`), autre téléchargement en cours (`backup-busy`), verrou des
-  mises à jour tenu (`backup-locked`), échec (`backup-failed`), trop long (`backup-too-long`) ;
+- un refus, quel qu'il soit, renvoie à la page Système (303 vers
+  `/system-info/?refus=<code>#backup`), qui affiche une raison courte et traduite dans la section
+  Sauvegarde (`system::Refusal`) : mot de passe faux (`backup-password`), autre téléchargement en
+  cours (`backup-busy`), verrou des mises à jour tenu (`backup-locked`), échec (`backup-failed`),
+  trop long (`backup-too-long`) ;
 - une sauvegarde à la fois (permis du sémaphore `App::backups`, gardé jusqu'à la fin de
   nabzctl, pas seulement du téléchargement) ; nabzctl prend aussi le verrou des mises à jour ;
 - `sudo -n /opt/nabz/bin/nabzctl backup -` (`commands::BACKUP`, mots figés, rien de la requête ;
@@ -606,8 +616,8 @@ nabweb-rs :
   unité principale (la socket d'une page, l'unité de service d'un service ; lu comme celui de
   nabblockly, `src/units.rs`), Démarrer et
   Arrêter (une action à la fois, verrou partagé avec nabblockly ; les boutons sont envoyés
-  avec les champs du formulaire par `static/nabweb/nabz/nabz.js`, attribut `data-action`), lien `Ouvrir <nom affiché>` vers
-  `/applis/<nom>/` ;
+  avec les champs du formulaire par `static/nabweb/nabz/nabz.js`, attribut `data-action`), lien
+  `Ouvrir <nom affiché>` vers `/applis/<nom>/` ;
 - Démarrer, Arrêter et Désinstaller passent par `sudo -n /usr/local/sbin/nabweb-appli`
   (`Privileged::appli_tool`), la demande (`start <nom>`, `stop <nom>`…) sur l'entrée standard ;
   règle sans argument dans `nabweb.sudoers`, vérifiée par `nabweb-rs check`. Le script (fichier
@@ -627,7 +637,8 @@ nabweb-rs :
   depuis `/run/nabz-appli-<nom>.sock` et répond 303 vers `/login` sur 401 ; nginx lui donne le
   nom de l'application (`X-Nabz-Appli`) : 403 si elle n'est pas livrée avec nabz ; nginx ne transmet
   pas le cookie de session à l'application, retire ses `Set-Cookie`, ignore ses `X-Accel-*` et
-  ajoute `frame-ancestors 'none'`. Le cookie de session a `Path=/` : il couvre `/applis/`. `test-nginx.sh` essaie ce site dans nginx 1.18 (Docker).
+  ajoute `frame-ancestors 'none'`. Le cookie de session a `Path=/` : il couvre `/applis/`.
+  `test-nginx.sh` essaie ce site dans nginx 1.18 (Docker).
 
 ## Plan
 
@@ -654,9 +665,10 @@ que le retour laisse en place. Django reste installé pendant l'observation.
 refuse de se faire sans lui.
 
 1. Compiler (`./build.sh`) et copier sur le lapin, dans `/tmp/nabweb-rs/`, comme pour nabz
-   (`nabz-rs/README.md`, « Déployer ») : `target/arm-unknown-linux-musleabihf/release/nabweb-rs`,
-   `nabweb-rs/nabweb.service`, `nabweb-rs/bascule.sh`, `nabweb-rs/nabweb-password`,
-   `nabweb-rs/nabweb-password.sudoers`. Comparer les empreintes.
+   (`docs/dev/deployer-a-la-main.md`, « Déployer ») :
+   `target/arm-unknown-linux-musleabihf/release/nabweb-rs`, `nabweb-rs/nabweb.service`,
+   `nabweb-rs/bascule.sh`, `nabweb-rs/nabweb-password`, `nabweb-rs/nabweb-password.sudoers`.
+   Comparer les empreintes.
 2. En root sur le lapin, dans `/tmp/nabweb-rs/` :
    ```sh
    ./bascule.sh mot-de-passe   # l'utilisateur choisit le mot de passe (8 caractères au moins)
@@ -670,12 +682,12 @@ refuse de se faire sans lui.
 
 `nabweb-rs check` peut se lancer seul : `sudo -u nabweb /opt/nabz/bin/nabweb-rs check`. Il
 vérifie la socket `/run/nabweb.sock`, les fichiers statiques (`NABWEB_STATIC`), la clé
-secrète, le mot de passe, PostgreSQL, les règles sudo des pages (`sudo -n -l <commande>`) et nabd (avertissement
-seulement : les pages s'affichent sans lui).
+secrète, le mot de passe, PostgreSQL, les règles sudo des pages (`sudo -n -l <commande>`) et nabd
+(avertissement seulement : les pages s'affichent sans lui).
 
 La procédure est essayée à blanc par `test-bascule.sh` (Docker, arborescence jetable,
-systemctl remplacé par `echo`) : refus sans mot de passe, réglage du mot de passe, bascule (avec l'outil du mot de passe et sa règle sudo),
-état, retour, refus quand la vérification échoue.
+systemctl remplacé par `echo`) : refus sans mot de passe, réglage du mot de passe, bascule (avec
+l'outil du mot de passe et sa règle sudo), état, retour, refus quand la vérification échoue.
 
 ## Tests
 

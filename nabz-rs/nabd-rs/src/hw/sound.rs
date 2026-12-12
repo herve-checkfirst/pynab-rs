@@ -12,7 +12,9 @@
 //! its standard output: a header (rate, channels, length in bytes: u32
 //! little-endian) then the S16_LE samples. nabd-rs starts aplay at the
 //! format of the first chunk, and again when the format changes (the
-//! chained Ogg streams of the radios: new headers at each song).
+//! chained Ogg streams of the radios: new headers at each song). Between
+//! the two, the bass and treble of the rabbit ([`crate::tone`]): the one
+//! place where every sound passes.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -31,6 +33,8 @@ use symphonia::core::formats::FormatReader;
 use symphonia::core::io::{MediaSource, ReadOnlySource};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+
+use crate::tone::{Filter, ToneSetting};
 
 /// The sound card of the TagTagTag (wm8960); aplay converts rate and
 /// channels.
@@ -118,6 +122,7 @@ impl Playback {
 pub struct Sound {
     current: Arc<Mutex<Option<Arc<Playback>>>>,
     programs: Arc<Programs>,
+    tone: ToneSetting,
 }
 
 /// curl reading a radio stream; stopped and reaped when dropped.
@@ -343,15 +348,37 @@ fn finish_player(input: Option<ChildStdin>, playback: &Playback) -> Result<()> {
 }
 
 /// Copies the chunks of the decoder to aplay, started (again) at the format
-/// of the chunks, until the end of the decoder or `stop`.
-fn pump(mut output: ChildStdout, playback: &Playback, programs: &Programs) -> Result<()> {
+/// of the chunks, until the end of the decoder or `stop`; each chunk
+/// through the bass and treble of the moment.
+fn pump(
+    mut output: ChildStdout,
+    playback: &Playback,
+    programs: &Programs,
+    tone: &ToneSetting,
+) -> Result<()> {
     let mut format = None;
     let mut input: Option<ChildStdin> = None;
     let mut bytes = Vec::new();
+    let mut filter: Option<Filter> = None;
     while !playback.stopped() {
         let Some(next) = read_chunk(&mut output, &mut bytes)? else {
             break;
         };
+        let wanted = tone.get();
+        let channels = next.channels as usize;
+        if !filter
+            .as_ref()
+            .is_some_and(|filter| filter.is_for(wanted, next.rate, channels))
+        {
+            let mut next_filter = Filter::new(wanted, next.rate, channels);
+            if let Some(previous) = &filter {
+                next_filter.follow(previous);
+            }
+            filter = Some(next_filter);
+        }
+        if let Some(filter) = filter.as_mut() {
+            filter.process(&mut bytes);
+        }
         if format != Some(next) {
             // aplay starts once the format is known (streams tell it
             // late), and again at a new format.
@@ -376,12 +403,17 @@ fn pump(mut output: ChildStdout, playback: &Playback, programs: &Programs) -> Re
 }
 
 /// Plays a sound (blocking), until the end or `stop`.
-fn play_blocking(location: &str, playback: &Playback, programs: &Programs) -> Result<()> {
+fn play_blocking(
+    location: &str,
+    playback: &Playback,
+    programs: &Programs,
+    tone: &ToneSetting,
+) -> Result<()> {
     let (input, download) = decoder_input(location)?;
     let mut decoder = spawn_decoder(programs, location, input)?;
     let output = decoder.stdout.take().context("decoder output")?;
     *lock(&playback.decoder) = Some(decoder);
-    let played = pump(output, playback, programs);
+    let played = pump(output, playback, programs, tone);
     // A failure, or a `stop` before a child was in its slot.
     if played.is_err() || playback.stopped() {
         kill_child(&playback.aplay);
@@ -411,7 +443,21 @@ impl Sound {
                 decoder: line(decoder),
                 player: line(player),
             }),
+            tone: ToneSetting::default(),
         }
+    }
+
+    /// The player of the rabbit, with its bass and treble.
+    pub fn with_tone(tone: ToneSetting) -> Sound {
+        Sound {
+            tone,
+            ..Sound::default()
+        }
+    }
+
+    /// The bass and treble applied to every sound.
+    pub fn tone(&self) -> &ToneSetting {
+        &self.tone
     }
 
     /// Starts a sound (path or URL), stopping the current one.
@@ -431,12 +477,13 @@ impl Sound {
         *lock(&self.current) = Some(Arc::clone(&playback));
         let location = location.to_owned();
         let programs = Arc::clone(&self.programs);
+        let tone = self.tone.clone();
         let player = Arc::clone(&playback);
         // If the thread does not start, the sender is dropped: Failed.
         let _ = std::thread::Builder::new()
             .name("sound".to_owned())
             .spawn(move || {
-                let result = play_blocking(&location, &player, &programs);
+                let result = play_blocking(&location, &player, &programs, &tone);
                 let outcome = if player.stopped() {
                     Outcome::Stopped
                 } else if let Err(error) = result {

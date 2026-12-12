@@ -29,6 +29,15 @@ const PLAY_WAIT: Duration = Duration::from_secs(2);
 const PLAY_EXPIRATION: Duration = Duration::from_secs(120);
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(30);
 const GESTALT_WAIT: Duration = Duration::from_secs(1);
+/// nabd-rs keeps the tone in a file (synced) before answering.
+const TONE_WAIT: Duration = Duration::from_secs(5);
+/// The largest gain of the bass or the treble, in dB (MAX_GAIN of nabd-rs's
+/// tone.rs, which checks it again).
+const MAX_GAIN: i64 = 6;
+/// Says MAX_GAIN (a test checks it).
+const TONE_BOUNDS: &str = "Bass and treble: whole numbers from −6 to +6.";
+const TONE_UNAVAILABLE: &str = "The bass and treble could not be set: the rabbit is not answering.";
+const VOLUME_UNAVAILABLE: &str = "The volume could not be set: the rabbit is not answering.";
 /// nabd answers a sleep once the rabbit is asleep (after what it plays).
 const SLEEP_WAIT: Duration = Duration::from_secs(5);
 const SHUTDOWN_MODES: [&str; 2] = ["shutdown", "reboot"];
@@ -215,16 +224,21 @@ async fn run_volume_tool(app: &App, value: Option<u8>) -> Option<u8> {
     }
 }
 
-fn volume_answer(volume: Option<u8>) -> Response {
+/// The volume as the page reads it; 503, said in the language of the
+/// rabbit, if nabz-volume does not answer.
+async fn volume_answer(app: &App, volume: Option<u8>) -> Response {
     match volume {
         Some(volume) => json_ok(json!({ "volume": volume })),
-        None => json_error(StatusCode::SERVICE_UNAVAILABLE, "volume unavailable"),
+        None => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            page_lang(app).await.t(VOLUME_UNAVAILABLE),
+        ),
     }
 }
 
 /// GET: speaker volume (0-100).
 pub async fn volume(State(app): State<Arc<App>>) -> Response {
-    volume_answer(run_volume_tool(&app, None).await)
+    volume_answer(&app, run_volume_tool(&app, None).await).await
 }
 
 /// POST `{"volume": N}`: set and keep it.
@@ -237,7 +251,52 @@ pub async fn set_volume(State(app): State<Arc<App>>, body: Bytes) -> Response {
     let Some(volume) = volume else {
         return json_error(StatusCode::BAD_REQUEST, "volume: 0-100");
     };
-    volume_answer(run_volume_tool(&app, Some(volume)).await)
+    volume_answer(&app, run_volume_tool(&app, Some(volume)).await).await
+}
+
+/// The answer of nabd-rs to a `tone` packet, as the page reads it:
+/// `{"bass": n, "treble": n}`; 503, said in the language of the rabbit, if
+/// nabd-rs refuses or does not answer.
+async fn tone_answer(app: &App, packet: Value) -> Response {
+    let failure = match app.nabd.request(packet, TONE_WAIT, false).await {
+        Ok(answer) if answer["status"] == "ok" => {
+            return json_ok(json!({"bass": answer["bass"], "treble": answer["treble"]}));
+        }
+        Ok(answer) => answer.to_string(),
+        Err(error) => error.to_string(),
+    };
+    tracing::warn!(failure, "tone not set");
+    json_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        page_lang(app).await.t(TONE_UNAVAILABLE),
+    )
+}
+
+/// GET: the bass and treble of the speaker (dB).
+pub async fn tone(State(app): State<Arc<App>>) -> Response {
+    tone_answer(&app, json!({"type": "tone"})).await
+}
+
+/// POST `{"bass": n, "treble": n}` (whole numbers, −6 to 6 dB): set and
+/// keep them (nabd-rs applies them to the sound playing too).
+pub async fn set_tone(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    let body = json_body(&body);
+    let gain = |name: &str| {
+        body.get(name)
+            .and_then(Value::as_i64)
+            .filter(|gain| (-MAX_GAIN..=MAX_GAIN).contains(gain))
+    };
+    let (Some(bass), Some(treble)) = (gain("bass"), gain("treble")) else {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            page_lang(&app).await.t(TONE_BOUNDS),
+        );
+    };
+    tone_answer(
+        &app,
+        json!({"type": "tone", "bass": bass, "treble": treble}),
+    )
+    .await
 }
 
 /// GET: sound folders; GET `?folder=…`: the sounds of a folder.
@@ -756,6 +815,71 @@ mod tests {
         Ok(script.to_string_lossy().into_owned())
     }
 
+    /// The bass and treble: read from nabd-rs, set within bounds only,
+    /// unavailable without nabd-rs.
+    #[tokio::test]
+    async fn tone_views() -> anyhow::Result<()> {
+        let (address, mut packets) = crate::nabd::tests::scripted_nabd("idle", |packet| {
+            let (bass, treble) = match (packet.get("bass"), packet.get("treble")) {
+                (Some(bass), Some(treble)) => (bass.clone(), treble.clone()),
+                _ => (json!(2), json!(-1)),
+            };
+            vec![json!({"type": "response", "request_id": "tone", "status": "ok", "bass": bass, "treble": treble})]
+        })
+        .await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let get = test.request("GET", "/nabz/tone")?.body(Body::empty())?;
+        assert_eq!(
+            body_json(test.send(get).await?).await?,
+            json!({"status": "ok", "bass": 2, "treble": -1})
+        );
+        assert_eq!(
+            packets.recv().await.map(|p| p["type"].clone()),
+            Some(json!("tone"))
+        );
+        let set = |body: &str| -> anyhow::Result<Request> {
+            Ok(test
+                .request("POST", "/nabz/tone")?
+                .body(Body::from(body.to_owned()))?)
+        };
+        let response = test.send(set(r#"{"bass": -6, "treble": 6}"#)?).await?;
+        assert_eq!(
+            body_json(response).await?,
+            json!({"status": "ok", "bass": -6, "treble": 6})
+        );
+        let sent = packets.recv().await.unwrap_or_default();
+        assert_eq!(
+            (sent["bass"].clone(), sent["treble"].clone()),
+            (json!(-6), json!(6))
+        );
+        for bad in [
+            r#"{"bass": 7, "treble": 0}"#,
+            r#"{"bass": 0, "treble": -7}"#,
+            r#"{"bass": 1.5, "treble": 0}"#,
+            r#"{"bass": 1}"#,
+            r#"{"bass": -9223372036854775808, "treble": 0}"#,
+            "[]",
+        ] {
+            let response = test.send(set(bad)?).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{bad}");
+            assert_eq!(
+                body_json(response).await?["message"],
+                "Basses et aigus : nombres entiers de −6 à +6."
+            );
+        }
+        assert!(packets.try_recv().is_err(), "nothing sent for a refusal");
+        assert!(TONE_BOUNDS.contains(&format!("−{MAX_GAIN} to +{MAX_GAIN}")));
+        let broken = TestApp::new(|settings| settings.nabd = "127.0.0.1:1".to_owned())?;
+        let get = broken.request("GET", "/nabz/tone")?.body(Body::empty())?;
+        let response = broken.send(get).await?;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body_json(response).await?["message"],
+            "Les basses et aigus n'ont pas pu être réglés : le lapin ne répond pas."
+        );
+        Ok(())
+    }
+
     #[tokio::test]
     async fn volume_views() -> anyhow::Result<()> {
         let scripts = tempfile::tempdir()?;
@@ -797,6 +921,10 @@ mod tests {
         let get = broken.request("GET", "/nabz/volume")?.body(Body::empty())?;
         let response = broken.send(get).await?;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body_json(response).await?["message"],
+            "Le volume n'a pas pu être réglé : le lapin ne répond pas."
+        );
         Ok(())
     }
 

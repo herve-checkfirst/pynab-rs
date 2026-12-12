@@ -23,7 +23,7 @@
 #
 # Réglages : NABZ_CLE_SIGNATURE (clé privée, défaut ~/.config/nabz/signature-versions.pem),
 # NABZ_DEPOT_GITHUB (dépôt des versions, défaut herve-checkfirst/pynab-rs). Demande gh (connecté
-# au dépôt), OpenSSL 3 au moins et sha256sum. Voir nabz-rs/README.md, « Signature des versions ».
+# au dépôt), OpenSSL 3 au moins et sha256sum. Voir docs/dev/publier.md, « Signature des versions ».
 set -eu
 ici=$(cd "$(dirname "$0")" && pwd)
 CLE=${NABZ_CLE_SIGNATURE:-$HOME/.config/nabz/signature-versions.pem}

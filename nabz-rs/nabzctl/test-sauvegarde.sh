@@ -46,13 +46,12 @@
 set -eu
 # Les dossiers du lapin de test, comme ceux du lapin : modifiables par leur propriétaire seul.
 umask 022
-# Mêmes images que nabweb-rs/test-web.sh, épinglées par empreinte (à changer ensemble) : leur
-# psql (17.12, 15.20, 13.23) connaît \restrict (17.6, 15.14 et 13.22 au moins).
-POSTGRES17=postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
-POSTGRES15=postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
-POSTGRES13=postgres:13-alpine@sha256:fb9065b6e3e213bdc07edd372a5b2a26245840b7fb65d1fd8b6700106d51805c
 ici=$(cd "$(dirname "$0")" && pwd)
 nabz_rs=$(dirname "$ici")
+# Mêmes images que nabweb-rs/test-web.sh, épinglées dans ../epingles.sh : leur psql (17.12, 15.20,
+# 13.23) connaît \restrict (17.6, 15.14 et 13.22 au moins).
+# shellcheck source=SCRIPTDIR/../epingles.sh
+. "$nabz_rs/epingles.sh"
 reference=$nabz_rs/nabweb-rs/migrations/reference-pynab.sql
 bin=$nabz_rs/target/x86_64-unknown-linux-gnu/debug
 t=$(mktemp -d)
@@ -377,7 +376,7 @@ migration_13_vers_17() {
   echo "== Migration : sauvegarde sous PostgreSQL 13, restauration sous PostgreSQL 17"
   # L'ancien lapin : base de référence migrée, des données dans chaque sorte de table.
   r=$t/ancien
-  serveur 13 "$POSTGRES13" $((61001 + $$ % 2000)) trust ancien
+  serveur 13 "$IMAGE_POSTGRES_13" $((61001 + $$ % 2000)) trust ancien
   ancien=$c port13=$port
   docker exec -i "$c" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U pynab -d pynab \
     < "$reference" >/dev/null
@@ -394,7 +393,7 @@ migration_13_vers_17() {
   # Le lapin neuf : PostgreSQL 17 réglé par postgresql-nabz.conf (refusé au démarrage si un
   # paramètre est inconnu), rôle et base comme install.sh, règle peer, nabweb-rs migrate.
   r=$t/neuf
-  serveur 17 "$POSTGRES17" $((63001 + $$ % 2000)) peer neuf
+  serveur 17 "$IMAGE_POSTGRES_17" $((63001 + $$ % 2000)) peer neuf
   neuf=$c port17=$port
   docker cp "$nabz_rs/paquet/postgresql-nabz.conf" "$c:/var/lib/postgresql/data/nabz.conf"
   docker exec "$c" sh -euc '
@@ -450,8 +449,8 @@ migration_13_vers_17() {
 
 # Ports hors de la plage des ports éphémères de Linux (32768-60999), où un client de la
 # machine peut déjà en tenir un.
-essai 17 "$POSTGRES17" $((10000 + $$ % 5000)) peer
-essai 15 "$POSTGRES15" $((15000 + $$ % 5000)) peer
-essai 13 "$POSTGRES13" $((20000 + $$ % 5000)) trust
+essai 17 "$IMAGE_POSTGRES_17" $((10000 + $$ % 5000)) peer
+essai 15 "$IMAGE_POSTGRES_15" $((15000 + $$ % 5000)) peer
+essai 13 "$IMAGE_POSTGRES_13" $((20000 + $$ % 5000)) trust
 migration_13_vers_17
 echo "Sauvegarde et restauration : tout est vert."

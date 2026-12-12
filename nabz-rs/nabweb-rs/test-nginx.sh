@@ -17,11 +17,12 @@
 #
 #   nabz-rs/nabweb-rs/test-nginx.sh
 set -eu
-NGINX=nginx:1.18@sha256:e90ac5331fe095cea01b121a3627174b2e33e06e83720e9a934c7b8ccc9c55a0
 if [ "${1:-}" != --dedans ]; then
   ici=$(cd "$(dirname "$0")" && pwd)
+  # shellcheck source=SCRIPTDIR/../epingles.sh
+  . "$ici/../epingles.sh"
   exec docker run --rm -v "$ici/nginx-site.conf:/site.conf:ro" -v "$ici/test-nginx.sh:/test-nginx.sh:ro" \
-    "$NGINX" sh /test-nginx.sh --dedans
+    "$IMAGE_NGINX" sh /test-nginx.sh --dedans
 fi
 
 # ---- Dans le conteneur.

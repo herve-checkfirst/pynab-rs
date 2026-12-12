@@ -36,29 +36,55 @@ microphone or NFC reader).
 > **Warning.** The image has been tried on a real rabbit, but not everything yet: the NFC
 > reader, Bluetooth and the microphone remain to be checked.
 
-The image `nabz-X.Y.Z-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` (Releases page of the public
-repository, with its `.sha256`; the name holds the build date and the commit, so that two images
-are never mixed up) is DietPi for Raspberry Pi Zero W (Debian 13 Trixie) with nabz already
-installed, the board's drivers built and Bluetooth prepared. It holds nothing unique: the keys
-(SSH, interface) are generated at each rabbit's first boot. How it is made:
-[nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md).
+The image `nabz-X.Y.Z-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` (see
+[Downloading the image](#downloading-the-image), with its `.sha256`; the name holds the build
+date and the commit, so that two images are never mixed up) is DietPi for Raspberry Pi Zero W
+(Debian 13 Trixie) with nabz already installed, the board's drivers built and Bluetooth prepared. It
+holds nothing unique: the keys (SSH, interface) are generated at each rabbit's first boot. How it is
+made: [nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md).
 
 ### What you need
 
 - A microSD card and a card reader: 4 GB are enough to flash, 8 GB are advised.
-- A tool to write the card: [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
-  (system: "Use custom", then the `.img.xz`), or [balenaEtcher](https://etcher.balena.io/).
-- **Important**: when Raspberry Pi Imager asks whether to customise the system (name, Wi-Fi,
-  SSH), answer **No**. The rabbit chooses its name and its Wi-Fi itself; these settings could
-  get in the way of its installation.
+- A computer with [Raspberry Pi Imager](https://www.raspberrypi.com/software/), to write the
+  card (see below; [balenaEtcher](https://etcher.balena.io/) will do too).
 - A phone, and the name and password of your router's Wi-Fi. The rabbit only receives
   **2.4 GHz** Wi-Fi (a router set to 5 GHz only will not show).
 
 Nothing is to be edited on the card.
 
+### Downloading the image
+
+The image is on this page: **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0>**
+(the file `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`). The `.sha256` file next to it
+is for checking the image (optional): see [Checking the image](#checking-the-image-optional).
+
+The image is a base to install from: a new version does not always come with one. After the
+installation, the rabbit moves to the latest version from the System page (the last step of the
+guide below).
+
+On that page, at the very bottom, under **Assets**, click the file whose name ends in
+`.img.xz`: it downloads. Do not open or unzip it, Raspberry Pi Imager does that.
+
+### Writing the card with Raspberry Pi Imager
+
+1. Put the microSD card in the card reader of the computer, then open Raspberry Pi Imager.
+2. If it asks for the Raspberry Pi model, choose **Raspberry Pi Zero** (the rabbit has a
+   Raspberry Pi Zero W).
+3. For the operating system, scroll to the very bottom of the list and choose **Use custom**.
+   Then choose the `.img.xz` file you have just downloaded.
+4. For the storage, choose the microSD card. Check that it really is the card (look at its
+   size): everything on it will be erased.
+5. Click **Next**. Imager asks whether you want to customise the system (name, Wi-Fi, SSH):
+   answer **No**. The rabbit chooses its name and its Wi-Fi by itself, and these settings could
+   get in the way of its installation.
+6. Imager warns you that the card will be erased: accept. It writes the card, then checks it;
+   this takes a few minutes.
+7. When Imager says it is done, take the card out of the computer.
+
 ### Step by step
 
-1. **Write** the image to the card, put the card in the rabbit, plug it in. The body lights
+1. **Put the written card** in the rabbit, plug it in. The body lights
    up magenta; while the rabbit installs itself, the small green LED of its board beats like a
    heart (if you can see it: the shell often hides it).
 2. After one or two minutes, **the nose turns red**: the rabbit has opened its own Wi-Fi
@@ -70,15 +96,17 @@ Nothing is to be edited on the card.
 5. The nose turns **orange** (the rabbit tries), then **green** (it is on your router). The
    phone goes back to your router by itself.
 6. The rabbit **installs itself**: 15 to 20 minutes after the Wi-Fi is chosen (real
-   trials: 14 and 18 minutes, 23 to 25 minutes in all from plugging it in). Meanwhile, an animation of the
-   LEDs comes back every 30 seconds. **Do not unplug it.** At the end, it may reboot once by
-   itself. The interface already opens, with a banner "Installation in
-   progress" (it may be slow, while the rabbit installs its software); the upgrade there waits
-   for the end of the installation.
+   trials: 14 and 18 minutes, 23 to 25 minutes in all from plugging it in). Meanwhile, an animation
+   of the LEDs comes back every 30 seconds. **Do not unplug it.** At the end, it may reboot once by
+   itself. The interface already opens, with a banner "Installation in progress" (it may be slow,
+   while the rabbit installs its software); the upgrade there waits for the end of the installation.
 7. When it is done, **it says hello** (a sound and a green nose), and the interface's banner
    becomes "Ready!". Open
    `http://nabaztag-123.local/` (else: the rabbit's address in your router's list of devices).
    The interface is open: set the language and the services.
+8. **Upgrade the rabbit**: **System** page, Upgrade section, click **Upgrade now**. The image
+   installs an older version, the page offers the latest one. Do not unplug the rabbit during
+   the upgrade (a few minutes); if there is nothing to upgrade, the page says so.
 
 **If the Wi-Fi password was wrong**, or the router off: orange nose, then the `Nabaztag-123`
 network comes back after about a minute (red nose). Join it again with the phone: the page
@@ -105,12 +133,12 @@ red and the rabbit makes a short sound every 30 seconds: write the card again.
   `dietpi`, until you choose one, at the same place, where you can also paste your public SSH
   key. Choose it **before** enabling SSH.
 - **Wi-Fi set in advance, time zone, country.** The image sets the country `FR` (the Wi-Fi
-  channels of France from boot) and the time
-  zone `Europe/Paris` (the time zone can be changed in the interface too). The card's
-  `dietpi-wifi.txt` is not read: the Wi-Fi goes through the `Nabaztag-<nnn>` network
-  (nabz-wifi, see [nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md)).
+  channels of France from boot) and the time zone `Europe/Paris` (the time zone can be changed in
+  the interface too). The card's `dietpi-wifi.txt` is not read: the Wi-Fi goes through the
+  `Nabaztag-<nnn>` network (nabz-wifi, see
+  [nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md)).
 - **Bluetooth** is ready from the first boot: the greeting by the phone is set on the Services
-  page. The microphone: see the Microphone page of the documentation.
+  page (see [Welcome by phone](accueil.md)). The microphone: [Microphone](micro.md).
 - **What happens on the first boot**: keys of this rabbit and name `nabaztag-<nnn>`
   (`nabz-premier-demarrage`), DietPi grows the partition, network by nabz-wifi, then DietPi's
   update (`nabz-attente-reseau` holds it until the Wi-Fi, and starts it again after a
@@ -156,10 +184,10 @@ A rabbit already running nabz on Raspbian 11 (Debian 11, PostgreSQL 13, pguyot's
 moves to the image (Debian 13 Trixie, PostgreSQL 17) with its settings and data through a
 [nabzctl](nabzctl.md#backup-and-restoration) backup:
 
-1. Upgrade the old rabbit to the image's version (Upgrade section of the System page: a backup
-   from a nabz newer than the image's is refused), then back it up straight to your computer
-   (user `pi` on Raspbian 11; the archive goes through the standard output, nothing is left on
-   the rabbit):
+1. Upgrade the old rabbit to the latest version (Upgrade section…), the same as the new rabbit's
+   after step 8 of the step by step; a backup from a newer nabz is refused. Then back it up straight
+   to your computer (user `pi` on Raspbian 11; the archive goes through the standard output, nothing
+   is left on the rabbit):
 
    ```sh
    ssh pi@nabaztag.local sudo nabzctl backup - > lapin.tar.gz    # from your computer
@@ -236,7 +264,7 @@ The script:
 4. creates the system users and the interface's secret key;
 5. creates the PostgreSQL database, accessible only to the nabz programs, and tunes PostgreSQL
    for the Pi Zero (less memory, fewer writes to the SD card: see
-   [nabz-rs/README.en.md](../../nabz-rs/README.en.md), "PostgreSQL: settings for the Pi Zero");
+   [Deploying by hand](dev/deployer-a-la-main.md#postgresql-settings-for-the-pi-zero));
 6. puts the sounds and choreographies in place;
 7. installs the programs and creates the database schema;
 8. enables and starts the services;
@@ -273,18 +301,17 @@ Later updates go through the Upgrade section of the System page: see [Upgrades](
 
 For a rabbit running pynab, the move is done **piece by piece**, each with its own rollback, so
 that you can check at each step that everything works. The detailed procedure, with the
-commands, is in [nabz-rs/README.en.md](../../nabz-rs/README.en.md), section "Deploying". In
-order:
+commands, is in [Deploying by hand](dev/deployer-a-la-main.md#deploying). In order:
 
 | Step | What changes | Rollback |
 |---|---|---|
 | Services | `nabz` replaces the fourteen Python daemons (stopped, masked, units removed). | None planned: the Python units are removed. |
 | Hardware | `nabd-rs` replaces nabd. | `systemctl disable --now nabd-rs && systemctl enable --now nabd.socket nabd.service` |
-| Startup | `nabboot` in Rust (see [Startup](demarrage.md)). | See "Deploying". |
+| Startup | `nabboot` in Rust (see [Startup](demarrage.md)). | See [Deploying by hand](dev/deployer-a-la-main.md#nabboot). |
 | Voice commands | `nabz-kws` and its model, optional. | Remove the files, then `systemctl restart nabd-rs`. |
 | Web interface | `nabweb-rs` replaces Django, with a password. | `bascule.sh retour` |
 | Wi-Fi | `nabz-wifi` replaces comitup, with the rabbit connected. | `bascule.sh retour` |
-| Upgrade | `nabz-upgrade` and the first signed release, by hand. | See [nabz-rs/README.en.md](../../nabz-rs/README.en.md). |
+| Upgrade | `nabz-upgrade` and the first signed release, by hand. | See [Deploying by hand](dev/deployer-a-la-main.md#first-setup-on-the-rabbit). |
 
 ### The switches
 
@@ -333,5 +360,5 @@ been checked.
 
 A rabbit installed by pynab leaves its database open to all system users ("trust" access).
 Once Python is removed, it can be restricted to the nabz programs only ("peer" access), as on a
-new rabbit. The procedure is in [nabz-rs/README.en.md](../../nabz-rs/README.en.md),
-"PostgreSQL: from "trust" to "peer" on an existing rabbit".
+new rabbit. The procedure is in
+[Deploying by hand](dev/deployer-a-la-main.md#postgresql-from-trust-to-peer-on-an-existing-rabbit).

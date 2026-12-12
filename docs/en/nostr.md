@@ -17,6 +17,7 @@ nabz).
 |---|---|
 | `mod.rs` | `Hub`: the Nostr hub of the rabbit, one per process (made by `main.rs`); `Client`: what a service holds. |
 | `relay.rs` | One task per relay: WebSocket (tokio-tungstenite over our rustls), reconnection from 2 s to 5 min (± 20 %), a ping every 60 s, given up after 150 s of silence, messages of 80 KiB at most, a read buffer of 16 KiB. |
+| `auth.rs` | Authentication to a relay that asks for it (NIP-42): an answer signed with the rabbit's key (given to the hub by `Hub::set_keys`), four challenges at most per connection; the subscriptions and replaceable events refused for want of it sent again once it is accepted. |
 | `gate.rs` | The check of every event received: replay, age, rate per author, signature; budget of costly checks **shared** by every service, paid at once before an event is remembered; a rate of their own for gift wraps, which never take the half of the budget kept for the authors expected; bounded memory. |
 | `letters.rs` | The private messages of the people allowed: NIP-17 (wrap, seal, rumor) and NIP-04 (Damus); date, author and "already read" checked before any signature, ten-minute window, not from before the start, no replay, six a minute per person. |
 | `identity.rs` | The key of the rabbit: `nabwarrend/etat/nostr.key` (the 1.4.0 path, kept), 0600, never replaced, never logged, saved by nabzctl. |

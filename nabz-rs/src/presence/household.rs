@@ -9,8 +9,11 @@
 //!   calls whether someone is at home.
 //! - Present: taken for gone only after [`MISSES_TO_LEAVE`] misses in a row
 //!   (2 to 3 minutes): a phone asleep in a pocket sometimes misses one call.
-//! - Absent: its first answer is an arrival, with the time it was away
-//!   (since it was last seen).
+//! - Absent: a phone back is home only once it has answered without a miss
+//!   for [`SEEN_BEFORE_ARRIVAL`] (two answers in a row, that long apart: the
+//!   person is through the door, no longer in the hall of the building).
+//!   Then it is an arrival, with the time it was away (from when it was last
+//!   seen to its first answer back). A miss meanwhile starts the count again.
 //! - A failure (chip, daemon) changes nothing: it is never a departure.
 //!
 //! One question at a time for the whole house, their starts at least [`GAP`]
@@ -62,6 +65,21 @@ const _: () = assert!(
         <= PERIOD.as_millis() * (100 - JITTER_PERCENT as u128) / 100
 );
 
+/// A phone back must answer this long without a miss before it is home
+/// (and greeted). With the period, the greeting comes at the answer after
+/// the first one back: about a minute later.
+pub const SEEN_BEFORE_ARRIVAL: Duration = Duration::from_secs(30);
+
+// The second answer of a return comes after the wait, even at the shortest
+// period: it is the one greeted.
+const _: () = assert!(
+    SEEN_BEFORE_ARRIVAL.as_millis() < PERIOD.as_millis() * (100 - JITTER_PERCENT as u128) / 100
+);
+
+/// Two answers of a return further apart than this (failures between them,
+/// for a long time): the first one is too old, the wait starts again.
+pub const RETURN_GAP: Duration = Duration::from_secs(2 * PERIOD.as_secs());
+
 /// A phone still unknown after this long (its questions keep failing) no
 /// longer keeps the house from being "everyone away".
 pub const UNKNOWN_GRACE: Duration = Duration::from_secs(600);
@@ -98,6 +116,11 @@ pub struct Tracker {
     seen: Option<Instant>,
     /// Its first miss in a row.
     missed_since: Option<Instant>,
+    /// While absent: when the phone first answered again, before it counts
+    /// as home ([`SEEN_BEFORE_ARRIVAL`]).
+    back_since: Option<Instant>,
+    /// While absent: its last answer since `back_since` ([`RETURN_GAP`]).
+    back_last: Option<Instant>,
     due: Instant,
 }
 
@@ -110,6 +133,8 @@ impl Tracker {
             since: now,
             seen: None,
             missed_since: None,
+            back_since: None,
+            back_last: None,
             due: now,
         }
     }
@@ -124,19 +149,39 @@ impl Tracker {
                 // Away since it was last seen, or since its first miss (seen
                 // only by an earlier nabz).
                 let away_since = self.seen.or(self.missed_since).unwrap_or(now);
+                let mut back_since = now;
+                if before == State::Absent {
+                    if self
+                        .back_last
+                        .is_some_and(|last| now.saturating_duration_since(last) > RETURN_GAP)
+                    {
+                        self.back_since = None;
+                    }
+                    back_since = *self.back_since.get_or_insert(now);
+                    self.back_last = Some(now);
+                    if now.saturating_duration_since(back_since) < SEEN_BEFORE_ARRIVAL {
+                        // Perhaps still in the hall: not home yet.
+                        return Change::None;
+                    }
+                }
                 self.state = State::Present;
                 self.misses = 0;
                 self.seen = Some(now);
                 self.missed_since = None;
+                self.back_since = None;
+                self.back_last = None;
                 match before {
                     State::Unknown => Change::Settled(State::Present),
                     State::Present => Change::Seen,
                     State::Absent => Change::Arrived {
-                        away: now.saturating_duration_since(away_since),
+                        away: back_since.saturating_duration_since(away_since),
                     },
                 }
             }
             Outcome::Absent => {
+                // A return not yet home starts again from its next answer.
+                self.back_since = None;
+                self.back_last = None;
                 self.misses = self.misses.saturating_add(1);
                 self.missed_since.get_or_insert(now);
                 if self.state == State::Absent || self.misses < MISSES_TO_LEAVE {
@@ -317,12 +362,135 @@ mod tests {
         assert_eq!(alice.record(ABSENT, at(180), MIDDLE), Change::Left);
         assert_eq!(alice.state, State::Absent);
         assert_eq!(alice.record(ABSENT, at(240), MIDDLE), Change::None);
-        // Back 40 minutes after she was last seen.
+        // Back 40 minutes after she was last seen: home at the next answer.
+        assert_eq!(alice.record(PRESENT, at(2400), MIDDLE), Change::None);
+        assert_eq!(alice.state, State::Absent, "perhaps still in the hall");
         assert_eq!(
-            alice.record(PRESENT, at(2400), MIDDLE),
+            alice.record(PRESENT, at(2460), MIDDLE),
             Change::Arrived {
                 away: Duration::from_secs(2400)
             }
+        );
+        assert_eq!(alice.state, State::Present);
+    }
+
+    /// Alice gone (three misses from `start`), as at the start of each case.
+    fn gone(start: Instant) -> Tracker {
+        let mut alice = Tracker::new(address(1), start);
+        alice.record(PRESENT, start, MIDDLE);
+        for step in 1..=3u32 {
+            alice.record(ABSENT, start + PERIOD * step, MIDDLE);
+        }
+        assert_eq!(alice.state, State::Absent);
+        alice
+    }
+
+    #[test]
+    fn home_once_seen_for_thirty_seconds() {
+        let start = Instant::now();
+        let back = start + Duration::from_secs(3600);
+        let mut alice = gone(start);
+        assert_eq!(alice.record(PRESENT, back, MIDDLE), Change::None);
+        assert_eq!(
+            alice.record(PRESENT, back + SEEN_BEFORE_ARRIVAL, MIDDLE),
+            Change::Arrived {
+                away: Duration::from_secs(3600)
+            }
+        );
+    }
+
+    #[test]
+    fn seen_twenty_nine_seconds_is_not_yet_home() {
+        let start = Instant::now();
+        let back = start + Duration::from_secs(3600);
+        let mut alice = gone(start);
+        alice.record(PRESENT, back, MIDDLE);
+        assert_eq!(
+            alice.record(PRESENT, back + Duration::from_secs(29), MIDDLE),
+            Change::None
+        );
+        assert_eq!(alice.state, State::Absent);
+        // The count goes on from the first answer, not from the last one.
+        assert!(matches!(
+            alice.record(PRESENT, back + SEEN_BEFORE_ARRIVAL, MIDDLE),
+            Change::Arrived { .. }
+        ));
+    }
+
+    /// Seen 29 s, then lost (the neighbour's flat, the hall): the count
+    /// starts again from the next answer.
+    #[test]
+    fn a_miss_while_waiting_starts_the_count_again() {
+        let start = Instant::now();
+        let back = start + Duration::from_secs(3600);
+        let at = |seconds: u64| back + Duration::from_secs(seconds);
+        let mut alice = gone(start);
+        alice.record(PRESENT, back, MIDDLE);
+        assert_eq!(alice.record(ABSENT, at(29), MIDDLE), Change::None);
+        assert_eq!(alice.state, State::Absent, "still away, never a departure");
+        // Back again during the wait: a new first answer.
+        assert_eq!(alice.record(PRESENT, at(60), MIDDLE), Change::None);
+        assert_eq!(alice.record(PRESENT, at(89), MIDDLE), Change::None);
+        assert_eq!(
+            alice.record(PRESENT, at(90), MIDDLE),
+            Change::Arrived {
+                away: Duration::from_secs(3660)
+            }
+        );
+    }
+
+    /// A failure while waiting neither confirms nor cancels the return.
+    #[test]
+    fn a_failure_while_waiting_changes_nothing() {
+        let start = Instant::now();
+        let back = start + Duration::from_secs(3600);
+        let mut alice = gone(start);
+        alice.record(PRESENT, back, MIDDLE);
+        assert_eq!(
+            alice.record(FAILED, back + SEEN_BEFORE_ARRIVAL, MIDDLE),
+            Change::None
+        );
+        assert_eq!(alice.state, State::Absent);
+        assert!(matches!(
+            alice.record(PRESENT, back + PERIOD, MIDDLE),
+            Change::Arrived { .. }
+        ));
+    }
+
+    /// A long failure while waiting (nabz-bt down): the first answer of the
+    /// return is too old, the wait starts again from the next one.
+    #[test]
+    fn a_long_failure_while_waiting_starts_the_wait_again() {
+        let start = Instant::now();
+        let back = start + Duration::from_secs(3600);
+        let at = |seconds: u64| back + Duration::from_secs(seconds);
+        let mut alice = gone(start);
+        assert_eq!(alice.record(PRESENT, back, MIDDLE), Change::None);
+        for minute in 1..20 {
+            assert_eq!(alice.record(FAILED, at(60 * minute), MIDDLE), Change::None);
+        }
+        assert_eq!(alice.record(PRESENT, at(1200), MIDDLE), Change::None);
+        assert_eq!(
+            alice.record(PRESENT, at(1260), MIDDLE),
+            Change::Arrived {
+                away: Duration::from_secs(4800)
+            }
+        );
+    }
+
+    /// The wait is for a return only: the first state after the start, and
+    /// a phone at home, are taken at once.
+    #[test]
+    fn no_wait_when_not_a_return() {
+        let start = Instant::now();
+        let mut alice = Tracker::new(address(1), start);
+        assert_eq!(
+            alice.record(PRESENT, start, MIDDLE),
+            Change::Settled(State::Present)
+        );
+        assert_eq!(
+            alice.record(PRESENT, start + Duration::from_secs(1), MIDDLE),
+            Change::Seen
         );
     }
 
@@ -393,8 +561,9 @@ mod tests {
             bruno.record(ABSENT, start + PERIOD * step, MIDDLE);
         }
         let back = start + Duration::from_secs(600);
+        assert_eq!(bruno.record(PRESENT, back, MIDDLE), Change::None);
         assert_eq!(
-            bruno.record(PRESENT, back, MIDDLE),
+            bruno.record(PRESENT, back + PERIOD, MIDDLE),
             Change::Arrived {
                 away: Duration::from_secs(600)
             }
@@ -495,8 +664,11 @@ mod tests {
             house.record(2, ABSENT, now);
         }
         assert!(house.all_away(start + PERIOD * 2));
+        // Bruno back: home (and the house no longer away) at the next answer.
         house.record(2, PRESENT, start + PERIOD * 3);
-        assert!(!house.all_away(start + PERIOD * 3));
+        assert!(house.all_away(start + PERIOD * 3));
+        house.record(2, PRESENT, start + PERIOD * 4);
+        assert!(!house.all_away(start + PERIOD * 4));
     }
 
     /// A phone that stays unknown (its questions fail) holds the house back
