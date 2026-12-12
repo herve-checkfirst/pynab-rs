@@ -22,7 +22,7 @@ msgstr "Le lapin ne répond pas. Réessayez."
 
 #, python-format
 msgid "Enrolled as <strong>%(name)s</strong> on %(server)s."
-msgstr "Enrôlé sous le nom <strong>%(name)s</strong> sur %(server)s."
+msgstr "Inscrit sous le nom <strong>%(name)s</strong> sur %(server)s."
 
 #, python-format
 msgid "Last check: %(when)s."
@@ -35,7 +35,7 @@ msgid "Last messages"
 msgstr "Derniers messages"
 
 msgid "To enrol this rabbit, ask the server administrator for a one-time code."
-msgstr "Pour enrôler ce lapin, demandez un code à usage unique à l'administrateur du serveur."
+msgstr "Pour inscrire ce lapin, demandez un code à usage unique à l'administrateur du serveur."
 
 msgid "Server"
 msgstr "Serveur"
@@ -56,7 +56,7 @@ msgid "Save"
 msgstr "Enregistrer"
 
 msgid "Enrol"
-msgstr "Enrôler"
+msgstr "Inscrire"
 
 msgid "Confirm?"
 msgstr "Confirmer ?"
@@ -76,7 +76,7 @@ msgstr "Indiquez un nom (%(max)s caractères au plus)."
 
 #, python-format
 msgid "Enrolment refused: %(error)s"
-msgstr "Enrôlement refusé : %(error)s"
+msgstr "Inscription refusée : %(error)s"
 
 msgid "Write to a rabbit"
 msgstr "Écrire à un lapin"

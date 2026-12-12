@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from nabz_voix.base import Base, CodeInvalide, LimiteAtteinte, texte_valide
+from nabz_voix.base import Base, CleNostrPrise, CodeInvalide, LimiteAtteinte, texte_valide
 from tests.conftest import preparer_audio
 
 
@@ -184,3 +184,48 @@ def test_migration_ajoute_le_ton_sans_perte(tmp_path):
     assert [(m["id"], m["texte"], m["ton"]) for m in base.messages_pour(1)] == [(7, "x", "normal")]
     Base(tmp_path)  # un second démarrage ne migre plus rien
     assert base.ajouter_message("nouveau", [1], ton="calme") == 8
+
+
+def test_migration_ajoute_la_cle_nostr_sans_perte(tmp_path):
+    """Base d'avant la sonnette : la colonne cle_nostr apparaît, vide, le lapin reste actif."""
+    cx = sqlite3.connect(tmp_path / "voix.sqlite")
+    cx.executescript(
+        """CREATE TABLE lapins (id INTEGER PRIMARY KEY, nom TEXT NOT NULL,
+               jeton_hash TEXT NOT NULL UNIQUE, cree_le TEXT NOT NULL, vu_le TEXT, revoque_le TEXT);
+           INSERT INTO lapins VALUES (1, 'A', 'h', '2026-11-28T10:00:00+00:00', NULL, NULL);"""
+    )
+    cx.close()
+    base = Base(tmp_path)
+    message_id = base.ajouter_message("x", None)
+    assert base.cles_a_prevenir(message_id) == []
+    base.enregistrer_cle_nostr(1, "ab" * 32)
+    Base(tmp_path)  # un second démarrage ne migre plus rien
+    assert base.cles_a_prevenir(message_id) == ["ab" * 32]
+    assert [lapin["nom"] for lapin in base.lister_lapins_actifs()] == ["A"]
+
+
+def test_migration_une_cle_nostr_par_lapin_actif(tmp_path):
+    """Base d'avant l'index unique : une clé donnée par deux lapins actifs est oubliée des
+    deux (le sien la redonne), une clé unique ou d'un lapin révoqué est gardée."""
+    cx = sqlite3.connect(tmp_path / "voix.sqlite")
+    cx.executescript(
+        """CREATE TABLE lapins (id INTEGER PRIMARY KEY, nom TEXT NOT NULL,
+               jeton_hash TEXT NOT NULL UNIQUE, cree_le TEXT NOT NULL, vu_le TEXT,
+               revoque_le TEXT, cle_nostr TEXT);
+           INSERT INTO lapins VALUES (1, 'A', 'h1', '2026-11-28T10:00:00+00:00', NULL, NULL,
+               'aa' || substr(hex(zeroblob(31)), 1, 62));
+           INSERT INTO lapins VALUES (2, 'B', 'h2', '2026-11-28T10:00:00+00:00', NULL, NULL,
+               'aa' || substr(hex(zeroblob(31)), 1, 62));
+           INSERT INTO lapins VALUES (3, 'C', 'h3', '2026-11-28T10:00:00+00:00', NULL,
+               '2026-11-29T10:00:00+00:00', 'bb' || substr(hex(zeroblob(31)), 1, 62));
+           INSERT INTO lapins VALUES (4, 'D', 'h4', '2026-11-28T10:00:00+00:00', NULL, NULL,
+               'bb' || substr(hex(zeroblob(31)), 1, 62));"""
+    )
+    cx.close()
+    base = Base(tmp_path)
+    with base.connexion() as cx:
+        cles = dict(cx.execute("SELECT id, cle_nostr FROM lapins").fetchall())
+    assert cles == {1: None, 2: None, 3: "bb" + "0" * 62, 4: "bb" + "0" * 62}
+    base.enregistrer_cle_nostr(1, "aa" + "0" * 62)
+    with pytest.raises(CleNostrPrise):
+        base.enregistrer_cle_nostr(2, "aa" + "0" * 62)

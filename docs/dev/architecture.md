@@ -80,6 +80,10 @@ Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.se
 - Demande à nabz-bt si un téléphone répond, par `/run/nabz-bt.sock` (root:nabz, 0660 :
   `nabz-bt.socket`).
 - Système en lecture seule sauf ses dossiers (`ReadWritePaths` de `nabz.service`).
+- Les anniversaires (`nabz-rs/src/birthdays/`) attendent l'heure du réseau, et la dernière
+  chanson faite (`played`, dans `schedule.rs`) n'est gardée qu'en mémoire, pas en base : une
+  horloge reculée suivie d'un redémarrage de nabz juste avant l'heure prévue peut faire chanter
+  deux fois la même chanson (limite connue).
 
 ### nabweb-rs : l'interface
 

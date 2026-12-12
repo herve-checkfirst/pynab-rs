@@ -81,7 +81,7 @@ fn command(item: Value, minutes: i64) -> Value {
     })
 }
 
-/// The packets of `effect` (Say has none: the voice of the messages).
+/// The packets of `effect`.
 pub fn packets(effect: &Effect) -> Result<Vec<Value>, ChorError> {
     Ok(match effect {
         Effect::Ears { left, right, sound } => {
@@ -114,7 +114,6 @@ pub fn packets(effect: &Effect) -> Result<Vec<Value>, ChorError> {
             "body": [{"audio": ["nabmastodond/pairing_cancelled.mp3"]}],
             "expiration": expires_in(EVENT_EXPIRATION_MINUTES),
         })],
-        Effect::Say(_) => Vec::new(),
     })
 }
 
@@ -165,7 +164,6 @@ mod tests {
             "nabmastodond/proposal_accepted.mp3"
         );
         assert_eq!(packets(&Effect::Farewell)?[0]["type"], "message");
-        assert!(packets(&Effect::Say("x".to_owned()))?.is_empty());
         Ok(())
     }
 }

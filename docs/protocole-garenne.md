@@ -4,9 +4,10 @@
 
 Les messages qu'échangent les lapins de la [Garenne](garenne.md) sur Nostr. Propre à nabz (version
 1 du contenu), implémenté dans `nabz-rs/src/warren/` : `protocol.rs` (messages, enveloppe),
-`pairing.rs` (code), `family.rs` (le cœur, sans réseau), `humans.rs` (ce que demandent les
-personnes) ; la connexion aux relais, le contrôle des événements reçus, les messages des personnes
-et la clé du lapin sont au socle Nostr, `nabz-rs/src/nostr_hub/` ([Nostr dans nabz](nostr.md)) ;
+`pairing.rs` (code), `family.rs` (le cœur, sans réseau). Les messages des personnes et leurs
+commandes sont lus par le service des personnes, `nabz-rs/src/people/` (depuis la 1.7). La
+connexion aux relais, le contrôle des événements reçus et la clé du lapin sont au socle Nostr,
+`nabz-rs/src/nostr_hub/` ([Nostr dans nabz](nostr.md)) ;
 l'adresse d'un relais et le nombre de lapins d'une famille sont dans
 `nabz-rs/nabpresence/src/warren.rs`, lus de la même façon par la ligne.
 
@@ -27,8 +28,9 @@ Tous sont des événements Nostr signés (NIP-01).
 | 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
 | 20934 | éphémère : **clin d'œil** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
-| 1059 | message d'une personne (NIP-17) | une clé jetable (NIP-59) | `p` du lapin | sceau chiffré |
-| 4 | message d'une personne (NIP-04, Damus), reçu | la personne | `p` du lapin | texte chiffré (NIP-04) |
+| 1059 | message d'une personne (NIP-17), et réponse du lapin | une clé jetable (NIP-59) | `p` du destinataire | sceau chiffré |
+| 4 | message d'une personne (NIP-04, Damus), et réponse du lapin | l'auteur | `p` du destinataire | texte chiffré (NIP-04) |
+| 10050 | relais des messages d'une personne, lu | la personne | `relay` de chaque relais | vide |
 | 0 | profil du lapin, publié | le lapin | aucun | `{"name","display_name","about"}` |
 | 10002 | relais du lapin (NIP-65), publié | le lapin | `r` de chaque relais `wss://` | vide |
 | 10050 | relais des messages du lapin (NIP-17), publié | le lapin | `relay` de chaque relais `wss://` | vide |
@@ -170,9 +172,18 @@ s'il n'est pas signé par une personne de la liste, le message est refusé **ava
 signature et de l'ouvrir ; sinon sa signature, puis la rumeur kind 14 non signée, dont l'auteur
 doit être celui du sceau. Le message est pris si la rumeur date de moins de dix minutes et pas
 d'avant le démarrage du service (moins une minute), s'il n'a pas déjà été vu, et dans la limite de
-6 messages par minute et par personne. `/oreilles G D` (ou `/ears G D`) bouge les oreilles ; tout
-autre texte fait un clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un
-texte après l'autre, 4 en attente au plus. Le lapin ne répond pas.
+6 messages par minute et par personne. Le message va aux commandes (`nabz-rs/src/commands/`, voir
+[Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin)) : `/oreilles G D` (ou `/ears G D`)
+bouge les oreilles, par la Garenne, comme à la main ; un texte qui n'est pas une commande fait un
+clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un texte après l'autre, 4
+en attente au plus.
+
+Les réponses (depuis la 1.7), 10 par minute et par personne au plus, dans le format du dernier
+message de la personne : NIP-17, une rumeur kind 14 du lapin (tag `p` de la personne), scellée
+(kind 13, signée par le lapin, datée au hasard dans les deux jours passés) puis enveloppée (kind
+1059, clé jetable, datée de même) ; ou NIP-04 (kind 4, signé par le lapin). Elles partent vers les
+relais de la ligne et deux au plus des relais `wss://` de la liste 10050 de chaque personne
+(abonnement à ces listes, gardées en mémoire, la plus récente de chacune).
 
 NIP-04 (Damus 1.17) : abonnement aux événements 4 adressés au lapin (`#p`), depuis le démarrage
 du service (moins une minute), 50 au plus, sans nommer les personnes de la liste. Un message d'un

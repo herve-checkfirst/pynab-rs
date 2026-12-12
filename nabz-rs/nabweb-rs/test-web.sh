@@ -87,7 +87,7 @@ verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings, people" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -102,7 +102,7 @@ verifier_migrate() {
   # La base de référence, comme celle d'un lapin : adoptée, puis rien à faire.
   migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
   grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
-    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings" "$schemas/adoption-$version.txt" ||
+    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings, people" "$schemas/adoption-$version.txt" ||
     echec "PostgreSQL $version : base de référence pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -u "$schemas/nabweb-rs-$version.sql" - ||
     echec "PostgreSQL $version : la base de référence adoptée n'a pas le schéma d'une base neuve"

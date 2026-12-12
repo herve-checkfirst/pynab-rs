@@ -1,0 +1,21 @@
+{
+  "description": "Sonnette du serveur de messages (kind 20936), signée par nabz-voix/src/nabz_voix/nostr.py avec une clé de test (jamais celle d'un serveur) et un aléa nul ; relue par nabz-rs/src/messages/doorbell.rs.",
+  "cle_secrete_serveur": "cde1ee383f16b1d6a29239a12d2edc58833d79dad7c5436ca0d5484511fbe421",
+  "cle_lapin": "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4",
+  "cree_le": 1800000000,
+  "alea": "0000000000000000000000000000000000000000000000000000000000000000",
+  "evenement": {
+    "id": "9323c7e224126d851cb0fe38ca8f1e75649c46aadc60c9852c56d4f24907926f",
+    "pubkey": "fe5479d9edc7117081e25b4ad434f6ba059b87d536799e5d66e204be1422d317",
+    "created_at": 1800000000,
+    "kind": 20936,
+    "tags": [
+      [
+        "p",
+        "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4"
+      ]
+    ],
+    "content": "",
+    "sig": "1a8925a5b7e5f9cec11777aca7f7f7328c314bc9eaf02350f68e7fc31177bc10419aa84ad2341008c1a71bd0e8ab68ec39bb018b5b270d809542fb4ebdb2e03f"
+  }
+}

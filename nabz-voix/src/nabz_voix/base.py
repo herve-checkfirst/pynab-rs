@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS lapins (
     jeton_hash TEXT NOT NULL UNIQUE,
     cree_le TEXT NOT NULL,
     vu_le TEXT,
-    revoque_le TEXT
+    revoque_le TEXT,
+    cle_nostr TEXT                           -- clé publique Nostr du lapin (sonnette), ou NULL
 );
 CREATE TABLE IF NOT EXISTS codes (
     code_hash TEXT PRIMARY KEY,
@@ -64,6 +65,16 @@ class CodeInvalide(Exception):
 
 class LimiteAtteinte(Exception):
     """Le lapin a déjà demandé trop de synthèses sur la période."""
+
+
+class CleNostrPrise(Exception):
+    """Cette clé Nostr est déjà celle d'un autre lapin actif."""
+
+
+# Une clé Nostr par lapin actif : un lapin ne peut pas se faire passer pour un autre auprès de
+# la sonnette (il recevrait ses coups de sonnette, l'autre les siens).
+INDEX_CLE_NOSTR = """CREATE UNIQUE INDEX IF NOT EXISTS lapins_cle_nostr ON lapins(cle_nostr)
+    WHERE revoque_le IS NULL AND cle_nostr IS NOT NULL"""
 
 
 def texte_valide(texte: str, longueur_max: int) -> str:
@@ -110,6 +121,20 @@ class Base:
             cx.execute("PRAGMA foreign_keys = OFF")
             cx.execute("PRAGMA journal_mode = WAL")
             cx.executescript(SCHEMA)
+            colonnes_lapins = {ligne[1] for ligne in cx.execute("PRAGMA table_info(lapins)")}
+            if "cle_nostr" not in colonnes_lapins:
+                # Base d'avant la sonnette : aucun lapin n'a encore donné sa clé.
+                cx.execute("ALTER TABLE lapins ADD COLUMN cle_nostr TEXT")
+            # Base d'avant l'index : une clé donnée par plusieurs lapins actifs est oubliée de
+            # tous ; le sien la redonne dans la journée (PUT /api/v1/nostr).
+            cx.execute(
+                """UPDATE lapins SET cle_nostr = NULL
+                   WHERE revoque_le IS NULL AND cle_nostr IN (
+                       SELECT cle_nostr FROM lapins
+                       WHERE revoque_le IS NULL AND cle_nostr IS NOT NULL
+                       GROUP BY cle_nostr HAVING COUNT(*) > 1)"""
+            )
+            cx.execute(INDEX_CLE_NOSTR)
             definition = cx.execute(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
             ).fetchone()[0]
@@ -228,6 +253,34 @@ class Base:
                 (iso(maintenant()), lapin_id),
             )
         return curseur.rowcount == 1
+
+    def enregistrer_cle_nostr(self, lapin_id: int, cle: str) -> None:
+        """Note la clé publique Nostr de ce lapin (vérifiée avant), qui remplace l'ancienne.
+
+        CleNostrPrise si un autre lapin actif l'a déjà donnée.
+        """
+        try:
+            with self.connexion() as cx:
+                cx.execute("UPDATE lapins SET cle_nostr = ? WHERE id = ?", (cle, lapin_id))
+        except sqlite3.IntegrityError:
+            raise CleNostrPrise from None
+
+    def cles_a_prevenir(self, message_id: int) -> list[str]:
+        """Les clés Nostr des lapins actifs qu'attend ce message prêt : ses destinataires pas
+        encore servis, ou, pour une annonce, le lapin qui l'a demandée."""
+        with self.connexion() as cx:
+            lignes = cx.execute(
+                """SELECT DISTINCT l.cle_nostr FROM messages m
+                   JOIN lapins l ON l.id = m.expediteur_id
+                   WHERE m.id = ? AND m.annonce = 1
+                         AND l.revoque_le IS NULL AND l.cle_nostr IS NOT NULL
+                   UNION
+                   SELECT l.cle_nostr FROM remises r JOIN lapins l ON l.id = r.lapin_id
+                   WHERE r.message_id = ? AND r.remis_le IS NULL
+                         AND l.revoque_le IS NULL AND l.cle_nostr IS NOT NULL""",
+                (message_id, message_id),
+            ).fetchall()
+        return sorted(ligne[0] for ligne in lignes)
 
     # ---------- Messages ----------
     @staticmethod

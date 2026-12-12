@@ -3,8 +3,11 @@
 //! signature, paid from a budget of costly checks shared by every service
 //! of the hub. An event of an author the service expects is never refused
 //! because of strangers: a gift wrap (anyone's, by a throwaway key) has a
-//! rate of its own, and part of the budget is kept from it. Its memory is
-//! bounded whatever the relays send.
+//! rate of its own, and part of the budget is kept from it. Unless they
+//! forge events in its name (its key is public): those count in its rate,
+//! so its events are refused as a flood for the rest of the minute, and
+//! the forger has spent no more of the budget than that rate. Its memory
+//! is bounded whatever the relays send.
 //!
 //! Pure: no network, no clock of its own (the time is given).
 
@@ -166,8 +169,10 @@ impl Gate {
     /// (s); `ephemeral`: its age counts (a stored event, whatever its age,
     /// must not come from the future either). `cost`: the costly checks
     /// it needs, its signature included, all paid at once before it is
-    /// remembered (the budget spent: refused, not remembered). An event
-    /// let through is remembered: the same id never again.
+    /// remembered (the budget spent: refused, not remembered). Every event
+    /// that passes the cheap checks counts in the rate of its author, its
+    /// signature right or wrong. An event let through is remembered: the
+    /// same id never again.
     pub fn admit(
         &mut self,
         event: &Event,
@@ -180,8 +185,10 @@ impl Gate {
         if count >= MAX_PER_MINUTE || (count == 0 && self.rates.len() >= MAX_AUTHORS) {
             return Err(Refusal::Flood);
         }
-        self.verify(event, now, cost, Author::Expected)?;
+        // The attempt counts, even refused: events forged in the name of an
+        // author (its key is public) spend at most its rate of the budget.
         self.rates.insert(event.pubkey, count + 1);
+        self.verify(event, now, cost, Author::Expected)?;
         self.remember(event.id, now);
         Ok(())
     }

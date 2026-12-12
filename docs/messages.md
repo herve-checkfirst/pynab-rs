@@ -13,8 +13,8 @@ synthèse neutre ; le lapin va les y chercher régulièrement.
 
 Le serveur de messages est un service à part, tenu par un administrateur ; son code est dans le
 dossier [nabz-voix](../nabz-voix/README.md) de ce dépôt (Docker, synthèse vocale Piper). Il
-connaît les lapins enrôlés, reçoit les textes, prépare la parole, et la garde jusqu'à ce que le
-lapin destinataire vienne la chercher. Plusieurs lapins enrôlés sur le même serveur peuvent
+connaît les lapins inscrits, reçoit les textes, prépare la parole, et la garde jusqu'à ce que le
+lapin destinataire vienne la chercher. Plusieurs lapins inscrits sur le même serveur peuvent
 s'écrire.
 
 Le serveur sert aussi aux [Anniversaires](anniversaires.md) : il prépare le vœu que le lapin dit
@@ -31,18 +31,18 @@ serveur.
    - « Serveur » : l'adresse du serveur, par exemple `https://messages.monlapin.example` ;
    - « Code » : le code reçu ;
    - « Nom du lapin » : le nom sous lequel les autres le verront (60 caractères au plus).
-3. Cliquez sur **Enrôler**.
+3. Cliquez sur **Inscrire**.
 
-La ligne affiche alors « Enrôlé sous le nom … sur … ». Le code ne sert qu'une fois : le lapin
+La ligne affiche alors « Inscrit sous le nom … sur … ». Le code ne sert qu'une fois : le lapin
 reçoit en échange une clé à lui, gardée dans sa base.
 
 L'adresse doit commencer par `https://` : la clé du lapin y passe à chaque relève. Le `http://`
 simple n'est accepté que pour un serveur sur le réseau local. Si le serveur refuse, la ligne le
-dit : « Enrôlement refusé : … ».
+dit : « Inscription refusée : … ».
 
 ## Recevoir des messages
 
-Une fois enrôlé, le lapin relève ses messages à intervalle régulier : chaque minute par défaut,
+Une fois inscrit, le lapin relève ses messages à intervalle régulier : chaque minute par défaut,
 réglable dans la ligne (« Relever toutes les (minutes) », de 1 à 1440), puis **Enregistrer**.
 **Relever maintenant** relève tout de suite. La ligne indique la dernière relève (« Dernière
 relève : … ») et, s'il y en a eu une, l'erreur rencontrée.
@@ -56,6 +56,50 @@ au serveur que le message est remis.
   confirmer la remise.
 - **Vingt messages au plus par relève** ; les suivants viennent à la relève d'après.
 - **Les fichiers son sont effacés** du lapin au bout de deux jours.
+
+### Les textes dits sur demande
+
+Le lapin fait aussi dire par le serveur des textes qui ne sont pas des messages : ceux reçus
+par [MQTT](mqtt.md), ceux qu'une
+[personne de la Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin) écrit au lapin,
+et la météo d'ailleurs (sur [Telegram](telegram.md) ou par Nostr). Ils passent
+tous par la même file et sont dits l'un après l'autre :
+
+- **quatre textes au plus attendent leur tour** ; au-delà, le texte n'est pas dit, et la réponse
+  le dit : « Le lapin en dit déjà d'autres : réessaie dans un moment. » (MQTT n'a pas de réponse) ;
+- **un texte qui attend depuis plus de dix minutes n'est plus dit** : si tard, il arriverait
+  sans raison ;
+- **la voix d'un texte est attendue cinq minutes au plus** (un texte long sur un serveur lent
+  en demande deux) ;
+- une personne de la Garenne fait dire **cinq textes par heure** au plus (textes, météo dite et
+  messages vocaux ensemble) ; au-delà, la réponse est « Trop de messages vocaux pour l'instant,
+  réessaie plus tard. »
+
+### La sonnette
+
+Si le serveur de messages a une **sonnette**, il prévient le lapin dès qu'un message pour lui
+est prêt, et le lapin le relève aussitôt, sans attendre la relève suivante : le message est dit
+quelques secondes après la préparation de sa voix. Rien à régler : le lapin s'en sert tout seul
+quand son serveur la propose. La relève régulière continue, en secours (une sonnette perdue ne
+coûte que l'attente de la relève suivante).
+
+- Le lapin se renseigne au démarrage, puis une fois par jour ; il donne alors au serveur sa clé
+  publique Nostr (celle de la [Garenne](garenne.md)) et reçoit la clé du serveur et un ou deux
+  relais [Nostr](nostr.md), sur lesquels il écoute.
+- Un coup de sonnette ne dit rien d'autre que « va voir » : il est vide, et le lapin vérifie
+  qu'il vient bien de la clé du serveur et qu'il est pour lui. Le lapin relève alors ses
+  messages comme d'habitude, avec le jeton reçu à l'inscription : un faux coup de sonnette ne
+  ferait qu'une relève de plus. Le lapin relève au plus une fois toutes les 5 secondes.
+- La sonnette sert aussi aux textes que le lapin fait dire par le serveur (MQTT, texte écrit au
+  lapin par une personne sur Nostr, météo d'ailleurs) : le lapin regarde toutes les 5 secondes
+  si la voix d'un texte est prête, et tout de suite au coup de sonnette.
+- Un serveur sans sonnette (plus ancien, ou qui ne l'a pas activée) : le lapin relève seulement,
+  sans erreur affichée.
+
+**Ce que voit le serveur** : la clé publique Nostr du lapin, la même que celle de sa Garenne ;
+le serveur peut donc reconnaître le lapin sur les relais de la Garenne. **Ce que voient les
+relais de la sonnette** : la clé du serveur, celle du lapin, et l'heure de chaque coup de
+sonnette (donc l'heure où un message lui est préparé), jamais le texte ni l'expéditeur.
 
 ### Les derniers messages
 
@@ -104,10 +148,12 @@ second clic). Le lapin ne relève plus de messages. Pour revenir, il faut un nou
 
 | Symptôme | Piste |
 |---|---|
-| « Enrôlement refusé : … » | Code déjà utilisé, mal recopié, ou périmé : demandez-en un autre. |
+| « Inscription refusée : … » | Code déjà utilisé, mal recopié, ou périmé : demandez-en un autre. |
 | « Adresse de serveur invalide » | L'adresse doit être `https://nom-du-serveur`, sans chemin après. |
 | « Liste des lapins indisponible : … » | Le serveur ne répond pas : réessayez plus tard. |
 | Un message envoyé n'est pas dit. | La parole est-elle prête sur le serveur ? Le lapin destinataire dort-il ? Regardez la dernière relève et son erreur sur sa ligne Messages. |
+| Un message n'est dit qu'à la relève suivante. | Le serveur n'a pas de sonnette, ou ses relais sont injoignables : le journal de nabz dit « messages: doorbell on » quand le lapin l'écoute. |
 
-Le code du service est dans `nabz-rs/src/messages/` et `nabz-rs/src/voice.rs`, celui de la ligne
+Le code du service est dans `nabz-rs/src/messages/` (la sonnette : `doorbell.rs`) et
+`nabz-rs/src/voice.rs`, celui de la ligne
 dans `nabz-rs/nabweb-rs/src/pages/messages.rs`.

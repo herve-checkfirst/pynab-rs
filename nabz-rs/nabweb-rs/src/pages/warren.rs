@@ -144,6 +144,9 @@ pub struct Human {
     id: i32,
     name: String,
     npub: String,
+    /// « Can restart and shut down the rabbit » (/etat, /redemarrer,
+    /// /eteindre): off by default.
+    admin: bool,
 }
 
 /// A member of the family (the other rabbits).
@@ -240,7 +243,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
     let humans = db
         .query(
-            "SELECT id, name, public_key FROM nabwarrend_human ORDER BY name",
+            "SELECT id, name, public_key, admin FROM nabwarrend_human ORDER BY name",
             &[],
         )
         .await?
@@ -250,6 +253,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                 id: row.try_get(0)?,
                 name: row.try_get(1)?,
                 npub: npub(row.try_get(2)?).unwrap_or_default(),
+                admin: row.try_get(3)?,
             })
         })
         .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
@@ -507,6 +511,16 @@ async fn apply_action(
             };
             db.execute("DELETE FROM nabwarrend_human WHERE id = $1", &[&id])
                 .await?;
+        }
+        "set_admin" => {
+            let Ok(id) = id() else {
+                return Ok(Err(Refusal::InvalidValue));
+            };
+            db.execute(
+                "UPDATE nabwarrend_human SET admin = $1 WHERE id = $2",
+                &[&(field("admin") == "on"), &id],
+            )
+            .await?;
         }
         "add_relay" => {
             let Some(url) = typed_relay(&field("url")) else {
@@ -832,6 +846,33 @@ mod tests {
         )
         .await?;
         assert!(card.contains("Léa"), "{card}");
+        // Her box: off when added, then ticked (the switch sends « on »),
+        // then unticked (nothing sent).
+        let lea: i32 = db
+            .query_one("SELECT id FROM nabwarrend_human WHERE name = 'Léa'", &[])
+            .await?
+            .try_get(0)?;
+        let admin = || async {
+            db.query_one("SELECT admin FROM nabwarrend_human WHERE id = $1", &[&lea])
+                .await?
+                .try_get::<_, bool>(0)
+        };
+        assert!(!admin().await?);
+        assert!(
+            card.contains("Peut redémarrer et éteindre le lapin"),
+            "{card}"
+        );
+        let id = lea.to_string();
+        let tick = [
+            ("action", "set_admin"),
+            ("id", id.as_str()),
+            ("admin", "on"),
+        ];
+        body_text(test.post_form(CARD, &tick).await?).await?;
+        assert!(admin().await?);
+        let untick = [("action", "set_admin"), ("id", id.as_str())];
+        body_text(test.post_form(CARD, &untick).await?).await?;
+        assert!(!admin().await?);
         let card = body_text(
             post(&[
                 ("action", "add_human"),

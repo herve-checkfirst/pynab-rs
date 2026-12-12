@@ -22,8 +22,6 @@ pub const KIND_SIGNAL: u16 = 20934;
 pub const KIND_STATE: u16 = 10934;
 /// Ephemeral, signed by the key of the code: the pairing.
 pub const KIND_PAIRING: u16 = 20935;
-/// A message of a person (NIP-17, or NIP-04 from Damus), read by the Nostr hub.
-pub use crate::nostr_hub::letters::{KIND_ENCRYPTED_DM, KIND_GIFT_WRAP, MAX_WRAP};
 
 /// Version of the clear contents.
 pub const VERSION: u8 = 1;
@@ -55,7 +53,8 @@ pub fn worth_reading(event: &Event) -> bool {
     let largest = match event.kind.as_u16() {
         KIND_SIGNAL | KIND_STATE => MAX_ENVELOPE,
         KIND_PAIRING => MAX_CIPHERTEXT,
-        KIND_GIFT_WRAP | KIND_ENCRYPTED_DM => MAX_WRAP,
+        // The messages of the people (gift wraps, NIP-04) are read by
+        // `crate::people` since 1.7.
         _ => return false,
     };
     event.content.len() <= largest && event.tags.len() <= MAX_WIRE

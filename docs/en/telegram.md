@@ -83,9 +83,10 @@ press the buttons the bot shows below the help.
 | `/reveiller` | Réveiller (Wake up) | Wakes up. |
 | `/taichi` | Tai chi | Does its tai chi (or the choreography chosen for the tai chi, see [Choreographies](choregraphies.md)). |
 | `/humeur` | Humeur (Mood) | Plays a random mood (with the choreography chosen for moods, if there is one). |
-| `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's. |
+| `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's; followed by a city or a day, writes it for that day (1.7). |
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
+| `/radio` | Radio | Offers the radios of the NFC tags, one per button; the rabbit plays the chosen one. |
 | `/redemarrer` | Redémarrer (Restart) | Restarts, after confirmation; it comes back in 2 to 3 minutes. |
 | `/eteindre` | Éteindre (Shut down) | Shuts down, after confirmation. |
 | `/aide` | | Shows the help and the buttons. |
@@ -119,6 +120,105 @@ A city must be chosen in the Weather row of the Services page; otherwise the bot
 lapin." (The weather is not set: choose a city in the Weather row of the rabbit's Services
 page.)
 
+#### The weather of elsewhere, on a given day (1.7)
+
+`/meteo` followed by a city, a day, or both, answers **in writing, at once**, with Météo-France's
+forecast for that day: `/meteo Moscou dimanche` answers "Moscou (Russie), dimanche 13 décembre :
+neige faible, de −8 à −3 °C." (Moscow (Russia), Sunday 13 December: light snow, from −8 to
+−3 °C.) If the rabbit is enrolled on a message server, it also says the forecast aloud, a little
+later, in its turn in the queue of the
+[texts said on demand](messages.md#the-texts-said-on-demand) (without a server, the written
+answer only). `/meteo` alone does not change. The same command works over Nostr, for the
+[people allowed in the Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit).
+
+The request is written as one speaks: "quelle est la météo à Moscou dimanche", "la rochelle
+samedi", "New York le 14". The words that are neither a city nor a day ("quel temps
+fera-t-il", "à", "météo"…) are left out; the article of a city name stays when a word of the
+city follows it ("La Rochelle", "Le Mans"). Simple questions in English work too ("weather in
+New York tomorrow").
+
+| Written | The day |
+|---|---|
+| nothing, "aujourd'hui", "today" | today |
+| "demain", "après-demain", "tomorrow" | tomorrow, the day after tomorrow |
+| "lundi" … "dimanche", "monday" … "sunday" | the next one, today included ("samedi" written on a Saturday is today) |
+| "samedi prochain", "next saturday" | the one after today |
+| "le 14", "le 1er", "the 14th" | the next 14th of the month, today included (the 14th of next month once the 14th is past) |
+| "14/12", "14 décembre", "december 14", "14/12/2027" | that date; without a year, the closest, past or to come ("2 janvier" written at the end of December is next year's, "30 décembre" written on 2 January the one just past) |
+
+A number alone is not a day: "Paris 14" is the arrondissement. Without a city, it is the one of
+the Weather row of the Services page.
+
+**Several places of the same name.** Météo-France often gives several places for a name, without
+saying which is the largest. The place chosen is, in this order:
+
+1. the one of the country written after the city, if any (see below);
+2. for a large foreign city written in French ("Londres", "Pékin", "Moscou", "Varsovie", "Le
+   Cap"… about fifty), Météo-France's city (London, Beijing…), not the first found
+   (Météo-France puts first a Londres of Argentina, and Pekin in Illinois);
+3. among the places whose name is the one written (accents and capitals aside), the one of the
+   rabbit's country (the one of the city of the Weather row, France otherwise): "Paris" is
+   Paris, not the one in Texas, even for a rabbit set to English;
+4. else Météo-France's first, and the answer adds a line when a place of the same name exists in
+   another country, for instance for "Rome":
+
+```text
+Rome (Italie), lundi 14 décembre : …
+Ce n'est pas le bon ? /meteo Rome, États-Unis lundi
+```
+
+(Not the right one?) The large cities whose French name is also the one of a place of France
+("Vienne", "Venise", "Le Caire", "Cologne", "La Haye", "Berne") stay those of France; the answer
+offers the other one ("Ce n'est pas le bon ? /meteo Vienne, Autriche").
+
+The country is written after the city, with or without a comma ("Londres, Royaume-Uni",
+"Londres Canada", "Londres au Royaume-Uni"), in French or in English ("Angleterre", "UK", "USA"
+work too); "Congo" means either Congo, "RDC" the one of Kinshasa. A country where Météo-France
+finds no place of that name is left aside: "Atlanta Georgia" is the city of the United States,
+and the country shown says where the place chosen is.
+
+Out of France, Météo-France often names places in English; the answer keeps the name written,
+followed by Météo-France's when it differs ("Aix-la-Chapelle (Aachen, Allemagne)"); a large city
+written in French keeps its name ("Londres (Royaume-Uni)").
+
+**The language.** The weather of elsewhere answers in the rabbit's language (the one of the
+Voice section of the Rabbit page: in English for a rabbit set to English, in French otherwise):
+the days, the months, the country, the sky and the messages below. The other commands answer in
+French.
+
+The answers when the forecast cannot be given (in French, then in English):
+
+- **more than 9 days ahead** (or beyond what Météo-France forecasts): "Trop loin : la météo
+  n'est prévue que jusqu'au lundi 21 décembre." (Too far: the weather is only forecast until
+  Monday 21 December.);
+- **a past day**: "C'est passé : je ne connais que les prévisions." (That day is past: I only
+  know forecasts.);
+- **a date that does not exist** ("31/04", "29 février" of a year without one): "Cette date
+  n'existe pas." (There is no such date.);
+- **no city, and none chosen in the Weather row**: "La météo n'est pas réglée : choisis une
+  ville dans la ligne Météo de la page Services du lapin, ou écris la ville après /meteo." (The
+  weather is not set: choose a city in the Weather row of the rabbit's Services page, or write
+  the city after /meteo.);
+- **a name of more than 80 characters**: "Ce nom de ville est trop long." (This city name is too
+  long.);
+- **a city not found**: up to three close names given by Météo-France, then an example with the
+  first: "Je ne trouve pas « Mosco ». Peut-être : Moscow (Russie), Moscow (États-Unis), Moscow
+  Mills (États-Unis). Écris par exemple /meteo Moscow dimanche." (I cannot find "Mosco".
+  Perhaps: Moscow (Russia), Moscow (United States), Moscow Mills (United States). Write for
+  instance /meteo Moscow Sunday.); with no close name: "Je ne trouve pas « Xyzzy » chez
+  Météo-France." (I cannot find "Xyzzy" at Météo-France.);
+- **Météo-France unreachable, or busy**: "Météo-France ne répond pas : réessaie dans un
+  moment." (Météo-France does not answer: try again in a moment.);
+- **an unexpected answer of Météo-France**: "Météo-France a donné une réponse que je ne
+  comprends pas : réessaie plus tard." (Météo-France gave an answer I do not understand: try
+  again later.);
+- **more than 10 requests in the hour**: "Trop de demandes de météo : réessaie dans 12
+  minutes." (Too many weather questions: try again in 12 minutes.)
+
+The places found (or not found) are kept a day; at most 10 requests an hour go to Météo-France,
+for the whole rabbit. A request without a city when none is chosen in the Weather row, or for a
+name already known not to be found, counts none.
+
 ### Podcasts
 
 `/podcast` (or the Podcast button) answers "Quel podcast ?" (Which podcast?) with one button per
@@ -128,6 +228,23 @@ episode, the bot says to subscribe to a podcast in the Podcasts row of the Servi
 [Podcasts](podcasts.md)). A podcast removed since the buttons were shown gives "Ce podcast
 n'est plus suivi par le lapin." (The rabbit no longer follows this podcast.), a podcast without
 an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any more.)
+
+### The radio
+
+`/radio` (or the Radio button) answers "Quelle radio ?" (Which radio?) with one button per radio
+given to a tag in the [NFC tags](tags-nfc.md) page, by the file name of its address (or, failing
+that, the name of the site); two radios of the same name, or a name that says nothing (`live`,
+`stream`…), come after their site: "radio.example / live". The rabbit plays it as the tag does,
+and the bot answers "En direct ! 📻" (Live!). With no radio, the bot says to give one to a tag; a
+radio removed since the buttons were shown gives "Cette radio n'existe plus." (This radio no
+longer exists.)
+
+### Picking at once
+
+`/danse`, `/podcast` and `/radio` also take a number or a name: `/danse 2` plays the second
+choreography of the list, `/radio fip` the radio named "fip" (in any case), or, failing that, the
+only one whose name holds "fip" ("fip-midfi"). A name it does not find gives "Je ne trouve pas
+« … »." (I cannot find "…".), followed by the buttons.
 
 ### Restart and shut down
 
@@ -165,10 +282,10 @@ Nothing is sent before the tone is chosen.
 
 The message goes through the message server, which turns it into speech with a neutral
 synthetic voice; the recipient rabbit says it the next time it checks its messages (every
-5 minutes by default). If the rabbit is not enrolled on a server, the bot answers: "Ce lapin
-n'est pas enrôlé sur un serveur de messages (ligne Messages de la page Services du lapin)." (This
-rabbit is not enrolled on a message server (Messages row of its Services page).) See
-[Messages](messages.md).
+minute by default, or at once if the server has a [doorbell](messages.md#the-doorbell)). If
+the rabbit is not enrolled on a server, the bot answers: "Ce lapin n'est pas inscrit sur un
+serveur de messages (ligne Messages de la page Services du lapin)." (This rabbit is not enrolled
+on a message server (Messages row of its Services page).) See [Messages](messages.md).
 
 ### Health status: /etat
 

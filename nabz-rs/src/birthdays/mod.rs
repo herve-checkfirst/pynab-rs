@@ -20,7 +20,7 @@ use tokio_postgres::Client;
 
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
-use crate::services::{data_path, wait_or_reload};
+use crate::services::{clock, data_path, wait_or_reload};
 use crate::voice::{self, Synthesis, VoiceError};
 use schedule::Birthday;
 use wishes::{Action, Wish};
@@ -95,6 +95,12 @@ async fn performances(
     nabd: Arc<Nabd>,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
+    // The times are read on the clock: wait until it is right. Without a
+    // battery, the Pi boots hours or days off; a time computed then would
+    // be sung at the wrong hour, twice, or never once the clock is set.
+    while !clock::wait_synchronized(&mut reload, clock::synchronized_since_boot).await? {}
+    // The last performance sung: never again, even with the clock set back.
+    let mut played = None;
     loop {
         let row = db
             .query_opt(
@@ -127,6 +133,7 @@ async fn performances(
             &birthdays,
             &schedule::parse_times(&times),
             now,
+            played,
             &zone,
         );
         let stored = stored_when(saved_when, &saved, &decision);
@@ -141,11 +148,15 @@ async fn performances(
         match decision {
             None => wait_or_reload(&mut reload, None).await?,
             Some((when, _)) if when > now => {
-                let wait = Duration::from_secs(u64::try_from(when - now).unwrap_or(0));
-                wait_or_reload(&mut reload, Some(wait)).await?;
+                // By the wall clock: a jump of it moves the time with it.
+                tokio::select! {
+                    () = clock::sleep_until_wall(moment(when), Timestamp::now) => {}
+                    changed = reload.changed() => changed?,
+                }
             }
             Some((when, names)) => {
                 perform(&nabd, when, &names, &wishes, &zone).await?;
+                played = Some(when);
                 // Played: forget it, unless "Sing now!" saved another one meanwhile.
                 db.execute(
                     "UPDATE nabbirthdayd_config SET next_performance = NULL, next_names = NULL \

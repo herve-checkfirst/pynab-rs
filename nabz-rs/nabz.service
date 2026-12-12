@@ -36,7 +36,7 @@ ReadWritePaths=/opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received
 ReadWritePaths=/opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 # Épisodes des podcasts (créé par installer-paquet.sh ; « - » : nabz démarre même sans lui).
 ReadWritePaths=-/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
-# Clé du lapin pour la Garenne (Nostr), créée au premier usage (même « - »).
+# Clé du lapin sur Nostr (Garenne et autres services), créée au démarrage de nabz (même « - »).
 ReadWritePaths=-/opt/nabz/donnees/nabwarrend/etat
 
 [Install]

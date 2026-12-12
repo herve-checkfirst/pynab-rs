@@ -22,9 +22,10 @@ CIBLE_ARM=arm-unknown-linux-musleabihf
 BINAIRES=target/$CIBLE_ARM/release
 TRAVAIL=$PWD/target/batterie
 
-# Les images fabriquées sur place, jamais épinglées : nabz-voix (son compose.yaml) et le système
-# de paquet/test-systemd.sh (fait à partir de IMAGE_DEBIAN_SYSTEMD).
-IMAGES_LOCALES="nabz-voix:local nabz-essai-systemd"
+# Les images fabriquées sur place, jamais épinglées : nabz-voix (son compose.yaml, et l'étape
+# commune de son Dockerfile) et le système de paquet/test-systemd.sh (fait à partir de
+# IMAGE_DEBIAN_SYSTEMD).
+IMAGES_LOCALES="nabz-voix:local nabz-voix-socle nabz-essai-systemd"
 
 # Les scripts vérifiés par shellcheck : en entier, puis seulement les avertissements.
 SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-cle-secrete

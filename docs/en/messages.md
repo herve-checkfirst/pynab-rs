@@ -56,6 +56,49 @@ confirms to the server that the message has been delivered.
 - **Twenty messages at most per check**; the next ones come at the following check.
 - **The sound files are deleted** from the rabbit after two days.
 
+### The texts said on demand
+
+The rabbit also has the server voice texts that are not messages: those received by [MQTT](mqtt.md),
+those a [person of the warren](garenne.md#the-people-allowed-to-write-to-the-rabbit) writes to the
+rabbit, and the weather elsewhere (on [Telegram](telegram.md) or by Nostr). They all go through the
+same queue and are said one after the other:
+
+- **four texts at most wait for their turn**; beyond, the text is not said, and the answer says
+  so: "Le lapin en dit déjà d'autres : réessaie dans un moment." (MQTT has no answer);
+- **a text that has waited for more than ten minutes is no longer said**: so late, it would come
+  out of the blue;
+- **the voice of a text is waited for five minutes at most** (a long text on a slow server needs
+  two);
+- a person of the warren has **five texts an hour** said at most (texts, weather said and voice
+  messages together); beyond, the answer is "Trop de messages vocaux pour l'instant, réessaie plus
+  tard."
+
+### The doorbell
+
+If the message server has a **doorbell**, it tells the rabbit as soon as a message for it is
+ready, and the rabbit checks at once, without waiting for the next check: the message is said a
+few seconds after its voice is prepared. Nothing to set: the rabbit uses it by itself when its
+server offers it. The regular check goes on, as a fallback (a lost ring only costs the wait for
+the next check).
+
+- The rabbit asks at start-up, then once a day; it then gives the server its Nostr public key
+  (the one of the [Warren](garenne.md)) and receives the server's key and one or two
+  [Nostr](nostr.md) relays, on which it listens.
+- A ring says nothing but "go and look": it is empty, and the rabbit checks that it does come
+  from the server's key and that it is for the rabbit. The rabbit then checks its messages as
+  usual, with the token received at enrolment: a fake ring would only cause one more check. The
+  rabbit checks at most once every 5 seconds.
+- The doorbell also serves the texts the server voices for the rabbit (MQTT, a text written to
+  the rabbit by a person on Nostr, weather elsewhere): the rabbit looks every 5 seconds whether
+  the voice of a text is ready, and at once on a ring.
+- A server without a doorbell (older, or that did not enable it): the rabbit only checks, with
+  no error shown.
+
+**What the server sees**: the rabbit's Nostr public key, the same as the one of its Warren; the
+server can therefore recognise the rabbit on the Warren's relays. **What the doorbell's relays
+see**: the server's key, the rabbit's, and the time of each ring (so the time a message is
+prepared for it), never the text nor the sender.
+
 ### The latest messages
 
 The row keeps track of the last ten messages received: the text, the sender ("from ...") and
@@ -107,6 +150,8 @@ a second click). The rabbit no longer checks for messages. To come back, a new c
 | "Invalid server address" | The address must be `https://server-name`, with no path after it. |
 | "Rabbit list unavailable: ..." | The server does not answer: try again later. |
 | A message sent is not said. | Is the speech ready on the server? Is the recipient rabbit asleep? Look at the last check and its error in its Messages row. |
+| A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it. |
 
-The service's code is in `nabz-rs/src/messages/` and `nabz-rs/src/voice.rs`, the row's in
+The service's code is in `nabz-rs/src/messages/` (the doorbell: `doorbell.rs`) and
+`nabz-rs/src/voice.rs`, the row's in
 `nabz-rs/nabweb-rs/src/pages/messages.rs`.

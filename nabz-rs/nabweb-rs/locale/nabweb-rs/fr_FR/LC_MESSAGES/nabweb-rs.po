@@ -1891,8 +1891,14 @@ msgstr "Demandé : ce sera fait dès que le lapin sera connecté."
 msgid "People allowed to write to the rabbit"
 msgstr "Personnes autorisées à écrire au lapin"
 
-msgid "From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored."
-msgstr "Depuis une appli Nostr (message privé : NIP-17, ou NIP-04 comme Damus), à la clé du lapin ci-dessus. Oreilles : /oreilles 4 12 (ou /ears) ; tout autre texte : un clin d'œil rose, puis le texte lu à voix haute si c'est permis plus bas. Les messages des autres sont ignorés."
+msgid "From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. The rabbit answers: /aide lists its commands (ears, weather, dance…); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored. Tick the box of a person to let her also see the state of the rabbit (/etat), restart it and shut it down."
+msgstr "Depuis une appli Nostr (message privé : NIP-17, ou NIP-04 comme Damus), à la clé du lapin ci-dessus. Le lapin répond : /aide donne ses commandes (oreilles, météo, danse…) ; tout autre texte : un clin d'œil rose, puis le texte lu à voix haute si c'est permis plus bas. Les messages des autres sont ignorés. Cochez la case d'une personne pour qu'elle puisse aussi voir l'état du lapin (/etat), le redémarrer et l'éteindre."
+
+msgid "Can restart and shut down the rabbit"
+msgstr "Peut redémarrer et éteindre le lapin"
+
+msgid "%(name)s can restart and shut down the rabbit"
+msgstr "%(name)s peut redémarrer et éteindre le lapin"
 
 msgid "Key of the rabbit"
 msgstr "Clé du lapin"

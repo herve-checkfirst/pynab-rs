@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from datetime import timedelta
+from pathlib import Path
 
 import click
 import uvicorn
@@ -12,6 +13,7 @@ from . import config as configuration
 from . import securite
 from .api import creer_app_admin, creer_app_publique
 from .base import TON_DEFAUT, TONS, Base, texte_valide
+from .nostr import Sonnette, charger_cle, fichier_cle_valide, relais_valides
 from .synthese import Synthetiseur, Travailleur
 
 
@@ -28,6 +30,24 @@ def cli(ctx, chemin_config):
     ctx.obj = configuration.charger(chemin_config)
 
 
+def creer_sonnette(config) -> Sonnette | None:
+    """La sonnette Nostr, lancée, si la configuration donne des relais (section nostr)."""
+    try:
+        if config.nostr.get("cle"):
+            # L'ancien nom du réglage : l'ignorer ferait une autre clé, inconnue des relais.
+            raise ValueError("nostr.cle s'appelle maintenant nostr.fichier_cle")
+        relais = relais_valides(config.nostr.relais)
+        if not relais:
+            return None
+        fichier = fichier_cle_valide(config.nostr.fichier_cle)
+        sonnette = Sonnette(charger_cle(fichier or Path(config.donnees) / "nostr.key"), relais)
+    except ValueError as erreur:
+        raise click.ClickException(str(erreur)) from None
+    sonnette.start()
+    logging.getLogger(__name__).info("sonnette Nostr sur %s", ", ".join(relais))
+    return sonnette
+
+
 @cli.command()
 @click.pass_obj
 def servir(config):
@@ -38,8 +58,11 @@ def servir(config):
             "NABZ_VOIX_JETON_ADMIN manquant ou trop court (32 caractères au moins)"
         )
     base = Base(config.donnees)
+    sonnette = creer_sonnette(config)
     synthetiseur = Synthetiseur(config.voix, config.tons)
-    travailleur = Travailleur(base, synthetiseur, timedelta(days=config.messages.duree_vie_jours))
+    travailleur = Travailleur(
+        base, synthetiseur, timedelta(days=config.messages.duree_vie_jours), sonnette=sonnette
+    )
     travailleur.start()
     limiteur = securite.LimiteurEssais(
         config.enrolement.essais_max, config.enrolement.fenetre_minutes * 60
@@ -47,7 +70,7 @@ def servir(config):
     serveurs = [
         uvicorn.Server(
             uvicorn.Config(
-                creer_app_publique(base, limiteur, config, lambda: travailleur.sain),
+                creer_app_publique(base, limiteur, config, lambda: travailleur.sain, sonnette),
                 host="0.0.0.0",
                 port=config.public.port,
                 # L'adresse du client est lue dans X-Real-IP, pour le proxy inverse

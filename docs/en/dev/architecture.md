@@ -75,12 +75,16 @@ The units are in the repository: `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.serv
   Mastodon each open their own connection (`nabz-rs/src/services/interactive.rs`).
 - Reads its settings from PostgreSQL (socket `/var/run/postgresql`, role `pynab`, database
   `pynab`: `nabz-rs/src/db.rs`), and writes there what its services keep themselves (last
-  fetch, state of the welcome…).
+  check, state of the welcome…).
 - **SIGUSR1**: reads the settings of all its services again (`nabz-rs/src/main.rs`). nabweb-rs
   sends it after each save.
 - Asks nabz-bt whether a phone answers, through `/run/nabz-bt.sock` (root:nabz, 0660:
   `nabz-bt.socket`).
 - Read-only system except its folders (`ReadWritePaths` of `nabz.service`).
+- The birthdays (`nabz-rs/src/birthdays/`) wait for the network time, and the last song
+  performed (`played`, in `schedule.rs`) is kept in memory only, not in the database: a clock
+  set back followed by a restart of nabz just before the planned time can make the same song be
+  sung twice (known limit).
 
 ### nabweb-rs: the interface
 

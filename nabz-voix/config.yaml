@@ -22,6 +22,15 @@ public:
   # Réseaux du proxy inverse, en notation CIDR (celui de son réseau Docker, par exemple) : seules
   # ces adresses peuvent fixer X-Real-IP. Vide : l'adresse de connexion est celle du client.
   reseaux_proxy: []
+nostr:                   # sonnette : prévient un lapin dès qu'un message est prêt (README.md)
+  # 2 au plus, ex. [wss://relais.example.org] ; ws:// seulement pour un relais de la maison
+  # (nom sans point, .local, .lan, .home.arpa, .internal, adresse IPv4 privée). Vide : sonnette
+  # désactivée.
+  relais: []
+  # Chemin du fichier de la clé secrète Nostr du serveur (pas la clé elle-même), fait au
+  # premier lancement s'il manque, lisible par son seul propriétaire (0600).
+  # Vide : nostr.key dans le dossier des données.
+  fichier_cle: ${oc.env:NABZ_VOIX_FICHIER_CLE_NOSTR,""}
 admin:
   port: 8081
   jeton: ${oc.env:NABZ_VOIX_JETON_ADMIN}   # secret, dans secrets/voix.env

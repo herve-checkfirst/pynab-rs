@@ -3,14 +3,16 @@
 //! the code of today, and what it writes in the same scenario must be the
 //! same once decrypted: kinds, authors, dates, tags and clear contents (the
 //! ciphertexts differ: NIP-44 draws a nonce each time). A rabbit of today
-//! marries and talks with a rabbit of 1.4.0.
+//! marries and talks with a rabbit of 1.4.0. Since 1.7, the messages of
+//! the people are read by `crate::people` (its post box), which asks the
+//! warren for the ears: the same events and effects, from both services.
 //!
 //! The file was written once by 1.4.0 (`NABZ_VECTEURS=ecrire cargo test -p
 //! nabz -- --ignored ecrire_vecteurs`); never written again by a later
 //! version. The keys are throwaway test keys (bytes 0x11, 0x22, 0x33),
 //! never a rabbit's.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use nostr::nips::nip44;
@@ -21,7 +23,9 @@ use super::family::{Family, Output, Role};
 use super::pairing;
 use super::protocol::Members;
 use crate::nostr_hub::identity;
-use crate::nostr_hub::{Budget, letters};
+use crate::nostr_hub::letters::{self, Format};
+use crate::nostr_hub::{Budget, Subscriptions};
+use crate::people::postbox::{Person, Postbox};
 
 /// The date of the scenario (s).
 const NOW: u64 = 1_800_000_000;
@@ -143,6 +147,15 @@ fn state(output: &Output, what: &str) -> Result<Event> {
         .with_context(|| format!("{what}: no state"))
 }
 
+/// The text of a letter, opened by the post box.
+fn opened(people: &mut Postbox, letter: &Event, now: u64) -> Result<String> {
+    let letter = people
+        .received(letter, now)
+        .map_err(|refusal| anyhow!("{refusal:?}"))?
+        .context("not a letter")?;
+    Ok(letter.text)
+}
+
 fn scenario(recorded: Option<&Value>) -> Result<Value> {
     let cast = Cast::new()?;
     let mut run = Run {
@@ -191,8 +204,16 @@ fn scenario(recorded: Option<&Value>) -> Result<Value> {
     let read = anis.received(&wink, NOW + 6);
     run.effects("anis_wink", &read);
 
-    // Léa writes to Anis: ears, then a text.
-    anis.set_humans(BTreeSet::from([cast.lea.public_key()]));
+    // Léa writes to Anis: ears, then a text (read by the people of Anis,
+    // the ears moved by its warren).
+    let mut people = Postbox::new(cast.anis.clone(), NOW, Budget::default());
+    people.set_people(BTreeMap::from([(
+        cast.lea.public_key(),
+        Person {
+            admin: false,
+            format: Format::Nip17,
+        },
+    )]));
     let letter = letters::wrap(
         &cast.lea,
         &cast.anis.public_key(),
@@ -200,19 +221,27 @@ fn scenario(recorded: Option<&Value>) -> Result<Value> {
         NOW + 7,
     )?;
     let letter = run.event("letter_ears", letter)?;
-    let read = anis.received(&letter, NOW + 8);
+    let read = opened(&mut people, &letter, NOW + 8)?;
+    ensure!(read == "/oreilles 2 14", "letter_ears: {read}");
+    let read = anis.ears_asked(2, 14, (NOW + 8) * 1000);
     run.effects("anis_letter_ears", &read);
     let ears = run.event("state_anis_letter", state(&read, "letter")?)?;
     let read = bao.received(&ears, NOW + 9);
     run.effects("bao_letter_ears", &read);
     let letter = letters::wrap(&cast.lea, &cast.anis.public_key(), "Bonne nuit", NOW + 9)?;
     let letter = run.event("letter_text", letter)?;
-    let read = anis.received(&letter, NOW + 10);
-    run.effects("anis_letter_text", &read);
+    let read = opened(&mut people, &letter, NOW + 10)?;
+    // What the people do with a text (`commands::Desk`): a wink, then
+    // the text said; written as the effects of 1.4.0 were.
+    run.effects.insert(
+        "anis_letter_text".to_owned(),
+        json!(["Wink", format!("Say({read:?})")]),
+    );
 
-    // What Anis asks the relays.
-    let subscriptions: BTreeMap<String, Value> = anis
-        .subscriptions()
+    // What Anis asks the relays (its warren and its people).
+    let mut asked: Subscriptions = anis.subscriptions();
+    asked.extend(people.subscriptions());
+    let subscriptions: BTreeMap<String, Value> = asked
         .into_iter()
         .map(|(id, filter)| Ok((id, serde_json::from_str(&filter.as_json())?)))
         .collect::<Result<_>>()?;
@@ -282,8 +311,8 @@ fn vecteurs_1_4_0() -> Result<()> {
         );
     }
     // Each subscription of 1.4.0, the same; 1.5 adds only the messages of
-    // Damus (NIP-04: between the rabbit and its relays, not on the wire
-    // between rabbits).
+    // Damus (NIP-04), 1.7 the relays of the people's messages (kind 10050):
+    // between the rabbit and its relays, not on the wire between rabbits.
     let recorded_subscriptions = recorded["subscriptions"]
         .as_object()
         .context("subscriptions")?;
@@ -300,7 +329,7 @@ fn vecteurs_1_4_0() -> Result<()> {
         .keys()
         .filter(|id| !recorded_subscriptions.contains_key(*id))
         .collect();
-    ensure!(added == ["letters-nip04"], "{added:?}");
+    ensure!(added == ["letters-nip04", "relays"], "{added:?}");
     // Its filter, fixed: the messages to Anis since its start (minus a
     // minute), never the people allowed.
     let nip04 = json!({

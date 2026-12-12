@@ -8,7 +8,8 @@ famille compte jusqu'à huit lapins. Aucun compte à créer : les lapins se parl
 **relais Nostr** publics, en messages chiffrés et signés.
 
 Des personnes choisies peuvent aussi écrire au lapin depuis une application Nostr (message
-privé) : il bouge les oreilles sur commande, ou fait un clin d'œil et lit le texte à voix haute.
+privé) : il leur répond et suit leurs commandes, comme le [bot Telegram](telegram.md) (oreilles,
+météo, danse, radio…), ou fait un clin d'œil et lit le texte à voix haute.
 
 La Garenne s'ajoute au [mariage par Mastodon](protocole-mastodon.md), qui reste tel quel : les
 deux sont indépendants.
@@ -79,20 +80,56 @@ Damus envoie ses messages NIP-04 **à ses propres relais** : le lapin doit en av
 commun avec la personne (`wss://nos.lol` est dans les relais par défaut des deux). Les applications
 NIP-17 récentes écrivent aux relais de messages que le lapin publie (NIP-17, kind 10050).
 
+Le lapin **répond** dans la même conversation, du même format que le dernier message de la
+personne (NIP-17, ou NIP-04 si elle écrit depuis Damus). Il envoie sa réponse aux relais où la
+personne lit ses messages (deux au plus de sa liste NIP-17, kind 10050) ; s'il ne trouve pas
+cette liste, à ses propres relais (ceux de la ligne). Les relais d'une personne ne voient jamais
+les réponses faites aux autres.
+
 Ce que le lapin fait d'un message :
 
 | Message | Effet |
 |---|---|
-| `/oreilles 4 12` (ou `/ears 4 12`) | Les oreilles gauche et droite vont aux positions données (0 à 16). |
-| Tout autre texte | Un clin d'œil rose ; puis le texte est lu à voix haute si **Les lire à voix haute** est coché (coupé à 280 caractères). |
+| `/aide` | La liste des commandes que la personne peut envoyer. |
+| `/oreilles 4 12` (ou `/ears 4 12`) | Les oreilles gauche et droite vont aux positions données (0 à 16), et bougent chez toute la famille. Tant que la Garenne démarre (elle attend l'heure du réseau), « La Garenne n'est pas encore prête : réessaie dans un moment. » |
+| `/meteo` | Le lapin dit la météo d'aujourd'hui, puis celle de demain (ligne Météo). |
+| `/meteo Moscou dimanche` | La prévision de Météo-France pour une ville et un jour, en réponse écrite ; dite aussi par le lapin s'il est inscrit sur un serveur de messages (comme sur [Telegram](telegram.md#la-météo-dailleurs-un-jour-donné-17)). |
+| `/dormir`, `/reveiller` | Le lapin s'endort ou se réveille, en passant outre l'horaire de l'Horloge (comme sur [Telegram](telegram.md#dormir-et-réveiller)). |
+| `/taichi`, `/humeur` | Son tai chi ; une humeur au hasard. |
+| `/danse` | Une chorégraphie : le lapin envoie la liste numérotée ; `/danse 2` ou `/danse valse` la choisit tout de suite. |
+| `/podcast` | Le dernier épisode d'un podcast (ligne Podcasts), de même au choix. |
+| `/radio` | Une des radios des [tags NFC](tags-nfc.md), de même au choix (`/radio fip`). |
+| `/message texte` | Un message vocal pour un lapin (ligne Messages) : le lapin demande quel lapin le dira, puis sur quel ton ; `/message` seul demande d'abord le texte. |
+| `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin, le redémarrer, l'éteindre. |
+| Une autre commande (`/xyz`) | « Je ne connais pas cette commande », avec un rappel de `/aide`. Elle n'est pas lue à voix haute. |
+| Tout autre texte | Un clin d'œil rose ; puis le texte est lu à voix haute si **Les lire à voix haute** est coché (coupé à 280 caractères). Au premier texte de chaque personne depuis le démarrage du lapin, il répond « Je le dis à voix haute. /aide pour mes commandes. » (ou « Clin d'œil ! /aide pour mes commandes. » s'il ne le lit pas) ; ensuite, pas de réponse, sauf si le texte ne peut pas être lu (voir plus bas). |
+
+Quand le lapin propose un choix, il envoie une liste numérotée : la personne **répond par le
+numéro** (« 2 »), dans les dix minutes, une fois (le choix fait, un nombre redevient un texte).
+Pour **redémarrer ou éteindre**, il demande de **répondre OUI dans les deux minutes** ; seule la
+personne qui a demandé peut confirmer, « non » annule, et tout autre texte reçoit « Réponds OUI
+ou NON. ». Ces conversations restent dans la mémoire du lapin, jamais en base : un lapin
+redémarré les oublie.
+
+**Deux niveaux.** Par défaut, une personne autorisée a les commandes de la famille. La case
+**Peut redémarrer et éteindre le lapin**, sur la ligne de chaque personne, lui ouvre aussi
+`/etat`, `/redemarrer` et `/eteindre` ; décochée, ces commandes reçoivent un refus poli.
+
+Les réponses sont en français, comme les commandes ; seule la météo d'ailleurs
+(`/meteo Moscou dimanche`) répond dans la langue du lapin.
 
 La lecture passe par le serveur de messages de la ligne [Messages](messages.md) : le lapin doit
 y être inscrit, et le texte va à ce serveur pour être dit. Les messages d'une personne qui n'est
 pas dans la liste sont ignorés, de même qu'un message de plus de dix minutes, ou écrit avant le
 démarrage du service : un lapin rallumé ne répète pas ce qu'il a déjà dit. Une personne peut
-envoyer six messages par minute ; les textes sont lus l'un après l'autre (quatre en attente au
-plus, les suivants ne sont pas lus). Mêmes règles pour les messages NIP-04 (Damus) ; ceux des
-autres sont écartés dès leur arrivée, sans calcul.
+envoyer six messages par minute, et reçoit dix réponses par minute au plus. Elle peut faire dire
+cinq textes par heure, en comptant les textes lus, la météo d'ailleurs dite et les messages
+vocaux (`/message`) ; au-delà : « Trop de messages vocaux pour l'instant, réessaie plus tard. »
+Les textes sont lus l'un après l'autre, avec ceux de [MQTT](mqtt.md) et la météo d'ailleurs :
+quatre au plus attendent leur tour (au-delà : « Le lapin en dit déjà d'autres : réessaie dans un
+moment. »), et un texte qui attend depuis plus de dix minutes n'est plus lu. Mêmes règles pour
+les messages NIP-04 (Damus) ; ceux des autres sont écartés dès leur arrivée, sans calcul. Ni les
+messages ni les réponses ne sont écrits dans les journaux.
 
 ## Les relais
 
@@ -121,6 +158,11 @@ minutes).
   seulement tant qu'une personne est autorisée (repris, vides, ensuite), disent qu'il s'agit d'un
   Nabaztag, son nom et ses relais publics : jamais les membres de la famille, jamais un relais de
   la maison (`ws://`, adresse privée, nom en `.lan` ou `.local`).
+- **Les réponses du lapin** (NIP-17) sont dans une enveloppe d'une clé jetable, datée d'un
+  moment pris au hasard dans les deux jours passés : les relais ne voient ni qui répond, ni
+  quand. Une réponse NIP-04 montre, comme le message, qui écrit à qui. Les relais où une personne
+  lit ses messages voient aussi les réponses du lapin aux autres personnes (chiffrées, adressées à
+  une clé) : le lapin envoie chaque réponse à tous les relais qu'il connaît.
 - **Ce que voit la famille** : le nom et les oreilles de chaque lapin.
 - **La clé du lapin** est dans `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, lisible par nabz
   seul. Elle est dans les [sauvegardes](nabzctl.md) (à garder privées), jamais en base ni dans

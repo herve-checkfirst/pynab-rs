@@ -178,7 +178,7 @@ impl Link {
                 }
                 publication = self.publications.recv() => match publication {
                     Ok(publication) => {
-                        if self.asked_by(publication.name) {
+                        if self.takes(&publication) {
                             socket.send(Message::text(publication.message.as_str())).await?;
                         }
                     }
@@ -261,12 +261,18 @@ impl Link {
         Ok(())
     }
 
-    /// Did the client `name` ask this relay?
-    fn asked_by(&self, name: &str) -> bool {
-        self.clients
-            .borrow()
-            .iter()
-            .any(|client| client.name == name && client.relays.contains(&self.url))
+    /// Is `publication` for this relay: asked by its client, and among
+    /// the relays it is meant for?
+    fn takes(&self, publication: &Publication) -> bool {
+        publication
+            .only
+            .as_ref()
+            .is_none_or(|only| only.contains(&self.url))
+            && self
+                .clients
+                .borrow()
+                .iter()
+                .any(|client| client.name == publication.name && client.relays.contains(&self.url))
     }
 
     /// The subscriptions of the clients that asked this relay, their ids

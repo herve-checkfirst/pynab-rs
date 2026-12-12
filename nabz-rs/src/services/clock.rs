@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
+use jiff::Timestamp;
 use jiff::civil::Weekday;
 use serde_json::json;
 use tokio::sync::watch;
@@ -286,6 +287,25 @@ pub(crate) async fn wait_synchronized(
     Ok(true)
 }
 
+/// The longest sleep of [`sleep_until_wall`] before it reads the wall clock
+/// again.
+const WALL_SLICE: Duration = Duration::from_secs(60);
+
+/// Sleeps until the wall clock (`now`: [`Timestamp::now`], but in the
+/// tests) reads `until`, by slices of at most [`WALL_SLICE`], reading it
+/// again after each. A sleep of tokio alone follows the monotonic clock,
+/// which a jump of the wall clock (NTP, or by hand) leaves behind: here
+/// the wait ends never early, and at most a slice late.
+pub(crate) async fn sleep_until_wall(until: Timestamp, now: impl Fn() -> Timestamp) {
+    loop {
+        let left = super::time_until(until, now());
+        if left.is_zero() {
+            return;
+        }
+        tokio::time::sleep(left.min(WALL_SLICE)).await;
+    }
+}
+
 /// `timedatectl show -p NTPSynchronized --value`: "yes" or "no".
 fn kernel_synchronized() -> bool {
     std::process::Command::new("timedatectl")
@@ -464,6 +484,78 @@ mod tests {
         changed.send(())?;
         assert!(!never.await?);
         Ok(())
+    }
+
+    /// A wall clock for the tests: it follows the time of tokio (paused),
+    /// moved by `jump`.
+    struct FakeWall {
+        start: Instant,
+        base: Timestamp,
+        jumped: std::cell::Cell<jiff::SignedDuration>,
+    }
+
+    impl FakeWall {
+        fn new() -> FakeWall {
+            FakeWall {
+                start: Instant::now(),
+                base: Timestamp::constant(1_800_000_000, 0),
+                jumped: std::cell::Cell::new(jiff::SignedDuration::ZERO),
+            }
+        }
+
+        fn now(&self) -> Timestamp {
+            let elapsed = jiff::SignedDuration::try_from(self.start.elapsed()).unwrap_or_default();
+            self.base + elapsed + self.jumped.get()
+        }
+
+        /// Moves the wall clock by `minutes` after `after` (time of tokio).
+        async fn jump_after(&self, after: Duration, minutes: i64) {
+            tokio::time::sleep(after).await;
+            self.jumped
+                .set(self.jumped.get() + jiff::SignedDuration::from_mins(minutes));
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// How long (time of tokio) `sleep_until_wall` waits for `minutes`
+    /// ahead on `wall`, the clock moved by `jump` (minutes) after `after`.
+    async fn waited(wall: &FakeWall, minutes: i64, after: Duration, jump: i64) -> Duration {
+        let until = wall.now() + jiff::SignedDuration::from_mins(minutes);
+        tokio::select! {
+            () = sleep_until_wall(until, || wall.now()) => {}
+            () = wall.jump_after(after, jump) => {}
+        }
+        wall.start.elapsed()
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    /// Without a jump, the wait ends right at the time.
+    #[tokio::test(start_paused = true)]
+    async fn wall_clock_reached() {
+        let wall = FakeWall::new();
+        assert_eq!(waited(&wall, 60, Duration::MAX, 0).await, 60 * MINUTE);
+        // A time past: no wait.
+        let wall = FakeWall::new();
+        assert_eq!(waited(&wall, -5, Duration::MAX, 0).await, Duration::ZERO);
+    }
+
+    /// The clock set forward (NTP after a boot hours behind) beyond the
+    /// time: the wait ends within a slice, not an hour later.
+    #[tokio::test(start_paused = true)]
+    async fn wall_clock_jumps_forward() {
+        let wall = FakeWall::new();
+        let time = waited(&wall, 60, 5 * MINUTE + Duration::from_secs(10), 120).await;
+        assert!(time > 5 * MINUTE && time <= 6 * MINUTE, "{time:?}");
+    }
+
+    /// The clock set back: the wait goes on until the wall clock reads the
+    /// time, never earlier.
+    #[tokio::test(start_paused = true)]
+    async fn wall_clock_jumps_back() {
+        let wall = FakeWall::new();
+        let time = waited(&wall, 10, MINUTE + Duration::from_secs(30), -60).await;
+        assert_eq!(time, 70 * MINUTE);
     }
 
     #[test]

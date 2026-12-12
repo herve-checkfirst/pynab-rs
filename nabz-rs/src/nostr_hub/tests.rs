@@ -1,5 +1,6 @@
 //! The Nostr hub against fake relays (in this process), and a trial of public
-//! relays (never run by the suites).
+//! relays (never run by the suites). The fake relay serves the tests of the
+//! clients too (the doorbell of the messages).
 
 use std::time::Duration;
 
@@ -21,15 +22,15 @@ fn every() -> Admit {
 /// A fake relay: accepts WebSockets one after the other; tells what each
 /// one sends (`+` for a new connection, then each text), and sends what
 /// it is given; after `hang_up` messages received, closes the connection.
-struct FakeRelay {
-    url: RelayUrl,
+pub(crate) struct FakeRelay {
+    pub(crate) url: RelayUrl,
     heard: mpsc::UnboundedReceiver<String>,
-    say: mpsc::UnboundedSender<String>,
+    pub(crate) say: mpsc::UnboundedSender<String>,
     _task: Aborting,
 }
 
 impl FakeRelay {
-    async fn start(hang_up: usize) -> Result<FakeRelay> {
+    pub(crate) async fn start(hang_up: usize) -> Result<FakeRelay> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = RelayUrl::parse(&format!("ws://127.0.0.1:{}", listener.local_addr()?.port()))
             .context("url")?;
@@ -73,7 +74,7 @@ impl FakeRelay {
     }
 
     /// The next thing heard (10 s at most).
-    async fn next(&mut self) -> Result<String> {
+    pub(crate) async fn next(&mut self) -> Result<String> {
         tokio::time::timeout(Duration::from_secs(10), self.heard.recv())
             .await?
             .context("relay stopped")
@@ -403,10 +404,16 @@ fn running(hub: &Hub) -> Vec<RelayUrl> {
         .collect()
 }
 
-/// Beyond MAX_RELAYS, the same relays are kept whatever the order the
-/// services start in (the order of their names).
+/// The relays, sorted (the links run in the order they were made).
+fn sorted(mut urls: Vec<RelayUrl>) -> Vec<RelayUrl> {
+    urls.sort_by_key(ToString::to_string);
+    urls
+}
+
+/// Beyond MAX_RELAYS, the relays of the warren are kept (it comes first),
+/// whatever the order the services start in.
 #[tokio::test]
-async fn relays_beyond_the_eighth_are_stable() -> Result<()> {
+async fn relays_beyond_the_eighth_are_the_warrens() -> Result<()> {
     let hub = Hub::new()?;
     let urls: Vec<RelayUrl> = (0..=MAX_RELAYS)
         .map(|index| RelayUrl::parse(&format!("ws://127.0.0.1:{}", index + 1)))
@@ -414,21 +421,52 @@ async fn relays_beyond_the_eighth_are_stable() -> Result<()> {
         .context("url")?;
     let warren = hub.client("warren", every());
     warren.set_relays(urls[1..].to_vec());
-    let other = hub.client("other", every());
+    // « application » before « warren » by its name, but after it by rank.
+    let other = hub.client("application", every());
     other.set_relays(urls[..1].to_vec());
-    let first = running(&hub);
-    assert_eq!(first.len(), MAX_RELAYS);
-    // « other » before « warren »: the last relay of the warren is left out.
-    assert!(first.contains(&urls[0]) && !first.contains(&urls[MAX_RELAYS]));
-    // The warren started again: the same relays.
+    let warrens = sorted(urls[1..].to_vec());
+    assert_eq!(sorted(running(&hub)), warrens);
+    // The warren started again, after the other: the same relays.
     drop(warren);
+    assert_eq!(running(&hub), urls[..1]);
     let warren = hub.client("warren", every());
     warren.set_relays(urls[1..].to_vec());
-    let mut again = running(&hub);
-    let mut first = first;
-    again.sort_by_key(ToString::to_string);
-    first.sort_by_key(ToString::to_string);
-    assert_eq!(again, first);
+    assert_eq!(sorted(running(&hub)), warrens);
+    Ok(())
+}
+
+/// The clients in the order of their ranks: the warren, the people, the
+/// message server, then the others by name; beyond MAX_RELAYS, the relays
+/// of the last ones are left out.
+#[tokio::test]
+async fn relays_kept_by_rank() -> Result<()> {
+    let hub = Hub::new()?;
+    let urls: Vec<RelayUrl> = (0..MAX_RELAYS + 4)
+        .map(|index| RelayUrl::parse(&format!("ws://127.0.0.1:{}", index + 1)))
+        .collect::<Option<_>>()
+        .context("url")?;
+    let half = MAX_RELAYS / 2;
+    // Started in the reverse order of their ranks.
+    let other = hub.client("aaa", every());
+    other.set_relays(urls[MAX_RELAYS..].to_vec());
+    let doorbell = hub.client("doorbell", every());
+    doorbell.set_relays(urls[half + 2..MAX_RELAYS + 1].to_vec());
+    let people = hub.client("people", every());
+    people.set_relays(urls[2..half + 2].to_vec());
+    let warren = hub.client("warren", every());
+    warren.set_relays(urls[..2].to_vec());
+    let names: Vec<&str> = hub
+        .0
+        .clients
+        .borrow()
+        .iter()
+        .map(|client| client.name)
+        .collect();
+    assert_eq!(names, ["warren", "people", "doorbell", "aaa"]);
+    // The relays of the warren, the people, then the message server up to
+    // MAX_RELAYS; nothing of the last client (its first relay is one of
+    // the message server's, left out too).
+    assert_eq!(sorted(running(&hub)), sorted(urls[..MAX_RELAYS].to_vec()));
     Ok(())
 }
 
@@ -713,6 +751,39 @@ async fn relay_hears_only_its_services() -> Result<()> {
     // Nothing of the warren on the other relay.
     other.publish(&state);
     assert!(theirs.next().await?.contains(&state.id.to_hex()));
+    Ok(())
+}
+
+/// A publication for some relays only (an answer to a person, on her
+/// relays): the other relays of the service never see it.
+#[tokio::test]
+async fn publish_on_reaches_those_relays_only() -> Result<()> {
+    let (mut hers, mut others) = (
+        FakeRelay::start(usize::MAX).await?,
+        FakeRelay::start(usize::MAX).await?,
+    );
+    let hub = Hub::new()?;
+    let people = hub.client("people", every());
+    people.subscribe(Subscriptions::from([(
+        "notes".to_owned(),
+        Filter::new().kind(Kind::from(1)),
+    )]));
+    people.set_relays(vec![hers.url.clone(), others.url.clone()]);
+    for relay in [&mut hers, &mut others] {
+        assert_eq!(relay.next().await?, "+");
+        assert!(relay.next().await?.starts_with(r#"["REQ","people:notes""#));
+    }
+    let keys = Keys::generate();
+    let (answer, note) = (
+        EventBuilder::new(Kind::from(1059), "réponse").finalize(&keys)?,
+        EventBuilder::new(Kind::from(1), "note").finalize(&keys)?,
+    );
+    people.publish_on(&answer, std::slice::from_ref(&hers.url));
+    people.publish(&note);
+    assert!(hers.next().await?.contains(&answer.id.to_hex()));
+    assert!(hers.next().await?.contains(&note.id.to_hex()));
+    // The other relay hears the note only.
+    assert!(others.next().await?.contains(&note.id.to_hex()));
     Ok(())
 }
 

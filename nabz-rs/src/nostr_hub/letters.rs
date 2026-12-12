@@ -1,7 +1,7 @@
-//! The private messages of people, sent to the rabbit from a Nostr
-//! application: NIP-17 (a rumor, sealed and signed by the person, in a gift
+//! The private messages between people and the rabbit, from and to a Nostr
+//! application: NIP-17 (a rumor, sealed and signed by its author, in a gift
 //! wrap signed by a throwaway key; NIP-59), or NIP-04 (kind 4, signed by
-//! the person, its text encrypted; Damus 1.17 still sends them: the relays
+//! its author, its text encrypted; Damus 1.17 still sends them: the relays
 //! see who writes to whom and when). Only the people a service allows
 //! count; the text is never logged nor stored.
 //!
@@ -9,6 +9,7 @@
 //! messages already taken, the rate of each person; each check in order,
 //! the cheap ones first (the author of a NIP-04 message, the date, the
 //! messages already opened), the author of the seal before its signature.
+//! [`write`] makes the rabbit's answer, in the format of the person.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -37,7 +38,7 @@ const LETTER_BEFORE_START_SECS: u64 = 60;
 /// The most messages taken from one person in a minute.
 pub const LETTERS_PER_MINUTE: u32 = 6;
 /// Gift wraps are dated up to two days back (NIP-59).
-const WRAP_BACK_SECS: u64 = 2 * 24 * 3600;
+pub const WRAP_BACK_SECS: u64 = 2 * 24 * 3600;
 /// The most stored messages (gift wraps, NIP-04) asked of a relay.
 const STORED_LIMIT: usize = 50;
 /// The most gift wraps remembered as opened (a relay sends them again at
@@ -47,14 +48,40 @@ const MAX_OPENED: usize = 512;
 pub const LETTERS: &str = "letters";
 pub const LETTERS_NIP04: &str = "letters-nip04";
 
+/// How a private message is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// NIP-17: a gift wrap (the recent applications).
+    Nip17,
+    /// NIP-04: the older way (Damus).
+    Nip04,
+}
+
+impl Format {
+    /// Its name in the database (`nabwarrend_human.dm_format`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Format::Nip17 => "nip17",
+            Format::Nip04 => "nip04",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Format> {
+        [Format::Nip17, Format::Nip04]
+            .into_iter()
+            .find(|format| format.as_str() == name)
+    }
+}
+
 /// A private message: its author (the signer of the seal, or of a NIP-04
-/// message), its id (the rumor's, or the NIP-04 message's) and date, its
-/// text (never in the logs: not shown by Debug).
+/// message), its id (the rumor's, or the NIP-04 message's) and date, how
+/// it was written, its text (never in the logs: not shown by Debug).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Letter {
     pub author: PublicKey,
     pub id: String,
     pub created_at: u64,
+    pub format: Format,
     pub text: String,
 }
 
@@ -64,6 +91,7 @@ impl std::fmt::Debug for Letter {
             .field("author", &self.author)
             .field("id", &self.id)
             .field("created_at", &self.created_at)
+            .field("format", &self.format)
             .field("text", &"…")
             .finish()
     }
@@ -137,6 +165,7 @@ fn open_seal(keys: &Keys, seal: &Event) -> Option<Letter> {
         author,
         id,
         created_at: rumor.created_at,
+        format: Format::Nip17,
         text: rumor.content,
     })
 }
@@ -346,6 +375,7 @@ impl Inbox {
             author: event.pubkey,
             id,
             created_at,
+            format: Format::Nip04,
             text,
         })
     }
@@ -377,7 +407,78 @@ impl Inbox {
     }
 }
 
-/// A gift wrap as an application makes it (tests of the services).
+/// The rumor `rumor` (its JSON) of `sender`, sealed for `recipient` and
+/// wrapped by a throwaway key: the seal dated `sealed_at`, the wrap
+/// `wrapped_at` (s).
+fn gift_wrap(
+    sender: &Keys,
+    recipient: &PublicKey,
+    rumor: String,
+    sealed_at: u64,
+    wrapped_at: u64,
+) -> anyhow::Result<Event> {
+    let sealed = nip44::encrypt(sender.secret_key(), recipient, rumor, nip44::Version::V2)?;
+    let seal = EventBuilder::new(Kind::from(KIND_SEAL), sealed)
+        .custom_created_at(Timestamp::from_secs(sealed_at))
+        .finalize(sender)?;
+    let throwaway = Keys::generate();
+    let wrapped = nip44::encrypt(
+        throwaway.secret_key(),
+        recipient,
+        seal.as_json(),
+        nip44::Version::V2,
+    )?;
+    Ok(EventBuilder::new(Kind::from(KIND_GIFT_WRAP), wrapped)
+        .tag(Tag::public_key(*recipient))
+        .custom_created_at(Timestamp::from_secs(wrapped_at))
+        .finalize(&throwaway)?)
+}
+
+/// A date drawn up to two days before `now` (NIP-59): the relays cannot
+/// tell when a wrap was written. Drawn from the system (a generator that
+/// can be guessed would give the true date back); the modulo bias, under
+/// 2⁻⁴⁶, tells nothing.
+fn moved_back(now: u64) -> anyhow::Result<u64> {
+    let drawn = getrandom::u64().map_err(|error| anyhow::anyhow!("random date: {error}"))?;
+    Ok(now.saturating_sub(drawn % (WRAP_BACK_SECS + 1)))
+}
+
+/// The private message `text` from `keys` to `recipient`, written at `now`
+/// (s) in `format`: NIP-17, the rumor dated `now`, its seal and its wrap
+/// dated back at random (up to two days); or NIP-04, dated `now`.
+pub fn write(
+    keys: &Keys,
+    recipient: &PublicKey,
+    text: &str,
+    format: Format,
+    now: u64,
+) -> anyhow::Result<Event> {
+    let tags = [Tag::public_key(*recipient)];
+    match format {
+        Format::Nip17 => {
+            let mut rumor = UnsignedEvent::new(
+                keys.public_key(),
+                Timestamp::from_secs(now),
+                Kind::from(KIND_PRIVATE_MESSAGE),
+                tags,
+                text,
+            );
+            rumor.ensure_id();
+            let rumor = serde_json::to_string(&rumor)?;
+            gift_wrap(keys, recipient, rumor, moved_back(now)?, moved_back(now)?)
+        }
+        Format::Nip04 => {
+            let content = nip04::encrypt(keys.secret_key(), recipient, text)?;
+            Ok(EventBuilder::new(Kind::from(KIND_ENCRYPTED_DM), content)
+                .tags(tags)
+                .custom_created_at(Timestamp::from_secs(now))
+                .finalize(keys)?)
+        }
+    }
+}
+
+/// A gift wrap as an application makes it, the wrap an hour back, a
+/// random id for its rumor (tests of the services).
 #[cfg(test)]
 pub fn wrap(
     sender: &Keys,
@@ -393,27 +494,13 @@ pub fn wrap(
         "tags": [["p", recipient.to_hex()]],
         "content": text,
     });
-    let sealed = nip44::encrypt(
-        sender.secret_key(),
+    gift_wrap(
+        sender,
         recipient,
         rumor.to_string(),
-        nip44::Version::V2,
-    )?;
-    let seal = EventBuilder::new(Kind::from(KIND_SEAL), sealed)
-        .custom_created_at(Timestamp::from_secs(created_at))
-        .finalize(sender)?;
-    let throwaway = Keys::generate();
-    let wrapped = nip44::encrypt(
-        throwaway.secret_key(),
-        recipient,
-        seal.as_json(),
-        nip44::Version::V2,
-    )?;
-    Ok(EventBuilder::new(Kind::from(KIND_GIFT_WRAP), wrapped)
-        .tag(Tag::public_key(*recipient))
-        // NIP-59: the date of the wrap is moved back (up to two days).
-        .custom_created_at(Timestamp::from_secs(created_at.saturating_sub(3600)))
-        .finalize(&throwaway)?)
+        created_at,
+        created_at.saturating_sub(3600),
+    )
 }
 
 /// A NIP-04 message as Damus makes it (tests of the services).
@@ -424,11 +511,7 @@ pub fn nip04_message(
     text: &str,
     created_at: u64,
 ) -> anyhow::Result<Event> {
-    let content = nip04::encrypt(sender.secret_key(), recipient, text)?;
-    Ok(EventBuilder::new(Kind::from(KIND_ENCRYPTED_DM), content)
-        .tag(Tag::public_key(*recipient))
-        .custom_created_at(Timestamp::from_secs(created_at))
-        .finalize(sender)?)
+    write(sender, recipient, text, Format::Nip04, created_at)
 }
 
 #[cfg(test)]
@@ -799,5 +882,80 @@ mod tests {
         );
         assert_eq!(gate.budget(), budget - 2);
         Ok(())
+    }
+
+    /// The rabbit's answers, read by the application of the person as by
+    /// any inbox: NIP-17 and NIP-04.
+    #[test]
+    fn answers_read_by_the_person() -> anyhow::Result<()> {
+        let (lapin, lea) = (Keys::generate(), Keys::generate());
+        for format in [Format::Nip17, Format::Nip04] {
+            let mut inbox = Inbox::new(NOW);
+            inbox.set_people(BTreeSet::from([lapin.public_key()]));
+            let answer = write(&lapin, &lea.public_key(), "Tai chi ! 🥋", format, NOW)?;
+            let letter = inbox
+                .receive(&lea, &mut Gate::default(), &answer, NOW + 1)
+                .map_err(|refusal| anyhow::anyhow!("{format:?}: {refusal:?}"))?;
+            assert_eq!(
+                (letter.author, letter.text.as_str(), letter.format),
+                (lapin.public_key(), "Tai chi ! 🥋", format)
+            );
+            assert_eq!(letter.created_at, NOW);
+            // Not for Eve.
+            let mut eve = Inbox::new(NOW);
+            eve.set_people(BTreeSet::from([lapin.public_key()]));
+            assert!(
+                eve.receive(&Keys::generate(), &mut Gate::default(), &answer, NOW + 1)
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    /// NIP-17: the wrap and the seal dated back at random within two days,
+    /// by a throwaway key, to the person only; the rumor right (unsigned,
+    /// its id its own, dated now, from the rabbit, to the person).
+    #[test]
+    fn wrap_dated_back_rumor_right() -> anyhow::Result<()> {
+        let (lapin, lea) = (Keys::generate(), Keys::generate());
+        let mut dates = BTreeSet::new();
+        for _ in 0..20 {
+            let wrap = write(&lapin, &lea.public_key(), "Coucou", Format::Nip17, NOW)?;
+            wrap.verify()?;
+            assert_eq!(wrap.kind, Kind::from(KIND_GIFT_WRAP));
+            assert_ne!(wrap.pubkey, lapin.public_key());
+            assert_eq!(
+                wrap.tags.public_keys().collect::<Vec<_>>(),
+                [lea.public_key()]
+            );
+            let dated = wrap.created_at.as_secs();
+            assert!((NOW - WRAP_BACK_SECS..=NOW).contains(&dated), "{dated}");
+            dates.insert(dated);
+            let seal = open_wrap(&lea, &wrap).ok_or_else(|| anyhow::anyhow!("no seal"))?;
+            assert_eq!(seal.pubkey, lapin.public_key());
+            assert!(seal.created_at.as_secs() <= NOW);
+            let rumor = nip44::decrypt(lea.secret_key(), &seal.pubkey, &seal.content)?;
+            let rumor: serde_json::Value = serde_json::from_str(&rumor)?;
+            assert_eq!(rumor["kind"], KIND_PRIVATE_MESSAGE);
+            assert_eq!(rumor["created_at"], NOW);
+            assert_eq!(rumor["pubkey"], lapin.public_key().to_hex());
+            assert_eq!(
+                rumor["tags"],
+                serde_json::json!([["p", lea.public_key().to_hex()]])
+            );
+            assert!(rumor.get("sig").is_none());
+            let unsigned = UnsignedEvent::from_json(rumor.to_string())?;
+            unsigned.verify_id()?;
+        }
+        assert!(dates.len() > 1, "dated back at random");
+        Ok(())
+    }
+
+    #[test]
+    fn formats_named() {
+        for format in [Format::Nip17, Format::Nip04] {
+            assert_eq!(Format::from_name(format.as_str()), Some(format));
+        }
+        assert_eq!(Format::from_name("nip44"), None);
     }
 }

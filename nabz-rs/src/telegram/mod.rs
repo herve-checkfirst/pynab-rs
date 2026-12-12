@@ -8,8 +8,7 @@
 pub mod api;
 pub mod bot;
 pub mod commands;
-pub mod health;
-pub mod world;
+pub mod real;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,11 +17,12 @@ use anyhow::Result;
 use tokio::sync::watch;
 use tokio_postgres::Client;
 
+use crate::commands::world::{Common, RealRabbit};
 use crate::nabd::Nabd;
 use crate::services::wait_or_reload;
 use api::Api;
 use bot::Bot;
-use world::RealWorld;
+use real::RealTelegram;
 
 const RETRY: Duration = Duration::from_secs(60);
 
@@ -44,17 +44,17 @@ pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     nabd_state: watch::Receiver<Option<String>>,
+    common: Common,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let http = reqwest::Client::builder().build()?;
-    let mut bot = Bot::new(RealWorld {
-        api: Api::new(http.clone(), String::new()),
-        db: Arc::clone(&db),
-        nabd,
-        nabd_state,
-        voice_http: crate::voice::http_client()?,
-        choreographies: crate::choreographies::Library::default(),
-    });
+    let mut bot = Bot::new(
+        RealTelegram {
+            api: Api::new(http.clone(), String::new()),
+            db: Arc::clone(&db),
+        },
+        RealRabbit::new(Arc::clone(&db), nabd, nabd_state, common)?,
+    );
     let mut current_token = String::new();
     loop {
         let (token, offset) = settings(&db).await?;
@@ -63,8 +63,8 @@ pub async fn run(
             continue;
         }
         if token != current_token {
-            bot.world.api = Api::new(http.clone(), token.clone());
-            if let Err(error) = bot.world.api.set_commands(&commands::Command::menu()).await {
+            bot.telegram.api = Api::new(http.clone(), token.clone());
+            if let Err(error) = bot.telegram.api.set_commands(&commands::menu()).await {
                 tracing::warn!(%error, "setting the command menu");
             }
             current_token.clone_from(&token);
@@ -72,7 +72,7 @@ pub async fn run(
         }
         // A change on the card stops the long polling at once.
         let updates = tokio::select! {
-            updates = bot.world.api.get_updates(offset) => updates,
+            updates = bot.telegram.api.get_updates(offset) => updates,
             changed = reload.changed() => { changed?; continue; }
         };
         match updates {

@@ -51,12 +51,12 @@ possibles quand le lapin aura fini son installation. »
 Comptez quelques minutes. Le lapin reste branché pendant ce temps ; si le courant est coupé,
 voir [Reprise après une coupure](#reprise-après-une-coupure).
 
-La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales,
-nabz-wifi et nabz-bt (le Bluetooth de l'[accueil par le téléphone](accueil.md) : elle ne
-l'active jamais, voir la préparation du Bluetooth). Elle ne touche ni aux réglages (gardés dans la base), ni aux chorégraphies, ni aux
-sons déjà sur le lapin, sauf les quelques sons ajoutés depuis l'installation (par exemple les
-sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)). Seule exception : la mise à jour
-qui suit la 0.1.3 déménage les données de `/opt/pynab` dans `/opt/nabz/donnees` (voir
+La mise à jour remplace les programmes, l'interface, le modèle des commandes vocales, nabz-wifi et
+nabz-bt (le Bluetooth de l'[accueil par le téléphone](accueil.md) : elle ne l'active jamais, voir la
+préparation du Bluetooth). Elle ne touche ni aux réglages (gardés dans la base), ni aux
+chorégraphies, ni aux sons déjà sur le lapin, sauf les quelques sons ajoutés depuis l'installation
+(par exemple les sons d'erreur de la météo, voir [Les sons ajoutés](sons.md)). Seule exception : la
+mise à jour qui suit la 0.1.3 déménage les données de `/opt/pynab` dans `/opt/nabz/donnees` (voir
 [plus bas](#le-déménagement-des-données)).
 
 Les [applications tierces](applications-tierces.md) livrées avec nabz (le Sudoku) sont posées
@@ -90,7 +90,7 @@ l'interface).
 Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page le dit
 en clair (le détail reste dans le journal, « Échec à l'étape n : … ») :
 
-- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.6.0 n'a pas
+- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.7.0 n'a pas
   pu se faire : le lapin est resté en version 1.4.0, rien n'est perdu. » ;
 - après l'installation défaite : « … le lapin est revenu à la version 1.4.0, rien n'est
   perdu. » ;
@@ -112,7 +112,7 @@ noté : réessayez plus tard.
 
 ### Base refusée
 
-« La version 1.6.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
+« La version 1.7.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
 lapin est resté en version 1.4.0. » La base de ce lapin a des migrations que la nouvelle version
 ne connaît pas (le même numéro pour une autre) : c'est le cas d'un lapin passé par une version
 d'essai. Rien n'est perdu, le lapin continue avec sa version. Réessayer ne changera rien :

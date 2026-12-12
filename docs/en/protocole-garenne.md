@@ -4,9 +4,10 @@
 
 The messages the rabbits of the [Warren](garenne.md) exchange over Nostr. Specific to nabz
 (version 1 of the contents), implemented in `nabz-rs/src/warren/`: `protocol.rs` (messages,
-envelope), `pairing.rs` (code), `family.rs` (the core, without network), `humans.rs` (what the
-people ask); the connection to the relays, the check of the events received, the messages of the
-people and the key of the rabbit belong to the Nostr hub, `nabz-rs/src/nostr_hub/`
+envelope), `pairing.rs` (code), `family.rs` (the core, without network). The messages of the
+people and their commands are read by the service of the people, `nabz-rs/src/people/` (since
+1.7). The connection to the relays, the check of the events received and the key of the rabbit
+belong to the Nostr hub, `nabz-rs/src/nostr_hub/`
 ([Nostr in nabz](nostr.md)); the address of a relay and the number of rabbits of a family are in
 `nabz-rs/nabpresence/src/warren.rs`, read the same way by the row.
 
@@ -27,8 +28,9 @@ All are signed Nostr events (NIP-01).
 | 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
 | 20934 | ephemeral: **wink** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
-| 1059 | message of a person (NIP-17) | a throwaway key (NIP-59) | `p` of the rabbit | encrypted seal |
-| 4 | message of a person (NIP-04, Damus), received | the person | `p` of the rabbit | encrypted text (NIP-04) |
+| 1059 | message of a person (NIP-17), and answer of the rabbit | a throwaway key (NIP-59) | `p` of the recipient | encrypted seal |
+| 4 | message of a person (NIP-04, Damus), and answer of the rabbit | the author | `p` of the recipient | encrypted text (NIP-04) |
+| 10050 | relays of the messages of a person, read | the person | `relay` of each relay | empty |
 | 0 | profile of the rabbit, published | the rabbit | none | `{"name","display_name","about"}` |
 | 10002 | relays of the rabbit (NIP-65), published | the rabbit | `r` of each `wss://` relay | empty |
 | 10050 | message relays of the rabbit (NIP-17), published | the rabbit | `relay` of each `wss://` relay | empty |
@@ -161,18 +163,26 @@ The logs only give reasons for refusals, never a full key, a name or a text.
 
 ## Messages of people
 
-Subscription to the 1059 events addressed to the rabbit (`#p`), dated two days back at most
-(NIP-59 moves their date back), 50 at most, only if the list of people is not empty. A wrap
-already opened (the rabbit keeps 512), or dated more than two days before the earliest message
-taken, is refused without any computation. Unwrapping: the wrap (NIP-44, throwaway key: its
-signature and one decryption, counted in the budget), then the kind 13 seal: if
-it is not signed by a person of the list, the message is refused **before** its signature is
-checked and it is opened; otherwise its signature, then the unsigned kind 14 rumor, whose author
-must be the signer of the seal. The message is taken if the rumor is less than ten minutes old
-and not from before the start of the service (minus a minute), if it was not seen already, and
-within 6 messages a minute per person. `/oreilles L R` (or `/ears L R`) moves the ears; any other
-text makes a wink and, if allowed, is read aloud: cut at 280 characters, one text after the other,
-4 waiting at most. The rabbit does not answer.
+Subscription to the 1059 events addressed to the rabbit (`#p`), dated two days back at most (NIP-59
+moves their date back), 50 at most, only if the list of people is not empty. A wrap already opened
+(the rabbit keeps 512), or dated more than two days before the earliest message taken, is refused
+without any computation. Unwrapping: the wrap (NIP-44, throwaway key: its signature and one
+decryption, counted in the budget), then the kind 13 seal: if it is not signed by a person of the
+list, the message is refused **before** its signature is checked and it is opened; otherwise its
+signature, then the unsigned kind 14 rumor, whose author must be the signer of the seal. The message
+is taken if the rumor is less than ten minutes old and not from before the start of the service
+(minus a minute), if it was not seen already, and within 6 messages a minute per person. The message
+goes to the commands (`nabz-rs/src/commands/`, see
+[Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit)): `/oreilles L R` (or `/ears L R`)
+moves the ears, through the Warren, as by hand; a text that is not a command makes a wink and, if
+allowed, is read aloud: cut at 280 characters, one text after the other, 4 waiting at most.
+
+The answers (since 1.7), 10 a minute per person at most, in the format of the person's last
+message: NIP-17, a kind 14 rumor of the rabbit (tag `p` of the person), sealed (kind 13, signed by
+the rabbit, dated at random in the two past days) then wrapped (kind 1059, throwaway key, dated
+likewise); or NIP-04 (kind 4, signed by the rabbit). They go to the relays of the row and to two
+at most of the `wss://` relays of the 10050 list of each person (subscription to these lists,
+kept in memory, the latest of each).
 
 NIP-04 (Damus 1.17): subscription to the 4 events addressed to the rabbit (`#p`), since the
 start of the service (minus a minute), 50 at most, without naming the people of the list. A

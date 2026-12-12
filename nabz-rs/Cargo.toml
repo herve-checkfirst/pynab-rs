@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "nabchor", "nabclient", "nabd-rs", "nabpresence", "nabtags", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
+members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabpresence", "nabtags", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
 [workspace.package]
@@ -47,7 +47,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.6.0"
+version = "1.7.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -58,6 +58,8 @@ publish.workspace = true
 anyhow.workspace = true
 # Les chorégraphies de la page Chorégraphies (usages.json, noms, ressources).
 nabchor = { path = "nabchor" }
+# Météo-France (token, places, bounded answers), shared with nabweb-rs.
+meteofrance = { path = "meteofrance" }
 # The tag applications and the shutdown mode, shared with nabd-rs and nabweb-rs.
 nabtags = { path = "nabtags" }
 # The time zone of the rabbit, the same as nabweb-rs's.
@@ -86,6 +88,8 @@ argon2 = "0.6"
 # The secrets of the warren (its key read or written, a key of a code, a text said) wiped after use.
 zeroize = "1"
 fastrand.workspace = true
+# The dates of the NIP-17 wraps drawn back from the system's generator (the same version as nostr's).
+getrandom = "0.4"
 jiff.workspace = true
 # The RSS feeds of the podcasts.
 quick-xml = "0.42"

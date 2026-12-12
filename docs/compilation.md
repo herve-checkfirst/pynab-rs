@@ -114,19 +114,19 @@ version non signée, ou signée par une autre clé que celle qu'il a.
 ### Fabriquer l'image de carte SD
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.6.0          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.7.0          # la version publiée
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
 ```
 
 Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
-`nabz-1.6.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi pour
-Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
-compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker,
-dans un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
-`--emulation` enregistre l'émulation ARM dans `binfmt_misc` de la machine, le temps qu'elle
-reste allumée. L'image se fabrique à partir de la 1.5. Comptez trois quarts d'heure et
-8 Gio libres. Le détail (étapes, vérifications,
-épingles, mise à jour de l'image de DietPi) : [nabz-rs/image/README.md](../nabz-rs/image/README.md).
+`nabz-1.7.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
+pour Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
+compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker, dans
+un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
+`--emulation` enregistre l'émulation ARM dans `binfmt_misc` de la machine, le temps qu'elle reste
+allumée. L'image se fabrique à partir de la 1.5. Comptez trois quarts d'heure et 8 Gio libres. Le
+détail (étapes, vérifications, épingles, mise à jour de l'image de DietPi) :
+[nabz-rs/image/README.md](../nabz-rs/image/README.md).
 
 ### Ce que fait la CI
 
@@ -156,8 +156,8 @@ Rien n'est configuré ni essayé pour ces cartes.
 - **Le matériel** : nabz n'a été essayé qu'avec un Pi Zero W. Les pilotes du noyau (son,
   oreilles, lecteur), la carte TagTagTag et le pilote des LED (qui dépend du modèle de Pi) n'ont
   pas été essayés sur une autre carte.
-- **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la section Mise à jour de la page Système
-  télécharge toujours `nabz-X.Y.Z-armv6.tar.gz`.
+- **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la section Mise à jour de
+  la page Système télécharge toujours `nabz-X.Y.Z-armv6.tar.gz`.
 
 ## AArch64 : système 64 bits
 

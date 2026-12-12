@@ -2,9 +2,10 @@
 
 # Nostr in nabz
 
-For whoever writes a nabz service that speaks Nostr. The [Warren](garenne.md) is the first one;
-others (commands, notifications) will plug into the same hub without copying anything. Nothing
-here changes what the user sees.
+For whoever writes a nabz service that speaks Nostr. The [Warren](garenne.md) is the first one, the
+people (their commands, since 1.7) the second, the doorbell of [Messages](messages.md#the-doorbell)
+the third; others (notifications) will plug into the same hub without copying anything. Nothing here
+changes what the user sees.
 
 [Back to contents](README.md)
 
@@ -18,16 +19,17 @@ nabz).
 | `mod.rs` | `Hub`: the Nostr hub of the rabbit, one per process (made by `main.rs`); `Client`: what a service holds. |
 | `relay.rs` | One task per relay: WebSocket (tokio-tungstenite over our rustls), reconnection from 2 s to 5 min (± 20 %), a ping every 60 s, given up after 150 s of silence, messages of 80 KiB at most, a read buffer of 16 KiB. |
 | `auth.rs` | Authentication to a relay that asks for it (NIP-42): an answer signed with the rabbit's key (given to the hub by `Hub::set_keys`), four challenges at most per connection; the subscriptions and replaceable events refused for want of it sent again once it is accepted. |
-| `gate.rs` | The check of every event received: replay, age, rate per author, signature; budget of costly checks **shared** by every service, paid at once before an event is remembered; a rate of their own for gift wraps, which never take the half of the budget kept for the authors expected; bounded memory. |
-| `letters.rs` | The private messages of the people allowed: NIP-17 (wrap, seal, rumor) and NIP-04 (Damus); date, author and "already read" checked before any signature, ten-minute window, not from before the start, no replay, six a minute per person. |
-| `identity.rs` | The key of the rabbit: `nabwarrend/etat/nostr.key` (the 1.4.0 path, kept), 0600, never replaced, never logged, saved by nabzctl. |
+| `gate.rs` | The check of every event received: replay, age, rate per author (30 a minute, every attempt counted, even badly signed), signature; budget of costly checks **shared** by every service, paid at once before an event is remembered; a rate of their own for gift wraps, which never take the half of the budget kept for the authors expected; bounded memory. |
+| `letters.rs` | The private messages of the people allowed: NIP-17 (wrap, seal, rumor) and NIP-04 (Damus); date, author and "already read" checked before any signature, ten-minute window, not from before the start, no replay, six a minute per person. And the rabbit's answers (`write`): NIP-17 (rumor 14, seal 13, wrap 1059 of a throwaway key dated at random in the two past days) or NIP-04. |
+| `identity.rs` | The key of the rabbit: `nabwarrend/etat/nostr.key` (the 1.4.0 path, kept), 0600, never replaced, never logged, saved by nabzctl; read (or made) at the start of nabz and given to the hub, whether the Warren is on or not; a service takes it back through `Hub::keys`. |
 | `profile.rs` | What the rabbit says of itself: profile (kind 0), relays (10002), message relays (10050); never a relay of the house (`ws://`, private address, `.lan`, `.local`…). |
 
 ## The hub and its clients
 
 - The hub connects to the relays its clients ask (eight at most, the clients taken in the order
-  of their names; a relay left out is logged), and to none without a client: a service stopped
-  takes its relays away.
+  of their rank, `RANKS` in `mod.rs`: the Warren first, then the people, then the doorbell of
+  the message server, then the others in the order of their names; a relay left out is
+  logged), and to none without a client: a service stopped takes its relays away.
 - Each relay gets the subscriptions and publications of the clients that asked it only,
   **always in this order**: subscriptions, publications, replaceable events (a publication that
   waits for an answer goes after the subscription to that answer).
@@ -43,44 +45,65 @@ nabz).
 - The check (`Gate`) and the inbox (`Inbox`) belong to each service, pure and tested without a
   network; only the budget of checks is shared (`hub.budget()`, given to `Gate::new`).
 
-## Another service, as an example
+## Three services on the hub
 
-Not wired: what a service would need to read, say, commands sent by the people allowed. The test
-`two_services_share_one_connection` (`nostr_hub/tests.rs`) does the same with two clients on a
-fake relay.
+| Client | Service | What it reads | What it publishes |
+|---|---|---|---|
+| `warren` | `src/warren/`: the Warren, rabbit to rabbit | the kinds 10934, 20934, 20935 of the family | its state, its ears; the profile and the lists of relays (kinds 0, 10002, 10050) |
+| `people` | `src/people/`: the people allowed | the private messages (1059 from anyone, 4 from the people) and the 10050 list of the people | the answers (`letters::write`) |
+| `doorbell` | `src/messages/doorbell.rs`: the doorbell of the message server | the kind 20936 of the server | nothing |
 
-```rust
-use crate::nostr_hub::{gate::Gate, letters::Inbox, Hub, Incoming, Subscriptions};
+The first two run while the Warren row is on (the second only if a person is allowed), with the same
+key and the relays of the row; `people` adds at most two relays of each person (`wss://`, no relay
+of the house), learned from her 10050 list and kept in memory. An answer goes only to the relays of
+its recipient (`Client::publish_on`, `Postbox::relays_for`), or, if none is connected, to those of
+the Warren row: the relays of the other people never see it. The third, `doorbell`, runs as soon as
+the rabbit is enrolled on a message server that has a doorbell, whether the Warren is on or not (see
+below).
 
-pub async fn run(hub: Hub, keys: Keys, people: BTreeSet<PublicKey>, relays: Vec<RelayUrl>) {
-    let mut gate = Gate::new(hub.budget());
-    let mut inbox = Inbox::new(now());
-    inbox.set_people(people);
-    let allowed = inbox.people();
-    let mut client = hub.client(
-        "commands",
-        Arc::new(move |event| event.kind == Kind::from(4) && allowed.contains(&event.pubkey)),
-    );
-    client.set_relays(relays);
-    client.subscribe(Subscriptions::from_iter(
-        inbox
-            .subscriptions(keys.public_key())
-            .into_iter()
-            .map(|(id, filter)| (id.to_owned(), filter)),
-    ));
-    while let Some(incoming) = client.recv().await {
-        if let Incoming::Event(event) = incoming
-            && let Ok(letter) = inbox.receive(&keys, &mut gate, &event, now())
-        {
-            // letter.author, letter.text: never in the logs.
-        }
-    }
-}
-```
+The commands themselves are apart from the channel, in `src/commands/` (parsing, help, running,
+conversations in memory), shared by Telegram and Nostr. `people` hands each opened letter to its
+`Desk` and encrypts the answer; it sends `/oreilles` to the Warren through a channel (`main.rs`),
+which moves them as by hand. The Warren no longer opens any private message. The weather of
+elsewhere (`/meteo Moscou dimanche`, `src/weather_query/`) is one for the rabbit, shared by
+Telegram and Nostr (`commands::world::Common`): the same places kept, the same limit of 10
+requests an hour to Météo-France. The texts said (a person's free text, weather said, MQTT) all
+go through a single `messages::Speaker`, a queue of four (see
+[Messages](messages.md#the-texts-said-on-demand)).
 
-Open point: two services reading the messages of the same people would each get the same wrap
-(and each open it); sharing one opening, and choosing the service by command, will be decided
-with the second service. The relays and the profile are today those of the Warren row.
+For another service: a client name in `RANKS`, a narrow `Admit`, its own `Gate` (or a `Postbox`,
+`src/people/postbox.rs`, if it reads the messages of the people), the budget of the hub
+(`hub.budget()`). The test `two_services_share_one_connection` (`nostr_hub/tests.rs`) puts two
+clients on a fake relay; `answer_published_on_the_relays_of_the_person` (`people/tests.rs`)
+follows an answer up to the relays of a person.
+
+### The doorbell of the message server: the `doorbell` client
+
+The Messages service (`nabz-rs/src/messages/doorbell.rs`, see
+[Messages](messages.md#the-doorbell)) holds the `doorbell` client (rank 3), only when the rabbit
+is enrolled on a server that has a doorbell:
+
+- at start-up then every 24 h (every hour after a failure), `PUT /api/v1/nostr`
+  `{"cle": "<rabbit's public key>"}` with the rabbit's token; the answer
+  `{"cle": "<server's key>", "relais": ["wss://…"]}` gives the relays (the first two valid ones,
+  same rules as the Warren's: `ws://` only at home). 404 or 405: a server without a doorbell,
+  nothing but the regular check, with no error;
+- a subscription `doorbell:rings`, `{"kinds": [20936], "authors": [server's key], "#p":
+  [rabbit's key]}` (ephemeral kind: nothing is kept by the relays); the `Admit` takes only the
+  empty events of the server's key addressed to the rabbit alone (a single `p` tag, its own: a
+  relay may send anything), then the `Gate` checks the age (two minutes at most), the replay and
+  the signature. The server's key is public: fake rings in its name (well formed, badly signed)
+  count in its rate of 30 a minute, and so take no more of the shared budget; at worst, the
+  doorbell is silent for the rest of the minute and the regular check takes over;
+- if the client is replaced (another one of the same name in the hub), the doorbell is asked
+  again an hour later, not at the renewal of the next day;
+- an accepted ring wakes the check of the messages (at most one every 5 s) and the text of the
+  `messages::Speaker` waiting for its voice, never anything else: all that follows goes through
+  the message server, with the rabbit's token.
+
+The message server signs these events with `nabz-voix/src/nabz_voix/nostr.py`; an event of
+that code (`nabz-voix/tests/vecteur-sonnette.json`) is read back and verified by the `nostr`
+crate (test `ring_of_the_python_server_is_verified`).
 
 ## What does not change
 

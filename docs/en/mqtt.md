@@ -44,7 +44,7 @@ With Home Assistant's MQTT integration, the device appears by itself, with:
 | Podcast | select | Plays the latest episode of a podcast (see [Podcasts](podcasts.md)); only the podcasts that have an episode, and no select if none has one. The list is updated within 5 minutes, or at reconnection; if the database cannot be read for a while, the list stays as it was. |
 | Tai chi, Humeur, Météo (Tai chi, Mood, Weather) | buttons | Like the Telegram commands. |
 | Redémarrer (Restart) | button | Restarts the rabbit; only if the MQTT row allows it. |
-| Dire (Say) | text | Has the rabbit say a text, with the voice of the [message server](messages.md) (the rabbit must be enrolled on it); one text at a time, the others are ignored meanwhile. |
+| Dire (Say) | text | Has the rabbit say a text, with the voice of the [message server](messages.md) (the rabbit must be enrolled on it). The texts are said one after the other, with those of the [people of the warren](garenne.md#the-people-allowed-to-write-to-the-rabbit) and the weather of elsewhere: four at most wait for their turn (beyond, the text is not said), and a text that has waited for more than ten minutes is no longer said. |
 | Bouton (Button) | event | `click`, `double_click`, `click_and_hold`. |
 | Tag NFC (NFC tag) | event | A tag put on the nose: an identifier specific to this rabbit, derived from the tag's (never the tag's own identifier, nor its data), and its application. It serves as a trigger for automations. |
 

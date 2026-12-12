@@ -115,7 +115,7 @@ the browser; `#nabz=psyche` at the end of the address forces it for a visit.
 On the left (at the top on a phone), the menu. Badges show what is waiting: next to **System**,
 a new published version (its number), or "!" when the published versions cannot be read; next
 to **Services**, the number of services that need attention (the welcome by phone turned on
-with a Bluetooth problem, the enrolled messages whose last check failed).
+with a Bluetooth problem, the messages when the rabbit is enrolled and their last check failed).
 
 ## The pages
 
@@ -249,18 +249,19 @@ the row (enabled at startup).
 
 ## Third-party applications
 
-Each installed [third-party application](applications-tierces.md) has its own row, built from
-its manifest: on the Services page (Games and surprises) for those delivered with nabz (the
-[Sudoku](sudoku.md)), on the Connections page for those installed from an address: name,
-description and version, state, **Start** and **Stop** buttons and, once started, an **`Open <display
-name>`** link (new tab). Its state reads **Started** or **Stopped**, rather than "Running" as for
-nabblockly: *Started* means that its socket is listening, the program itself only running while
-someone uses it. Start and Stop go through the `nabweb-appli` tool (sudo), which checks the name
-against the installed applications.
+Each installed [third-party application](applications-tierces.md) has its own row, built from its
+manifest: on the Services page (Games and surprises) for those delivered with nabz (the
+[Sudoku](sudoku.md)), on the Connections page for those installed from an address: name, description
+and version, state, **Start** and **Stop** buttons and, once started, an **`Open <display name>`**
+link (new tab). Its state reads **Started** or **Stopped**, rather than "Running" as for nabblockly:
+*Started* means that its socket is listening, the program itself only running while someone uses it.
+Start and Stop go through the `nabweb-appli` tool (sudo), which checks the name against the
+installed applications.
 
 ## Other changes
 
-pynab's settings are taken over, in the new style. A few behaviours change, all on the side of caution:
+pynab's settings are taken over, in the new style. A few behaviours change, all on the side of
+caution:
 
 - an invalid value (a time not in `HH:MM`, a language not in the list, a missing field) is
   refused without saving anything, instead of an error or a wrong save;

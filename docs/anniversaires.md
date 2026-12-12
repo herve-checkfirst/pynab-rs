@@ -36,6 +36,11 @@ La ligne indique la prochaine chanson : « Prochaine chanson : … (prénoms) »
 
 Si le lapin dort à l'heure prévue, il chante à son réveil, jusqu'à la fin de la journée.
 
+Après un démarrage, le lapin attend d'être à l'heure (il la prend sur Internet) avant de chanter :
+jusque-là, son horloge peut indiquer n'importe quelle heure. Il ne chante donc jamais à une
+mauvaise heure, et chaque chanson prévue n'est chantée qu'une fois. Si l'heure prévue est passée
+depuis moins d'une heure quand il est mis à l'heure, il chante aussitôt.
+
 ## Le vœu
 
 Avant la chanson, le lapin dit un vœu, par défaut « Joyeux anniversaire {prénom} ! », où
@@ -45,7 +50,7 @@ l'anniversaire**.
 
 Le vœu est dit par le [serveur de messages](messages.md), avec une voix de synthèse neutre :
 
-- le lapin doit être enrôlé sur un serveur, dans la ligne Messages ; sinon, la ligne
+- le lapin doit être inscrit sur un serveur, dans la ligne Messages ; sinon, la ligne
   Anniversaires le rappelle et le lapin chante sans vœu ;
 - le vœu est préparé à l'avance : la ligne indique « Vœu prêt », « voix en préparation… »,
   « le serveur de messages n'a pas pu dire ce texte », ou « serveur indisponible, nouvel essai

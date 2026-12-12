@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use serde_json::json;
 use tokio_postgres::Client;
 
 use crate::choreographies::{self, Library};
@@ -33,19 +32,13 @@ pub fn tag_value(json_data_base: &str, uid: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Stream played by the voice: the first non-empty value of
-/// `json_data_base`, in the order of the keys (the uids, sorted).
+/// Stream played by the voice: the first radio of `json_data_base`, in the
+/// order of the uids (see `actions::radios_of`).
 pub fn first_stream(json_data_base: &str) -> Option<String> {
-    let base: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(json_data_base).ok()?;
-    // Sorted here: the order of a Map depends on a feature of serde_json.
-    let mut streams: Vec<(&String, &str)> = base
-        .iter()
-        .filter_map(|(uid, value)| value.as_str().map(|stream| (uid, stream.trim())))
-        .filter(|(_, stream)| !stream.is_empty())
-        .collect();
-    streams.sort_unstable();
-    streams.first().map(|(_, stream)| (*stream).to_owned())
+    crate::actions::radios_of(json_data_base)
+        .into_iter()
+        .next()
+        .map(|radio| radio.stream)
 }
 
 /// Host of a webhook URL, the only part logged: the path or the query
@@ -77,15 +70,13 @@ async fn value_of(db: &Client, table: &str, uid: &str) -> Result<Option<String>>
         .and_then(|base| tag_value(&base, uid)))
 }
 
-/// Plays a radio stream, after the jingle of nabradio.
+/// Plays a radio stream, after the jingle of nabradio (`actions::radio`).
 async fn play_radio(nabd: &Nabd, stream: &str) -> Result<()> {
     tracing::info!(stream, "radio");
-    nabd.send(&json!({
-        "type": "message",
-        "signature": {"audio": ["nabradio/*.mp3"]},
-        "body": [{"audio": [stream]}],
-        "expiration": super::expires_in(TAG_EXPIRATION_MINUTES),
-    }))
+    nabd.send(&crate::actions::radio(
+        stream,
+        &super::expires_in(TAG_EXPIRATION_MINUTES),
+    ))
     .await
 }
 

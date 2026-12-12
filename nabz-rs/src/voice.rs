@@ -6,10 +6,13 @@
 
 use std::time::Duration;
 
+use nostr::prelude::PublicKey;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio::io::AsyncWriteExt;
 
 use crate::http::{self, BodyError};
+use crate::nostr_hub::RelayUrl;
 
 const API: &str = "/api/v1";
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -192,7 +195,10 @@ pub async fn send_message(
 // ---------- Messages and announcements (Messages and Birthdays services) ----------
 
 /// Largest mp3 accepted from the server.
-const MAX_AUDIO_BYTES: usize = 5 * 1024 * 1024;
+const MAX_AUDIO_BYTES: u64 = 5 * 1024 * 1024;
+/// What the download of an mp3 holds before writing it (not the whole
+/// file: the memory of nabz is bounded).
+const AUDIO_WRITE_BUFFER: usize = 64 * 1024;
 /// Limits of the server (configuration of the message server).
 pub const RABBIT_NAME_MAX_LENGTH: usize = 60;
 
@@ -276,8 +282,11 @@ pub async fn fetch_messages(
 }
 
 /// Downloads the mp3 of a message (`messages`) or an announcement
-/// (`annonces`) to `path`, atomically, at most MAX_AUDIO_BYTES. The path on
-/// the server is built here from the number, never taken from an answer.
+/// (`annonces`) to `path`, atomically, at most MAX_AUDIO_BYTES. Written as
+/// it arrives, beside `path` (`.part`, removed after a failure or when the
+/// download is given up), then renamed: never the whole file in memory,
+/// never a part of it at `path`. The path on the server is
+/// built here from the number, never taken from an answer.
 pub async fn download_audio(
     http: &reqwest::Client,
     enrolment: &Enrolment,
@@ -285,8 +294,10 @@ pub async fn download_audio(
     id: i64,
     path: &std::path::Path,
 ) -> Result<(), VoiceError> {
-    let temporary = path.with_extension("part");
-    let result = async {
+    const TOO_LARGE: VoiceError = VoiceError::Unreachable("audio file too large");
+    const NOT_WRITTEN: VoiceError = VoiceError::Unreachable("cannot write the audio file");
+    let temporary = PartFile(path.with_extension("part"));
+    async {
         let mut response = check(
             http.get(format!(
                 "{}{API}/{collection}/{id}/audio",
@@ -298,22 +309,47 @@ pub async fn download_audio(
             .map_err(|error| VoiceError::Unreachable(kind(&error)))?,
         )
         .await?;
-        let audio = http::read_limited(&mut response, MAX_AUDIO_BYTES)
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_AUDIO_BYTES)
+        {
+            return Err(TOO_LARGE);
+        }
+        let file = tokio::fs::File::create(&temporary.0)
             .await
-            .map_err(|error| match error {
-                BodyError::TooLarge => VoiceError::Unreachable("audio file too large"),
-                other => other.into(),
-            })?;
-        tokio::fs::write(&temporary, &audio)
+            .map_err(|_| NOT_WRITTEN)?;
+        let mut file = tokio::io::BufWriter::with_capacity(AUDIO_WRITE_BUFFER, file);
+        let mut size: u64 = 0;
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|_| VoiceError::Unreachable("cannot write the audio file"))?;
-        tokio::fs::rename(&temporary, path)
+            .map_err(|_| VoiceError::from(BodyError::Interrupted))?
+        {
+            size = size.saturating_add(chunk.len() as u64);
+            if size > MAX_AUDIO_BYTES {
+                return Err(TOO_LARGE);
+            }
+            file.write_all(&chunk).await.map_err(|_| NOT_WRITTEN)?;
+        }
+        file.flush().await.map_err(|_| NOT_WRITTEN)?;
+        drop(file);
+        tokio::fs::rename(&temporary.0, path)
             .await
-            .map_err(|_| VoiceError::Unreachable("cannot write the audio file"))
+            .map_err(|_| NOT_WRITTEN)
     }
-    .await;
-    let _ = tokio::fs::remove_file(&temporary).await;
-    result
+    .await
+}
+
+/// The part of a download, removed when dropped: after a failure, or when
+/// the download is given up (its task stopped) halfway. After the rename,
+/// there is nothing left to remove.
+struct PartFile(std::path::PathBuf);
+
+impl Drop for PartFile {
+    fn drop(&mut self) {
+        // A small file, removed at once: not worth a task of its own.
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Tells the server the message was handed to the rabbit.
@@ -367,9 +403,64 @@ pub async fn announcement_state(
     Ok((state, answer.erreur.unwrap_or_default()))
 }
 
+// ---------- Doorbell (Messages service) ----------
+
+/// The relays of a doorbell the rabbit listens to, at most.
+pub const DOORBELL_MAX_RELAYS: usize = 2;
+
+/// The doorbell of the message server: the key it signs its rings with,
+/// and the relays it rings on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doorbell {
+    pub server: PublicKey,
+    pub relays: Vec<RelayUrl>,
+}
+
+/// Gives the server the Nostr key of this rabbit (`PUT /nostr`); returns
+/// its doorbell, or None for a server without one (404, 405: older, or
+/// without Nostr). Of the relays given, the first
+/// [`DOORBELL_MAX_RELAYS`] valid ones are kept (the others are not
+/// relays, or are unencrypted beyond the house); none valid, or a key
+/// that is not one, is an unexpected answer.
+pub async fn register_doorbell(
+    http: &reqwest::Client,
+    enrolment: &Enrolment,
+    rabbit: &PublicKey,
+) -> Result<Option<Doorbell>, VoiceError> {
+    #[derive(Deserialize)]
+    struct Answer {
+        cle: String,
+        relais: Vec<String>,
+    }
+    let response = http
+        .put(format!("{}{API}/nostr", enrolment.server_url))
+        .bearer_auth(&enrolment.token)
+        .json(&json!({ "cle": rabbit.to_hex() }))
+        .send()
+        .await
+        .map_err(|error| VoiceError::Unreachable(kind(&error)))?;
+    if matches!(response.status().as_u16(), 404 | 405) {
+        return Ok(None);
+    }
+    let answer: Answer = http::json_limited(check(response).await?).await?;
+    let server = PublicKey::from_hex(&answer.cle)
+        .map_err(|_| VoiceError::Unreachable("invalid doorbell key"))?;
+    let mut relays: Vec<RelayUrl> = Vec::new();
+    for url in answer.relais.iter().filter_map(|url| RelayUrl::parse(url)) {
+        if relays.len() < DOORBELL_MAX_RELAYS && !relays.contains(&url) {
+            relays.push(url);
+        }
+    }
+    if relays.is_empty() {
+        return Err(VoiceError::Unreachable("no valid doorbell relay"));
+    }
+    Ok(Some(Doorbell { server, relays }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nostr::prelude::Keys;
 
     fn body(tone: Tone) -> serde_json::Value {
         serde_json::to_value(NewMessage {
@@ -392,6 +483,274 @@ mod tests {
     fn other_tones_are_sent() {
         assert_eq!(body(Tone::Enjoue)["ton"], "enjoue");
         assert_eq!(body(Tone::Calme)["ton"], "calme");
+    }
+
+    /// The enrolment of a fake server at `url` (its path is not read).
+    fn fake_server(url: &str) -> Enrolment {
+        Enrolment {
+            server_url: url.trim_end_matches('/').to_owned(),
+            token: "jeton".to_owned(),
+            rabbit_name: "Lapinou".to_owned(),
+        }
+    }
+
+    /// The names in `folder`, sorted.
+    fn files(folder: &std::path::Path) -> anyhow::Result<Vec<String>> {
+        let mut names = std::fs::read_dir(folder)?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    }
+
+    /// An mp3 at the limit is written whole, with or without its length.
+    #[tokio::test]
+    async fn audio_written_whole() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("7.mp3");
+        let audio: Vec<u8> = (0..MAX_AUDIO_BYTES).map(|index| index as u8).collect();
+        for chunked in [false, true] {
+            let url = crate::http::tests::serve(audio.clone(), chunked).await?;
+            download_audio(&http_client()?, &fake_server(&url), "messages", 7, &path).await?;
+            assert!(std::fs::read(&path)? == audio, "chunked: {chunked}");
+            assert_eq!(files(folder.path())?, ["7.mp3"]);
+        }
+        Ok(())
+    }
+
+    /// An mp3 beyond the limit is refused, by its length or as it arrives:
+    /// nothing left in the folder, an older file at the path kept.
+    #[tokio::test]
+    async fn audio_too_large_refused() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("annonce-3.mp3");
+        let audio = vec![0; MAX_AUDIO_BYTES as usize + 1];
+        for chunked in [false, true] {
+            let url = crate::http::tests::serve(audio.clone(), chunked).await?;
+            let result =
+                download_audio(&http_client()?, &fake_server(&url), "annonces", 3, &path).await;
+            assert!(
+                matches!(result, Err(VoiceError::Unreachable("audio file too large"))),
+                "chunked: {chunked}, {result:?}"
+            );
+            assert!(files(folder.path())?.is_empty(), "chunked: {chunked}");
+        }
+        std::fs::write(&path, "ancien")?;
+        let url = crate::http::tests::serve(audio, true).await?;
+        let result =
+            download_audio(&http_client()?, &fake_server(&url), "annonces", 3, &path).await;
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&path)?, "ancien");
+        assert_eq!(files(folder.path())?, ["annonce-3.mp3"]);
+        Ok(())
+    }
+
+    /// A download given up halfway (its task stopped while the server is
+    /// still sending): no part left in the folder.
+    #[tokio::test]
+    async fn audio_part_removed_when_given_up() -> anyhow::Result<()> {
+        use std::time::Duration;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("7.mp3");
+        // 1000 bytes announced, 100 sent: the server then waits.
+        let mut answer = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".to_vec();
+        answer.extend_from_slice(&[0; 100]);
+        let url = crate::http::tests::serve_answer(answer).await?;
+        let (http, enrolment) = (http_client()?, fake_server(&url));
+        let mut download = Box::pin(download_audio(&http, &enrolment, "messages", 7, &path));
+        // Until the part is there, then given up.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while files(folder.path())?.is_empty() {
+            anyhow::ensure!(tokio::time::Instant::now() < deadline, "no part written");
+            let step = tokio::time::timeout(Duration::from_millis(10), &mut download).await;
+            anyhow::ensure!(step.is_err(), "the download ended: {step:?}");
+        }
+        assert_eq!(files(folder.path())?, ["7.part"]);
+        drop(download);
+        assert!(files(folder.path())?.is_empty());
+        Ok(())
+    }
+
+    /// An error of the server is told, and nothing is written.
+    #[tokio::test]
+    async fn audio_refused_by_the_server() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("7.mp3");
+        let body = r#"{"detail": "inconnu"}"#;
+        let url = crate::http::tests::serve_answer(
+            format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes(),
+        )
+        .await?;
+        let result =
+            download_audio(&http_client()?, &fake_server(&url), "messages", 7, &path).await;
+        assert!(
+            matches!(&result, Err(VoiceError::Refused { status: 404, detail }) if detail == "inconnu"),
+            "{result:?}"
+        );
+        assert!(files(folder.path())?.is_empty());
+        Ok(())
+    }
+
+    /// Serves one answer with this status and JSON body; returns its URL
+    /// and the request received (head and body), once answered.
+    async fn serve_capturing(
+        status: &str,
+        body: &str,
+    ) -> anyhow::Result<(String, tokio::sync::oneshot::Receiver<String>)> {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/", listener.local_addr()?);
+        let answer = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (sender, request) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut received = Vec::new();
+            let mut buffer = [0; 1024];
+            // The head, then the body by its length.
+            loop {
+                let text = String::from_utf8_lossy(&received);
+                if let Some((head, rest)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    if rest.len() >= length {
+                        break;
+                    }
+                }
+                match socket.read(&mut buffer).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(read) => received.extend_from_slice(&buffer[..read]),
+                }
+            }
+            let _ = socket.write_all(answer.as_bytes()).await;
+            let _ = socket.shutdown().await;
+            let _ = sender.send(String::from_utf8_lossy(&received).into_owned());
+        });
+        Ok((url, request))
+    }
+
+    const SERVER_KEY: &str = "fe5479d9edc7117081e25b4ad434f6ba059b87d536799e5d66e204be1422d317";
+
+    fn doorbell_answer(relays: &[&str]) -> String {
+        json!({"cle": SERVER_KEY, "relais": relays}).to_string()
+    }
+
+    /// The key of the rabbit is given with its token; the doorbell of the
+    /// server comes back.
+    #[tokio::test]
+    async fn doorbell_registered() -> anyhow::Result<()> {
+        let rabbit = Keys::generate().public_key();
+        let (url, request) = serve_capturing(
+            "200 OK",
+            &doorbell_answer(&["wss://relais.example.org", "wss://autre.example.org/nostr"]),
+        )
+        .await?;
+        let doorbell = register_doorbell(&http_client()?, &fake_server(&url), &rabbit).await?;
+        assert_eq!(
+            doorbell,
+            Some(Doorbell {
+                server: PublicKey::from_hex(SERVER_KEY)?,
+                relays: ["wss://relais.example.org", "wss://autre.example.org/nostr"]
+                    .iter()
+                    .filter_map(|url| RelayUrl::parse(url))
+                    .collect(),
+            })
+        );
+        let request = request.await?;
+        assert!(
+            request.starts_with("PUT /api/v1/nostr HTTP/1.1\r\n"),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer jeton\r\n")
+        );
+        let body = request.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body)?,
+            json!({"cle": rabbit.to_hex()})
+        );
+        Ok(())
+    }
+
+    /// An older server (404, 405): no doorbell, and no error.
+    #[tokio::test]
+    async fn doorbell_of_an_older_server() -> anyhow::Result<()> {
+        for status in ["404 Not Found", "405 Method Not Allowed"] {
+            let (url, _) = serve_capturing(status, r#"{"detail": "Not Found"}"#).await?;
+            let rabbit = Keys::generate().public_key();
+            let doorbell = register_doorbell(&http_client()?, &fake_server(&url), &rabbit).await;
+            assert!(matches!(doorbell, Ok(None)), "{status}: {doorbell:?}");
+        }
+        Ok(())
+    }
+
+    /// Of the relays given, only the first two valid ones are kept; none
+    /// valid, or a key that is not one, is an error (the rabbit only polls).
+    #[tokio::test]
+    async fn doorbell_relays_checked() -> anyhow::Result<()> {
+        let rabbit = Keys::generate().public_key();
+        let given = [
+            "https://relais.example.org",
+            "ws://relais.example.org",
+            "wss://relais.example.org/?x=1",
+            "wss://un.example.org",
+            "wss://UN.example.org",
+            "ws://relais.lan:7777",
+            "wss://trois.example.org",
+        ];
+        let (url, _) = serve_capturing("200 OK", &doorbell_answer(&given)).await?;
+        let doorbell = register_doorbell(&http_client()?, &fake_server(&url), &rabbit)
+            .await?
+            .map(|doorbell| {
+                doorbell
+                    .relays
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            });
+        assert_eq!(
+            doorbell,
+            Some(vec![
+                "wss://un.example.org".to_owned(),
+                "ws://relais.lan:7777".to_owned()
+            ])
+        );
+        for answer in [
+            doorbell_answer(&["https://relais.example.org", "ws://relais.example.org"]),
+            doorbell_answer(&[]),
+            json!({"cle": "pas une clé", "relais": ["wss://un.example.org"]}).to_string(),
+            json!({"relais": ["wss://un.example.org"]}).to_string(),
+        ] {
+            let (url, _) = serve_capturing("200 OK", &answer).await?;
+            let doorbell = register_doorbell(&http_client()?, &fake_server(&url), &rabbit).await;
+            assert!(
+                matches!(doorbell, Err(VoiceError::Unreachable(_))),
+                "{answer}: {doorbell:?}"
+            );
+        }
+        let (url, _) = serve_capturing("401 Unauthorized", r#"{"detail": "jeton"}"#).await?;
+        let doorbell = register_doorbell(&http_client()?, &fake_server(&url), &rabbit).await;
+        assert!(matches!(
+            doorbell,
+            Err(VoiceError::Refused { status: 401, .. })
+        ));
+        Ok(())
     }
 
     #[test]

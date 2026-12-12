@@ -7,6 +7,66 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.7.0
+
+**The rabbit answers.** The people of the Warren command it from their Nostr application, the
+weather can be asked for any city and any day, messages arrive a few seconds after they are
+sent, and birthdays are sung on time.
+
+- **Commands over Nostr**: the people allowed in the Warren row command the rabbit from their
+  Nostr application, as on Telegram: `/aide`, `/oreilles`, `/meteo`, `/dormir`, `/reveiller`,
+  `/taichi`, `/humeur`, `/danse`, `/podcast`, `/radio`, `/message`. The rabbit **answers**
+  (NIP-17, or NIP-04 to whoever writes from Damus); when it offers a list, the answer is the
+  number, once. A box **Can restart and shut down the rabbit** on each person also opens
+  `/etat`, `/redemarrer` and `/eteindre`, confirmed by "OUI" within two minutes (any other text
+  gets "Réponds OUI ou NON."). An unknown command gets an answer instead of being read aloud;
+  another text is read as before, and the first one of each person gets "Je le dis à voix
+  haute. /aide pour mes commandes." (I say it aloud. /aide for my commands.). A person has five
+  texts said an hour at most. Each answer goes only to the relays of its recipient: the other
+  people do not see whom the rabbit writes to. The answers are in French. See
+  [Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit).
+- **The weather of elsewhere, on a given day**: `/meteo Moscou dimanche`, on Telegram as over
+  Nostr, answers in writing "Moscou (Russie), dimanche 13 décembre : neige faible, de −8 à
+  −3 °C.", up to 9 days ahead, then the rabbit says it if it is enrolled on a message server. The
+  big foreign cities can also be written in French (Londres, Pékin, Moscou…); with no country
+  written, the rabbit prefers a city of its own country; a city not found gets three close
+  names, and a city that exists in several countries a line to choose ("Ce n'est pas le bon ?
+  /meteo Rome, États-Unis", Not the right one?). The answer is in the language of the rabbit.
+  `/meteo` alone does not change. See
+  [Telegram](telegram.md#the-weather-of-elsewhere-on-a-given-day-17).
+- **Messages said at once**: a message server that has a **doorbell** tells the rabbit as soon
+  as a message for it is ready, through Nostr relays; the rabbit checks at once instead of
+  waiting for the next check. Nothing to set: the rabbit uses it by itself when its server
+  offers it, the regular check remains the fallback. The server learns the rabbit's Nostr key
+  (the one of its Warren); the relays see the time of the rings, never the text. See
+  [Messages](messages.md#the-doorbell).
+- **Birthdays at the right time**: the rabbit waits to be on time before it sings, and follows
+  the clock even if it changes later; it no longer sings at a wrong time. See
+  [Birthdays](anniversaires.md#singing-times).
+- **Texts said one after the other**: the texts the rabbit has the server say (a text of a
+  person of the Warren, the Say command of [MQTT](mqtt.md), the weather of elsewhere) go
+  through one queue: four at most wait for their turn (beyond, "Le lapin en dit déjà d'autres :
+  réessaie dans un moment."), a text that has waited for more than ten minutes is no longer
+  said, and the voice of a text is waited for five minutes instead of one (two for MQTT). MQTT
+  no longer refuses a text while another is said. See
+  [Messages](messages.md#the-texts-said-on-demand).
+- **Telegram**: `/radio` plays one of the radios of the NFC tags (two radios of the same name
+  come after their site); `/danse`, `/podcast` and `/radio` take a number or a name
+  (`/danse 2`, `/radio fip`). The help is the same as over Nostr. See
+  [Telegram](telegram.md#the-radio).
+- **Interface**: in French, the Messages row says « Inscrire » and « Inscrit sous le nom … »
+  instead of « Enrôler » and « Enrôlé ».
+- **Less memory**: the sounds of the messages are written to the card as they download, instead
+  of being kept in memory (up to 5 MiB), and an abandoned download leaves nothing behind. The
+  answers of Météo-France are read up to 256 KiB, without following a redirection (the token
+  stays with Météo-France).
+- **Message server ([nabz-voix](../../nabz-voix/README.en.md))**, for its administrator: the
+  doorbell ([nabz-voix](../../nabz-voix/README.en.md#the-doorbell)); `ws://` relays accepted at
+  home only; Nostr key file refused if others can read it, written in one go; one Nostr key per
+  rabbit; dependencies locked with their hashes. **To change in `config.yaml`**: `nostr.cle`
+  becomes `nostr.fichier_cle` (variable `NABZ_VOIX_FICHIER_CLE_NOSTR`); the old name, if
+  filled, stops the server from starting.
+
 ## 1.6.0
 
 **More accurate day to day.** A welcome that waits until you are through the door, the Warren with

@@ -83,19 +83,24 @@
     {% endif %}
 
     <h3>{{ lang.t("People allowed to write to the rabbit") }}</h3>
-    <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. Ears: /oreilles 4 12 (or /ears); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored.") }}</p>
+    <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. The rabbit answers: /aide lists its commands (ears, weather, dance…); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored. Tick the box of a person to let her also see the state of the rabbit (/etat), restart it and shut it down.") }}</p>
     <div class="scroll">
       <table class="table">
-        <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
+        <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th>{{ lang.t("Can restart and shut down the rabbit") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
         <tbody>
           {% for human in humans %}
           <tr>
             <td>{{ human.name }}</td>
             <td class="data">{{ human.npub }}</td>
+            <td><form action="/nabwarrend/settings" data-card-form data-action="set_admin">
+              <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+              <input type="hidden" name="id" value="{{ human.id }}">
+              <label class="switch"><input type="checkbox" name="admin" data-autosave{% if human.admin %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.blocktrans("%(name)s can restart and shut down the rabbit", [("name", human.name.as_str())]) }}</span></label>
+            </form></td>
             <td><button type="button" class="link-button" data-action="remove_human" data-id="{{ human.id }}" data-confirm="{{ lang.t("Remove this person?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
           </tr>
           {% else %}
-          <tr><td colspan="3" class="note">{{ lang.t("Nobody yet.") }}</td></tr>
+          <tr><td colspan="4" class="note">{{ lang.t("Nobody yet.") }}</td></tr>
           {% endfor %}
         </tbody>
       </table>

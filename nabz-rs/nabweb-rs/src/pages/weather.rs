@@ -6,7 +6,8 @@
 //! card receives `[{"value", "text"}]` and sends `value` back as the
 //! `location` field. Django put the Python `repr` of the place in `value`
 //! and turned it back into JSON by replacing quotes, which broke on some
-//! names; `value` is now the JSON of the place.
+//! names; `value` is now the JSON of the place. The search itself is shared
+//! with nabz (the crate `meteofrance`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,18 +17,15 @@ use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::{Map, Value, json};
+use meteofrance::{place_field, place_name};
+use serde_json::{Value, json};
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html, json_error, json_ok};
 use crate::auth::Session;
 use crate::db;
-use crate::http::json_limited;
 use crate::i18n::{Lang, to_language};
 
-/// Public token of the Météo-France application, the one of the library
-/// meteofrance-api 1.4.0 used by Django (`meteofrance_api/const.py`).
-const METEOFRANCE_TOKEN: &str = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__";
 const ANIMATIONS: [&str; 4] = ["weather_only", "rain_only", "weather_and_rain", "nothing"];
 const FORECAST_DAYS: [&str; 2] = ["today", "tomorrow"];
 const AIR_INDEXES: [&str; 2] = ["aqi", "pm25"];
@@ -43,34 +41,6 @@ fn or_empty(value: Option<String>) -> String {
 pub async fn ensure_weather(db: &Client) -> Result<(), AppError> {
     db::singleton(db, "nabweatherd_config").await?;
     Ok(())
-}
-
-/// A field of a place as text (absent or null: empty).
-fn place_field(place: &Map<String, Value>, field: &str) -> String {
-    match place.get(field) {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(text)) => text.clone(),
-        Some(other) => other.to_string(),
-    }
-}
-
-/// `str(Place)` of meteofrance-api: `Paris 14 - Île-de-France (75) - FR`,
-/// or `Montréal - Quebec - CA` out of France. None without name or country.
-pub fn place_name(place: &Map<String, Value>) -> Option<String> {
-    let name = place_field(place, "name");
-    let country = place_field(place, "country");
-    if name.is_empty() || country.is_empty() {
-        return None;
-    }
-    let admin = place_field(place, "admin");
-    Some(if country == "FR" {
-        format!(
-            "{name} - {admin} ({}) - {country}",
-            place_field(place, "admin2")
-        )
-    } else {
-        format!("{name} - {admin} - {country}")
-    })
 }
 
 struct WeatherConfig {
@@ -137,25 +107,14 @@ pub async fn weather_settings(
 
 /// `[{"value": <JSON of the place>, "text": <its name>}]`.
 async fn search_places(app: &App, search: &str) -> Result<Vec<Value>, String> {
-    let url = format!("{}/places", app.settings.meteofrance_url);
-    let response = app
-        .http
-        .get(url)
-        .query(&[("token", METEOFRANCE_TOKEN), ("q", search)])
-        .send()
+    let places = meteofrance::search_places(&app.http, &app.settings.meteofrance_url, search)
         .await
-        .map_err(|_| "Météo-France unreachable".to_owned())?;
-    if !response.status().is_success() {
-        return Err(format!("Météo-France: HTTP {}", response.status().as_u16()));
-    }
-    let places: Vec<Value> = json_limited(response)
-        .await
-        .map_err(|error| format!("Météo-France: {error}"))?;
+        .map_err(|error| error.to_string())?;
     Ok(places
-        .iter()
+        .into_iter()
         .filter_map(|place| {
-            let object = place.as_object()?;
-            Some(json!({"value": place.to_string(), "text": place_name(object)?}))
+            let text = place_name(&place)?;
+            Some(json!({"value": Value::Object(place).to_string(), "text": text}))
         })
         .collect())
 }
@@ -433,40 +392,12 @@ mod tests {
     use crate::http::tests::serve;
     use axum::routing::get;
 
-    fn object(value: Value) -> Map<String, Value> {
-        value.as_object().cloned().unwrap_or_default()
-    }
-
-    #[test]
-    fn place_names() {
-        let paris = object(
-            json!({"name": "Paris 14", "admin": "Île-de-France", "admin2": "75", "country": "FR"}),
-        );
-        assert_eq!(
-            place_name(&paris).as_deref(),
-            Some("Paris 14 - Île-de-France (75) - FR")
-        );
-        let montreal =
-            object(json!({"name": "Montréal", "admin": "Quebec", "admin2": null, "country": "CA"}));
-        assert_eq!(
-            place_name(&montreal).as_deref(),
-            Some("Montréal - Quebec - CA")
-        );
-        let lay =
-            object(json!({"name": "L'Haÿ-les-Roses", "admin": "Île-de-France", "country": "FR"}));
-        assert_eq!(
-            place_name(&lay).as_deref(),
-            Some("L'Haÿ-les-Roses - Île-de-France () - FR")
-        );
-        assert_eq!(place_name(&object(json!({"name": "x"}))), None);
-    }
-
     /// A fake Météo-France: answers the search for "lay".
     async fn fake_meteofrance() -> anyhow::Result<String> {
         let places = get(|Query(query): Query<HashMap<String, String>>| async move {
             assert_eq!(
                 query.get("token").map(String::as_str),
-                Some(METEOFRANCE_TOKEN)
+                Some(meteofrance::TOKEN)
             );
             axum::Json(json!([
                 {"insee": "94038", "name": "L'Haÿ-les-Roses", "lat": 48.78, "lon": 2.34,
@@ -476,6 +407,31 @@ mod tests {
         });
         let address = serve(axum::Router::new().route("/places", places)).await?;
         Ok(format!("http://{address}"))
+    }
+
+    /// A redirection of Météo-France is not followed: the token, in the
+    /// address, never goes to the address it names.
+    #[tokio::test]
+    async fn search_does_not_follow_redirections() -> anyhow::Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let visits = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&visits);
+        let elsewhere = get(move || async move {
+            counted.fetch_add(1, Ordering::SeqCst);
+            axum::Json(json!([]))
+        });
+        let elsewhere = serve(axum::Router::new().route("/places", elsewhere)).await?;
+        let moved = get(move || async move {
+            axum::response::Redirect::temporary(&format!("http://{elsewhere}/places"))
+        });
+        let meteofrance = format!(
+            "http://{}",
+            serve(axum::Router::new().route("/places", moved)).await?
+        );
+        let test = TestApp::new(|settings| settings.meteofrance_url = meteofrance)?;
+        assert!(search_places(&test.app, "lay").await.is_err());
+        assert_eq!(visits.load(Ordering::SeqCst), 0);
+        Ok(())
     }
 
     /// An animation NULL (a base of pynab) is no animation, as nabz reads

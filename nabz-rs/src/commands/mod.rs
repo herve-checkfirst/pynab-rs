@@ -1,0 +1,626 @@
+//! The commands of the rabbit, whatever the channel they come by: the
+//! Telegram bot (`crate::telegram`) and the private messages of the people
+//! allowed in the warren row (`crate::people`, Nostr). One list of commands,
+//! one parser, one way of doing each of them ([`Desk`]); each channel shows
+//! the answer its own way (Telegram: buttons; Nostr: a numbered list).
+//!
+//! The commands speak French: they are meant for the family of the rabbit's
+//! owner, so their texts are written here in French. Command names are
+//! French too (people type them).
+//!
+//! - [`desk`]: the conversations and what each command does;
+//! - [`world`]: the rabbit as the commands see it (a trait, and the real one);
+//! - [`health`]: the figures of `/etat`.
+
+pub mod desk;
+pub mod health;
+pub mod world;
+
+pub use desk::Desk;
+pub use world::World;
+
+use jiff::SignedDuration;
+
+use crate::voice::Tone;
+
+/// The channel a command comes by: what it offers, and how it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// The bot: buttons, one level (every account paired may do all).
+    Telegram,
+    /// The private messages of the people of the warren row: answers by
+    /// number or by « OUI », two levels (the box « Peut redémarrer et
+    /// éteindre le lapin » of each person).
+    Nostr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Start,
+    Help,
+    Health,
+    Message,
+    Ears,
+    Sleep,
+    WakeUp,
+    Taichi,
+    Mood,
+    Weather,
+    Dance,
+    Podcast,
+    Radio,
+    Reboot,
+    Shutdown,
+}
+
+/// A command as people see it: its French name, its description in the
+/// Telegram menu, its lines of the help (empty: on the line of the command
+/// before it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub command: Command,
+    pub name: &'static str,
+    pub menu: &'static str,
+    pub help: &'static str,
+}
+
+const fn entry(
+    command: Command,
+    name: &'static str,
+    menu: &'static str,
+    help: &'static str,
+) -> Entry {
+    Entry {
+        command,
+        name,
+        menu,
+        help,
+    }
+}
+
+impl Command {
+    /// Every command, in the order of the Telegram menu and of the help.
+    pub const ALL: [Entry; 15] = [
+        entry(
+            Command::Ears,
+            "oreilles",
+            "Les oreilles",
+            "/oreilles 4 12 : mes oreilles (0 à 16)",
+        ),
+        entry(
+            Command::Health,
+            "etat",
+            "État de santé du lapin",
+            "/etat : ma santé (mémoire, Wi-Fi, mises à jour…)",
+        ),
+        entry(
+            Command::Message,
+            "message",
+            "Faire dire un message à un lapin",
+            "/message texte : un message dit par un lapin, avec sa voix",
+        ),
+        entry(
+            Command::Sleep,
+            "dormir",
+            "Endormir le lapin",
+            "/dormir, /reveiller",
+        ),
+        entry(Command::WakeUp, "reveiller", "Réveiller le lapin", ""),
+        entry(Command::Taichi, "taichi", "Tai chi", "/taichi, /humeur"),
+        entry(Command::Mood, "humeur", "Une humeur au hasard", ""),
+        entry(
+            Command::Weather,
+            "meteo",
+            "La météo d'aujourd'hui et de demain",
+            "/meteo : je dis la météo d'aujourd'hui et de demain\n\
+             /meteo Moscou dimanche : je l'écris, pour une ville et un jour",
+        ),
+        entry(
+            Command::Dance,
+            "danse",
+            "Une de mes chorégraphies (page Chorégraphies)",
+            "/danse : une de mes chorégraphies (/danse 2, ou son titre)",
+        ),
+        entry(
+            Command::Podcast,
+            "podcast",
+            "Le dernier épisode d'un de mes podcasts",
+            "/podcast : le dernier épisode d'un de mes podcasts (/podcast 2)",
+        ),
+        entry(
+            Command::Radio,
+            "radio",
+            "Une radio de mes tags NFC",
+            "/radio : une des radios de mes tags NFC (/radio fip)",
+        ),
+        entry(
+            Command::Reboot,
+            "redemarrer",
+            "Redémarrer le lapin",
+            "/redemarrer, /eteindre",
+        ),
+        entry(Command::Shutdown, "eteindre", "Éteindre le lapin", ""),
+        entry(Command::Help, "aide", "Ce que je sais faire", ""),
+        entry(Command::Start, "start", "", ""),
+    ];
+
+    pub fn from_name(name: &str) -> Option<Command> {
+        // `/ears`: the English name of the warren row, kept since 1.4.
+        if name == "ears" {
+            return Some(Command::Ears);
+        }
+        Self::ALL
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.command)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|entry| entry.command == self)
+            .map_or("", |entry| entry.name)
+    }
+
+    /// Reserved, on Nostr, to the people who may reboot and shut down the
+    /// rabbit (Telegram has one level: every account may).
+    pub fn reserved(self) -> bool {
+        matches!(self, Command::Health | Command::Reboot | Command::Shutdown)
+    }
+
+    /// Does `channel` offer this command to a person (`admin`: who may
+    /// reboot and shut down the rabbit)?
+    pub fn offered(self, channel: Channel, admin: bool) -> bool {
+        match channel {
+            // The ears belong to the warren, which Telegram does not reach.
+            Channel::Telegram => self != Command::Ears,
+            Channel::Nostr => self != Command::Start && (admin || !self.reserved()),
+        }
+    }
+}
+
+/// A reboot or a shut-down, asked by `/redemarrer` or `/eteindre`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    Reboot,
+    Shutdown,
+}
+
+impl Power {
+    /// The power of a command, if it is one.
+    pub fn of(command: Command) -> Option<Power> {
+        match command {
+            Command::Reboot => Some(Power::Reboot),
+            Command::Shutdown => Some(Power::Shutdown),
+            _ => None,
+        }
+    }
+
+    pub fn command(self) -> Command {
+        match self {
+            Power::Reboot => Command::Reboot,
+            Power::Shutdown => Command::Shutdown,
+        }
+    }
+
+    /// The verb of the question and of the button (« Vraiment éteindre le
+    /// lapin ? »).
+    pub fn verb(self) -> &'static str {
+        match self {
+            Power::Reboot => "redémarrer",
+            Power::Shutdown => "éteindre",
+        }
+    }
+
+    /// What the question adds.
+    pub fn warning(self) -> &'static str {
+        match self {
+            Power::Reboot => "",
+            Power::Shutdown => {
+                "\nUne fois éteint, il faudra le débrancher et le rebrancher pour le rallumer."
+            }
+        }
+    }
+
+    /// The mode of nabd's `shutdown` packet.
+    pub fn nabd_mode(self) -> &'static str {
+        match self {
+            Power::Reboot => "reboot",
+            Power::Shutdown => "shutdown",
+        }
+    }
+
+    /// The answer once confirmed.
+    pub fn answer(self) -> &'static str {
+        match self {
+            Power::Reboot => "Le lapin redémarre, il revient dans 2 à 3 minutes.",
+            Power::Shutdown => "Le lapin s'éteint. Bonne nuit ! 💤",
+        }
+    }
+}
+
+/// What a text is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Parsed {
+    /// `/command@bot argument` (the argument may start on the next line).
+    Command(Command, String),
+    /// `/something` that is no command.
+    Unknown,
+    /// Anything else.
+    Text,
+}
+
+pub fn parse(text: &str) -> Parsed {
+    let Some(rest) = text.trim().strip_prefix('/') else {
+        return Parsed::Text;
+    };
+    let (head, argument) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let name = head.split('@').next().unwrap_or_default().to_lowercase();
+    if name.is_empty() {
+        return Parsed::Text;
+    }
+    match Command::from_name(&name) {
+        Some(command) => Parsed::Command(command, argument.trim().to_owned()),
+        None => Parsed::Unknown,
+    }
+}
+
+/// Ears: two positions, 0 to 16 (`/oreilles 4 12`).
+pub const MAX_EAR: u8 = 16;
+
+/// The positions of `/oreilles 4 12`; None for anything else.
+pub fn ears(argument: &str) -> Option<(u8, u8)> {
+    let mut words = argument.split_whitespace();
+    let left: u8 = words.next()?.parse().ok()?;
+    let right: u8 = words.next()?.parse().ok()?;
+    (words.next().is_none() && left <= MAX_EAR && right <= MAX_EAR).then_some((left, right))
+}
+
+/// The longest text said aloud (characters); beyond, cut.
+pub const MAX_SPOKEN: usize = 280;
+
+/// A person's text as it is said aloud: without control characters, cut
+/// at [`MAX_SPOKEN`]; None if nothing is left to say.
+pub fn spoken(text: &str) -> Option<String> {
+    let said: String = text
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_SPOKEN)
+        .collect();
+    (!said.trim().is_empty()).then_some(said)
+}
+
+/// The help: the commands a person may use on `channel`, in the words of
+/// the rabbit `name` ([`Command::ALL`], the same lines on every channel).
+pub fn help(channel: Channel, name: &str, admin: bool) -> String {
+    let mut help = match channel {
+        Channel::Telegram => format!("Je suis {name}. Choisis ci-dessous, ou tape une commande :"),
+        Channel::Nostr => format!("Je suis {name}. Écris-moi une commande :"),
+    };
+    for entry in Command::ALL
+        .iter()
+        .filter(|entry| !entry.help.is_empty() && entry.command.offered(channel, admin))
+    {
+        help.push('\n');
+        help.push_str(entry.help);
+    }
+    if channel == Channel::Nostr {
+        help.push_str(
+            "\nTout autre texte : un clin d'œil, puis je le lis à voix haute si la case \
+             « Les lire à voix haute » de la ligne Garenne est cochée.",
+        );
+    }
+    help
+}
+
+/// Who should say a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recipient {
+    All,
+    Rabbit(i64),
+    Cancel,
+}
+
+/// What a person may choose in an answer (a button on Telegram, a number
+/// on Nostr), or ask with a command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Command(Command),
+    Recipient(Recipient),
+    /// `None`: the answer is "no".
+    Confirm(Option<Power>),
+    /// How the message is said; `None`: cancelled.
+    Tone(Option<Tone>),
+    /// A saved choreography to play (its name).
+    Dance(String),
+    /// The episode of a podcast to play (its feed id).
+    Podcast(i32),
+    /// A radio to play (the uid of its tag).
+    Radio(String),
+}
+
+/// A choice of an answer: its label, and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub action: Action,
+}
+
+/// What an answer offers beyond its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choices {
+    None,
+    /// The menu of the commands (Telegram: its buttons; Nostr: nothing,
+    /// the help lists them).
+    Menu,
+    /// Rows of choices (Telegram: a row of buttons each; Nostr: numbered).
+    List(Vec<Vec<Choice>>),
+    /// A yes or no for this reboot or shut-down (Telegram: two buttons;
+    /// Nostr: « Réponds OUI »).
+    Confirm(Power),
+}
+
+/// The answer to a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    pub choices: Choices,
+}
+
+impl Reply {
+    pub fn text(text: impl Into<String>) -> Reply {
+        Reply {
+            text: text.into(),
+            choices: Choices::None,
+        }
+    }
+
+    pub fn with(text: impl Into<String>, choices: Choices) -> Reply {
+        Reply {
+            text: text.into(),
+            choices,
+        }
+    }
+
+    /// The text of the answer on Nostr: the choices numbered after it.
+    pub fn nostr_text(&self) -> String {
+        match &self.choices {
+            Choices::None | Choices::Menu => self.text.clone(),
+            Choices::Confirm(_) => format!(
+                "{}\nRéponds OUI dans les {} minutes pour confirmer.",
+                self.text,
+                CONFIRM_VALIDITY.as_mins()
+            ),
+            Choices::List(rows) => {
+                let mut text = self.text.clone();
+                for (number, choice) in rows.iter().flatten().enumerate() {
+                    text.push_str(&format!("\n{}. {}", number + 1, choice.label));
+                }
+                text.push_str("\nRéponds par le numéro de ton choix.");
+                text
+            }
+        }
+    }
+}
+
+/// One choice a row: for each item, its label (the first 40 characters)
+/// and its action.
+fn rows<T>(items: &[T], choice: impl Fn(&T) -> (&str, Action)) -> Vec<Vec<Choice>> {
+    items
+        .iter()
+        .map(|item| {
+            let (label, action) = choice(item);
+            vec![Choice {
+                label: label.chars().take(40).collect(),
+                action,
+            }]
+        })
+        .collect()
+}
+
+/// The saved choreographies: (name, title), one per row.
+pub fn dance_choices(saved: &[(String, String)]) -> Vec<Vec<Choice>> {
+    rows(saved, |(name, title)| {
+        (title.as_str(), Action::Dance(name.clone()))
+    })
+}
+
+/// The podcasts with an episode: (feed id, name), one per row.
+pub fn podcast_choices(feeds: &[(i32, String)]) -> Vec<Vec<Choice>> {
+    rows(feeds, |(id, name)| (name.as_str(), Action::Podcast(*id)))
+}
+
+/// The radios of the tags, one per row.
+pub fn radio_choices(radios: &[crate::actions::Radio]) -> Vec<Vec<Choice>> {
+    rows(radios, |radio| {
+        (radio.label.as_str(), Action::Radio(radio.uid.clone()))
+    })
+}
+
+/// Who says the message: (id, name) of the rabbits, then all or cancel.
+pub fn recipient_choices(rabbits: &[(i64, String)]) -> Vec<Vec<Choice>> {
+    let mut rows = rows(rabbits, |(id, name)| {
+        (name.as_str(), Action::Recipient(Recipient::Rabbit(*id)))
+    });
+    rows.push(vec![
+        Choice {
+            label: "Tous les lapins".to_owned(),
+            action: Action::Recipient(Recipient::All),
+        },
+        Choice {
+            label: "Annuler".to_owned(),
+            action: Action::Recipient(Recipient::Cancel),
+        },
+    ]);
+    rows
+}
+
+/// The tones of the message, then cancel.
+pub fn tone_choices() -> Vec<Vec<Choice>> {
+    vec![
+        Tone::ALL
+            .iter()
+            .map(|tone| Choice {
+                label: tone_label(*tone).to_owned(),
+                action: Action::Tone(Some(*tone)),
+            })
+            .collect(),
+        vec![Choice {
+            label: "Annuler".to_owned(),
+            action: Action::Tone(None),
+        }],
+    ]
+}
+
+fn tone_label(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Normal => "🙂 Normal",
+        Tone::Enjoue => "😄 Enjoué",
+        Tone::Calme => "😌 Calme",
+    }
+}
+
+/// The tone in the confirmation, " (ton enjoué)"; nothing for the normal one.
+pub fn tone_mention(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Normal => "",
+        Tone::Enjoue => " (ton enjoué)",
+        Tone::Calme => " (ton calme)",
+    }
+}
+
+/// A message waits this long for its recipient (then its tone), a list for
+/// the number of a choice (Nostr)…
+pub const PENDING_VALIDITY: SignedDuration = SignedDuration::from_mins(10);
+/// … a reboot or a shut-down for its « oui ».
+pub const CONFIRM_VALIDITY: SignedDuration = SignedDuration::from_mins(2);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_and_arguments() {
+        assert_eq!(
+            parse("/message Bonne nuit !"),
+            Parsed::Command(Command::Message, "Bonne nuit !".to_owned())
+        );
+        assert_eq!(
+            parse("/etat@NabzBot"),
+            Parsed::Command(Command::Health, String::new())
+        );
+        assert_eq!(
+            parse("  /DANSE  Fête du lapin "),
+            Parsed::Command(Command::Dance, "Fête du lapin".to_owned())
+        );
+        assert_eq!(
+            parse("/message\nBonjour mamie"),
+            Parsed::Command(Command::Message, "Bonjour mamie".to_owned())
+        );
+        assert_eq!(
+            parse("/ears 0 16"),
+            Parsed::Command(Command::Ears, "0 16".to_owned())
+        );
+    }
+
+    #[test]
+    fn unknown_commands_and_texts() {
+        assert_eq!(parse("/rm -rf"), Parsed::Unknown);
+        assert_eq!(parse("/xyz"), Parsed::Unknown);
+        assert_eq!(parse("coucou /etat"), Parsed::Text);
+        assert_eq!(parse("/"), Parsed::Text);
+        assert_eq!(parse("/ bonjour"), Parsed::Text);
+        assert_eq!(parse(""), Parsed::Text);
+    }
+
+    #[test]
+    fn positions_of_the_ears() {
+        assert_eq!(ears("4 12"), Some((4, 12)));
+        assert_eq!(ears(" 0   16 "), Some((0, 16)));
+        assert_eq!(ears("4 17"), None);
+        assert_eq!(ears("4"), None);
+        assert_eq!(ears("4 5 6"), None);
+        assert_eq!(ears("-1 3"), None);
+        assert_eq!(ears(""), None);
+    }
+
+    #[test]
+    fn texts_said_aloud() {
+        assert_eq!(
+            spoken("Coucou\nle lapin").as_deref(),
+            Some("Coucou le lapin")
+        );
+        let long = "a".repeat(MAX_SPOKEN + 10);
+        assert_eq!(spoken(&long), Some("a".repeat(MAX_SPOKEN)));
+        assert_eq!(spoken(" \n\t "), None);
+    }
+
+    #[test]
+    fn two_levels_on_nostr_one_on_telegram() {
+        for command in [Command::Health, Command::Reboot, Command::Shutdown] {
+            assert!(command.offered(Channel::Telegram, false), "{command:?}");
+            assert!(!command.offered(Channel::Nostr, false), "{command:?}");
+            assert!(command.offered(Channel::Nostr, true), "{command:?}");
+        }
+        assert!(!Command::Ears.offered(Channel::Telegram, true));
+        assert!(Command::Ears.offered(Channel::Nostr, false));
+        assert!(!Command::Start.offered(Channel::Nostr, true));
+        assert!(Command::Radio.offered(Channel::Telegram, true));
+        assert!(Command::Radio.offered(Channel::Nostr, false));
+    }
+
+    #[test]
+    fn help_follows_the_level() {
+        let family = help(Channel::Nostr, "Nabz", false);
+        let admin = help(Channel::Nostr, "Nabz", true);
+        assert!(family.contains("/oreilles") && family.contains("/radio"));
+        assert!(!family.contains("/eteindre") && !family.contains("/etat"));
+        assert!(admin.contains("/eteindre") && admin.contains("/etat"));
+        let telegram = help(Channel::Telegram, "Nabz", true);
+        assert!(telegram.contains("/radio") && !telegram.contains("/oreilles"));
+        // The same lines on both channels, the ears aside.
+        let common = |help: &str| -> Vec<String> {
+            help.lines()
+                .skip(1)
+                .filter(|line| line.starts_with('/') && !line.starts_with("/oreilles"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(common(&telegram), common(&admin));
+        assert!(admin.contains("/danse 2") && admin.contains("/radio fip"));
+    }
+
+    #[test]
+    fn every_command_named_once() {
+        for entry in Command::ALL {
+            assert_eq!(Command::from_name(entry.name), Some(entry.command));
+            assert_eq!(entry.command.name(), entry.name);
+        }
+        for power in [Power::Reboot, Power::Shutdown] {
+            assert_eq!(Power::of(power.command()), Some(power));
+        }
+        assert_eq!(Power::of(Command::Taichi), None);
+    }
+
+    #[test]
+    fn choices_numbered_on_nostr() {
+        let reply = Reply::with(
+            "Quel podcast ?",
+            Choices::List(podcast_choices(&[
+                (3, "Pompon".to_owned()),
+                (4, "Lune".to_owned()),
+            ])),
+        );
+        assert_eq!(
+            reply.nostr_text(),
+            "Quel podcast ?\n1. Pompon\n2. Lune\nRéponds par le numéro de ton choix."
+        );
+        let confirm = Reply::with("Vraiment ?", Choices::Confirm(Power::Reboot));
+        assert!(
+            confirm
+                .nostr_text()
+                .ends_with("Réponds OUI dans les 2 minutes pour confirmer.")
+        );
+    }
+}

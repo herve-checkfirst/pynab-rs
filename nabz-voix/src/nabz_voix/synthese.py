@@ -11,6 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from .base import TON_DEFAUT, Base
+from .nostr import Sonnette
 
 log = logging.getLogger(__name__)
 PURGE_PERIODE_S = 3600
@@ -84,7 +85,11 @@ class Synthetiseur:
 
 
 class Travailleur(threading.Thread):
-    """Prend les messages en attente un par un et les synthétise."""
+    """Prend les messages en attente un par un et les synthétise.
+
+    `sonnette` (facultative) : prévenue de chaque message prêt, sans jamais faire attendre la
+    synthèse (nostr.Sonnette).
+    """
 
     daemon = True
 
@@ -95,6 +100,7 @@ class Travailleur(threading.Thread):
         duree_vie: timedelta,
         pause_s: float = 2.0,
         reprise_s: float = REPRISE_S,
+        sonnette: Sonnette | None = None,
     ):
         super().__init__(name="synthese")
         self.base = base
@@ -102,6 +108,7 @@ class Travailleur(threading.Thread):
         self.duree_vie = duree_vie
         self.pause_s = pause_s
         self.reprise_s = reprise_s
+        self.sonnette = sonnette
         self.derniere_purge = 0.0
         self.en_erreur = False
 
@@ -131,7 +138,17 @@ class Travailleur(threading.Thread):
             duree,
             time.monotonic() - debut,
         )
+        self.sonner(message_id)
         return True
+
+    def sonner(self, message_id: int) -> None:
+        """Prévient les lapins qu'attend ce message prêt ; une erreur n'arrête pas la synthèse."""
+        if self.sonnette is None:
+            return
+        try:
+            self.sonnette.sonner(self.base.cles_a_prevenir(message_id))
+        except Exception:
+            log.exception("sonnette du message %s impossible", message_id)
 
     def purger_si_besoin(self) -> None:
         """Une fois par heure : supprime les messages trop vieux."""

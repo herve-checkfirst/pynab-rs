@@ -1,129 +1,24 @@
-//! Commands of the Telegram bot: parsing, menu, pairing codes, buttons
-//! (no I/O).
+//! The Telegram side of the commands (`crate::commands`): the menu, the
+//! buttons and their data, the pairing codes (no I/O).
 //!
-//! The bot speaks French: it is meant for the family of the rabbit's owner,
-//! so its texts are written here in French. Command names are French too
-//! (users type them); callback data of the buttons, internal, is English.
+//! The callback data of the buttons, internal, is English; the texts are
+//! French, as those of the commands.
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 
 use super::api::Buttons;
+use crate::commands::{Action, Channel, Choice, Choices, Command, Power, Recipient};
 use crate::voice::Tone;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
-    Start,
-    Help,
-    Health,
-    Message,
-    Sleep,
-    WakeUp,
-    Taichi,
-    Mood,
-    Weather,
-    Dance,
-    Podcast,
-    Reboot,
-    Shutdown,
-}
-
-impl Command {
-    /// Every command, with its French name and the description of the menu.
-    pub const ALL: [(Command, &'static str, &'static str); 13] = [
-        (Command::Health, "etat", "État de santé du lapin"),
-        (
-            Command::Message,
-            "message",
-            "Faire dire un message à un lapin",
-        ),
-        (Command::Sleep, "dormir", "Endormir le lapin"),
-        (Command::WakeUp, "reveiller", "Réveiller le lapin"),
-        (Command::Taichi, "taichi", "Tai chi"),
-        (Command::Mood, "humeur", "Une humeur au hasard"),
-        (
-            Command::Weather,
-            "meteo",
-            "La météo d'aujourd'hui et de demain",
-        ),
-        (
-            Command::Dance,
-            "danse",
-            "Une de mes chorégraphies (page Chorégraphies)",
-        ),
-        (
-            Command::Podcast,
-            "podcast",
-            "Le dernier épisode d'un de mes podcasts",
-        ),
-        (Command::Reboot, "redemarrer", "Redémarrer le lapin"),
-        (Command::Shutdown, "eteindre", "Éteindre le lapin"),
-        (Command::Help, "aide", "Ce que je sais faire"),
-        (Command::Start, "start", ""),
-    ];
-
-    pub fn from_name(name: &str) -> Option<Command> {
-        Self::ALL
-            .iter()
-            .find(|(_, known, _)| *known == name)
-            .map(|(command, _, _)| *command)
-    }
-
-    pub fn name(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(command, _, _)| *command == self)
-            .map_or("", |(_, name, _)| name)
-    }
-
-    /// Menu of Telegram (setMyCommands): every command but /start.
-    pub fn menu() -> Vec<(&'static str, &'static str)> {
-        Self::ALL
-            .iter()
-            .filter(|(command, _, _)| *command != Command::Start)
-            .map(|(_, name, description)| (*name, *description))
-            .collect()
-    }
-
-    /// Reboot or shut-down: words of the bot and mode of nabd.
-    pub fn power(self) -> Option<Power> {
-        match self {
-            Command::Shutdown => Some(Power {
-                verb: "éteindre",
-                nabd_mode: "shutdown",
-                warning: "\nUne fois éteint, il faudra le débrancher et le rebrancher pour le rallumer.",
-                answer: "Le lapin s'éteint. Bonne nuit ! 💤",
-            }),
-            Command::Reboot => Some(Power {
-                verb: "redémarrer",
-                nabd_mode: "reboot",
-                warning: "",
-                answer: "Le lapin redémarre, il revient dans 2 à 3 minutes.",
-            }),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Power {
-    pub verb: &'static str,
-    pub nabd_mode: &'static str,
-    pub warning: &'static str,
-    pub answer: &'static str,
-}
-
-pub const HELP: &str = "Je suis {name}. Choisis ci-dessous, ou tape une commande :\n\
-    /etat : santé du lapin (mémoire, Wi-Fi, mises à jour…)\n\
-    /message texte : le faire dire, avec sa voix, à un lapin\n\
-    /dormir, /reveiller\n\
-    /taichi, /humeur\n\
-    /meteo : la météo d'aujourd'hui et de demain, dite par le lapin\n\
-    /danse : une des chorégraphies composées dans la page Chorégraphies\n\
-    /podcast : le dernier épisode d'un des podcasts de la ligne Podcasts\n\
-    /redemarrer, /eteindre";
-
-pub fn help(name: &str) -> String {
-    HELP.replace("{name}", name)
+/// Menu of Telegram (setMyCommands): every command it offers but /start.
+pub fn menu() -> Vec<(&'static str, &'static str)> {
+    Command::ALL
+        .iter()
+        .filter(|entry| {
+            entry.command != Command::Start && entry.command.offered(Channel::Telegram, true)
+        })
+        .map(|entry| (entry.name, entry.menu))
+        .collect()
 }
 
 /// Inline buttons of the menu.
@@ -151,6 +46,7 @@ pub fn menu_buttons() -> Buttons {
         row(&[
             ("🌦 Météo", Command::Weather),
             ("🎧 Podcast", Command::Podcast),
+            ("📻 Radio", Command::Radio),
         ]),
         row(&[
             ("🔄 Redémarrer", Command::Reboot),
@@ -159,44 +55,16 @@ pub fn menu_buttons() -> Buttons {
     ]
 }
 
-/// `/command@bot argument` (the argument may start on the next line).
-/// Plain text and unknown commands give `(None, text)`.
-pub fn parse(text: &str) -> (Option<Command>, String) {
-    let text = text.trim();
-    let Some(rest) = text.strip_prefix('/') else {
-        return (None, text.to_owned());
-    };
-    let (head, argument) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    let name = head.split('@').next().unwrap_or_default().to_lowercase();
-    match Command::from_name(&name) {
-        Some(command) => (Some(command), argument.trim().to_owned()),
-        None => (None, text.to_owned()),
-    }
-}
-
 // ---------- Buttons ----------
 
-/// Who should say a message (callback data `to:…`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recipient {
-    All,
-    Rabbit(i64),
-    Cancel,
-}
+/// Data of a pressed button: an action of the commands.
+pub type Callback = Action;
 
-/// Data of a pressed button.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Callback {
-    Command(Command),
-    Recipient(Recipient),
-    /// `None`: the answer is "no".
-    Confirm(Option<Command>),
-    /// How the message is said (`tone:…`); `None`: cancelled.
-    Tone(Option<Tone>),
-    /// A saved choreography to play (`chor:<name>`).
-    Dance(String),
-    /// The episode of a podcast to play (`pod:<feed id>`).
-    Podcast(i32),
+/// A uid of an NFC tag as the tags page keeps them (`d0:02:1a`).
+fn tag_uid(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 40
+        && value.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
 }
 
 impl Callback {
@@ -217,84 +85,53 @@ impl Callback {
             "confirm" if value == "cancel" => Some(Callback::Confirm(None)),
             "chor" if nabchor::valid_name(value) => Some(Callback::Dance(value.to_owned())),
             "pod" => value.parse().ok().map(Callback::Podcast),
+            "radio" if tag_uid(value) => Some(Callback::Radio(value.to_owned())),
             "confirm" => Command::from_name(value)
-                .filter(|command| command.power().is_some())
-                .map(|command| Callback::Confirm(Some(command))),
+                .and_then(Power::of)
+                .map(|power| Callback::Confirm(Some(power))),
             _ => None,
+        }
+    }
+
+    /// The data of its button (read back by [`Callback::parse`]).
+    pub fn data(&self) -> String {
+        match self {
+            Callback::Command(command) => format!("cmd:{}", command.name()),
+            Callback::Recipient(Recipient::All) => "to:all".to_owned(),
+            Callback::Recipient(Recipient::Cancel) => "to:cancel".to_owned(),
+            Callback::Recipient(Recipient::Rabbit(id)) => format!("to:{id}"),
+            Callback::Tone(None) => "tone:cancel".to_owned(),
+            Callback::Tone(Some(tone)) => format!("tone:{}", tone.as_str()),
+            Callback::Confirm(None) => "confirm:cancel".to_owned(),
+            Callback::Confirm(Some(power)) => format!("confirm:{}", power.command().name()),
+            Callback::Dance(name) => format!("chor:{name}"),
+            Callback::Podcast(id) => format!("pod:{id}"),
+            Callback::Radio(uid) => format!("radio:{uid}"),
         }
     }
 }
 
-/// Buttons of the saved choreographies: (name, title), one per row.
-pub fn dance_buttons(saved: &[(String, String)]) -> Buttons {
-    saved
-        .iter()
-        .map(|(name, title)| vec![(title.chars().take(40).collect(), format!("chor:{name}"))])
-        .collect()
-}
-
-/// Buttons of the podcasts with an episode: (feed id, name), one per row.
-pub fn podcast_buttons(feeds: &[(i32, String)]) -> Buttons {
-    feeds
-        .iter()
-        .map(|(id, name)| vec![(name.chars().take(40).collect(), format!("pod:{id}"))])
-        .collect()
-}
-
-/// Buttons to choose who says the message: (id, name) of the rabbits.
-pub fn recipient_buttons(rabbits: &[(i64, String)]) -> Buttons {
-    let mut rows: Buttons = rabbits
-        .iter()
-        .map(|(id, name)| vec![(name.chars().take(40).collect(), format!("to:{id}"))])
-        .collect();
-    rows.push(vec![
-        ("Tous les lapins".to_owned(), "to:all".to_owned()),
-        ("Annuler".to_owned(), "to:cancel".to_owned()),
-    ]);
-    rows
-}
-
-/// Buttons to choose the tone of the message, then send it.
-pub fn tone_buttons() -> Buttons {
-    vec![
-        Tone::ALL
+/// The buttons of an answer.
+pub fn buttons(choices: &Choices) -> Buttons {
+    match choices {
+        Choices::None => Vec::new(),
+        Choices::Menu => menu_buttons(),
+        Choices::List(rows) => rows
             .iter()
-            .map(|tone| {
-                (
-                    tone_button(*tone).to_owned(),
-                    format!("tone:{}", tone.as_str()),
-                )
+            .map(|row| {
+                row.iter()
+                    .map(|choice: &Choice| (choice.label.clone(), choice.action.data()))
+                    .collect()
             })
             .collect(),
-        vec![("Annuler".to_owned(), "tone:cancel".to_owned())],
-    ]
-}
-
-fn tone_button(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Normal => "🙂 Normal",
-        Tone::Enjoue => "😄 Enjoué",
-        Tone::Calme => "😌 Calme",
+        Choices::Confirm(power) => vec![vec![
+            (
+                format!("Oui, {}", power.verb()),
+                Callback::Confirm(Some(*power)).data(),
+            ),
+            ("Non".to_owned(), Callback::Confirm(None).data()),
+        ]],
     }
-}
-
-/// The tone in the confirmation, " (ton enjoué)"; nothing for the normal one.
-pub fn tone_mention(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Normal => "",
-        Tone::Enjoue => " (ton enjoué)",
-        Tone::Calme => " (ton calme)",
-    }
-}
-
-pub fn confirm_buttons(command: Command, power: Power) -> Buttons {
-    vec![vec![
-        (
-            format!("Oui, {}", power.verb),
-            format!("confirm:{}", command.name()),
-        ),
-        ("Non".to_owned(), "confirm:cancel".to_owned()),
-    ]]
 }
 
 // ---------- Pairing ----------
@@ -303,13 +140,6 @@ pub fn confirm_buttons(command: Command, power: Power) -> Buttons {
 pub const PAIRING_ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 /// Wrong codes tolerated per conversation, for the pending code.
 pub const PAIRING_MAX_FAILURES: u32 = 5;
-/// A message waits this long for its recipient, a confirmation for its "yes".
-pub fn pending_validity() -> SignedDuration {
-    SignedDuration::from_mins(10)
-}
-pub fn confirm_validity() -> SignedDuration {
-    SignedDuration::from_mins(2)
-}
 
 /// Code as typed or sent by a t.me link (with or without dash): `K7PM-Q3XD`.
 pub fn normalize_code(code: &str) -> String {
@@ -351,42 +181,18 @@ pub fn code_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn command_with_argument() {
-        assert_eq!(
-            parse("/message Bonne nuit !"),
-            (Some(Command::Message), "Bonne nuit !".to_owned())
-        );
-    }
-
-    #[test]
-    fn command_addressed_to_the_bot() {
-        assert_eq!(
-            parse("/etat@NabzBot"),
-            (Some(Command::Health), String::new())
-        );
-    }
-
-    #[test]
-    fn argument_on_the_next_line() {
-        assert_eq!(
-            parse("/message\nBonjour mamie"),
-            (Some(Command::Message), "Bonjour mamie".to_owned())
-        );
-    }
-
-    #[test]
-    fn plain_text_and_unknown_command() {
-        assert_eq!(parse("coucou"), (None, "coucou".to_owned()));
-        assert_eq!(parse("/rm -rf"), (None, "/rm -rf".to_owned()));
-    }
+    use crate::commands::{recipient_choices, tone_choices};
+    use jiff::SignedDuration;
 
     #[test]
     fn menu_has_every_command_but_start() {
-        let menu = Command::menu();
-        assert_eq!(menu.len(), 12);
-        assert!(menu.iter().all(|(name, _)| *name != "start"));
+        let menu = menu();
+        // 1.7: /radio; the ears (/oreilles) are the warren's, not offered here.
+        assert_eq!(menu.len(), 13);
+        assert!(
+            menu.iter()
+                .all(|(name, _)| *name != "start" && *name != "oreilles")
+        );
     }
 
     #[test]
@@ -405,7 +211,7 @@ mod tests {
         );
         assert_eq!(
             Callback::parse("confirm:eteindre"),
-            Some(Callback::Confirm(Some(Command::Shutdown)))
+            Some(Callback::Confirm(Some(Power::Shutdown)))
         );
         assert_eq!(
             Callback::parse("confirm:cancel"),
@@ -425,11 +231,50 @@ mod tests {
         assert_eq!(Callback::parse("confirm:taichi"), None);
         assert_eq!(Callback::parse("to:x"), None);
         assert_eq!(Callback::parse("nimporte"), None);
+        // 1.7: the radios, by the uid of their tag.
+        assert_eq!(
+            Callback::parse("radio:d0:02:1a"),
+            Some(Callback::Radio("d0:02:1a".to_owned()))
+        );
+        assert_eq!(Callback::parse("radio:../x"), None);
+        assert_eq!(Callback::parse("radio:"), None);
+    }
+
+    /// The data of every button is read back as the same action.
+    #[test]
+    fn callback_data_read_back() {
+        for action in [
+            Callback::Command(Command::Radio),
+            Callback::Recipient(Recipient::Rabbit(7)),
+            Callback::Recipient(Recipient::All),
+            Callback::Recipient(Recipient::Cancel),
+            Callback::Tone(None),
+            Callback::Tone(Some(Tone::Calme)),
+            Callback::Confirm(None),
+            Callback::Confirm(Some(Power::Reboot)),
+            Callback::Dance("fete".to_owned()),
+            Callback::Podcast(3),
+            Callback::Radio("d0:02".to_owned()),
+        ] {
+            assert_eq!(Callback::parse(&action.data()), Some(action.clone()));
+        }
+    }
+
+    #[test]
+    fn confirm_buttons_read_back() {
+        let rows = buttons(&Choices::Confirm(Power::Shutdown));
+        assert_eq!(
+            rows,
+            vec![vec![
+                ("Oui, éteindre".to_owned(), "confirm:eteindre".to_owned()),
+                ("Non".to_owned(), "confirm:cancel".to_owned()),
+            ]]
+        );
     }
 
     #[test]
     fn recipient_buttons_end_with_all_and_cancel() {
-        let rows = recipient_buttons(&[(2, "Nabz".to_owned())]);
+        let rows = buttons(&Choices::List(recipient_choices(&[(2, "Nabz".to_owned())])));
         assert_eq!(rows[0], vec![("Nabz".to_owned(), "to:2".to_owned())]);
         assert_eq!(rows[1][0].1, "to:all");
         assert_eq!(rows[1][1].1, "to:cancel");
@@ -437,7 +282,7 @@ mod tests {
 
     #[test]
     fn tone_buttons_offer_every_tone_then_cancel() {
-        let rows = tone_buttons();
+        let rows = buttons(&Choices::List(tone_choices()));
         let data: Vec<&str> = rows[0].iter().map(|(_, data)| data.as_str()).collect();
         assert_eq!(data, ["tone:normal", "tone:enjoue", "tone:calme"]);
         assert_eq!(rows[0][1].0, "😄 Enjoué");

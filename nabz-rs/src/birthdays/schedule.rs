@@ -91,20 +91,30 @@ pub fn next_performance(
     None
 }
 
-/// Decision at each wake-up: a saved performance that is due, and late by
-/// at most CATCH_UP_S, is kept so that it is played; otherwise the next one
-/// is computed. The saved date is reset after each performance, so a
-/// performance is never played twice.
+/// Decision at each wake-up: a saved performance that is due, late by at
+/// most CATCH_UP_S, and after the last one `played`, is kept so that it is
+/// played; otherwise the next one after `now` and `played` is computed. The
+/// saved date is reset after each performance, and `played` stays ahead of
+/// a clock set back after it: a performance is never played twice.
 pub fn due_or_next(
     saved: Option<(i64, Vec<String>)>,
     birthdays: &[Birthday],
     times: &[Time],
     now: i64,
+    played: Option<i64>,
     zone: &TimeZone,
 ) -> Option<(i64, Vec<String>)> {
+    let new = |when: i64| played.is_none_or(|played| when > played);
     match saved {
-        Some((when, names)) if when <= now && now - when <= CATCH_UP_S => Some((when, names)),
-        _ => next_performance(birthdays, times, now, zone),
+        Some((when, names)) if when <= now && now - when <= CATCH_UP_S && new(when) => {
+            Some((when, names))
+        }
+        _ => next_performance(
+            birthdays,
+            times,
+            played.map_or(now, |played| played.max(now)),
+            zone,
+        ),
     }
 }
 
@@ -200,12 +210,92 @@ mod tests {
         let when = at("2026-11-28", "09:00");
         let saved = Some((when, vec!["Léa".to_owned()]));
         assert_eq!(
-            due_or_next(saved.clone(), &lea(11, 28), &times, when + 600, &paris()),
+            due_or_next(
+                saved.clone(),
+                &lea(11, 28),
+                &times,
+                when + 600,
+                None,
+                &paris()
+            ),
             saved
         );
         // Too late: the next one (next year).
-        let late = due_or_next(saved, &lea(11, 28), &times, when + CATCH_UP_S + 1, &paris());
+        let late = due_or_next(
+            saved,
+            &lea(11, 28),
+            &times,
+            when + CATCH_UP_S + 1,
+            None,
+            &paris(),
+        );
         assert_eq!(late.map(|(at_, _)| at_), Some(at("2027-11-28", "09:00")));
+    }
+
+    /// The clock set back after a performance (NTP): not played again,
+    /// whether the saved date was reset or not; the next one comes.
+    #[test]
+    fn clock_set_back_after_a_performance() {
+        let times = parse_times("09:00, 19:00");
+        let when = at("2026-11-28", "09:00");
+        let back = when - 120;
+        let evening = Some((at("2026-11-28", "19:00"), vec!["Léa".to_owned()]));
+        assert_eq!(
+            due_or_next(None, &lea(11, 28), &times, back, Some(when), &paris()),
+            evening
+        );
+        let saved = Some((when, vec!["Léa".to_owned()]));
+        assert_eq!(
+            due_or_next(saved, &lea(11, 28), &times, when + 5, Some(when), &paris()),
+            evening
+        );
+        // Without the last performance, the clock set back would sing it twice.
+        assert_eq!(
+            due_or_next(None, &lea(11, 28), &times, back, None, &paris()).map(|(at_, _)| at_),
+            Some(when)
+        );
+    }
+
+    /// The clock set forward past a time: sung late within CATCH_UP_S (once:
+    /// then it is the last played), skipped beyond.
+    #[test]
+    fn clock_set_forward_past_a_time() {
+        let times = parse_times("09:00, 19:00");
+        let when = at("2026-11-28", "09:00");
+        let saved = Some((when, vec!["Léa".to_owned()]));
+        let late = when + CATCH_UP_S / 2;
+        assert_eq!(
+            due_or_next(saved.clone(), &lea(11, 28), &times, late, None, &paris()),
+            saved
+        );
+        assert_eq!(
+            due_or_next(None, &lea(11, 28), &times, late, Some(when), &paris()).map(|(at_, _)| at_),
+            Some(at("2026-11-28", "19:00"))
+        );
+        let too_late = when + CATCH_UP_S + 60;
+        assert_eq!(
+            due_or_next(saved, &lea(11, 28), &times, too_late, None, &paris()).map(|(at_, _)| at_),
+            Some(at("2026-11-28", "19:00"))
+        );
+    }
+
+    /// "Sing now!" after a performance: a new date, sung.
+    #[test]
+    fn sing_now_after_a_performance() {
+        let when = at("2026-11-28", "09:00");
+        let now = when + 600;
+        let asked = Some((now - 1, vec!["Léa".to_owned()]));
+        assert_eq!(
+            due_or_next(
+                asked.clone(),
+                &lea(11, 28),
+                &parse_times("09:00"),
+                now,
+                Some(when),
+                &paris()
+            ),
+            asked
+        );
     }
 
     #[test]

@@ -11,11 +11,12 @@
 //! - [`identity`]: the key of the rabbit; [`profile`]: what it says of
 //!   itself (name, relays);
 //! - [`auth`]: the answer to a relay that asks the rabbit to prove its key
-//!   (NIP-42), with the key given by [`Hub::set_keys`].
+//!   (NIP-42), with the key given by [`Hub::set_keys`] (by `main.rs`, at
+//!   the start of nabz).
 //!
 //! The hub connects to the relays its clients ask (at most [`MAX_RELAYS`],
-//! the clients taken in the order of their names), and to none without a
-//! client. A relay gets the subscriptions and publications of the clients
+//! the clients taken in the order of their [`RANKS`]), and to none without
+//! a client. A relay gets the subscriptions and publications of the clients
 //! that asked it only, always the subscriptions first (a publication may
 //! wait for the answer of a subscription made before it). An event goes
 //! back to the client of its subscription only, if that subscription was
@@ -61,6 +62,22 @@ pub enum Incoming {
     Ready(String),
 }
 
+/// The clients of the hub, the first one first: beyond [`MAX_RELAYS`], the
+/// relays of a client come before those of the clients after it. The warren
+/// first (the relays its family shares); then the people (their messages)
+/// and the message server (its doorbell), still to come. A client not in this
+/// list comes after them, in the order of the names.
+const RANKS: [&str; 3] = ["warren", "people", "doorbell"];
+
+/// Where the client `name` comes among the clients ([`RANKS`]).
+fn rank(name: &str) -> (usize, &str) {
+    let place = RANKS
+        .iter()
+        .position(|ranked| *ranked == name)
+        .unwrap_or(RANKS.len());
+    (place, name)
+}
+
 /// The events waiting for a client (each up to [`MAX_MESSAGE`]): beyond,
 /// they are lost (and counted).
 const QUEUE: usize = 32;
@@ -80,7 +97,7 @@ struct Registered {
     lost: Arc<AtomicBool>,
 }
 
-/// The clients, in the order of their names.
+/// The clients, in the order of their [`rank`].
 type Clients = Vec<Registered>;
 
 /// A replaceable event of a client, sent again at each connection.
@@ -90,15 +107,17 @@ struct Replaceable {
     message: Arc<String>,
 }
 
-/// A publication of a client, for the relays it asked.
+/// A publication of a client, for the relays it asked (all of them, or
+/// those of `only`).
 #[derive(Clone)]
 struct Publication {
     name: &'static str,
     message: Arc<String>,
+    only: Option<Arc<[RelayUrl]>>,
 }
 
-/// A task stopped when dropped.
-struct Aborting(tokio::task::JoinHandle<()>);
+/// A task stopped when dropped (a connection, a task of a service).
+pub(crate) struct Aborting(pub(crate) tokio::task::JoinHandle<()>);
 
 impl Drop for Aborting {
     fn drop(&mut self) {
@@ -127,6 +146,13 @@ struct Links {
     generation: u64,
     /// The number of the last link (for the logs).
     number: usize,
+}
+
+/// Seconds since 1970: the dates of Nostr.
+pub(crate) fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -173,7 +199,7 @@ impl Hub {
         });
         self.0.clients.send_modify(|clients| {
             clients.retain(|client| client.name != name);
-            let at = clients.partition_point(|client| client.name < name);
+            let at = clients.partition_point(|client| rank(client.name) < rank(name));
             clients.insert(
                 at,
                 Registered {
@@ -204,6 +230,13 @@ impl Hub {
         self.0.keys.send_replace(Some(keys.clone()));
     }
 
+    /// The key of the rabbit given by [`Hub::set_keys`] (by `main.rs`, at the
+    /// start of nabz; None: its file could not be read), for the services
+    /// that sign or are addressed with it.
+    pub fn keys(&self) -> Option<Keys> {
+        self.0.keys.borrow().clone()
+    }
+
     /// The budget of costly checks, shared by the gates of every service.
     pub fn budget(&self) -> Budget {
         self.0.budget.clone()
@@ -218,8 +251,8 @@ impl Hub {
 
 impl Shared {
     /// Runs a link for each relay asked, and only for them: at most
-    /// [`MAX_RELAYS`], the clients taken in the order of their names (the
-    /// same relays whatever the order they started in).
+    /// [`MAX_RELAYS`], the clients taken in the order of their [`rank`]
+    /// (the same relays whatever the order they started in).
     fn sync_links(&self) {
         let mut wanted: Vec<RelayUrl> = Vec::new();
         let mut dropped = 0;
@@ -330,6 +363,17 @@ impl Client {
     /// Sends `event` to the relays of this service connected now (an
     /// ephemeral one is lost for a relay away).
     pub fn publish(&self, event: &Event) {
+        self.send(event, None);
+    }
+
+    /// Sends `event` to those of `relays` that this service asked and that
+    /// are connected now: the others never see it (an answer to a person
+    /// goes to her relays only).
+    pub fn publish_on(&self, event: &Event, relays: &[RelayUrl]) {
+        self.send(event, Some(relays.into()));
+    }
+
+    fn send(&self, event: &Event, only: Option<Arc<[RelayUrl]>>) {
         if !self.current() {
             return;
         }
@@ -338,6 +382,7 @@ impl Client {
         let _ = self.shared.publications.send(Publication {
             name: self.name,
             message,
+            only,
         });
     }
 
@@ -409,4 +454,4 @@ impl Drop for Client {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

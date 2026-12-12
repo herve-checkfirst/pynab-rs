@@ -7,6 +7,66 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.7.0
+
+**Le lapin répond.** Les personnes de la Garenne le commandent depuis leur application Nostr, la
+météo se demande pour n'importe quelle ville et n'importe quel jour, les messages arrivent
+quelques secondes après leur envoi, et les anniversaires sont chantés à l'heure.
+
+- **Commandes par Nostr** : les personnes autorisées dans la ligne Garenne commandent le lapin
+  depuis leur application Nostr, comme sur Telegram : `/aide`, `/oreilles`, `/meteo`,
+  `/dormir`, `/reveiller`, `/taichi`, `/humeur`, `/danse`, `/podcast`, `/radio`, `/message`. Le
+  lapin **répond** (NIP-17, ou NIP-04 à qui écrit depuis Damus) ; quand il propose une liste,
+  on répond par le numéro, une fois. Une case **Peut redémarrer et éteindre le lapin** sur
+  chaque personne ouvre aussi `/etat`, `/redemarrer` et `/eteindre`, confirmés par « OUI » dans
+  les deux minutes (tout autre texte reçoit « Réponds OUI ou NON. »). Une commande inconnue
+  reçoit une réponse au lieu d'être lue à voix haute ; un autre texte est lu comme avant, et le
+  premier de chaque personne reçoit « Je le dis à voix haute. /aide pour mes commandes. ». Une
+  personne fait dire cinq textes par heure au plus. Chaque réponse va aux seuls relais de sa
+  destinataire : les autres personnes ne voient pas à qui le lapin écrit. Les réponses sont en
+  français. Voir [Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin).
+- **La météo d'ailleurs, un jour donné** : `/meteo Moscou dimanche`, sur Telegram comme par
+  Nostr, répond par écrit « Moscou (Russie), dimanche 13 décembre : neige faible, de −8 à
+  −3 °C. », jusqu'à 9 jours à l'avance, puis le lapin la dit s'il est inscrit sur un serveur de
+  messages. Les grandes villes étrangères s'écrivent aussi en français (Londres, Pékin,
+  Moscou…) ; sans pays écrit, le lapin préfère une ville de son propre pays ; une ville introuvable
+  reçoit trois noms proches, et une ville qui existe dans plusieurs pays une ligne pour choisir
+  (« Ce n'est pas le bon ? /meteo Rome, États-Unis »). La réponse est dans la langue du lapin.
+  `/meteo` seul ne change pas. Voir [Telegram](telegram.md#la-météo-dailleurs-un-jour-donné-17).
+- **Messages dits tout de suite** : un serveur de messages qui a une **sonnette** prévient le
+  lapin dès qu'un message pour lui est prêt, par des relais Nostr ; le lapin le relève aussitôt
+  au lieu d'attendre la relève suivante. Rien à régler : le lapin s'en sert seul quand son
+  serveur la propose, la relève régulière reste le secours. Le serveur apprend la clé Nostr du
+  lapin (celle de sa Garenne) ; les relais voient l'heure des coups de sonnette, jamais le
+  texte. Voir [Messages](messages.md#la-sonnette).
+- **Anniversaires à la bonne heure** : le lapin attend d'être à l'heure avant de chanter, et
+  suit l'horloge même si elle change ensuite ; il ne chante plus à une mauvaise heure. Voir
+  [Anniversaires](anniversaires.md#les-heures-de-chant).
+- **Textes dits l'un après l'autre** : les textes que le lapin fait dire par le serveur (texte
+  d'une personne de la Garenne, commande Dire de [MQTT](mqtt.md), météo d'ailleurs) passent par
+  une seule file : quatre au plus attendent leur tour (au-delà, « Le lapin en dit déjà
+  d'autres : réessaie dans un moment. »), un texte qui attend depuis plus de dix minutes n'est
+  plus dit, et la voix d'un texte est attendue cinq minutes au lieu d'une (deux pour MQTT).
+  MQTT ne refuse plus un texte pendant qu'un autre est dit. Voir
+  [Messages](messages.md#les-textes-dits-sur-demande).
+- **Telegram** : `/radio` joue une des radios des tags NFC (deux radios du même nom sont
+  précédées de leur site) ; `/danse`, `/podcast` et `/radio` acceptent un numéro ou un nom
+  (`/danse 2`, `/radio fip`). L'aide est la même que par Nostr. Voir
+  [Telegram](telegram.md#la-radio).
+- **Interface** : la ligne Messages dit « Inscrire » et « Inscrit sous le nom … » au lieu
+  d'« Enrôler » et « Enrôlé ».
+- **Moins de mémoire** : les sons des messages sont écrits sur la carte au fil du
+  téléchargement, au lieu d'être gardés en mémoire (jusqu'à 5 Mio), et un téléchargement
+  abandonné ne laisse rien derrière lui. Les réponses de Météo-France sont lues jusqu'à 256 Kio,
+  sans suivre de redirection (le jeton reste chez Météo-France).
+- **Serveur de messages ([nabz-voix](../nabz-voix/README.md))**, pour son administrateur : la
+  sonnette ([nabz-voix](../nabz-voix/README.md#la-sonnette)) ; relais `ws://` acceptés seulement
+  à la maison ; fichier de clé Nostr refusé s'il est lisible par d'autres, écrit d'un coup ; une
+  clé Nostr par lapin ; dépendances verrouillées avec leurs empreintes. **À changer dans
+  `config.yaml`** : `nostr.cle` devient `nostr.fichier_cle` (variable
+  `NABZ_VOIX_FICHIER_CLE_NOSTR`) ; l'ancien nom, s'il est rempli, empêche le serveur de
+  démarrer.
+
 ## 1.6.0
 
 **Plus juste au quotidien.** Un accueil qui attend qu'on ait passé la porte, la Garenne avec les

@@ -3,7 +3,12 @@
 //! The rabbit polls the message server at the interval of its settings card,
 //! downloads the ready messages, says them and confirms the delivery. The
 //! card (nabweb-rs): "Check now" or a new interval reset `next_poll` and
-//! send SIGUSR1 to nabz (systemctl kill).
+//! send SIGUSR1 to nabz (systemctl kill). A server with a [`doorbell`]
+//! rings the rabbit as soon as a message is ready: it polls at once. The
+//! texts said on demand (MQTT, the people, the weather of elsewhere) wait
+//! their turn in the [`Speaker`].
+
+mod doorbell;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -12,11 +17,13 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio_postgres::Client;
+use zeroize::Zeroizing;
 
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
+use crate::nostr_hub::Hub;
 use crate::services::{data_path, expires_in, wait_or_reload};
 use crate::voice::{self, Enrolment};
 
@@ -75,10 +82,19 @@ async fn settings(db: &Client) -> Result<Settings> {
     })
 }
 
-pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<()>) -> Result<()> {
+pub async fn run(
+    db: Arc<Client>,
+    nabd: Arc<Nabd>,
+    hub: Hub,
+    mut reload: watch::Receiver<()>,
+) -> Result<()> {
     let http = voice::http_client()?;
+    let mut doorbell = doorbell::Follower::default();
+    let mut rings = doorbell::rings();
+    let mut last_poll = None;
     loop {
         let settings = settings(&db).await?;
+        doorbell.follow(&hub, &http, &settings.enrolment);
         let now = Timestamp::now();
         let Some(due) = poll_due(settings.enrolment.enrolled(), settings.next_poll, now) else {
             wait_or_reload(&mut reload, None).await?;
@@ -86,9 +102,17 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<(
         };
         if due > now {
             let wait = crate::services::time_until(due, now);
-            wait_or_reload(&mut reload, Some(wait)).await?;
-            continue;
+            tokio::select! {
+                reloaded = wait_or_reload(&mut reload, Some(wait)) => {
+                    reloaded?;
+                    continue;
+                }
+                () = doorbell::rung(&mut rings, last_poll) => {}
+            }
         }
+        // This poll answers the rings heard so far.
+        rings.mark_unchanged();
+        last_poll = Some(tokio::time::Instant::now());
         let error = poll(&db, &nabd, &http, &settings.enrolment).await;
         if let Some(error) = &error {
             tracing::warn!(%error, "message server");
@@ -189,34 +213,103 @@ async fn play(nabd: &Nabd, file: &str, minutes: i64) -> Result<()> {
 const SAID_MINUTES: i64 = 10;
 const SAID_KEEP: Duration = Duration::from_secs(SAID_MINUTES.unsigned_abs() * 60 + 60);
 
-/// Says `text` now with the voice of the message server (MQTT): an
-/// announcement for this rabbit, followed until it is ready (at most
-/// `wait`), downloaded with the received messages, played as one, then
-/// removed.
-pub async fn say_text(
-    db: &Client,
-    nabd: &Nabd,
-    http: &reqwest::Client,
-    text: &str,
-    wait: Duration,
-) -> Result<()> {
+/// How long a text said by the server may wait for its voice: a long text
+/// on a slow server takes minutes, behind the other texts of its queue.
+const SAY_WAIT: Duration = Duration::from_secs(5 * 60);
+/// The state of a text being said is read this often, and at each ring of
+/// the doorbell.
+const SAY_CHECK: Duration = Duration::from_secs(5);
+/// The texts waiting to be said ([`Speaker`]): beyond, a text is refused.
+pub const SAY_QUEUE: usize = 4;
+/// A text that waited longer than this for its turn is not said: so late,
+/// it would come out of the blue.
+const SAY_STALE: Duration = Duration::from_secs(10 * 60);
+
+/// A text waiting to be said, and when it was asked.
+#[derive(Debug)]
+struct Waiting {
+    text: Zeroizing<String>,
+    asked: tokio::time::Instant,
+}
+
+/// The texts to say with the voice of the message server (MQTT, the
+/// people of the warren row, the weather of elsewhere), one after the
+/// other: one queue for nabz, made by `main.rs` and said by the service
+/// [`speak`]. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct Speaker(mpsc::Sender<Waiting>);
+
+/// The other end of the [`Speaker`], for the service [`speak`] (started
+/// again, it takes it back).
+#[derive(Debug, Clone)]
+pub struct Texts(Arc<tokio::sync::Mutex<mpsc::Receiver<Waiting>>>);
+
+/// [`SAY_QUEUE`] texts already wait: this one is not said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Full;
+
+impl Speaker {
+    pub fn new() -> (Speaker, Texts) {
+        let (queue, texts) = mpsc::channel(SAY_QUEUE);
+        (
+            Speaker(queue),
+            Texts(Arc::new(tokio::sync::Mutex::new(texts))),
+        )
+    }
+
+    /// Has `text` said after the texts waiting (nothing of it in the logs).
+    pub fn say(&self, text: String) -> Result<(), Full> {
+        self.0
+            .try_send(Waiting {
+                text: Zeroizing::new(text),
+                asked: tokio::time::Instant::now(),
+            })
+            .map_err(|_| Full)
+    }
+}
+
+/// The service that says the texts of the [`Speaker`], one after the other.
+pub async fn speak(db: Arc<Client>, nabd: Arc<Nabd>, texts: Texts) -> Result<()> {
+    let http = voice::http_client()?;
+    let mut texts = texts.0.lock().await;
+    say_each(&mut texts, |text| {
+        let (db, nabd, http) = (Arc::clone(&db), Arc::clone(&nabd), http.clone());
+        async move { say_text(&db, &nabd, &http, &text).await }
+    })
+    .await;
+    anyhow::bail!("no more texts to say")
+}
+
+/// Says each text of `texts` with `say`, but those that waited longer than
+/// [`SAY_STALE`]; returns when every [`Speaker`] is gone.
+async fn say_each<F, Saying>(texts: &mut mpsc::Receiver<Waiting>, mut say: F)
+where
+    F: FnMut(Zeroizing<String>) -> Saying,
+    Saying: Future<Output = Result<()>>,
+{
+    while let Some(waiting) = texts.recv().await {
+        if waiting.asked.elapsed() > SAY_STALE {
+            tracing::info!("a text to say waited too long: not said");
+            continue;
+        }
+        if let Err(error) = say(waiting.text).await {
+            tracing::info!(error = format!("{error:#}"), "a text was not said");
+        }
+    }
+}
+
+/// Says `text` now with the voice of the message server: an announcement
+/// for this rabbit, followed until it is ready (at most [`SAY_WAIT`]),
+/// downloaded with the received messages, played as one, then removed.
+async fn say_text(db: &Client, nabd: &Nabd, http: &reqwest::Client, text: &str) -> Result<()> {
     let enrolment = crate::db::enrolment(db).await;
     anyhow::ensure!(
         enrolment.enrolled(),
         "the rabbit is not enrolled on a message server (Messages row)"
     );
+    let mut rings = doorbell::rings();
     let id = voice::announce(http, &enrolment, text).await?;
-    let deadline = tokio::time::Instant::now() + wait;
-    loop {
-        match voice::announcement_state(http, &enrolment, id).await? {
-            (voice::Synthesis::Ready, _) => break,
-            (voice::Synthesis::Failed, reason) => anyhow::bail!("synthesis failed: {reason}"),
-            (voice::Synthesis::Waiting, _) => {
-                anyhow::ensure!(tokio::time::Instant::now() < deadline, "synthesis too long");
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
+    wait_ready(http, &enrolment, id, SAY_WAIT, &mut rings).await?;
     let folder = data_path(RECEIVED_DIR);
     tokio::fs::create_dir_all(&folder).await?;
     let file = format!("annonce-{id}");
@@ -228,6 +321,34 @@ pub async fn say_text(
         let _ = tokio::fs::remove_file(path).await;
     });
     Ok(())
+}
+
+/// Waits until the announcement `id` is ready, at most `wait`: its state
+/// read every [`SAY_CHECK`], and at once at a ring of the doorbell.
+async fn wait_ready(
+    http: &reqwest::Client,
+    enrolment: &Enrolment,
+    id: i64,
+    wait: Duration,
+    rings: &mut watch::Receiver<()>,
+) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        // A ring during the reading below wakes the wait after it.
+        rings.mark_unchanged();
+        match voice::announcement_state(http, enrolment, id).await? {
+            (voice::Synthesis::Ready, _) => return Ok(()),
+            (voice::Synthesis::Failed, reason) => anyhow::bail!("synthesis failed: {reason}"),
+            (voice::Synthesis::Waiting, _) => {
+                let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                anyhow::ensure!(!left.is_zero(), "synthesis too long");
+                tokio::select! {
+                    () = tokio::time::sleep(SAY_CHECK.min(left)) => {}
+                    _ = rings.changed() => {}
+                }
+            }
+        }
+    }
 }
 
 /// The `message` packet of a received message: nabd plays the signature
@@ -272,6 +393,127 @@ pub fn remove_old_files(folder: &Path, now: SystemTime) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serves these JSON bodies, one per connection, in order; returns the
+    /// URL and the count of requests served.
+    async fn serve_states(
+        bodies: Vec<&'static str>,
+    ) -> Result<(String, Arc<std::sync::atomic::AtomicUsize>)> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let served = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&served);
+        tokio::spawn(async move {
+            for body in bodies.iter().cycle() {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut request = Vec::new();
+                let mut byte = [0; 1];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte).await {
+                        Ok(1) => request.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+                let _ = socket.shutdown().await;
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        Ok((url, served))
+    }
+
+    fn enrolment(url: &str) -> Enrolment {
+        Enrolment {
+            server_url: url.to_owned(),
+            token: "jeton".to_owned(),
+            rabbit_name: "Lapinou".to_owned(),
+        }
+    }
+
+    const WAITING: &str = r#"{"id": 3, "statut": "synthese", "ton": "normal"}"#;
+    const READY: &str = r#"{"id": 3, "statut": "pret", "ton": "normal"}"#;
+
+    /// A ring of the doorbell: the state is read again at once, not after
+    /// SAY_CHECK.
+    #[tokio::test]
+    async fn a_ring_wakes_the_text_being_said() -> Result<()> {
+        let (url, _) = serve_states(vec![WAITING, READY]).await?;
+        let (ring, mut rings) = watch::channel(());
+        let start = tokio::time::Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            ring.send_replace(());
+            // Kept until the end of the test: a sender gone is no ring.
+            std::future::pending::<()>().await;
+        });
+        let http = voice::http_client()?;
+        wait_ready(&http, &enrolment(&url), 3, SAY_WAIT, &mut rings).await?;
+        assert!(start.elapsed() < SAY_CHECK, "{:?}", start.elapsed());
+        Ok(())
+    }
+
+    /// The texts are said in their order, but those that waited too long
+    /// (the server slow, the queue full for minutes) are dropped; beyond
+    /// SAY_QUEUE waiting, a text is refused at once.
+    #[tokio::test(start_paused = true)]
+    async fn say_queue_drops_stale_texts() -> Result<()> {
+        let (speaker, texts) = Speaker::new();
+        speaker
+            .say("ancien".to_owned())
+            .map_err(|_| anyhow::anyhow!("full"))?;
+        tokio::time::advance(SAY_STALE + Duration::from_secs(1)).await;
+        for text in ["un", "deux", "trois"] {
+            speaker
+                .say(text.to_owned())
+                .map_err(|_| anyhow::anyhow!("full"))?;
+        }
+        assert_eq!(speaker.say("cinq".to_owned()), Err(Full));
+        drop(speaker);
+        let said = std::sync::Mutex::new(Vec::new());
+        let mut texts = texts.0.lock().await;
+        say_each(&mut texts, |text| {
+            if let Ok(mut said) = said.lock() {
+                said.push(text.to_string());
+            }
+            async { Ok(()) }
+        })
+        .await;
+        assert_eq!(
+            said.into_inner().unwrap_or_default(),
+            ["un", "deux", "trois"]
+        );
+        Ok(())
+    }
+
+    /// Without a ring, the state is read every SAY_CHECK until the end of
+    /// the wait (here shorter): then the text is not said.
+    #[tokio::test]
+    async fn without_a_ring_the_wait_is_bounded() -> Result<()> {
+        let (url, served) = serve_states(vec![WAITING]).await?;
+        let (_ring, mut rings) = watch::channel(());
+        let http = voice::http_client()?;
+        let start = tokio::time::Instant::now();
+        let result = wait_ready(
+            &http,
+            &enrolment(&url),
+            3,
+            Duration::from_secs(1),
+            &mut rings,
+        )
+        .await;
+        assert!(result.is_err_and(|error| error.to_string() == "synthesis too long"));
+        assert!(start.elapsed() >= Duration::from_secs(1));
+        // Read at the start and at the end of the wait.
+        assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 2);
+        Ok(())
+    }
 
     #[test]
     fn a_message_between_two_identical_breaths() {

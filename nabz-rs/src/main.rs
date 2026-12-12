@@ -7,19 +7,22 @@
 //! nabweb-rs, which writes the same PostgreSQL tables as pynab's Django
 //! interface did: the daemon reads and writes them, and speaks to nabd with
 //! the same JSON protocol. New in nabz: podcasts, MQTT, the welcome by
-//! phone (src/presence, which asks the Bluetooth daemon nabz-bt), and the
+//! phone (src/presence, which asks the Bluetooth daemon nabz-bt), the
 //! warren (src/warren: families of rabbits that move their ears together
-//! through Nostr relays).
+//! through Nostr relays), and the commands of the people allowed in its
+//! row (src/people, through Nostr; src/commands, shared with Telegram).
 
 mod actions;
 mod birthdays;
 mod choreographies;
+mod commands;
 mod db;
 mod http;
 mod messages;
 mod mqtt;
 mod nabd;
 mod nostr_hub;
+mod people;
 mod podcasts;
 mod presence;
 mod services;
@@ -28,6 +31,7 @@ mod telegram;
 mod testdb;
 mod voice;
 mod warren;
+mod weather_query;
 
 use std::io::IsTerminal;
 use std::sync::Arc;
@@ -92,9 +96,40 @@ struct Shared {
     nabd: Arc<nabd::Nabd>,
     state: watch::Receiver<Option<String>>,
     reload: watch::Receiver<()>,
-    /// The Nostr hub: shared by every service that speaks Nostr (the warren),
-    /// no connection until one asks for relays.
+    /// The Nostr hub: shared by every service that speaks Nostr (the warren,
+    /// the people, the doorbell of the messages), no connection until one
+    /// asks for relays.
     nostr: nostr_hub::Hub,
+    /// What the commands share (Telegram, Nostr): the texts to say (also
+    /// MQTT's), the questions to Météo-France, the ears asked of the warren.
+    commands: commands::world::Common,
+    /// The texts of `commands.speaker`, for the service that says them.
+    texts: messages::Texts,
+}
+
+impl Shared {
+    fn new(
+        db: Arc<tokio_postgres::Client>,
+        nabd: Arc<nabd::Nabd>,
+        state: watch::Receiver<Option<String>>,
+        reload: watch::Receiver<()>,
+        nostr: nostr_hub::Hub,
+    ) -> Result<Shared> {
+        let (speaker, texts) = messages::Speaker::new();
+        Ok(Shared {
+            db,
+            nabd,
+            state,
+            reload,
+            nostr,
+            commands: commands::world::Common {
+                speaker,
+                weather: Arc::new(weather_query::WeatherQueries::new()?),
+                ears: warren::AskedEars::new(),
+            },
+            texts,
+        })
+    }
 }
 
 /// Starts every service, each supervised: one that fails is started again
@@ -124,16 +159,25 @@ fn start_services(
         ));
     };
     start("telegram", |s| {
-        Box::pin(telegram::run(s.db, s.nabd, s.state, s.reload))
+        Box::pin(telegram::run(s.db, s.nabd, s.state, s.commands, s.reload))
     });
     start("MQTT", |s| {
-        Box::pin(mqtt::run(s.db, s.nabd, s.state, s.reload))
+        Box::pin(mqtt::run(
+            s.db,
+            s.nabd,
+            s.state,
+            s.commands.speaker,
+            s.reload,
+        ))
+    });
+    start("texts said", |s| {
+        Box::pin(messages::speak(s.db, s.nabd, s.texts))
     });
     start("podcasts", |s| {
         Box::pin(podcasts::run(s.db, s.nabd, s.reload))
     });
     start("messages", |s| {
-        Box::pin(messages::run(s.db, s.nabd, s.reload))
+        Box::pin(messages::run(s.db, s.nabd, s.nostr, s.reload))
     });
     start("birthdays", |s| {
         Box::pin(birthdays::run(s.db, s.nabd, s.reload))
@@ -158,7 +202,18 @@ fn start_services(
         Box::pin(services::mastodon::run(s.db, s.reload))
     });
     start("warren", |s| {
-        Box::pin(warren::run(s.db, s.nabd, s.nostr, s.reload))
+        Box::pin(warren::run(
+            s.db,
+            s.nabd,
+            s.nostr,
+            s.commands.ears,
+            s.reload,
+        ))
+    });
+    start("people", |s| {
+        Box::pin(people::run(
+            s.db, s.nabd, s.state, s.nostr, s.commands, s.reload,
+        ))
     });
     start("welcome by phone", |s| {
         Box::pin(presence::run(s.db, s.nabd, s.reload))
@@ -183,15 +238,21 @@ async fn run() -> Result<()> {
     let nabd = Arc::new(nabd);
     let (reload_sender, reload) = watch::channel(());
     tokio::spawn(services::clock::watch_synchronization());
+    let nostr = nostr_hub::Hub::new()?;
+    // The key of the rabbit, for the relays that ask it (NIP-42), whichever
+    // service speaks Nostr: the warren reads the same file. A file on the
+    // SD card (fsync when made): away from the loop.
+    let key = tokio::task::spawn_blocking(|| {
+        nostr_hub::identity::load_or_create(&services::data_path(nostr_hub::identity::KEY_DIR))
+    })
+    .await?;
+    match key {
+        Ok(keys) => nostr.set_keys(&keys),
+        Err(error) => tracing::warn!("nostr hub: no key ({error:#})"),
+    }
 
     let mut services = start_services(
-        Shared {
-            db,
-            nabd,
-            state: nabd_state,
-            reload,
-            nostr: nostr_hub::Hub::new()?,
-        },
+        Shared::new(db, nabd, nabd_state, reload, nostr)?,
         services::RESTART_PAUSE,
     );
     info!(
@@ -318,16 +379,10 @@ mod tests {
         tokio::spawn(reader.run());
         let (_reload_sender, reload) = watch::channel(());
         let mut services = start_services(
-            Shared {
-                db,
-                nabd: Arc::new(nabd),
-                state,
-                reload,
-                nostr: nostr_hub::Hub::new()?,
-            },
+            Shared::new(db, Arc::new(nabd), state, reload, nostr_hub::Hub::new()?)?,
             Duration::from_secs(3600),
         );
-        assert_eq!(services.len(), 16);
+        assert_eq!(services.len(), 18);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

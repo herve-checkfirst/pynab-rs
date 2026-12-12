@@ -17,7 +17,7 @@ comptes Telegram que vous avez associés, un par un, depuis l'interface web.
 - Un compte Telegram, sur le téléphone de chaque personne qui pilotera le lapin.
 - Le lapin connecté à Internet. Rien à ouvrir sur la box : c'est le lapin qui va chercher les
   messages chez Telegram, régulièrement.
-- Pour faire dire des messages : le lapin enrôlé sur un serveur de messages (voir
+- Pour faire dire des messages : le lapin inscrit sur un serveur de messages (voir
   [Messages](messages.md)). Les autres commandes marchent sans.
 
 ## Mise en place
@@ -47,8 +47,8 @@ jeton : … » avec la raison donnée par Telegram.
 Une fois le jeton accepté, la ligne affiche « Bot : @LapinDuSalonBot » et la liste des
 « Comptes associés », vide au départ : tant qu'aucun compte n'est associé, le résumé de la ligne
 dit « Aucun compte associé », et le haut de la ligne « Dernière étape : associez votre compte
-Telegram », avec le bouton **Associer un compte**. Le menu des commandes du bot est installé tout seul dans
-Telegram.
+Telegram », avec le bouton **Associer un compte**. Le menu des commandes du bot est installé
+tout seul dans Telegram.
 
 ### 3. Associer un compte
 
@@ -83,9 +83,10 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/reveiller` | Réveiller | Se réveille. |
 | `/taichi` | Tai chi | Fait son tai chi (ou la chorégraphie choisie pour le tai chi, voir [Chorégraphies](choregraphies.md)). |
 | `/humeur` | Humeur | Joue une humeur au hasard (avec la chorégraphie choisie pour les humeurs, s'il y en a une). |
-| `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain. |
+| `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain ; suivie d'une ville ou d'un jour, l'écrit pour ce jour (1.7). |
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
 | `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
+| `/radio` | Radio | Propose les radios des tags NFC, une par bouton ; le lapin joue celle choisie. |
 | `/redemarrer` | Redémarrer | Redémarre, après confirmation ; il revient dans 2 à 3 minutes. |
 | `/eteindre` | Éteindre | S'éteint, après confirmation. |
 | `/aide` | | Affiche l'aide et les boutons. |
@@ -116,6 +117,97 @@ Il faut qu'une ville soit choisie dans la ligne Météo de la page Services ; si
 « La météo n'est pas réglée : choisis une ville dans la ligne Météo de la page Services du
 lapin. »
 
+#### La météo d'ailleurs, un jour donné (1.7)
+
+`/meteo` suivi d'une ville, d'un jour, ou des deux, répond **par écrit, tout de suite**, avec la
+prévision de Météo-France pour ce jour : `/meteo Moscou dimanche` répond « Moscou (Russie),
+dimanche 13 décembre : neige faible, de −8 à −3 °C. » Si le lapin est inscrit sur un serveur de
+messages, il dit aussi la prévision à voix haute, un peu plus tard, à son tour dans la file des
+[textes dits sur demande](messages.md#les-textes-dits-sur-demande) (sans serveur, la réponse
+écrite seulement). `/meteo` seul ne change pas. La même commande marche par Nostr, pour les
+[personnes autorisées de la Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin).
+
+La demande s'écrit comme on parle : « quelle est la météo à Moscou dimanche », « la rochelle
+samedi », « New York le 14 ». Les mots qui ne sont ni une ville ni un jour (« quel temps
+fera-t-il », « à », « météo »…) sont laissés de côté ; l'article d'un nom de ville reste quand
+un mot de la ville le suit (« La Rochelle », « Le Mans »). Les questions simples en anglais
+marchent aussi (« weather in New York tomorrow »).
+
+| Écrit | Le jour |
+|---|---|
+| rien, « aujourd'hui », « today » | aujourd'hui |
+| « demain », « après-demain », « tomorrow » | demain, après-demain |
+| « lundi » … « dimanche », « monday » … « sunday » | le prochain, aujourd'hui compris (« samedi » écrit un samedi, c'est aujourd'hui) |
+| « samedi prochain », « next saturday » | celui d'après aujourd'hui |
+| « le 14 », « le 1er », « the 14th » | le prochain 14 du mois, aujourd'hui compris (le 14 du mois suivant une fois le 14 passé) |
+| « 14/12 », « 14 décembre », « december 14 », « 14/12/2027 » | cette date ; sans année, la plus proche, passée ou à venir (« 2 janvier » écrit fin décembre est celui de l'an prochain, « 30 décembre » écrit le 2 janvier celui qui vient de passer) |
+
+Un nombre seul n'est pas un jour : « Paris 14 » est l'arrondissement. Sans ville, c'est celle
+de la ligne Météo de la page Services.
+
+**Plusieurs lieux du même nom.** Météo-France donne souvent plusieurs lieux pour un nom, sans
+dire lequel est le plus grand. Le lieu choisi est, dans l'ordre :
+
+1. celui du pays écrit après la ville, s'il y en a un (voir plus bas) ;
+2. pour une grande ville étrangère écrite en français (« Londres », « Pékin », « Moscou »,
+   « Varsovie », « Le Cap »… une cinquantaine), la ville de Météo-France (London, Beijing…),
+   et non la première trouvée (Météo-France met d'abord un Londres d'Argentine, et Pekin en
+   Illinois) ;
+3. parmi les lieux dont le nom est celui écrit (accents et majuscules mis à part), celui du pays
+   du lapin (celui de la ville de la ligne Météo, la France sinon) : « Paris » est Paris, pas
+   celui du Texas, même pour un lapin réglé en anglais ;
+4. sinon le premier de Météo-France, et la réponse ajoute une ligne quand un lieu du même nom
+   existe dans un autre pays, par exemple pour « Rome » :
+
+```text
+Rome (Italie), lundi 14 décembre : …
+Ce n'est pas le bon ? /meteo Rome, États-Unis lundi
+```
+
+Les grandes villes dont le nom français est aussi celui d'un lieu de France (« Vienne »,
+« Venise », « Le Caire », « Cologne », « La Haye », « Berne ») restent celles de France ; la
+réponse propose l'autre (« Ce n'est pas le bon ? /meteo Vienne, Autriche »).
+
+Le pays s'écrit après la ville, avec ou sans virgule (« Londres, Royaume-Uni », « Londres
+Canada », « Londres au Royaume-Uni »), en français ou en anglais (« Angleterre », « UK », « USA »
+marchent aussi) ; « Congo » vaut pour les deux Congo, « RDC » pour celui de Kinshasa. Un pays où
+Météo-France ne trouve aucun lieu de ce nom est laissé de côté : « Atlanta Georgia » est la ville
+des États-Unis, et le pays affiché dit où est le lieu choisi.
+
+Hors de France, Météo-France nomme souvent les lieux en anglais ; la réponse garde le nom écrit,
+suivi de celui de Météo-France quand il est autre (« Aix-la-Chapelle (Aachen, Allemagne) ») ; une
+grande ville écrite en français garde son nom (« Londres (Royaume-Uni) »).
+
+**La langue.** La météo d'ailleurs répond dans la langue du lapin (celle de la rubrique Voix de
+la page Lapin : en anglais pour un lapin réglé en anglais, en français sinon) : les jours, les
+mois, le pays, le ciel et les messages ci-dessous. Les autres commandes répondent en français.
+
+Les réponses quand la prévision ne peut pas être donnée :
+
+- **plus de 9 jours plus tard** (ou au-delà de ce que Météo-France prévoit) : « Trop loin : la
+  météo n'est prévue que jusqu'au lundi 21 décembre. » ;
+- **un jour passé** : « C'est passé : je ne connais que les prévisions. » ;
+- **une date qui n'existe pas** (« 31/04 », « 29 février » d'une année qui n'en a pas) :
+  « Cette date n'existe pas. » ;
+- **pas de ville, et aucune choisie dans la ligne Météo** : « La météo n'est pas réglée :
+  choisis une ville dans la ligne Météo de la page Services du lapin, ou écris la ville après
+  /meteo. » ;
+- **un nom de plus de 80 caractères** : « Ce nom de ville est trop long. » ;
+- **une ville introuvable** : jusqu'à trois noms proches donnés par Météo-France, puis un
+  exemple avec le premier : « Je ne trouve pas « Mosco ». Peut-être : Moscow (Russie), Moscow
+  (États-Unis), Moscow Mills (États-Unis). Écris par exemple /meteo Moscow dimanche. » ; sans
+  nom proche : « Je ne trouve pas « Xyzzy » chez Météo-France. » ;
+- **Météo-France injoignable, ou occupée** : « Météo-France ne répond pas : réessaie dans un
+  moment. » ;
+- **une réponse de Météo-France inattendue** : « Météo-France a donné une réponse que je ne
+  comprends pas : réessaie plus tard. » ;
+- **plus de 10 demandes dans l'heure** : « Trop de demandes de météo : réessaie dans 12
+  minutes. »
+
+Les lieux trouvés (ou introuvables) sont gardés un jour ; au plus 10 demandes par heure partent
+chez Météo-France, pour tout le lapin. Une demande sans ville quand aucune n'est choisie dans
+la ligne Météo, ou pour un nom déjà connu introuvable, n'en compte aucune.
+
 ### Les podcasts
 
 `/podcast` (ou le bouton Podcast) répond « Quel podcast ? » avec un bouton par podcast qui a un
@@ -124,6 +216,22 @@ celui choisi, et le bot répond « C'est parti ! 🎧 ». Sans épisode, le bot 
 podcast dans la ligne Podcasts de la page Services (voir [Podcasts](podcasts.md)). Un podcast
 retiré depuis l'affichage des boutons donne « Ce podcast n'est plus suivi par le lapin. », un
 podcast sans épisode « Ce podcast n'a plus d'épisode. »
+
+### La radio
+
+`/radio` (ou le bouton Radio) répond « Quelle radio ? » avec un bouton par radio donnée à un tag
+dans la page [Tags NFC](tags-nfc.md), par le nom du fichier de son adresse (ou, à défaut, le nom
+du site) ; deux radios du même nom, ou un nom qui ne dit rien (`live`, `stream`…), sont
+précédées de leur site : « radio.example / live ». Le lapin la joue comme le tag, et le bot
+répond « En direct ! 📻 ». Sans radio, le bot dit d'en donner une à un tag ; une radio retirée
+depuis l'affichage des boutons donne « Cette radio n'existe plus. »
+
+### Choisir tout de suite
+
+`/danse`, `/podcast` et `/radio` acceptent aussi un numéro ou un nom : `/danse 2` joue la
+deuxième chorégraphie de la liste, `/radio fip` la radio nommée « fip » (majuscules ou non), ou, à
+défaut, la seule dont le nom contient « fip » (« fip-midfi »). Un nom qu'il ne trouve pas donne
+« Je ne trouve pas « … ». », suivi des boutons.
 
 ### Redémarrer et éteindre
 
@@ -140,7 +248,7 @@ rebranchant. Le bot le rappelle avant de demander confirmation.
 1. Envoyez `/message` suivi du texte, par exemple `/message À table !`. Ou envoyez `/message`
    seul (ou le bouton Message) : le bot répond « Écris ton message : », et le texte suivant est
    le message.
-2. Le bot demande « Qui doit dire « À table ! » ? », avec un bouton par lapin enrôlé sur le
+2. Le bot demande « Qui doit dire « À table ! » ? », avec un bouton par lapin inscrit sur le
    serveur de messages, plus **Tous les lapins** et **Annuler**.
 3. Puis il demande le ton : « Sur quel ton ? », avec les boutons **Normal**, **Enjoué**,
    **Calme** et **Annuler**. Le message est dit sur un ton plus enjoué ou plus calme si le
@@ -155,9 +263,10 @@ ton encore 10 minutes ; au-delà, ou pour un ancien bouton, le bot répond « Me
 renvoie-le avec /message. » Rien n'est envoyé avant le choix du ton.
 
 Le message passe par le serveur de messages, qui le transforme en parole avec une voix de
-synthèse neutre ; le lapin destinataire le dit à sa prochaine relève (toutes les 5 minutes par
-défaut). Si le lapin n'est pas enrôlé sur un serveur, le bot répond : « Ce lapin n'est pas
-enrôlé sur un serveur de messages (ligne Messages de la page Services du lapin). » Voir
+synthèse neutre ; le lapin destinataire le dit à sa prochaine relève (chaque minute par défaut,
+ou tout de suite si le serveur a une [sonnette](messages.md#la-sonnette)).
+Si le lapin n'est pas inscrit sur un serveur, le bot répond : « Ce lapin n'est pas inscrit sur
+un serveur de messages (ligne Messages de la page Services du lapin). » Voir
 [Messages](messages.md).
 
 ### L'état de santé : /etat

@@ -7,8 +7,9 @@ others, and a press on the head of one makes the others wink in pink. A family h
 rabbits. No account to create: the rabbits talk through public **Nostr relays**, in encrypted and
 signed messages.
 
-Chosen people can also write to the rabbit from a Nostr application (private message): it moves
-its ears on command, or winks and reads the text aloud.
+Chosen people can also write to the rabbit from a Nostr application (private message): it
+answers them and follows their commands, like the [Telegram bot](telegram.md) (ears, weather,
+dance, radio…), or winks and reads the text aloud.
 
 The Warren comes in addition to the [Mastodon marriage](protocole-mastodon.md), which stays as
 it is: the two are independent.
@@ -77,20 +78,58 @@ Damus sends its NIP-04 messages **to its own relays**: the rabbit must share at 
 person (`wss://nos.lol` is among the default relays of both). Recent NIP-17 applications write to
 the message relays the rabbit publishes (NIP-17, kind 10050).
 
+The rabbit **answers** in the same conversation, in the format of the person's last message
+(NIP-17, or NIP-04 if she writes from Damus). It sends its answer to the relays where the person
+reads her messages (two at most of her NIP-17 list, kind 10050); if it does not find that list, to
+its own relays (those of the row). The relays of a person never see the answers made to the
+others.
+
 What the rabbit does with a message:
 
 | Message | Effect |
 |---|---|
-| `/oreilles 4 12` (or `/ears 4 12`) | The left and right ears go to the given positions (0 to 16). |
-| Any other text | A pink wink; then the text is read aloud if **Read them aloud** is ticked (cut at 280 characters). |
+| `/aide` | The list of the commands the person can send. |
+| `/oreilles 4 12` (or `/ears 4 12`) | The left and right ears go to the given positions (0 to 16), and move on the whole family. While the warren starts (it waits for the time of the network), "La Garenne n'est pas encore prête : réessaie dans un moment." (The warren is not ready yet: try again in a moment.) |
+| `/meteo` | The rabbit says the weather of today, then of tomorrow (Weather row). |
+| `/meteo Moscou dimanche` | Météo-France's forecast for a city and a day, as a written answer; also said by the rabbit if it is enrolled on a message server (as on [Telegram](telegram.md#the-weather-of-elsewhere-on-a-given-day-17)). |
+| `/dormir`, `/reveiller` | The rabbit falls asleep or wakes up, overriding the schedule of the Clock (as on [Telegram](telegram.md#sleep-and-wake-up)). |
+| `/taichi`, `/humeur` | Its tai chi; a mood at random. |
+| `/danse` | A choreography: the rabbit sends the numbered list; `/danse 2` or `/danse valse` picks it at once. |
+| `/podcast` | The last episode of a podcast (Podcasts row), likewise. |
+| `/radio` | One of the radios of the [NFC tags](tags-nfc.md), likewise (`/radio fip`). |
+| `/message texte` | A voice message for a rabbit (Messages row): the rabbit asks which rabbit will say it, then in which tone; `/message` alone first asks for the text. |
+| `/etat`, `/redemarrer`, `/eteindre` | Only for a person whose box **Can restart and shut down the rabbit** is ticked: the state of the rabbit, restart it, shut it down. |
+| Another command (`/xyz`) | "Je ne connais pas cette commande" (I do not know this command), with a reminder of `/aide`. It is not read aloud. |
+| Any other text | A pink wink; then the text is read aloud if **Read them aloud** is ticked (cut at 280 characters). To the first text of each person since the rabbit started, it answers "Je le dis à voix haute. /aide pour mes commandes." (I say it aloud. /aide for my commands.), or "Clin d'œil ! /aide pour mes commandes." (Wink! …) if it does not read it; then no answer, unless the text cannot be read (see below). |
+
+When the rabbit offers a choice, it sends a numbered list: the person **answers with the
+number** ("2"), within ten minutes, once (the choice made, a number is a text again). To
+**restart or shut down**, it asks to **answer OUI (yes) within two minutes**; only the person who
+asked can confirm, "non" cancels, and any other text gets "Réponds OUI ou NON." (Answer YES or
+NO.). These conversations stay in the memory of the rabbit, never in the database: a restarted
+rabbit forgets them.
+
+**Two levels.** By default, an allowed person has the commands of the family. The box **Can
+restart and shut down the rabbit**, on the row of each person, also opens `/etat`, `/redemarrer`
+and `/eteindre` to her; unticked, these commands get a polite refusal.
+
+The answers are in French, like the commands; only the weather of elsewhere
+(`/meteo Moscou dimanche`) answers in the language of the rabbit.
 
 Reading goes through the message server of the [Messages](messages.md) row: the rabbit must be
 enrolled there, and the text goes to that server to be spoken. Messages of a person not in the
 list are ignored, and so is a message older than ten minutes, or written before the service
 started: a rabbit switched back on does not repeat what it already said. A person can send six
-messages a minute; the texts are read one after the other (four waiting at most, the next ones are
-not read). The same rules hold for the NIP-04 messages (Damus); those of others are dropped as
-they arrive, without any computation.
+messages a minute, and gets ten answers a minute at most. She can have five texts said an hour,
+counting the texts read, the weather of elsewhere said and the voice messages (`/message`);
+beyond: "Trop de messages vocaux pour l'instant, réessaie plus tard." (Too many voice messages for
+now, try again later.) The texts are read one after the other, with those of [MQTT](mqtt.md) and
+the weather of elsewhere: four at most wait for their turn (beyond: "Le lapin en dit déjà
+d'autres : réessaie dans un moment." (The rabbit is already saying others: try again in a
+moment.)), and a text that has waited for more than ten minutes is no longer read. The same rules
+hold for the NIP-04 messages
+(Damus); those of others are dropped as they arrive, without any computation. Neither the
+messages nor the answers are written in the logs.
 
 ## The relays
 
@@ -117,6 +156,11 @@ relay is called back on its own, more and more spaced out (up to 5 minutes).
   published only while a person is allowed (taken back, empty, after), say that it is a Nabaztag,
   its name and its public relays: never the members of the family, never a relay of the house
   (`ws://`, private address, name in `.lan` or `.local`).
+- **The rabbit's answers** (NIP-17) are in an envelope of a throwaway key, dated at a moment
+  picked at random in the two past days: the relays see neither who answers nor when. A NIP-04
+  answer shows, like the message, who writes to whom. The relays where a person reads her
+  messages also see the rabbit's answers to the other people (encrypted, addressed to a key): the
+  rabbit sends each answer to every relay it knows.
 - **What the family sees**: the name and the ears of each rabbit.
 - **The key of the rabbit** is in `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, readable by
   nabz only. It is in the [backups](nabzctl.md) (keep them private), never in the database nor in

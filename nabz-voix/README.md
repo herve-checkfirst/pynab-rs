@@ -41,6 +41,7 @@ API publique (`/api/v1` ; pas de page `/docs`, rien n'est décrit aux visiteurs)
 | `POST /annonces` `{"texte": "…", "ton": "calme"}` | le lapin fait synthétiser un texte pour lui seul (vœu d'anniversaire) ; jamais remis comme message |
 | `GET /annonces/{id}` | statut de l'annonce (`attente`, `synthese`, `pret`, `erreur`), `ton`, et lien `audio` quand elle est prête |
 | `GET /annonces/{id}/audio` | le mp3 (seulement pour le lapin qui l'a demandé) |
+| `PUT /nostr` `{"cle": "<hex>"}` | la [sonnette](#la-sonnette) : le lapin donne sa clé publique Nostr, le serveur rend la sienne et ses relais `{"cle": "<hex>", "relais": ["wss://…"]}` ; 404 sans sonnette, 409 si un autre lapin actif a déjà donné cette clé |
 
 Messages et annonces d'un lapin comptent ensemble dans les limites `envoi.max_par_heure` et
 `envoi.max_par_jour` (429 au-delà). Un corps de requête de plus de 16 Ko est refusé (413).
@@ -90,7 +91,22 @@ docker compose logs --tail 30 voix
   viserait le proxy lui-même, et donc tous les lapins.
 - Le proxy doit limiter le corps des requêtes (16 Ko suffisent : les lapins n'envoient que de
   petits JSON) ; l'application refuse aussi au-delà.
-- Tests, dans le conteneur : `docker exec nabz-voix python -m pytest -q /app/tests`.
+- Tests : l'image `test`, à part de celle du service (les outils d'essai ne sont pas dans
+  l'image de production) :
+  ```
+  docker build --target test -t nabz-voix:test .
+  docker run --rm --network none nabz-voix:test
+  ```
+- Dépendances : toutes verrouillées avec leurs empreintes dans `requirements.lock` (service) et
+  `requirements-test.lock` (essais), installées avec `pip --require-hashes`. Après un
+  changement des versions de `pyproject.toml`, les refaire avec
+  [uv](https://docs.astral.sh/uv/) :
+  ```
+  uv pip compile pyproject.toml --extra synthese --universal --python-version 3.11 \
+    --generate-hashes -o requirements.lock
+  uv pip compile --group pyproject.toml:test -c requirements.lock --universal \
+    --python-version 3.11 --generate-hashes -o requirements-test.lock
+  ```
 
 ### Une autre voix
 
@@ -126,8 +142,55 @@ docker exec nabz-voix nabz-voix messages                                       #
 300 caractères au plus. États : `attente`, `synthese`, `pret`, `erreur`. Les messages sont
 supprimés après 7 jours, remis ou non (`config.yaml`).
 
+## La sonnette
+
+Sans rien de plus, un lapin relève ses messages à intervalle régulier (chaque minute par
+défaut). Avec la **sonnette**, le serveur le prévient dès qu'un message ou une annonce pour lui
+est prêt, et le lapin le relève aussitôt : un message est dit quelques secondes après sa
+préparation, et un texte long que le lapin fait dire n'attend plus le relevé suivant.
+
+Elle passe par des relais [Nostr](https://nostr.com/) : le serveur y publie, pour chaque lapin
+concerné, un événement éphémère (kind 20936) **vide**, signé par la clé du serveur et adressé à
+la clé publique du lapin (étiquette `p`). Le lapin, abonné à ces événements, ne croit rien
+d'autre que ce qu'il relève ensuite avec son jeton : un faux coup de sonnette ne fait qu'un
+relevé de plus. Les lapins la prennent seuls : au démarrage puis chaque jour, ils donnent leur
+clé (`PUT /api/v1/nostr`) et reçoivent celle du serveur et ses relais. Un lapin plus ancien, ou
+un serveur sans sonnette, s'en passe : le relevé régulier reste le secours.
+
+Pour l'activer, deux relais au plus dans `config.yaml` :
+
+```
+nostr:
+  relais: [wss://relais.example.org]
+```
+
+puis `docker compose up -d`. Un relais en `ws://` (non chiffré) n'est accepté que s'il est à la
+maison (un nom sans point, en `.local`, `.lan`, `.home.arpa` ou `.internal`, une adresse IPv4
+privée) : c'est la règle du lapin, qui n'en écouterait pas d'autre.
+
+Au premier lancement, le serveur fait sa clé secrète Nostr dans `data/nostr.key` (0600, écrite
+d'un coup : un arrêt brutal ne laisse pas de fichier à moitié écrit). Un autre fichier se règle
+avec `nostr.fichier_cle` (ou `NABZ_VOIX_FICHIER_CLE_NOSTR`) : c'est un chemin, jamais la clé
+elle-même (une valeur qui ressemble à une clé est refusée). Le serveur ne démarre pas si ce
+fichier est lisible ou modifiable par d'autres que son propriétaire (`chmod 600`). Un relais
+privé peut n'accepter que les événements de cette clé (sa clé publique est dans la réponse de
+`PUT /api/v1/nostr`) ; un refus du relais est noté en avertissement dans le journal.
+
+Chaque lapin actif a sa propre clé Nostr : un lapin ne peut pas donner celle d'un autre (409).
+Un lapin révoqué libère la sienne.
+
+Ce que voient les relais : la clé du serveur, la clé de chaque lapin prévenu et l'heure de
+chaque coup de sonnette (jamais le texte ni l'expéditeur). La clé Nostr du lapin est celle de sa
+[Garenne](../docs/garenne.md) : le serveur et ses relais peuvent rapprocher les deux.
+
+La publication se fait dans un fil à part (une connexion par événement et par relais, 10 s au
+plus chacune) : elle ne retarde jamais la synthèse, et un relais injoignable n'est qu'une ligne
+du journal. Un lapin qui attend déjà son coup de sonnette dans la file n'y est pas remis : un
+seul suffit pour tout ce qui est prêt.
+
 ## Code
 
 `src/nabz_voix/` : `base.py` (SQLite), `securite.py` (codes et jetons), `synthese.py` (Piper et
-fil de synthèse), `api.py` (FastAPI), `cli.py` (commandes click), `config.py` (omegaconf).
+fil de synthèse), `nostr.py` (sonnette), `api.py` (FastAPI), `cli.py` (commandes click),
+`config.py` (omegaconf).
 Lint : `ruff check` et `ruff format`. Licence : GPL-3.0 ou ultérieure, comme le reste du dépôt.

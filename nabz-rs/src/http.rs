@@ -167,13 +167,34 @@ pub async fn json_limited<T: DeserializeOwned>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Serves one answer with this body (chunked, so without a length when
-    /// `chunked`), and returns its URL.
-    async fn serve(body: Vec<u8>, chunked: bool) -> anyhow::Result<String> {
+    /// `chunked`), and returns its URL (whatever the path asked).
+    pub(crate) async fn serve(body: Vec<u8>, chunked: bool) -> anyhow::Result<String> {
+        let mut answer = Vec::new();
+        if chunked {
+            answer.extend_from_slice(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+            for part in body.chunks(16 * 1024) {
+                answer.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+                answer.extend_from_slice(part);
+                answer.extend_from_slice(b"\r\n");
+            }
+            answer.extend_from_slice(b"0\r\n\r\n");
+        } else {
+            answer.extend_from_slice(
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(),
+            );
+            answer.extend_from_slice(&body);
+        }
+        serve_answer(answer).await
+    }
+
+    /// Serves one answer, written as it is (status, headers and body), and
+    /// returns its URL (whatever the path asked).
+    pub(crate) async fn serve_answer(answer: Vec<u8>) -> anyhow::Result<String> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}/", listener.local_addr()?);
         tokio::spawn(async move {
@@ -189,21 +210,6 @@ mod tests {
                     Ok(1) => request.push(byte[0]),
                     _ => return,
                 }
-            }
-            let mut answer = Vec::new();
-            if chunked {
-                answer.extend_from_slice(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
-                for part in body.chunks(16 * 1024) {
-                    answer.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
-                    answer.extend_from_slice(part);
-                    answer.extend_from_slice(b"\r\n");
-                }
-                answer.extend_from_slice(b"0\r\n\r\n");
-            } else {
-                answer.extend_from_slice(
-                    format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(),
-                );
-                answer.extend_from_slice(&body);
             }
             let _ = socket.write_all(&answer).await;
             // Let the client read before the socket closes.

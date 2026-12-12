@@ -11,7 +11,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from . import securite
-from .base import TON_DEFAUT, Base, CodeInvalide, Lapin, LimiteAtteinte, Ton, texte_valide
+from .base import (
+    TON_DEFAUT,
+    Base,
+    CleNostrPrise,
+    CodeInvalide,
+    Lapin,
+    LimiteAtteinte,
+    Ton,
+    texte_valide,
+)
+from .nostr import Sonnette, cle_publique_valide
 
 # Bornes de forme, vérifiées avant tout traitement ; la longueur réelle d'un texte est
 # celle de la configuration (messages.longueur_max), plus courte.
@@ -76,11 +86,16 @@ class Annonce(BaseModel):
     ton: Ton = TON_DEFAUT
 
 
+class CleNostr(BaseModel):
+    cle: Annotated[str, StringConstraints(min_length=64, max_length=64)]
+
+
 def creer_app_publique(
     base: Base,
     limiteur: securite.LimiteurEssais,
     config,
     synthese_saine: Callable[[], bool] = lambda: True,
+    sonnette: Sonnette | None = None,
 ) -> FastAPI:
     app = FastAPI(title="nabz-voix", docs_url=None, redoc_url=None, openapi_url=None)
     reseaux_proxy = [ipaddress.ip_network(r) for r in config.public.reseaux_proxy]
@@ -185,6 +200,20 @@ def creer_app_publique(
         if annonce is None or annonce["statut"] != "pret" or not chemin.exists():
             raise HTTPException(404, "annonce inconnue")
         return fichier_audio(chemin, f"{annonce_id}.mp3")
+
+    @app.put("/api/v1/nostr")
+    def nostr(demande: CleNostr, lapin: LapinConnecte):
+        """Sonnette : le lapin donne sa clé publique Nostr ; le serveur rend la sienne et les
+        relais où il sonne (404 : pas de sonnette sur ce serveur ; 409 : clé d'un autre lapin)."""
+        if sonnette is None:
+            raise HTTPException(404, "pas de sonnette sur ce serveur")
+        if not cle_publique_valide(demande.cle):
+            raise HTTPException(422, "clé Nostr invalide")
+        try:
+            base.enregistrer_cle_nostr(lapin.id, demande.cle)
+        except CleNostrPrise:
+            raise HTTPException(409, "clé Nostr déjà donnée par un autre lapin") from None
+        return {"cle": sonnette.cle_publique, "relais": sonnette.relais}
 
     @app.get("/api/v1/messages/{message_id}/audio")
     def audio(message_id: int, lapin: LapinConnecte):

@@ -15,7 +15,7 @@ msgid "Telegram"
 msgstr "Telegram"
 
 msgid "Drive the rabbit from Telegram: health, voice messages to the enrolled rabbits, sleep and wake-up, tai chi, moods, reboot and shut-down. Only the paired Telegram accounts are obeyed."
-msgstr "Pilotez le lapin depuis Telegram : état de santé, messages dits avec la voix des lapins enrôlés, coucher et réveil, tai chi, humeurs, redémarrage et extinction. Le lapin n'obéit qu'aux comptes Telegram associés."
+msgstr "Pilotez le lapin depuis Telegram : état de santé, messages dits avec la voix des lapins inscrits, coucher et réveil, tai chi, humeurs, redémarrage et extinction. Le lapin n'obéit qu'aux comptes Telegram associés."
 
 msgid "Could not reach the rabbit. Please try again."
 msgstr "Le lapin ne répond pas. Réessayez."

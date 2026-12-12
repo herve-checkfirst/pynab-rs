@@ -1,0 +1,297 @@
+//! The people's post box, their commands and the Nostr hub together, on
+//! fake relays of this process (as `nostr_hub/tests.rs`): the relays of a
+//! person learned from her kind 10050, and the answer of the rabbit
+//! published there only.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+
+use super::*;
+use crate::commands::desk::tests::{FakeRabbit, start};
+use crate::nostr_hub::letters::{self, Inbox};
+use crate::nostr_hub::{Aborting, Budget};
+
+/// A fake relay: tells what each connection sends (`+` for a new one, then
+/// each text), and sends what it is given.
+struct FakeRelay {
+    url: RelayUrl,
+    heard: mpsc::UnboundedReceiver<String>,
+    say: mpsc::UnboundedSender<String>,
+    /// Everything heard so far (a subscription asked before it is awaited).
+    seen: Vec<String>,
+    _task: Aborting,
+}
+
+impl FakeRelay {
+    async fn start() -> Result<FakeRelay> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = RelayUrl::parse(&format!("ws://127.0.0.1:{}", listener.local_addr()?.port()))
+            .context("url")?;
+        let (told, heard) = mpsc::unbounded_channel();
+        let (say, mut said) = mpsc::unbounded_channel::<String>();
+        let task = tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let Ok(mut socket) = tokio_tungstenite::accept_async(tcp).await else {
+                    continue;
+                };
+                let _ = told.send("+".to_owned());
+                loop {
+                    tokio::select! {
+                        message = socket.next() => {
+                            let Some(Ok(message)) = message else { break };
+                            let Ok(text) = message.into_text() else { continue };
+                            let _ = told.send(text.to_string());
+                        }
+                        text = said.recv() => {
+                            let Some(text) = text else { return };
+                            if socket.send(Message::text(text)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Ok(FakeRelay {
+            url,
+            heard,
+            say,
+            seen: Vec::new(),
+            _task: Aborting(task),
+        })
+    }
+
+    /// The first message heard that `wanted` takes (10 s at most).
+    async fn until(&mut self, wanted: impl Fn(&str) -> bool) -> Result<String> {
+        loop {
+            let text = tokio::time::timeout(Duration::from_secs(10), self.heard.recv())
+                .await?
+                .context("relay stopped")?;
+            self.seen.push(text.clone());
+            if wanted(&text) {
+                return Ok(text);
+            }
+        }
+    }
+
+    /// Waits for the subscription `id`, then gives it `event`.
+    async fn give(&mut self, id: &str, event: &Event) -> Result<()> {
+        let request = format!("[\"REQ\",\"{id}\"");
+        if !self.seen.iter().any(|text| text.starts_with(&request)) {
+            self.until(|text| text.starts_with(&request)).await?;
+        }
+        self.say
+            .send(format!("[\"EVENT\",\"{id}\",{}]", event.as_json()))?;
+        Ok(())
+    }
+
+    /// The next event published (kind 1059 or 4).
+    async fn answer(&mut self) -> Result<Event> {
+        let text = self.until(|text| text.starts_with("[\"EVENT\"")).await?;
+        let message: serde_json::Value = serde_json::from_str(&text)?;
+        Ok(Event::from_json(message[1].to_string())?)
+    }
+}
+
+async fn received(client: &mut nostr_hub::Client) -> Result<Event> {
+    loop {
+        let incoming = tokio::time::timeout(Duration::from_secs(10), client.recv())
+            .await?
+            .context("client closed")?;
+        if let Incoming::Event(event) = incoming {
+            return Ok(*event);
+        }
+    }
+}
+
+/// What the service does with an event: the post box, then the desk; the
+/// answer published on the relays of its person.
+async fn serve(
+    postbox: &mut Postbox,
+    desk: &mut Desk<PublicKey>,
+    rabbit: &mut FakeRabbit,
+    client: &nostr_hub::Client,
+    relays: &[RelayUrl],
+    event: &Event,
+) -> Result<()> {
+    let at = rabbit.now.as_second().try_into()?;
+    match postbox.received(event, at) {
+        Ok(Some(letter)) => {
+            let admin = postbox.is_admin(&letter.author);
+            if let Some(reply) = desk
+                .handle(rabbit, &letter.author, admin, Input::Text(&letter.text))
+                .await
+                && let Some(answer) = postbox.answer(&letter.author, &reply.nostr_text(), at)
+            {
+                client.publish_on(&answer, &postbox.relays_for(&letter.author, relays));
+            }
+        }
+        Ok(None) => client.set_relays(postbox.relays(relays)),
+        Err(refusal) => anyhow::bail!("{refusal:?}"),
+    }
+    Ok(())
+}
+
+/// The answer of the rabbit, as `person` reads it.
+fn read(answer: &Event, person: &Keys, rabbit: PublicKey, at: u64) -> Result<String> {
+    assert_eq!(answer.kind, Kind::from(letters::KIND_GIFT_WRAP));
+    let mut inbox = Inbox::new(at);
+    inbox.set_people([rabbit].into());
+    let letter = inbox
+        .receive(
+            person,
+            &mut crate::nostr_hub::gate::Gate::default(),
+            answer,
+            at,
+        )
+        .map_err(|refusal| anyhow::anyhow!("{refusal:?}"))?;
+    Ok(letter.text)
+}
+
+/// The events published on `relay` so far.
+fn events_heard(relay: &mut FakeRelay) -> usize {
+    while let Ok(text) = relay.heard.try_recv() {
+        relay.seen.push(text);
+    }
+    relay
+        .seen
+        .iter()
+        .filter(|text| text.starts_with("[\"EVENT\""))
+        .count()
+}
+
+/// Léa and Tom publish where they read their messages (kind 10050): the
+/// rabbit connects there. Each one's /aide is answered on her relay only,
+/// in NIP-17, readable by her only: nothing of Tom on Léa's relay, nothing
+/// on the rabbit's.
+#[tokio::test]
+async fn answer_published_on_the_relays_of_the_person() -> Result<()> {
+    let mut own = FakeRelay::start().await?;
+    let (mut hers, mut his) = (FakeRelay::start().await?, FakeRelay::start().await?);
+    let rabbit_relays = vec![own.url.clone()];
+    let (keys, lea, tom) = (Keys::generate(), Keys::generate(), Keys::generate());
+    let me = keys.public_key();
+    let mut rabbit = FakeRabbit {
+        now: start(),
+        ..FakeRabbit::default()
+    };
+    let at: u64 = rabbit.now.as_second().try_into()?;
+    let hub = Hub::new()?;
+    let mut postbox = Postbox::with_any_relay(keys, at, Budget::default());
+    let person = Person {
+        admin: false,
+        format: Format::Nip17,
+    };
+    postbox.set_people(BTreeMap::from([
+        (lea.public_key(), person),
+        (tom.public_key(), person),
+    ]));
+    let mut desk = Desk::new(Channel::Nostr);
+    let mut client = hub.client("people", admit(postbox.people()));
+    client.set_relays(postbox.relays(&rabbit_relays));
+    client.subscribe(postbox.subscriptions());
+
+    for (keys, relay) in [(&lea, &mut hers), (&tom, &mut his)] {
+        let list = EventBuilder::new(Kind::from(KIND_MESSAGE_RELAYS), "")
+            .tag(Tag::parse(["relay", relay.url.to_string().as_str()])?)
+            .custom_created_at(Timestamp::from_secs(at - 3600))
+            .finalize(keys)?;
+        own.give("people:relays", &list)
+            .await
+            .context("REQ relays")?;
+        let event = received(&mut client).await.context("10050 received")?;
+        serve(
+            &mut postbox,
+            &mut desk,
+            &mut rabbit,
+            &client,
+            &rabbit_relays,
+            &event,
+        )
+        .await?;
+        relay.until(|text| text == "+").await.context("her relay")?;
+        // Subscribed there too: the link runs.
+        relay
+            .until(|text| text.starts_with("[\"REQ\""))
+            .await
+            .context("REQ there")?;
+    }
+
+    for (keys, relay) in [(&lea, &mut hers), (&tom, &mut his)] {
+        let hello = letters::wrap(keys, &me, "/aide", at)?;
+        own.give("people:letters", &hello)
+            .await
+            .context("REQ letters")?;
+        let event = received(&mut client).await.context("letter received")?;
+        serve(
+            &mut postbox,
+            &mut desk,
+            &mut rabbit,
+            &client,
+            &rabbit_relays,
+            &event,
+        )
+        .await?;
+        let text = read(&relay.answer().await.context("answer")?, keys, me, at)?;
+        assert!(text.starts_with("Je suis Nabz."), "{text}");
+        assert!(!text.contains("/eteindre"));
+    }
+    // Each relay heard one answer: none for the other person, none on the
+    // rabbit's relay (the publications go out together).
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(events_heard(&mut own), 0);
+    assert_eq!(events_heard(&mut hers), 1);
+    assert_eq!(events_heard(&mut his), 1);
+    Ok(())
+}
+
+/// What the client takes as it arrives: anyone's gift wraps, the NIP-04
+/// messages and the lists of relays of the people only, nothing too large.
+#[test]
+fn admitted_as_it_arrives() -> Result<()> {
+    let (lea, eve, me) = (Keys::generate(), Keys::generate(), Keys::generate());
+    let mut postbox = Postbox::new(me.clone(), 1_800_000_000, Budget::default());
+    postbox.set_people(BTreeMap::from([(
+        lea.public_key(),
+        Person {
+            admin: false,
+            format: Format::Nip17,
+        },
+    )]));
+    let admit = admit(postbox.people());
+    let at = 1_800_000_000;
+    assert!(admit(&letters::wrap(&eve, &me.public_key(), "x", at)?));
+    assert!(admit(&letters::nip04_message(
+        &lea,
+        &me.public_key(),
+        "x",
+        at
+    )?));
+    assert!(!admit(&letters::nip04_message(
+        &eve,
+        &me.public_key(),
+        "x",
+        at
+    )?));
+    let list = |keys: &Keys| {
+        EventBuilder::new(Kind::from(KIND_MESSAGE_RELAYS), "")
+            .tag(Tag::parse(["relay", "wss://inbox.example.org"])?)
+            .finalize(keys)
+    };
+    assert!(admit(&list(&lea)?));
+    assert!(!admit(&list(&eve)?));
+    let long = "a".repeat(MAX_WRAP + 1);
+    assert!(!admit(&letters::nip04_message(
+        &lea,
+        &me.public_key(),
+        &long,
+        at
+    )?));
+    let note = EventBuilder::new(Kind::from(1), "x").finalize(&lea)?;
+    assert!(!admit(&note));
+    Ok(())
+}

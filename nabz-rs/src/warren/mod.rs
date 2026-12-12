@@ -7,20 +7,20 @@
 //! - [`pairing`]: the code of four words that exchanges the keys once;
 //! - [`family`]: the core of the service: what the rabbit does with each
 //!   event and gesture (pure);
-//! - [`humans`]: what the people allowed in the row ask in their messages;
 //! - [`rabbit`]: the packets sent to nabd.
 //!
-//! The relays, the gate of the events, the messages of the people and the
-//! key of the rabbit are the Nostr hub's (`crate::nostr_hub`, shared with
-//! the other services). This module runs the warren: the settings of the
-//! row (tables nabwarrend_*, migration 0006_warren of nabweb-rs), its
-//! client of the hub, and the gestures of the rabbit (ears moved by hand,
-//! head pressed) from the main connection to nabd. Privacy: no content of
-//! the messages in the logs, nor in the database beyond the members and
-//! the last ears.
+//! The relays, the gate of the events and the key of the rabbit are the
+//! Nostr hub's (`crate::nostr_hub`, shared with the other services). The
+//! messages of the people allowed in the row are read by `crate::people`
+//! (since 1.7), which sends here the ears they ask. This module runs the
+//! warren: the settings of the row (tables nabwarrend_*, migration
+//! 0006_warren of nabweb-rs), its client of the hub, the profile of the
+//! rabbit while somebody is allowed, and the gestures of the rabbit (ears
+//! moved by hand, head pressed) from the main connection to nabd. Privacy:
+//! no content of the messages in the logs, nor in the database beyond the
+//! members and the last ears.
 
 pub mod family;
-pub mod humans;
 #[cfg(test)]
 mod integration;
 pub mod pairing;
@@ -29,8 +29,8 @@ pub mod rabbit;
 #[cfg(test)]
 mod vectors;
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -38,19 +38,15 @@ use jiff::Timestamp as Moment;
 use nostr::prelude::*;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_postgres::Client;
-use zeroize::Zeroizing;
 
 use crate::nabd::{Event as NabdEvent, Nabd};
-use crate::nostr_hub::letters::{KIND_ENCRYPTED_DM, People};
-use crate::nostr_hub::{self, Admit, Hub, Incoming, RelayUrl, identity};
+use crate::nostr_hub::{self, Admit, Hub, Incoming, RelayUrl, identity, now};
 use crate::services::{clock, data_path, wait_or_reload};
-use family::{Effect, Family, Output, PairingEnd, Role};
+use family::{Family, Output, PairingEnd, Role};
 use protocol::{Entry, Members};
 
 /// The clock of the pairing and of the count of relays.
 const TICK: Duration = Duration::from_secs(5);
-/// A text said aloud waits this long for the voice of the server.
-const SAY_WAIT: Duration = Duration::from_secs(60);
 /// The clock jumped (moved this much more or less than the time spent):
 /// the state is signed and published again with the right date.
 const CLOCK_JUMP: Duration = Duration::from_secs(60);
@@ -58,21 +54,53 @@ const CLOCK_JUMP: Duration = Duration::from_secs(60);
 /// asked again for them after this long.
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 
-/// What the warren takes from the relays, checked as it arrives: its kinds
-/// within their sizes, and a NIP-04 message from a person allowed only (a
-/// stranger's never waits in the queue).
-fn admit(people: People) -> Admit {
-    Arc::new(move |event| {
-        protocol::worth_reading(event)
-            && (event.kind != Kind::from(KIND_ENCRYPTED_DM) || people.contains(&event.pubkey))
-    })
+/// The ears asked and not yet moved by the warren: beyond, the oldest go.
+const EARS_ASKED: usize = 4;
+
+/// The ears asked by the people allowed (`crate::people`), for the warren:
+/// moved as by hand, while a session of the warren runs (its row on, the
+/// clock set). One for nabz, made by `main.rs`; cheap to clone.
+#[derive(Debug, Clone)]
+pub struct AskedEars {
+    asked: broadcast::Sender<(u8, u8)>,
+    listened: Arc<AtomicBool>,
 }
 
-/// Seconds since 1970.
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
+/// The ears are heard while this lives (a session of the warren).
+struct Listening(Arc<AtomicBool>);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+impl AskedEars {
+    pub fn new() -> AskedEars {
+        AskedEars {
+            asked: broadcast::channel(EARS_ASKED).0,
+            listened: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Asks the ears at these positions; false if no session of the
+    /// warren hears them.
+    pub fn ask(&self, left: u8, right: u8) -> bool {
+        self.listened.load(Ordering::Relaxed) && self.asked.send((left, right)).is_ok()
+    }
+
+    /// The ears asked from now on, heard while the guard lives.
+    fn listen(&self) -> (broadcast::Receiver<(u8, u8)>, Listening) {
+        let asked = self.asked.subscribe();
+        self.listened.store(true, Ordering::Relaxed);
+        (asked, Listening(Arc::clone(&self.listened)))
+    }
+}
+
+/// What the warren takes from the relays, checked as it arrives: its kinds
+/// within their sizes.
+fn admit() -> Admit {
+    Arc::new(protocol::worth_reading)
 }
 
 fn now_ms() -> u64 {
@@ -88,12 +116,13 @@ fn now_ms() -> u64 {
 struct Settings {
     enabled: bool,
     name: String,
-    speak_messages: bool,
     /// The pairing asked by the row: role and code (until its end).
     pairing: Option<(Role, String, u64)>,
     leave_requested: bool,
     relays: Vec<RelayUrl>,
-    humans: BTreeSet<PublicKey>,
+    /// Somebody is allowed to write to the rabbit: its profile is
+    /// published.
+    people: bool,
 }
 
 impl std::fmt::Debug for Settings {
@@ -101,7 +130,6 @@ impl std::fmt::Debug for Settings {
         f.debug_struct("Settings")
             .field("enabled", &self.enabled)
             .field("name", &self.name)
-            .field("speak_messages", &self.speak_messages)
             .field(
                 "pairing",
                 &self
@@ -111,7 +139,7 @@ impl std::fmt::Debug for Settings {
             )
             .field("leave_requested", &self.leave_requested)
             .field("relays", &self.relays.len())
-            .field("humans", &self.humans.len())
+            .field("people", &self.people)
             .finish()
     }
 }
@@ -119,15 +147,15 @@ impl std::fmt::Debug for Settings {
 async fn settings(db: &Client) -> Result<Settings> {
     let row = db
         .query_one(
-            "SELECT enabled, name, speak_messages, pairing_role, pairing_code, \
-             pairing_expires, leave_requested FROM nabwarrend_config WHERE id = 1",
+            "SELECT enabled, name, pairing_role, pairing_code, pairing_expires, leave_requested, \
+             EXISTS (SELECT 1 FROM nabwarrend_human) FROM nabwarrend_config WHERE id = 1",
             &[],
         )
         .await
         .context("reading nabwarrend_config")?;
-    let role: String = row.try_get(3)?;
-    let code: String = row.try_get(4)?;
-    let expires: Option<Moment> = row.try_get(5)?;
+    let role: String = row.try_get(2)?;
+    let code: String = row.try_get(3)?;
+    let expires: Option<Moment> = row.try_get(4)?;
     let pairing = match (role.as_str(), expires) {
         ("propose" | "accept", Some(expires)) if pairing::well_formed(&code) => {
             let role = if role == "propose" {
@@ -139,6 +167,19 @@ async fn settings(db: &Client) -> Result<Settings> {
         }
         _ => None,
     };
+    Ok(Settings {
+        enabled: row.try_get(0)?,
+        name: row.try_get(1)?,
+        pairing,
+        leave_requested: row.try_get(5)?,
+        relays: relays(db).await?,
+        people: row.try_get(6)?,
+    })
+}
+
+/// The relays of the row (also those of the people's messages,
+/// `crate::people`).
+pub async fn relays(db: &Client) -> Result<Vec<RelayUrl>> {
     let mut relays: Vec<RelayUrl> = db
         .query("SELECT url FROM nabwarrend_relay ORDER BY id", &[])
         .await?
@@ -155,22 +196,7 @@ async fn settings(db: &Client) -> Result<Settings> {
         );
         relays.truncate(nostr_hub::MAX_RELAYS);
     }
-    let humans = db
-        .query("SELECT public_key FROM nabwarrend_human", &[])
-        .await?
-        .iter()
-        .filter_map(|row| row.try_get::<_, String>(0).ok())
-        .filter_map(|key| PublicKey::from_hex(&key).ok())
-        .collect();
-    Ok(Settings {
-        enabled: row.try_get(0)?,
-        name: row.try_get(1)?,
-        speak_messages: row.try_get(2)?,
-        pairing,
-        leave_requested: row.try_get(6)?,
-        relays,
-        humans,
-    })
+    Ok(relays)
 }
 
 async fn load_members(db: &Client) -> Result<Members> {
@@ -286,9 +312,6 @@ struct Session {
     derived_sender: mpsc::Sender<Derived>,
     derived: mpsc::Receiver<Derived>,
     deriving: bool,
-    /// The texts to say aloud, one after the other (a few at most).
-    speaker: mpsc::Sender<String>,
-    _speaking: Aborting,
     connected: Option<usize>,
     /// The last tick: monotonic and wall clock (ms), to see the clock jump.
     last_tick: (Instant, u64),
@@ -312,13 +335,12 @@ struct Profile {
 impl Profile {
     /// The events to publish for `settings` at `now` (none: nothing to say).
     fn events(&mut self, keys: &Keys, settings: &Settings, now: u64) -> Vec<Event> {
-        let people = !settings.humans.is_empty();
-        if !people && self.at.is_none() {
+        if !settings.people && self.at.is_none() {
             return Vec::new();
         }
         let at = self.at.map_or(now, |last| now.max(last.saturating_add(1)));
         self.at = Some(at);
-        if people {
+        if settings.people {
             nostr_hub::profile::events(keys, &settings.name, &settings.relays, at)
         } else {
             nostr_hub::profile::withdrawn(keys, at)
@@ -332,34 +354,6 @@ impl Profile {
 
 /// The key of a code: role, code, key (or why not).
 type Derived = (Role, String, Result<Keys>);
-
-/// A task stopped with the session.
-struct Aborting(tokio::task::JoinHandle<()>);
-
-impl Drop for Aborting {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
-/// The texts waiting to be said: beyond, a text is not said.
-const SAY_QUEUE: usize = 4;
-
-/// Says the texts of `texts` with the voice of the messages, one after the
-/// other; nothing of them in the logs.
-async fn speak(
-    db: Arc<Client>,
-    nabd: Arc<Nabd>,
-    http: reqwest::Client,
-    mut texts: mpsc::Receiver<String>,
-) {
-    while let Some(text) = texts.recv().await {
-        let text = Zeroizing::new(text);
-        if let Err(error) = crate::messages::say_text(&db, &nabd, &http, &text, SAY_WAIT).await {
-            tracing::info!("warren: a message was not said ({})", error.root_cause());
-        }
-    }
-}
 
 impl Session {
     /// The session of the warren of `keys`, for the row `current` (applied
@@ -387,16 +381,8 @@ impl Session {
             hub.budget(),
         );
         hub.set_keys(family.keys());
-        let nostr = hub.client("warren", admit(family.people()));
+        let nostr = hub.client("warren", admit());
         let (derived_sender, derived) = mpsc::channel(4);
-        let http = crate::voice::http_client()?;
-        let (speaker, texts) = mpsc::channel(SAY_QUEUE);
-        let speaking = Aborting(tokio::spawn(speak(
-            Arc::clone(db),
-            Arc::clone(nabd),
-            http,
-            texts,
-        )));
         let session = Session {
             db: Arc::clone(db),
             nabd: Arc::clone(nabd),
@@ -406,18 +392,15 @@ impl Session {
             settings: Settings {
                 enabled: true,
                 name: current.name.clone(),
-                speak_messages: current.speak_messages,
                 pairing: None,
                 leave_requested: false,
                 relays: Vec::new(),
-                humans: BTreeSet::new(),
+                people: false,
             },
             pairing: None,
             derived_sender,
             derived,
             deriving: false,
-            speaker,
-            _speaking: speaking,
             connected: None,
             last_tick: (Instant::now(), now_ms()),
             ask_again_at: None,
@@ -448,10 +431,6 @@ impl Session {
             self.ask_again_later();
         }
         for effect in output.effects {
-            if let Effect::Say(text) = &effect {
-                self.say(text.clone());
-                continue;
-            }
             for packet in rabbit::packets(&effect)? {
                 self.nabd.send(&packet).await?;
             }
@@ -502,14 +481,6 @@ impl Session {
         self.nostr.subscribe(self.family.subscriptions());
     }
 
-    /// Says a person's text with the voice of the messages, if the row
-    /// allows it, after the texts waiting; nothing of it in the logs.
-    fn say(&self, text: String) {
-        if self.settings.speak_messages && self.speaker.try_send(text).is_err() {
-            tracing::info!("warren: a message was not said (too many at once)");
-        }
-    }
-
     /// Derives the key of the code asked, away from the loop.
     fn derive(&mut self) {
         let Some((role, code, _)) = self.pairing.clone() else {
@@ -528,16 +499,12 @@ impl Session {
     async fn update(&mut self, settings: Settings) -> Result<()> {
         let profile_changed = settings.relays != self.settings.relays
             || settings.name != self.settings.name
-            || settings.humans.is_empty() != self.settings.humans.is_empty();
+            || settings.people != self.settings.people;
         if settings.relays != self.settings.relays {
             self.nostr.set_relays(settings.relays.clone());
             self.resubscribe();
             let state = self.family.start(now());
             self.apply(state).await?;
-        }
-        if settings.humans != self.settings.humans {
-            self.family.set_humans(settings.humans.clone());
-            self.resubscribe();
         }
         let rename = self.family.rename(settings.name.clone(), now());
         self.apply(rename).await?;
@@ -635,6 +602,12 @@ impl Session {
         Ok(())
     }
 
+    /// The ears asked by a person allowed (`crate::people`).
+    async fn ears_asked(&mut self, (left, right): (u8, u8)) -> Result<()> {
+        let output = self.family.ears_asked(left, right, now_ms());
+        self.apply(output).await
+    }
+
     async fn gesture(&mut self, event: NabdEvent) -> Result<()> {
         let output = match event {
             NabdEvent::Ears { left, right } => {
@@ -656,6 +629,7 @@ impl Session {
     async fn run(
         &mut self,
         events: &mut broadcast::Receiver<NabdEvent>,
+        ears: &mut broadcast::Receiver<(u8, u8)>,
         reload: &mut watch::Receiver<()>,
     ) -> Result<()> {
         let mut tick = tokio::time::interval(TICK);
@@ -676,6 +650,13 @@ impl Session {
                     let Some(event) = event else { bail!("nabd stopped") };
                     self.gesture(event).await?;
                 }
+                asked = ears.recv() => match asked {
+                    Ok(asked) => self.ears_asked(asked).await?,
+                    // Asked too often: the last ones only.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    // The sender lives in `AskedEars`: never closed.
+                    Err(broadcast::error::RecvError::Closed) => bail!("ears asked: closed"),
+                },
                 derived = self.derived.recv() => {
                     // The sender lives in the session: never None.
                     if let Some(derived) = derived {
@@ -697,11 +678,13 @@ impl Session {
 }
 
 /// The service: idle while the row disables it; else connected to the
-/// relays of the row with the key of the rabbit.
+/// relays of the row with the key of the rabbit. `ears`: the ears asked by
+/// the people allowed (`crate::people`), heard during a session only.
 pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     hub: Hub,
+    ears: AskedEars,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     loop {
@@ -736,9 +719,11 @@ pub async fn run(
             members = session.family.members().present_count(),
             "warren started"
         );
-        // The gestures from now on (none made while the warren was off).
+        // The gestures and the ears asked from now on (none made while
+        // the warren was off).
         let mut events = nabd.events();
-        session.run(&mut events, &mut reload).await?;
+        let (mut asked, _listening) = ears.listen();
+        session.run(&mut events, &mut asked, &mut reload).await?;
         db.execute(
             "UPDATE nabwarrend_config SET relays_connected = 0 WHERE id = 1",
             &[],
@@ -752,16 +737,31 @@ pub async fn run(
 mod tests {
     use super::*;
 
-    /// The settings of a row: `name`, `humans` people allowed.
-    fn sample(name: &str, humans: usize) -> Settings {
+    use crate::nostr_hub::Aborting;
+
+    /// The ears asked by a person are heard during a session of the warren
+    /// only: before it, and after it, they are refused (the person told so).
+    #[test]
+    fn ears_asked_heard_during_a_session_only() {
+        let ears = AskedEars::new();
+        assert!(!ears.ask(4, 12));
+        {
+            let (mut asked, _listening) = ears.listen();
+            assert!(ears.clone().ask(4, 12));
+            assert_eq!(asked.try_recv(), Ok((4, 12)));
+        }
+        assert!(!ears.ask(0, 16));
+    }
+
+    /// The settings of a row: `name`, somebody allowed or not.
+    fn sample(name: &str, people: bool) -> Settings {
         Settings {
             enabled: true,
             name: name.to_owned(),
-            speak_messages: false,
             pairing: None,
             leave_requested: false,
             relays: vec![RelayUrl::parse("wss://nos.lol").unwrap_or_else(|| unreachable!())],
-            humans: (0..humans).map(|_| Keys::generate().public_key()).collect(),
+            people,
         }
     }
 
@@ -771,7 +771,7 @@ mod tests {
         let mut profile = Profile::default();
         assert!(
             profile
-                .events(&Keys::generate(), &sample("Anis", 0), 1_800_000_000)
+                .events(&Keys::generate(), &sample("Anis", false), 1_800_000_000)
                 .is_empty()
         );
         assert!(!profile.published());
@@ -786,20 +786,20 @@ mod tests {
         let mut profile = Profile::default();
         let now = 1_800_000_000;
         let mut last = 0;
-        for (name, humans, at) in [
-            ("Anis", 1, now),
-            ("Bao", 1, now),
-            ("Carol", 1, now - 120),
-            ("Carol", 0, now - 119),
+        for (name, people, at) in [
+            ("Anis", true, now),
+            ("Bao", true, now),
+            ("Carol", true, now - 120),
+            ("Carol", false, now - 119),
         ] {
-            let events = profile.events(&keys, &sample(name, humans), at);
+            let events = profile.events(&keys, &sample(name, people), at);
             assert_eq!(events.len(), 3);
             let date = events[0].created_at.as_secs();
             assert!(date > last, "{date} after {last}");
             last = date;
         }
         // Taken back: an empty profile.
-        let events = profile.events(&keys, &sample("Carol", 0), now);
+        let events = profile.events(&keys, &sample("Carol", false), now);
         assert_eq!(events[0].content, "{}");
     }
 

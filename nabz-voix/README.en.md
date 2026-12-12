@@ -42,6 +42,7 @@ Public API (`/api/v1`; no `/docs` page, nothing is described to visitors):
 | `POST /annonces` `{"texte": "…", "ton": "calme"}` | the rabbit has a text synthesised for itself alone (birthday wish); never delivered as a message |
 | `GET /annonces/{id}` | status of the announcement (`attente`, `synthese`, `pret`, `erreur`), `ton`, and `audio` link when it is ready |
 | `GET /annonces/{id}/audio` | the mp3 (only for the rabbit that requested it) |
+| `PUT /nostr` `{"cle": "<hex>"}` | the [doorbell](#the-doorbell): the rabbit gives its Nostr public key, the server returns its own and its relays `{"cle": "<hex>", "relais": ["wss://…"]}`; 404 without a doorbell, 409 if another active rabbit already gave this key |
 
 A rabbit's messages and announcements count together towards the `envoi.max_par_heure` and
 `envoi.max_par_jour` limits (429 beyond them). A request body of more than 16 KB is refused
@@ -91,7 +92,21 @@ docker compose logs --tail 30 voix
   proxy itself, and therefore all the rabbits.
 - The proxy must limit the request body size (16 KB is enough: the rabbits only send small
   JSON); the application also refuses beyond that.
-- Tests, in the container: `docker exec nabz-voix python -m pytest -q /app/tests`.
+- Tests: the `test` image, apart from the service's (the test tools are not in the production
+  image):
+  ```
+  docker build --target test -t nabz-voix:test .
+  docker run --rm --network none nabz-voix:test
+  ```
+- Dependencies: all locked with their hashes in `requirements.lock` (service) and
+  `requirements-test.lock` (tests), installed with `pip --require-hashes`. After a change of the
+  versions in `pyproject.toml`, make them again with [uv](https://docs.astral.sh/uv/):
+  ```
+  uv pip compile pyproject.toml --extra synthese --universal --python-version 3.11 \
+    --generate-hashes -o requirements.lock
+  uv pip compile --group pyproject.toml:test -c requirements.lock --universal \
+    --python-version 3.11 --generate-hashes -o requirements-test.lock
+  ```
 
 ### Another voice
 
@@ -126,9 +141,55 @@ docker exec nabz-voix nabz-voix messages                                       #
 300 characters at most. States: `attente`, `synthese`, `pret`, `erreur`. Messages are deleted
 after 7 days, delivered or not (`config.yaml`).
 
+## The doorbell
+
+With nothing more, a rabbit polls its messages at a regular interval (every minute by default).
+With the **doorbell** (`sonnette`), the server tells it as soon as a message or an announcement
+for it is ready, and the rabbit polls at once: a message is said a few seconds after it is
+prepared, and a long text the rabbit has said no longer waits for the next poll.
+
+It goes through [Nostr](https://nostr.com/) relays: for each rabbit concerned, the server
+publishes there an **empty** ephemeral event (kind 20936), signed by the server's key and
+addressed to the rabbit's public key (`p` tag). The rabbit, subscribed to these events, believes
+nothing but what it then polls with its token: a fake ring only causes one more poll. The
+rabbits take it up by themselves: at start-up and then every day, they give their key
+(`PUT /api/v1/nostr`) and receive the server's key and its relays. An older rabbit, or a server
+without a doorbell, does without: the regular poll remains the fallback.
+
+To enable it, at most two relays in `config.yaml`:
+
+```
+nostr:
+  relais: [wss://relay.example.org]
+```
+
+then `docker compose up -d`. A relay in `ws://` (unencrypted) is accepted only at home (a name
+without a dot, in `.local`, `.lan`, `.home.arpa` or `.internal`, a private IPv4 address): that is
+the rule of the rabbit, which would listen to no other.
+
+At the first start, the server makes its secret Nostr key in `data/nostr.key` (0600, written in
+one go: a crash leaves no half-written file). Another file is set with `nostr.fichier_cle` (or
+`NABZ_VOIX_FICHIER_CLE_NOSTR`): a path, never the key itself (a value that looks like a key is
+refused). The server does not start if others than its owner can read or write this
+file (`chmod 600`). A private relay may accept only the events of this key (its public key is in
+the answer of `PUT /api/v1/nostr`); a refusal of the relay is logged as a warning.
+
+Each active rabbit has its own Nostr key: a rabbit cannot give another one's (409). A revoked
+rabbit frees its own.
+
+What the relays see: the server's key, the key of each rabbit told and the time of each ring
+(never the text nor the sender). The rabbit's Nostr key is the one of its
+[Warren](../docs/en/garenne.md): the server and its relays can link the two.
+
+Publishing runs in a thread of its own (one connection per event and per relay, 10 s at most
+each): it never delays the synthesis, and an unreachable relay is only a line in the log. A
+rabbit already waiting for its ring in the queue is not queued again: one is enough for
+everything ready.
+
 ## Code
 
 `src/nabz_voix/`: `base.py` (SQLite), `securite.py` (codes and tokens), `synthese.py` (Piper
-and synthesis thread), `api.py` (FastAPI), `cli.py` (click commands), `config.py` (omegaconf).
+and synthesis thread), `nostr.py` (doorbell), `api.py` (FastAPI), `cli.py` (click commands),
+`config.py` (omegaconf).
 Lint: `ruff check` and `ruff format`. Licence: GPL-3.0 or later, like the rest of the
 repository.

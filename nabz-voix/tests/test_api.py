@@ -1,3 +1,10 @@
+import pytest
+from coincurve import PrivateKey
+from fastapi.testclient import TestClient
+
+from nabz_voix import securite
+from nabz_voix.api import creer_app_publique
+from nabz_voix.nostr import Sonnette
 from tests.conftest import preparer_audio
 
 
@@ -282,3 +289,65 @@ def test_ton_inconnu_refuse(public, admin, base):
             assert erreur["loc"] == ["body", "ton"]
             assert "'normal', 'enjoue' or 'calme'" in erreur["msg"]
     assert admin.get("/admin/messages").json()["messages"] == []
+
+
+def test_sonnette_absente_404(public, admin, base):
+    """Un serveur sans sonnette répond 404 : le lapin relève seulement ses messages."""
+    lapin = enroler(public, admin)
+    entetes = {"Authorization": f"Bearer {lapin['jeton']}"}
+    cle = "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4"
+    reponse = public.put("/api/v1/nostr", json={"cle": cle}, headers=entetes)
+    assert reponse.status_code == 404
+    assert base.cles_a_prevenir(base.ajouter_message("x", None)) == []
+
+
+@pytest.fixture
+def public_sonnette(base, config):
+    sonnette = Sonnette(PrivateKey(b"\x01" * 32), ["wss://relais.example.org"])  # jamais lancée
+    app = creer_app_publique(base, securite.LimiteurEssais(3, 900), config, sonnette=sonnette)
+    return TestClient(app), sonnette
+
+
+def test_sonnette_enregistre_la_cle_du_lapin(public_sonnette, admin, base):
+    public, sonnette = public_sonnette
+    lapin = enroler(public, admin)
+    entetes = {"Authorization": f"Bearer {lapin['jeton']}"}
+    cle = "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4"
+    reponse = public.put("/api/v1/nostr", json={"cle": cle}, headers=entetes)
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cle": sonnette.cle_publique, "relais": ["wss://relais.example.org"]}
+    assert base.cles_a_prevenir(base.ajouter_message("x", None)) == [cle]
+
+
+def test_sonnette_une_cle_par_lapin_actif(public_sonnette, admin, base):
+    """Un lapin ne peut pas donner la clé d'un autre lapin actif (409) ; il peut redonner la
+    sienne, et la clé d'un lapin révoqué est libre."""
+    public, _ = public_sonnette
+    a, b = enroler(public, admin, "A"), enroler(public, admin, "B")
+    cle = "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4"
+
+    def donner(lapin):
+        entetes = {"Authorization": f"Bearer {lapin['jeton']}"}
+        return public.put("/api/v1/nostr", json={"cle": cle}, headers=entetes).status_code
+
+    assert donner(a) == 200
+    assert donner(a) == 200
+    assert donner(b) == 409
+    assert base.cles_a_prevenir(base.ajouter_message("x", None)) == [cle]
+    admin.post(f"/admin/lapins/{a['lapin_id']}/revoquer")
+    assert donner(b) == 200
+    assert base.cles_a_prevenir(base.ajouter_message("y", [b["lapin_id"]])) == [cle]
+
+
+def test_sonnette_refuse_sans_jeton_ou_cle_invalide(public_sonnette, admin, base):
+    public, _ = public_sonnette
+    lapin = enroler(public, admin)
+    cle = "412ec007262522991216f8dff7458d837ff4a52cc9848b8a4d71f9a56a3052d4"
+    assert public.put("/api/v1/nostr", json={"cle": cle}).status_code == 401
+    faux = {"Authorization": "Bearer nbz_faux"}
+    assert public.put("/api/v1/nostr", json={"cle": cle}, headers=faux).status_code == 401
+    entetes = {"Authorization": f"Bearer {lapin['jeton']}"}
+    for invalide in ("", "ab" * 32 + "00", "zz" * 32, "AB" * 32, "00" * 32, None):
+        reponse = public.put("/api/v1/nostr", json={"cle": invalide}, headers=entetes)
+        assert reponse.status_code == 422, invalide
+    assert base.cles_a_prevenir(base.ajouter_message("x", None)) == []

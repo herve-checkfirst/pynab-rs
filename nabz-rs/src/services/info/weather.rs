@@ -2,21 +2,18 @@
 //! of the card's city, shown on the LEDs (sky, rain within the hour) and
 //! said on request, at random times or around wake-up and bedtime.
 
-use std::time::Duration;
-
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
+use serde::Deserialize;
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny};
 use serde_json::Value;
 use tokio_postgres::Client;
 
 use super::{Info, message_packet};
 use crate::nabd::{Event, Nabd};
 
-const API: &str = "https://webservice.meteofrance.com";
-/// Token of the Météo-France mobile application, as used by the
-/// meteofrance-api library of pynab (public in its code).
-const TOKEN: &str = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__";
-const FAHRENHEIT: i32 = 2;
+/// The unit of the temperatures in `nabweatherd_config.unit` (1: Celsius).
+pub const FAHRENHEIT: i32 = 2;
 
 /// LED animations of nabweatherd, unchanged.
 const SUNNY: &str = r#"{"tempo":25,"colors":[{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"}]}"#;
@@ -30,22 +27,27 @@ const RAIN_ONE_HOUR: &str = r#"{"tempo":16,"colors":[{"left":"00000","center":"0
 const RAIN_INFO: &str = "nabweatherd_rain";
 
 /// A sky: its sound name and its animation.
-type Sky = (&'static str, &'static str);
+pub type Sky = (&'static str, &'static str);
 
-/// Sky of a Météo-France description, whatever its case. Météo-France
-/// sometimes answers in English although asked for French: those texts
-/// have the sky of their French counterpart, as the fork of pynab by Wulfaz
-/// classes them (Wulfaz/pynab, commit 1492035a). "Cloudy" and "Partly
-/// Cloudy" are left to the picture: Météo-France gives them for
-/// "Eclaircies" (sunny) as well as for cloudier skies.
+/// Sky of a Météo-France description, whatever its case: a French one
+/// ([`french_sky`]), else an English one. Météo-France sometimes answers in
+/// English although asked for French: those texts have the sky of their
+/// French counterpart, as the fork of pynab by Wulfaz classes them
+/// (Wulfaz/pynab, commit 1492035a). "Cloudy" and "Partly Cloudy" are left
+/// to the picture: Météo-France gives them for "Eclaircies" (sunny) as well
+/// as for cloudier skies.
 pub fn sky(description: &str) -> Option<Sky> {
+    let description = description.trim().to_lowercase();
+    french_sky(&description).or_else(|| english_sky(&description))
+}
+
+/// Sky of a French description of Météo-France, whatever its case.
+pub fn french_sky(description: &str) -> Option<Sky> {
     Some(match description.trim().to_lowercase().as_str() {
-        // French, then English.
-        "eclaircies" | "peu nuageux" | "ciel clair" | "ensoleillé" | "sunny" | "clear sky" => {
-            ("sunny", SUNNY)
+        "eclaircies" | "peu nuageux" | "ciel clair" | "ensoleillé" => ("sunny", SUNNY),
+        "ciel voilé" | "ciel voilé nuit" | "très nuageux" | "couvert" | "variable" => {
+            ("cloudy", CLOUDY)
         }
-        "ciel voilé" | "ciel voilé nuit" | "très nuageux" | "couvert" | "variable" | "hazy sky"
-        | "very cloudy" | "overcast sky" => ("cloudy", CLOUDY),
         "rares averses"
         | "averses faibles"
         | "averses"
@@ -59,14 +61,7 @@ pub fn sky(description: &str) -> Option<Sky> {
         | "bruine / pluie faible"
         | "bruine"
         | "pluies éparses / rares averses"
-        | "pluie / averses"
-        | "showers"
-        | "slight showers"
-        | "rain"
-        | "slight rain"
-        | "moderate rain"
-        | "heavy rain"
-        | "drizzle" => ("rainy", RAINY),
+        | "pluie / averses" => ("rainy", RAINY),
         "pluie et neige mêlées"
         | "neige / averses de neige"
         | "neige"
@@ -78,30 +73,36 @@ pub fn sky(description: &str) -> Option<Sky> {
         | "pluie et neige"
         | "pluie verglaçante"
         | "neige modérée"
-        | "averses de pluie et neige"
-        | "rain and snow"
-        | "mixed rain and snow showers"
-        | "snow"
-        | "slight snow"
-        | "moderate snow"
-        | "snow showers"
-        | "slight snow showers" => ("snowy", SNOWY),
+        | "averses de pluie et neige" => ("snowy", SNOWY),
         "brume ou bancs de brouillard"
         | "bancs de brouillard"
         | "brouillard"
         | "brouillard dense"
         | "brouillard givrant"
         | "brume"
-        | "brouillard dense givrant"
-        | "mist"
-        | "fog"
-        | "fog patches"
-        | "freezing fog"
-        | "dense freezing fog" => ("foggy", FOGGY),
+        | "brouillard dense givrant" => ("foggy", FOGGY),
         "pluies orageuses" | "pluie orageuses" | "orages" | "orages avec grêle"
-        | "orage avec grêle" | "averses orageuses" | "risque d'orages" | "storms" => {
-            ("stormy", STORMY)
-        }
+        | "orage avec grêle" | "averses orageuses" | "risque d'orages" => ("stormy", STORMY),
+        _ => return None,
+    })
+}
+
+/// Sky of an English description of Météo-France, in lower case.
+fn english_sky(description: &str) -> Option<Sky> {
+    Some(match description {
+        "sunny" | "clear sky" => ("sunny", SUNNY),
+        "hazy sky" | "very cloudy" | "overcast sky" => ("cloudy", CLOUDY),
+        "showers" | "slight showers" | "rain" | "slight rain" | "moderate rain" | "heavy rain"
+        | "drizzle" => ("rainy", RAINY),
+        "rain and snow"
+        | "mixed rain and snow showers"
+        | "snow"
+        | "slight snow"
+        | "moderate snow"
+        | "snow showers"
+        | "slight snow showers" => ("snowy", SNOWY),
+        "mist" | "fog" | "fog patches" | "freezing fog" | "dense freezing fog" => ("foggy", FOGGY),
+        "storms" => ("stormy", STORMY),
         _ => return None,
     })
 }
@@ -135,15 +136,14 @@ pub fn sky_of_icon(icon: &str) -> Option<Sky> {
     })
 }
 
-/// Sky of a day of the forecast: its description, else its picture.
-fn sky_of_day(day: &Value) -> Option<Sky> {
-    let weather = &day["weather12H"];
-    let description = weather["desc"].as_str().unwrap_or_default();
-    if let Some(found) = sky(description) {
+/// Sky of a day of the forecast, with a word in the logs when it is found
+/// by its picture only, or not at all.
+fn sky_of_day(day: &DayForecast) -> Option<Sky> {
+    if let Some(found) = sky(&day.description) {
         return Some(found);
     }
-    let icon = weather["icon"].as_str().unwrap_or_default();
-    let found = sky_of_icon(icon);
+    let found = sky_of_icon(&day.icon);
+    let (description, icon) = (day.description.as_str(), day.icon.as_str());
     // Found by its picture: nothing to worry about. Found nowhere: said.
     match found {
         Some((name, _)) => tracing::debug!(description, icon, sky = name, "sky by its picture"),
@@ -153,12 +153,173 @@ fn sky_of_day(day: &Value) -> Option<Sky> {
 }
 
 /// Météo-France has the rain within the hour for this place.
-fn rain_available(forecast: &Value) -> bool {
-    forecast["position"]["rain_product_available"].as_i64() == Some(1)
+fn rain_available(forecast: &ForecastAnswer) -> bool {
+    forecast
+        .position
+        .as_ref()
+        .and_then(|position| position.rain_product_available)
+        == Some(1)
 }
 
 fn animation(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
+}
+
+/// GET `{api}/{path}` of Météo-France for this place, in French, its answer
+/// read up to [`meteofrance::MAX_JSON_BYTES`], as a `T`.
+async fn get<T: DeserializeOwned>(
+    http: &reqwest::Client,
+    api: &str,
+    path: &str,
+    (lat, lon): (f64, f64),
+) -> Result<T, meteofrance::Error> {
+    let lat = lat.to_string();
+    let lon = lon.to_string();
+    meteofrance::get_as(
+        http,
+        api,
+        path,
+        &[("lat", lat.as_str()), ("lon", lon.as_str()), ("lang", "fr")],
+    )
+    .await
+}
+
+/// What nabz reads of a forecast of Météo-France: whether the place has the
+/// rain within the hour, and its days. The rest (the hours) is skipped, not
+/// kept in memory; a field of another type than expected is read as absent.
+#[derive(Debug, Default, Deserialize)]
+pub struct ForecastAnswer {
+    #[serde(default, deserialize_with = "lenient")]
+    position: Option<Position>,
+    #[serde(default, deserialize_with = "lenient")]
+    daily_forecast: Option<Vec<DailyForecast>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Position {
+    #[serde(default, deserialize_with = "lenient")]
+    rain_product_available: Option<i64>,
+}
+
+/// A day of `daily_forecast`, as Météo-France writes it.
+#[derive(Debug, Deserialize)]
+struct DailyForecast {
+    #[serde(default, deserialize_with = "lenient")]
+    dt: Option<i64>,
+    #[serde(default, rename = "T", deserialize_with = "lenient")]
+    temperatures: Option<Temperatures>,
+    #[serde(default, rename = "weather12H", deserialize_with = "lenient")]
+    weather: Option<HalfDay>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Temperatures {
+    #[serde(default, deserialize_with = "lenient")]
+    min: Option<f64>,
+    #[serde(default, deserialize_with = "lenient")]
+    max: Option<f64>,
+}
+
+/// The sky of the day (`weather12H`).
+#[derive(Debug, Deserialize)]
+struct HalfDay {
+    #[serde(default, deserialize_with = "lenient")]
+    desc: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    icon: Option<String>,
+}
+
+/// A field read as absent when it is not of the type expected (null, a
+/// text for a number…): one odd field does not lose the whole forecast.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Lenient<T> {
+        Expected(T),
+        Other(IgnoredAny),
+    }
+    Ok(match Lenient::deserialize(deserializer)? {
+        Lenient::Expected(value) => Some(value),
+        Lenient::Other(_) => None,
+    })
+}
+
+impl ForecastAnswer {
+    /// The days, in their order. Each day is dated by its midnight UTC
+    /// (`dt`), which is the date of the day over there: Tokyo and Los
+    /// Angeles alike (December 2026). A day without date is left out; the
+    /// last days often have neither sky nor temperatures (null).
+    pub fn into_days(self) -> Vec<DayForecast> {
+        self.daily_forecast
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|day| {
+                let date = Timestamp::from_second(day.dt?)
+                    .ok()?
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .date();
+                let (min, max) = day.temperatures.map_or((None, None), |temperatures| {
+                    (temperatures.min, temperatures.max)
+                });
+                let (description, icon) = day.weather.map_or_else(Default::default, |weather| {
+                    (
+                        weather.desc.unwrap_or_default(),
+                        weather.icon.unwrap_or_default(),
+                    )
+                });
+                Some(DayForecast {
+                    date,
+                    description,
+                    icon,
+                    min,
+                    max,
+                })
+            })
+            .collect()
+    }
+}
+
+/// A day of a forecast of Météo-France.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayForecast {
+    pub date: jiff::civil::Date,
+    /// The sky in words, as Météo-France gives it ("Neige faible"), or empty.
+    pub description: String,
+    /// The sky's picture ("p18j"), or empty.
+    pub icon: String,
+    /// Lowest and highest temperatures, in °C.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+impl DayForecast {
+    /// The sky of the day: its description, else its picture.
+    pub fn sky(&self) -> Option<Sky> {
+        sky(&self.description).or_else(|| sky_of_icon(&self.icon))
+    }
+}
+
+/// The forecast of a place, from `api` (meteofrance::API, a fake one in the
+/// tests).
+pub async fn forecast(
+    http: &reqwest::Client,
+    api: &str,
+    place: (f64, f64),
+) -> Result<ForecastAnswer, meteofrance::Error> {
+    get(http, api, "forecast", place).await
+}
+
+/// The forecast of a place, day by day (about 15 days).
+pub async fn forecast_days(
+    http: &reqwest::Client,
+    api: &str,
+    place: (f64, f64),
+) -> Result<Vec<DayForecast>, meteofrance::Error> {
+    Ok(forecast(http, api, place).await?.into_days())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -193,42 +354,22 @@ pub struct Weather {
 impl Weather {
     pub fn new() -> Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(20))
-                .build()?,
+            http: meteofrance::client()?,
             wakeup_done: false,
             bedtime_done: false,
         })
     }
 
-    async fn get(&self, path: &str, (lat, lon): (f64, f64)) -> Result<Value> {
-        let lat = lat.to_string();
-        let lon = lon.to_string();
-        Ok(self
-            .http
-            .get(format!("{API}/{path}"))
-            .query(&[
-                ("lat", lat.as_str()),
-                ("lon", lon.as_str()),
-                ("lang", "fr"),
-                ("token", TOKEN),
-            ])
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
-    }
-
     async fn download(&self, place: (f64, f64)) -> Result<Forecast> {
-        let forecast = self.get("forecast", place).await?;
-        let day = |index: usize| &forecast["daily_forecast"][index];
+        let forecast = forecast(&self.http, meteofrance::API, place).await?;
+        let rain_here = rain_available(&forecast);
+        let days = forecast.into_days();
         // Truncated like int() in pynab. (pynab said today's maximum for
         // tomorrow: fixed here.)
         #[allow(clippy::cast_possible_truncation)]
         let max = |index: usize| {
-            day(index)["T"]["max"]
-                .as_f64()
+            days.get(index)
+                .and_then(|day| day.max)
                 .map(|max| max.trunc() as i64)
         };
         let (Some(today_max), Some(tomorrow_max)) = (max(0), max(1)) else {
@@ -237,8 +378,8 @@ impl Weather {
         // Rain within the hour: any five-minute slot not dry (rain != 1).
         // Only where Météo-France has it (metropolitan France): elsewhere
         // /rain answers 400 (pynab #442).
-        let rain = if rain_available(&forecast) {
-            match self.get("rain", place).await {
+        let rain = if rain_here {
+            match get::<Value>(&self.http, meteofrance::API, "rain", place).await {
                 Ok(rain) => rain["forecast"]
                     .as_array()
                     .is_some_and(|slots| slots.iter().any(|slot| slot["rain"].as_i64() != Some(1))),
@@ -251,8 +392,8 @@ impl Weather {
             false
         };
         Ok(Forecast {
-            today: sky_of_day(day(0)),
-            tomorrow: sky_of_day(day(1)),
+            today: days.first().and_then(sky_of_day),
+            tomorrow: days.get(1).and_then(sky_of_day),
             today_max,
             tomorrow_max,
             rain_within_the_hour: rain,
@@ -661,10 +802,21 @@ mod tests {
         }
     }
 
+    /// A forecast as Météo-France writes it.
+    fn answer(forecast: Value) -> ForecastAnswer {
+        serde_json::from_value(forecast).unwrap_or_default()
+    }
+
     #[test]
     fn sky_of_a_day() {
-        let day = |weather: Value| serde_json::json!({"weather12H": weather});
-        let name = |day: &Value| sky_of_day(day).map(|(name, _)| name);
+        let day = |weather: Value| {
+            answer(
+                serde_json::json!({"daily_forecast": [{"dt": 1797033600, "weather12H": weather}]}),
+            )
+            .into_days()
+            .remove(0)
+        };
+        let name = |day: &DayForecast| sky_of_day(day).map(|(name, _)| name);
         // A known description wins over the picture.
         let variable = day(serde_json::json!({"desc": "Variable", "icon": "p1j"}));
         assert_eq!(name(&variable), Some("cloudy"));
@@ -679,17 +831,84 @@ mod tests {
         assert_eq!(name(&clearing), Some("sunny"));
         assert_eq!(name(&day(serde_json::json!({"desc": "Nouveau"}))), None);
         assert_eq!(name(&day(Value::Null)), None);
-        assert_eq!(name(&serde_json::json!({})), None);
+        assert_eq!(name(&day(serde_json::json!(3))), None);
+    }
+
+    /// French descriptions apart from English ones (the answers of the
+    /// weather of elsewhere keep only the French ones).
+    #[test]
+    fn french_skies() {
+        assert_eq!(
+            french_sky("Neige faible").map(|(name, _)| name),
+            Some("snowy")
+        );
+        assert_eq!(
+            french_sky(" COUVERT ").map(|(name, _)| name),
+            Some("cloudy")
+        );
+        for english in ["Slight rain", "Sunny", "Cloudy", "Storms"] {
+            assert_eq!(french_sky(english), None, "{english}");
+        }
+    }
+
+    #[test]
+    fn days_of_a_forecast() {
+        let forecast = answer(serde_json::json!({
+            "position": {"name": "Moscow"},
+            "forecast": [{"dt": 1797033600, "T": {"value": -5}}],
+            "daily_forecast": [
+                {"dt": 1797033600, "T": {"min": -8, "max": -4.2},
+                 "weather12H": {"icon": "p18j", "desc": "Neige faible"}},
+                {"dt": "not a date"},
+                {"dt": 1797120000, "T": {"min": null, "max": null}, "weather12H": null},
+                {"dt": 1797206400, "T": {"min": "cold", "max": 2}},
+            ]
+        }));
+        let days = forecast.into_days();
+        assert_eq!(days.len(), 3);
+        assert_eq!(days[0].date, jiff::civil::date(2026, 12, 12));
+        assert_eq!(days[0].description, "Neige faible");
+        assert_eq!((days[0].min, days[0].max), (Some(-8.0), Some(-4.2)));
+        assert_eq!(days[0].sky().map(|(name, _)| name), Some("snowy"));
+        assert_eq!(days[1].date, jiff::civil::date(2026, 12, 13));
+        assert_eq!(
+            (days[1].min, days[1].max, days[1].sky()),
+            (None, None, None)
+        );
+        // One odd field: that field only is lost.
+        assert_eq!((days[2].min, days[2].max), (None, Some(2.0)));
+        assert!(answer(serde_json::json!({})).into_days().is_empty());
+        assert!(
+            answer(serde_json::json!({"daily_forecast": "none"}))
+                .into_days()
+                .is_empty()
+        );
+    }
+
+    /// A forecast too large is refused, not read into memory.
+    #[tokio::test]
+    async fn large_forecasts_are_refused() -> anyhow::Result<()> {
+        let url =
+            crate::http::tests::serve(vec![b' '; meteofrance::MAX_JSON_BYTES + 1], true).await?;
+        let api = url.trim_end_matches('/');
+        let refused = forecast_days(&reqwest::Client::new(), api, (55.75, 37.62)).await;
+        assert_eq!(refused, Err(meteofrance::Error::TooLarge));
+        Ok(())
     }
 
     #[test]
     fn rain_only_where_available() {
-        let at = |available: Value| serde_json::json!({"position": {"rain_product_available": available}});
+        let at = |available: Value| {
+            answer(serde_json::json!({"position": {"rain_product_available": available}}))
+        };
         assert!(rain_available(&at(serde_json::json!(1))));
         // La Réunion: null, and /rain answers 400.
         assert!(!rain_available(&at(Value::Null)));
         assert!(!rain_available(&at(serde_json::json!(0))));
-        assert!(!rain_available(&serde_json::json!({})));
+        assert!(!rain_available(&answer(serde_json::json!({}))));
+        assert!(!rain_available(&answer(
+            serde_json::json!({"position": null})
+        )));
     }
 
     #[test]

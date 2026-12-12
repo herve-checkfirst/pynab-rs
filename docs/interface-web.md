@@ -118,8 +118,8 @@ visite.
 À gauche (en haut sur un téléphone), le menu. Des pastilles y signalent ce qui attend : à côté
 de **Système**, une nouvelle version publiée (son numéro), ou « ! » si les versions publiées ne
 peuvent pas être lues ; à côté de **Services**, le nombre de services à vérifier (l'accueil par
-le téléphone allumé avec un problème de Bluetooth, les messages enrôlés dont la dernière relève
-a échoué).
+le téléphone allumé avec un problème de Bluetooth, les messages quand le lapin est inscrit et
+que la dernière relève a échoué).
 
 ## Les pages
 
@@ -258,25 +258,26 @@ ligne (activé au démarrage).
 
 ## Les applications tierces
 
-Chaque [application tierce](applications-tierces.md) installée a sa ligne, construite à partir
-de son manifeste : sur la page Services (rubrique Jeux et surprises) pour celles livrées avec
-nabz (le [Sudoku](sudoku.md)), sur la page Connexions pour celles installées depuis une adresse : nom,
-description et version, état, boutons **Démarrer** et **Arrêter**, et, quand elle est démarrée,
-le lien **`Ouvrir <nom affiché>`** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non
+Chaque [application tierce](applications-tierces.md) installée a sa ligne, construite à partir de
+son manifeste : sur la page Services (rubrique Jeux et surprises) pour celles livrées avec nabz (le
+[Sudoku](sudoku.md)), sur la page Connexions pour celles installées depuis une adresse : nom,
+description et version, état, boutons **Démarrer** et **Arrêter**, et, quand elle est démarrée, le
+lien **`Ouvrir <nom affiché>`** (nouvel onglet). Son état se dit **Démarrée** ou **Arrêtée**, et non
 « En marche » comme nabblockly : *Démarrée* veut dire que sa socket écoute, son programme ne
-tournant que pendant qu'on s'en sert. Démarrer et arrêter passent par l'outil `nabweb-appli`
-(sudo), qui vérifie le nom contre les applications installées.
+tournant que pendant qu'on s'en sert. Démarrer et arrêter passent par l'outil `nabweb-appli` (sudo),
+qui vérifie le nom contre les applications installées.
 
 ## Les autres changements
 
-Les réglages de pynab sont repris, dans le nouveau style. Quelques comportements changent, tous dans le
-sens de la prudence :
+Les réglages de pynab sont repris, dans le nouveau style. Quelques comportements changent, tous dans
+le sens de la prudence :
 
 - une valeur invalide (une heure hors `HH:MM`, une langue hors de la liste, un champ manquant)
   est refusée sans rien enregistrer, au lieu d'une erreur ou d'un enregistrement faux ;
 - l'enregistrement d'un réglage ne réécrit plus les valeurs tenues par les services eux-mêmes
   (prochaine exécution, dernière relève…) ;
-- dans les réglages de la météo, les noms de lieux avec une apostrophe ne cassent plus la recherche ;
+- dans les réglages de la météo, les noms de lieux avec une apostrophe ne cassent plus la
+  recherche ;
 - la liste des livres est triée.
 
 Le détail est dans [nabz-rs/nabweb-rs/README.md](../nabz-rs/nabweb-rs/README.md), « Différences

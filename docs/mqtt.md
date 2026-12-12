@@ -44,7 +44,7 @@ Avec l'intégration MQTT de Home Assistant, l'appareil apparaît de lui-même, a
 | Podcast | liste | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)) ; seulement les podcasts qui ont un épisode, et pas de liste s'il n'y en a aucun. La liste est mise à jour dans les 5 minutes, ou à la reconnexion ; si la base ne peut pas être lue un moment, elle reste telle quelle. |
 | Tai chi, Humeur, Météo | boutons | Comme les commandes de Telegram. |
 | Redémarrer | bouton | Redémarre le lapin ; seulement si la ligne MQTT l'autorise. |
-| Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être enrôlé) ; un texte à la fois, les autres sont ignorés pendant ce temps. |
+| Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être inscrit). Les textes sont dits l'un après l'autre, avec ceux des [personnes de la Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin) et la météo d'ailleurs : quatre au plus attendent leur tour (au-delà, le texte n'est pas dit), et un texte qui attend depuis plus de dix minutes n'est plus dit. |
 | Bouton | événement | `click`, `double_click`, `click_and_hold`. |
 | Tag NFC | événement | Un tag posé sur le nez : un identifiant propre à ce lapin, tiré de celui du tag (jamais l'identifiant du tag lui-même, ni sa donnée), et son application. Il sert de déclencheur aux automatisations. |
 

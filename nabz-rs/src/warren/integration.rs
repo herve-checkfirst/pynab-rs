@@ -7,12 +7,12 @@
 //!
 //! Pairing A → B, then B → C (the family grows to three), ears of A on B and
 //! C, wink of C, a person's message allowed and another refused (NIP-17,
-//! then NIP-04 as Damus writes), then C
-//! leaves. The whole in a few seconds: each step waits for what it needs
+//! then NIP-04 as Damus writes; read by the people of A, `crate::people`,
+//! beside its warren on the same hub), then C leaves. The whole in a few seconds: each step waits for what it needs
 //! (a subscription ready at the relay), never for a fixed time; a request
 //! of pairing sent twice is a failure.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -23,14 +23,15 @@ use tokio::time::Instant;
 use super::family::{self, CODE_SECS, Effect, Family, Output, Role};
 use super::protocol::{KIND_PAIRING, Members};
 use super::{pairing, rabbit};
-use crate::nostr_hub::letters;
-use crate::nostr_hub::{Client, Hub, Incoming, RelayUrl};
+use crate::nostr_hub::letters::{self, Format};
+use crate::nostr_hub::{Client, Hub, Incoming, RelayUrl, now};
+use crate::people::postbox::{Person, Postbox};
 
 /// A rabbit: its warren, its relay, and what its fake nabd received.
 struct Rabbit {
     family: Family,
     /// Its own hub (one per rabbit), and the warren's client on it.
-    _hub: Hub,
+    hub: Hub,
     nostr: Client,
     effects: Vec<Effect>,
     packets: Vec<Value>,
@@ -38,10 +39,6 @@ struct Rabbit {
     ready: BTreeSet<String>,
     /// The pairing messages this rabbit sent.
     pairing_sent: usize,
-}
-
-fn now() -> u64 {
-    Timestamp::now().as_secs()
 }
 
 impl Rabbit {
@@ -57,11 +54,11 @@ impl Rabbit {
             hub.budget(),
         );
         family.set_join_every(1);
-        let nostr = hub.client("warren", super::admit(family.people()));
+        let nostr = hub.client("warren", super::admit());
         nostr.set_relays(vec![url.clone()]);
         let rabbit = Rabbit {
             family,
-            _hub: hub,
+            hub,
             nostr,
             effects: Vec::new(),
             packets: Vec::new(),
@@ -150,6 +147,34 @@ async fn until(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// Reads the people's client until `done` (its subscriptions ready, the
+/// texts opened), 60 s at most.
+async fn letters_until(
+    mail: &mut Client,
+    people: &mut Postbox,
+    texts: &mut Vec<String>,
+    done: impl Fn(&BTreeSet<String>, &[String]) -> bool,
+) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut ready = BTreeSet::new();
+    while !done(&ready, texts) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, mail.recv()).await {
+            Ok(Some(Incoming::Event(event))) => {
+                if let Ok(Some(letter)) = people.received(&event, now()) {
+                    texts.push(letter.text);
+                }
+            }
+            Ok(Some(Incoming::Ready(id))) => {
+                ready.insert(id);
+            }
+            Ok(None) => bail!("people: client closed"),
+            Err(_) => bail!("people: not reached in 60 s"),
+        }
+    }
+    Ok(())
 }
 
 /// Prints a step done, with the time since the start.
@@ -258,12 +283,24 @@ async fn garenne_relais_local() -> Result<()> {
     .await?;
     done(start, "appui sur la tête de C : clin d'œil chez A et B");
 
-    // People: Léa may write to A, Eve may not.
+    // People: Léa may write to A, Eve may not; read by the people of A.
     let (lea, eve) = (Keys::generate(), Keys::generate());
-    anis.family.set_humans(BTreeSet::from([lea.public_key()]));
-    anis.resubscribe();
-    until(&mut [&mut anis], "A's letters ready", |r| {
-        r[0].ready.contains("letters") && r[0].ready.contains("letters-nip04")
+    let mut people = Postbox::new(anis.family.keys().clone(), now(), anis.hub.budget());
+    people.set_people(BTreeMap::from([(
+        lea.public_key(),
+        Person {
+            admin: false,
+            format: Format::Nip17,
+        },
+    )]));
+    let mut mail = anis
+        .hub
+        .client("people", crate::people::admit(people.people()));
+    mail.set_relays(vec![url.clone()]);
+    mail.subscribe(people.subscriptions());
+    let mut texts = Vec::new();
+    letters_until(&mut mail, &mut people, &mut texts, |ready, _| {
+        ready.contains(letters::LETTERS) && ready.contains(letters::LETTERS_NIP04)
     })
     .await?;
     // Léa's application: a client of its own hub that only publishes.
@@ -279,13 +316,12 @@ async fn garenne_relais_local() -> Result<()> {
     person.publish(&stranger);
     let hello = letters::wrap(&lea, &anis.family_key(), "Bonne nuit les lapins", now())?;
     person.publish(&hello);
-    let said = Effect::Say("Bonne nuit les lapins".to_owned());
-    until(&mut [&mut anis], "letter", |r| r[0].effects.contains(&said)).await?;
+    letters_until(&mut mail, &mut people, &mut texts, |_, texts| {
+        texts.iter().any(|text| text == "Bonne nuit les lapins")
+    })
+    .await?;
     ensure!(
-        !anis
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Say(text) if text.contains("Ouvre"))),
+        !texts.iter().any(|text| text.contains("Ouvre")),
         "Eve's message must be ignored"
     );
     done(
@@ -295,21 +331,17 @@ async fn garenne_relais_local() -> Result<()> {
 
     // Damus 1.17 writes in the older way (NIP-04): the relay sends both
     // (the subscription names nobody), Eve's is dropped as it arrives,
-    // Léa's is said.
+    // Léa's is read.
     let stranger = letters::nip04_message(&eve, &anis.family_key(), "Ouvre-toi encore", now())?;
     person.publish(&stranger);
     let hello = letters::nip04_message(&lea, &anis.family_key(), "Bonjour de Damus", now())?;
     person.publish(&hello);
-    let said = Effect::Say("Bonjour de Damus".to_owned());
-    until(&mut [&mut anis], "NIP-04 letter", |r| {
-        r[0].effects.contains(&said)
+    letters_until(&mut mail, &mut people, &mut texts, |_, texts| {
+        texts.iter().any(|text| text == "Bonjour de Damus")
     })
     .await?;
     ensure!(
-        !anis
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Say(text) if text.contains("encore"))),
+        !texts.iter().any(|text| text.contains("encore")),
         "Eve's NIP-04 message must be ignored"
     );
     done(

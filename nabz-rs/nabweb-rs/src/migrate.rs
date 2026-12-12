@@ -96,6 +96,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "settings",
         sql: include_str!("../migrations/0007_settings.sql"),
     },
+    // The people of the warren row: who may restart and shut down the
+    // rabbit, how each writes (new in 1.7).
+    Migration {
+        version: 8,
+        name: "people",
+        sql: include_str!("../migrations/0008_people.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -877,7 +884,8 @@ pub(crate) mod tests {
                 "podcasts",
                 "presence",
                 "warren",
-                "settings"
+                "settings",
+                "people"
             ])
         );
         let created = tables(&db).await?;
@@ -958,7 +966,8 @@ pub(crate) mod tests {
                     "podcasts",
                     "presence",
                     "warren",
-                    "settings"
+                    "settings",
+                    "people"
                 ]
             }
         );
@@ -996,6 +1005,46 @@ pub(crate) mod tests {
             .await?
             .try_get(0)?;
         assert_eq!(weather, 1);
+        assert_eq!(migrate(&mut db).await?, applied(&[]));
+        Ok(())
+    }
+
+    /// The people of a 1.6 (migrations 1 to 7) keep their rows and get the
+    /// defaults (no role, NIP-17); once migrated, the inserts of a 1.6 gone
+    /// back still work, and a second run has nothing to do.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn personnes_de_la_1_6_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_personnes", 7).await?;
+        let lea = "1".repeat(64);
+        let tom = "2".repeat(64);
+        let insert_1_6 = "INSERT INTO nabwarrend_human (name, public_key) VALUES ($1, $2)";
+        db.execute(insert_1_6, &[&"Léa", &lea]).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["people"]));
+        db.execute(insert_1_6, &[&"Tom", &tom]).await?;
+        let people = db
+            .query(
+                "SELECT name::text, admin, dm_format::text FROM nabwarrend_human ORDER BY name",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?)))
+            .collect::<Result<Vec<(String, bool, String)>>>()?;
+        assert_eq!(
+            people,
+            [
+                ("Léa".to_owned(), false, "nip17".to_owned()),
+                ("Tom".to_owned(), false, "nip17".to_owned())
+            ]
+        );
+        let refused = db
+            .execute(
+                "UPDATE nabwarrend_human SET dm_format = 'nip44' WHERE name = 'Tom'",
+                &[],
+            )
+            .await;
+        assert!(refused.is_err(), "only nip17 and nip04");
         assert_eq!(migrate(&mut db).await?, applied(&[]));
         Ok(())
     }
@@ -1131,7 +1180,10 @@ pub(crate) mod tests {
         let reference = signature(&new).await?;
         let mut pynab = django_database("nabz_quatre_pynab", 0).await?;
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
-        assert_eq!(migrate(&mut release_1_4).await?, applied(&["settings"]));
+        assert_eq!(
+            migrate(&mut release_1_4).await?,
+            applied(&["settings", "people"])
+        );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;
             assert_eq!(signature(db).await?, reference, "{name}");

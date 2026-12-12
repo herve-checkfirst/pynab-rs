@@ -1,0 +1,696 @@
+//! The desk of the commands: the conversations of the people (a message
+//! waiting for its recipient, a reboot for its « oui »…), and what each
+//! command does, the same on every channel. A conversation is in memory
+//! only, by the key of the person (a Telegram chat, a Nostr key).
+//!
+//! On Nostr, a person answers a list by its number, a confirmation by
+//! « OUI » (or « NON »), and a text that is no command is said aloud; on
+//! Telegram, the buttons do it all and a text that is no command shows the
+//! help, as in 1.6.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
+use jiff::{SignedDuration, Timestamp};
+
+use super::world::Said;
+use super::{
+    Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, PENDING_VALIDITY, Parsed, Power,
+    Recipient, Reply, World,
+};
+use crate::actions;
+use crate::voice::Tone;
+
+/// Longest message of the message server (messages.longueur_max).
+pub const MESSAGE_MAX_LENGTH: usize = 300;
+/// A packet for nabd is played within this many minutes, or never.
+const EXPIRATION_MINUTES: i64 = 2;
+/// On Nostr, a person has this many texts said an hour (texts said aloud,
+/// forecasts said, voice messages, together): the voice server has its
+/// own limits, shared by every rabbit.
+pub const VOICE_PER_HOUR: usize = 5;
+const VOICE_WINDOW: SignedDuration = SignedDuration::from_hours(1);
+/// Too many texts said for this person.
+const TOO_MUCH_VOICE: &str = "Trop de messages vocaux pour l'instant, réessaie plus tard.";
+
+/// State of a conversation between two messages.
+#[derive(Debug, Clone, PartialEq)]
+enum Conversation {
+    /// The next plain text is a message to say.
+    Writing,
+    ChoosingRecipient {
+        text: String,
+        valid_until: Timestamp,
+    },
+    /// The recipient is chosen (None: every rabbit); the tone sends it.
+    ChoosingTone {
+        text: String,
+        rabbit_ids: Option<Vec<i64>>,
+        valid_until: Timestamp,
+    },
+    Confirming {
+        power: Power,
+        valid_until: Timestamp,
+    },
+}
+
+/// The choices of the last list shown to a person (Nostr: answered by
+/// their number).
+#[derive(Debug, Clone)]
+struct Offer {
+    actions: Vec<Action>,
+    valid_until: Timestamp,
+}
+
+/// What a person sends.
+#[derive(Debug, Clone, Copy)]
+pub enum Input<'a> {
+    Text(&'a str),
+    /// A button pressed (Telegram).
+    Action(&'a Action),
+}
+
+/// The commands of one channel, and the conversations of its people.
+#[derive(Debug)]
+pub struct Desk<K> {
+    channel: Channel,
+    conversations: HashMap<K, Conversation>,
+    offers: HashMap<K, Offer>,
+    /// Nostr: when each person had a text said, the last hour.
+    voice: HashMap<K, Vec<Timestamp>>,
+    /// Nostr: the people told what their texts do (once each).
+    told: HashSet<K>,
+}
+
+/// Is `text` a « oui » (or a « non »)? Case, spaces and a final point or
+/// exclamation mark do not count.
+fn yes_or_no(text: &str) -> Option<bool> {
+    let word = text
+        .trim()
+        .trim_end_matches(['!', '.'])
+        .trim_end()
+        .to_lowercase();
+    match word.as_str() {
+        "oui" => Some(true),
+        "non" => Some(false),
+        _ => None,
+    }
+}
+
+impl<K: Eq + Hash + Clone> Desk<K> {
+    pub fn new(channel: Channel) -> Desk<K> {
+        Desk {
+            channel,
+            conversations: HashMap::new(),
+            offers: HashMap::new(),
+            voice: HashMap::new(),
+            told: HashSet::new(),
+        }
+    }
+
+    /// Forgets the people not kept (no longer allowed).
+    pub fn retain(&mut self, kept: impl Fn(&K) -> bool) {
+        self.conversations.retain(|key, _| kept(key));
+        self.offers.retain(|key, _| kept(key));
+        self.voice.retain(|key, _| kept(key));
+        self.told.retain(|key| kept(key));
+    }
+
+    /// May `person` have one more text said now (Nostr: [`VOICE_PER_HOUR`])?
+    fn voice_left(&mut self, person: &K, now: Timestamp) -> bool {
+        if self.channel != Channel::Nostr {
+            return true;
+        }
+        let said = self.voice.entry(person.clone()).or_default();
+        said.retain(|at| now.duration_since(*at) < VOICE_WINDOW);
+        said.len() < VOICE_PER_HOUR
+    }
+
+    /// `person` had a text said at `now`.
+    fn voice_spent(&mut self, person: &K, now: Timestamp) {
+        if self.channel == Channel::Nostr {
+            self.voice.entry(person.clone()).or_default().push(now);
+        }
+    }
+
+    /// Has `text` said for `person`: Ok(true) waiting for its turn,
+    /// Ok(false) the rabbit has no voice; Err: what to tell her (too much
+    /// asked, too many waiting).
+    async fn speak<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        text: String,
+    ) -> Result<bool, &'static str> {
+        let now = world.now();
+        if !self.voice_left(person, now) {
+            return Err(TOO_MUCH_VOICE);
+        }
+        match world.say(text).await {
+            Said::Queued => {
+                self.voice_spent(person, now);
+                Ok(true)
+            }
+            Said::NoVoice => Ok(false),
+            Said::Busy => Err(BUSY),
+        }
+    }
+
+    /// What `person` sent; `admin`: may reboot and shut down the rabbit.
+    /// The answer, if any (a text said aloud gets one the first time only).
+    pub async fn handle<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        admin: bool,
+        input: Input<'_>,
+    ) -> Option<Reply> {
+        let reply = match input {
+            Input::Text(text) => self.text(world, person, admin, text).await,
+            Input::Action(action) => self.act(world, person, admin, action).await,
+        }?;
+        // On Nostr, the numbers of a list stand for its choices for a while.
+        if self.channel == Channel::Nostr
+            && let Choices::List(rows) = &reply.choices
+        {
+            self.offers.insert(
+                person.clone(),
+                Offer {
+                    actions: rows
+                        .iter()
+                        .flatten()
+                        .map(|choice| choice.action.clone())
+                        .collect(),
+                    valid_until: world.now() + PENDING_VALIDITY,
+                },
+            );
+        }
+        Some(reply)
+    }
+
+    async fn text<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        admin: bool,
+        text: &str,
+    ) -> Option<Reply> {
+        let parsed = super::parse(text);
+        if self.channel == Channel::Nostr
+            && parsed == Parsed::Text
+            && let Some(action) = self.answer(world.now(), person, text)
+        {
+            return match action {
+                // A list answers once: the next number is a text again.
+                Ok(action) => {
+                    self.offers.remove(person);
+                    self.act(world, person, admin, &action).await
+                }
+                Err(reply) => Some(reply),
+            };
+        }
+        let state = self.conversations.remove(person);
+        match parsed {
+            Parsed::Command(command, argument) if command.offered(self.channel, admin) => {
+                self.offers.remove(person);
+                Some(self.run(world, person, admin, command, &argument).await)
+            }
+            Parsed::Command(command, _) if self.channel == Channel::Nostr && command.reserved() => {
+                Some(Reply::text(
+                    "Cette commande est réservée aux personnes qui ont la case « Peut \
+                     redémarrer et éteindre le lapin », dans la ligne Garenne de l'interface \
+                     du lapin.",
+                ))
+            }
+            Parsed::Command(..) | Parsed::Unknown if self.channel == Channel::Nostr => {
+                Some(Reply::text(
+                    "Je ne connais pas cette commande. Envoie /aide pour voir ce que je sais faire.",
+                ))
+            }
+            // Telegram: as in 1.6, what is no command it offers is a text.
+            _ => match state {
+                Some(Conversation::Writing) => {
+                    Some(self.choose_recipient(world, person, text).await)
+                }
+                _ => match self.channel {
+                    Channel::Telegram => Some(self.help(world, admin).await),
+                    Channel::Nostr => self.say_aloud(world, person, text).await,
+                },
+            },
+        }
+    }
+
+    /// A Nostr text that answers the question asked: the number of a
+    /// choice, « OUI » or « NON » to a confirmation. None: not an answer
+    /// (a text to say, or the message being written); Err: what to answer
+    /// instead (expired, out of the list, neither yes nor no).
+    fn answer(&mut self, now: Timestamp, person: &K, text: &str) -> Option<Result<Action, Reply>> {
+        match self.conversations.get(person) {
+            Some(Conversation::Writing) => return None,
+            Some(Conversation::Confirming { power, valid_until }) => {
+                // Too late, « oui » is still read: it gets « Demande expirée ».
+                match (yes_or_no(text), now <= *valid_until) {
+                    (Some(true), _) => return Some(Ok(Action::Confirm(Some(*power)))),
+                    (Some(false), _) => return Some(Ok(Action::Confirm(None))),
+                    (None, true) => return Some(Err(Reply::text("Réponds OUI ou NON."))),
+                    (None, false) => {
+                        self.conversations.remove(person);
+                    }
+                }
+            }
+            _ => {}
+        }
+        match yes_or_no(text) {
+            // A « oui » to nothing (or to an old question): nothing is done.
+            Some(true) => {
+                return Some(Err(Reply::text("Demande expirée, recommence la commande.")));
+            }
+            Some(false) => return None,
+            None => {}
+        }
+        let number: usize = text.trim().parse().ok()?;
+        let offer = self.offers.get(person)?;
+        if now > offer.valid_until {
+            self.offers.remove(person);
+            return Some(Err(Reply::text("Choix expiré, recommence la commande.")));
+        }
+        match number
+            .checked_sub(1)
+            .and_then(|index| offer.actions.get(index))
+        {
+            Some(action) => Some(Ok(action.clone())),
+            None => Some(Err(Reply::text(format!(
+                "Réponds par un numéro de 1 à {}.",
+                offer.actions.len()
+            )))),
+        }
+    }
+
+    async fn act<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        admin: bool,
+        action: &Action,
+    ) -> Option<Reply> {
+        Some(match action {
+            Action::Command(command) => {
+                if !command.offered(self.channel, admin) {
+                    return None;
+                }
+                self.conversations.remove(person);
+                self.run(world, person, admin, *command, "").await
+            }
+            Action::Recipient(recipient) => self.choose_tone(world, person, *recipient).await,
+            Action::Tone(tone) => self.send_voice_message(world, person, *tone).await,
+            Action::Confirm(answer) => self.confirm_power(world, person, admin, *answer).await,
+            Action::Dance(name) => dance(world, name).await,
+            Action::Podcast(feed) => podcast(world, *feed).await,
+            Action::Radio(uid) => radio(world, uid).await,
+        })
+    }
+
+    async fn run<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        admin: bool,
+        command: Command,
+        argument: &str,
+    ) -> Reply {
+        match command {
+            Command::Start | Command::Help => self.help(world, admin).await,
+            Command::Health => Reply::text(world.health_text().await),
+            Command::Message if argument.is_empty() => {
+                self.conversations
+                    .insert(person.clone(), Conversation::Writing);
+                Reply::text("Écris ton message :")
+            }
+            Command::Message => self.choose_recipient(world, person, argument).await,
+            Command::Ears => match super::ears(argument) {
+                Some((left, right)) => match world.move_ears(left, right) {
+                    Ok(()) => Reply::text("Les oreilles bougent. 🐰"),
+                    Err(why) => Reply::text(why),
+                },
+                None => Reply::text(
+                    "Écris /oreilles puis deux nombres de 0 à 16, par exemple /oreilles 4 12.",
+                ),
+            },
+            Command::Sleep => {
+                world.override_schedule(true).await;
+                world.send_nabd(actions::sleep_packet(true)).await;
+                Reply::text("Le lapin va dormir. 😴")
+            }
+            Command::WakeUp => {
+                world.override_schedule(false).await;
+                world.send_nabd(actions::sleep_packet(false)).await;
+                Reply::text("Le lapin se réveille. ☀️")
+            }
+            Command::Taichi => {
+                let packet = actions::taichi(world.choreographies(), &expiration(world)).await;
+                world.send_nabd(packet).await;
+                Reply::text("Tai chi ! 🥋")
+            }
+            Command::Mood => {
+                let packet = actions::mood(world.choreographies(), &expiration(world)).await;
+                world.send_nabd(packet).await;
+                Reply::text("Une humeur au hasard ! 🎲")
+            }
+            Command::Weather => self.weather(world, person, argument).await,
+            Command::Dance => {
+                let saved = world.choreographies().saved().await;
+                if saved.is_empty() {
+                    return Reply::text(
+                        "Aucune chorégraphie enregistrée : compose-en dans la page \
+                         Chorégraphies de l'interface du lapin.",
+                    );
+                }
+                let choices = super::dance_choices(&saved);
+                match pick(&choices, argument) {
+                    Some(Action::Dance(name)) => dance(world, &name).await,
+                    _ => list(argument, "Quelle chorégraphie ?", choices),
+                }
+            }
+            Command::Podcast => match world.podcasts().await {
+                Ok(feeds) if feeds.is_empty() => Reply::text(
+                    "Aucun épisode de podcast : abonne le lapin à un podcast dans la ligne \
+                     Podcasts de la page Services du lapin.",
+                ),
+                Ok(feeds) => {
+                    let choices = super::podcast_choices(&feeds);
+                    match pick(&choices, argument) {
+                        Some(Action::Podcast(feed)) => podcast(world, feed).await,
+                        _ => list(argument, "Quel podcast ?", choices),
+                    }
+                }
+                Err(why) => Reply::text(why),
+            },
+            Command::Radio => match world.radios().await {
+                Ok(radios) if radios.is_empty() => Reply::text(
+                    "Aucune radio : donne l'adresse d'une radio à un tag NFC dans la page \
+                     Tags NFC de l'interface du lapin.",
+                ),
+                Ok(radios) => {
+                    let choices = super::radio_choices(&radios);
+                    match pick(&choices, argument) {
+                        Some(Action::Radio(uid)) => radio(world, &uid).await,
+                        _ => list(argument, "Quelle radio ?", choices),
+                    }
+                }
+                Err(why) => Reply::text(why),
+            },
+            Command::Reboot => self.ask_power(world, person, Power::Reboot),
+            Command::Shutdown => self.ask_power(world, person, Power::Shutdown),
+        }
+    }
+
+    async fn help<W: World>(&self, world: &mut W, admin: bool) -> Reply {
+        Reply::with(
+            super::help(self.channel, &world.rabbit_name().await, admin),
+            Choices::Menu,
+        )
+    }
+
+    /// Asks the person to confirm a reboot or a shut-down.
+    fn ask_power<W: World>(&mut self, world: &W, person: &K, power: Power) -> Reply {
+        self.conversations.insert(
+            person.clone(),
+            Conversation::Confirming {
+                power,
+                valid_until: world.now() + CONFIRM_VALIDITY,
+            },
+        );
+        Reply::with(
+            format!("Vraiment {} le lapin ?{}", power.verb(), power.warning()),
+            Choices::Confirm(power),
+        )
+    }
+
+    /// A "yes" counts only for the question just asked of this person, not
+    /// an old one, and only for who may still reboot the rabbit.
+    async fn confirm_power<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        admin: bool,
+        answer: Option<Power>,
+    ) -> Reply {
+        let state = self.conversations.remove(person);
+        let Some(power) = answer else {
+            return Reply::text("D'accord, je reste allumé.");
+        };
+        let confirmed = matches!(
+            state,
+            Some(Conversation::Confirming { power: asked, valid_until })
+                if asked == power && world.now() <= valid_until
+        );
+        if !confirmed || !power.command().offered(self.channel, admin) {
+            return Reply::text("Demande expirée, recommence la commande.");
+        }
+        tracing::info!(mode = power.nabd_mode(), "power asked");
+        world
+            .send_nabd(actions::shutdown_packet(power.nabd_mode()))
+            .await;
+        Reply::text(power.answer())
+    }
+
+    /// A text of a person that is no command (Nostr): a wink, then the
+    /// text said aloud if the row allows it. An answer to her first text
+    /// (what texts do), or when it cannot be said now.
+    async fn say_aloud<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        text: &str,
+    ) -> Option<Reply> {
+        world.wink().await;
+        let said = match super::spoken(text).filter(|_| world.says_texts()) {
+            Some(text) => match self.speak(world, person, text).await {
+                Ok(said) => said,
+                Err(why) => return Some(Reply::text(why)),
+            },
+            None => false,
+        };
+        self.told.insert(person.clone()).then(|| {
+            Reply::text(if said {
+                "Je le dis à voix haute. /aide pour mes commandes."
+            } else {
+                "Clin d'œil ! /aide pour mes commandes."
+            })
+        })
+    }
+
+    /// `/meteo` alone: the weather said by the rabbit, today then tomorrow.
+    /// With a city or a day (`/meteo Moscou dimanche`): the forecast of
+    /// that day, written (and said, if the rabbit has the voice of a
+    /// message server).
+    async fn weather<W: World>(&mut self, world: &mut W, person: &K, argument: &str) -> Reply {
+        if argument.trim().is_empty() {
+            return Reply::text(match world.say_weather().await {
+                Ok(()) => "Le lapin dit la météo d'aujourd'hui, puis celle de demain.".to_owned(),
+                Err(why) => why,
+            });
+        }
+        let answer = world.weather_of(argument).await;
+        let mut text = answer.text;
+        if let Some(spoken) = answer.spoken
+            && let Err(why) = self.speak(world, person, spoken).await
+        {
+            text.push('\n');
+            text.push_str(why);
+        }
+        Reply::text(text)
+    }
+
+    /// Keeps the message and asks which rabbit says it.
+    async fn choose_recipient<W: World>(&mut self, world: &mut W, person: &K, text: &str) -> Reply {
+        let text = text.trim();
+        if text.is_empty() {
+            self.conversations
+                .insert(person.clone(), Conversation::Writing);
+            return Reply::text("Écris ton message (du texte) :");
+        }
+        if text.chars().count() > MESSAGE_MAX_LENGTH {
+            return Reply::text(format!(
+                "Message trop long ({MESSAGE_MAX_LENGTH} caractères au plus)."
+            ));
+        }
+        if !self.voice_left(person, world.now()) {
+            return Reply::text(TOO_MUCH_VOICE);
+        }
+        match world.voice_rabbits().await {
+            Ok(rabbits) => {
+                self.conversations.insert(
+                    person.clone(),
+                    Conversation::ChoosingRecipient {
+                        text: text.to_owned(),
+                        valid_until: world.now() + PENDING_VALIDITY,
+                    },
+                );
+                Reply::with(
+                    format!("Qui doit dire « {text} » ?"),
+                    Choices::List(super::recipient_choices(&rabbits)),
+                )
+            }
+            Err(why) => Reply::text(why),
+        }
+    }
+
+    /// Keeps the recipient and asks the tone of the message.
+    async fn choose_tone<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        recipient: Recipient,
+    ) -> Reply {
+        let state = self.conversations.remove(person);
+        let rabbit_ids = match recipient {
+            Recipient::Cancel => return Reply::text("Message annulé."),
+            Recipient::All => None,
+            Recipient::Rabbit(id) => Some(vec![id]),
+        };
+        let now = world.now();
+        let text = match state {
+            Some(Conversation::ChoosingRecipient { text, valid_until }) if now <= valid_until => {
+                text
+            }
+            _ => return message_expired(),
+        };
+        // The tone waits as long as the recipient did.
+        self.conversations.insert(
+            person.clone(),
+            Conversation::ChoosingTone {
+                text,
+                rabbit_ids,
+                valid_until: now + PENDING_VALIDITY,
+            },
+        );
+        Reply::with(
+            "Sur quel ton ? Plus enjoué ou plus calme si le serveur de messages le permet ; sinon le message est dit normalement.",
+            Choices::List(super::tone_choices()),
+        )
+    }
+
+    async fn send_voice_message<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        tone: Option<Tone>,
+    ) -> Reply {
+        let state = self.conversations.remove(person);
+        let Some(tone) = tone else {
+            return Reply::text("Message annulé.");
+        };
+        let now = world.now();
+        let (text, rabbit_ids) = match state {
+            Some(Conversation::ChoosingTone {
+                text,
+                rabbit_ids,
+                valid_until,
+            }) if now <= valid_until => (text, rabbit_ids),
+            _ => return message_expired(),
+        };
+        if !self.voice_left(person, now) {
+            return Reply::text(TOO_MUCH_VOICE);
+        }
+        Reply::text(
+            match world.send_voice_message(&text, rabbit_ids, tone).await {
+                Ok(()) => {
+                    self.voice_spent(person, now);
+                    format!(
+                        "C'est envoyé{} ! Le serveur prépare la voix ; le lapin le dira à sa prochaine relève des messages. 📨",
+                        super::tone_mention(tone)
+                    )
+                }
+                Err(why) => format!("Échec : {why}"),
+            },
+        )
+    }
+}
+
+fn expiration<W: World>(world: &W) -> String {
+    crate::services::expires_after(world.now(), EXPIRATION_MINUTES)
+}
+
+fn message_expired() -> Reply {
+    Reply::text("Message expiré, renvoie-le avec /message.")
+}
+
+/// The choice an argument names: its number in the list (from 1), its
+/// label (case aside), or the only label that holds it (`/radio fip` for
+/// `fip-midfi`); None without argument, or for none of them.
+fn pick(choices: &[Vec<Choice>], argument: &str) -> Option<Action> {
+    let argument = argument.trim();
+    if argument.is_empty() {
+        return None;
+    }
+    let mut all = choices.iter().flatten();
+    if let Ok(number) = argument.parse::<usize>() {
+        return all
+            .nth(number.checked_sub(1)?)
+            .map(|choice| choice.action.clone());
+    }
+    let wanted = argument.to_lowercase();
+    let labels: Vec<(String, &Choice)> = all
+        .map(|choice| (choice.label.to_lowercase(), choice))
+        .collect();
+    let exact = labels.iter().find(|(label, _)| *label == wanted);
+    let mut holding = labels.iter().filter(|(label, _)| label.contains(&wanted));
+    let only = match (holding.next(), holding.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
+    };
+    exact.or(only).map(|(_, choice)| choice.action.clone())
+}
+
+/// The list to choose from, saying first that the argument named none.
+fn list(argument: &str, question: &str, choices: Vec<Vec<Choice>>) -> Reply {
+    let text = if argument.trim().is_empty() {
+        question.to_owned()
+    } else {
+        format!("Je ne trouve pas « {} ». {question}", argument.trim())
+    };
+    Reply::with(text, Choices::List(choices))
+}
+
+/// Too many texts wait to be said (the queue of the voice is full).
+const BUSY: &str = "Le lapin en dit déjà d'autres : réessaie dans un moment.";
+
+/// Plays a saved choreography.
+async fn dance<W: World>(world: &mut W, name: &str) -> Reply {
+    let expiration = expiration(world);
+    let Some(packet) = actions::dance(world.choreographies(), name, &expiration).await else {
+        return Reply::text("Cette chorégraphie n'existe plus.");
+    };
+    world.send_nabd(packet).await;
+    Reply::text("En piste ! 💃")
+}
+
+/// Plays the latest episode of a podcast.
+async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
+    let expiration = expiration(world);
+    match world.podcast(feed, &expiration).await {
+        Ok(packet) => {
+            world.send_nabd(packet).await;
+            Reply::text("C'est parti ! 🎧")
+        }
+        Err(why) => Reply::text(why),
+    }
+}
+
+/// Plays the radio of a tag.
+async fn radio<W: World>(world: &mut W, uid: &str) -> Reply {
+    let radios = match world.radios().await {
+        Ok(radios) => radios,
+        Err(why) => return Reply::text(why),
+    };
+    let Some(radio) = radios.iter().find(|radio| radio.uid == uid) else {
+        return Reply::text("Cette radio n'existe plus.");
+    };
+    let packet = actions::radio(&radio.stream, &expiration(world));
+    world.send_nabd(packet).await;
+    Reply::text("En direct ! 📻")
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

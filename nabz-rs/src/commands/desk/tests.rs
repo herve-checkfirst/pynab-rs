@@ -1,0 +1,572 @@
+//! The desk on Nostr (the Telegram side is tested with its bot,
+//! `telegram/bot.rs`): two levels, answers by number and by « OUI », texts
+//! said aloud.
+
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::actions::Radio;
+use crate::choreographies::Library;
+use crate::weather_query::Answer;
+
+/// The fake rabbit of every test of the commands (Nostr here, Telegram in
+/// `telegram/bot.rs`, the people in `people/tests.rs`).
+#[derive(Default)]
+pub(crate) struct FakeRabbit {
+    pub now: Timestamp,
+    pub nabd: Vec<Value>,
+    pub ears: Vec<(u8, u8)>,
+    /// The warren is not running: the ears are refused.
+    pub warren_off: bool,
+    pub winks: usize,
+    /// « Les lire à voix haute ».
+    pub says_texts: bool,
+    /// The texts given to the voice, and what becomes of them.
+    pub said: Vec<String>,
+    pub voice: Said,
+    pub sent: Vec<(String, Option<Vec<i64>>, Tone)>,
+    pub podcasts: Vec<(i32, String)>,
+    pub radios: Vec<Radio>,
+    pub choreographies: Library,
+    pub overrides: Vec<bool>,
+    /// A city in the Weather row (`/meteo` alone).
+    pub weather_place: bool,
+    /// `/meteo` alone, said.
+    pub weather_said: usize,
+    /// The questions of `/meteo <ville> <jour>`.
+    pub weathers: Vec<String>,
+}
+
+/// A radio of a tag.
+pub(crate) fn fip() -> Radio {
+    Radio {
+        uid: "d0:02".to_owned(),
+        label: "fip-midfi".to_owned(),
+        stream: "http://radio.example/fip-midfi.mp3".to_owned(),
+    }
+}
+
+impl World for FakeRabbit {
+    fn now(&self) -> Timestamp {
+        self.now
+    }
+    fn choreographies(&self) -> &Library {
+        &self.choreographies
+    }
+    async fn podcasts(&mut self) -> Result<Vec<(i32, String)>, String> {
+        Ok(self.podcasts.clone())
+    }
+    async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String> {
+        if self.podcasts.iter().any(|(id, _)| *id == feed_id) {
+            Ok(crate::podcasts::play_packet(
+                feed_id,
+                &format!("{feed_id}.mp3"),
+                "pompon-12",
+                expiration,
+            ))
+        } else {
+            Err("Ce podcast n'a plus d'épisode.".to_owned())
+        }
+    }
+    async fn radios(&mut self) -> Result<Vec<Radio>, String> {
+        Ok(self.radios.clone())
+    }
+    async fn send_nabd(&mut self, packet: Value) {
+        self.nabd.push(packet);
+    }
+    async fn override_schedule(&mut self, asleep: bool) {
+        self.overrides.push(asleep);
+    }
+    async fn say_weather(&mut self) -> Result<(), String> {
+        if !self.weather_place {
+            return Err("no place".to_owned());
+        }
+        self.weather_said += 1;
+        Ok(())
+    }
+    async fn weather_of(&mut self, question: &str) -> Answer {
+        self.weathers.push(question.to_owned());
+        Answer {
+            text: format!("La météo de « {question} »."),
+            spoken: Some(format!("La météo de {question}.")),
+        }
+    }
+    async fn rabbit_name(&mut self) -> String {
+        "Nabz".to_owned()
+    }
+    async fn health_text(&mut self) -> String {
+        "🐰 Nabz".to_owned()
+    }
+    async fn voice_rabbits(&mut self) -> Result<Vec<(i64, String)>, String> {
+        Ok(vec![(2, "Nabz".to_owned())])
+    }
+    async fn send_voice_message(
+        &mut self,
+        text: &str,
+        rabbit_ids: Option<Vec<i64>>,
+        tone: Tone,
+    ) -> Result<(), String> {
+        self.sent.push((text.to_owned(), rabbit_ids, tone));
+        Ok(())
+    }
+    fn move_ears(&mut self, left: u8, right: u8) -> Result<(), String> {
+        if self.warren_off {
+            return Err("La Garenne n'est pas encore prête.".to_owned());
+        }
+        self.ears.push((left, right));
+        Ok(())
+    }
+    async fn wink(&mut self) {
+        self.winks += 1;
+    }
+    fn says_texts(&self) -> bool {
+        self.says_texts
+    }
+    async fn say(&mut self, text: String) -> Said {
+        if self.voice == Said::Queued {
+            self.said.push(text);
+        }
+        self.voice
+    }
+}
+
+/// The answer to the first text of a person, said aloud.
+const TOLD: &str = "Je le dis à voix haute. /aide pour mes commandes.";
+
+pub(crate) fn start() -> Timestamp {
+    Timestamp::from_second(1_800_000_000).unwrap_or_default()
+}
+
+/// The desk of Nostr and its rabbit; two people: Léa (1) and Tom (2).
+struct Test {
+    desk: Desk<u8>,
+    rabbit: FakeRabbit,
+}
+
+const LEA: u8 = 1;
+const TOM: u8 = 2;
+
+impl Test {
+    fn new() -> Test {
+        Test {
+            desk: Desk::new(Channel::Nostr),
+            rabbit: FakeRabbit {
+                now: start(),
+                says_texts: true,
+                weather_place: true,
+                radios: vec![fip()],
+                ..FakeRabbit::default()
+            },
+        }
+    }
+
+    /// The answer to `text` from `person`, as sent (its text on Nostr).
+    async fn send(&mut self, person: u8, admin: bool, text: &str) -> Option<String> {
+        self.desk
+            .handle(&mut self.rabbit, &person, admin, Input::Text(text))
+            .await
+            .map(|reply| reply.nostr_text())
+    }
+
+    fn later(&mut self, minutes: i64) {
+        self.rabbit.now = start() + SignedDuration::from_mins(minutes);
+    }
+
+    fn shut_down(&self) -> bool {
+        self.rabbit
+            .nabd
+            .iter()
+            .any(|packet| packet["type"] == "shutdown")
+    }
+}
+
+#[tokio::test]
+async fn shutdown_reserved_to_the_role() {
+    let mut test = Test::new();
+    let refused = test.send(LEA, false, "/eteindre").await;
+    assert!(refused.is_some_and(|reply| reply.contains("réservée")));
+    // No question asked: her « oui » does nothing.
+    let yes = test.send(LEA, false, "OUI").await;
+    assert_eq!(
+        yes.as_deref(),
+        Some("Demande expirée, recommence la commande.")
+    );
+    assert!(test.rabbit.nabd.is_empty());
+    for reserved in ["/redemarrer", "/etat"] {
+        let refused = test.send(LEA, false, reserved).await;
+        assert!(
+            refused.is_some_and(|reply| reply.contains("réservée")),
+            "{reserved}"
+        );
+    }
+    assert!(test.rabbit.said.is_empty());
+}
+
+#[tokio::test]
+async fn shutdown_confirmed_by_yes() {
+    let mut test = Test::new();
+    let asked = test.send(LEA, true, "/eteindre").await;
+    assert!(asked.is_some_and(|reply| {
+        reply.starts_with("Vraiment éteindre le lapin ?") && reply.contains("Réponds OUI")
+    }));
+    assert!(!test.shut_down());
+    let done = test.send(LEA, true, " oui ! ").await;
+    assert_eq!(done.as_deref(), Some("Le lapin s'éteint. Bonne nuit ! 💤"));
+    assert_eq!(
+        test.rabbit.nabd,
+        vec![json!({"type": "shutdown", "mode": "shutdown"})]
+    );
+    // Once only.
+    test.send(LEA, true, "OUI").await;
+    assert_eq!(test.rabbit.nabd.len(), 1);
+}
+
+#[tokio::test]
+async fn yes_of_another_person_does_nothing() {
+    let mut test = Test::new();
+    test.send(LEA, true, "/redemarrer").await;
+    let other = test.send(TOM, true, "OUI").await;
+    assert_eq!(
+        other.as_deref(),
+        Some("Demande expirée, recommence la commande.")
+    );
+    assert!(!test.shut_down());
+    // Léa's question still waits for her.
+    test.send(LEA, true, "Oui").await;
+    assert_eq!(
+        test.rabbit.nabd,
+        vec![json!({"type": "shutdown", "mode": "reboot"})]
+    );
+}
+
+#[tokio::test]
+async fn yes_after_two_minutes_does_nothing() {
+    let mut test = Test::new();
+    test.send(LEA, true, "/redemarrer").await;
+    test.later(2);
+    test.rabbit.now += SignedDuration::from_secs(1);
+    let late = test.send(LEA, true, "OUI").await;
+    assert_eq!(
+        late.as_deref(),
+        Some("Demande expirée, recommence la commande.")
+    );
+    assert!(!test.shut_down());
+}
+
+#[tokio::test]
+async fn no_keeps_the_rabbit_on() {
+    let mut test = Test::new();
+    test.send(LEA, true, "/eteindre").await;
+    let no = test.send(LEA, true, "non").await;
+    assert_eq!(no.as_deref(), Some("D'accord, je reste allumé."));
+    test.send(LEA, true, "oui").await;
+    assert!(!test.shut_down());
+}
+
+/// The role taken away between the question and the « oui ».
+#[tokio::test]
+async fn yes_without_the_role_any_more() {
+    let mut test = Test::new();
+    test.send(LEA, true, "/eteindre").await;
+    test.send(LEA, false, "OUI").await;
+    assert!(!test.shut_down());
+}
+
+#[tokio::test]
+async fn unknown_command_answered_text_said_aloud() {
+    let mut test = Test::new();
+    let unknown = test.send(LEA, false, "/xyz").await;
+    assert_eq!(
+        unknown.as_deref(),
+        Some("Je ne connais pas cette commande. Envoie /aide pour voir ce que je sais faire.")
+    );
+    assert_eq!(test.send(LEA, false, "/start").await, unknown);
+    assert_eq!(
+        test.send(LEA, false, "Bonne nuit\nles lapins")
+            .await
+            .as_deref(),
+        Some(TOLD)
+    );
+    // A « non » that answers nothing is a text too.
+    assert_eq!(test.send(LEA, false, "non").await, None);
+    assert_eq!(test.rabbit.said, ["Bonne nuit les lapins", "non"]);
+    let help = test.send(LEA, false, "/aide").await.unwrap_or_default();
+    assert!(help.contains("/oreilles") && !help.contains("/eteindre"));
+}
+
+#[tokio::test]
+async fn ears() {
+    let mut test = Test::new();
+    let moved = test.send(LEA, false, "/oreilles 4 12").await;
+    assert_eq!(moved.as_deref(), Some("Les oreilles bougent. 🐰"));
+    test.send(LEA, false, "/ears 0 16").await;
+    let wrong = test.send(LEA, false, "/oreilles 4 17").await;
+    assert!(wrong.is_some_and(|reply| reply.contains("deux nombres")));
+    assert_eq!(test.rabbit.ears, [(4, 12), (0, 16)]);
+    // The warren not running (starting, or stopped): no « Les oreilles
+    // bougent ».
+    test.rabbit.warren_off = true;
+    let refused = test.send(LEA, false, "/oreilles 1 2").await;
+    assert_eq!(
+        refused.as_deref(),
+        Some("La Garenne n'est pas encore prête.")
+    );
+    assert_eq!(test.rabbit.ears.len(), 2);
+}
+
+#[tokio::test]
+async fn lists_answered_by_number() {
+    let mut test = Test::new();
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned()), (4, "Lune".to_owned())];
+    let list = test.send(LEA, false, "/podcast").await.unwrap_or_default();
+    assert!(list.contains("1. Pompon\n2. Lune"), "{list}");
+    let out = test.send(LEA, false, "3").await;
+    assert_eq!(out.as_deref(), Some("Réponds par un numéro de 1 à 2."));
+    assert_eq!(
+        test.send(LEA, false, "2").await.as_deref(),
+        Some("C'est parti ! 🎧")
+    );
+    assert_eq!(
+        test.rabbit.nabd[0]["sequence"][0]["audio"][0],
+        "nabpodcastd/episodes/4.mp3"
+    );
+    // Tom has no list: his « 1 » is a text.
+    assert_eq!(test.send(TOM, false, "1").await.as_deref(), Some(TOLD));
+    assert_eq!(test.rabbit.said, ["1"]);
+    // Ten minutes later, the list is gone.
+    test.send(LEA, false, "/podcast").await;
+    test.later(11);
+    let late = test.send(LEA, false, "1").await;
+    assert_eq!(
+        late.as_deref(),
+        Some("Choix expiré, recommence la commande.")
+    );
+    assert_eq!(test.rabbit.nabd.len(), 1);
+}
+
+#[tokio::test]
+async fn number_or_name_as_argument() {
+    let mut test = Test::new();
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned())];
+    assert_eq!(
+        test.send(LEA, false, "/podcast 1").await.as_deref(),
+        Some("C'est parti ! 🎧")
+    );
+    assert_eq!(
+        test.send(LEA, false, "/podcast pompon").await.as_deref(),
+        Some("C'est parti ! 🎧")
+    );
+    let missing = test
+        .send(LEA, false, "/podcast 7")
+        .await
+        .unwrap_or_default();
+    assert!(
+        missing.starts_with("Je ne trouve pas « 7 ». Quel podcast ?"),
+        "{missing}"
+    );
+    assert_eq!(
+        test.send(LEA, false, "/radio 1").await.as_deref(),
+        Some("En direct ! 📻")
+    );
+    // A part of the name, if it names one radio only.
+    assert_eq!(
+        test.send(LEA, false, "/radio FIP").await.as_deref(),
+        Some("En direct ! 📻")
+    );
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned()), (4, "Pompon du soir".to_owned())];
+    let two = test
+        .send(LEA, false, "/podcast pomp")
+        .await
+        .unwrap_or_default();
+    assert!(two.starts_with("Je ne trouve pas « pomp »."), "{two}");
+    assert_eq!(
+        test.send(LEA, false, "/podcast pompon").await.as_deref(),
+        Some("C'est parti ! 🎧")
+    );
+    assert_eq!(test.rabbit.nabd.len(), 5);
+}
+
+#[tokio::test]
+async fn message_by_numbers() {
+    let mut test = Test::new();
+    assert_eq!(
+        test.send(LEA, false, "/message").await.as_deref(),
+        Some("Écris ton message :")
+    );
+    // The text being written is the message, even a number or a « oui ».
+    let who = test.send(LEA, false, "oui").await.unwrap_or_default();
+    assert!(who.starts_with("Qui doit dire « oui » ?"), "{who}");
+    assert!(
+        who.contains("1. Nabz\n2. Tous les lapins\n3. Annuler"),
+        "{who}"
+    );
+    let tone = test.send(LEA, false, "1").await.unwrap_or_default();
+    assert!(tone.starts_with("Sur quel ton ?"), "{tone}");
+    let sent = test.send(LEA, false, "2").await.unwrap_or_default();
+    assert!(sent.starts_with("C'est envoyé (ton enjoué) !"), "{sent}");
+    assert_eq!(
+        test.rabbit.sent,
+        [("oui".to_owned(), Some(vec![2]), Tone::Enjoue)]
+    );
+    // The tones again: the list answered once, « 2 » is a text.
+    assert_eq!(test.send(LEA, false, "2").await.as_deref(), Some(TOLD));
+    assert_eq!(test.rabbit.sent.len(), 1);
+    assert_eq!(test.rabbit.said, ["2"]);
+}
+
+#[tokio::test]
+async fn telegram_answers_no_number_nor_yes() {
+    let mut desk = Desk::new(Channel::Telegram);
+    let mut rabbit = FakeRabbit {
+        now: start(),
+        ..FakeRabbit::default()
+    };
+    desk.handle(&mut rabbit, &42_i64, true, Input::Text("/eteindre"))
+        .await;
+    let yes = desk
+        .handle(&mut rabbit, &42, true, Input::Text("oui"))
+        .await;
+    assert!(yes.is_some_and(|reply| reply.choices == Choices::Menu));
+    assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
+}
+
+/// `/meteo` alone is said by the rabbit; with a city or a day, the answer
+/// is written.
+#[tokio::test]
+async fn weather_alone_or_of_elsewhere() {
+    let mut test = Test::new();
+    let said = test.send(LEA, false, "/meteo").await;
+    assert_eq!(
+        said.as_deref(),
+        Some("Le lapin dit la météo d'aujourd'hui, puis celle de demain.")
+    );
+    assert_eq!(test.rabbit.weather_said, 1);
+    assert!(test.rabbit.weathers.is_empty());
+    let written = test.send(TOM, false, "/meteo Moscou dimanche").await;
+    assert_eq!(written.as_deref(), Some("La météo de « Moscou dimanche »."));
+    assert_eq!(test.rabbit.weathers, ["Moscou dimanche"]);
+    assert_eq!(test.rabbit.weather_said, 1);
+    // Spaces alone are no argument.
+    test.send(LEA, false, "/meteo   ").await;
+    assert_eq!(test.rabbit.weather_said, 2);
+}
+
+/// The forecast of elsewhere is said after the texts waiting; the queue
+/// full, the answer says it is not (and so does a text to say).
+#[tokio::test]
+async fn weather_of_elsewhere_said_or_why_not() {
+    let mut test = Test::new();
+    test.send(LEA, false, "/meteo Moscou dimanche").await;
+    assert_eq!(test.rabbit.said, ["La météo de Moscou dimanche."]);
+    test.rabbit.voice = Said::Busy;
+    let busy = test
+        .send(LEA, false, "/meteo Lyon")
+        .await
+        .unwrap_or_default();
+    assert_eq!(busy, format!("La météo de « Lyon ».\n{BUSY}"));
+    assert_eq!(test.send(LEA, false, "Coucou").await.as_deref(), Some(BUSY));
+    // Without a voice: written only.
+    test.rabbit.voice = Said::NoVoice;
+    assert_eq!(
+        test.send(LEA, false, "/meteo Lyon").await.as_deref(),
+        Some("La météo de « Lyon ».")
+    );
+    assert_eq!(test.rabbit.said.len(), 1);
+}
+
+/// A list answers once: after a choice, its numbers are texts again (a
+/// « 2 » does not play the episode twice).
+#[tokio::test]
+async fn list_used_once() {
+    let mut test = Test::new();
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned()), (4, "Lune".to_owned())];
+    test.send(LEA, false, "/podcast").await;
+    test.send(LEA, false, "2").await;
+    assert_eq!(test.send(LEA, false, "2").await.as_deref(), Some(TOLD));
+    assert_eq!(test.rabbit.nabd.len(), 1);
+    assert_eq!(test.rabbit.said, ["2"]);
+}
+
+/// While a reboot waits for its « oui », another text (« Oui 👍 ») is no
+/// answer: asked again, nothing said aloud, and the question still waits.
+#[tokio::test]
+async fn other_text_while_confirming() {
+    let mut test = Test::new();
+    test.send(LEA, true, "/redemarrer").await;
+    let other = test.send(LEA, true, "Oui 👍").await;
+    assert_eq!(other.as_deref(), Some("Réponds OUI ou NON."));
+    assert!(test.rabbit.said.is_empty() && test.rabbit.winks == 0);
+    test.send(LEA, true, "oui").await;
+    assert!(test.shut_down());
+}
+
+/// A number during a confirmation does not play the list shown before it.
+#[tokio::test]
+async fn number_while_confirming_does_not_run_old_list() {
+    let mut test = Test::new();
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned())];
+    test.send(LEA, true, "/podcast").await;
+    test.send(LEA, true, "/eteindre").await;
+    let number = test.send(LEA, true, "1").await;
+    assert_eq!(number.as_deref(), Some("Réponds OUI ou NON."));
+    assert!(test.rabbit.nabd.is_empty());
+    // The question gone (two minutes), a number is a text.
+    test.later(3);
+    assert_eq!(test.send(LEA, true, "1").await.as_deref(), Some(TOLD));
+    assert!(test.rabbit.nabd.is_empty());
+}
+
+/// Five texts said an hour by person, texts, forecasts and messages
+/// together; the others' are their own.
+#[tokio::test]
+async fn voice_per_person_per_hour() {
+    let mut test = Test::new();
+    test.send(LEA, false, "/message Coucou").await;
+    test.send(LEA, false, "1").await;
+    test.send(LEA, false, "1").await;
+    assert_eq!(test.rabbit.sent.len(), 1);
+    test.send(LEA, false, "/meteo Lyon").await;
+    for text in ["un", "deux", "trois"] {
+        test.send(LEA, false, text).await;
+    }
+    assert_eq!(test.rabbit.said.len(), 4);
+    let refused = test.send(LEA, false, "quatre").await;
+    assert_eq!(refused.as_deref(), Some(TOO_MUCH_VOICE));
+    let weather = test
+        .send(LEA, false, "/meteo Lyon")
+        .await
+        .unwrap_or_default();
+    assert!(weather.ends_with(TOO_MUCH_VOICE), "{weather}");
+    let message = test.send(LEA, false, "/message Re").await;
+    assert_eq!(message.as_deref(), Some(TOO_MUCH_VOICE));
+    assert_eq!(test.rabbit.said.len(), 4);
+    assert_eq!(test.rabbit.sent.len(), 1);
+    // Tom has his own.
+    test.send(TOM, false, "Salut").await;
+    assert_eq!(test.rabbit.said.len(), 5);
+    // An hour later, Léa again.
+    test.later(61);
+    assert_eq!(test.send(LEA, false, "cinq").await, None);
+    assert_eq!(test.rabbit.said.len(), 6);
+}
+
+/// The first text of a person tells what texts do, once; read aloud or
+/// only winked at (the row does not read them).
+#[tokio::test]
+async fn first_text_told_once() {
+    let mut test = Test::new();
+    test.rabbit.says_texts = false;
+    let first = test.send(LEA, false, "Coucou").await;
+    assert_eq!(
+        first.as_deref(),
+        Some("Clin d'œil ! /aide pour mes commandes.")
+    );
+    assert_eq!(test.send(LEA, false, "Re").await, None);
+    assert_eq!(test.rabbit.winks, 2);
+    assert!(test.rabbit.said.is_empty());
+    test.rabbit.says_texts = true;
+    assert_eq!(test.send(TOM, false, "Salut").await.as_deref(), Some(TOLD));
+    assert_eq!(test.send(TOM, false, "Re").await, None);
+    assert_eq!(test.rabbit.said, ["Salut", "Re"]);
+}

@@ -29,11 +29,12 @@ use rumqttc::{
     Transport,
 };
 use serde_json::json;
-use tokio::sync::{Semaphore, broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::Instant;
 use tokio_postgres::Client;
 
 use crate::choreographies::Library;
+use crate::messages::{SAY_QUEUE, Speaker};
 use crate::nabd::{Event, Nabd};
 use crate::services::wait_or_reload;
 use topics::{Command, MAX_BASE_TOPIC, MAX_DISCOVERY_PREFIX, Publication, Side, Topics};
@@ -52,8 +53,6 @@ const REQUESTS: usize = 32;
 /// How often the options of the selects are looked at: the saved
 /// choreographies and the podcasts with an episode.
 const SELECTS_EVERY: Duration = Duration::from_secs(300);
-/// A text to say waits this long for its synthesis; one at a time.
-const SAY_WAIT: Duration = Duration::from_secs(120);
 /// At a clean disconnection: `offline` and DISCONNECT sent within this.
 const CLOSING: Duration = Duration::from_secs(3);
 const EXPIRATION_MINUTES: i64 = 10;
@@ -299,12 +298,10 @@ pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     nabd_state: watch::Receiver<Option<String>>,
+    speaker: Speaker,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let identity = Identity::read();
-    let http = crate::voice::http_client()?;
-    // One text said at a time, across reconnections.
-    let saying = Arc::new(Semaphore::new(1));
     loop {
         let settings = match settings(&db).await {
             Ok(settings) => settings,
@@ -338,8 +335,7 @@ pub async fn run(
             topics,
             settings: settings.clone(),
             name: identity.host.clone(),
-            http: http.clone(),
-            saying: Arc::clone(&saying),
+            speaker: speaker.clone(),
         };
         // The session handles the reloads itself, between two messages: a
         // command is never cut in the middle.
@@ -360,9 +356,8 @@ struct Session {
     settings: Settings,
     /// Name of the device in Home Assistant (the host name).
     name: String,
-    http: reqwest::Client,
-    /// One text said at a time.
-    saying: Arc<Semaphore>,
+    /// The texts to say, one after the other.
+    speaker: Speaker,
 }
 
 impl Session {
@@ -588,22 +583,11 @@ impl Session {
     }
 
     /// Says a text with the voice of the message server (the rabbit must be
-    /// enrolled), in the background: one at a time, the others ignored.
+    /// enrolled), after the texts waiting; beyond them, not said.
     fn say(&self, text: String) {
-        let Ok(permit) = Arc::clone(&self.saying).try_acquire_owned() else {
-            tracing::warn!("MQTT: a text is already being said, this one is ignored");
-            return;
-        };
-        let db = Arc::clone(&self.db);
-        let nabd = Arc::clone(&self.nabd);
-        let http = self.http.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            if let Err(error) = crate::messages::say_text(&db, &nabd, &http, &text, SAY_WAIT).await
-            {
-                tracing::warn!(error = format!("{error:#}"), "MQTT: say");
-            }
-        });
+        if self.speaker.say(text).is_err() {
+            tracing::warn!("MQTT: {SAY_QUEUE} texts already wait to be said, this one is not");
+        }
     }
 }
 

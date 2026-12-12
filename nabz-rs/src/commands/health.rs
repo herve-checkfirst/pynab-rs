@@ -1,4 +1,4 @@
-//! Health of the rabbit for /etat: figures read from /proc, /sys and the
+//! Health of the rabbit for /etat (Telegram, Nostr): figures read from /proc, /sys and the
 //! DietPi files, and their French summary.
 
 use std::fs;
@@ -123,7 +123,7 @@ fn state_name(state: &str) -> &str {
     }
 }
 
-/// French summary sent by the bot.
+/// The French text of `/etat` (Telegram, Nostr).
 pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String {
     let mut lines = vec![format!("🐰 {name}")];
     if let Some(state) = state {

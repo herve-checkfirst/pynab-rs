@@ -37,6 +37,11 @@ The row shows the next song: "Next song: ... (names)".
 If the rabbit is asleep at the planned time, it sings when it wakes up, until the end of the
 day.
 
+After a start, the rabbit waits to be on time (it takes the time from the Internet) before
+singing: until then, its clock may show any time. So it never sings at a wrong time, and each
+planned song is sung once only. If the planned time passed less than an hour before its clock
+is set, it sings at once.
+
 ## The wish
 
 Before the song, the rabbit says a wish, by default "Joyeux anniversaire {prénom} !" (Happy
