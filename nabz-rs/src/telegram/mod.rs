@@ -18,8 +18,10 @@ use tokio::sync::watch;
 use tokio_postgres::Client;
 
 use crate::commands::world::{Common, RealRabbit};
+use crate::commands::{Channel, WARN_EVERY};
 use crate::nabd::Nabd;
-use crate::services::wait_or_reload;
+use crate::scheduled::{warned, warnings_due};
+use crate::services::{clock, data_path, wait_or_reload};
 use api::Api;
 use bot::Bot;
 use real::RealTelegram;
@@ -56,6 +58,8 @@ pub async fn run(
         RealRabbit::new(Arc::clone(&db), nabd, nabd_state, common)?,
     );
     let mut current_token = String::new();
+    let voices = data_path(nabvoices::VOICES_DIR);
+    let mut warned_at: Option<tokio::time::Instant> = None;
     loop {
         let (token, offset) = settings(&db).await?;
         if token.is_empty() {
@@ -69,6 +73,21 @@ pub async fn run(
             }
             current_token.clone_from(&token);
             tracing::info!("bot ready");
+        }
+        // The warnings of the day before, between two long pollings (at
+        // most 25 s late): a timer in the select! below would cut the
+        // polling, a new TLS connection each time. Before the time of the
+        // network, no warning is right.
+        if warned_at.is_none_or(|at| at.elapsed() >= WARN_EVERY) && clock::synchronized_since_boot()
+        {
+            warned_at = Some(tokio::time::Instant::now());
+            let prefix = Channel::Telegram.asked_by_prefix();
+            let now = jiff::Timestamp::now();
+            for warning in warnings_due(&db, prefix, now, &voices).await {
+                if bot.warn(&warning).await {
+                    warned(&db, warning.message.id).await;
+                }
+            }
         }
         // A change on the card stops the long polling at once.
         let updates = tokio::select! {

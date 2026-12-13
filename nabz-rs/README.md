@@ -2,11 +2,11 @@
 
 # nabz-rs : les démons du Nabaztag en Rust
 
-Espace de travail Cargo de dix-sept crates :
+Espace de travail Cargo de dix-huit crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `nabz` (racine) | `nabz` | Les 19 services (11 de pynab, 8 ajoutés), dans un seul processus. |
+| `nabz` (racine) | `nabz` | Les 20 services (11 de pynab, 9 ajoutés), dans un seul processus. |
 | `nabd-rs` | `nabd-rs` | Le démon matériel : LED, oreilles, bouton, son, lecteur NFC, commandes vocales, et le [protocole nabd](../PROTOCOL.md). |
 | `kws` | `nabz-kws` | La reconnaissance de mots-clés (tract) : entraînement sur le serveur, écoute sur le lapin ; voir [kws/README.md](kws/README.md). |
 | `nabweb-rs` | `nabweb-rs` | L'interface web (à la place de Django) et le schéma de la base (`nabweb-rs migrate`) : voir [nabweb-rs/README.md](nabweb-rs/README.md). |
@@ -21,6 +21,7 @@ Espace de travail Cargo de dix-sept crates :
 | `exemples/clignote` | `nabz-clignote` | Le service d'exemple d'une [application tierce](../docs/applications-tierces.md#publier-une-application) installée depuis une adresse : reste en `idle` et, à un double appui sur la tête, envoie une commande dont la chorégraphie fait clignoter les LED en jaune pendant 3 s (pas une info : nabd les montre à tour de rôle) ; son unité, telle que nabz l'écrit, dans `unites/` ; publié par `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | Le Bluetooth de l'accueil par le téléphone : petit démon, seul à toucher la puce (Remote Name Request sur une socket HCI brute, durée d'appel 2 s, une demande à la fois, espacées), démarré par sa socket sous un utilisateur dynamique avec `CAP_NET_RAW` seul ; `nabz-bt up`, lancé en root par systemd juste avant, allume le contrôleur ; voir [docs/accueil.md](../docs/accueil.md). |
 | `nabpresence` | | Le contrat de l'accueil par le téléphone, commun à nabz-bt, nabz et nabweb-rs, sans entrées-sorties : adresse Bluetooth, protocole de la socket de nabz-bt, réglages de la ligne, états et problèmes, rétention de 24 heures. |
+| `nabvoices` | | Les voix préparées à l'avance (vœux d'anniversaire, messages programmés, phrases de l'accueil), communes à nabz, qui les fait fabriquer, et à nabweb-rs, qui dit si elles sont prêtes, sans entrées-sorties : dossier, nom du fichier tiré du texte et du ton, tons, longueur des textes, `{prénom}`, plafond et règles des messages programmés. |
 | `hci-sys` | | Les quatre appels système de la socket HCI brute (socket, bind, filtre, `HCIDEVUP`) derrière une interface sûre, pour nabz-bt. |
 | `ws281x-sys` | | Le pilote C des LED (rpi_ws281x, commit 4b41a83) derrière une petite façade. Avec `hci-sys`, le seul code `unsafe`. |
 
@@ -33,20 +34,24 @@ mode point d'accès.
 
 ## nabz : les services
 
-- Les nôtres : **nabtelegramd** (bot Telegram), **nabmessagesd** (messages du serveur de
-  messages), **nabbirthdayd** (anniversaires), **nabpodcastd** (podcasts, pynab #22 :
-  `src/podcasts/`, ligne Podcasts, tables `nabpodcastd_config` et `nabpodcastd_feed` : voir
-  `docs/podcasts.md` ; épisodes en mp3, AAC, Ogg Vorbis ou FLAC, jamais pris sur le réseau
-  local, retentés après 1, 2, 4… heures en cas d'échec ; un épisode n'est écouté que si c'est
-  lui qui a été joué jusqu'au bout), **MQTT et Home Assistant** (`src/mqtt/`, ligne MQTT, table
-  `nabmqttd_config` : voir `docs/mqtt.md`), et **l'accueil par le téléphone** (`src/presence/`,
-  ligne Accueil par le téléphone, tables `nabpresenced_config` et `nabpresenced_phone` : voir
-  `docs/accueil.md` ; nabz demande à nabz-bt si chaque téléphone répond, une demande à la fois,
-  6 s d'écart, chaque téléphone toutes les 60 s ± 15 % quel que soit son état, parti après 3
-  ratés de suite ; une panne n'est jamais un départ ; accueil après l'absence réglée, une fois
-  le téléphone revenu vu 30 s sans interruption, hors heures calmes et heure synchronisée, jamais pour le premier état ; rien d'une personne au
-  journal, aucun état gardé plus de 24 h). Telegram et MQTT font les mêmes actions par
-  `src/actions.rs` (sommeil, tai chi, humeur, danse, météo, podcast, extinction).
+- Les nôtres : **nabtelegramd** (bot Telegram), **nabmessagesd** (messages du serveur de messages),
+  les **messages programmés** (`src/scheduled/`, dans la ligne Messages, table
+  `nabmessagesd_scheduled` : voir `docs/messages.md`), les **voix préparées à l'avance**
+  (`src/messages/prepare.rs`, crate `nabvoices` : vœux, messages programmés, phrases de l'accueil,
+  une demande au serveur à la fois, 10 par heure et 30 par jour au plus), **nabbirthdayd**
+  (anniversaires), **nabpodcastd** (podcasts, pynab #22 : `src/podcasts/`, ligne Podcasts, tables
+  `nabpodcastd_config` et `nabpodcastd_feed` : voir `docs/podcasts.md` ; épisodes en mp3, AAC, Ogg
+  Vorbis ou FLAC, jamais pris sur le réseau local, retentés après 1, 2, 4… heures en cas d'échec ;
+  un épisode n'est écouté que si c'est lui qui a été joué jusqu'au bout), **MQTT et Home Assistant**
+  (`src/mqtt/`, ligne MQTT, table `nabmqttd_config` : voir `docs/mqtt.md`), et **l'accueil par le
+  téléphone** (`src/presence/`, ligne Accueil par le téléphone, tables `nabpresenced_config`,
+  `nabpresenced_phone` et `nabpresenced_phrase` : voir `docs/accueil.md` ; nabz demande à nabz-bt si
+  chaque téléphone répond, une demande à la fois, 6 s d'écart, chaque téléphone toutes les 60 s ± 15
+  % quel que soit son état, parti après 3 ratés de suite ; une panne n'est jamais un départ ;
+  accueil après l'absence réglée, une fois le téléphone revenu vu 30 s sans interruption, hors
+  heures calmes et heure synchronisée, jamais pour le premier état ; rien d'une personne au journal,
+  aucun état gardé plus de 24 h). Telegram et MQTT font les mêmes actions par `src/actions.rs`
+  (sommeil, tai chi, humeur, danse, météo, podcast, extinction).
 - Ceux de pynab : **nabclockd** (coucher, réveil, carillon), **nabweatherd** (météo),
   **nabairqualityd** (qualité de l'air), **nabtaichid** (tai chi), **nabsurprised** (humeurs),
   **nabradio**, **nabwebhook** et **nabiftttd** (tags NFC), **nab8balld** (Gourou),

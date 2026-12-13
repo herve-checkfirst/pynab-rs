@@ -1220,6 +1220,48 @@ msgstr "Le lapin n'a pas de contrôleur Bluetooth (hci0) : redémarrez le lapin 
 msgid "The Bluetooth controller does not answer as it should."
 msgstr "Le contrôleur Bluetooth ne répond pas comme il le devrait."
 
+# Phrases de l'accueil (nabz 1.8, pages/presence.rs). Une phrase : féminin.
+msgid "Phrases of the welcome"
+msgstr "Phrases de l'accueil"
+
+msgid "After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are made in advance by the message server, a few each hour, only when the phrases or the first names change: it never knows when someone comes home."
+msgstr "Après le geste, le lapin peut dire une des phrases de la personne, ou une des phrases pour tout le monde, au hasard, jamais deux fois de suite la même. %(placeholder)s est remplacé par le prénom. Leurs voix sont fabriquées à l'avance par le serveur de messages, quelques-unes par heure, seulement quand les phrases ou les prénoms changent : il ne sait jamais quand quelqu'un rentre."
+
+msgid "To hear the phrases, enrol the rabbit in the Messages row."
+msgstr "Pour entendre les phrases, inscrivez le lapin dans la ligne Messages."
+
+msgid "Say a phrase when greeting"
+msgstr "Dire une phrase en l'accueillant"
+
+msgid "Remove this phrase?"
+msgstr "Retirer cette phrase ?"
+
+msgid "Only the phrases for everyone."
+msgstr "Seulement les phrases pour tout le monde."
+
+msgid "A phrase for this person"
+msgstr "Une phrase pour cette personne"
+
+msgid "Phrases for everyone"
+msgstr "Phrases pour tout le monde"
+
+msgid "No phrase for everyone."
+msgstr "Aucune phrase pour tout le monde."
+
+msgid "A phrase for everyone"
+msgstr "Une phrase pour tout le monde"
+
+msgid "%(ready)s phrase ready out of %(count)s"
+msgid_plural "%(ready)s phrases ready out of %(count)s"
+msgstr[0] "%(ready)s phrase prête sur %(count)s"
+msgstr[1] "%(ready)s phrases prêtes sur %(count)s"
+
+msgid "A phrase has 1 to %(count)s characters, on one line, without invisible characters, and at most %(placeholders)s times %(placeholder)s."
+msgstr "Une phrase a de 1 à %(count)s caractères, sur une ligne, sans caractère invisible, et au plus %(placeholders)s fois %(placeholder)s."
+
+msgid "%(count)s phrases at most."
+msgstr "%(count)s phrases au plus."
+
 # ---- nabz 1.4 : la nouvelle interface (static/nabweb/nabz/nabz.css et nabz.js).
 
 # L'interface refaite (nabz 1.4) : cadre, menu, thèmes.
@@ -1490,8 +1532,14 @@ msgstr "Message"
 msgid "Forget this bot?"
 msgstr "Oublier ce bot ?"
 
+msgid "The scheduled messages of its accounts not said yet are deleted too."
+msgstr "Les messages programmés de ses comptes, pas encore dits, sont supprimés aussi."
+
 msgid "Remove this account?"
 msgstr "Retirer ce compte ?"
+
+msgid "Its scheduled messages not said yet are deleted with it."
+msgstr "Ses messages programmés pas encore dits sont supprimés avec lui."
 
 msgid "Not connected"
 msgstr "Non connecté"
@@ -1917,6 +1965,9 @@ msgstr "Copie impossible : sélectionnez la clé et copiez-la à la main."
 
 msgid "Remove this person?"
 msgstr "Retirer cette personne ?"
+
+msgid "Their scheduled messages not said yet are deleted with them."
+msgstr "Ses messages programmés pas encore dits sont supprimés avec elle."
 
 msgid "Nobody yet."
 msgstr "Personne pour l'instant."

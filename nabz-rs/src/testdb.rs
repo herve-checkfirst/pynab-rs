@@ -7,7 +7,7 @@ use tokio_postgres::Client;
 
 /// The migrations that create the tables nabz writes (and Django's, among
 /// them the Clock's).
-const MIGRATIONS: [&str; 8] = [
+const MIGRATIONS: [&str; 9] = [
     include_str!("../nabweb-rs/migrations/0001_django.sql"),
     include_str!("../nabweb-rs/migrations/0002_mqtt.sql"),
     include_str!("../nabweb-rs/migrations/0003_bookmarks.sql"),
@@ -16,7 +16,17 @@ const MIGRATIONS: [&str; 8] = [
     include_str!("../nabweb-rs/migrations/0006_warren.sql"),
     include_str!("../nabweb-rs/migrations/0007_settings.sql"),
     include_str!("../nabweb-rs/migrations/0008_people.sql"),
+    include_str!("../nabweb-rs/migrations/0009_voices.sql"),
 ];
+
+/// The configuration of the scratch database `name`.
+fn config(name: &str) -> anyhow::Result<tokio_postgres::Config> {
+    let base = std::env::var("NABWEB_TEST_DATABASE")
+        .map_err(|_| anyhow::anyhow!("NABWEB_TEST_DATABASE: run nabweb-rs/test-web.sh"))?;
+    let mut config: tokio_postgres::Config = base.parse()?;
+    config.dbname(name);
+    Ok(config)
+}
 
 /// A new database `name` (dropped first if there), with these tables.
 pub async fn scratch_database(name: &str) -> anyhow::Result<Client> {
@@ -31,12 +41,17 @@ pub async fn scratch_database(name: &str) -> anyhow::Result<Client> {
     admin
         .batch_execute(&format!("CREATE DATABASE {name}"))
         .await?;
-    let mut config: tokio_postgres::Config = base.parse()?;
-    config.dbname(name);
-    let (client, connection) = config.connect(tokio_postgres::NoTls).await?;
-    tokio::spawn(connection);
+    let client = connect(name).await?;
     for migration in MIGRATIONS {
         client.batch_execute(migration).await?;
     }
+    Ok(client)
+}
+
+/// One more connection to the scratch database `name` (a transaction of
+/// its own).
+pub async fn connect(name: &str) -> anyhow::Result<Client> {
+    let (client, connection) = config(name)?.connect(tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
     Ok(client)
 }

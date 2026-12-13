@@ -44,9 +44,10 @@ est la base f-laurens d'origine.
   et Snips (environ 150 Mo, en swap sur le Pi Zero) ([docs](docs/commandes-vocales.md)).
 - **Page Micro** : vérification du micro et recherche du meilleur réglage
   ([docs](docs/micro.md)).
-- **Nouveaux services** : bot Telegram ([docs](docs/telegram.md)), messages lus par le lapin
-  ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)), podcasts
-  ([docs](docs/podcasts.md)), accueil par le téléphone (Bluetooth) ([docs](docs/accueil.md)).
+- **Nouveaux services** : bot Telegram ([docs](docs/telegram.md)), messages lus par le lapin, aussi
+  à une heure programmée ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)),
+  podcasts ([docs](docs/podcasts.md)), accueil par le téléphone (Bluetooth)
+  ([docs](docs/accueil.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
 - **Applications tierces** : des programmes qui s'ajoutent au lapin avec leur propre page,
   derrière la même connexion que l'interface, à commencer par un **Sudoku** auquel le lapin joue
@@ -70,7 +71,7 @@ est la base f-laurens d'origine.
 | Programme | Langage | Rôle |
 |---|---|---|
 | `nabd-rs` | Rust | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et sert le [protocole nabd](PROTOCOL.md) sur `127.0.0.1:10543`. |
-| `nabz` | Rust | Les 18 services : horloge, météo, qualité de l'air, tai chi, humeurs, radio, webhook, IFTTT, Gourou, livres, Mastodon (les 11 de pynab), et nos 7 ajouts : Telegram, messages vocaux, anniversaires, podcasts, le lien MQTT avec Home Assistant, l'accueil par le téléphone, et la garenne (familles de lapins par Nostr). |
+| `nabz` | Rust | Les 20 services : horloge, météo, qualité de l'air, tai chi, humeurs, radio, webhook, IFTTT, Gourou, livres, Mastodon (les 11 de pynab), et nos 9 ajouts : Telegram, messages vocaux, messages programmés, voix préparées à l'avance, anniversaires, podcasts, le lien MQTT avec Home Assistant, l'accueil par le téléphone, et la garenne (familles de lapins par Nostr). |
 | `nabz-bt` | Rust | La présence des téléphones par Bluetooth, pour l'accueil : petit démon qui ne garde qu'une capacité (`CAP_NET_RAW`), seul à toucher la puce, démarré à la demande ; ni historique ni journal des allées et venues. |
 | `nabz-kws` | Rust | Les commandes vocales (mots-clés), lancé par nabd-rs le temps d'une écoute. |
 | `nabweb-rs` | Rust | L'interface web : une ligne de réglages par service, tags NFC, chorégraphies, connexions, système (mise à jour comprise), micro. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |

@@ -15,9 +15,13 @@ pub struct RealTelegram {
 }
 
 impl Telegram for RealTelegram {
-    async fn reply(&mut self, chat_id: i64, text: &str, buttons: Buttons) {
-        if let Err(error) = self.api.send_message(chat_id, text, &buttons).await {
-            tracing::warn!(%error, "sending a Telegram message");
+    async fn reply(&mut self, chat_id: i64, text: &str, buttons: Buttons) -> bool {
+        match self.api.send_message(chat_id, text, &buttons).await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(%error, "sending a Telegram message");
+                false
+            }
         }
     }
 

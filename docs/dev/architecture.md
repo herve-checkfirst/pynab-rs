@@ -39,7 +39,7 @@ nabd-rs lit aussi la langue du lapin dans PostgreSQL. Chaque flèche est décrit
 | `nabd-rs` | `nabd-rs.service` | root | Le matériel et le [protocole nabd](../../PROTOCOL.md). |
 | `nabd-rs boot` | `nabboot.service`, `nabboot.shutdown` | root | Les LED au démarrage et à l'arrêt, le choix du pilote du lecteur NFC. |
 | `nabz-kws` | aucune (enfant de nabd-rs) | celui de nabd-rs | La reconnaissance des mots-clés, le temps d'une écoute. |
-| `nabz` | `nabz.service` | `nabz` | Les dix-huit services, dans un processus. |
+| `nabz` | `nabz.service` | `nabz` | Les vingt services, dans un processus. |
 | `nabweb-rs` | `nabweb.socket`, `nabweb.service` | `nabweb` | L'interface web et le schéma de la base. |
 | nginx | `nginx.service` (Debian) | `www-data` | Le port 80 : fichiers statiques, interface, applications tierces. |
 | `nabz-wifi` | `nabz-wifi.service` | root | Le Wi-Fi : réseaux connus, sinon point d'accès et portail. |
@@ -84,6 +84,18 @@ Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.se
   chanson faite (`played`, dans `schedule.rs`) n'est gardée qu'en mémoire, pas en base : une
   horloge reculée suivie d'un redémarrage de nabz juste avant l'heure prévue peut faire chanter
   deux fois la même chanson (limite connue).
+- Les voix préparées à l'avance (`nabz-rs/src/messages/prepare.rs`, service « voices
+  prepared ») : toutes, vœux d'anniversaire, messages programmés et phrases de l'accueil, dans
+  un seul dossier, `nabbirthdayd/sounds/nabbirthdayd/voices`, sous un nom tiré du texte et du
+  ton (crate `nabvoices`, partagée avec nabweb-rs) ; une voix est prête quand son fichier est
+  là, sans table d'état. Un seul travailleur, une demande au serveur de messages à la fois, au
+  plus 10 par heure et 30 par jour ; demandes en cours et échecs gardés en mémoire seulement
+  (un redémarrage de nabz redemande, une fois, la voix en cours). Le ménage efface les fichiers
+  qu'aucun texte ne demande plus, sans regarder l'horloge ni l'inscription.
+- Les messages programmés (`nabz-rs/src/scheduled/`, service « scheduled messages », table
+  `nabmessagesd_scheduled`) : rien avant l'heure du réseau ; à l'heure, la voix préparée si elle
+  est là, sinon un carillon, sans rien demander au réseau ; un message dit est marqué (`said`) et
+  jamais redit, même si l'horloge recule ; les lignes d'un jour passé sont effacées, dites ou non.
 
 ### nabweb-rs : l'interface
 
@@ -163,11 +175,12 @@ jamais ouvert au réseau ([docs/nabzctl.md](../nabzctl.md)).
 | `/var/backups/nabz-<version>/` | Les deux dernières versions, pour le retour arrière | nabz-upgrade |
 | PostgreSQL, base `pynab` | Les réglages de chaque service (`<service>_config`…) | nabweb-rs, nabz |
 
-Les dossiers que nabz écrit sont exactement ses `ReadWritePaths` : messages reçus, vœux
-d'anniversaire, épisodes des podcasts, état de la Garenne (`nabz.service`). La même liste est
-dans `installer-paquet.sh` (qui les crée) et dans `WRITTEN_FOLDERS` de nabzctl (qui les
-sauvegarde) ; un test les compare. Jusqu'à la 0.1.3, les données étaient dans `/opt/pynab` :
-voir [docs/mise-a-jour.md](../mise-a-jour.md#le-déménagement-des-données).
+Les dossiers que nabz écrit sont exactement ses `ReadWritePaths` : messages reçus, voix
+préparées, épisodes des podcasts, état de la Garenne (`nabz.service`). La même liste est dans
+`installer-paquet.sh` (qui les crée) et dans `WRITTEN_FOLDERS` de nabzctl (qui les sauvegarde,
+sauf les voix préparées, refaites d'après leurs textes) ; un test les compare. Jusqu'à la 0.1.3,
+les données étaient dans `/opt/pynab` : voir
+[docs/mise-a-jour.md](../mise-a-jour.md#le-déménagement-des-données).
 
 ## Qui tourne en root
 

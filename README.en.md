@@ -43,9 +43,10 @@ original f-laurens base.
   and Snips (about 150 MB, in swap on the Pi Zero) ([docs](docs/en/commandes-vocales.md)).
 - **Microphone page**: checks the microphone and searches for the best setting
   ([docs](docs/en/micro.md)).
-- **New services**: Telegram bot ([docs](docs/en/telegram.md)), messages read out by the rabbit
-  ([docs](docs/en/messages.md)), birthdays ([docs](docs/en/anniversaires.md)), podcasts
-  ([docs](docs/en/podcasts.md)), welcome by phone (Bluetooth) ([docs](docs/en/accueil.md)).
+- **New services**: Telegram bot ([docs](docs/en/telegram.md)), messages read out by the rabbit,
+  also at a scheduled time ([docs](docs/en/messages.md)), birthdays
+  ([docs](docs/en/anniversaires.md)), podcasts ([docs](docs/en/podcasts.md)), welcome by phone
+  (Bluetooth) ([docs](docs/en/accueil.md)).
 - **Wi-Fi through `nabz-wifi`** instead of comitup ([docs](docs/en/wifi.md)).
 - **Third-party applications**: programs that add their own page to the rabbit, behind the
   same login as the interface, starting with a **Sudoku** the rabbit plays along with
@@ -67,7 +68,7 @@ original f-laurens base.
 | Program | Language | Role |
 |---|---|---|
 | `nabd-rs` | Rust | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and serves the [nabd protocol](PROTOCOL.en.md) on `127.0.0.1:10543`. |
-| `nabz` | Rust | The 18 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 7 additions: Telegram, voice messages, birthdays, podcasts, the MQTT link with Home Assistant, the welcome by phone, and the Warren (families of rabbits over Nostr). |
+| `nabz` | Rust | The 20 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 9 additions: Telegram, voice messages, scheduled messages, voices prepared in advance, birthdays, podcasts, the MQTT link with Home Assistant, the welcome by phone, and the Warren (families of rabbits over Nostr). |
 | `nabz-bt` | Rust | The presence of the phones over Bluetooth, for the welcome: a small daemon that keeps a single capability (`CAP_NET_RAW`), the only one to touch the chip, started on demand; neither history nor log of the comings and goings. |
 | `nabz-kws` | Rust | Voice commands (keywords), started by nabd-rs for the duration of one listen. |
 | `nabweb-rs` | Rust | The web interface: one settings row per service, NFC tags, choreographies, connections, system (upgrade included), microphone. Runs as the `nabweb` user, started on demand (`nabweb.socket`), stopped after 15 min without a request; its privileged actions go through sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). It owns the database schema (`nabweb-rs migrate`). |

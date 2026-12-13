@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use nabvoices::Tone;
 use nostr::prelude::PublicKey;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -123,38 +124,14 @@ pub async fn list_rabbits(
         .collect())
 }
 
-/// How the message server says a message (field `ton`). A server that
-/// cannot vary its voice says every message in the normal tone.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Tone {
-    #[default]
-    Normal,
-    /// More cheerful (`enjoue`, the French word without its accent).
-    Enjoue,
-    /// Calmer.
-    Calme,
+/// The field `ton`: sent only when it is not the normal tone (serde).
+fn normal_tone(tone: &Tone) -> bool {
+    tone.is_normal()
 }
 
-impl Tone {
-    pub const ALL: [Tone; 3] = [Tone::Normal, Tone::Enjoue, Tone::Calme];
-
-    /// Name on the wire, also used in the data of the Telegram buttons.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Tone::Normal => "normal",
-            Tone::Enjoue => "enjoue",
-            Tone::Calme => "calme",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Tone> {
-        Self::ALL.into_iter().find(|tone| tone.as_str() == name)
-    }
-
-    fn is_normal(&self) -> bool {
-        *self == Tone::Normal
-    }
+/// The field `ton`: its name (serde).
+fn tone_name<S: serde::Serializer>(tone: &Tone, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(tone.as_str())
 }
 
 /// Body of `POST /messages`. The tone is sent only when it is not the
@@ -164,7 +141,11 @@ impl Tone {
 struct NewMessage<'a> {
     texte: &'a str,
     lapins: Option<Vec<i64>>,
-    #[serde(rename = "ton", skip_serializing_if = "Tone::is_normal")]
+    #[serde(
+        rename = "ton",
+        skip_serializing_if = "normal_tone",
+        serialize_with = "tone_name"
+    )]
     tone: Tone,
 }
 
@@ -237,7 +218,7 @@ async fn post_json<T: serde::de::DeserializeOwned>(
     http: &reqwest::Client,
     enrolment: &Enrolment,
     path: &str,
-    body: &serde_json::Value,
+    body: &impl Serialize,
 ) -> Result<T, VoiceError> {
     let response = http
         .post(format!("{}{API}{path}", enrolment.server_url))
@@ -270,7 +251,7 @@ pub async fn fetch_messages(
         .into_iter()
         .map(|item| Message {
             id: item.id,
-            text: item.texte.chars().take(300).collect(),
+            text: item.texte.chars().take(nabvoices::MAX_TEXT).collect(),
             sender: item
                 .de
                 .unwrap_or_default()
@@ -280,6 +261,10 @@ pub async fn fetch_messages(
         })
         .collect())
 }
+
+/// Why [`download_audio`] failed when the file cannot be written (the
+/// card full, or read-only): the service of the voices prepared says it.
+pub const AUDIO_NOT_WRITTEN: &str = "cannot write the audio file";
 
 /// Downloads the mp3 of a message (`messages`) or an announcement
 /// (`annonces`) to `path`, atomically, at most MAX_AUDIO_BYTES. Written as
@@ -295,7 +280,7 @@ pub async fn download_audio(
     path: &std::path::Path,
 ) -> Result<(), VoiceError> {
     const TOO_LARGE: VoiceError = VoiceError::Unreachable("audio file too large");
-    const NOT_WRITTEN: VoiceError = VoiceError::Unreachable("cannot write the audio file");
+    const NOT_WRITTEN: VoiceError = VoiceError::Unreachable(AUDIO_NOT_WRITTEN);
     let temporary = PartFile(path.with_extension("part"));
     async {
         let mut response = check(
@@ -368,17 +353,32 @@ pub async fn acknowledge(
     Ok(())
 }
 
-/// Asks the server to say a text for this rabbit only; returns its id.
+/// Body of `POST /annonces`; the tone as in [`NewMessage`].
+#[derive(Debug, Serialize)]
+struct NewAnnouncement<'a> {
+    texte: &'a str,
+    #[serde(
+        rename = "ton",
+        skip_serializing_if = "normal_tone",
+        serialize_with = "tone_name"
+    )]
+    tone: Tone,
+}
+
+/// Asks the server to say a text for this rabbit only, in this tone;
+/// returns its id.
 pub async fn announce(
     http: &reqwest::Client,
     enrolment: &Enrolment,
     text: &str,
+    tone: Tone,
 ) -> Result<i64, VoiceError> {
     #[derive(Deserialize)]
     struct Answer {
         id: i64,
     }
-    let answer: Answer = post_json(http, enrolment, "/annonces", &json!({ "texte": text })).await?;
+    let body = NewAnnouncement { texte: text, tone };
+    let answer: Answer = post_json(http, enrolment, "/annonces", &body).await?;
     Ok(answer.id)
 }
 
@@ -753,14 +753,20 @@ mod tests {
         Ok(())
     }
 
+    /// An announcement in the normal tone is the body of 1.7 (a server
+    /// older than the field takes it); another tone is named.
     #[test]
-    fn tone_names() {
-        for tone in Tone::ALL {
-            assert_eq!(Tone::from_name(tone.as_str()), Some(tone));
-            assert_eq!(serde_json::to_value(tone).ok(), Some(json!(tone.as_str())));
+    fn tone_of_an_announcement() {
+        let body = |tone| {
+            serde_json::to_value(NewAnnouncement {
+                texte: "Coucou",
+                tone,
+            })
+            .unwrap_or_default()
+        };
+        assert_eq!(body(Tone::Normal), json!({"texte": "Coucou"}));
+        for tone in [Tone::Enjoue, Tone::Calme] {
+            assert_eq!(body(tone), json!({"texte": "Coucou", "ton": tone.as_str()}));
         }
-        assert_eq!(Tone::from_name("Enjoue"), None);
-        assert_eq!(Tone::from_name("enjoué"), None);
-        assert_eq!(Tone::from_name(""), None);
     }
 }

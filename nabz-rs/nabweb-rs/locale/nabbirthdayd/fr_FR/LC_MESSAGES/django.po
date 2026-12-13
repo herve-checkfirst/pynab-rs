@@ -121,11 +121,8 @@ msgstr "Vœu prêt"
 msgid "voice in preparation…"
 msgstr "voix en préparation…"
 
-msgid "the message server could not say this text"
-msgstr "le serveur de messages n'a pas pu dire ce texte"
-
-msgid "server unavailable, retrying later"
-msgstr "serveur indisponible, nouvel essai plus tard"
+msgid "no message server"
+msgstr "sans serveur de messages"
 
 msgid "Edit"
 msgstr "Modifier"

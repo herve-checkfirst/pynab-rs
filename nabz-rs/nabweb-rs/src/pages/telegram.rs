@@ -245,14 +245,25 @@ async fn act(
             let Some(id) = form.get("id").and_then(|id| id.trim().parse::<i64>().ok()) else {
                 return Ok(refuse("Invalid value", &[]));
             };
+            // Its messages not said yet go with it, in the same statement:
+            // the access removed, nothing it asked is said.
             db.execute(
-                "DELETE FROM nabtelegramd_account WHERE id = $1::bigint",
-                &[&id],
+                "WITH gone AS (DELETE FROM nabtelegramd_account WHERE id = $1::bigint \
+                 RETURNING chat_id) \
+                 DELETE FROM nabmessagesd_scheduled WHERE NOT said \
+                 AND asked_by IN (SELECT $2::text || chat_id FROM gone)",
+                &[&id, &nabvoices::ASKED_BY_TELEGRAM],
             )
             .await?;
         }
         "forget" => {
-            db.execute("DELETE FROM nabtelegramd_account", &[]).await?;
+            db.execute(
+                "WITH gone AS (DELETE FROM nabtelegramd_account RETURNING chat_id) \
+                 DELETE FROM nabmessagesd_scheduled WHERE NOT said \
+                 AND asked_by IN (SELECT $1::text || chat_id FROM gone)",
+                &[&nabvoices::ASKED_BY_TELEGRAM],
+            )
+            .await?;
             db.execute(
                 "UPDATE nabtelegramd_config SET token = '', bot_username = '', pairing_code = '', \
                  update_offset = NULL WHERE id = 1",
@@ -305,6 +316,56 @@ mod tests {
                 .filter(|b| *b != b'-')
                 .all(|b| PAIRING_ALPHABET.contains(&b))
         );
+        Ok(())
+    }
+
+    /// The messages scheduled by an account, not said yet: deleted with
+    /// it (removed, or the bot forgotten); its said ones, another
+    /// account's and the card's stay.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn removed_account_takes_its_scheduled_messages_postgres() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        db.batch_execute(
+            "DELETE FROM nabmessagesd_scheduled; DELETE FROM nabtelegramd_account; \
+             INSERT INTO nabtelegramd_account (chat_id, name, paired_at) \
+             VALUES (42, 'Léa', now()), (7, 'Tom', now()); \
+             INSERT INTO nabmessagesd_scheduled (text, at, asked_by, said) VALUES \
+             ('Léa à dire', now() + interval '1 day', 'telegram:42', false), \
+             ('Léa dit', now(), 'telegram:42', true), \
+             ('Tom à dire', now() + interval '1 day', 'telegram:7', false), \
+             ('Carte', now() + interval '1 day', 'web', false);",
+        )
+        .await?;
+        let left = || async {
+            let rows = db
+                .query(
+                    "SELECT text::text FROM nabmessagesd_scheduled ORDER BY id",
+                    &[],
+                )
+                .await?;
+            rows.iter()
+                .map(|row| row.try_get::<_, String>(0))
+                .collect::<Result<Vec<String>, _>>()
+        };
+        let lea: i64 = db
+            .query_one(
+                "SELECT id::bigint FROM nabtelegramd_account WHERE chat_id = 42",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        let id = lea.to_string();
+        let fields = [("action", "remove"), ("id", id.as_str())];
+        body_text(test.post_form("/nabtelegramd/settings", &fields).await?).await?;
+        assert_eq!(left().await?, ["Léa dit", "Tom à dire", "Carte"]);
+        body_text(
+            test.post_form("/nabtelegramd/settings", &[("action", "forget")])
+                .await?,
+        )
+        .await?;
+        assert_eq!(left().await?, ["Léa dit", "Carte"]);
         Ok(())
     }
 

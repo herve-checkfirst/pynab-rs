@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::archive::{self, Entry, Hashing, Manifest, SETTINGS, Version, WRITTEN_FOLDERS};
+use crate::archive::{self, Entry, Hashing, Manifest, SETTINGS, Version};
 use crate::database;
 use crate::files;
 use crate::system::{self, System};
@@ -92,7 +92,7 @@ pub fn backup(system: &System, output: &Path) -> Result<Summary> {
     let dumped = dump(system, &folder, &interrupted)?;
     // The archive beside the dump, in the same folder: room for both.
     let mut need = dumped.size.saturating_add(MARGIN);
-    for written in &WRITTEN_FOLDERS {
+    for written in archive::saved_folders() {
         files::walk(&dumped.data_dir.join(written.path), &mut |found| {
             need = need.saturating_add(found.size);
             Ok(())
@@ -180,7 +180,7 @@ fn dump(system: &System, folder: &Path, interrupted: &AtomicBool) -> Result<Dump
         .context("the version of nabz installed is unknown (/opt/nabz/VERSION)")?;
     let removed = files::remove_leftovers(system, folder, LEFTOVERS)?;
     let data_dir = system.path(&system.settings.data_dir);
-    for written in &WRITTEN_FOLDERS {
+    for written in archive::saved_folders() {
         let path = data_dir.join(written.path);
         if path.exists() {
             files::check_parents(system, &data_dir, &path, false)?;
@@ -237,7 +237,7 @@ fn write_archive<W: Write>(
     let opened = File::open(&dumped.dump)?;
     entries.push(writer.append(archive::DATABASE, dumped.size, 0o600, opened)?);
     let mut directories = Vec::new();
-    for written in &WRITTEN_FOLDERS {
+    for written in archive::saved_folders() {
         let path = dumped.data_dir.join(written.path);
         if !path.is_dir() {
             continue;

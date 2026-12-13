@@ -3,7 +3,8 @@
 # Welcome by phone
 
 The rabbit notices that someone of the house is back from their phone, over Bluetooth, and
-greets them: a gesture of the ears and lights, a sound, or a choreography chosen for each person.
+greets them: a gesture of the ears and lights, a sound, or a choreography chosen for each person,
+followed if wanted by a phrase said with the voice of the message server ("Te revoilà, Léa !").
 It can also go to sleep when everyone is away and wake up at the first return.
 
 [Back to contents](README.md)
@@ -17,6 +18,8 @@ It can also go to sleep when everyone is away and wake up at the first return.
 - **Problem**: a fault of the rabbit's own Bluetooth (not set up, no controller…), shown by the
   row; never a miss.
 - **Greeting**: what the rabbit does to welcome someone.
+- **Phrase**: what it says after the greeting, if the box of the person is ticked; its
+  **voice** is the sound file the message server makes for it in advance.
 
 ## How it works
 
@@ -60,8 +63,8 @@ default), outside the **quiet hours** (22:00 to 08:00 by default). It never come
 - while the rabbit's clock is not synchronised since it started (it may show any time): as
   during quiet hours.
 
-The gesture is played at once if the rabbit is free; if it sleeps or is busy for more than
-2 minutes, it is dropped.
+The greeting (and the phrase) is played at once if the rabbit is free; if it sleeps or is busy for
+more than 2 minutes, it is dropped.
 
 A **problem** (Bluetooth not ready, chip that does not answer) is never taken for a departure:
 the state stays as it was, and the row shows the problem.
@@ -130,6 +133,8 @@ name** (1 to 40 characters, no invisible character; the only name the rabbit kno
 The greeting is changed in the list, under each first name. **Remove** asks "Confirm?" at the
 first click.
 
+To have a phrase said after the greeting, see [Saying a phrase](#saying-a-phrase).
+
 The list shows the state of each phone (**At home**, **Away**, **Not known yet**) and when it was
 last seen, never more than 24 hours back. A problem of Bluetooth shows at the top of the row:
 
@@ -153,6 +158,36 @@ dashes are accepted).
 
 It is the **classic**, fixed address of the phone: the one the rabbit asks. The phone's
 Bluetooth must stay on (it does not need to be visible).
+
+## Saying a phrase
+
+After the greeting, the rabbit can say a phrase, with the voice of the message server: the rabbit
+must be enrolled on one (**Messages** row, see [Messages](messages.md)); otherwise this part of
+the row is greyed out. In the section **Phrases of the welcome**:
+
+- **Say a phrase when greeting**, one box per person (unticked by default);
+- the **phrases of the person** (10 at most), under their box once ticked;
+- the **Phrases for everyone** (10 at most), said to every person whose box is ticked. Three are
+  offered at first: "Bonjour {prénom} !", "Te revoilà, {prénom} !", "Contente de te revoir,
+  {prénom}." (the voice speaks French); they can be removed.
+
+A phrase has 1 to 120 characters, on one line; `{prénom}` in it is replaced by the first name of
+the person (5 times at most, so that the phrase stays within what the server accepts). **Add**
+and **Remove** apply at once.
+
+At each return, the rabbit draws at random one of the phrases of the person and of the phrases
+for everyone **whose voice is ready**, never the same twice in a row (unless there is only one).
+No voice ready: the greeting alone. The draw only remembers the last phrase said for each person,
+in memory: a restart of nabz forgets it.
+
+**The voices are made in advance**, as those of the birthday wishes: nabz asks the message
+server, one phrase at a time and at most 10 an hour and 30 a day, for the voice of each phrase of
+each person whose box is ticked (a phrase for everyone makes one voice per person), and keeps it
+on the SD card. It only does so when the phrases, the boxes or the first names change: 3 people
+with the 3 phrases offered make 9 voices, ready in about an hour. Under the box of each person,
+the row tells how far it is ("3 phrases ready out of 5"). A phrase removed, a box unticked or a
+phone removed: its voices are deleted at the next cleaning. The voices do not go into the
+backups: the rabbit makes them again after a restoration.
 
 ## Sleeping while everyone is away
 
@@ -191,18 +226,25 @@ The comings and goings of a household must not become a history of its habits.
   number of a phone in the row, no arrival, no departure, no greeting played, no sleep asked, at
   any level of the log (in a household of one, a dated greeting is a dated return). The log only
   tells the problems of Bluetooth. Nor does nabd-rs write, even at debug level, the packets of
-  the greetings it receives.
-- **In the database**, for each phone: the first name typed, the address, the greeting, and only
-  the current state (at home, away, unknown) with the time it was last confirmed and the time of
-  the last answer, to the minute. A state that does not change is written again every 15 minutes
-  at most. **Nothing is kept more than 24 hours**: nabz empties what is older (or dated in the
-  future, if the rabbit's clock went back) at its start, every hour and at the first
-  synchronisation of the clock, the row before showing it; after each purge, the table is
-  vacuumed (`VACUUM`), so that old versions of the rows do not stay long on the SD card. There
-  is no table of history. Turning the welcome off empties every state. The state in nabz's
-  memory goes with it.
+  the greetings it receives. Nor is the phrase drawn logged.
+- **The message server never knows when someone comes home**: at a return, the rabbit only
+  looks whether the voice is on its SD card, it asks nothing of the server (a voice not ready is
+  not asked for at that moment). The voices are made when the phrases, the boxes or the first
+  names change, never at an arrival. But the server receives the **text** of each phrase, first
+  name included, when it makes its voice, and its administrator can see it for 7 days (as any
+  message said by the server): put nothing in it you would not entrust to them.
+- **In the database**, for each phone: the first name typed, the address, the greeting, the box of
+  the phrase and its phrases, and only the current state (at home, away, unknown) with the time it
+  was last confirmed and the time of the last answer, to the minute. A state that does not change is
+  written again every 15 minutes at most. **Nothing is kept more than 24 hours**: nabz empties what
+  is older (or dated in the future, if the rabbit's clock went back) at its start, every hour and at
+  the first synchronisation of the clock, the row before showing it; after each purge, the table is
+  vacuumed (`VACUUM`), so that old versions of the rows do not stay long on the SD card. There is no
+  table of history. Turning the welcome off empties every state. The state in nabz's memory goes
+  with it.
 - **Backups** (`nabzctl backup`): the phones go into them with their settings only (first name,
-  address, greeting), never their state nor its times; a restoration forgets any state too.
+  address, greeting, phrases), never their state nor its times, nor the voices; a restoration
+  forgets any state too.
 - **On the radio**, every phone is called at the same rhythm whether it is in or not (60 s,
   random within 15 %, counted from the start of each question): a listener **who only hears the
   rabbit** cannot tell from the rhythm of the calls whether the house is occupied. But a phone at

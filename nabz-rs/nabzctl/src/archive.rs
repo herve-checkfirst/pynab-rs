@@ -47,48 +47,65 @@ pub struct WrittenFolder {
     /// Its path in the data directory, and in `data/` of the archive.
     pub path: &'static str,
     pub owner: &'static str,
+    /// Put in a backup. A folder that is not (made again by its service)
+    /// is still restored from an archive that has it (older versions).
+    pub saved: bool,
 }
 
 /// The folders of the data directory written by the services, with their
 /// owner: the only ones saved (the sounds and choreographies of the
-/// services come with nabz). The list of the folders created with their
-/// owner at the end of installer-paquet.sh, and the `ReadWritePaths` of
-/// nabz.service (test `dossiers_ecrits_de_l_installation`).
+/// services come with nabz), all but the voices prepared. The list of the
+/// folders created with their owner at the end of installer-paquet.sh, and
+/// the `ReadWritePaths` of nabz.service (test
+/// `dossiers_ecrits_de_l_installation`).
 pub const WRITTEN_FOLDERS: [WrittenFolder; 7] = [
     // Choreographies saved from the Choreographies page, and their usage.
     WrittenFolder {
         path: "nabchor/choreographies/nabchor",
         owner: "nabweb",
+        saved: true,
     },
     WrittenFolder {
         path: "nabchor/etat",
         owner: "nabweb",
+        saved: true,
     },
     // Tags remembered by the rabbit.
     WrittenFolder {
         path: "nabtags/etat",
         owner: "nabweb",
+        saved: true,
     },
-    // Messages received, wishes synthesized, episodes of the podcasts.
+    // Messages received, voices prepared (made again by nabz from their
+    // texts: not saved), episodes of the podcasts.
     WrittenFolder {
         path: "nabmessagesd/sounds/nabmessagesd/received",
         owner: "nabz",
+        saved: true,
     },
     WrittenFolder {
-        path: "nabbirthdayd/sounds/nabbirthdayd/voices",
+        path: nabvoices::VOICES_DIR,
         owner: "nabz",
+        saved: false,
     },
     WrittenFolder {
         path: "nabpodcastd/sounds/nabpodcastd/episodes",
         owner: "nabz",
+        saved: true,
     },
     // The key of the rabbit in the warren (Nostr), made by nabz at the first
     // use: a secret, as the tokens in the database.
     WrittenFolder {
         path: "nabwarrend/etat",
         owner: "nabz",
+        saved: true,
     },
 ];
+
+/// The written folders put in a backup.
+pub fn saved_folders() -> impl Iterator<Item = &'static WrittenFolder> {
+    WRITTEN_FOLDERS.iter().filter(|folder| folder.saved)
+}
 
 impl WrittenFolder {
     /// Its name in the archive and in the manifest.
@@ -872,6 +889,23 @@ mod tests {
         let error = kind(&File::open(&path)?).err().map(|e| e.to_string());
         assert!(error.is_some_and(|error| error.contains("decompress it first")));
         Ok(())
+    }
+
+    /// The voices prepared are not saved (nabz makes them again from their
+    /// texts, in the database), every other written folder is.
+    #[test]
+    fn voix_preparees_pas_sauvegardees() {
+        let saved: Vec<&str> = saved_folders().map(|folder| folder.path).collect();
+        assert_eq!(saved.len(), WRITTEN_FOLDERS.len() - 1);
+        assert!(!saved.contains(&nabvoices::VOICES_DIR));
+        // Still a written folder: restored from an archive of 1.7 that has it.
+        assert!(
+            Member::of(&format!(
+                "data/{}/aa082c56eabbd094.mp3",
+                nabvoices::VOICES_DIR
+            ))
+            .is_ok()
+        );
     }
 
     /// The written folders are those that installer-paquet.sh creates with

@@ -32,9 +32,11 @@ pub const KIND_ENCRYPTED_DM: u16 = 4;
 pub const MAX_WRAP: usize = 24 * 1024;
 /// A person's message is taken if written at most this long ago…
 const LETTER_SECS: u64 = 600;
-/// … and not before the start of the service (minus this): a restart does
-/// not say again what was said.
-const LETTER_BEFORE_START_SECS: u64 = 60;
+/// … and not before the start of the service, nor before its author was
+/// allowed (minus this, the margin of the clocks): a restart does not say
+/// again what was said, a message written before its author was allowed is
+/// not taken (a relay sends it again with the new subscriptions).
+const CLOCK_MARGIN_SECS: u64 = 60;
 /// The most messages taken from one person in a minute.
 pub const LETTERS_PER_MINUTE: u32 = 6;
 /// Gift wraps are dated up to two days back (NIP-59).
@@ -174,6 +176,12 @@ fn open_seal(keys: &Keys, seal: &Event) -> Option<Letter> {
 #[derive(Debug)]
 pub struct Inbox {
     people: People,
+    /// For each person allowed, since when (s): the time of the first
+    /// [`Inbox::set_people`] that named her.
+    allowed_since: HashMap<PublicKey, u64>,
+    /// The author of the message just refused as a stranger's (its seal,
+    /// or a NIP-04 message), until taken or the next one (for the log).
+    stranger: Option<PublicKey>,
     /// Start of the service (s).
     started: u64,
     /// The messages already taken: id, date (s).
@@ -190,6 +198,8 @@ impl Inbox {
     pub fn new(started: u64) -> Inbox {
         Inbox {
             people: People::default(),
+            allowed_since: HashMap::new(),
+            stranger: None,
             started,
             taken: HashMap::new(),
             opened: HashMap::new(),
@@ -197,14 +207,31 @@ impl Inbox {
         }
     }
 
-    /// The clock went back before the start: the start moves back too.
+    /// The clock went back before the start: the start moves back too, and
+    /// so do the dates the people were allowed.
     pub fn started_at(&mut self, started: u64) {
         self.started = self.started.min(started);
+        for since in self.allowed_since.values_mut() {
+            *since = (*since).min(started);
+        }
     }
 
-    pub fn set_people(&mut self, people: BTreeSet<PublicKey>) {
+    /// The people allowed from `now` (s) on: those already allowed keep
+    /// their date, the others are allowed since `now`.
+    pub fn set_people(&mut self, people: BTreeSet<PublicKey>, now: u64) {
         self.rates.retain(|person, _| people.contains(person));
+        self.allowed_since
+            .retain(|person, _| people.contains(person));
+        for person in &people {
+            self.allowed_since.entry(*person).or_insert(now);
+        }
         self.people.set(people);
+    }
+
+    /// The author of the latest message refused as a stranger's
+    /// ([`Refusal::Stranger`]), once: what the log shows of her.
+    pub fn take_stranger(&mut self) -> Option<PublicKey> {
+        self.stranger.take()
     }
 
     /// The people allowed, as they change (for the [`super::Admit`] of the
@@ -241,7 +268,7 @@ impl Inbox {
                 Filter::new()
                     .kind(Kind::from(KIND_ENCRYPTED_DM))
                     .pubkey(me)
-                    .since(since(LETTER_BEFORE_START_SECS))
+                    .since(since(CLOCK_MARGIN_SECS))
                     .limit(STORED_LIMIT),
             ),
         ]
@@ -259,6 +286,7 @@ impl Inbox {
         event: &Event,
         now: u64,
     ) -> Result<Letter, Refusal> {
+        self.stranger = None;
         let letter = match event.kind.as_u16() {
             KIND_GIFT_WRAP => self.open_gift_wrap(keys, gate, event, now)?,
             KIND_ENCRYPTED_DM => self.open_nip04(keys, gate, event, now)?,
@@ -270,13 +298,20 @@ impl Inbox {
     /// The earliest date of a message taken at `now`.
     fn earliest(&self, now: u64) -> u64 {
         self.started
-            .saturating_sub(LETTER_BEFORE_START_SECS)
+            .saturating_sub(CLOCK_MARGIN_SECS)
             .max(now.saturating_sub(LETTER_SECS))
     }
 
-    /// Is a message dated `created_at` too old or from the future?
-    fn stale(&self, created_at: u64, now: u64) -> bool {
-        created_at < self.earliest(now) || created_at > now.saturating_add(WINDOW_FUTURE_SECS)
+    /// Is a message of `author` dated `created_at` too old, from before
+    /// she was allowed, or from the future?
+    fn stale(&self, author: &PublicKey, created_at: u64, now: u64) -> bool {
+        // Every person allowed has her date (set_people); none: refused.
+        let allowed = self
+            .allowed_since
+            .get(author)
+            .map_or(u64::MAX, |since| since.saturating_sub(CLOCK_MARGIN_SECS));
+        created_at < self.earliest(now).max(allowed)
+            || created_at > now.saturating_add(WINDOW_FUTURE_SECS)
     }
 
     fn open_gift_wrap(
@@ -313,7 +348,7 @@ impl Inbox {
     /// The seal of `wrap`: only a seal of an allowed person is checked
     /// and opened (its signature and its decryption, paid at once).
     fn open_seal_of(
-        &self,
+        &mut self,
         keys: &Keys,
         gate: &mut Gate,
         wrap: &Event,
@@ -321,6 +356,12 @@ impl Inbox {
     ) -> Result<Letter, Refusal> {
         let seal = open_wrap(keys, wrap).ok_or(Refusal::Unreadable)?;
         if !self.people.contains(&seal.pubkey) {
+            // Named for the log only once its signature is checked (one
+            // check, paid as anyone's): an unsigned seal could claim the
+            // key of somebody else.
+            if gate.spend(now, 1, Author::Anyone).is_ok() && seal.verify().is_ok() {
+                self.stranger = Some(seal.pubkey);
+            }
             return Err(Refusal::Stranger);
         }
         gate.spend(now, 2, Author::Expected)?;
@@ -346,13 +387,15 @@ impl Inbox {
     /// A NIP-04 message: its author must be allowed, it must be for
     /// `keys`, recent and new before anything is checked or decrypted.
     fn open_nip04(
-        &self,
+        &mut self,
         keys: &Keys,
         gate: &mut Gate,
         event: &Event,
         now: u64,
     ) -> Result<Letter, Refusal> {
         if !self.people.contains(&event.pubkey) {
+            // Never named: its signature is not checked (the service drops
+            // a stranger's NIP-04 message as it arrives, see `admit`).
             return Err(Refusal::Stranger);
         }
         let me = keys.public_key();
@@ -360,7 +403,7 @@ impl Inbox {
             return Err(Refusal::Unreadable);
         }
         let created_at = event.created_at.as_secs();
-        if self.stale(created_at, now) {
+        if self.stale(&event.pubkey, created_at, now) {
             return Err(Refusal::Stale);
         }
         let id = event.id.to_hex();
@@ -380,14 +423,15 @@ impl Inbox {
         })
     }
 
-    /// The checks of every message, once opened: its date, never twice,
+    /// The checks of every message, once opened: its date (not before its
+    /// author was allowed), never twice,
     /// a few a minute from one person.
     fn take(&mut self, letter: Letter, now: u64) -> Result<Letter, Refusal> {
-        if self.stale(letter.created_at, now) {
+        if self.stale(&letter.author, letter.created_at, now) {
             return Err(Refusal::Stale);
         }
         self.taken
-            .retain(|_, created| *created + LETTER_SECS + LETTER_BEFORE_START_SECS > now);
+            .retain(|_, created| *created + LETTER_SECS + CLOCK_MARGIN_SECS > now);
         if self.taken.contains_key(&letter.id) {
             return Err(Refusal::Seen);
         }
@@ -586,7 +630,7 @@ mod tests {
     /// An inbox of `keys`'s rabbit allowing `people`, started at NOW.
     fn inbox(people: &[&Keys]) -> Inbox {
         let mut inbox = Inbox::new(NOW);
-        inbox.set_people(people.iter().map(|keys| keys.public_key()).collect());
+        inbox.set_people(people.iter().map(|keys| keys.public_key()).collect(), NOW);
         inbox
     }
 
@@ -795,7 +839,7 @@ mod tests {
             serde_json::json!({
                 "kinds": [4],
                 "#p": [lapin.public_key().to_hex()],
-                "since": NOW - LETTER_BEFORE_START_SECS,
+                "since": NOW - CLOCK_MARGIN_SECS,
                 "limit": STORED_LIMIT,
             })
         );
@@ -867,10 +911,11 @@ mod tests {
         Ok(())
     }
 
-    /// A stranger's gift wrap costs its signature and one decryption, never
-    /// the check of its seal.
+    /// A stranger's gift wrap costs its signature, one decryption and the
+    /// signature of its seal (to name her in the log), never the
+    /// decryption of her message.
     #[test]
-    fn stranger_costs_no_seal_check() -> anyhow::Result<()> {
+    fn stranger_costs_one_seal_check() -> anyhow::Result<()> {
         let (lapin, lea, eve) = (Keys::generate(), Keys::generate(), Keys::generate());
         let mut gate = Gate::default();
         let mut inbox = inbox(&[&lea]);
@@ -880,7 +925,133 @@ mod tests {
             inbox.receive(&lapin, &mut gate, &stranger, NOW),
             Err(Refusal::Stranger)
         );
-        assert_eq!(gate.budget(), budget - 2);
+        assert_eq!(gate.budget(), budget - 3);
+        assert_eq!(inbox.take_stranger(), Some(eve.public_key()));
+        Ok(())
+    }
+
+    /// A seal that claims the key of somebody (Léa's, public) without her
+    /// signature: refused, and nobody named in the log.
+    #[test]
+    fn unsigned_seal_names_nobody() -> anyhow::Result<()> {
+        let (lapin, tom, lea, eve) = (
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+        );
+        let mut gate = Gate::default();
+        let mut inbox = inbox(&[&tom]);
+        let me = lapin.public_key();
+        // Eve seals, then writes Léa's key in her seal.
+        let sealed = nip44::encrypt(eve.secret_key(), &me, "{}", nip44::Version::V2)?;
+        let seal = EventBuilder::new(Kind::from(KIND_SEAL), sealed)
+            .custom_created_at(Timestamp::from_secs(NOW))
+            .finalize(&eve)?;
+        let mut forged: serde_json::Value = serde_json::from_str(&seal.as_json())?;
+        forged["pubkey"] = serde_json::Value::String(lea.public_key().to_hex());
+        let throwaway = Keys::generate();
+        let wrapped = nip44::encrypt(
+            throwaway.secret_key(),
+            &me,
+            forged.to_string(),
+            nip44::Version::V2,
+        )?;
+        let wrap = EventBuilder::new(Kind::from(KIND_GIFT_WRAP), wrapped)
+            .tag(Tag::public_key(me))
+            .custom_created_at(Timestamp::from_secs(NOW))
+            .finalize(&throwaway)?;
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &wrap, NOW),
+            Err(Refusal::Stranger)
+        );
+        assert_eq!(inbox.take_stranger(), None);
+        Ok(())
+    }
+
+    /// Léa is allowed while the service runs (Tom already was): what she
+    /// wrote before is not taken, NIP-17 or NIP-04, even if a relay sends
+    /// it again with the new subscriptions; within the margin of the clocks
+    /// (a minute), it is. Her date stays while she does, and moves back
+    /// with the clock.
+    #[test]
+    fn letter_before_authorization_is_ignored() -> anyhow::Result<()> {
+        let (lapin, lea, tom) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let me = lapin.public_key();
+        let mut gate = Gate::default();
+        let mut inbox = inbox(&[&tom]);
+        let allowed = NOW + 600;
+        let before_17 = wrap(&lea, &me, "Avant", allowed - 300)?;
+        let before_04 = nip04_message(&lea, &me, "Avant", allowed - 300)?;
+        let just_before = nip04_message(&lea, &me, "Juste avant", allowed - 30)?;
+        // Not allowed yet: a stranger, named for the log.
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &before_17, allowed - 300),
+            Err(Refusal::Stranger)
+        );
+        assert_eq!(inbox.take_stranger(), Some(lea.public_key()));
+        assert_eq!(inbox.take_stranger(), None);
+        inbox.set_people(
+            BTreeSet::from([tom.public_key(), lea.public_key()]),
+            allowed,
+        );
+        // The wrap opened before: seen; opened again (forgotten among
+        // 512): from before she was allowed.
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &before_17, allowed + 1),
+            Err(Refusal::Seen)
+        );
+        let again = wrap(&lea, &me, "Avant", allowed - 300)?;
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &again, allowed + 1),
+            Err(Refusal::Stale)
+        );
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &before_04, allowed + 1),
+            Err(Refusal::Stale)
+        );
+        assert!(
+            inbox
+                .receive(&lapin, &mut gate, &just_before, allowed + 1)
+                .is_ok()
+        );
+        // Tom, allowed since the start, keeps his date.
+        let tom_before = nip04_message(&tom, &me, "Avant", allowed - 300)?;
+        assert!(
+            inbox
+                .receive(&lapin, &mut gate, &tom_before, allowed + 1)
+                .is_ok()
+        );
+        // The list saved again: Léa keeps her date; removed and allowed
+        // again, a new one.
+        inbox.set_people(
+            BTreeSet::from([tom.public_key(), lea.public_key()]),
+            allowed + 60,
+        );
+        let after = nip04_message(&lea, &me, "Après", allowed + 10)?;
+        assert!(
+            inbox
+                .receive(&lapin, &mut gate, &after, allowed + 61)
+                .is_ok()
+        );
+        inbox.set_people(BTreeSet::from([tom.public_key()]), allowed + 100);
+        inbox.set_people(
+            BTreeSet::from([tom.public_key(), lea.public_key()]),
+            allowed + 200,
+        );
+        let between = nip04_message(&lea, &me, "Entre", allowed + 120)?;
+        assert_eq!(
+            inbox.receive(&lapin, &mut gate, &between, allowed + 201),
+            Err(Refusal::Stale)
+        );
+        // The clock goes back before her date: her messages are taken.
+        inbox.started_at(allowed + 100);
+        let back = nip04_message(&lea, &me, "Heure reculée", allowed + 110)?;
+        assert!(
+            inbox
+                .receive(&lapin, &mut gate, &back, allowed + 110)
+                .is_ok()
+        );
         Ok(())
     }
 
@@ -891,7 +1062,7 @@ mod tests {
         let (lapin, lea) = (Keys::generate(), Keys::generate());
         for format in [Format::Nip17, Format::Nip04] {
             let mut inbox = Inbox::new(NOW);
-            inbox.set_people(BTreeSet::from([lapin.public_key()]));
+            inbox.set_people(BTreeSet::from([lapin.public_key()]), NOW);
             let answer = write(&lapin, &lea.public_key(), "Tai chi ! 🥋", format, NOW)?;
             let letter = inbox
                 .receive(&lea, &mut Gate::default(), &answer, NOW + 1)
@@ -903,7 +1074,7 @@ mod tests {
             assert_eq!(letter.created_at, NOW);
             // Not for Eve.
             let mut eve = Inbox::new(NOW);
-            eve.set_people(BTreeSet::from([lapin.public_key()]));
+            eve.set_people(BTreeSet::from([lapin.public_key()]), NOW);
             assert!(
                 eve.receive(&Keys::generate(), &mut Gate::default(), &answer, NOW + 1)
                     .is_err()

@@ -168,9 +168,10 @@ moves their date back), 50 at most, only if the list of people is not empty. A w
 (the rabbit keeps 512), or dated more than two days before the earliest message taken, is refused
 without any computation. Unwrapping: the wrap (NIP-44, throwaway key: its signature and one
 decryption, counted in the budget), then the kind 13 seal: if it is not signed by a person of the
-list, the message is refused **before** its signature is checked and it is opened; otherwise its
-signature, then the unsigned kind 14 rumor, whose author must be the signer of the seal. The message
-is taken if the rumor is less than ten minutes old and not from before the start of the service
+list, the message is refused **before** it is opened (its signature is checked, within the budget,
+only to name the stranger in the log); otherwise its signature, then the unsigned kind 14 rumor,
+whose author must be the signer of the seal. The message is taken if the rumor is less than ten
+minutes old and not from before the start of the service nor from before its author was allowed
 (minus a minute), if it was not seen already, and within 6 messages a minute per person. The message
 goes to the commands (`nabz-rs/src/commands/`, see
 [Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit)): `/oreilles L R` (or `/ears L R`)

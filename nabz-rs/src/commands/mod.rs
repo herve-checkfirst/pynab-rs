@@ -10,18 +10,24 @@
 //!
 //! - [`desk`]: the conversations and what each command does;
 //! - [`world`]: the rabbit as the commands see it (a trait, and the real one);
-//! - [`health`]: the figures of `/etat`.
+//! - [`health`]: the figures of `/etat`;
+//! - [`when`]: the day and the hour of `/programmer`.
 
 pub mod desk;
 pub mod health;
+pub mod when;
 pub mod world;
 
 pub use desk::Desk;
 pub use world::World;
 
-use jiff::SignedDuration;
+use std::time::Duration;
 
-use crate::voice::Tone;
+use jiff::SignedDuration;
+use jiff::tz::TimeZone;
+use nabvoices::{MAX_SCHEDULED, MAX_SCHEDULED_EACH, MAX_TEXT, Refusal, Tone};
+
+use crate::scheduled::Scheduled;
 
 /// The channel a command comes by: what it offers, and how it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,12 +40,26 @@ pub enum Channel {
     Nostr,
 }
 
+impl Channel {
+    /// The start of `asked_by` (table nabmessagesd_scheduled) for the
+    /// people of this channel; the key of the person follows (the chat id,
+    /// the public key in hexadecimal).
+    pub fn asked_by_prefix(self) -> &'static str {
+        match self {
+            Channel::Telegram => nabvoices::ASKED_BY_TELEGRAM,
+            Channel::Nostr => nabvoices::ASKED_BY_NOSTR,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Start,
     Help,
     Health,
     Message,
+    Schedule,
+    ListScheduled,
     Ears,
     Sleep,
     WakeUp,
@@ -80,7 +100,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 15] = [
+    pub const ALL: [Entry; 17] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -98,6 +118,19 @@ impl Command {
             "message",
             "Faire dire un message à un lapin",
             "/message texte : un message dit par un lapin, avec sa voix",
+        ),
+        entry(
+            Command::Schedule,
+            "programmer",
+            "Faire dire un message plus tard",
+            "/programmer demain 9h texte : je le dirai à l'heure dite\n\
+             /programmes : ceux que tu as programmés (pour en annuler un)",
+        ),
+        entry(
+            Command::ListScheduled,
+            "programmes",
+            "Mes messages programmés",
+            "",
         ),
         entry(
             Command::Sleep,
@@ -338,6 +371,8 @@ pub enum Action {
     Podcast(i32),
     /// A radio to play (the uid of its tag).
     Radio(String),
+    /// A scheduled message to cancel (its id).
+    Unschedule(i32),
 }
 
 /// A choice of an answer: its label, and what it does.
@@ -359,6 +394,24 @@ pub enum Choices {
     /// A yes or no for this reboot or shut-down (Telegram: two buttons;
     /// Nostr: « Réponds OUI »).
     Confirm(Power),
+    /// The scheduled messages numbered in the text (their ids), to cancel
+    /// one (Telegram: a button « Annuler n » each; Nostr: its number).
+    Unschedule(Vec<i32>),
+}
+
+impl Choices {
+    /// What the numbers stand for, in order (Nostr).
+    pub fn actions(&self) -> Vec<Action> {
+        match self {
+            Choices::None | Choices::Menu | Choices::Confirm(_) => Vec::new(),
+            Choices::List(rows) => rows
+                .iter()
+                .flatten()
+                .map(|choice| choice.action.clone())
+                .collect(),
+            Choices::Unschedule(ids) => ids.iter().copied().map(Action::Unschedule).collect(),
+        }
+    }
 }
 
 /// The answer to a person.
@@ -399,6 +452,9 @@ impl Reply {
                 }
                 text.push_str("\nRéponds par le numéro de ton choix.");
                 text
+            }
+            Choices::Unschedule(_) => {
+                format!("{}\nRéponds par son numéro pour l'annuler.", self.text)
             }
         }
     }
@@ -489,6 +545,83 @@ pub fn tone_mention(tone: Tone) -> &'static str {
         Tone::Calme => " (ton calme)",
     }
 }
+
+/// The rabbit is not enrolled on a message server: no voice.
+pub const NOT_ENROLLED: &str = "Ce lapin n'est pas inscrit sur un serveur de messages (ligne Messages de la page Services du lapin).";
+
+/// Why a message is not scheduled, in French ([`Refusal`], the same
+/// reasons as the card Messages of nabweb-rs, in its own words there).
+pub fn refused(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::NoVoiceServer => NOT_ENROLLED.to_owned(),
+        Refusal::BadText => format!("Écris un message de 1 à {MAX_TEXT} caractères."),
+        Refusal::Past => "C'est déjà passé.".to_owned(),
+        Refusal::TooFar => "Pas plus d'un an à l'avance.".to_owned(),
+        Refusal::Full => format!(
+            "{MAX_SCHEDULED} messages programmés attendent déjà d'être dits par ce lapin : \
+             réessaie quand l'un d'eux sera passé."
+        ),
+        Refusal::FullForYou => format!(
+            "Tu as déjà {MAX_SCHEDULED_EACH} messages programmés qui attendent d'être dits : \
+             annules-en un avec /programmes, ou réessaie quand l'un d'eux sera passé."
+        ),
+    }
+}
+
+/// `/programmer` before the clock has the time of the network.
+pub const CLOCK_NOT_SET: &str =
+    "Le lapin n'a pas encore l'heure du réseau : réessaie dans une minute.";
+
+/// `/programmer` without a day and an hour it reads.
+pub const SCHEDULE_USAGE: &str = "Écris /programmer, le jour, l'heure, puis le message : \
+     par exemple /programmer demain 9h Bonjour mamie !";
+
+/// The characters of a text in the list of `/programmes`: twenty texts
+/// whole would not fit in a Telegram message.
+const LISTED_TEXT: usize = 60;
+
+/// The scheduled messages of a person, numbered (`/programmes`).
+pub fn scheduled_list(messages: &[Scheduled], zone: &TimeZone) -> Reply {
+    if messages.is_empty() {
+        return Reply::text(
+            "Tu n'as aucun message programmé. Pour en programmer un : \
+             /programmer demain 9h Bonjour mamie !",
+        );
+    }
+    let mut text = "Tes messages programmés :".to_owned();
+    for (number, message) in messages.iter().enumerate() {
+        let mut said: String = message.text.chars().take(LISTED_TEXT).collect();
+        if message.text.chars().nth(LISTED_TEXT).is_some() {
+            said.push('…');
+        }
+        text.push_str(&format!(
+            "\n{}. {} : « {} »{}",
+            number + 1,
+            when::written(message.at, zone),
+            said.replace(['\n', '\r'], " "),
+            tone_mention(message.tone)
+        ));
+    }
+    Reply::with(
+        text,
+        Choices::Unschedule(messages.iter().map(|message| message.id).collect()),
+    )
+}
+
+/// The warning sent the day before a message whose voice is not ready
+/// (`scheduled::warnings_due`).
+pub fn warning(message: &Scheduled, zone: &TimeZone) -> String {
+    format!(
+        "Je dois dire « {} » {}, mais sa voix n'est pas encore prête (le serveur de \
+         messages ne l'a pas encore faite). Si elle manque encore à l'heure, je ferai \
+         seulement sonner un carillon.",
+        message.text,
+        when::written(message.at, zone)
+    )
+}
+
+/// Each messaging service looks for the warnings to send this often.
+pub const WARN_EVERY: Duration = Duration::from_secs(60);
 
 /// A message waits this long for its recipient (then its tone), a list for
 /// the number of a choice (Nostr)…

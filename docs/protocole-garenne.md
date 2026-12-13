@@ -163,20 +163,21 @@ Les journaux ne donnent que des raisons de refus, jamais de clé complète, de n
 
 ## Les messages des personnes
 
-Abonnement aux événements 1059 adressés au lapin (`#p`), datés de deux jours au plus (NIP-59
-recule leur date), 50 au plus, seulement si la liste des personnes n'est pas vide. Une enveloppe
-déjà ouverte (le lapin en garde 512), ou datée de plus de deux jours avant le plus ancien message
+Abonnement aux événements 1059 adressés au lapin (`#p`), datés de deux jours au plus (NIP-59 recule
+leur date), 50 au plus, seulement si la liste des personnes n'est pas vide. Une enveloppe déjà
+ouverte (le lapin en garde 512), ou datée de plus de deux jours avant le plus ancien message
 accepté, est refusée sans calcul. Déballage : enveloppe (NIP-44, clé jetable : sa signature et un
-déchiffrement, comptés dans le budget), puis le sceau kind 13 :
-s'il n'est pas signé par une personne de la liste, le message est refusé **avant** de vérifier sa
-signature et de l'ouvrir ; sinon sa signature, puis la rumeur kind 14 non signée, dont l'auteur
-doit être celui du sceau. Le message est pris si la rumeur date de moins de dix minutes et pas
-d'avant le démarrage du service (moins une minute), s'il n'a pas déjà été vu, et dans la limite de
-6 messages par minute et par personne. Le message va aux commandes (`nabz-rs/src/commands/`, voir
+déchiffrement, comptés dans le budget), puis le sceau kind 13 : s'il n'est pas signé par une
+personne de la liste, le message est refusé **avant** d'être ouvert (sa signature n'est vérifiée,
+dans le budget, que pour nommer l'inconnu au journal) ; sinon sa signature, puis la rumeur kind 14
+non signée, dont l'auteur doit être celui du sceau. Le message est pris si la rumeur date de moins
+de dix minutes et pas d'avant le démarrage du service ni d'avant l'autorisation de son auteur (moins
+une minute), s'il n'a pas déjà été vu, et dans la limite de 6 messages par minute et par personne.
+Le message va aux commandes (`nabz-rs/src/commands/`, voir
 [Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin)) : `/oreilles G D` (ou `/ears G D`)
 bouge les oreilles, par la Garenne, comme à la main ; un texte qui n'est pas une commande fait un
-clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un texte après l'autre, 4
-en attente au plus.
+clin d'œil et, si permis, est lu à voix haute : coupé à 280 caractères, un texte après l'autre, 4 en
+attente au plus.
 
 Les réponses (depuis la 1.7), 10 par minute et par personne au plus, dans le format du dernier
 message de la personne : NIP-17, une rumeur kind 14 du lapin (tag `p` de la personne), scellée

@@ -48,14 +48,29 @@ pub fn celebrated_on(month: i8, day: i8, date: Date) -> bool {
     celebration_date(month, day, date.year()) == Some(date)
 }
 
+/// The next day a birthday is celebrated, `today` included; None for a day
+/// that is in no year (April 31).
+pub fn next_celebration(month: i8, day: i8, today: Date) -> Option<Date> {
+    let this_year = celebration_date(month, day, today.year())?;
+    if this_year >= today {
+        return Some(this_year);
+    }
+    celebration_date(month, day, today.year().checked_add(1)?)
+}
+
 /// Instant of a date and time in the zone. A time skipped by the spring
 /// clock change (02:30 when clocks jump from 02:00 to 03:00) is moved
 /// forward by the gap (03:30).
-pub fn local_instant(date: Date, time: Time, zone: &TimeZone) -> Option<i64> {
+pub fn local_timestamp(date: Date, time: Time, zone: &TimeZone) -> Option<jiff::Timestamp> {
     date.to_datetime(time)
         .to_zoned(zone.clone())
         .ok()
-        .map(|zoned| zoned.timestamp().as_second())
+        .map(|zoned| zoned.timestamp())
+}
+
+/// [`local_timestamp`] in seconds, as the birthdays count.
+pub fn local_instant(date: Date, time: Time, zone: &TimeZone) -> Option<i64> {
+    local_timestamp(date, time, zone).map(jiff::Timestamp::as_second)
 }
 
 pub fn local_date(instant: i64, zone: &TimeZone) -> Option<Date> {
@@ -153,6 +168,16 @@ mod tests {
     fn february_29_on_the_28th_in_common_years() {
         assert_eq!(celebration_date(2, 29, 2027), Date::new(2027, 2, 28).ok());
         assert_eq!(celebration_date(2, 29, 2028), Date::new(2028, 2, 29).ok());
+    }
+
+    #[test]
+    fn next_celebration_today_or_later() {
+        let today = Date::new(2027, 3, 1).unwrap_or_default();
+        assert_eq!(next_celebration(3, 1, today), Some(today));
+        assert_eq!(next_celebration(2, 28, today), Date::new(2028, 2, 28).ok());
+        // February 29 of a leap year to come.
+        assert_eq!(next_celebration(2, 29, today), Date::new(2028, 2, 29).ok());
+        assert_eq!(next_celebration(4, 31, today), None);
     }
 
     #[test]

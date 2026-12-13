@@ -16,11 +16,15 @@
 //!   the card, outside quiet hours (and only once the clock is
 //!   synchronized); never for the first state after nabz starts (or after a
 //!   change of the phone's address).
+//!   After it, a phrase said with the voice of the message server, if the
+//!   card asks for it for this phone ([`phrases`]): prepared in advance, a
+//!   return asks nothing of the server.
 //! - Sleep while everyone is away (off by default): see [`sleep`].
 //!
 //! Privacy: nothing of a person (first name, address, id) nor of the comings
-//! and goings (greeting played, sleep asked) is ever logged, at any level:
-//! in a household of one, a greeting is a return. In the database, a state
+//! and goings (greeting played, phrase said, sleep asked) is ever logged, at
+//! any level: in a household of one, a greeting is a return. The first name
+//! is read only to be put in the phrases. In the database, a state
 //! is never kept more than 24 hours (`nabpresence::status`): emptied at the
 //! start, every hour (then the table is vacuumed, so that old versions of
 //! its rows do not stay on the SD card), and all of it when the card is
@@ -30,10 +34,11 @@
 pub mod client;
 pub mod greeting;
 pub mod household;
+pub mod phrases;
 pub mod sleep;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,6 +47,7 @@ use nabpresence::Address;
 use nabpresence::protocol::{Failure, Outcome, SOCKET};
 use nabpresence::settings::{DAY_MINUTES, Greeting, Quiet};
 use nabpresence::status::{FORGET, PURGE, Problem, State};
+use nabvoices::Tone;
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -59,12 +65,16 @@ const PURGE_EVERY: Duration = Duration::from_secs(3600);
 /// card shows when it was last confirmed; fewer writes on the SD card).
 const REFRESH: Duration = Duration::from_secs(900);
 
-/// A phone of the card (its first name is only for the card).
+/// A phone of the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Phone {
     pub id: i32,
     pub address: Address,
     pub greeting: Greeting,
+    /// The phrases one of which may follow the greeting, its first name put
+    /// in: its own and those for everyone ([`phrases::SPOKEN`]); none if
+    /// its card does not say one.
+    pub phrases: Vec<String>,
 }
 
 /// The settings of the card, and its phones.
@@ -98,6 +108,14 @@ async fn settings(db: &Client) -> Result<Settings> {
         )
         .await?;
     let absence: i32 = row.try_get(1)?;
+    let mut spoken: HashMap<i32, Vec<String>> = HashMap::new();
+    for phrase in db.query(phrases::SPOKEN, &[]).await? {
+        let (name, text): (String, String) = (phrase.try_get(1)?, phrase.try_get(2)?);
+        spoken
+            .entry(phrase.try_get(0)?)
+            .or_default()
+            .push(nabvoices::fill(&text, &name));
+    }
     let mut phones = Vec::new();
     for phone in db
         .query(
@@ -113,10 +131,12 @@ async fn settings(db: &Client) -> Result<Settings> {
             tracing::warn!("a phone of the welcome by phone left out: invalid address");
             continue;
         };
+        let id = phone.try_get(0)?;
         phones.push(Phone {
-            id: phone.try_get(0)?,
+            id,
             address,
             greeting: Greeting::from_key(&greeting).unwrap_or(Greeting::EarsAndLights),
+            phrases: spoken.remove(&id).unwrap_or_default(),
         });
     }
     Ok(Settings {
@@ -162,6 +182,8 @@ pub trait Rabbit {
     async fn ask(&self, address: Address) -> Result<Outcome, Problem>;
     /// The saved choreographies.
     fn library(&self) -> &Library;
+    /// The folder of the prepared voices ([`nabvoices::VOICES_DIR`]).
+    fn voices(&self) -> &Path;
 }
 
 /// The real one: nabd, the clock, `/run/nabz-bt.sock`.
@@ -169,6 +191,7 @@ struct RealRabbit {
     nabd: Arc<Nabd>,
     library: Library,
     socket: PathBuf,
+    voices: PathBuf,
 }
 
 impl Rabbit for RealRabbit {
@@ -190,6 +213,10 @@ impl Rabbit for RealRabbit {
 
     fn library(&self) -> &Library {
         &self.library
+    }
+
+    fn voices(&self) -> &Path {
+        &self.voices
     }
 }
 
@@ -294,11 +321,17 @@ struct Service {
     /// The state last written of each phone, and when.
     written: HashMap<i32, (State, Instant)>,
     last_purge: Option<Instant>,
+    /// The phrase said at the last greeting of each phone (in memory only).
+    last_phrase: HashMap<i32, String>,
+    /// Draws the phrases.
+    random: fastrand::Rng,
 }
 
 impl Service {
-    fn new(random: fastrand::Rng, sleep: Sleep) -> Service {
+    fn new(mut random: fastrand::Rng, sleep: Sleep) -> Service {
         Service {
+            random: random.fork(),
+            last_phrase: HashMap::new(),
             house: Household::new(random),
             problem: None,
             sleep,
@@ -408,6 +441,23 @@ impl Service {
         ))
     }
 
+    /// The resource of the phrase said after the greeting of `phone`, if
+    /// one of its phrases has its voice ready ([`phrases::draw`]). Only the
+    /// files of `voices` are looked at: never the message server.
+    fn phrase(&mut self, phone: &Phone, voices: &Path) -> Option<String> {
+        let ready: Vec<&str> = phone
+            .phrases
+            .iter()
+            .map(String::as_str)
+            .filter(|text| nabvoices::path(voices, text, Tone::Normal).exists())
+            .collect();
+        let last = self.last_phrase.get(&phone.id).map(String::as_str);
+        let text = phrases::draw(&ready, last, &mut self.random)?.to_owned();
+        let resource = nabvoices::resource(&text, Tone::Normal);
+        self.last_phrase.insert(phone.id, text);
+        Some(resource)
+    }
+
     /// The first synchronization of the clock (NTP) since the start: the
     /// times of the database may have jumped; everything is purged again and
     /// written anew.
@@ -428,6 +478,7 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, reload: watch::Receiver<()>) 
         nabd,
         library: Library::default(),
         socket: PathBuf::from(SOCKET),
+        voices: services::data_path(nabvoices::VOICES_DIR),
     };
     run_with(&db, &rabbit, reload, fastrand::Rng::new()).await
 }
@@ -461,6 +512,9 @@ async fn run_with<R: Rabbit>(
         let started = service.house.follow(&phones, Instant::now());
         service
             .written
+            .retain(|id, _| phones.iter().any(|(phone, _)| phone == id));
+        service
+            .last_phrase
             .retain(|id, _| phones.iter().any(|(phone, _)| phone == id));
         reset_states(db, &started).await?;
         let quiet = rabbit.local_time().quiet(settings.quiet);
@@ -510,14 +564,17 @@ async fn run_with<R: Rabbit>(
             if let Change::Arrived { away } = change
                 && greets(&settings, away, time)
                 && service.greeting_allowed(db).await?
+                && let Some(phone) = settings.phones.iter().find(|phone| phone.id == id)
             {
-                let greeting = settings
-                    .phones
-                    .iter()
-                    .find(|phone| phone.id == id)
-                    .map_or(Greeting::EarsAndLights, |phone| phone.greeting.clone());
+                let phrase = service.phrase(phone, rabbit.voices());
                 let expiration = services::expires_in(greeting::EXPIRATION_MINUTES);
-                let packet = greeting::command(&greeting, rabbit.library(), &expiration).await?;
+                let packet = greeting::command(
+                    &phone.greeting,
+                    rabbit.library(),
+                    &expiration,
+                    phrase.as_deref(),
+                )
+                .await?;
                 rabbit.send(&packet).await?;
             }
             service.note_time(db, time).await?;

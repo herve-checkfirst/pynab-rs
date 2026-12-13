@@ -19,7 +19,7 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les dix-huit services (onze de pynab, sept ajoutés) tournent dans
+- **Plus de Python sur le lapin.** Les vingt services (onze de pynab, neuf ajoutés) tournent dans
   un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
   `nabweb-rs`.
 - **Une interface web ouverte, comme avec pynab**, que l'on peut protéger par un mot de passe
@@ -71,7 +71,7 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les dix-huit services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les vingt services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |

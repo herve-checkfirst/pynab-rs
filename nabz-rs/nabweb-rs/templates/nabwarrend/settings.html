@@ -97,7 +97,7 @@
               <input type="hidden" name="id" value="{{ human.id }}">
               <label class="switch"><input type="checkbox" name="admin" data-autosave{% if human.admin %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.blocktrans("%(name)s can restart and shut down the rabbit", [("name", human.name.as_str())]) }}</span></label>
             </form></td>
-            <td><button type="button" class="link-button" data-action="remove_human" data-id="{{ human.id }}" data-confirm="{{ lang.t("Remove this person?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
+            <td><button type="button" class="link-button" data-action="remove_human" data-id="{{ human.id }}" data-confirm="{{ lang.t("Remove this person?") }}" data-confirm-note="{{ lang.t("Their scheduled messages not said yet are deleted with them.") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></td>
           </tr>
           {% else %}
           <tr><td colspan="4" class="note">{{ lang.t("Nobody yet.") }}</td></tr>

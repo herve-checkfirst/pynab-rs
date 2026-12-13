@@ -12,6 +12,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
+use nabvoices::{MAX_TEXT, Tone};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
@@ -21,7 +22,7 @@ use crate::dates;
 use crate::db;
 use crate::http::{MAX_JSON_BYTES, read_limited};
 use crate::i18n::{Html, Lang, interpolate};
-use crate::pages::birthdays::MESSAGE_MAX_LENGTH;
+use crate::pages::scheduled;
 
 const API: &str = "/api/v1";
 const RABBIT_NAME_MAX_LENGTH: usize = 60;
@@ -82,49 +83,13 @@ pub fn normalize_url(url: &str) -> Option<String> {
     }
 }
 
-/// How the message server says a message (field `ton`, as in nabz:
-/// `voice::Tone`). A server that cannot vary its voice says it normally.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Normal,
-    Enjoue,
-    Calme,
-}
-
-impl Tone {
-    const ALL: [Tone; 3] = [Tone::Normal, Tone::Enjoue, Tone::Calme];
-
-    /// Value of the form and of the field `ton` of the server.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Tone::Normal => "normal",
-            Tone::Enjoue => "enjoue",
-            Tone::Calme => "calme",
-        }
+/// The tone of the form; absent or empty: the normal one (a page loaded
+/// before the choice existed), unknown: None.
+pub fn tone_of_field(value: &str) -> Option<Tone> {
+    if value.is_empty() {
+        return Some(Tone::Normal);
     }
-
-    /// Label of the card (msgid).
-    pub fn label(self) -> &'static str {
-        match self {
-            Tone::Normal => "Normal",
-            Tone::Enjoue => "Cheerful",
-            Tone::Calme => "Calm",
-        }
-    }
-
-    pub fn is_normal(self) -> bool {
-        self == Tone::Normal
-    }
-
-    /// The field of the form; absent or empty: the normal tone (a page
-    /// loaded before the choice existed), unknown: None.
-    fn from_field(value: &str) -> Option<Tone> {
-        if value.is_empty() {
-            return Some(Tone::Normal);
-        }
-        Self::ALL.into_iter().find(|tone| tone.as_str() == value)
-    }
+    Tone::from_name(value)
 }
 
 /// A refusal of the server, or no answer.
@@ -296,6 +261,32 @@ pub async fn ensure(db: &Client) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Where the voice of a text said by the rabbit is (a birthday wish, a
+/// scheduled message): ready (its file is there), preparing (nabz asks the
+/// message server for it), or off (the rabbit is not enrolled on one). The
+/// failures are kept by nabz, in memory: a voice the server could not say
+/// is "preparing" until it says it.
+pub fn voice_status(ready: bool, enrolled: bool) -> &'static str {
+    match (ready, enrolled) {
+        (true, _) => "ready",
+        (false, true) => "preparing",
+        (false, false) => "off",
+    }
+}
+
+/// Is the rabbit enrolled on a message server (this card), which makes
+/// the voices?
+pub async fn voice_enrolled(db: &Client) -> Result<bool, AppError> {
+    ensure(db).await?;
+    let row = db
+        .query_one(
+            "SELECT server_url <> '' AND token <> '' FROM nabmessagesd_config WHERE id = 1",
+            &[],
+        )
+        .await?;
+    Ok(row.try_get(0)?)
+}
+
 struct Config {
     enrolled: bool,
     server_url: String,
@@ -365,6 +356,8 @@ struct Settings {
     all_rabbits: &'static str,
     tones: [Tone; 3],
     code_min_length: usize,
+    /// The messages this rabbit says later (nabmessagesd/scheduled.html).
+    scheduled: scheduled::Section,
 }
 
 async fn render(
@@ -426,6 +419,7 @@ async fn render(
         let when = dates::format_utc(lang, when, "j F, H:i");
         lang.blocktrans("Last check: %(when)s.", [("when", when.as_str())])
     });
+    let scheduled = scheduled::section(app, &db, lang, config.enrolled).await?;
     let settings = Settings {
         csrf_token: card.csrf_token,
         error,
@@ -437,13 +431,14 @@ async fn render(
         rabbits_error,
         older: shown.split_off(SHOWN_MESSAGES.min(shown.len())),
         shown,
-        message_max_length: MESSAGE_MAX_LENGTH,
+        message_max_length: MAX_TEXT,
         rabbit_name_max_length: RABBIT_NAME_MAX_LENGTH,
         poll_minutes_min: *POLL_MINUTES.start(),
         poll_minutes_max: *POLL_MINUTES.end(),
         all_rabbits: ALL_RABBITS,
         tones: Tone::ALL,
         code_min_length: CODE_MIN_LENGTH,
+        scheduled,
         lang,
     };
     html(&settings, &card.locale)
@@ -457,7 +452,7 @@ pub async fn settings(
 }
 
 /// Result of an action: a notice, or the reason of a refusal.
-type Outcome = Result<Option<String>, String>;
+pub type Outcome = Result<Option<String>, String>;
 
 fn refusal(lang: Lang, msgid: &str, values: &[(&str, &str)]) -> Outcome {
     Err(interpolate(lang.t(msgid), values))
@@ -545,8 +540,8 @@ async fn act(
         }
         "send" => {
             let text = field("text").trim();
-            if !(1..=MESSAGE_MAX_LENGTH).contains(&text.chars().count()) {
-                let max = MESSAGE_MAX_LENGTH.to_string();
+            if !(1..=MAX_TEXT).contains(&text.chars().count()) {
+                let max = MAX_TEXT.to_string();
                 return Ok(refusal(
                     lang,
                     "Please write a message (%(max)s characters at most).",
@@ -562,7 +557,7 @@ async fn act(
                     Err(_) => return Ok(refusal(lang, "Please choose a rabbit.", &[])),
                 }
             };
-            let Some(tone) = Tone::from_field(field("tone").trim()) else {
+            let Some(tone) = tone_of_field(field("tone").trim()) else {
                 return Ok(refusal(lang, "Unknown tone.", &[]));
             };
             let (config, _) = load(db).await?;
@@ -579,6 +574,8 @@ async fn act(
                           and the rabbit has checked its messages.";
             Ok(Ok(Some(lang.t(notice).to_owned())))
         }
+        "schedule" => scheduled::schedule(app, db, lang, form).await,
+        "unschedule" => scheduled::unschedule(db, form).await,
         _ => Ok(refusal(lang, "Unknown action", &[])),
     }
 }
@@ -633,6 +630,15 @@ mod tests {
     }
 
     #[test]
+    fn three_states_of_a_voice() {
+        assert_eq!(voice_status(true, true), "ready");
+        // Made before the rabbit left its server: still said.
+        assert_eq!(voice_status(true, false), "ready");
+        assert_eq!(voice_status(false, true), "preparing");
+        assert_eq!(voice_status(false, false), "off");
+    }
+
+    #[test]
     fn server_urls() {
         assert_eq!(
             normalize_url(" https://Voice.example.org/ ").as_deref(),
@@ -673,18 +679,18 @@ mod tests {
 
     #[test]
     fn tones() {
-        assert_eq!(Tone::from_field(""), Some(Tone::Normal));
+        assert_eq!(tone_of_field(""), Some(Tone::Normal));
         for tone in Tone::ALL {
-            assert_eq!(Tone::from_field(tone.as_str()), Some(tone));
+            assert_eq!(tone_of_field(tone.as_str()), Some(tone));
         }
-        assert_eq!(Tone::from_field("joyeux"), None);
+        assert_eq!(tone_of_field("joyeux"), None);
         let french: Vec<&str> = Tone::ALL
             .iter()
             .map(|tone| Lang::French.t(tone.label()))
             .collect();
         assert_eq!(french, ["Normal", "Enjoué", "Calme"]);
         assert_eq!(Lang::French.t("Unknown tone."), "Ton inconnu.");
-        assert_eq!(Tone::from_field("Calme"), None);
+        assert_eq!(tone_of_field("Calme"), None);
         assert_eq!(
             message_body("Coucou", None, Tone::Normal),
             json!({"texte": "Coucou", "lapins": null})

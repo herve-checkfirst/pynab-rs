@@ -208,7 +208,10 @@ signature, RSA and EC keys, invalid PEM.
   `nabwarrend_relay`, with three default relays), `0007_settings.sql` (name `settings`: the default
   values of the settings of every service, in the database (`ALTER COLUMN … SET DEFAULT`), those of
   pynab's models or of nabz for its own services, and the record `id = 1`; `ON CONFLICT DO NOTHING`:
-  a rabbit that already has its records keeps them), tables named `<app>_<model>` like Django's;
+  a rabbit that already has its records keeps them), `0008_people.sql` (the people of the Warren:
+  `admin`, `read_aloud`…), `0009_voices.sql` (name `voices`: tables `nabmessagesd_scheduled` and
+  `nabpresenced_phrase`, with the three phrases offered, and column
+  `nabpresenced_phone.speak_phrase`), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -235,7 +238,7 @@ signature, RSA and EC keys, invalid PEM.
   `nabpresenced_config` and `nabwarrend_config`); nabweb-rs makes a missing one again on first
   read, with `INSERT … (id) VALUES (1)`: the default values are only in the database. A fresh
   database therefore works as is;
-- a new migration: `migrations/0008_<name>.sql` and one more line in `MIGRATIONS`
+- a new migration: `migrations/0010_<name>.sql` and one more line in `MIGRATIONS`
   (`src/migrate.rs`). Migrations are never rolled back: going back to a previous version of
   the rabbit keeps the schema, so they must remain compatible with the version
   before (additions rather than removals).
@@ -305,6 +308,15 @@ the `nabz` map (nabz, nabweb and root → pynab, `pg_ident.conf`) on a fresh ins
   Cheerful, Calm; field `tone`). The tone is checked (unknown: "Unknown tone.", nothing is
   sent; missing: normal) and passed to the server in the `ton` field, only if it is
   not normal.
+- Messages (new in 1.8): "Have this rabbit say it later" (`src/pages/scheduled.rs`,
+  `templates/nabmessagesd/scheduled.html`) writes the table `nabmessagesd_scheduled` (migration
+  `0009_voices`), read by nabz (`src/scheduled/`, see `docs/en/messages.md`). POST form
+  `action=schedule` (`date`, `time`, `tone`, `scheduled_text`) or `unschedule` (`id`, a message
+  not said yet, whoever asked it); each warns nabz (SIGUSR1). At most `nabvoices::MAX_SCHEDULED`
+  messages not said, counted and added by the query `nabvoices::SCHEDULE`, in a transaction, the
+  table locked, on a connection of its own, as nabz does for Telegram and Nostr (which also have
+  `MAX_SCHEDULED_EACH` per person). Removing a Telegram account, forgetting the bot or removing
+  a person of the Warren deletes in the same query their scheduled messages not said yet.
 - System page (System information with Django): outside a Raspberry Pi, the computer is
   `Linux-<noyau>-<machine>`, without the C library that `platform.platform()` gave; the Pi
   model is read without its final null byte.
@@ -470,14 +482,20 @@ feeds at once.
 ### Welcome by phone
 
 The row of the welcome by phone (`src/pages/presence.rs`, `templates/nabpresenced/settings.html`,
-Services page; `presence` in the code, `nabpresenced` for its tables, as pynab's services), read
-by nabz (`src/presence/`, see `docs/en/accueil.md`): tables `nabpresenced_config` (one row:
-`enabled`, `absence_minutes`, `quiet_start` and `quiet_end` in minutes since midnight,
-`sleep_when_away`, and `problem`, written by nabz) and `nabpresenced_phone` (first name, address,
-greeting; `state`, `state_at` and `last_seen` written by nabz), migration `0005_presence`. The
-contract shared with nabz (bounds, keys of the greetings, states and problems, retention) is the
-crate `nabpresence`. Form POST `action=settings`, `add` (`name`, `address`, `greeting`),
-`greeting` (`id`, `greeting`) or `remove` (`id`); each save tells nabz (SIGUSR1).
+Services page; `presence` in the code, `nabpresenced` for its tables, as pynab's services), read by
+nabz (`src/presence/`, see `docs/en/accueil.md`): tables `nabpresenced_config` (one row: `enabled`,
+`absence_minutes`, `quiet_start` and `quiet_end` in minutes since midnight, `sleep_when_away`, and
+`problem`, written by nabz) and `nabpresenced_phone` (first name, address, greeting; `state`,
+`state_at` and `last_seen` written by nabz), from the migration `0005_presence`, with `speak_phrase`
+(the box "Say a phrase when greeting"), added by `0009_voices`, and `nabpresenced_phrase`
+(`0009_voices`: the phrases of a phone, or for everyone when `phone_id` is NULL, the three offered
+among them). The contracts shared with nabz are the crate `nabpresence` (bounds, keys of the
+greetings, states and problems, retention) and the crate `nabvoices` (the file of the voice of a
+phrase, which nabz makes in advance: the row shows how many are ready). Form POST `action=settings`,
+`add` (`name`, `address`, `greeting`), `greeting` (`id`, `greeting`), `remove` (`id`), `speak`
+(`id`, `speak`), `add_phrase` (`phone`, empty for everyone, `text`) or `remove_phrase` (`id`); each
+save tells nabz (SIGUSR1). The phrases are greyed out while the rabbit is not enrolled on a message
+server.
 
 - Checked: 6 phones at most (`MAX_PHONES`: a round of calls fits in the shortest period; count
   and addition in one transaction, the table locked, on a connection of its own); a first name
@@ -485,7 +503,10 @@ crate `nabpresence`. Form POST `action=settings`, `add` (`name`, `address`, `gre
   Bluetooth address (`nabpresence::Address`: six hexadecimal pairs, neither all zeros nor all
   ones; lower case and dashes accepted when typed, kept in upper case, the form the table checks
   too); a greeting of the closed list or a saved choreography that exists; an absence of 5 to
-  1440 minutes; times `HH:MM`. Neither the first name nor the address already in the list.
+  1440 minutes; times `HH:MM`. Neither the first name nor the address already in the list. A
+  phrase of 1 to 120 characters, on one line, without invisible characters, with at most 5
+  `{prénom}` (the text said stays under the 300 characters of the server with the longest first
+  name); 10 phrases at most for each phone and for everyone (counted and added as the phones).
 - Privacy: before reading, the row empties what is older than 24 hours
   (`nabpresence::status::PURGE`) and shows nothing older; the welcome turned off, every state is
   forgotten (`FORGET`). It only knows the first name typed: never the Bluetooth name of a phone

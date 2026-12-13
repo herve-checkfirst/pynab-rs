@@ -196,9 +196,9 @@ envoie l'archive au navigateur à mesure qu'elle s'écrit, sous le nom
 - **les dossiers écrits par les services** dans `/opt/nabz/donnees`, avec les droits de chaque
   fichier : les chorégraphies enregistrées et leur usage (`nabchor/choreographies/nabchor`,
   `nabchor/etat`), les tags retenus (`nabtags/etat`), la clé Nostr de la
-  [garenne](garenne.md) (`nabwarrend/etat`), les messages reçus, les vœux synthétisés et
-  les épisodes des podcasts (souvent le plus gros). Le reste du dossier (les sons et
-  chorégraphies des services) vient avec nabz ;
+  [Garenne](garenne.md) (`nabwarrend/etat`), les messages reçus et les épisodes des podcasts
+  (souvent le plus gros). Le reste du dossier (les sons et chorégraphies des services) vient
+  avec nabz ;
 - **les réglages** hors de la base : la clé des sessions et le mot de passe de l'interface
   (`/etc/pynab/secret_key`, `/etc/pynab/nabweb-password`), le point d'accès de nabz-wifi
   (`/etc/nabz-wifi.conf`) et l'identifiant du lapin qui le nomme (`/var/lib/nabz/wifi.json`), la
@@ -212,7 +212,11 @@ pourraient sinon faire lire à root un autre fichier), un nom qui n'est pas en U
 **Pas sauvegardés** : le volume (gardé par le démon du mixer), le réglage du micro (propre au
 micro de chaque lapin, refait en deux minutes par la page [Micro](micro.md)), les réseaux Wi-Fi
 connus (enregistrés par NetworkManager), le fuseau horaire du système, NabBlockly (une
-application à part, avec ses propres données), le programme lui-même (la mise à jour le remet).
+application à part, avec ses propres données), le programme lui-même (la mise à jour le remet),
+les voix préparées à l'avance (`nabbirthdayd/sounds/nabbirthdayd/voices` : vœux, messages
+programmés, phrases de l'accueil), que nabz refait d'après leurs textes, gardés dans la base. La
+restauration d'une sauvegarde faite par une version plus ancienne, qui les contient, les remet ;
+sinon elle laisse celles du lapin.
 
 ### Restaurer
 

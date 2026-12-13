@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabpresence", "nabtags", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
+members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabpresence", "nabtags", "nabvoices", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
 [workspace.package]
@@ -27,6 +27,8 @@ listenfd = "1.0.2"
 rustix = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The names of the prepared voices (those of pynab), the checksums of nabweb-rs and nabzctl.
+sha2 = "0.11"
 # mp3 et wav en pur Rust : le son de nabd-rs, les enregistrements de kws.
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm"] }
 tokio = { version = "1", features = ["rt", "net", "time", "signal", "macros", "io-util", "sync"] }
@@ -47,7 +49,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.7.0"
+version = "1.8.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -68,6 +70,8 @@ nabweb-settings = { path = "nabweb-settings" }
 nabclient = { path = "nabclient" }
 # The welcome by phone: the protocol of nabz-bt and the settings shared with the card.
 nabpresence = { path = "nabpresence" }
+# The voices prepared in advance (folder, names, texts, tones), shared with the cards.
+nabvoices = { path = "nabvoices" }
 clap.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
@@ -95,7 +99,7 @@ jiff.workspace = true
 quick-xml = "0.42"
 # The encoding a podcast feed declares, when it is not UTF-8 (ISO-8859-1…).
 encoding_rs = "0.8"
-sha2 = "0.11"
+sha2.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 thiserror = "2"

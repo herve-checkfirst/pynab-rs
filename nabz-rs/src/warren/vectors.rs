@@ -207,13 +207,16 @@ fn scenario(recorded: Option<&Value>) -> Result<Value> {
     // Léa writes to Anis: ears, then a text (read by the people of Anis,
     // the ears moved by its warren).
     let mut people = Postbox::new(cast.anis.clone(), NOW, Budget::default());
-    people.set_people(BTreeMap::from([(
-        cast.lea.public_key(),
-        Person {
-            admin: false,
-            format: Format::Nip17,
-        },
-    )]));
+    people.set_people(
+        BTreeMap::from([(
+            cast.lea.public_key(),
+            Person {
+                admin: false,
+                format: Format::Nip17,
+            },
+        )]),
+        NOW,
+    );
     let letter = letters::wrap(
         &cast.lea,
         &cast.anis.public_key(),

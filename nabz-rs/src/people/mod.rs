@@ -17,11 +17,17 @@
 //! Two levels: the box « Peut redémarrer et éteindre le lapin » of each
 //! person (`nabwarrend_human.admin`). Privacy: no text of a message nor of
 //! an answer in the logs, nor in the database; the conversations (a
-//! question waiting for its « OUI ») live in memory only.
+//! question waiting for its « OUI ») live in memory only. A stranger's
+//! message (NIP-17: a NIP-04 one never comes in, see [`admit`]) is logged
+//! with the beginning of her key, a line every ten minutes at most.
+//!
+//! The day before a message a person scheduled (`/programmer`), if its
+//! voice is not ready, the service warns her ([`Session::warn`]).
 
 pub mod postbox;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,12 +39,12 @@ use zeroize::Zeroizing;
 
 use crate::commands::desk::Input;
 use crate::commands::world::{Common, RealRabbit};
-use crate::commands::{Channel, Desk};
+use crate::commands::{Channel, Desk, WARN_EVERY};
 use crate::nabd::Nabd;
 use crate::nostr_hub::letters::{Format, KIND_ENCRYPTED_DM, KIND_GIFT_WRAP, MAX_WRAP, People};
 use crate::nostr_hub::profile::KIND_MESSAGE_RELAYS;
 use crate::nostr_hub::{self, Admit, Hub, Incoming, RelayUrl, now};
-use crate::services::{clock, wait_or_reload};
+use crate::services::{clock, data_path, wait_or_reload};
 use postbox::{Person, Postbox};
 
 /// The clock of the service: events lost, the clock gone back.
@@ -48,6 +54,58 @@ const TICK: Duration = Duration::from_secs(5);
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 /// The most tags of an event read (a list of relays has one a relay).
 const MAX_TAGS: usize = 32;
+/// A stranger is named in the log at most once in this long (her other
+/// messages are counted in the next line).
+const STRANGER_LOG_EVERY: Duration = Duration::from_secs(600);
+/// The most strangers named in [`STRANGER_LOG_EVERY`]: the others are only
+/// counted (throwaway keys by the hundred would fill the journal).
+const STRANGERS_NAMED: usize = 8;
+/// The characters of the key of a stranger in the log (`npub1` and seven
+/// more): enough to know her again, not her whole key.
+const STRANGER_KEY_CHARS: usize = 12;
+
+/// The log of the messages of strangers: who wrote to the rabbit without
+/// being allowed (to allow her, or not). A new key is named at once, so
+/// that the person to allow is not hidden by another writing in a loop;
+/// each key once in [`STRANGER_LOG_EVERY`], [`STRANGERS_NAMED`] at most.
+#[derive(Debug, Default)]
+struct StrangerLog {
+    /// The keys named in the last [`STRANGER_LOG_EVERY`], and when.
+    named: Vec<(PublicKey, Instant)>,
+    /// The messages not logged since the previous line.
+    others: u32,
+}
+
+impl StrangerLog {
+    /// A message of the stranger `key` at `now`: Some(the others not
+    /// logged since the previous line) if this one is logged.
+    fn note(&mut self, key: &PublicKey, now: Instant) -> Option<u32> {
+        self.named
+            .retain(|(_, at)| now.saturating_duration_since(*at) < STRANGER_LOG_EVERY);
+        if self.named.len() >= STRANGERS_NAMED || self.named.iter().any(|(named, _)| named == key) {
+            self.others = self.others.saturating_add(1);
+            return None;
+        }
+        self.named.push((*key, now));
+        Some(std::mem::take(&mut self.others))
+    }
+}
+
+/// The beginning of the key `key` for the log ([`STRANGER_KEY_CHARS`]).
+fn key_start(key: &PublicKey) -> String {
+    key.to_bech32()
+        .map(|npub| npub.chars().take(STRANGER_KEY_CHARS).collect())
+        .unwrap_or_default()
+}
+
+/// Whom the warning of a message scheduled by `asked_by` goes to: the
+/// person of that key, if she is still allowed (removed since: nobody, her
+/// message is said all the same).
+fn warned(postbox: &Postbox, asked_by: &str) -> Option<PublicKey> {
+    let key = asked_by.strip_prefix(Channel::Nostr.asked_by_prefix())?;
+    let key = PublicKey::from_hex(key).ok()?;
+    postbox.is_allowed(&key).then_some(key)
+}
 
 /// What the service takes from the relays, checked as it arrives: the
 /// gift wraps within their size (anyone's: a throwaway key), the NIP-04
@@ -123,12 +181,14 @@ struct Session {
     settings: Settings,
     /// The relays are asked again for the stored events at this time.
     ask_again_at: Option<Instant>,
+    strangers: StrangerLog,
 }
 
 impl Session {
     fn open(mut world: RealRabbit, hub: &Hub, keys: Keys, settings: Settings) -> Session {
-        let mut postbox = Postbox::new(keys, now(), hub.budget());
-        postbox.set_people(settings.people.clone());
+        let started = now();
+        let mut postbox = Postbox::new(keys, started, hub.budget());
+        postbox.set_people(settings.people.clone(), started);
         let nostr = hub.client("people", admit(postbox.people()));
         nostr.subscribe(postbox.subscriptions());
         nostr.set_relays(postbox.relays(&settings.relays));
@@ -139,13 +199,14 @@ impl Session {
             nostr,
             settings,
             ask_again_at: None,
+            strangers: StrangerLog::default(),
         }
     }
 
     /// The settings changed.
     fn update(&mut self, settings: Settings, desk: &mut Desk<PublicKey>) {
         if settings.people != self.settings.people {
-            self.postbox.set_people(settings.people.clone());
+            self.postbox.set_people(settings.people.clone(), now());
             let postbox = &self.postbox;
             desk.retain(|key| postbox.is_allowed(key));
             self.nostr.subscribe(self.postbox.subscriptions());
@@ -175,16 +236,7 @@ impl Session {
                     .handle(&mut self.world, &letter.author, admin, Input::Text(&text))
                     .await;
                 if let Some(reply) = reply {
-                    let text = Zeroizing::new(reply.nostr_text());
-                    match self.postbox.answer(&letter.author, &text, now()) {
-                        Some(answer) => self.nostr.publish_on(
-                            &answer,
-                            &self
-                                .postbox
-                                .relays_for(&letter.author, &self.settings.relays),
-                        ),
-                        None => tracing::debug!("people: an answer was not sent (too many)"),
-                    }
+                    self.send(&letter.author, &Zeroizing::new(reply.nostr_text()));
                 }
             }
             // The relays of a person: connected from now on.
@@ -196,10 +248,73 @@ impl Session {
                     self.ask_again_at
                         .get_or_insert_with(|| Instant::now() + ASK_AGAIN);
                 }
-                tracing::debug!(?refusal, "people: event refused");
+                match self.postbox.take_stranger() {
+                    Some(sender) => {
+                        if let Some(others) = self.strangers.note(&sender, Instant::now()) {
+                            tracing::info!(
+                                sender = %key_start(&sender),
+                                others,
+                                "people: message ignored: unknown sender"
+                            );
+                        }
+                    }
+                    None => tracing::debug!(?refusal, "people: event refused"),
+                }
             }
         }
         Ok(())
+    }
+
+    /// Writes `text` to `person`, on her relays: whether it was (not
+    /// beyond the answers of the hour).
+    fn send(&mut self, person: &PublicKey, text: &str) -> bool {
+        match self.postbox.answer(person, text, now()) {
+            Some(answer) => {
+                self.nostr.publish_on(
+                    &answer,
+                    &self.postbox.relays_for(person, &self.settings.relays),
+                );
+                true
+            }
+            None => {
+                tracing::debug!("people: an answer was not sent (too many)");
+                false
+            }
+        }
+    }
+
+    /// Warns the people whose scheduled message has no voice ready the day
+    /// before (`scheduled::warnings_due`), the voices in `folder`: a
+    /// warning not sent (too many answers this hour) is tried again later;
+    /// to a person removed since, none.
+    async fn warn(&mut self, folder: &Path) {
+        let db = Arc::clone(&self.world.db);
+        let zone = crate::services::rabbit_zone();
+        let prefix = Channel::Nostr.asked_by_prefix();
+        for warning in
+            crate::scheduled::warnings_due(&db, prefix, jiff::Timestamp::now(), folder).await
+        {
+            let id = warning.message.id;
+            let done = match warned(&self.postbox, &warning.asked_by) {
+                Some(person) => {
+                    let text = crate::commands::warning(&warning.message, &zone);
+                    let sent = self.send(&person, &Zeroizing::new(text));
+                    if sent {
+                        tracing::info!(id, "people: warning sent");
+                    } else {
+                        tracing::info!(id, "people: warning not sent, tried again later");
+                    }
+                    sent
+                }
+                None => {
+                    tracing::debug!(id, "people: warning: person removed");
+                    true
+                }
+            };
+            if done {
+                crate::scheduled::warned(&db, id).await;
+            }
+        }
     }
 
     fn tick(&mut self, started: u64) {
@@ -227,6 +342,9 @@ impl Session {
     ) -> Result<()> {
         let started = now();
         let mut tick = tokio::time::interval(TICK);
+        let mut warn = tokio::time::interval(WARN_EVERY);
+        warn.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let voices = data_path(nabvoices::VOICES_DIR);
         loop {
             tokio::select! {
                 received = self.nostr.recv() => match received {
@@ -235,6 +353,7 @@ impl Session {
                     None => bail!("relays stopped"),
                 },
                 _ = tick.tick() => self.tick(started),
+                _ = warn.tick() => self.warn(&voices).await,
                 changed = reload.changed() => {
                     changed?;
                     let settings = settings(&self.world.db).await?;

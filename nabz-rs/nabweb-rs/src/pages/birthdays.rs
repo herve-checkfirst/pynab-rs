@@ -1,20 +1,20 @@
 //! Card of the birthdays (pynab: nabbirthdayd/views.py, schedule.py,
 //! voice.py): the list, the singing times, and "Sing now!" (PUT). The
 //! wishes are said by the message server of the Messages row; nabz prepares
-//! their sounds, the card only shows where they are.
+//! their voices (the crate nabvoices), the card only shows whether they are
+//! ready.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 use std::sync::Arc;
 
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
+use jiff::Timestamp;
 use jiff::civil::Date;
-use jiff::{SignedDuration, Timestamp};
+use nabvoices::{DEFAULT_WISH, MAX_TEXT, PLACEHOLDER, Tone, wish_text};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html, json_ok};
@@ -22,15 +22,11 @@ use crate::auth::Session;
 use crate::dates;
 use crate::db;
 use crate::i18n::{Html, Lang, interpolate};
+use crate::pages::messages::{voice_enrolled, voice_status};
 
 pub const MAX_TIMES: usize = 8;
 pub const NAME_MAX_LENGTH: usize = 60;
 pub const WISH_MAX_LENGTH: usize = 200;
-/// Longest text of the message server (pynab: nabmessagesd/client.py).
-pub const MESSAGE_MAX_LENGTH: usize = 300;
-pub const DEFAULT_WISH: &str = "Joyeux anniversaire {prénom} !";
-pub const PLACEHOLDER: &str = "{prénom}";
-const VOICES: &str = "nabbirthdayd/sounds/nabbirthdayd/voices";
 /// A leap year: any birthday, February 29 included, is a date of it.
 const LEAP_YEAR: i16 = 2000;
 const PRESETS: [(&str, &str); 3] = [
@@ -100,24 +96,6 @@ fn age_at_next(month: i8, day: i8, year: Option<i32>, today: Date) -> Option<i32
     Some(i32::from(next.year()) - year)
 }
 
-/// The text said before the song.
-pub fn wish_text(name: &str, wish: &str) -> String {
-    let wish = wish.trim();
-    let wish = if wish.is_empty() { DEFAULT_WISH } else { wish };
-    wish.replace(PLACEHOLDER, name)
-}
-
-/// Sound of a wish, named after its text (as nabz names it).
-fn voice_file(root: &Path, text: &str) -> std::path::PathBuf {
-    let digest = Sha256::digest(text.as_bytes());
-    let key: String = digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    root.join(VOICES).join(format!("{key}.mp3"))
-}
-
 /// A birthday of the table.
 struct Row {
     id: i64,
@@ -126,17 +104,13 @@ struct Row {
     day: i32,
     year: Option<i32>,
     wish: String,
-    voice_request: Option<i32>,
-    voice_request_text: String,
-    voice_error: String,
-    voice_failed_at: Option<Timestamp>,
 }
 
 async fn birthdays(db: &Client) -> Result<Vec<Row>, AppError> {
     let rows = db
         .query(
-            "SELECT id::bigint, name, month, day, year, wish, voice_request, voice_request_text, \
-             voice_error, voice_failed_at FROM nabbirthdayd_birthday ORDER BY month, day, name",
+            "SELECT id::bigint, name, month, day, year, wish FROM nabbirthdayd_birthday \
+             ORDER BY month, day, name",
             &[],
         )
         .await?;
@@ -149,37 +123,9 @@ async fn birthdays(db: &Client) -> Result<Vec<Row>, AppError> {
                 day: row.try_get(3)?,
                 year: row.try_get(4)?,
                 wish: row.try_get(5)?,
-                voice_request: row.try_get(6)?,
-                voice_request_text: row.try_get(7)?,
-                voice_error: row.try_get(8)?,
-                voice_failed_at: row.try_get(9)?,
             })
         })
         .collect()
-}
-
-/// Where the sound of a wish is (`voice.status`): ready, off (rabbit not
-/// enrolled), failed (refused by the server less than a day ago), or
-/// preparing.
-fn voice_status(
-    row: &Row,
-    text: &str,
-    ready: bool,
-    enrolled: bool,
-    now: Timestamp,
-) -> &'static str {
-    if ready {
-        return "ready";
-    }
-    if !enrolled {
-        return "off";
-    }
-    let failed = row.voice_request_text == text
-        && row.voice_request.is_none()
-        && row.voice_failed_at.is_some_and(|failed_at| {
-            now.duration_since(failed_at) < SignedDuration::from_hours(24)
-        });
-    if failed { "failed" } else { "preparing" }
 }
 
 fn month_day(row: &Row) -> Option<(i8, i8)> {
@@ -214,7 +160,6 @@ pub struct Birthday {
     name: String,
     wish_text: String,
     voice: &'static str,
-    voice_error: String,
     days: i32,
     /// `j F`.
     date: String,
@@ -241,18 +186,6 @@ struct Settings {
     times_help: Html,
     presets: Vec<(&'static str, &'static str)>,
     next_song: Option<Html>,
-}
-
-/// Is the rabbit enrolled on a message server (Messages row)?
-pub async fn voice_enrolled(db: &Client) -> Result<bool, AppError> {
-    crate::pages::messages::ensure(db).await?;
-    let row = db
-        .query_one(
-            "SELECT server_url <> '' AND token <> '' FROM nabmessagesd_config WHERE id = 1",
-            &[],
-        )
-        .await?;
-    Ok(row.try_get(0)?)
 }
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
@@ -290,7 +223,8 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             continue;
         };
         let text = wish_text(&row.name, &row.wish);
-        let ready = voice_file(&app.settings.data_dir, &text).exists();
+        let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
+        let ready = nabvoices::path(&voices, &text, Tone::Normal).exists();
         let age = age_at_next(month, day, row.year, today)
             .filter(|age| *age != 0)
             .map(|age| {
@@ -308,7 +242,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         let date_time = date.at(0, 0, 0, 0);
         items.push(Birthday {
             id: row.id,
-            voice: voice_status(&row, &text, ready, enrolled, now),
+            voice: voice_status(ready, enrolled),
             date: dates::format(lang, date_time, "j F"),
             fill: json!({
                 "id": row.id,
@@ -327,7 +261,6 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             .to_string(),
             name: row.name,
             wish_text: text,
-            voice_error: row.voice_error,
             days,
             age,
             when,
@@ -430,8 +363,8 @@ async fn save_birthday(
             ));
         }
     }
-    if wish_text(name, wish).chars().count() > MESSAGE_MAX_LENGTH {
-        let max = MESSAGE_MAX_LENGTH.to_string();
+    if wish_text(name, wish).chars().count() > MAX_TEXT {
+        let max = MAX_TEXT.to_string();
         let msgid = "The wish is too long once the name is put in (%(max)s characters at most).";
         return Ok(refuse(lang, msgid, &[("max", &max)]));
     }
@@ -567,15 +500,6 @@ mod tests {
         assert_eq!(age_at_next(3, 2, Some(2000), today), Some(27));
         assert_eq!(age_at_next(3, 2, None, today), None);
         assert_eq!(days_until(2, 30, today), None);
-    }
-
-    #[test]
-    fn wishes() {
-        assert_eq!(wish_text("Léa", ""), "Joyeux anniversaire Léa !");
-        assert_eq!(wish_text("Léa", " Bravo {prénom} "), "Bravo Léa");
-        let file = voice_file(Path::new(nabtags::DATA_DIR), "Joyeux anniversaire Léa !");
-        assert_eq!(file.extension().and_then(|e| e.to_str()), Some("mp3"));
-        assert_eq!(file.file_stem().map(|s| s.len()), Some(16));
     }
 
     #[tokio::test]

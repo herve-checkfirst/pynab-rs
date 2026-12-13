@@ -4,7 +4,8 @@
 
 Le lapin reconnaît le retour des personnes de la maison à leur téléphone, par Bluetooth, et les
 accueille : un geste des oreilles et des lumières, un son, ou une chorégraphie choisie pour
-chacune. Il peut aussi s'endormir quand tout le monde est parti et se réveiller au premier
+chacune, suivi si on le veut d'une phrase dite avec la voix du serveur de messages (« Te
+revoilà, Léa ! »). Il peut aussi s'endormir quand tout le monde est parti et se réveiller au premier
 retour.
 
 [Retour au sommaire](README.md)
@@ -18,6 +19,8 @@ retour.
 - **Problème** : une panne du Bluetooth du lapin lui-même (pas préparé, pas de contrôleur…),
   affichée par la ligne ; ce n'est jamais un raté.
 - **Geste** : ce que fait le lapin pour accueillir quelqu'un.
+- **Phrase** : ce qu'il dit après le geste, si la case de la personne est cochée ; sa **voix**
+  est le fichier son que le serveur de messages fabrique à l'avance pour elle.
 
 ## Comment ça marche
 
@@ -66,8 +69,8 @@ lieu :
 - tant que l'heure du lapin n'est pas synchronisée depuis son démarrage (elle peut être
   n'importe laquelle) : comme pendant les heures calmes.
 
-Le geste est joué tout de suite si le lapin est libre ; s'il dort ou est occupé plus de
-2 minutes, il est oublié.
+Le geste (et la phrase) est joué tout de suite si le lapin est libre ; s'il dort ou est occupé
+plus de 2 minutes, il est oublié.
 
 Un **problème** (Bluetooth pas prêt, puce qui ne répond pas) n'est jamais pris pour un départ :
 l'état reste ce qu'il était, et la ligne affiche le problème.
@@ -138,6 +141,8 @@ sur **Ajouter** :
 Le geste se change dans la liste, sous chaque prénom. **Retirer** demande « Confirmer ? » au
 premier clic.
 
+Pour faire dire une phrase après le geste, voir [Dire une phrase](#dire-une-phrase).
+
 La liste montre l'état de chaque téléphone (**À la maison**, **Absent**, **Pas encore connu**)
 et depuis quand il a été vu, jamais plus de 24 heures en arrière. Un problème du Bluetooth
 s'affiche en haut de la ligne :
@@ -162,6 +167,36 @@ minuscules et les tirets sont acceptés).
 
 C'est l'adresse **classique** du téléphone, fixe : celle que le lapin demande. Le Bluetooth du
 téléphone doit rester allumé (il n'a pas besoin d'être visible).
+
+## Dire une phrase
+
+Après le geste, le lapin peut dire une phrase, avec la voix du serveur de messages : il faut que
+le lapin y soit inscrit (ligne **Messages**, voir [Messages](messages.md)) ; sinon cette partie de
+la ligne est grisée. Dans la rubrique **Phrases de l'accueil** :
+
+- **Dire une phrase en l'accueillant**, une case par personne (décochée par défaut) ;
+- les **phrases de la personne** (10 au plus), sous sa case une fois cochée ;
+- les **Phrases pour tout le monde** (10 au plus), dites à chaque personne dont la case est
+  cochée. Trois sont proposées au départ : « Bonjour {prénom} ! », « Te revoilà, {prénom} ! »,
+  « Contente de te revoir, {prénom}. » ; on peut les retirer.
+
+Une phrase a de 1 à 120 caractères, sur une ligne ; `{prénom}` y est remplacé par le prénom de la
+personne (5 fois au plus, pour que la phrase reste dans ce que le serveur accepte). **Ajouter** et
+**Retirer** l'appliquent aussitôt.
+
+À chaque retour, le lapin tire au hasard une des phrases de la personne et des phrases pour tout
+le monde **dont la voix est prête**, jamais deux fois de suite la même (sauf s'il n'y en a qu'une).
+Aucune voix prête : le geste seul. Le tirage se souvient seulement de la dernière phrase dite pour
+chaque personne, en mémoire : un redémarrage de nabz l'oublie.
+
+**Les voix sont fabriquées à l'avance**, comme celles des vœux d'anniversaire : nabz demande au
+serveur de messages, une phrase à la fois et au plus 10 par heure et 30 par jour, la voix de chaque
+phrase de chaque personne dont la case est cochée (une phrase pour tout le monde fait une voix par
+personne), et la garde sur la carte SD. Il ne le fait que quand les phrases, les cases ou les
+prénoms changent : 3 personnes avec les 3 phrases proposées, c'est 9 voix, prêtes en une heure
+environ. Sous la case de chaque personne, la ligne dit où on en est (« 3 phrases prêtes sur 5 »).
+Une phrase retirée, une case décochée ou un téléphone retiré : ses voix sont effacées au ménage
+suivant. Les voix ne vont pas dans les sauvegardes : le lapin les refait après une restauration.
 
 ## Dormir quand tout le monde est parti
 
@@ -200,19 +235,26 @@ Les allées et venues d'un foyer ne doivent pas devenir un historique de ses hab
   numéro de téléphone sur la ligne, ni arrivée, ni départ, ni accueil joué, ni sommeil demandé,
   à aucun niveau du journal (dans un foyer d'une personne, un accueil daté est un retour daté).
   Le journal ne dit que les problèmes du Bluetooth. nabd-rs n'écrit pas non plus, même en
-  débogage, les paquets d'accueil qu'il reçoit.
-- **En base**, pour chaque téléphone : le prénom saisi, l'adresse, le geste, et seulement l'état
-  courant (à la maison, absent, inconnu) avec l'heure de sa dernière confirmation et celle de la
-  dernière réponse, à la minute près. Un état qui ne change pas n'est réécrit qu'au plus toutes
-  les 15 minutes. **Rien n'est gardé plus de 24 heures** : nabz efface ce qui est plus ancien (ou
-  daté dans le futur, si l'heure du lapin est revenue en arrière) à son démarrage, toutes les
-  heures et à la première synchronisation de l'heure, la ligne avant de l'afficher ; après
-  chaque purge, la table est nettoyée (`VACUUM`), pour que d'anciennes versions des lignes ne
-  restent pas longtemps sur la carte SD. Il n'y a aucune table d'historique. Couper l'accueil
-  efface tous les états. L'état en mémoire de nabz disparaît avec lui.
+  débogage, les paquets d'accueil qu'il reçoit. La phrase tirée n'est pas journalisée non plus.
+- **Le serveur de messages ne sait jamais quand quelqu'un rentre** : au retour, le lapin regarde
+  seulement si la voix est sur sa carte SD, il ne demande rien au serveur (une voix pas prête
+  n'est pas demandée à ce moment-là). Les voix sont fabriquées quand les phrases, les cases ou
+  les prénoms changent, jamais à une arrivée. Mais le serveur reçoit le **texte** de chaque
+  phrase, prénom compris, quand il en fabrique la voix, et son administrateur peut le voir
+  pendant 7 jours (comme tout message dit par le serveur) : n'y mettez rien que vous ne lui
+  confieriez pas.
+- **En base**, pour chaque téléphone : le prénom saisi, l'adresse, le geste, la case de la phrase et
+  ses phrases, et seulement l'état courant (à la maison, absent, inconnu) avec l'heure de sa
+  dernière confirmation et celle de la dernière réponse, à la minute près. Un état qui ne change pas
+  n'est réécrit qu'au plus toutes les 15 minutes. **Rien n'est gardé plus de 24 heures** : nabz
+  efface ce qui est plus ancien (ou daté dans le futur, si l'heure du lapin est revenue en arrière)
+  à son démarrage, toutes les heures et à la première synchronisation de l'heure, la ligne avant de
+  l'afficher ; après chaque purge, la table est nettoyée (`VACUUM`), pour que d'anciennes versions
+  des lignes ne restent pas longtemps sur la carte SD. Il n'y a aucune table d'historique. Couper
+  l'accueil efface tous les états. L'état en mémoire de nabz disparaît avec lui.
 - **Sauvegardes** (`nabzctl backup`) : les téléphones y vont avec leurs réglages seulement
-  (prénom, adresse, geste), jamais leur état ni ses heures ; une restauration oublie aussi tout
-  état.
+  (prénom, adresse, geste, phrases), jamais leur état ni ses heures, ni les voix ; une
+  restauration oublie aussi tout état.
 - **À la radio**, chaque téléphone est appelé au même rythme qu'il soit là ou non (60 s, au
   hasard à 15 % près, compté depuis le début de chaque demande) : un écouteur **qui n'entend que
   le lapin** ne déduit pas l'occupation de la maison de la cadence des appels. Mais un téléphone

@@ -29,14 +29,14 @@
     {% endif %}
     <div class="setting">
       <div><span class="label">{{ bot }}</span></div>
-      <div class="field"><button type="button" class="btn danger" data-action="forget" data-confirm="{{ lang.t("Forget this bot?") }}">{{ lang.t("Forget this bot") }}</button></div>
+      <div class="field"><button type="button" class="btn danger" data-action="forget" data-confirm="{{ lang.t("Forget this bot?") }}" data-confirm-note="{{ lang.t("The scheduled messages of its accounts not said yet are deleted too.") }}">{{ lang.t("Forget this bot") }}</button></div>
     </div>
     <h3>{{ lang.t("Paired accounts") }}</h3>
     <ul class="lines">
       {% for account in accounts %}
       <li>
         <span class="grow">{{ account.name }} <span class="note">· {{ account.paired_at }}</span></span>
-        <button type="button" class="btn small danger" data-action="remove" data-id="{{ account.id }}" data-confirm="{{ lang.t("Remove this account?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button>
+        <button type="button" class="btn small danger" data-action="remove" data-id="{{ account.id }}" data-confirm="{{ lang.t("Remove this account?") }}" data-confirm-note="{{ lang.t("Its scheduled messages not said yet are deleted with it.") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button>
       </li>
       {% else %}
       <li class="empty">{{ lang.t("No account yet.") }}</li>

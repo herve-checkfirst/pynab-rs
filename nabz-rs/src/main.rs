@@ -25,6 +25,7 @@ mod nostr_hub;
 mod people;
 mod podcasts;
 mod presence;
+mod scheduled;
 mod services;
 mod telegram;
 #[cfg(test)]
@@ -96,6 +97,10 @@ struct Shared {
     nabd: Arc<nabd::Nabd>,
     state: watch::Receiver<Option<String>>,
     reload: watch::Receiver<()>,
+    /// The reload of the two services of the scheduled messages (saying
+    /// them, preparing their voices): at every reload, and alone when a
+    /// command schedules or cancels one (`Common.scheduled_changed`).
+    scheduled_reload: watch::Receiver<()>,
     /// The Nostr hub: shared by every service that speaks Nostr (the warren,
     /// the people, the doorbell of the messages), no connection until one
     /// asks for relays.
@@ -112,7 +117,8 @@ impl Shared {
         db: Arc<tokio_postgres::Client>,
         nabd: Arc<nabd::Nabd>,
         state: watch::Receiver<Option<String>>,
-        reload: watch::Receiver<()>,
+        reload: &Arc<watch::Sender<()>>,
+        scheduled_reload: &Arc<watch::Sender<()>>,
         nostr: nostr_hub::Hub,
     ) -> Result<Shared> {
         let (speaker, texts) = messages::Speaker::new();
@@ -120,12 +126,14 @@ impl Shared {
             db,
             nabd,
             state,
-            reload,
+            reload: reload.subscribe(),
+            scheduled_reload: scheduled_reload.subscribe(),
             nostr,
             commands: commands::world::Common {
                 speaker,
                 weather: Arc::new(weather_query::WeatherQueries::new()?),
                 ears: warren::AskedEars::new(),
+                scheduled_changed: Arc::clone(scheduled_reload),
             },
             texts,
         })
@@ -152,6 +160,7 @@ fn start_services(
                 // A service (started again) reads its settings first: a
                 // reload asked before is not one for it.
                 shared.reload.mark_unchanged();
+                shared.scheduled_reload.mark_unchanged();
                 service(shared)
             },
             pause,
@@ -181,6 +190,12 @@ fn start_services(
     });
     start("birthdays", |s| {
         Box::pin(birthdays::run(s.db, s.nabd, s.reload))
+    });
+    start("voices prepared", |s| {
+        Box::pin(messages::prepare::run(s.db, s.scheduled_reload))
+    });
+    start("scheduled messages", |s| {
+        Box::pin(scheduled::run(s.db, s.nabd, s.scheduled_reload))
     });
     start("clock", |s| {
         Box::pin(services::clock::run(s.db, s.nabd, s.state, s.reload))
@@ -236,7 +251,8 @@ async fn run() -> Result<()> {
     let (db, db_task) = db::connect().await?;
     let (nabd, nabd_state, nabd_reader) = nabd::Nabd::connect(nabd::ADDRESS, SUBSCRIPTIONS).await?;
     let nabd = Arc::new(nabd);
-    let (reload_sender, reload) = watch::channel(());
+    let reload = Arc::new(watch::Sender::new(()));
+    let scheduled_reload = Arc::new(watch::Sender::new(()));
     tokio::spawn(services::clock::watch_synchronization());
     let nostr = nostr_hub::Hub::new()?;
     // The key of the rabbit, for the relays that ask it (NIP-42), whichever
@@ -252,7 +268,7 @@ async fn run() -> Result<()> {
     }
 
     let mut services = start_services(
-        Shared::new(db, nabd, nabd_state, reload, nostr)?,
+        Shared::new(db, nabd, nabd_state, &reload, &scheduled_reload, nostr)?,
         services::RESTART_PAUSE,
     );
     info!(
@@ -263,7 +279,8 @@ async fn run() -> Result<()> {
     let reloads = async {
         while usr1.recv().await.is_some() {
             info!("reloading settings");
-            reload_sender.send_replace(());
+            reload.send_replace(());
+            scheduled_reload.send_replace(());
         }
     };
     tokio::select! {
@@ -377,12 +394,23 @@ mod tests {
         fake_nabd().await?;
         let (nabd, state, reader) = nabd::Nabd::connect(nabd::ADDRESS, SUBSCRIPTIONS).await?;
         tokio::spawn(reader.run());
-        let (_reload_sender, reload) = watch::channel(());
-        let mut services = start_services(
-            Shared::new(db, Arc::new(nabd), state, reload, nostr_hub::Hub::new()?)?,
-            Duration::from_secs(3600),
-        );
-        assert_eq!(services.len(), 18);
+        let reload = Arc::new(watch::Sender::new(()));
+        let scheduled_reload = Arc::new(watch::Sender::new(()));
+        let shared = Shared::new(
+            db,
+            Arc::new(nabd),
+            state,
+            &reload,
+            &scheduled_reload,
+            nostr_hub::Hub::new()?,
+        )?;
+        // A message scheduled by a command wakes the two services of the
+        // scheduled messages, not the others.
+        shared.commands.scheduled_changed.send_replace(());
+        assert!(shared.scheduled_reload.has_changed()?);
+        assert!(!shared.reload.has_changed()?);
+        let mut services = start_services(shared, Duration::from_secs(3600));
+        assert_eq!(services.len(), 20);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

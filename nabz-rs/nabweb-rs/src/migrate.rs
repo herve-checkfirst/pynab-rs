@@ -103,6 +103,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "people",
         sql: include_str!("../migrations/0008_people.sql"),
     },
+    // The voices prepared in advance: the scheduled messages, the phrases
+    // of the welcome by phone (new in 1.8).
+    Migration {
+        version: 9,
+        name: "voices",
+        sql: include_str!("../migrations/0009_voices.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -885,7 +892,8 @@ pub(crate) mod tests {
                 "presence",
                 "warren",
                 "settings",
-                "people"
+                "people",
+                "voices"
             ])
         );
         let created = tables(&db).await?;
@@ -929,7 +937,8 @@ pub(crate) mod tests {
         db.batch_execute(
             "DROP TABLE nabz_migrations; DROP TABLE nabmqttd_config; DROP TABLE nabbookd_bookmark; \
              DROP TABLE nabpodcastd_config; DROP TABLE nabpodcastd_feed; \
-             DROP TABLE nabpresenced_config; DROP TABLE nabpresenced_phone; \
+             DROP TABLE nabpresenced_config; DROP TABLE nabpresenced_phrase; \
+             DROP TABLE nabpresenced_phone; DROP TABLE nabmessagesd_scheduled; \
              DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
              DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay",
         )
@@ -967,7 +976,8 @@ pub(crate) mod tests {
                     "presence",
                     "warren",
                     "settings",
-                    "people"
+                    "people",
+                    "voices"
                 ]
             }
         );
@@ -989,6 +999,8 @@ pub(crate) mod tests {
         assert!(after.remove("nabpodcastd_feed"));
         assert!(after.remove("nabpresenced_config"));
         assert!(after.remove("nabpresenced_phone"));
+        assert!(after.remove("nabpresenced_phrase"));
+        assert!(after.remove("nabmessagesd_scheduled"));
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1020,7 +1032,7 @@ pub(crate) mod tests {
         let tom = "2".repeat(64);
         let insert_1_6 = "INSERT INTO nabwarrend_human (name, public_key) VALUES ($1, $2)";
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["people"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["people", "voices"]));
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
             .query(
@@ -1045,6 +1057,108 @@ pub(crate) mod tests {
             )
             .await;
         assert!(refused.is_err(), "only nip17 and nip04");
+        assert_eq!(migrate(&mut db).await?, applied(&[]));
+        Ok(())
+    }
+
+    /// The phones of a 1.7 (migrations 1 to 8) keep their rows and get the
+    /// default (no phrase said); the three phrases for everyone come with
+    /// the migration. Once migrated, a 1.7 gone back still adds and deletes
+    /// its phones (the deletion takes their phrases), and its scheduled
+    /// messages are checked; a second run has nothing to do.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn telephones_de_la_1_7_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_telephones", 8).await?;
+        // As pages/presence.rs of 1.7 adds and deletes them.
+        let insert_1_7 = "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3) RETURNING id";
+        db.execute(insert_1_7, &[&"Léa", &"AA:BB:CC:DD:EE:01", &"taichi"])
+            .await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["voices"]));
+        let tom: i32 = db
+            .query_one(
+                insert_1_7,
+                &[&"Tom", &"AA:BB:CC:DD:EE:02", &"ears-and-lights"],
+            )
+            .await?
+            .try_get(0)?;
+        let phones = db
+            .query(
+                "SELECT name::text, speak_phrase FROM nabpresenced_phone ORDER BY name",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<Vec<(String, bool)>>>()?;
+        assert_eq!(
+            phones,
+            [("Léa".to_owned(), false), ("Tom".to_owned(), false)]
+        );
+        let general: Vec<String> = db
+            .query(
+                "SELECT text::text FROM nabpresenced_phrase WHERE phone_id IS NULL ORDER BY id",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(|row| row.try_get(0))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            general,
+            [
+                "Bonjour {prénom} !",
+                "Te revoilà, {prénom} !",
+                "Contente de te revoir, {prénom}."
+            ]
+        );
+        db.execute(
+            "INSERT INTO nabpresenced_phrase (phone_id, text) VALUES ($1, 'Salut {prénom}')",
+            &[&tom],
+        )
+        .await?;
+        db.execute("DELETE FROM nabpresenced_phone WHERE id = $1", &[&tom])
+            .await?;
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabpresenced_phrase", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(count, 3, "the phrase of Tom went with his phone");
+        // The scheduled messages: a text, a known tone and a known asker.
+        let insert = "INSERT INTO nabmessagesd_scheduled (text, tone, at, asked_by) \
+                      VALUES ($1, $2, now() + interval '1 day', $3)";
+        let nostr = format!("nostr:{}", "a1".repeat(32));
+        for (text, tone, asked_by) in [
+            ("Coucou", "normal", "web"),
+            ("Bonne nuit", "calme", "telegram:-1001234567890"),
+            ("Debout !", "enjoue", nostr.as_str()),
+        ] {
+            db.execute(insert, &[&text, &tone, &asked_by]).await?;
+        }
+        for (text, tone, asked_by) in [
+            ("  ", "normal", "web"),
+            ("Coucou", "enjoué", "web"),
+            ("Coucou", "normal", "telegram:abc"),
+            ("Coucou", "normal", "nostr:A1"),
+            ("Coucou", "normal", "webmaster"),
+        ] {
+            let refused = db.execute(insert, &[&text, &tone, &asked_by]).await;
+            assert!(refused.is_err(), "{text:?} {tone} {asked_by}");
+        }
+        let row = db
+            .query_one(
+                "SELECT said, warned, created_at <= now() FROM nabmessagesd_scheduled LIMIT 1",
+                &[],
+            )
+            .await?;
+        assert_eq!(
+            (
+                row.try_get::<_, bool>(0)?,
+                row.try_get::<_, bool>(1)?,
+                row.try_get::<_, bool>(2)?
+            ),
+            (false, false, true)
+        );
         assert_eq!(migrate(&mut db).await?, applied(&[]));
         Ok(())
     }
@@ -1182,7 +1296,7 @@ pub(crate) mod tests {
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
         assert_eq!(
             migrate(&mut release_1_4).await?,
-            applied(&["settings", "people"])
+            applied(&["settings", "people", "voices"])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;

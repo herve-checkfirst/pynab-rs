@@ -2,11 +2,11 @@
 
 # nabz-rs: the Nabaztag daemons in Rust
 
-Cargo workspace of seventeen crates:
+Cargo workspace of eighteen crates:
 
 | Crate | Binary | Role |
 |---|---|---|
-| `nabz` (root) | `nabz` | The 19 services (11 from pynab, 8 added), in a single process. |
+| `nabz` (root) | `nabz` | The 20 services (11 from pynab, 9 added), in a single process. |
 | `nabd-rs` | `nabd-rs` | The hardware daemon: LEDs, ears, button, sound, NFC reader, voice commands, and the [nabd protocol](../PROTOCOL.en.md). |
 | `kws` | `nabz-kws` | Keyword spotting (tract): training on the server, listening on the rabbit; see [kws/README.en.md](kws/README.en.md). |
 | `nabweb-rs` | `nabweb-rs` | The web interface (replacing Django) and the database schema (`nabweb-rs migrate`): see [nabweb-rs/README.en.md](nabweb-rs/README.en.md). |
@@ -21,6 +21,7 @@ Cargo workspace of seventeen crates:
 | `exemples/clignote` | `nabz-clignote` | The example service of a [third-party application](../docs/en/applications-tierces.md#publishing-an-application) installed from an address: stays `idle` and, at a double press on the head, sends a command whose choreography makes the LEDs blink yellow for 3 s (not an info: nabd shows those in turn); its unit, as nabz writes it, in `unites/`; published by `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | The Bluetooth of the welcome by phone: a small daemon, the only one to touch the chip (Remote Name Request on a raw HCI socket, call timeout 2 s, one question at a time, spaced), started by its socket under a dynamic user with `CAP_NET_RAW` only; `nabz-bt up`, run as root by systemd just before, powers the controller on; see [docs/en/accueil.md](../docs/en/accueil.md). |
 | `nabpresence` | | The contract of the welcome by phone, shared by nabz-bt, nabz and nabweb-rs, without input or output: Bluetooth address, protocol of the socket of nabz-bt, settings of the row, states and problems, retention of 24 hours. |
+| `nabvoices` | | The voices prepared in advance (birthday wishes, scheduled messages, phrases of the welcome), shared by nabz, which has them made, and nabweb-rs, which tells whether they are ready, without input or output: folder, file name taken from the text and the tone, tones, length of the texts, `{prénom}`, cap and rules of the scheduled messages. |
 | `hci-sys` | | The four system calls of the raw HCI socket (socket, bind, filter, `HCIDEVUP`) behind a safe interface, for nabz-bt. |
 | `ws281x-sys` | | The C LED driver (rpi_ws281x, commit 4b41a83) behind a small facade. With `hci-sys`, the only `unsafe` code. |
 
@@ -33,21 +34,23 @@ mode.
 
 ## nabz: the services
 
-- Ours: **nabtelegramd** (Telegram bot), **nabmessagesd** (messages from the message server),
-  **nabbirthdayd** (birthdays), **nabpodcastd** (podcasts, pynab #22: `src/podcasts/`, Podcasts
-  row, `nabpodcastd_config` and `nabpodcastd_feed` tables: see `docs/en/podcasts.md`; episodes
-  in mp3, AAC, Ogg Vorbis or FLAC, never fetched from the local network, tried again after 1, 2,
-  4... hours on failure; an episode is listened to only if it is the one played to the end),
-  **MQTT and Home Assistant** (`src/mqtt/`, MQTT row, `nabmqttd_config` table: see
-  `docs/en/mqtt.md`), and **the welcome by phone** (`src/presence/`, its row,
-  `nabpresenced_config` and `nabpresenced_phone` tables: see `docs/en/accueil.md`; nabz asks
-  nabz-bt whether each phone answers, one question at a time, 6 s apart, every phone every 60 s
-  ± 15 % whatever its state, gone after 3 misses in a row; a failure is never a departure;
-  greeting after the absence set, once the phone back has been seen for 30 s without a break,
-  outside quiet hours and with a synchronised clock, never for
-  the first state; nothing of a person in the log, no state kept more than 24 h). Telegram and
-  MQTT perform the same actions through `src/actions.rs` (sleep, tai chi, mood, dance, weather,
-  podcast, shutdown).
+- Ours: **nabtelegramd** (Telegram bot), **nabmessagesd** (messages from the message server), the
+  **scheduled messages** (`src/scheduled/`, in the Messages row, `nabmessagesd_scheduled` table: see
+  `docs/en/messages.md`), the **voices prepared in advance** (`src/messages/prepare.rs`, crate
+  `nabvoices`: wishes, scheduled messages, phrases of the welcome, one request to the server at a
+  time, 10 an hour and 30 a day at most), **nabbirthdayd** (birthdays), **nabpodcastd** (podcasts,
+  pynab #22: `src/podcasts/`, Podcasts row, `nabpodcastd_config` and `nabpodcastd_feed` tables: see
+  `docs/en/podcasts.md`; episodes in mp3, AAC, Ogg Vorbis or FLAC, never fetched from the local
+  network, tried again after 1, 2, 4... hours on failure; an episode is listened to only if it is
+  the one played to the end), **MQTT and Home Assistant** (`src/mqtt/`, MQTT row, `nabmqttd_config`
+  table: see `docs/en/mqtt.md`), and **the welcome by phone** (`src/presence/`, its row,
+  `nabpresenced_config`, `nabpresenced_phone` and `nabpresenced_phrase` tables: see
+  `docs/en/accueil.md`; nabz asks nabz-bt whether each phone answers, one question at a time, 6 s
+  apart, every phone every 60 s ± 15 % whatever its state, gone after 3 misses in a row; a failure
+  is never a departure; greeting after the absence set, once the phone back has been seen for 30 s
+  without a break, outside quiet hours and with a synchronised clock, never for the first state;
+  nothing of a person in the log, no state kept more than 24 h). Telegram and MQTT perform the same
+  actions through `src/actions.rs` (sleep, tai chi, mood, dance, weather, podcast, shutdown).
 - pynab's: **nabclockd** (bedtime, wake-up, chime), **nabweatherd** (weather),
   **nabairqualityd** (air quality), **nabtaichid** (tai chi), **nabsurprised** (Surprise: moods),
   **nabradio**, **nabwebhook** and **nabiftttd** (NFC tags), **nab8balld** (Magic 8 Ball),

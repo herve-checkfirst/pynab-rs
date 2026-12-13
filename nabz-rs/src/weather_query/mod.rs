@@ -27,7 +27,7 @@ use tokio::time::Instant;
 use tokio_postgres::Client;
 
 pub use countries::{country_codes, country_name};
-pub use dates::When;
+pub use dates::{When, find_day, weekday};
 use exonyms::{Exonym, exonym};
 pub use parse::{Query, fold, parse};
 
@@ -932,7 +932,7 @@ fn day_spoken(lang: Lang, date: Date) -> String {
     }
 }
 
-fn weekday_name(lang: Lang, date: Date) -> &'static str {
+pub(crate) fn weekday_name(lang: Lang, date: Date) -> &'static str {
     let index = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or_default();
     let names = match lang {
         Lang::French => [
@@ -951,7 +951,7 @@ fn weekday_name(lang: Lang, date: Date) -> &'static str {
     names.get(index).copied().unwrap_or_default()
 }
 
-fn month_name(lang: Lang, date: Date) -> &'static str {
+pub(crate) fn month_name(lang: Lang, date: Date) -> &'static str {
     let index = usize::try_from(date.month() - 1).unwrap_or_default();
     let names = match lang {
         Lang::French => [

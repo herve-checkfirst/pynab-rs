@@ -53,10 +53,16 @@ The wish is said by the [message server](messages.md), with a neutral synthetic 
 
 - the rabbit must be enrolled on a server, in the Messages row; otherwise, the Birthdays row
   reminds you and the rabbit sings without a wish;
-- the wish is prepared in advance: the row shows "Wish ready", "voice in preparation...",
-  "the message server could not say this text", or "server unavailable, retrying
-  later";
-- a new text gives a new preparation; the sound of the wish is kept on the rabbit.
+- the wish is prepared in advance, with the other voices of the rabbit: the row shows "Wish
+  ready", "voice in preparation…" or "no message server". The rabbit asks the server for one
+  voice at a time, at most 10 an hour and 30 a day (half of what the server grants it: the
+  other half is left for the texts said at once); if the server is unavailable or refuses, it
+  tries again later (10 minutes, then more if the server says "too many requests"); a text the
+  server could not say is asked again the next day. The server prepares a voice in a few tens
+  of seconds;
+- a new text gives a new voice; the old one is deleted. The sound of the wish is kept on the
+  rabbit, without being saved by `nabzctl backup`: after a restoration, the rabbit makes it
+  again.
 
 The service's code is in `nabz-rs/src/birthdays/`, the row's in
 `nabz-rs/nabweb-rs/src/pages/birthdays.rs`.

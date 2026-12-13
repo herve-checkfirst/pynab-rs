@@ -1,6 +1,7 @@
 {#- The card of the welcome by phone (new in nabz, pages/presence.rs; "presence" in the code): the
     phones whose return the rabbit greets, the absence, the quiet hours, the sleep while everyone
-    is away. On or off from the switch of its row, sent as a browser does ("on", or
+    is away, the phrases said after the greeting (greyed while the rabbit has no message server).
+    On or off from the switch of its row, sent as a browser does ("on", or
     absent: pages/presence.rs), not as data-bool. #}
 <details class="service" id="nabpresenced" data-card="/nabpresenced/settings">
   <summary>
@@ -49,6 +50,61 @@
       <p class="note">{{ lang.t("iPhone: Settings, General, About, Bluetooth. Android: Settings, About phone, Status (Bluetooth address).") }}</p>
     </form>
     {% endif %}
+
+    <h3>{{ lang.t("Phrases of the welcome") }}</h3>
+    <p class="note">{{ lang.blocktrans("After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are made in advance by the message server, a few each hour, only when the phrases or the first names change: it never knows when someone comes home.", [("placeholder", placeholder)]) }}</p>
+    {% if !voice_enrolled %}<p class="alert warn">{{ lang.t("To hear the phrases, enrol the rabbit in the Messages row.") }}</p>{% endif %}
+    <fieldset class="bare"{% if !voice_enrolled %} disabled{% endif %}>
+      {% for phone in phones %}
+      <div class="setting">
+        <div><span class="label">{{ phone.name }}</span>{% if phone.speak %}<p class="note">{{ phone.ready }}</p>{% endif %}</div>
+        <div class="field stack">
+          <form action="/nabpresenced/settings" data-card-form data-action="speak">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <input type="hidden" name="id" value="{{ phone.id }}">
+            <label class="switch"><input type="checkbox" name="speak" data-autosave{% if phone.speak %} checked{% endif %}><span class="track"></span>{{ lang.t("Say a phrase when greeting") }}</label>
+          </form>
+          {% if phone.speak %}
+          <ul class="lines">
+            {% for phrase in phone.phrases %}
+            <li><span class="grow">{{ phrase.text }}</span><button type="button" class="link-button" data-action="remove_phrase" data-id="{{ phrase.id }}" data-confirm="{{ lang.t("Remove this phrase?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></li>
+            {% else %}
+            <li class="empty">{{ lang.t("Only the phrases for everyone.") }}</li>
+            {% endfor %}
+          </ul>
+          {% if phone.phrases.len() < max_phrases %}
+          <form action="/nabpresenced/settings" data-card-form data-action="add_phrase" class="field">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <input type="hidden" name="phone" value="{{ phone.id }}">
+            <input type="text" name="text" maxlength="{{ max_phrase }}" autocomplete="off" placeholder="{{ lang.t("A phrase for this person") }}" aria-label="{{ lang.t("A phrase for this person") }} · {{ phone.name }}" class="grow">
+            <button type="submit" class="btn">{{ lang.t("Add") }}</button>
+          </form>
+          {% endif %}
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Phrases for everyone") }}</span></div>
+        <div class="field stack">
+          <ul class="lines">
+            {% for phrase in general %}
+            <li><span class="grow">{{ phrase.text }}</span><button type="button" class="link-button" data-action="remove_phrase" data-id="{{ phrase.id }}" data-confirm="{{ lang.t("Remove this phrase?") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button></li>
+            {% else %}
+            <li class="empty">{{ lang.t("No phrase for everyone.") }}</li>
+            {% endfor %}
+          </ul>
+          {% if general.len() < max_phrases %}
+          <form action="/nabpresenced/settings" data-card-form data-action="add_phrase" class="field">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <input type="hidden" name="phone" value="">
+            <input type="text" name="text" maxlength="{{ max_phrase }}" autocomplete="off" placeholder="{{ lang.t("A phrase for everyone") }}" aria-label="{{ lang.t("A phrase for everyone") }}" class="grow">
+            <button type="submit" class="btn">{{ lang.t("Add") }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </fieldset>
 
     <form id="nabpresenced-form" action="/nabpresenced/settings" data-card-form data-action="settings">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

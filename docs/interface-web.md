@@ -180,12 +180,20 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Mise à jour** : voir [Mises à jour](mise-a-jour.md). Une pastille dans le menu signale une
   nouvelle version.
 - **Telegram** : voir [Telegram](telegram.md).
-- **Messages** : voir [Messages](messages.md). Des dix derniers messages reçus, la ligne
+- **Messages** : voir [Messages](messages.md). Une fois le lapin inscrit, la ligne a les
+  rubriques « Écrire à un lapin » et « Derniers messages » : des dix derniers messages reçus, elle
   montre les trois plus récents ; les autres sont repliés sous « Messages plus anciens », qui
-  s'ouvre d'un clic.
-- **Anniversaires** : voir [Anniversaires](anniversaires.md).
+  s'ouvre d'un clic. Dessous, inscrit ou non, la rubrique « Faire dire par ce lapin, plus tard » :
+  la liste des messages programmés, avec leur origine et l'état de leur voix, puis le formulaire,
+  grisé sans serveur de messages (voir
+  [Faire dire un message plus tard](messages.md#faire-dire-un-message-plus-tard)).
+- **Anniversaires** : voir [Anniversaires](anniversaires.md). Chaque anniversaire indique l'état
+  de son vœu : « Vœu prêt », « voix en préparation… » ou « sans serveur de messages ».
 - **Podcasts** : voir [Podcasts](podcasts.md).
-- **Accueil par le téléphone** : voir [Accueil par le téléphone](accueil.md).
+- **Accueil par le téléphone** : voir [Accueil par le téléphone](accueil.md). La rubrique
+  « Phrases de l'accueil » donne, par personne, la case « Dire une phrase en l'accueillant » et
+  ses phrases, puis les « Phrases pour tout le monde » ; grisée sans serveur de messages (voir
+  [Dire une phrase](accueil.md#dire-une-phrase)).
 - **MQTT et Home Assistant** : voir [MQTT](mqtt.md).
 - **Basses et aigus** : voir ci-dessous.
 - **nabblockly** : voir ci-dessous.

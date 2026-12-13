@@ -1,0 +1,17 @@
+[package]
+name = "nabvoices"
+version = "1.8.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Voix préparées à l'avance : le contrat commun à nabz et nabweb-rs (dossier, noms des fichiers, textes, tons, bornes), sans entrées-sorties"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The deadline of the warning of a scheduled message.
+jiff.workspace = true
+# The name of a voice: the start of the SHA-256 of its text (as pynab's nabbirthdayd).
+sha2.workspace = true
+
+[lints]
+workspace = true

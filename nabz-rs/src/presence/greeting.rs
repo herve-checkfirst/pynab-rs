@@ -57,11 +57,13 @@ pub fn ears_and_lights() -> Choreography {
 }
 
 /// The command of `greeting` (a saved choreography deleted since it was
-/// chosen: ears and lights), expiring at `expiration`.
+/// chosen: ears and lights), then of `phrase` if there is one (the resource
+/// of its prepared voice, [`super::phrases`]), expiring at `expiration`.
 pub async fn command(
     greeting: &Greeting,
     library: &Library,
     expiration: &str,
+    phrase: Option<&str>,
 ) -> Result<Value, ChorError> {
     let ears_and_lights = ears_and_lights().data_uri()?;
     let item = match greeting {
@@ -78,7 +80,10 @@ pub async fn command(
         },
     };
     let mut packet = choreographies::command("", expiration);
-    packet["sequence"] = json!([item]);
+    packet["sequence"] = match phrase {
+        Some(phrase) => json!([item, {"audio": [phrase]}]),
+        None => json!([item]),
+    };
     packet["request_id"] = json!(REQUEST_ID);
     Ok(packet)
 }
@@ -104,7 +109,7 @@ mod tests {
         let data = tempfile::tempdir()?;
         let library = Library::at(data.path());
         let expiration = "2026-12-08T18:02:00+00:00";
-        let default = command(&Greeting::EarsAndLights, &library, expiration).await?;
+        let default = command(&Greeting::EarsAndLights, &library, expiration, None).await?;
         assert_eq!(default["type"], "command");
         assert_eq!(default["request_id"], REQUEST_ID);
         assert_eq!(default["expiration"], expiration);
@@ -113,15 +118,15 @@ mod tests {
             ears_and_lights().data_uri()?
         );
         assert!(default["sequence"][0].get("audio").is_none());
-        let taichi = command(&Greeting::Taichi, &library, expiration).await?;
+        let taichi = command(&Greeting::Taichi, &library, expiration, None).await?;
         assert_eq!(taichi["sequence"][0]["choreography"], TAICHI);
-        let wakeup = command(&Greeting::Wakeup, &library, expiration).await?;
+        let wakeup = command(&Greeting::Wakeup, &library, expiration, None).await?;
         assert_eq!(wakeup["sequence"][0]["audio"][0], "wakeup/*.mp3");
-        let surprise = command(&Greeting::Surprise, &library, expiration).await?;
+        let surprise = command(&Greeting::Surprise, &library, expiration, None).await?;
         assert_eq!(surprise["sequence"][0]["audio"][0], "nabsurprised/*.mp3");
         // A choreography no longer saved: the default one.
         let gone = Greeting::Choreography("disparue".to_owned());
-        let gone = command(&gone, &library, expiration).await?;
+        let gone = command(&gone, &library, expiration, None).await?;
         assert_eq!(gone["sequence"], default["sequence"]);
         // A saved one: its resource.
         let folder = data.path().join(nabchor::LIBRARY);
@@ -129,8 +134,15 @@ mod tests {
         std::fs::write(folder.join("danse.chor"), b"")?;
         std::fs::write(folder.join("danse.json"), b"{}")?;
         let saved = Greeting::Choreography("danse".to_owned());
-        let saved = command(&saved, &library, expiration).await?;
+        let saved = command(&saved, &library, expiration, None).await?;
         assert_eq!(saved["sequence"][0]["choreography"], "nabchor/danse.chor");
+        // A phrase: said after the gesture, alone in its item.
+        let phrase = "nabbirthdayd/voices/0123456789abcdef.mp3";
+        let spoken = command(&Greeting::Surprise, &library, expiration, Some(phrase)).await?;
+        assert_eq!(spoken["sequence"][0], surprise["sequence"][0]);
+        assert_eq!(spoken["sequence"][1], json!({"audio": [phrase]}));
+        assert_eq!(spoken["sequence"].as_array().map(Vec::len), Some(2));
+        assert_eq!(default["sequence"].as_array().map(Vec::len), Some(1));
         Ok(())
     }
 }

@@ -7,6 +7,44 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.8.0
+
+**Le lapin parle à l'heure dite.** Il dit un message programmé à l'avance, accueille chacun par une
+phrase à son retour, et prépare toutes ses voix tranquillement, à l'avance, pour n'avoir plus
+besoin du serveur au moment de parler.
+
+- **Voix préparées à l'avance** : les vœux d'anniversaire, les messages programmés et les phrases
+  de l'accueil passent par un seul fabricant, qui demande au serveur de messages une voix à la
+  fois, au plus 10 par heure et 30 par jour (la moitié de ce que le serveur accorde, le reste
+  pour les textes dits tout de suite), et réessaie plus tard si le serveur est indisponible. Les
+  voix restent sur la carte SD, hors des sauvegardes de `nabzctl backup` : le lapin les refait
+  d'après leurs textes. La ligne Anniversaires indique « Vœu prêt », « voix en préparation… » ou
+  « sans serveur de messages ». Voir [Anniversaires](anniversaires.md#le-vœu) et
+  [nabzctl](nabzctl.md#sauvegarder).
+- **Message programmé** : la ligne Messages a une rubrique « Faire dire par ce lapin, plus
+  tard » (date, heure, ton, texte, puis **Programmer**), avec la liste des messages qui
+  attendent, leur origine et l'état de leur voix. Sur Telegram et par Nostr,
+  `/programmer demain 9h Bonjour mamie !` demande le ton, puis `/programmes` liste ceux de la
+  personne et les annule. Vingt au plus attendent, un an à l'avance au plus. Si la voix n'est
+  pas prête à l'heure, le lapin sonne un carillon et bouge oreilles et lumières ; la veille, la
+  liste et la messagerie préviennent. Le lapin endormi le dit au réveil, le jour même ; le lapin
+  redémarré sans Internet ne dit rien avant d'avoir retrouvé l'heure. Voir
+  [Messages](messages.md#faire-dire-un-message-plus-tard) et
+  [Telegram](telegram.md#faire-dire-un-message-plus-tard-18).
+- **Accueil vocal** : après le geste, le lapin peut dire une phrase (« Te revoilà, Léa ! ») :
+  une case par personne, ses phrases et des phrases pour tout le monde (trois proposées), avec
+  `{prénom}`. Le lapin tire une phrase dont la voix est prête, jamais deux fois de suite la même.
+  Le serveur de messages ne sait jamais quand quelqu'un rentre : les voix sont fabriquées quand
+  les phrases changent, et le retour ne lui demande rien. Voir
+  [Accueil](accueil.md#dire-une-phrase).
+- **Garenne** : un message Nostr envoyé avant l'autorisation de la personne est ignoré (à une
+  minute près) : il suffit de le renvoyer. Le message NIP-17 d'une personne qui n'est pas dans
+  la liste laisse une ligne « people: message ignored: unknown sender » dans le journal, avec le
+  début de sa clé, une fois toutes les dix minutes au plus. Voir
+  [Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin).
+- **Installation** : pas de nouvelle image de carte SD ; l'image de la 1.5.0 sert de base, puis
+  « Mettre à jour » amène la 1.8.0. Voir [Installation](installation.md#télécharger-limage).
+
 ## 1.7.0
 
 **Le lapin répond.** Les personnes de la Garenne le commandent depuis leur application Nostr, la

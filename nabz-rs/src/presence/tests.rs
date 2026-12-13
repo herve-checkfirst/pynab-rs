@@ -270,6 +270,10 @@ impl Rabbit for FakeRabbit {
         &self.library
     }
 
+    fn voices(&self) -> &std::path::Path {
+        std::path::Path::new("/nonexistent")
+    }
+
     async fn ask(&self, _address: Address) -> Result<Outcome, Problem> {
         let elapsed = Instant::now().saturating_duration_since(self.start);
         self.look(elapsed).await.map_err(|_| Problem::NoAnswer)?;
@@ -394,4 +398,223 @@ fn per_day_columns() -> String {
                 .map(|column| format!(", {column}_{day}"))
         })
         .collect()
+}
+
+/// A fake rabbit for the phrases: every phone answers according to the
+/// time (at home, away from [`LEAVES`] to [`RETURNS`], back), the packets
+/// sent to nabd are kept until [`HOUSEHOLD`] greetings.
+struct Returning {
+    start: Instant,
+    library: Library,
+    voices: tempfile::TempDir,
+    sent: Mutex<Vec<Value>>,
+    done: tokio::sync::Notify,
+}
+
+/// The phones of [`two_phones_back`]: (first name, address, its own phrases).
+const HOUSEHOLD: [(&str, &str, &[&str]); 3] = [
+    (
+        "Alice",
+        "AA:BB:CC:DD:EE:01",
+        &["Salut {prénom}, c'est toi ?"],
+    ),
+    ("Bruno", "AA:BB:CC:DD:EE:02", &[]),
+    ("Chloé", "AA:BB:CC:DD:EE:03", &[]),
+];
+/// The voices ready before the returns: Alice's own phrase, and one of the
+/// three phrases for everyone (migration 0009) for Bruno; none for Chloé.
+const READY: [&str; 2] = ["Salut Alice, c'est toi ?", "Te revoilà, Bruno !"];
+
+impl Rabbit for Returning {
+    async fn send(&self, packet: &Value) -> Result<()> {
+        if let Ok(mut sent) = self.sent.lock() {
+            sent.push(packet.clone());
+            if sent.len() == HOUSEHOLD.len() {
+                self.done.notify_one();
+            }
+        }
+        Ok(())
+    }
+
+    fn local_time(&self) -> LocalTime {
+        NOON
+    }
+
+    fn library(&self) -> &Library {
+        &self.library
+    }
+
+    fn voices(&self) -> &std::path::Path {
+        self.voices.path()
+    }
+
+    async fn ask(&self, _address: Address) -> Result<Outcome, Problem> {
+        let elapsed = Instant::now().saturating_duration_since(self.start);
+        Ok(if (LEAVES..RETURNS).contains(&elapsed) {
+            Outcome::Absent
+        } else {
+            Outcome::Present
+        })
+    }
+}
+
+/// What [`two_phones_back`] saw.
+struct Returns {
+    /// The greetings, in the order of the returns.
+    sent: Vec<Value>,
+    logs: String,
+    /// The files of the folder of the voices, before and after.
+    files_before: Vec<String>,
+    files_after: Vec<String>,
+}
+
+fn files(folder: &std::path::Path) -> Result<Vec<String>> {
+    let mut names = std::fs::read_dir(folder)?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<Vec<String>>>()?;
+    names.sort();
+    Ok(names)
+}
+
+/// Alice, Bruno and Chloé leave and come back together (in paused time),
+/// each with the box "say a phrase": Alice has a phrase of her own, and
+/// each the three for everyone; the voices of [`READY`] only are there. The
+/// logs are kept, at debug level.
+async fn two_phones_back(database: &str) -> Result<Returns> {
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let db = crate::testdb::scratch_database(database).await?;
+    db.batch_execute(
+        "UPDATE nabpresenced_config SET enabled = true, absence_minutes = 5, \
+         quiet_start = 0, quiet_end = 0",
+    )
+    .await?;
+    for (name, address, own) in HOUSEHOLD {
+        let id: i32 = db
+            .query_one(
+                "INSERT INTO nabpresenced_phone (name, address, speak_phrase) \
+                 VALUES ($1, $2, true) RETURNING id",
+                &[&name, &address],
+            )
+            .await?
+            .try_get(0)?;
+        for phrase in own {
+            db.execute(
+                "INSERT INTO nabpresenced_phrase (phone_id, text) VALUES ($1, $2)",
+                &[&id, phrase],
+            )
+            .await?;
+        }
+    }
+    let rabbit = Returning {
+        start: Instant::now(),
+        library: Library::at(std::path::Path::new("/nonexistent")),
+        voices: tempfile::tempdir()?,
+        sent: Mutex::new(Vec::new()),
+        done: tokio::sync::Notify::new(),
+    };
+    for text in READY {
+        std::fs::write(nabvoices::path(rabbit.voices(), text, Tone::Normal), b"mp3")?;
+    }
+    let files_before = files(rabbit.voices())?;
+    let (_reload_sender, reload) = watch::channel(());
+    tokio::select! {
+        result = run_with(&db, &rabbit, reload, fastrand::Rng::with_seed(5)) => {
+            anyhow::bail!("the service stopped: {result:?}")
+        }
+        () = rabbit.done.notified() => {}
+    }
+    let sent = rabbit
+        .sent
+        .lock()
+        .map(|sent| sent.clone())
+        .unwrap_or_default();
+    let logs = String::from_utf8(logs.0.lock().map(|l| l.clone()).unwrap_or_default())?;
+    Ok(Returns {
+        sent,
+        logs,
+        files_before,
+        files_after: files(rabbit.voices())?,
+    })
+}
+
+/// The phrase of a greeting: the audio of its second item, if any.
+fn phrase_of(packet: &Value) -> Option<&str> {
+    packet["sequence"].get(1)?["audio"][0].as_str()
+}
+
+/// Three phones back at once: three greetings, one by question (never two
+/// in one packet), each with its own phrase or none.
+#[tokio::test(start_paused = true)]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn two_phones_back_each_their_phrase_postgres() -> Result<()> {
+    let returns = two_phones_back("nabz_presence_phrases").await?;
+    let mut phrases: Vec<Option<&str>> = returns.sent.iter().map(phrase_of).collect();
+    phrases.sort_unstable();
+    let alice = nabvoices::resource(READY[0], Tone::Normal);
+    let bruno = nabvoices::resource(READY[1], Tone::Normal);
+    let mut expected = vec![None, Some(alice.as_str()), Some(bruno.as_str())];
+    expected.sort_unstable();
+    assert_eq!(phrases, expected, "{:?}", returns.sent);
+    for packet in &returns.sent {
+        assert_eq!(packet["request_id"], greeting::REQUEST_ID);
+        assert!(packet["sequence"][0].get("choreography").is_some());
+    }
+    Ok(())
+}
+
+/// A return asks nothing of the message server: the service only looks
+/// at the folder of the voices, never writes to it (a voice not ready is
+/// not asked for: Chloé's), and its code does not reach the server.
+#[tokio::test(start_paused = true)]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn arrival_asks_nothing_of_the_voice_server_postgres() -> Result<()> {
+    let returns = two_phones_back("nabz_presence_no_server").await?;
+    assert_eq!(returns.sent.len(), HOUSEHOLD.len());
+    assert_eq!(returns.files_after, returns.files_before);
+    for (name, code) in [
+        ("mod.rs", include_str!("mod.rs")),
+        ("greeting.rs", include_str!("greeting.rs")),
+        ("phrases.rs", include_str!("phrases.rs")),
+        ("household.rs", include_str!("household.rs")),
+        ("sleep.rs", include_str!("sleep.rs")),
+    ] {
+        for server in ["crate::voice", "voice::", "messages::"] {
+            let uses = code
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .any(|line| line.contains(server));
+            assert!(!uses, "{name} uses {server}");
+        }
+    }
+    Ok(())
+}
+
+/// Nothing of the returns in the logs, even at debug level: no first name,
+/// no phrase, no voice.
+#[tokio::test(start_paused = true)]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn welcome_logs_nothing_postgres() -> Result<()> {
+    let returns = two_phones_back("nabz_presence_quiet_logs").await?;
+    assert_eq!(returns.sent.len(), HOUSEHOLD.len());
+    let mut personal: Vec<String> = [
+        "Alice", "Bruno", "Chlo", "AA:BB", "phrase", "voices", "greeting",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    personal.extend(READY.iter().map(|text| nabvoices::key(text, Tone::Normal)));
+    personal.extend(["Salut", "revoilà", "Bonjour", "Contente"].map(str::to_owned));
+    for word in personal {
+        assert!(
+            !returns.logs.contains(&word),
+            "{word} in the logs: {}",
+            returns.logs
+        );
+    }
+    Ok(())
 }

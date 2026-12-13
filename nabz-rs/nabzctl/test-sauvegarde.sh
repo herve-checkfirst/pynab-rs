@@ -77,15 +77,17 @@ CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} "$nabz_rs/build.sh" build --locked -p na
 printf '#!/bin/sh\nkill -9 "$PPID"\nsleep 5\n' > "$t/coupure"
 chmod 755 "$t/coupure"
 
-# Les dossiers écrits par les services (noms avec espaces et accents), un son de service (pas
-# sauvegardé), un lien piégé vers un fichier hors des données, les réglages ; les services de
-# nabz qui tournent et démarrent au boot (faux systemctl : actifs/, actives/).
+# Les dossiers écrits par les services (noms avec espaces et accents), un son de service et une
+# voix préparée (pas sauvegardés ; la voix reste en place à la restauration), un lien piégé vers
+# un fichier hors des données, les réglages ; les services de nabz qui tournent et démarrent au
+# boot (faux systemctl : actifs/, actives/).
 lapin() {
   r=$1
   d=$r/opt/nabz/donnees
   mkdir -p "$d/nabchor/choreographies/nabchor" "$d/nabchor/etat" "$d/nabtags/etat" \
     "$d/nabpodcastd/sounds/nabpodcastd/episodes/Émission du soir" "$d/nabd/sounds" \
     "$d/nabmessagesd/sounds/nabmessagesd/received" "$d/nabwarrend/etat" "$r/etc/pynab" \
+    "$d/nabbirthdayd/sounds/nabbirthdayd/voices" \
     "$r/opt/nabz" "$r/actifs" "$r/actives"
   echo 1.0.0 > "$r/opt/nabz/VERSION"
   echo '{"usages": {}}' > "$d/nabchor/etat/usages.json"
@@ -93,6 +95,7 @@ lapin() {
   echo '{"tags": [{"uid": "d0:02"}]}' > "$d/nabtags/etat/tags.json"
   head -c 300000 /dev/urandom > "$d/nabpodcastd/sounds/nabpodcastd/episodes/Émission du soir/épisode 1.mp3"
   echo son > "$d/nabd/sounds/bip.mp3"
+  echo voix > "$d/nabbirthdayd/sounds/nabbirthdayd/voices/aa082c56eabbd094.mp3"
   # La clé de la Garenne (factice : 64 chiffres hexadécimaux), 0600 comme nabz l'écrit.
   (umask 077 && printf '%064d\n' 7 > "$d/nabwarrend/etat/nostr.key")
   echo "secret hors des données" > "$t/hors"
@@ -201,7 +204,7 @@ essai() {
   $admin -X -q -d pynab -c "UPDATE nabpresenced_phone SET state = 'unknown', state_at = NULL, last_seen = NULL"
   archive=$t/sauvegarde$version.tar.gz
   tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
-  grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N\$" "$t/telephone" ||
+  grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N	f\$" "$t/telephone" ||
     echec "accueil par le téléphone : état ou heures dans l'archive : $(cat "$t/telephone")"
   [ "$(stat -c %a "$archive")" = 600 ] || echec "archive pas en 0600"
   tar -tzf "$archive" > "$t/liste"
@@ -212,7 +215,8 @@ essai() {
     grep -qx "data/nabwarrend/etat/nostr.key" "$t/liste" &&
     grep -qx settings/secret_key "$t/liste" && grep -qx settings/nabz-wifi.conf "$t/liste" ||
     echec "contenu de l'archive : $(cat "$t/liste")"
-  ! grep -q -e piege -e bip.mp3 "$t/liste" || echec "lien piégé ou son de service sauvegardé"
+  ! grep -q -e piege -e bip.mp3 -e nabbirthdayd "$t/liste" ||
+    echec "lien piégé, son de service ou voix préparée sauvegardés"
   ! tar -xzOf "$archive" | grep -q "secret hors des données" || echec "la cible du lien a été lue"
   grep -q "not saved: data/nabtags/etat/piege (symbolic link)" "$t/sortie" || echec "lien non signalé"
   [ "$(arrets)" = 0 ] || echec "la sauvegarde a arrêté des services"
@@ -223,7 +227,7 @@ essai() {
   [ -z "$(ls -A "$r/var/backups" 2>/dev/null)" ] || echec "backup - : restes dans /var/backups"
   ok "PostgreSQL $version : sauvegarde sur la sortie standard (même contenu, rien laissé)"
   ok "PostgreSQL $version : accueil par le téléphone sauvegardé sans état ni heures"
-  ok "PostgreSQL $version : sauvegarde (0600, dossiers écrits par les services seuls, lien piégé ni suivi ni sauvegardé)"
+  ok "PostgreSQL $version : sauvegarde (0600, dossiers écrits par les services seuls, sans les voix préparées, lien piégé ni suivi ni sauvegardé)"
 
   # Le lapin change après la sauvegarde : base, fichiers, réglages.
   $admin -X -q -v ON_ERROR_STOP=1 -d pynab -c "CREATE TABLE ajoutee (x integer)" \

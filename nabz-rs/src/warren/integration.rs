@@ -286,13 +286,16 @@ async fn garenne_relais_local() -> Result<()> {
     // People: Léa may write to A, Eve may not; read by the people of A.
     let (lea, eve) = (Keys::generate(), Keys::generate());
     let mut people = Postbox::new(anis.family.keys().clone(), now(), anis.hub.budget());
-    people.set_people(BTreeMap::from([(
-        lea.public_key(),
-        Person {
-            admin: false,
-            format: Format::Nip17,
-        },
-    )]));
+    people.set_people(
+        BTreeMap::from([(
+            lea.public_key(),
+            Person {
+                admin: false,
+                format: Format::Nip17,
+            },
+        )]),
+        now(),
+    );
     let mut mail = anis
         .hub
         .client("people", crate::people::admit(people.people()));

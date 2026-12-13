@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use nabvoices::Tone;
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio_postgres::Client;
@@ -16,7 +18,8 @@ use crate::choreographies::Library;
 use crate::db::enrolment;
 use crate::messages::Speaker;
 use crate::nabd::Nabd;
-use crate::voice::{self, Enrolment, Tone};
+use crate::scheduled::{self, Scheduled};
+use crate::voice::{self, Enrolment};
 use crate::warren::AskedEars;
 use crate::warren::family::Effect;
 use crate::weather_query::{self, Answer, WeatherQueries};
@@ -38,6 +41,15 @@ pub enum Said {
 #[allow(async_fn_in_trait)] // used with static dispatch only
 pub trait World {
     fn now(&self) -> Timestamp;
+    /// Has the rabbit had the time of the network since it started? Before,
+    /// its clock is that of its last stop (no battery): « demain » would
+    /// be the wrong day.
+    fn clock_set(&self) -> bool;
+    /// Is the rabbit enrolled on a message server (a voice to say a
+    /// scheduled message)?
+    async fn voice_enrolled(&mut self) -> bool;
+    /// The time zone of the rabbit (the days and hours of `/programmer`).
+    fn zone(&self) -> TimeZone;
     /// The choreographies saved in the web page, and their usages.
     fn choreographies(&self) -> &Library;
     /// The podcasts with an episode: (feed id, name).
@@ -78,17 +90,40 @@ pub trait World {
     /// Has the rabbit say `text` with the voice of the message server,
     /// after the texts waiting. Never logged.
     async fn say(&mut self, text: String) -> Said;
+    /// Has this rabbit say `text` in `tone` at `at`, for `asked_by`
+    /// (`scheduled::add`); Err: why not.
+    async fn schedule(
+        &mut self,
+        text: &str,
+        tone: Tone,
+        at: Timestamp,
+        asked_by: &str,
+    ) -> Result<(), String>;
+    /// The messages `asked_by` scheduled, not said yet, the soonest first.
+    async fn scheduled(&mut self, asked_by: &str) -> Result<Vec<Scheduled>, String>;
+    /// Cancels the message `id` of `asked_by`: whether it was still to say.
+    async fn unschedule(&mut self, id: i32, asked_by: &str) -> Result<bool, String>;
 }
+
+/// The table of the scheduled messages could not be read or written.
+const SCHEDULED_UNREADABLE: &str =
+    "Je n'arrive pas à consulter les messages programmés du lapin : réessaie plus tard.";
 
 /// What the real rabbits of the channels have in common, made once by
 /// `main.rs`: the texts to say (one queue for nabz), the questions to
 /// Météo-France (their places kept a day, their limit of 10 an hour), the
-/// ears asked of the warren. Cheap to clone.
+/// ears asked of the warren, the reload of the services. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Common {
     pub speaker: Speaker,
     pub weather: Arc<WeatherQueries>,
     pub ears: AskedEars,
+    /// The reload of the two services that prepare the voice of a
+    /// scheduled message and say it: a message scheduled or cancelled by
+    /// a command is read again by them alone (SIGUSR1, sent by the cards,
+    /// reloads every service: here, a person could make Mastodon
+    /// reconnect, Telegram poll again… at will).
+    pub scheduled_changed: Arc<watch::Sender<()>>,
 }
 
 /// The real rabbit.
@@ -126,7 +161,7 @@ impl RealRabbit {
         if enrolment.enrolled() {
             Ok(enrolment)
         } else {
-            Err("Ce lapin n'est pas inscrit sur un serveur de messages (ligne Messages de la page Services du lapin).".to_owned())
+            Err(super::NOT_ENROLLED.to_owned())
         }
     }
 }
@@ -134,6 +169,18 @@ impl RealRabbit {
 impl World for RealRabbit {
     fn now(&self) -> Timestamp {
         Timestamp::now()
+    }
+
+    fn clock_set(&self) -> bool {
+        crate::services::clock::synchronized_since_boot()
+    }
+
+    async fn voice_enrolled(&mut self) -> bool {
+        enrolment(&self.db).await.enrolled()
+    }
+
+    fn zone(&self) -> TimeZone {
+        crate::services::rabbit_zone()
     }
 
     fn choreographies(&self) -> &Library {
@@ -260,6 +307,58 @@ impl World for RealRabbit {
         match self.common.speaker.say(text) {
             Ok(()) => Said::Queued,
             Err(_) => Said::Busy,
+        }
+    }
+
+    async fn schedule(
+        &mut self,
+        text: &str,
+        tone: Tone,
+        at: Timestamp,
+        asked_by: &str,
+    ) -> Result<(), String> {
+        let now = self.now();
+        let added = async {
+            let mut db = crate::db::dedicated().await?;
+            scheduled::add(&mut db, text, tone, at, asked_by, now).await
+        };
+        match added.await {
+            Ok(Ok(id)) => {
+                tracing::info!(id, "message scheduled");
+                // The services that prepare and say it read the table again.
+                self.common.scheduled_changed.send_replace(());
+                Ok(())
+            }
+            Ok(Err(refusal)) => Err(super::refused(refusal)),
+            Err(error) => {
+                tracing::warn!(%error, "scheduling a message");
+                Err(SCHEDULED_UNREADABLE.to_owned())
+            }
+        }
+    }
+
+    async fn scheduled(&mut self, asked_by: &str) -> Result<Vec<Scheduled>, String> {
+        scheduled::pending_of(&self.db, asked_by)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "reading the scheduled messages");
+                SCHEDULED_UNREADABLE.to_owned()
+            })
+    }
+
+    async fn unschedule(&mut self, id: i32, asked_by: &str) -> Result<bool, String> {
+        match scheduled::unschedule(&self.db, id, asked_by).await {
+            Ok(cancelled) => {
+                if cancelled {
+                    tracing::info!(id, "scheduled message cancelled");
+                    self.common.scheduled_changed.send_replace(());
+                }
+                Ok(cancelled)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cancelling a scheduled message");
+                Err(SCHEDULED_UNREADABLE.to_owned())
+            }
         }
     }
 }

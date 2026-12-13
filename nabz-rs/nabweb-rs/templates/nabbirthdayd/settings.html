@@ -19,8 +19,7 @@
           {% if b.days == 0 %}<strong>{{ b.name }}</strong>{% else %}{{ b.name }}{% endif %}
           <span class="note">{{ b.date }}{% if let Some(age) = b.age %} · {{ age }}{% endif %} · {{ b.when }}</span>
           <span class="note"><em>{{ b.wish_text }}</em>
-            {% if b.voice == "ready" %} · {{ lang.t("Wish ready") }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else if b.voice == "failed" %} · <span class="bad" title="{{ b.voice_error }}">{{ lang.t("the message server could not say this text") }}</span>{% endif %}
-            {% if !b.voice_error.is_empty() && b.voice == "preparing" %} · <span class="bad" title="{{ b.voice_error }}">{{ lang.t("server unavailable, retrying later") }}</span>{% endif %}
+            {% if b.voice == "ready" %} · {{ lang.t("Wish ready") }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else %} · {{ lang.t("no message server") }}{% endif %}
           </span>
         </span>
         <button type="button" class="btn small" data-fill="{{ b.fill }}">{{ lang.t("Edit") }}</button>

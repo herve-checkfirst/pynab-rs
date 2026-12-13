@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use super::api::Buttons;
 use crate::commands::{Action, Channel, Choice, Choices, Command, Power, Recipient};
-use crate::voice::Tone;
+use nabvoices::Tone;
 
 /// Menu of Telegram (setMyCommands): every command it offers but /start.
 pub fn menu() -> Vec<(&'static str, &'static str)> {
@@ -33,6 +33,10 @@ pub fn menu_buttons() -> Buttons {
         row(&[
             ("🩺 État", Command::Health),
             ("💬 Message", Command::Message),
+        ]),
+        row(&[
+            ("⏰ Programmer", Command::Schedule),
+            ("📋 Programmés", Command::ListScheduled),
         ]),
         row(&[
             ("😴 Dormir", Command::Sleep),
@@ -86,6 +90,7 @@ impl Callback {
             "chor" if nabchor::valid_name(value) => Some(Callback::Dance(value.to_owned())),
             "pod" => value.parse().ok().map(Callback::Podcast),
             "radio" if tag_uid(value) => Some(Callback::Radio(value.to_owned())),
+            "unsched" => value.parse().ok().map(Callback::Unschedule),
             "confirm" => Command::from_name(value)
                 .and_then(Power::of)
                 .map(|power| Callback::Confirm(Some(power))),
@@ -107,6 +112,7 @@ impl Callback {
             Callback::Dance(name) => format!("chor:{name}"),
             Callback::Podcast(id) => format!("pod:{id}"),
             Callback::Radio(uid) => format!("radio:{uid}"),
+            Callback::Unschedule(id) => format!("unsched:{id}"),
         }
     }
 }
@@ -131,6 +137,13 @@ pub fn buttons(choices: &Choices) -> Buttons {
             ),
             ("Non".to_owned(), Callback::Confirm(None).data()),
         ]],
+        // A button a row, under the numbered lines of the text.
+        Choices::Unschedule(_) => choices
+            .actions()
+            .iter()
+            .enumerate()
+            .map(|(index, action)| vec![(format!("Annuler {}", index + 1), action.data())])
+            .collect(),
     }
 }
 
@@ -187,8 +200,9 @@ mod tests {
     #[test]
     fn menu_has_every_command_but_start() {
         let menu = menu();
-        // 1.7: /radio; the ears (/oreilles) are the warren's, not offered here.
-        assert_eq!(menu.len(), 13);
+        // 1.7: /radio; 1.8: /programmer, /programmes; the ears (/oreilles)
+        // are the warren's, not offered here.
+        assert_eq!(menu.len(), 15);
         assert!(
             menu.iter()
                 .all(|(name, _)| *name != "start" && *name != "oreilles")
@@ -255,6 +269,7 @@ mod tests {
             Callback::Dance("fete".to_owned()),
             Callback::Podcast(3),
             Callback::Radio("d0:02".to_owned()),
+            Callback::Unschedule(12),
         ] {
             assert_eq!(Callback::parse(&action.data()), Some(action.clone()));
         }
@@ -293,6 +308,21 @@ mod tests {
         for (_, data) in rows.iter().flatten() {
             assert!(Callback::parse(data).is_some(), "{data}");
         }
+    }
+
+    /// `/programmes`: a button « Annuler n » under each numbered line.
+    #[test]
+    fn cancel_buttons_one_a_row() {
+        let rows = buttons(&Choices::Unschedule(vec![7, 3]));
+        assert_eq!(
+            rows,
+            vec![
+                vec![("Annuler 1".to_owned(), "unsched:7".to_owned())],
+                vec![("Annuler 2".to_owned(), "unsched:3".to_owned())],
+            ]
+        );
+        assert_eq!(Callback::parse("unsched:x"), None);
+        assert_eq!(Callback::parse("unsched:"), None);
     }
 
     #[test]

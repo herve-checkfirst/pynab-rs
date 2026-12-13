@@ -3,9 +3,10 @@
 # Telegram
 
 Le service Telegram de nabz permet de piloter le lapin depuis l'application Telegram, sur un
-téléphone ou un ordinateur, de chez soi ou d'ailleurs : connaître son état de santé, lui faire
-dire un message, lui faire dire la météo, l'endormir, le réveiller, lancer le tai chi ou une
-humeur, jouer une chorégraphie ou le dernier épisode d'un podcast, le redémarrer ou l'éteindre.
+téléphone ou un ordinateur, de chez soi ou d'ailleurs : connaître son état de santé, lui faire dire
+un message, tout de suite ou à l'heure choisie, lui faire dire la météo, l'endormir, le réveiller,
+lancer le tai chi ou une humeur, jouer une chorégraphie ou le dernier épisode d'un podcast, le
+redémarrer ou l'éteindre.
 
 Le lapin a son propre bot Telegram, que vous créez en quelques minutes. Il n'obéit qu'aux
 comptes Telegram que vous avez associés, un par un, depuis l'interface web.
@@ -65,10 +66,13 @@ ni 1, ni I, ni L, pour éviter les confusions. Un nouveau code remplace le préc
 
 ### Retirer un compte, oublier le bot
 
-- **Retirer**, à côté d'un compte : le lapin ne lui obéit plus. Le bouton demande « Confirmer ? »
-  au premier clic ; un second clic retire le compte.
-- **Oublier ce bot**, à côté du nom du bot : le jeton et tous les comptes associés sont effacés
-  (même confirmation). Pour changer de bot, oubliez l'ancien puis donnez le jeton du nouveau.
+- **Retirer**, à côté d'un compte : le lapin ne lui obéit plus, et ses
+  [messages programmés](#faire-dire-un-message-plus-tard-18) pas encore dits sont supprimés. La
+  ligne demande confirmation : « Retirer ce compte ? Ses messages programmés pas encore dits sont
+  supprimés avec lui. »
+- **Oublier ce bot**, à côté du nom du bot : le jeton et tous les comptes associés sont effacés,
+  avec leurs messages programmés pas encore dits (même confirmation). Pour changer de bot,
+  oubliez l'ancien puis donnez le jeton du nouveau.
 
 ## Les commandes
 
@@ -79,6 +83,8 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 |---|---|---|
 | `/etat` | État | Répond par son état de santé (voir plus bas). |
 | `/message texte` | Message | Fait dire un message par un lapin (voir plus bas). |
+| `/programmer demain 9h texte` | Programmer | Fait dire un message par ce lapin, plus tard (1.8, voir plus bas). |
+| `/programmes` | Programmés | Liste les messages programmés par ce compte, pour en annuler un (1.8). |
 | `/dormir` | Dormir | S'endort. |
 | `/reveiller` | Réveiller | Se réveille. |
 | `/taichi` | Tai chi | Fait son tai chi (ou la chorégraphie choisie pour le tai chi, voir [Chorégraphies](choregraphies.md)). |
@@ -268,6 +274,66 @@ ou tout de suite si le serveur a une [sonnette](messages.md#la-sonnette)).
 Si le lapin n'est pas inscrit sur un serveur, le bot répond : « Ce lapin n'est pas inscrit sur
 un serveur de messages (ligne Messages de la page Services du lapin). » Voir
 [Messages](messages.md).
+
+### Faire dire un message plus tard (1.8)
+
+`/programmer` suivi du jour, de l'heure et du texte fait dire un message par **ce lapin**, à
+l'heure dite : `/programmer demain 9h Bonjour mamie !`.
+
+- **Le jour** s'écrit comme pour la météo : « aujourd'hui », « demain », « après-demain »,
+  « samedi », « samedi prochain », « le 14 », « 14/12 », « 14 décembre », « 14 décembre 2027 ».
+- **L'heure** : « 9h », « 9 h », « 9h30 », « 9h 30 », « 9 h 30 », « 9:30 », « 21h », « midi » ;
+  « à » est accepté devant (« demain à 9h »). Le jour et l'heure viennent avant le texte, dans
+  l'ordre qu'on veut.
+- **Sans jour**, c'est la prochaine fois que vient cette heure : aujourd'hui, ou demain si elle
+  est passée. De même, **un jour de la semaine seul** déjà passé aujourd'hui est celui de la
+  semaine suivante : « lundi 9h » écrit un lundi à 10 h, c'est lundi prochain. Une date écrite
+  (« le 14 », « 14/12 », « aujourd'hui ») passée est refusée. **Sans heure** (ou sans texte), le
+  bot rappelle comment faire : « Écris /programmer, le jour, l'heure, puis le message : par
+  exemple /programmer demain 9h Bonjour mamie ! »
+
+Le bot demande ensuite le ton (« Sur quel ton ? », comme pour `/message`), puis répond « C'est
+noté : je le dirai samedi 19 décembre, 09:00. » (« C'est noté (ton enjoué) : … » pour un ton
+enjoué). Rien n'est programmé avant le choix du ton, qui vaut 10 minutes ; au-delà : « Message
+expiré, renvoie-le avec /programmer. »
+
+Les refus : « C'est déjà passé. », « Pas plus d'un an à l'avance. », « Cette date n'existe
+pas. » (un 31 avril), « Écris un message de 1 à 300 caractères. », « Tu as déjà 10 messages
+programmés qui attendent d'être dits : annules-en un avec /programmes, ou réessaie quand l'un
+d'eux sera passé. » (dix au plus par compte), « 20 messages programmés attendent déjà d'être
+dits par ce lapin : réessaie quand l'un d'eux sera passé. » (vingt au plus, d'où qu'ils
+viennent). Avant même de demander le ton : sans serveur de messages, « Ce lapin n'est pas
+inscrit sur un serveur de messages (ligne Messages de la page Services du lapin). » ; juste
+après un redémarrage, tant que le lapin n'a pas l'heure du réseau (il n'a pas de pile, son
+horloge serait fausse), « Le lapin n'a pas encore l'heure du réseau : réessaie dans une
+minute. »
+
+`/programmes` (ou le bouton Programmés) liste les messages que **ce compte** a programmés et
+que le lapin n'a pas encore dits, du plus proche au plus lointain, avec un bouton **Annuler 1**,
+**Annuler 2**… par message :
+
+```text
+Tes messages programmés :
+1. samedi 19 décembre, 09:00 : « Bonjour mamie ! »
+2. jeudi 24 décembre, 23:59 : « Joyeux Noël ! » (ton enjoué)
+```
+
+Un bouton **Annuler** répond « Message annulé : je ne le dirai pas. » ; pour un message déjà dit
+ou annulé, « Ce message n'est plus programmé (déjà dit ou annulé). » Chaque compte ne voit et
+n'annule que les siens. La ligne Messages de l'interface web les voit tous, avec leur origine
+(« Telegram : Léa »), et peut les supprimer.
+
+**La veille**, si la voix du message n'est toujours pas prête (le serveur de messages ne
+répond plus depuis la programmation), le bot prévient, une seule fois, et au plus tôt une heure
+après la programmation : « Je dois dire « Bonjour mamie ! » samedi 19 décembre, 09:00, mais sa
+voix n'est pas encore prête (le serveur de messages ne l'a pas encore faite). Si elle manque
+encore à l'heure, je ferai seulement sonner un carillon. » Si Telegram ne répond pas à ce
+moment, le bot réessaie la minute suivante.
+
+**Retirer un compte** (ou oublier le bot) supprime aussi ses messages programmés pas encore
+dits : un accès retiré ne fait plus rien dire au lapin. Le reste (lapin endormi, éteint ou sans
+Internet à l'heure dite, changement d'heure) se passe comme pour un message programmé dans
+l'interface : voir [Messages](messages.md#faire-dire-un-message-plus-tard).
 
 ### L'état de santé : /etat
 

@@ -189,9 +189,9 @@ to the browser as it is written, named `nabz-sauvegarde-YYYYMMDD-HHMM.tar.gz`. S
 - **the folders written by the services** in `/opt/nabz/donnees`, with the permissions of each
   file: the choreographies saved and their use (`nabchor/choreographies/nabchor`,
   `nabchor/etat`), the tags remembered (`nabtags/etat`), the Nostr key of the
-  [Warren](garenne.md) (`nabwarrend/etat`), the messages received, the wishes
-  synthesised and the episodes of the podcasts (often the largest). The rest of the folder (the
-  sounds and choreographies of the services) comes with nabz;
+  [Warren](garenne.md) (`nabwarrend/etat`), the messages received and the episodes of the
+  podcasts (often the largest). The rest of the folder (the sounds and choreographies of the
+  services) comes with nabz;
 - **the settings** outside the database: the key of the sessions and the password of the
   interface (`/etc/pynab/secret_key`, `/etc/pynab/nabweb-password`), the access point of nabz-wifi
   (`/etc/nabz-wifi.conf`) and the identifier of the rabbit that names it
@@ -206,7 +206,11 @@ that is a link makes the backup fail.
 **Not saved**: the volume (kept by the daemon of the mixer), the setting of the microphone
 (specific to the microphone of each rabbit, done again in two minutes on the [Micro](micro.md)
 page), the known Wi-Fi networks (kept by NetworkManager), the time zone of the system, NabBlockly
-(an application apart, with its own data), the program itself (the upgrade puts it back).
+(an application apart, with its own data), the program itself (the upgrade puts it back), the
+voices prepared in advance (`nabbirthdayd/sounds/nabbirthdayd/voices`: wishes, scheduled
+messages, phrases of the welcome), which nabz makes again from their texts, kept in the
+database. Restoring a backup made by an older version, which has them, puts them back;
+otherwise the restoration leaves those of the rabbit.
 
 ### Restoring
 

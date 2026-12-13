@@ -1,0 +1,375 @@
+//! Voices prepared in advance: what nabz (the service "voices prepared",
+//! `src/messages/prepare.rs`) and nabweb-rs (the cards that show whether a
+//! voice is ready) must name alike. No input or output here, as nabchor and
+//! nabpresence: each program reads and writes its own way.
+//!
+//! A prepared voice is a (text, tone): the message server synthesizes it
+//! once (an announcement for this rabbit only, tens of seconds), nabz keeps
+//! its mp3 in [`VOICES_DIR`] under a name derived from both. A voice is
+//! ready when its file is there: no table, no state column. A new text (or
+//! tone) gets a new file; the old one goes at the next cleaning. Every
+//! prepared voice is in this one folder: the wishes of the birthdays, the
+//! scheduled messages, the phrases of the welcome by phone.
+
+use std::path::{Path, PathBuf};
+
+use jiff::{SignedDuration, Timestamp};
+use sha2::{Digest, Sha256};
+
+/// Every prepared voice, under the data directory of the services
+/// (`/opt/nabz/donnees`). The folder of the wishes since pynab: already
+/// written by nabz (`ReadWritePaths` of nabz.service), made by the
+/// installer, never saved by nabzctl (made again from the texts).
+pub const VOICES_DIR: &str = "nabbirthdayd/sounds/nabbirthdayd/voices";
+/// The folder as nabd names its sounds (it looks into every service's).
+const RESOURCE_DIR: &str = "nabbirthdayd/voices";
+
+/// Longest text of the message server (`texte`, pynab:
+/// nabmessagesd/client.py): a message, a wish once the name is put in, a
+/// scheduled message.
+pub const MAX_TEXT: usize = 300;
+/// Scheduled messages not said yet, at most, whoever asked them (table
+/// nabmessagesd_scheduled): each one is a voice to prepare.
+pub const MAX_SCHEDULED: usize = 20;
+/// … and for one person of Telegram or Nostr (her `asked_by`), so that
+/// nobody takes every place: the card ([`ASKED_BY_WEB`]) has only the
+/// limit of all.
+pub const MAX_SCHEDULED_EACH: usize = 10;
+/// How far ahead a message may be scheduled, at most: a year (366 days,
+/// for a leap year). Later, it is more likely a mistake than a wish.
+pub const SCHEDULED_AHEAD: SignedDuration = SignedDuration::from_hours(366 * 24);
+
+/// Replaced by the name in a wish or a phrase of the welcome.
+pub const PLACEHOLDER: &str = "{prénom}";
+/// The wish said when the card leaves it empty. The voice speaks French,
+/// hence a French default.
+pub const DEFAULT_WISH: &str = "Joyeux anniversaire {prénom} !";
+
+/// How the message server says a text (field `ton`). A server that cannot
+/// vary its voice says every text in the normal tone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Tone {
+    #[default]
+    Normal,
+    /// More cheerful (`enjoue`, the French word without its accent).
+    Enjoue,
+    /// Calmer.
+    Calme,
+}
+
+impl Tone {
+    pub const ALL: [Tone; 3] = [Tone::Normal, Tone::Enjoue, Tone::Calme];
+
+    /// Its name: on the wire (`ton`), in the database (column `tone`), in
+    /// the forms and in the data of the Telegram buttons.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Tone::Normal => "normal",
+            Tone::Enjoue => "enjoue",
+            Tone::Calme => "calme",
+        }
+    }
+
+    /// The tone of this name; None for any other.
+    pub fn from_name(name: &str) -> Option<Tone> {
+        Self::ALL.into_iter().find(|tone| tone.as_str() == name)
+    }
+
+    /// Its label in the cards of nabweb-rs (an English msgid).
+    pub fn label(self) -> &'static str {
+        match self {
+            Tone::Normal => "Normal",
+            Tone::Enjoue => "Cheerful",
+            Tone::Calme => "Calm",
+        }
+    }
+
+    pub fn is_normal(self) -> bool {
+        self == Tone::Normal
+    }
+}
+
+/// The name of the voice of `text` said in `tone`: 16 hexadecimal digits,
+/// the first 8 bytes of the SHA-256 of the text, with the tone and a NUL
+/// byte before it when it is not the normal one. A wish keeps the name
+/// pynab gave it (the normal tone). No collision between tones: every text
+/// comes from the database, where a text never holds a NUL byte (a new
+/// line would not do: a message may have several lines).
+pub fn key(text: &str, tone: Tone) -> String {
+    let mut hasher = Sha256::new();
+    if !tone.is_normal() {
+        hasher.update(tone.as_str().as_bytes());
+        hasher.update(b"\0");
+    }
+    hasher.update(text.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .fold(String::with_capacity(16), |mut key, byte| {
+            key.push_str(&format!("{byte:02x}"));
+            key
+        })
+}
+
+/// The name of the file of the voice `key` ([`key`]): the cleaning of the
+/// folder knows a voice by it.
+pub fn file_name(key: &str) -> String {
+    format!("{key}.mp3")
+}
+
+/// The file of a voice in `folder` (the [`VOICES_DIR`] of the data
+/// directory).
+pub fn path(folder: &Path, text: &str, tone: Tone) -> PathBuf {
+    folder.join(file_name(&key(text, tone)))
+}
+
+/// The name nabd plays a voice by.
+pub fn resource(text: &str, tone: Tone) -> String {
+    format!("{RESOURCE_DIR}/{}", file_name(&key(text, tone)))
+}
+
+/// `template` with the name in place of every [`PLACEHOLDER`].
+pub fn fill(template: &str, name: &str) -> String {
+    template.replace(PLACEHOLDER, name)
+}
+
+/// The text said before the birthday song: the wish of the card (trimmed),
+/// or [`DEFAULT_WISH`] if it is empty, with the name.
+pub fn wish_text(name: &str, wish: &str) -> String {
+    let wish = wish.trim();
+    fill(if wish.is_empty() { DEFAULT_WISH } else { wish }, name)
+}
+
+/// From when the person who scheduled a message at `at` is warned that its
+/// voice is not ready: the day before, but never in the first hour after
+/// asking (the server needs a moment). Both come from the database: at the
+/// edges of the time range (a row written by hand), the result stops there
+/// instead of panicking.
+pub fn warning_from(at: Timestamp, created_at: Timestamp) -> Timestamp {
+    let day_before = at
+        .checked_sub(SignedDuration::from_hours(24))
+        .unwrap_or(Timestamp::MIN);
+    let hour_after = created_at
+        .checked_add(SignedDuration::from_hours(1))
+        .unwrap_or(Timestamp::MAX);
+    day_before.max(hour_after)
+}
+
+/// Who asked a scheduled message (column `asked_by`, checked by the
+/// migration 0009): the card Messages of nabweb-rs…
+pub const ASKED_BY_WEB: &str = "web";
+/// … a Telegram account (its chat id follows)…
+pub const ASKED_BY_TELEGRAM: &str = "telegram:";
+/// … a person of the warren row (her public key in hexadecimal follows).
+pub const ASKED_BY_NOSTR: &str = "nostr:";
+
+/// The first statement of the transaction that schedules a message: no
+/// other may count or add until it ends (two adds at the same instant
+/// would both see a place left), as nabweb-rs adds a phone or a phrase.
+pub const SCHEDULE_LOCK: &str = "LOCK TABLE nabmessagesd_scheduled IN SHARE ROW EXCLUSIVE MODE";
+/// Then the one that adds it, if there is room: $1 text, $2 tone, $3 at,
+/// $4 asked_by, $5 [`MAX_SCHEDULED`], $6 [`own_limit`] (bigint). Its one
+/// row: the messages waiting before (bigint), the id added (NULL if
+/// none); [`scheduled`] reads it.
+pub const SCHEDULE: &str = "WITH waiting AS (\
+     SELECT count(*) AS total, count(*) FILTER (WHERE asked_by = $4) AS own \
+     FROM nabmessagesd_scheduled WHERE NOT said), \
+     added AS (\
+     INSERT INTO nabmessagesd_scheduled (text, tone, at, asked_by) \
+     SELECT $1, $2, $3, $4 FROM waiting WHERE total < $5 AND own < $6 \
+     RETURNING id) \
+     SELECT waiting.total, (SELECT id FROM added) FROM waiting";
+
+/// The messages `asked_by` may have waiting: [`MAX_SCHEDULED_EACH`], or
+/// [`MAX_SCHEDULED`] for the card.
+pub fn own_limit(asked_by: &str) -> usize {
+    if asked_by == ASKED_BY_WEB {
+        MAX_SCHEDULED
+    } else {
+        MAX_SCHEDULED_EACH
+    }
+}
+
+/// What [`SCHEDULE`] did, from its row: the id added, or why not (with
+/// `total` messages waiting before).
+pub fn scheduled(total: i64, added: Option<i32>) -> Result<i32, Refusal> {
+    match added {
+        Some(id) => Ok(id),
+        None if usize::try_from(total).is_ok_and(|total| total >= MAX_SCHEDULED) => {
+            Err(Refusal::Full)
+        }
+        None => Err(Refusal::FullForYou),
+    }
+}
+
+/// Why a message is not scheduled: the same reasons in the card of
+/// nabweb-rs and in the commands of nabz, the two that write the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The rabbit is not enrolled on a message server: no voice to say it.
+    NoVoiceServer,
+    /// Empty, longer than [`MAX_TEXT`] characters, or holding a NUL.
+    BadText,
+    /// Its time has passed.
+    Past,
+    /// Further ahead than [`SCHEDULED_AHEAD`].
+    TooFar,
+    /// [`MAX_SCHEDULED`] messages wait already ([`SCHEDULE`]).
+    Full,
+    /// [`MAX_SCHEDULED_EACH`] messages of this person wait already.
+    FullForYou,
+}
+
+/// The text to schedule (trimmed), if `text` may be said at `at`, `now`.
+/// A NUL character is refused with the text: PostgreSQL stores none, and
+/// [`key`] relies on it.
+pub fn schedulable(text: &str, at: Timestamp, now: Timestamp) -> Result<&str, Refusal> {
+    let text = text.trim();
+    if !(1..=MAX_TEXT).contains(&text.chars().count()) || text.contains('\0') {
+        return Err(Refusal::BadText);
+    }
+    if at <= now {
+        return Err(Refusal::Past);
+    }
+    if at > now + SCHEDULED_AHEAD {
+        return Err(Refusal::TooFar);
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_name_as_the_python_version() {
+        // hashlib.sha256("Joyeux anniversaire Élise !".encode()).hexdigest()[:16]
+        assert_eq!(
+            key("Joyeux anniversaire Élise !", Tone::Normal),
+            "aa082c56eabbd094"
+        );
+    }
+
+    #[test]
+    fn the_tone_changes_the_name() {
+        let names: Vec<String> = Tone::ALL.iter().map(|tone| key("Coucou", *tone)).collect();
+        assert_ne!(names[0], names[1]);
+        assert_ne!(names[1], names[2]);
+        assert_ne!(names[0], names[2]);
+        // A text of several lines that starts with the name of a tone is
+        // not that tone.
+        assert_ne!(
+            key("Coucou", Tone::Enjoue),
+            key("enjoue\nCoucou", Tone::Normal)
+        );
+        for name in names {
+            assert_eq!(name.len(), 16);
+            assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        }
+    }
+
+    #[test]
+    fn file_and_resource() {
+        let folder = Path::new(VOICES_DIR);
+        assert_eq!(
+            path(folder, "Joyeux anniversaire Élise !", Tone::Normal),
+            folder.join("aa082c56eabbd094.mp3")
+        );
+        assert_eq!(
+            resource("Joyeux anniversaire Élise !", Tone::Normal),
+            "nabbirthdayd/voices/aa082c56eabbd094.mp3"
+        );
+        assert_eq!(file_name("aa082c56eabbd094"), "aa082c56eabbd094.mp3");
+        // nabd finds `<service>/<rest>` in `<service>/sounds/<service>/<rest>`.
+        assert_eq!(
+            format!("nabbirthdayd/sounds/{RESOURCE_DIR}"),
+            VOICES_DIR,
+            "the resource and the folder name the same place"
+        );
+    }
+
+    #[test]
+    fn default_and_custom_wishes() {
+        assert_eq!(wish_text("Léa", ""), "Joyeux anniversaire Léa !");
+        assert_eq!(wish_text("Léa", "  "), "Joyeux anniversaire Léa !");
+        assert_eq!(wish_text("Léa", " Bravo {prénom} "), "Bravo Léa");
+        assert_eq!(
+            wish_text("Tom", "Bravo {prénom}, {prénom} !"),
+            "Bravo Tom, Tom !"
+        );
+        assert_eq!(wish_text("Tom", "Hourra !"), "Hourra !");
+        assert_eq!(fill("Te revoilà, {prénom} !", "Léa"), "Te revoilà, Léa !");
+    }
+
+    #[test]
+    fn tone_names() {
+        for tone in Tone::ALL {
+            assert_eq!(Tone::from_name(tone.as_str()), Some(tone));
+        }
+        assert_eq!(Tone::from_name("Enjoue"), None);
+        assert_eq!(Tone::from_name("enjoué"), None);
+        assert_eq!(Tone::from_name(""), None);
+        assert_eq!(Tone::default(), Tone::Normal);
+    }
+
+    #[test]
+    fn warned_the_day_before_but_not_at_once() -> Result<(), jiff::Error> {
+        let at: Timestamp = "2026-12-14T08:00:00Z".parse()?;
+        // Scheduled a week before: warned 24 hours before.
+        let early: Timestamp = "2026-12-07T08:00:00Z".parse()?;
+        assert_eq!(warning_from(at, early), "2026-12-13T08:00:00Z".parse()?);
+        // Scheduled two hours before: warned one hour after asking.
+        let late: Timestamp = "2026-12-14T06:00:00Z".parse()?;
+        assert_eq!(warning_from(at, late), "2026-12-14T07:00:00Z".parse()?);
+        // At the edges of the range: no panic.
+        assert_eq!(
+            warning_from(Timestamp::MIN, early),
+            early + SignedDuration::from_hours(1)
+        );
+        assert_eq!(warning_from(at, Timestamp::MAX), Timestamp::MAX);
+        Ok(())
+    }
+
+    #[test]
+    fn full_for_all_or_for_one() {
+        assert_eq!(scheduled(3, Some(7)), Ok(7));
+        assert_eq!(scheduled(MAX_SCHEDULED as i64, None), Err(Refusal::Full));
+        assert_eq!(scheduled(12, None), Err(Refusal::FullForYou));
+        assert_eq!(own_limit(ASKED_BY_WEB), MAX_SCHEDULED);
+        assert_eq!(own_limit("telegram:42"), MAX_SCHEDULED_EACH);
+        const { assert!(MAX_SCHEDULED_EACH < MAX_SCHEDULED) };
+    }
+
+    #[test]
+    fn schedule_in_the_past_refused() -> Result<(), jiff::Error> {
+        let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
+        let soon = now + SignedDuration::from_mins(1);
+        assert_eq!(schedulable(" Coucou ", soon, now), Ok("Coucou"));
+        assert_eq!(schedulable("Coucou", now, now), Err(Refusal::Past));
+        assert_eq!(
+            schedulable("Coucou", now - SignedDuration::from_secs(1), now),
+            Err(Refusal::Past)
+        );
+        assert_eq!(
+            schedulable("Coucou", now + SCHEDULED_AHEAD, now),
+            Ok("Coucou")
+        );
+        assert_eq!(
+            schedulable(
+                "Coucou",
+                now + SCHEDULED_AHEAD + SignedDuration::from_secs(1),
+                now
+            ),
+            Err(Refusal::TooFar)
+        );
+        assert_eq!(schedulable("  ", soon, now), Err(Refusal::BadText));
+        assert_eq!(schedulable("a\0b", soon, now), Err(Refusal::BadText));
+        // MAX_TEXT characters, not bytes.
+        let longest = "é".repeat(MAX_TEXT);
+        assert_eq!(schedulable(&longest, soon, now), Ok(longest.as_str()));
+        let longer = "é".repeat(MAX_TEXT + 1);
+        assert_eq!(schedulable(&longer, soon, now), Err(Refusal::BadText));
+        Ok(())
+    }
+}

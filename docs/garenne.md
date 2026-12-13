@@ -76,6 +76,13 @@ encore l'ancien format NIP-04, pris en charge lui aussi). Dès qu'une personne e
 lapin publie un profil (son nom, « Nabaztag (nabz) », sans image) et la liste de ses relais :
 l'application le trouve et affiche son nom.
 
+Autorisez la clé **avant** que la personne écrive : un message envoyé avant son autorisation est
+ignoré (à une minute près, l'écart des horloges) ; il suffit de le renvoyer.
+
+**Retirer** une personne (« Retirer cette personne ? Ses messages programmés pas encore dits sont
+supprimés avec elle. ») lui coupe l'accès : le lapin ne lit plus ses messages, et ses messages
+programmés (`/programmer`) qui n'ont pas encore été dits sont supprimés.
+
 Damus envoie ses messages NIP-04 **à ses propres relais** : le lapin doit en avoir au moins un en
 commun avec la personne (`wss://nos.lol` est dans les relais par défaut des deux). Les applications
 NIP-17 récentes écrivent aux relais de messages que le lapin publie (NIP-17, kind 10050).
@@ -100,12 +107,18 @@ Ce que le lapin fait d'un message :
 | `/podcast` | Le dernier épisode d'un podcast (ligne Podcasts), de même au choix. |
 | `/radio` | Une des radios des [tags NFC](tags-nfc.md), de même au choix (`/radio fip`). |
 | `/message texte` | Un message vocal pour un lapin (ligne Messages) : le lapin demande quel lapin le dira, puis sur quel ton ; `/message` seul demande d'abord le texte. |
+| `/programmer demain 9h texte` | Un message que ce lapin dira plus tard, au jour et à l'heure dits ; il demande le ton (1.8, comme sur [Telegram](telegram.md#faire-dire-un-message-plus-tard-18)). |
+| `/programmes` | Les messages que la personne a programmés et pas encore dits, numérotés : « Réponds par son numéro pour l'annuler. » (1.8). |
 | `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin, le redémarrer, l'éteindre. |
 | Une autre commande (`/xyz`) | « Je ne connais pas cette commande », avec un rappel de `/aide`. Elle n'est pas lue à voix haute. |
 | Tout autre texte | Un clin d'œil rose ; puis le texte est lu à voix haute si **Les lire à voix haute** est coché (coupé à 280 caractères). Au premier texte de chaque personne depuis le démarrage du lapin, il répond « Je le dis à voix haute. /aide pour mes commandes. » (ou « Clin d'œil ! /aide pour mes commandes. » s'il ne le lit pas) ; ensuite, pas de réponse, sauf si le texte ne peut pas être lu (voir plus bas). |
 
 Quand le lapin propose un choix, il envoie une liste numérotée : la personne **répond par le
 numéro** (« 2 »), dans les dix minutes, une fois (le choix fait, un nombre redevient un texte).
+La liste de `/programmes` aussi : « 2 » annule le deuxième message (« Message annulé : je ne le
+dirai pas. »), et un autre numéro ensuite est un texte ; pour en annuler un autre, renvoyez
+`/programmes`. Chaque personne ne voit et n'annule que ses messages ; la ligne Messages de
+l'interface web les voit tous (« Nostr : Léa »).
 Pour **redémarrer ou éteindre**, il demande de **répondre OUI dans les deux minutes** ; seule la
 personne qui a demandé peut confirmer, « non » annule, et tout autre texte reçoit « Réponds OUI
 ou NON. ». Ces conversations restent dans la mémoire du lapin, jamais en base : un lapin
@@ -121,15 +134,34 @@ Les réponses sont en français, comme les commandes ; seule la météo d'ailleu
 La lecture passe par le serveur de messages de la ligne [Messages](messages.md) : le lapin doit
 y être inscrit, et le texte va à ce serveur pour être dit. Les messages d'une personne qui n'est
 pas dans la liste sont ignorés, de même qu'un message de plus de dix minutes, ou écrit avant le
-démarrage du service : un lapin rallumé ne répète pas ce qu'il a déjà dit. Une personne peut
-envoyer six messages par minute, et reçoit dix réponses par minute au plus. Elle peut faire dire
-cinq textes par heure, en comptant les textes lus, la météo d'ailleurs dite et les messages
-vocaux (`/message`) ; au-delà : « Trop de messages vocaux pour l'instant, réessaie plus tard. »
-Les textes sont lus l'un après l'autre, avec ceux de [MQTT](mqtt.md) et la météo d'ailleurs :
-quatre au plus attendent leur tour (au-delà : « Le lapin en dit déjà d'autres : réessaie dans un
-moment. »), et un texte qui attend depuis plus de dix minutes n'est plus lu. Mêmes règles pour
-les messages NIP-04 (Damus) ; ceux des autres sont écartés dès leur arrivée, sans calcul. Ni les
-messages ni les réponses ne sont écrits dans les journaux.
+démarrage du service (un lapin rallumé ne répète pas ce qu'il a déjà dit) ou avant l'autorisation
+de la personne. Une personne peut envoyer six messages par minute, et reçoit dix réponses par
+minute au plus. Elle peut faire dire cinq textes par heure, en comptant les textes lus, la météo
+d'ailleurs dite, les messages vocaux (`/message`) et les messages programmés (`/programmer`) ;
+au-delà : « Trop de messages vocaux pour l'instant, réessaie plus tard. » Les textes sont lus
+l'un après l'autre, avec ceux de [MQTT](mqtt.md) et la météo d'ailleurs : quatre au plus
+attendent leur tour (au-delà : « Le lapin en dit déjà d'autres : réessaie dans un moment. »), et
+un texte qui attend depuis plus de dix minutes n'est plus lu. Mêmes règles pour les messages
+NIP-04 (Damus) ; ceux des autres sont écartés dès leur arrivée, sans calcul. Ni les messages ni
+les réponses ne sont écrits dans les journaux.
+
+Les messages programmés (`/programmer`) attendent sur le lapin : dix au plus par personne
+(« Tu as déjà 10 messages programmés qui attendent d'être dits : annules-en un avec
+/programmes, ou réessaie quand l'un d'eux sera passé. »), vingt au plus d'où qu'ils viennent,
+et le lapin prépare leurs voix à son rythme. La veille d'un message programmé dont la voix n'est
+toujours pas prête, le lapin prévient la personne, une fois, comme sur
+[Telegram](telegram.md#faire-dire-un-message-plus-tard-18) ; si sa réponse ne peut pas partir à
+ce moment (trop de réponses cette heure-là), il réessaie plus tard.
+
+Le message NIP-17 d'une personne qui n'est pas dans la liste laisse une ligne dans le journal de
+nabz (`journalctl -u nabz | grep "unknown sender"`) : « people: message ignored: unknown sender »,
+avec le début de sa clé (`sender=npub1qpzry9x`, douze caractères : de quoi la reconnaître dans
+son application avant de l'autoriser, pas sa clé entière). La clé n'est écrite qu'une fois
+vérifiée la signature de son message : personne ne peut y faire paraître la clé d'un autre.
+Chaque clé est nommée une fois par dix minutes au plus, huit clés au plus dans ces dix minutes ;
+`others` compte les messages d'inconnus ignorés depuis la ligne précédente. Jamais le texte.
+Un message NIP-04 (Damus) d'une personne qui n'est pas dans la liste n'arrive pas jusque-là :
+écarté dès son arrivée, il ne laisse aucune ligne.
 
 ## Les relais
 

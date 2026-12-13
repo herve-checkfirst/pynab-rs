@@ -9,25 +9,25 @@
 //! help, as in 1.6.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
 use std::hash::Hash;
 
 use jiff::{SignedDuration, Timestamp};
+use nabvoices::{MAX_TEXT, Refusal, Tone};
 
+use super::when::{self, Read};
 use super::world::Said;
 use super::{
     Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, PENDING_VALIDITY, Parsed, Power,
     Recipient, Reply, World,
 };
 use crate::actions;
-use crate::voice::Tone;
 
-/// Longest message of the message server (messages.longueur_max).
-pub const MESSAGE_MAX_LENGTH: usize = 300;
 /// A packet for nabd is played within this many minutes, or never.
 const EXPIRATION_MINUTES: i64 = 2;
 /// On Nostr, a person has this many texts said an hour (texts said aloud,
-/// forecasts said, voice messages, together): the voice server has its
-/// own limits, shared by every rabbit.
+/// forecasts said, voice messages, scheduled messages, together): the
+/// voice server has its own limits, shared by every rabbit.
 pub const VOICE_PER_HOUR: usize = 5;
 const VOICE_WINDOW: SignedDuration = SignedDuration::from_hours(1);
 /// Too many texts said for this person.
@@ -42,16 +42,35 @@ enum Conversation {
         text: String,
         valid_until: Timestamp,
     },
-    /// The recipient is chosen (None: every rabbit); the tone sends it.
+    /// What the message becomes is decided; the tone sends or schedules it.
     ChoosingTone {
         text: String,
-        rabbit_ids: Option<Vec<i64>>,
+        then: Then,
         valid_until: Timestamp,
     },
     Confirming {
         power: Power,
         valid_until: Timestamp,
     },
+}
+
+/// What a message becomes once its tone is chosen.
+#[derive(Debug, Clone, PartialEq)]
+enum Then {
+    /// Sent to these rabbits of the message server (None: every one).
+    Send(Option<Vec<i64>>),
+    /// Said by this rabbit at this time (`/programmer`).
+    Schedule(Timestamp),
+}
+
+impl Then {
+    /// The command that asked it (to send it again).
+    fn command(&self) -> Command {
+        match self {
+            Then::Send(_) => Command::Message,
+            Then::Schedule(_) => Command::Schedule,
+        }
+    }
 }
 
 /// The choices of the last list shown to a person (Nostr: answered by
@@ -97,7 +116,7 @@ fn yes_or_no(text: &str) -> Option<bool> {
     }
 }
 
-impl<K: Eq + Hash + Clone> Desk<K> {
+impl<K: Eq + Hash + Clone + Display> Desk<K> {
     pub fn new(channel: Channel) -> Desk<K> {
         Desk {
             channel,
@@ -170,17 +189,12 @@ impl<K: Eq + Hash + Clone> Desk<K> {
             Input::Action(action) => self.act(world, person, admin, action).await,
         }?;
         // On Nostr, the numbers of a list stand for its choices for a while.
-        if self.channel == Channel::Nostr
-            && let Choices::List(rows) = &reply.choices
-        {
+        let actions = reply.choices.actions();
+        if self.channel == Channel::Nostr && !actions.is_empty() {
             self.offers.insert(
                 person.clone(),
                 Offer {
-                    actions: rows
-                        .iter()
-                        .flatten()
-                        .map(|choice| choice.action.clone())
-                        .collect(),
+                    actions,
                     valid_until: world.now() + PENDING_VALIDITY,
                 },
             );
@@ -302,11 +316,12 @@ impl<K: Eq + Hash + Clone> Desk<K> {
                 self.run(world, person, admin, *command, "").await
             }
             Action::Recipient(recipient) => self.choose_tone(world, person, *recipient).await,
-            Action::Tone(tone) => self.send_voice_message(world, person, *tone).await,
+            Action::Tone(tone) => self.tone_chosen(world, person, *tone).await,
             Action::Confirm(answer) => self.confirm_power(world, person, admin, *answer).await,
             Action::Dance(name) => dance(world, name).await,
             Action::Podcast(feed) => podcast(world, *feed).await,
             Action::Radio(uid) => radio(world, uid).await,
+            Action::Unschedule(id) => self.unschedule(world, person, *id).await,
         })
     }
 
@@ -327,6 +342,11 @@ impl<K: Eq + Hash + Clone> Desk<K> {
                 Reply::text("Écris ton message :")
             }
             Command::Message => self.choose_recipient(world, person, argument).await,
+            Command::Schedule => self.schedule(world, person, argument).await,
+            Command::ListScheduled => match world.scheduled(&self.asked_by(person)).await {
+                Ok(messages) => super::scheduled_list(&messages, &world.zone()),
+                Err(why) => Reply::text(why),
+            },
             Command::Ears => match super::ears(argument) {
                 Some((left, right)) => match world.move_ears(left, right) {
                     Ok(()) => Reply::text("Les oreilles bougent. 🐰"),
@@ -510,10 +530,8 @@ impl<K: Eq + Hash + Clone> Desk<K> {
                 .insert(person.clone(), Conversation::Writing);
             return Reply::text("Écris ton message (du texte) :");
         }
-        if text.chars().count() > MESSAGE_MAX_LENGTH {
-            return Reply::text(format!(
-                "Message trop long ({MESSAGE_MAX_LENGTH} caractères au plus)."
-            ));
+        if text.chars().count() > MAX_TEXT {
+            return Reply::text(super::refused(Refusal::BadText));
         }
         if !self.voice_left(person, world.now()) {
             return Reply::text(TOO_MUCH_VOICE);
@@ -554,14 +572,19 @@ impl<K: Eq + Hash + Clone> Desk<K> {
             Some(Conversation::ChoosingRecipient { text, valid_until }) if now <= valid_until => {
                 text
             }
-            _ => return message_expired(),
+            _ => return message_expired(Command::Message),
         };
         // The tone waits as long as the recipient did.
+        self.ask_tone(person, text, Then::Send(rabbit_ids), now)
+    }
+
+    /// Keeps the message and what it becomes, and asks its tone.
+    fn ask_tone(&mut self, person: &K, text: String, then: Then, now: Timestamp) -> Reply {
         self.conversations.insert(
             person.clone(),
             Conversation::ChoosingTone {
                 text,
-                rabbit_ids,
+                then,
                 valid_until: now + PENDING_VALIDITY,
             },
         );
@@ -571,7 +594,40 @@ impl<K: Eq + Hash + Clone> Desk<K> {
         )
     }
 
-    async fn send_voice_message<W: World>(
+    /// Who scheduled a message, in the table (`telegram:<chat>`,
+    /// `nostr:<public key>`).
+    fn asked_by(&self, person: &K) -> String {
+        format!("{}{person}", self.channel.asked_by_prefix())
+    }
+
+    /// `/programmer demain 9h texte`: reads the day and the hour, refuses
+    /// at once what cannot be scheduled (before the time of the network,
+    /// without a message server, beyond the texts of the hour on Nostr),
+    /// then asks the tone.
+    async fn schedule<W: World>(&mut self, world: &mut W, person: &K, argument: &str) -> Reply {
+        if !world.clock_set() {
+            return Reply::text(super::CLOCK_NOT_SET);
+        }
+        if !world.voice_enrolled().await {
+            return Reply::text(super::refused(Refusal::NoVoiceServer));
+        }
+        let now = world.now();
+        if !self.voice_left(person, now) {
+            return Reply::text(TOO_MUCH_VOICE);
+        }
+        let (at, text) = match when::read(argument, now, &world.zone()) {
+            Read::At(at, text) => (at, text),
+            Read::Impossible => return Reply::text("Cette date n'existe pas."),
+            Read::Usage => return Reply::text(super::SCHEDULE_USAGE),
+        };
+        match nabvoices::schedulable(text, at, now) {
+            Ok(text) => self.ask_tone(person, text.to_owned(), Then::Schedule(at), now),
+            Err(refusal) => Reply::text(super::refused(refusal)),
+        }
+    }
+
+    /// The tone is chosen: the message is sent, or scheduled.
+    async fn tone_chosen<W: World>(
         &mut self,
         world: &mut W,
         person: &K,
@@ -582,19 +638,64 @@ impl<K: Eq + Hash + Clone> Desk<K> {
             return Reply::text("Message annulé.");
         };
         let now = world.now();
-        let (text, rabbit_ids) = match state {
+        let (text, then) = match state {
             Some(Conversation::ChoosingTone {
                 text,
-                rabbit_ids,
+                then,
                 valid_until,
-            }) if now <= valid_until => (text, rabbit_ids),
-            _ => return message_expired(),
+            }) if now <= valid_until => (text, then),
+            Some(Conversation::ChoosingTone { then, .. }) => {
+                return message_expired(then.command());
+            }
+            _ => return message_expired(Command::Message),
         };
+        match then {
+            Then::Send(rabbit_ids) => {
+                self.send_voice_message(world, person, &text, rabbit_ids, tone)
+                    .await
+            }
+            Then::Schedule(at) => {
+                let asked_by = self.asked_by(person);
+                Reply::text(match world.schedule(&text, tone, at, &asked_by).await {
+                    Ok(()) => {
+                        // Its voice is a request to the server, as a text said.
+                        self.voice_spent(person, now);
+                        format!(
+                            "C'est noté{} : je le dirai {}.",
+                            super::tone_mention(tone),
+                            when::written(at, &world.zone())
+                        )
+                    }
+                    Err(why) => why,
+                })
+            }
+        }
+    }
+
+    /// Cancels a scheduled message of `person` (a button of `/programmes`
+    /// on Telegram, its number on Nostr): never another person's.
+    async fn unschedule<W: World>(&mut self, world: &mut W, person: &K, id: i32) -> Reply {
+        Reply::text(match world.unschedule(id, &self.asked_by(person)).await {
+            Ok(true) => "Message annulé : je ne le dirai pas.".to_owned(),
+            Ok(false) => "Ce message n'est plus programmé (déjà dit ou annulé).".to_owned(),
+            Err(why) => why,
+        })
+    }
+
+    async fn send_voice_message<W: World>(
+        &mut self,
+        world: &mut W,
+        person: &K,
+        text: &str,
+        rabbit_ids: Option<Vec<i64>>,
+        tone: Tone,
+    ) -> Reply {
+        let now = world.now();
         if !self.voice_left(person, now) {
             return Reply::text(TOO_MUCH_VOICE);
         }
         Reply::text(
-            match world.send_voice_message(&text, rabbit_ids, tone).await {
+            match world.send_voice_message(text, rabbit_ids, tone).await {
                 Ok(()) => {
                     self.voice_spent(person, now);
                     format!(
@@ -612,8 +713,13 @@ fn expiration<W: World>(world: &W) -> String {
     crate::services::expires_after(world.now(), EXPIRATION_MINUTES)
 }
 
-fn message_expired() -> Reply {
-    Reply::text("Message expiré, renvoie-le avec /message.")
+/// The message waited too long for its recipient or its tone: `command`
+/// sends it again.
+fn message_expired(command: Command) -> Reply {
+    Reply::text(format!(
+        "Message expiré, renvoie-le avec /{}.",
+        command.name()
+    ))
 }
 
 /// The choice an argument names: its number in the list (from 1), its

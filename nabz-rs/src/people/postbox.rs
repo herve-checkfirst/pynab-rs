@@ -78,9 +78,10 @@ impl Postbox {
         }
     }
 
-    /// The people of the row from now on; what the relays told of those
-    /// kept is kept.
-    pub fn set_people(&mut self, people: BTreeMap<PublicKey, Person>) {
+    /// The people of the row from `now` (s) on; what the relays told of
+    /// those kept is kept. The messages a new person wrote before are not
+    /// taken ([`Inbox::set_people`]).
+    pub fn set_people(&mut self, people: BTreeMap<PublicKey, Person>, now: u64) {
         self.people.retain(|key, _| people.contains_key(key));
         for (key, person) in &people {
             self.people
@@ -93,7 +94,13 @@ impl Postbox {
                 });
         }
         self.answers.retain(|key, _| people.contains_key(key));
-        self.inbox.set_people(people.into_keys().collect());
+        self.inbox.set_people(people.into_keys().collect(), now);
+    }
+
+    /// The author of the message just refused as a stranger's, once (for
+    /// the log).
+    pub fn take_stranger(&mut self) -> Option<PublicKey> {
+        self.inbox.take_stranger()
     }
 
     /// The people allowed, as they change (for the `Admit` of the client).
@@ -273,7 +280,7 @@ mod tests {
         let keys = Keys::generate();
         let me = keys.public_key();
         let mut postbox = Postbox::new(keys, NOW, Budget::default());
-        postbox.set_people(BTreeMap::from([(lea.public_key(), person(false))]));
+        postbox.set_people(BTreeMap::from([(lea.public_key(), person(false))]), NOW);
         (postbox, me)
     }
 
@@ -306,6 +313,9 @@ mod tests {
         assert_eq!(postbox.received(&hello, NOW + 2), Err(Refusal::Seen));
         let stranger = wrap(&eve, &me, "Ouvre-toi", NOW)?;
         assert_eq!(postbox.received(&stranger, NOW + 1), Err(Refusal::Stranger));
+        // Named once, for the log.
+        assert_eq!(postbox.take_stranger(), Some(eve.public_key()));
+        assert_eq!(postbox.take_stranger(), None);
         // Written before the service started: not taken again.
         let old = wrap(&lea, &me, "Hier", NOW - 3600)?;
         assert_eq!(postbox.received(&old, NOW + 1), Err(Refusal::Stale));
@@ -334,7 +344,7 @@ mod tests {
         let stranger = nip04_message(&eve, &me, "Ouvre-toi", NOW)?;
         assert_eq!(postbox.received(&stranger, NOW + 1), Err(Refusal::Stranger));
         // Nobody allowed any more: nothing asked of the relays.
-        postbox.set_people(BTreeMap::new());
+        postbox.set_people(BTreeMap::new(), NOW);
         assert!(postbox.subscriptions().is_empty());
         Ok(())
     }
@@ -427,10 +437,10 @@ mod tests {
         let stranger = relays_event(&eve, &["wss://eve.example.org"], NOW)?;
         assert_eq!(postbox.received(&stranger, NOW), Err(Refusal::Stranger));
         // Kept while Léa stays; gone with her.
-        postbox.set_people(BTreeMap::from([(lea.public_key(), person(true))]));
+        postbox.set_people(BTreeMap::from([(lea.public_key(), person(true))]), NOW);
         assert!(postbox.is_admin(&lea.public_key()));
         assert_eq!(postbox.relays(&rabbit).len(), 2);
-        postbox.set_people(BTreeMap::new());
+        postbox.set_people(BTreeMap::new(), NOW);
         assert_eq!(postbox.relays(&rabbit), rabbit);
         Ok(())
     }
@@ -441,10 +451,13 @@ mod tests {
     fn answer_on_the_relays_of_its_person() -> anyhow::Result<()> {
         let (lea, tom) = (Keys::generate(), Keys::generate());
         let (mut postbox, _) = postbox(&lea);
-        postbox.set_people(BTreeMap::from([
-            (lea.public_key(), person(false)),
-            (tom.public_key(), person(false)),
-        ]));
+        postbox.set_people(
+            BTreeMap::from([
+                (lea.public_key(), person(false)),
+                (tom.public_key(), person(false)),
+            ]),
+            NOW,
+        );
         let rabbit = [url("wss://nos.lol")];
         assert_eq!(postbox.relays_for(&lea.public_key(), &rabbit), rabbit);
         let list = relays_event(&lea, &["wss://inbox.example.org"], NOW - 10)?;
@@ -473,6 +486,7 @@ mod tests {
                 .iter()
                 .map(|keys| (keys.public_key(), person(false)))
                 .collect(),
+            NOW,
         );
         for (index, keys) in people.iter().enumerate() {
             let a = format!("wss://a{index}.example.org");
@@ -498,10 +512,10 @@ mod tests {
         let keys = Keys::generate();
         let me = keys.public_key();
         let mut postbox = Postbox::new(keys, NOW, budget.clone());
-        postbox.set_people(BTreeMap::from([(
-            Keys::generate().public_key(),
-            person(false),
-        )]));
+        postbox.set_people(
+            BTreeMap::from([(Keys::generate().public_key(), person(false))]),
+            NOW,
+        );
         let at = NOW + 60;
         for index in 0..300 {
             let wrap = wrap(&Keys::generate(), &me, &index.to_string(), at)?;
@@ -512,8 +526,9 @@ mod tests {
         Ok(())
     }
 
-    /// A stranger's letter costs the wrap (its signature and decryption),
-    /// never the seal; nothing at all while nobody is allowed.
+    /// A stranger's letter costs the wrap (its signature and decryption)
+    /// and the signature of its seal (to name her in the log), never the
+    /// decryption of her message; nothing at all while nobody is allowed.
     #[test]
     fn stranger_costs_little() -> anyhow::Result<()> {
         let budget = Budget::default();
@@ -524,12 +539,12 @@ mod tests {
         let full = budget.left();
         assert_eq!(postbox.received(&wrap, NOW), Err(Refusal::Stranger));
         assert_eq!(budget.left(), full);
-        postbox.set_people(BTreeMap::from([(
-            Keys::generate().public_key(),
-            person(false),
-        )]));
+        postbox.set_people(
+            BTreeMap::from([(Keys::generate().public_key(), person(false))]),
+            NOW,
+        );
         assert_eq!(postbox.received(&wrap, NOW), Err(Refusal::Stranger));
-        assert_eq!(budget.left(), full - 2);
+        assert_eq!(budget.left(), full - 3);
         Ok(())
     }
 

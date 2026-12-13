@@ -7,6 +7,42 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.8.0
+
+**The rabbit speaks at the chosen time.** It says a message scheduled in advance, welcomes each
+person with a phrase when they come back, and prepares all its voices quietly, in advance, so it
+no longer needs the server when it speaks.
+
+- **Voices prepared in advance**: the birthday wishes, the scheduled messages and the phrases of
+  the welcome go through a single maker, which asks the message server for one voice at a time,
+  at most 10 an hour and 30 a day (half of what the server grants, the rest for the texts said
+  at once), and tries again later if the server is unavailable. The voices stay on the SD card,
+  outside the backups of `nabzctl backup`: the rabbit makes them again from their texts. The
+  Birthdays row shows "Wish ready", "voice in preparation…" or "no message server". See
+  [Birthdays](anniversaires.md#the-wish) and [nabzctl](nabzctl.md#backing-up).
+- **Scheduled message**: the Messages row has a section "Have this rabbit say it later" (date,
+  time, tone, text, then **Schedule**), with the list of the messages waiting, their origin and
+  the state of their voice. On Telegram and over Nostr,
+  `/programmer demain 9h Bonjour mamie !` asks for the tone, then `/programmes` lists those of
+  the person and cancels them. Twenty at most wait, a year ahead at most. If the voice is not
+  ready at the time, the rabbit rings a chime and moves its ears and lights; the day before, the
+  list and the messaging warn. A sleeping rabbit says it when it wakes up, the same day; a rabbit
+  restarted without the Internet says nothing before it has the time again. See
+  [Messages](messages.md#having-a-message-said-later) and
+  [Telegram](telegram.md#having-a-message-said-later-18).
+- **Spoken welcome**: after the gesture, the rabbit can say a phrase ("Te revoilà, Léa !",
+  Welcome back): a box per person, their phrases and phrases for everyone (three offered), with
+  `{prénom}` (first name). The rabbit draws a phrase whose voice is ready, never the same one
+  twice in a row. The message server never knows when someone comes home: the voices are made
+  when the phrases change, and a return asks nothing of it. See
+  [Welcome](accueil.md#saying-a-phrase).
+- **Warren**: a Nostr message sent before the person was allowed is ignored (within a minute):
+  sending it again is enough. The NIP-17 message of a person who is not in the list leaves a
+  line "people: message ignored: unknown sender" in the log, with the start of their key, once
+  every ten minutes at most. See [Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit).
+- **Installation**: no new SD card image; the 1.5.0 image is the base, then "Upgrade" brings
+  1.8.0. See [Installation](installation.md#downloading-the-image).
+
 ## 1.7.0
 
 **The rabbit answers.** The people of the Warren command it from their Nostr application, the

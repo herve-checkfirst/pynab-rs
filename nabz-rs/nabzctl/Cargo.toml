@@ -1,6 +1,6 @@
 [package]
 name = "nabzctl"
-version = "1.7.0"
+version = "1.8.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Outil d'administration du Nabaztag en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration"
@@ -19,6 +19,8 @@ jiff.workspace = true
 nabclient = { path = "../nabclient" }
 # The retention of the states of the welcome by phone (24 hours), purged before a backup.
 nabpresence = { path = "../nabpresence" }
+# The folder of the voices prepared, not saved (made again from their texts).
+nabvoices = { path = "../nabvoices" }
 # The settings of nabweb-rs (secret key, password, database, data directory,
 # volume tool), without nabweb-rs itself.
 nabweb-settings = { path = "../nabweb-settings" }
@@ -27,7 +29,7 @@ nabweb-settings = { path = "../nabweb-settings" }
 rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.11"
+sha2.workspace = true
 # The signals caught during a restoration (a flag, not the death of nabzctl).
 signal-hook = { version = "0.3", default-features = false }
 # The backups; already in Cargo.lock (tract). Without xattr: neither saved

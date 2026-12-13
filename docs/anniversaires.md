@@ -52,10 +52,16 @@ Le vœu est dit par le [serveur de messages](messages.md), avec une voix de synt
 
 - le lapin doit être inscrit sur un serveur, dans la ligne Messages ; sinon, la ligne
   Anniversaires le rappelle et le lapin chante sans vœu ;
-- le vœu est préparé à l'avance : la ligne indique « Vœu prêt », « voix en préparation… »,
-  « le serveur de messages n'a pas pu dire ce texte », ou « serveur indisponible, nouvel essai
-  plus tard » ;
-- un nouveau texte donne une nouvelle préparation ; le son du vœu est gardé sur le lapin.
+- le vœu est préparé à l'avance, avec les autres voix du lapin : la ligne indique « Vœu prêt »,
+  « voix en préparation… » ou « sans serveur de messages ». Le lapin demande au serveur une voix
+  à la fois, au plus 10 par heure et 30 par jour (la moitié de ce que le serveur lui accorde :
+  l'autre moitié reste pour les textes dits tout de suite) ; si le serveur est indisponible ou
+  refuse, il réessaie plus tard (10 minutes, puis plus si le serveur dit « trop de demandes ») ;
+  un texte que le serveur n'a pas pu dire est redemandé le lendemain. Le serveur prépare la voix
+  en quelques dizaines de secondes ;
+- un nouveau texte donne une nouvelle voix ; l'ancienne est effacée. Le son du vœu est gardé sur
+  le lapin, sans être sauvegardé par `nabzctl backup` : après une restauration, le lapin le
+  refait.
 
 Le code du service est dans `nabz-rs/src/birthdays/`, celui de la ligne dans
 `nabz-rs/nabweb-rs/src/pages/birthdays.rs`.

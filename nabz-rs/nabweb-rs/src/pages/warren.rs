@@ -509,8 +509,14 @@ async fn apply_action(
             let Ok(id) = id() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
-            db.execute("DELETE FROM nabwarrend_human WHERE id = $1", &[&id])
-                .await?;
+            // Her messages not said yet go with her, in the same statement.
+            db.execute(
+                "WITH gone AS (DELETE FROM nabwarrend_human WHERE id = $1 RETURNING public_key) \
+                 DELETE FROM nabmessagesd_scheduled WHERE NOT said \
+                 AND asked_by IN (SELECT $2::text || public_key FROM gone)",
+                &[&id, &nabvoices::ASKED_BY_NOSTR],
+            )
+            .await?;
         }
         "set_admin" => {
             let Ok(id) = id() else {
@@ -873,6 +879,35 @@ mod tests {
         let untick = [("action", "set_admin"), ("id", id.as_str())];
         body_text(test.post_form(CARD, &untick).await?).await?;
         assert!(!admin().await?);
+        // Removed, her messages not said yet go with her (her said ones
+        // and the card's stay).
+        let key: String = db
+            .query_one(
+                "SELECT public_key::text FROM nabwarrend_human WHERE id = $1",
+                &[&lea],
+            )
+            .await?
+            .try_get(0)?;
+        let asked_by = format!("nostr:{key}");
+        db.execute(
+            "INSERT INTO nabmessagesd_scheduled (text, at, asked_by, said) VALUES \
+             ('À dire', now() + interval '1 day', $1, false), ('Dit', now(), $1, true), \
+             ('Carte', now() + interval '1 day', 'web', false)",
+            &[&asked_by],
+        )
+        .await?;
+        let remove = [("action", "remove_human"), ("id", id.as_str())];
+        body_text(test.post_form(CARD, &remove).await?).await?;
+        let left: Vec<String> = db
+            .query(
+                "SELECT text::text FROM nabmessagesd_scheduled ORDER BY id",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(|row| row.try_get(0))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(left, ["Dit", "Carte"]);
         let card = body_text(
             post(&[
                 ("action", "add_human"),

@@ -146,10 +146,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use crate::{
-        birthdays::wishes::VOICES_DIR, messages::RECEIVED_DIR, nostr_hub::identity::KEY_DIR,
-        podcasts::EPISODES_DIR,
-    };
+    use crate::{messages::RECEIVED_DIR, nostr_hub::identity::KEY_DIR, podcasts::EPISODES_DIR};
+    use nabvoices::VOICES_DIR;
 
     /// The folders of the data directory where nabz writes are exactly the
     /// ones its unit lets it write (`ProtectSystem=strict`, then

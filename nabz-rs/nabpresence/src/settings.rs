@@ -1,6 +1,8 @@
 //! The settings of the card of the welcome by phone (nabweb-rs, tables
 //! nabpresenced_* of migration 0005_presence) that nabz and nabweb-rs must
-//! read alike: the bounds of the columns, the greetings, the quiet hours.
+//! read alike: the bounds of the columns, the greetings, the quiet hours,
+//! the phrases of the welcome (table nabpresenced_phrase, migration
+//! 0009_voices).
 
 /// Most phones followed: every phone is called once a minute, and a round of
 /// calls must fit in the shortest period (nabz checks it at compile time,
@@ -16,12 +18,29 @@ pub const DEFAULT_ABSENCE: i32 = 30;
 /// Longest key of a greeting (column `greeting`).
 pub const MAX_GREETING: usize = 60;
 
-/// A first name: 1 to [`MAX_NAME`] characters, none of them a control
-/// character nor an invisible format character (Unicode category Cf:
-/// direction marks such as U+202E, zero width spaces such as U+200B…).
+/// Most phrases of the welcome for everyone, and for each phone: each one
+/// is a voice to prepare (for everyone: one per phone that says a phrase).
+pub const MAX_PHRASES: usize = 10;
+/// Longest phrase of the welcome, `{prénom}` included (column `text`).
+pub const MAX_PHRASE: usize = 120;
+
+/// A first name: 1 to [`MAX_NAME`] characters, on one line, without
+/// invisible characters ([`visible_line`]).
 pub fn valid_name(name: &str) -> bool {
-    (1..=MAX_NAME).contains(&name.chars().count())
-        && !name.chars().any(|c| c.is_control() || format_character(c))
+    (1..=MAX_NAME).contains(&name.chars().count()) && visible_line(name)
+}
+
+/// A phrase of the welcome: 1 to [`MAX_PHRASE`] characters, on one line,
+/// without invisible characters ([`visible_line`]).
+pub fn valid_phrase(phrase: &str) -> bool {
+    (1..=MAX_PHRASE).contains(&phrase.chars().count()) && visible_line(phrase)
+}
+
+/// None of the characters is a control character (a new line…) nor an
+/// invisible format character (Unicode category Cf: direction marks such
+/// as U+202E, zero width spaces such as U+200B…).
+fn visible_line(text: &str) -> bool {
+    !text.chars().any(|c| c.is_control() || format_character(c))
 }
 
 /// The characters of Unicode category Cf (format) that a name could hide
@@ -158,6 +177,16 @@ mod tests {
         ] {
             assert!(!valid_name(hidden), "{hidden:?}");
         }
+    }
+
+    #[test]
+    fn phrases() {
+        assert!(valid_phrase("Te revoilà, {prénom} !"));
+        assert!(valid_phrase(&"é".repeat(MAX_PHRASE)));
+        assert!(!valid_phrase(""));
+        assert!(!valid_phrase(&"a".repeat(MAX_PHRASE + 1)));
+        assert!(!valid_phrase("Bonjour\n{prénom}"));
+        assert!(!valid_phrase("Bonjour\u{202E} {prénom}"));
     }
 
     #[test]

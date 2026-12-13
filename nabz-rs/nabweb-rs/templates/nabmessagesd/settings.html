@@ -1,5 +1,7 @@
 {#- The card of the voice messages (pages/messages.rs): the enrolment on a message server, the
-    check interval, a message to write to a rabbit, the last messages received. #}
+    check interval, a message to write to a rabbit, the messages this rabbit says later (scheduled.html,
+    right after the immediate message so that the two are not mixed up; shown without a server too,
+    those waiting stay), the last messages received. #}
 <details class="service" id="nabmessagesd" data-card="/nabmessagesd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -60,9 +62,11 @@
         <textarea id="messagesText" name="text" rows="3" maxlength="{{ message_max_length }}" placeholder="{{ lang.t("Your message, said with the rabbit's voice…") }}" aria-label="{{ lang.t("Message") }}"></textarea>
         <p class="note"><span data-count-of="text">0</span> / {{ message_max_length }}</p>
       </div>
-      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Send") }}</button></div>
+      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Send now") }}</button></div>
     </form>
     {% endif %}
+
+    {% include "nabmessagesd/scheduled.html" %}
 
     {% if !shown.is_empty() %}
     <h3>{{ lang.t("Last messages") }}</h3>
@@ -98,6 +102,8 @@
       </div>
       <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Enrol") }}</button></div>
     </form>
+
+    {% include "nabmessagesd/scheduled.html" %}
     {% endif %}
   </div>
 </details>

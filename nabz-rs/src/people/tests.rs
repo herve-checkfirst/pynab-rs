@@ -140,7 +140,7 @@ async fn serve(
 fn read(answer: &Event, person: &Keys, rabbit: PublicKey, at: u64) -> Result<String> {
     assert_eq!(answer.kind, Kind::from(letters::KIND_GIFT_WRAP));
     let mut inbox = Inbox::new(at);
-    inbox.set_people([rabbit].into());
+    inbox.set_people([rabbit].into(), at);
     let letter = inbox
         .receive(
             person,
@@ -186,10 +186,10 @@ async fn answer_published_on_the_relays_of_the_person() -> Result<()> {
         admin: false,
         format: Format::Nip17,
     };
-    postbox.set_people(BTreeMap::from([
-        (lea.public_key(), person),
-        (tom.public_key(), person),
-    ]));
+    postbox.set_people(
+        BTreeMap::from([(lea.public_key(), person), (tom.public_key(), person)]),
+        at,
+    );
     let mut desk = Desk::new(Channel::Nostr);
     let mut client = hub.client("people", admit(postbox.people()));
     client.set_relays(postbox.relays(&rabbit_relays));
@@ -255,13 +255,16 @@ async fn answer_published_on_the_relays_of_the_person() -> Result<()> {
 fn admitted_as_it_arrives() -> Result<()> {
     let (lea, eve, me) = (Keys::generate(), Keys::generate(), Keys::generate());
     let mut postbox = Postbox::new(me.clone(), 1_800_000_000, Budget::default());
-    postbox.set_people(BTreeMap::from([(
-        lea.public_key(),
-        Person {
-            admin: false,
-            format: Format::Nip17,
-        },
-    )]));
+    postbox.set_people(
+        BTreeMap::from([(
+            lea.public_key(),
+            Person {
+                admin: false,
+                format: Format::Nip17,
+            },
+        )]),
+        1_800_000_000,
+    );
     let admit = admit(postbox.people());
     let at = 1_800_000_000;
     assert!(admit(&letters::wrap(&eve, &me.public_key(), "x", at)?));
@@ -294,4 +297,76 @@ fn admitted_as_it_arrives() -> Result<()> {
     let note = EventBuilder::new(Kind::from(1), "x").finalize(&lea)?;
     assert!(!admit(&note));
     Ok(())
+}
+
+/// A stranger writes in a loop: a line at her first message, then one
+/// every ten minutes at most, with the number of the others; the key shown
+/// only by its beginning.
+#[test]
+fn unknown_sender_logged_once_per_ten_minutes() {
+    let mut log = StrangerLog::default();
+    let eve = Keys::generate().public_key();
+    let start = std::time::Instant::now();
+    assert_eq!(log.note(&eve, start), Some(0));
+    for second in 1..=599 {
+        assert_eq!(log.note(&eve, start + Duration::from_secs(second)), None);
+    }
+    assert_eq!(log.note(&eve, start + STRANGER_LOG_EVERY), Some(599));
+    assert_eq!(
+        log.note(&eve, start + STRANGER_LOG_EVERY + Duration::from_secs(1)),
+        None
+    );
+    assert_eq!(log.note(&eve, start + 3 * STRANGER_LOG_EVERY), Some(1));
+    let key = Keys::generate().public_key();
+    let shown = key_start(&key);
+    assert_eq!(shown.len(), STRANGER_KEY_CHARS);
+    assert!(shown.starts_with("npub1"), "{shown}");
+    assert!(
+        key.to_bech32()
+            .is_ok_and(|npub| npub.starts_with(&shown) && npub != shown)
+    );
+}
+
+/// Eve writes in a loop; Léa, the person to allow, writes two minutes
+/// later: named at once, not hidden in the count. Throwaway keys by the
+/// hundred: eight named in ten minutes, the others counted.
+#[test]
+fn second_stranger_named_within_ten_minutes() {
+    let mut log = StrangerLog::default();
+    let (eve, lea) = (Keys::generate().public_key(), Keys::generate().public_key());
+    let start = std::time::Instant::now();
+    let at = |minutes: u64| start + Duration::from_secs(60 * minutes);
+    assert_eq!(log.note(&eve, at(0)), Some(0));
+    assert_eq!(log.note(&eve, at(1)), None);
+    assert_eq!(log.note(&lea, at(2)), Some(1));
+    assert_eq!(log.note(&lea, at(3)), None);
+    let named = (0..20)
+        .filter(|_| log.note(&Keys::generate().public_key(), at(4)).is_some())
+        .count();
+    assert_eq!(named, STRANGERS_NAMED - 2);
+}
+
+/// The warning of the day before goes to the person who scheduled the
+/// message (`nostr:<hex>`, as the desk writes it), if still allowed; to a
+/// key removed since, to a Telegram account or to garbage, nobody.
+#[test]
+fn warning_skipped_for_a_key_removed() {
+    let (lea, tom, me) = (Keys::generate(), Keys::generate(), Keys::generate());
+    let mut postbox = Postbox::new(me, 1_800_000_000, Budget::default());
+    let person = Person {
+        admin: false,
+        format: Format::Nip17,
+    };
+    postbox.set_people(BTreeMap::from([(lea.public_key(), person)]), 1_800_000_000);
+    // The desk writes the key of a person with its Display: the hexadecimal.
+    let lea_key = lea.public_key();
+    assert_eq!(format!("{lea_key}"), lea_key.to_hex());
+    let asked_by = |key: PublicKey| format!("{}{key}", Channel::Nostr.asked_by_prefix());
+    assert_eq!(warned(&postbox, &asked_by(lea_key)), Some(lea_key));
+    assert_eq!(warned(&postbox, &asked_by(tom.public_key())), None);
+    assert_eq!(
+        warned(&postbox, &format!("telegram:{}", lea_key.to_hex())),
+        None
+    );
+    assert_eq!(warned(&postbox, "nostr:xyz"), None);
 }

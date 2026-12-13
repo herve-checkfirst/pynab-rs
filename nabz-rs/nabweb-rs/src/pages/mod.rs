@@ -22,6 +22,7 @@ pub mod nabz;
 pub mod podcasts;
 pub mod presence;
 pub mod rfid;
+pub mod scheduled;
 pub mod ssh;
 pub mod ssh_access;
 pub mod system;

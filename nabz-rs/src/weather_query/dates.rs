@@ -182,7 +182,8 @@ fn plus_days(today: Date, days: i64) -> When {
         .map_or(When::Impossible, When::On)
 }
 
-fn weekday(text: &str) -> Option<Weekday> {
+/// The day of the week a folded word names (French or English).
+pub fn weekday(text: &str) -> Option<Weekday> {
     Some(match text {
         "lundi" | "monday" => Weekday::Monday,
         "mardi" | "tuesday" => Weekday::Tuesday,

@@ -14,11 +14,13 @@ use super::api::{Buttons, Update, User};
 use super::commands::{self, Callback};
 use crate::commands::desk::Input;
 use crate::commands::{Channel, Command, Desk, Parsed, Reply, World};
+use crate::scheduled::Warning;
 
 /// Telegram and the accounts of the rabbit, as seen by the bot.
 #[allow(async_fn_in_trait)] // used with static dispatch only
 pub trait Telegram {
-    async fn reply(&mut self, chat_id: i64, text: &str, buttons: Buttons);
+    /// Whether it was sent (an error is logged).
+    async fn reply(&mut self, chat_id: i64, text: &str, buttons: Buttons) -> bool;
     /// Stops the spinner of a pressed button (errors ignored: an old button).
     async fn answer_callback(&mut self, callback_id: &str);
     async fn is_paired(&mut self, chat_id: i64) -> bool;
@@ -99,6 +101,33 @@ impl<T: Telegram, W: World> Bot<T, W> {
         }
     }
 
+    /// Sends the warning of a message whose voice is not ready the day
+    /// before (`scheduled::warnings_due`) to its account, if still paired:
+    /// whether it is done (sent, or nobody to send it to); not sent, it is
+    /// tried again later.
+    pub async fn warn(&mut self, warning: &Warning) -> bool {
+        let chat_id = warning
+            .asked_by
+            .strip_prefix(Channel::Telegram.asked_by_prefix())
+            .and_then(|id| id.parse::<i64>().ok());
+        let Some(chat_id) = chat_id else { return true };
+        if !self.telegram.is_paired(chat_id).await {
+            tracing::debug!(id = warning.message.id, "warning: account removed");
+            return true;
+        }
+        let text = crate::commands::warning(&warning.message, &self.world.zone());
+        let sent = self.telegram.reply(chat_id, &text, Vec::new()).await;
+        if sent {
+            tracing::info!(id = warning.message.id, "warning sent");
+        } else {
+            tracing::info!(
+                id = warning.message.id,
+                "warning not sent, tried again later"
+            );
+        }
+        sent
+    }
+
     async fn send(&mut self, chat_id: i64, reply: &Reply) {
         let buttons = commands::buttons(&reply.choices);
         self.telegram.reply(chat_id, &reply.text, buttons).await;
@@ -164,11 +193,11 @@ impl<T: Telegram, W: World> Bot<T, W> {
 mod tests {
     use super::*;
     use crate::choreographies::Library;
-    use crate::commands::desk::MESSAGE_MAX_LENGTH;
     use crate::commands::desk::tests::{FakeRabbit, fip, start};
     use crate::telegram::api::{CallbackQuery, Chat, Message};
-    use crate::voice::Tone;
     use jiff::SignedDuration;
+    use nabvoices::MAX_TEXT;
+    use nabvoices::Tone;
     use serde_json::json;
 
     /// Telegram and its accounts.
@@ -179,12 +208,18 @@ mod tests {
         accounts: Vec<i64>,
         code: String,
         expires: Option<Timestamp>,
+        /// Telegram does not answer: nothing is sent.
+        unreachable: bool,
     }
 
     impl Telegram for FakeTelegram {
-        async fn reply(&mut self, _chat_id: i64, text: &str, buttons: Buttons) {
+        async fn reply(&mut self, _chat_id: i64, text: &str, buttons: Buttons) -> bool {
+            if self.unreachable {
+                return false;
+            }
             self.replies.push(text.to_owned());
             self.buttons.push(buttons);
+            true
         }
         async fn answer_callback(&mut self, _callback_id: &str) {}
         async fn is_paired(&mut self, chat_id: i64) -> bool {
@@ -507,7 +542,7 @@ mod tests {
     #[tokio::test]
     async fn too_long_message_is_refused() {
         let mut bot = paired();
-        let long = "x".repeat(MESSAGE_MAX_LENGTH + 1);
+        let long = "x".repeat(MAX_TEXT + 1);
         bot.handle(&text(42, &format!("/message {long}"))).await;
         bot.handle(&button(42, "to:all")).await;
         bot.handle(&button(42, "tone:normal")).await;
@@ -688,5 +723,83 @@ mod tests {
         );
         assert!(help().contains("/danse"));
         Ok(())
+    }
+
+    /// `/programmer` with the tone by its button, `/programmes` with a
+    /// button « Annuler 1 », pressed.
+    #[tokio::test]
+    async fn schedule_and_cancel_by_buttons() {
+        let mut bot = paired();
+        bot.handle(&text(42, "/programmer demain 9h Coucou")).await;
+        assert!(bot.world.scheduled.is_empty(), "nothing before the tone");
+        bot.handle(&button(42, "tone:calme")).await;
+        assert!(
+            bot.telegram.replies.last().is_some_and(|reply| reply
+                .starts_with("C'est noté (ton calme) : je le dirai samedi 16 janvier, 09:00")),
+            "{:?}",
+            bot.telegram.replies.last()
+        );
+        assert_eq!(bot.world.scheduled.len(), 1);
+        assert_eq!(bot.world.scheduled[0].0, "telegram:42");
+        bot.handle(&text(42, "/programmes")).await;
+        assert!(bot.telegram.replies.last().is_some_and(|reply| {
+            reply.starts_with(
+                "Tes messages programmés :\n1. samedi 16 janvier, 09:00 : « Coucou » (ton calme)",
+            ) && !reply.contains("Réponds")
+        }));
+        let id = bot.world.scheduled[0].1.id;
+        assert_eq!(
+            bot.telegram.buttons.last(),
+            Some(&vec![vec![(
+                "Annuler 1".to_owned(),
+                format!("unsched:{id}")
+            )]])
+        );
+        bot.handle(&button(42, &format!("unsched:{id}"))).await;
+        assert!(bot.world.scheduled.is_empty());
+        // An old button: nothing more to cancel.
+        bot.handle(&button(42, &format!("unsched:{id}"))).await;
+        assert_eq!(
+            bot.telegram.replies.last().map(String::as_str),
+            Some("Ce message n'est plus programmé (déjà dit ou annulé).")
+        );
+    }
+
+    fn warning_for(asked_by: &str) -> Warning {
+        Warning {
+            asked_by: asked_by.to_owned(),
+            message: crate::scheduled::Scheduled {
+                id: 3,
+                text: "Coucou".to_owned(),
+                tone: Tone::Normal,
+                at: now() + SignedDuration::from_hours(20),
+                said: false,
+            },
+        }
+    }
+
+    /// A warning goes to its account if still paired; to an account
+    /// removed since, nothing (done all the same: never tried again).
+    #[tokio::test]
+    async fn warning_skipped_for_a_person_removed() {
+        let mut bot = paired();
+        for asked_by in ["telegram:42", "telegram:7", "nostr:42", "telegram:x"] {
+            assert!(bot.warn(&warning_for(asked_by)).await, "{asked_by}");
+        }
+        assert_eq!(bot.telegram.replies.len(), 1);
+        assert!(bot.telegram.replies[0].starts_with("Je dois dire « Coucou » samedi 16 janvier"));
+        assert!(bot.telegram.buttons.iter().all(Vec::is_empty));
+    }
+
+    /// Telegram unreachable at that minute: the warning is not done, it is
+    /// tried again (not lost, as when it was claimed before being sent).
+    #[tokio::test]
+    async fn warning_not_sent_is_tried_again() {
+        let mut bot = paired();
+        bot.telegram.unreachable = true;
+        assert!(!bot.warn(&warning_for("telegram:42")).await);
+        bot.telegram.unreachable = false;
+        assert!(bot.warn(&warning_for("telegram:42")).await);
+        assert_eq!(bot.telegram.replies.len(), 1);
     }
 }

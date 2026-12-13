@@ -24,6 +24,20 @@ pub async fn connect() -> Result<(Arc<Client>, tokio::task::JoinHandle<()>)> {
     Ok((Arc::new(client), task))
 }
 
+/// A connection of its own, for a transaction (the shared one serves
+/// every service meanwhile); closed when dropped.
+pub async fn dedicated() -> Result<Client> {
+    let (client, connection) = tokio_postgres::connect(POSTGRES, tokio_postgres::NoTls)
+        .await
+        .context("connection to PostgreSQL")?;
+    tokio::spawn(async move {
+        if let Err(error) = connection.await {
+            tracing::warn!(%error, "PostgreSQL connection of a transaction lost");
+        }
+    });
+    Ok(client)
+}
+
 /// Settings of the Messages card (enrolment on the message server); empty if
 /// absent or unreadable.
 pub async fn enrolment(db: &Client) -> Enrolment {

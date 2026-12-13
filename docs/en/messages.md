@@ -59,7 +59,7 @@ confirms to the server that the message has been delivered.
 ### The texts said on demand
 
 The rabbit also has the server voice texts that are not messages: those received by [MQTT](mqtt.md),
-those a [person of the warren](garenne.md#the-people-allowed-to-write-to-the-rabbit) writes to the
+those a [person of the Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit) writes to the
 rabbit, and the weather elsewhere (on [Telegram](telegram.md) or by Nostr). They all go through the
 same queue and are said one after the other:
 
@@ -69,7 +69,7 @@ same queue and are said one after the other:
   out of the blue;
 - **the voice of a text is waited for five minutes at most** (a long text on a slow server needs
   two);
-- a person of the warren has **five texts an hour** said at most (texts, weather said and voice
+- a person of the Warren has **five texts an hour** said at most (texts, weather said and voice
   messages together); beyond, the answer is "Trop de messages vocaux pour l'instant, réessaie plus
   tard."
 
@@ -113,7 +113,7 @@ From the Messages row, "Write to a rabbit" section:
    rabbit");
 2. "Tone": **Normal** (checked by default), **Cheerful** or **Calm** (see below);
 3. write the message, 300 characters at most;
-4. click **Send**.
+4. click **Send now**.
 
 The row answers: "Message sent. It will be said in a few minutes, once its voice is ready and
 the rabbit has checked its messages." The delay depends on the time it takes to prepare the
@@ -137,6 +137,58 @@ older server, which does not know about tones. An unknown tone (form modified by
 refused by the row: "Unknown tone.", and nothing is sent. The tone can also be chosen from
 Telegram.
 
+## Having a message said later
+
+The rabbit can say a message at a date and time chosen in advance: a reminder, a "good night",
+a "merry Christmas" at midnight. In the Messages row, section "Have this rabbit say it later":
+
+1. "Date and time": the day and the time, in the rabbit's time (the one of the Clock row);
+2. "Tone": **Normal**, **Cheerful** or **Calm**, as for a message written to a rabbit;
+3. write the message, 300 characters at most;
+4. click **Schedule**.
+
+The row answers: "Scheduled: the rabbit will say it on Saturday 19 December, 09:00." The message
+joins the list above the form, with its origin ("From this page"), its tone and the state of its
+voice. A message cannot be changed: delete it (**Delete**) and schedule another one.
+
+The voice of the message is **prepared in advance** by the message server, in the minutes that
+follow (longer if the rabbit prepares many others: birthday wishes, phrases of the welcome). At
+the chosen time, the rabbit no longer needs the server: it says the message even without a
+network, as long as it knows the time (see below the rabbit restarted without the Internet). The
+list shows "Voice ready", "Voice in preparation…" or "No message server".
+
+- **The rabbit is asleep?** It says the message when it wakes up, if it wakes up the same day;
+  otherwise, the message is not said.
+- **The voice is not ready at the chosen time** (server unreachable since the message was
+  scheduled): the rabbit rings a chime and moves its ears and lights, to show it had something
+  to say. The day before (and at the earliest one hour after scheduling), the list warns: "Not
+  ready yet: if it is still missing at that time, the rabbit only rings a chime."
+- **A message is never said twice**, even if the rabbit's clock goes back or if it restarts
+  while saying it (it is marked said just before).
+- **The rabbit is off at the chosen time**: switched on again the same day, it says the message
+  at once; switched on another day, it forgets it without a word. Messages said leave the list
+  at once, and the database the next day.
+- **The rabbit restarted without the Internet** does not know the time (it has no battery): it
+  says nothing until it has the time again, then says those of the day it missed.
+- **Change of time**: a time that does not exist (02:30 on the night clocks go forward) becomes
+  the time after it (03:30); a time that comes twice (the night clocks go back) is the first.
+- **Twenty messages wait at most** ("20 messages wait already: delete one to schedule
+  another."), wherever they come from, ten at most for each Telegram account or person of the
+  Warren; no more than a year ahead; never in the past ("That time has already passed.").
+- **Without a message server**, the form is greyed out: the server makes the voice of the
+  message.
+  The messages already scheduled stay in the list.
+
+You can also schedule one from [Telegram](telegram.md#having-a-message-said-later-18) or by
+Nostr ([Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit)), with
+`/programmer demain 9h texte`; the person is warned there the day before if the voice is not
+ready.
+
+This message is for **this rabbit only**; having another rabbit of the Warren say one will come
+in a later version. **What the server sees**: the text and the tone of the message, when it
+prepares its voice (its administrator can see them for seven days), never the time the rabbit
+will say it.
+
 ## Leaving the server
 
 **Forget this server**, in the row, erases the enrolment (the row asks for confirmation with
@@ -150,8 +202,9 @@ a second click). The rabbit no longer checks for messages. To come back, a new c
 | "Invalid server address" | The address must be `https://server-name`, with no path after it. |
 | "Rabbit list unavailable: ..." | The server does not answer: try again later. |
 | A message sent is not said. | Is the speech ready on the server? Is the recipient rabbit asleep? Look at the last check and its error in its Messages row. |
+| A scheduled message is only a chime. | Its voice was not ready: did the message server answer since it was scheduled? Look at the last check and its error. |
 | A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it. |
 
 The service's code is in `nabz-rs/src/messages/` (the doorbell: `doorbell.rs`) and
-`nabz-rs/src/voice.rs`, the row's in
-`nabz-rs/nabweb-rs/src/pages/messages.rs`.
+`nabz-rs/src/voice.rs`, the scheduled messages' in `nabz-rs/src/scheduled/`, the row's in
+`nabz-rs/nabweb-rs/src/pages/messages.rs` and `scheduled.rs`.

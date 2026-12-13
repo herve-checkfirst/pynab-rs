@@ -1,7 +1,7 @@
 //! Birthdays (replaces the Python daemon nabbirthdayd).
 //!
 //! On each birthday, at the times of its settings card, the rabbit says the
-//! wish (prepared in advance by the message server) and sings. The card
+//! wish (a voice prepared in advance: `messages::prepare`) and sings. The card
 //! (nabweb-rs): a change, or "Sing now!", sends SIGUSR1 to nabz
 //! (systemctl kill).
 
@@ -9,7 +9,6 @@ pub mod schedule;
 pub mod wishes;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
 use jiff::Timestamp;
@@ -21,37 +20,30 @@ use tokio_postgres::Client;
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
 use crate::services::{clock, data_path, wait_or_reload};
-use crate::voice::{self, Synthesis, VoiceError};
 use schedule::Birthday;
-use wishes::{Action, Wish};
+use wishes::Wish;
 
 /// Song shipped with nabsurprised (nabd looks into every service's sounds).
 const BIRTHDAY_SONG: &str = "nabsurprised/birthday/*.mp3";
 const CHOREOGRAPHY: &str = "urn:x-chor:streaming";
-/// Delay before checking a requested synthesis again, and before retrying
-/// after a server error (unreachable, too many requests).
-const CHECK_DELAY: Duration = Duration::from_secs(30);
-const RETRY_DELAY: Duration = Duration::from_secs(600);
 
-async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
+/// The birthdays and their wishes. The columns `voice_*` of the table are
+/// those of 1.7, which prepared the wishes here: kept for a return to it,
+/// no longer read nor written.
+pub(crate) async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
     let rows = db
         .query(
-            "SELECT id, month, day, name, wish, voice_request, voice_request_text, voice_failed_at \
-             FROM nabbirthdayd_birthday",
+            "SELECT month, day, name, wish FROM nabbirthdayd_birthday",
             &[],
         )
         .await?;
     rows.iter()
         .map(|row| {
             Ok(Wish {
-                id: row.try_get(0)?,
-                month: i8::try_from(row.try_get::<_, i32>(1)?).unwrap_or(0),
-                day: i8::try_from(row.try_get::<_, i32>(2)?).unwrap_or(0),
-                name: row.try_get(3)?,
-                wish: row.try_get(4)?,
-                request: row.try_get(5)?,
-                request_text: row.try_get(6)?,
-                failed_at: row.try_get(7)?,
+                month: i8::try_from(row.try_get::<_, i32>(0)?).unwrap_or(0),
+                day: i8::try_from(row.try_get::<_, i32>(1)?).unwrap_or(0),
+                name: row.try_get(2)?,
+                wish: row.try_get(3)?,
             })
         })
         .collect()
@@ -81,20 +73,8 @@ fn stored_when(
     }
 }
 
-pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, reload: watch::Receiver<()>) -> Result<()> {
-    tokio::try_join!(
-        performances(Arc::clone(&db), nabd, reload.clone()),
-        prepare_wishes(db, reload),
-    )?;
-    Ok(())
-}
-
 /// Sings at the scheduled times.
-async fn performances(
-    db: Arc<Client>,
-    nabd: Arc<Nabd>,
-    mut reload: watch::Receiver<()>,
-) -> Result<()> {
+pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<()>) -> Result<()> {
     // The times are read on the clock: wait until it is right. Without a
     // battery, the Pi boots hours or days off; a time computed then would
     // be sung at the wrong hour, twice, or never once the clock is set.
@@ -183,7 +163,7 @@ async fn perform(
         schedule::local_instant(date, jiff::civil::Time::constant(23, 59, 59, 0), zone)
             .unwrap_or(when);
     let expiration = moment(end_of_day.max(when + 60));
-    let mut audio = wishes::wish_sounds(names, wishes, date, &data_path(wishes::VOICES_DIR));
+    let mut audio = wishes::wish_sounds(names, wishes, date, &data_path(nabvoices::VOICES_DIR));
     audio.push(BIRTHDAY_SONG.to_owned());
     tracing::info!(?names, "happy birthday");
     let mut packet = json!({
@@ -193,123 +173,6 @@ async fn perform(
     });
     Library::default().apply(Usage::Birthday, &mut packet).await;
     nabd.send(&packet).await
-}
-
-/// Prepares the wishes in the background (requests, follows, downloads).
-async fn prepare_wishes(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Result<()> {
-    let http = voice::http_client()?;
-    loop {
-        let delay = match prepare(&db, &http).await {
-            Ok(delay) => delay,
-            Err(error) => {
-                tracing::error!(%error, "preparing the wishes");
-                Some(RETRY_DELAY)
-            }
-        };
-        wait_or_reload(&mut reload, delay).await?;
-    }
-}
-
-/// One round; returns the delay before the next one (None: nothing to do
-/// until the birthdays change).
-async fn prepare(db: &Client, http: &reqwest::Client) -> Result<Option<Duration>> {
-    let wishes = read_wishes(db).await?;
-    let texts: Vec<String> = wishes.iter().map(Wish::text).collect();
-    tokio::task::spawn_blocking(move || {
-        wishes::remove_unused_files(&data_path(wishes::VOICES_DIR), &texts)
-    })
-    .await?;
-    let enrolment = crate::db::enrolment(db).await;
-    if !enrolment.enrolled() {
-        return Ok(Some(RETRY_DELAY)); // the rabbit may be enrolled meanwhile
-    }
-    let folder = &data_path(wishes::VOICES_DIR);
-    let now = Timestamp::now();
-    let mut delays = Vec::new();
-    for mut wish in wishes {
-        let text = wish.text();
-        let path = wishes::voice_path(folder, &text);
-        let action = wishes::next_action(&wish, &text, path.exists(), now);
-        let mut error = None;
-        let result: Result<(), VoiceError> = async {
-            match action {
-                Action::Ready => {}
-                Action::Failed => {
-                    let retry_at = wish.failed_at.unwrap_or(now) + wishes::retry_failed();
-                    delays.push(
-                        Duration::try_from(retry_at.duration_since(now)).unwrap_or(CHECK_DELAY),
-                    );
-                }
-                Action::Request => {
-                    let id = voice::announce(http, &enrolment, &text).await?;
-                    wish.request = i32::try_from(id).ok();
-                    wish.request_text.clone_from(&text);
-                    wish.failed_at = None;
-                    error = Some(String::new());
-                    delays.push(CHECK_DELAY);
-                }
-                Action::Check(id) => {
-                    match voice::announcement_state(http, &enrolment, i64::from(id)).await? {
-                        (Synthesis::Ready, _) => {
-                            tokio::fs::create_dir_all(folder).await.map_err(|_| {
-                                VoiceError::Unreachable("cannot write the audio file")
-                            })?;
-                            voice::download_audio(
-                                http,
-                                &enrolment,
-                                "annonces",
-                                i64::from(id),
-                                &path,
-                            )
-                            .await?;
-                            wish.request = None;
-                            error = Some(String::new());
-                        }
-                        (Synthesis::Failed, reason) => {
-                            wish.request = None;
-                            wish.failed_at = Some(now);
-                            error = Some(reason);
-                        }
-                        (Synthesis::Waiting, _) => delays.push(CHECK_DELAY),
-                    }
-                }
-            }
-            Ok(())
-        }
-        .await;
-        match result {
-            Ok(()) => {}
-            Err(VoiceError::Refused { status: 404, .. }) => {
-                // The server forgot the request (purged): ask again.
-                wish.request = None;
-                wish.request_text.clear();
-                delays.push(CHECK_DELAY);
-            }
-            Err(other) => {
-                error = Some(other.to_string());
-                delays.push(RETRY_DELAY);
-            }
-        }
-        if matches!(action, Action::Ready | Action::Failed) && error.is_none() {
-            continue;
-        }
-        // Only these fields: the card may change the birthday at any time
-        // (and nothing happens if it was deleted meanwhile).
-        let error: Option<String> = error.map(|text| text.chars().take(300).collect());
-        db.execute(
-            "UPDATE nabbirthdayd_birthday SET voice_request = $1, voice_request_text = $2, \
-             voice_error = COALESCE($3, voice_error), voice_failed_at = $4 WHERE id = $5",
-            &[
-                &wish.request,
-                &wish.request_text,
-                &error,
-                &wish.failed_at,
-                &wish.id,
-            ],
-        )
-        .await?;
-    }
-    Ok(delays.into_iter().min())
 }
 
 #[cfg(test)]

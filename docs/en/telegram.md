@@ -2,9 +2,9 @@
 
 # Telegram
 
-The nabz Telegram service lets you drive the rabbit from the Telegram app, on a phone or a
-computer, at home or elsewhere: check its health, have it say a message, have it give the
-weather, put it to sleep, wake it up, start the tai chi or a mood, play a choreography or the
+The nabz Telegram service lets you drive the rabbit from the Telegram app, on a phone or a computer,
+at home or elsewhere: check its health, have it say a message, now or at a chosen time, have it give
+the weather, put it to sleep, wake it up, start the tai chi or a mood, play a choreography or the
 latest episode of a podcast, restart it or shut it down.
 
 The rabbit has its own Telegram bot, which you create in a few minutes. It only obeys the
@@ -65,10 +65,13 @@ to avoid confusion. A new code replaces the previous one.
 
 ### Removing an account, forgetting the bot
 
-- **Remove**, next to an account: the rabbit no longer obeys it. The button asks "Confirm?"
-  on the first click; a second click removes the account.
-- **Forget this bot**, next to the bot's name: the token and all paired accounts are erased
-  (same confirmation). To change bots, forget the old one, then give the new one's token.
+- **Remove**, next to an account: the rabbit no longer obeys it, and its
+  [scheduled messages](#having-a-message-said-later-18) not said yet are deleted. The row asks
+  for confirmation: "Remove this account? Its scheduled messages not said yet are deleted with
+  it."
+- **Forget this bot**, next to the bot's name: the token and all paired accounts are erased,
+  with their scheduled messages not said yet (same confirmation). To change bots, forget the old
+  one, then give the new one's token.
 
 ## The commands
 
@@ -79,6 +82,8 @@ press the buttons the bot shows below the help.
 |---|---|---|
 | `/etat` | État (Status) | Replies with its health status (see below). |
 | `/message texte` | Message | Has a rabbit say a message (see below). |
+| `/programmer demain 9h texte` | Programmer (Schedule) | Has this rabbit say a message later (1.8, see below). |
+| `/programmes` | Programmés (Scheduled) | Lists the messages scheduled by this account, to cancel one (1.8). |
 | `/dormir` | Dormir (Sleep) | Goes to sleep. |
 | `/reveiller` | Réveiller (Wake up) | Wakes up. |
 | `/taichi` | Tai chi | Does its tai chi (or the choreography chosen for the tai chi, see [Choreographies](choregraphies.md)). |
@@ -286,6 +291,74 @@ minute by default, or at once if the server has a [doorbell](messages.md#the-doo
 the rabbit is not enrolled on a server, the bot answers: "Ce lapin n'est pas inscrit sur un
 serveur de messages (ligne Messages de la page Services du lapin)." (This rabbit is not enrolled
 on a message server (Messages row of its Services page).) See [Messages](messages.md).
+
+### Having a message said later (1.8)
+
+`/programmer` (schedule) followed by the day, the time and the text has **this rabbit** say a
+message at that time: `/programmer demain 9h Bonjour mamie !` (tomorrow at 9).
+
+- **The day** is written as for the weather: « aujourd'hui » (today), « demain » (tomorrow),
+  « après-demain », « samedi » (Saturday), « samedi prochain », « le 14 », « 14/12 »,
+  « 14 décembre », « 14 décembre 2027 ».
+- **The time**: « 9h », « 9 h », « 9h30 », « 9h 30 », « 9 h 30 », « 9:30 », « 21h », « midi »
+  (noon); « à » (at) is accepted before it (« demain à 9h »). The day and the time come before
+  the text, in either order.
+- **Without a day**, it is the next time that hour comes: today, or tomorrow once it has
+  passed. Likewise, **a day of the week alone** already passed today is next week's: « lundi
+  9h » written on a Monday at 10:00 is next Monday. A written date (« le 14 », « 14/12 »,
+  « aujourd'hui ») that has passed is refused. **Without a time** (or without a text), the bot
+  recalls how to do it: "Écris /programmer, le jour, l'heure, puis le message : par exemple
+  /programmer demain 9h Bonjour mamie !" (Write /programmer, the day, the time, then the
+  message…)
+
+The bot then asks for the tone ("Sur quel ton ?", as for `/message`), then answers "C'est
+noté : je le dirai samedi 19 décembre, 09:00." (Noted: I will say it on Saturday 19 December,
+09:00.), or "C'est noté (ton enjoué) : …" for a cheerful tone. Nothing is scheduled before the
+tone is chosen, which is valid for 10 minutes; beyond: "Message expiré, renvoie-le avec
+/programmer." (Message expired, send it again with /programmer.)
+
+The refusals: "C'est déjà passé." (That has already passed.), "Pas plus d'un an à l'avance."
+(No more than a year ahead.), "Cette date n'existe pas." (That date does not exist: an April
+31st), "Écris un message de 1 à 300 caractères." (Write a message of 1 to 300 characters),
+"Tu as déjà 10 messages programmés qui attendent d'être dits : annules-en un avec /programmes,
+ou réessaie quand l'un d'eux sera passé." (You already have 10 scheduled messages waiting: ten
+at most per account), "20 messages programmés attendent déjà d'être dits par ce
+lapin : réessaie quand l'un d'eux sera passé." (20 scheduled messages already wait, wherever
+they come from: try again once one has been said). Before the tone is even asked: without a
+message server, "Ce lapin n'est pas inscrit sur un serveur de messages (ligne Messages de la
+page Services du lapin)."; just after a restart, while the rabbit does not have the time of the
+network yet (it has no battery, its clock would be wrong), "Le lapin n'a pas encore l'heure du
+réseau : réessaie dans une minute." (The rabbit does not have the network time yet: try again
+in a minute.)
+
+`/programmes` (or the Programmés button) lists the messages **this account** scheduled and the
+rabbit has not said yet, the soonest first, with a button **Annuler 1** (Cancel 1),
+**Annuler 2**… per message:
+
+```text
+Tes messages programmés :
+1. samedi 19 décembre, 09:00 : « Bonjour mamie ! »
+2. jeudi 24 décembre, 23:59 : « Joyeux Noël ! » (ton enjoué)
+```
+
+An **Annuler** button answers "Message annulé : je ne le dirai pas." (Message cancelled: I will
+not say it.); for a message already said or cancelled, "Ce message n'est plus programmé (déjà
+dit ou annulé)." (This message is no longer scheduled.) Each account sees and cancels its own
+only. The Messages row of the web interface sees them all, with their origin ("Telegram: Léa"),
+and can delete them.
+
+**The day before**, if the voice of the message is still not ready (the message server has not
+answered since the scheduling), the bot warns, once, and no sooner than an hour after the
+scheduling: "Je dois dire « Bonjour mamie ! » samedi 19 décembre, 09:00, mais sa voix n'est pas
+encore prête (le serveur de messages ne l'a pas encore faite). Si elle manque encore à l'heure,
+je ferai seulement sonner un carillon." (I must say … but its voice is not ready yet; if it is
+still missing at the time, I will only ring a chime.) If Telegram does not answer at that
+moment, the bot tries again the next minute.
+
+**Removing an account** (or forgetting the bot) also deletes its scheduled messages not said
+yet: an access removed has the rabbit say nothing more. The rest (rabbit asleep, off or without
+Internet at the time, change of summer time) goes as for a message scheduled in the interface:
+see [Messages](messages.md#having-a-message-said-later).
 
 ### Health status: /etat
 

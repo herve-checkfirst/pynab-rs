@@ -210,8 +210,10 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabwarrend_relay`, avec trois relais par défaut), `0007_settings.sql` (nom `settings` : les
   valeurs par défaut des réglages de chaque service, en base (`ALTER COLUMN … SET DEFAULT`),
   celles des modèles de pynab ou de nabz pour ses propres services, et la ligne `id = 1` ;
-  `ON CONFLICT DO NOTHING` : un lapin qui a déjà ses lignes les garde), tables nommées
-  `<app>_<modèle>` comme celles de Django ;
+  `ON CONFLICT DO NOTHING` : un lapin qui a déjà ses lignes les garde), `0008_people.sql` (les
+  personnes de la Garenne : `admin`, `read_aloud`…), `0009_voices.sql` (nom `voices` : tables
+  `nabmessagesd_scheduled` et `nabpresenced_phrase`, avec les trois phrases proposées, et colonne
+  `nabpresenced_phone.speak_phrase`), tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant
@@ -238,7 +240,7 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabpresenced_config` et `nabwarrend_config`) ; nabweb-rs recrée à la première lecture celle
   qui manque, par `INSERT … (id) VALUES (1)` : les valeurs par défaut ne sont qu'en base. Une
   base neuve marche donc telle quelle ;
-- une nouvelle migration : `migrations/0008_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
+- une nouvelle migration : `migrations/0010_<nom>.sql` et une ligne de plus dans `MIGRATIONS`
   (`src/migrate.rs`). Les migrations ne reviennent pas en arrière : un retour à une version
   précédente du lapin garde le schéma, elles doivent donc rester compatibles avec la version
   d'avant (ajouts plutôt que suppressions).
@@ -308,6 +310,16 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   Enjoué, Calme ; champ `tone`). Le ton est vérifié (inconnu : « Ton inconnu. », rien n'est
   envoyé ; absent : normal) et transmis au serveur dans le champ `ton`, seulement s'il n'est
   pas normal.
+- Messages (nouveau en 1.8) : « Faire dire par ce lapin, plus tard » (`src/pages/scheduled.rs`,
+  `templates/nabmessagesd/scheduled.html`) écrit la table `nabmessagesd_scheduled` (migration
+  `0009_voices`), lue par nabz (`src/scheduled/`, voir `docs/messages.md`). Formulaire POST
+  `action=schedule` (`date`, `time`, `tone`, `scheduled_text`) ou `unschedule` (`id`, un message
+  pas encore dit, quel qu'en soit l'auteur) ; chacun prévient nabz (SIGUSR1). Au plus
+  `nabvoices::MAX_SCHEDULED` messages non dits, comptés et ajoutés par la requête
+  `nabvoices::SCHEDULE`, dans une transaction, la table verrouillée, sur une connexion à part,
+  comme nabz pour Telegram et Nostr (qui ont en plus `MAX_SCHEDULED_EACH` par personne). Retirer
+  un compte Telegram, oublier le bot ou retirer une personne de la Garenne supprime dans la même
+  requête ses messages programmés pas encore dits.
 - Page Système (Information système avec Django) : hors d'un Raspberry Pi, l'ordinateur est
   `Linux-<noyau>-<machine>`, sans la bibliothèque C que donnait `platform.platform()` ; le
   modèle du Pi est lu sans son octet nul final.
@@ -474,15 +486,20 @@ nabz (SIGUSR1), qui consulte aussitôt les flux.
 ### Accueil par le téléphone
 
 La ligne de l'accueil par le téléphone (`src/pages/presence.rs`,
-`templates/nabpresenced/settings.html`, page Services ; `presence` dans le code, `nabpresenced`
-pour ses tables, comme les services de pynab), lue par nabz (`src/presence/`, voir
-`docs/accueil.md`) : tables `nabpresenced_config` (une ligne : `enabled`, `absence_minutes`,
-`quiet_start` et `quiet_end` en minutes depuis minuit, `sleep_when_away`, et `problem`, écrit par
-nabz) et `nabpresenced_phone` (prénom, adresse, geste ; `state`, `state_at` et `last_seen` écrits
-par nabz), migration `0005_presence`. Le contrat commun avec nabz (bornes, clés des gestes, des
-états et des problèmes, rétention) est la crate `nabpresence`. Formulaire POST
-`action=settings`, `add` (`name`, `address`, `greeting`), `greeting` (`id`, `greeting`) ou
-`remove` (`id`) ; chaque enregistrement prévient nabz (SIGUSR1).
+`templates/nabpresenced/settings.html`, page Services ; `presence` dans le code, `nabpresenced` pour
+ses tables, comme les services de pynab), lue par nabz (`src/presence/`, voir `docs/accueil.md`) :
+tables `nabpresenced_config` (une ligne : `enabled`, `absence_minutes`, `quiet_start` et `quiet_end`
+en minutes depuis minuit, `sleep_when_away`, et `problem`, écrit par nabz) et `nabpresenced_phone`
+(prénom, adresse, geste ; `state`, `state_at` et `last_seen` écrits par nabz), de la migration
+`0005_presence`, avec `speak_phrase` (la case « Dire une phrase en l'accueillant »), ajoutée par
+`0009_voices`, et `nabpresenced_phrase` (`0009_voices` : les phrases d'un téléphone, ou pour tout le
+monde si `phone_id` est NULL, dont les trois proposées). Les contrats communs avec nabz sont la
+crate `nabpresence` (bornes, clés des gestes, des états et des problèmes, rétention) et la crate
+`nabvoices` (le fichier de la voix d'une phrase, que nabz fabrique à l'avance : la ligne affiche
+combien sont prêtes). Formulaire POST `action=settings`, `add` (`name`, `address`, `greeting`),
+`greeting` (`id`, `greeting`), `remove` (`id`), `speak` (`id`, `speak`), `add_phrase` (`phone`, vide
+pour tout le monde, `text`) ou `remove_phrase` (`id`) ; chaque enregistrement prévient nabz
+(SIGUSR1). Les phrases sont grisées tant que le lapin n'est pas inscrit sur un serveur de messages.
 
 - Vérifiés : 6 téléphones au plus (`MAX_PHONES` : un tour d'appels tient dans la plus courte
   période ; compte et ajout dans une transaction, la table verrouillée, sur une connexion à
@@ -491,7 +508,10 @@ par nabz), migration `0005_presence`. Le contrat commun avec nabz (bornes, clés
   hexadécimales, ni tout à zéro ni tout à un ; minuscules et tirets acceptés à la saisie, gardée
   en majuscules, forme que la table vérifie aussi) ; un geste de la liste fermée ou une
   chorégraphie enregistrée qui existe ; un délai de 5 à 1440 minutes ; des heures `HH:MM`. Ni le
-  prénom ni l'adresse déjà dans la liste.
+  prénom ni l'adresse déjà dans la liste. Une phrase de 1 à 120 caractères, sur une ligne, sans
+  caractère invisible, avec au plus 5 `{prénom}` (le texte dit reste sous les 300 caractères du
+  serveur avec le plus long prénom) ; 10 phrases au plus par téléphone et pour tout le monde
+  (compte et ajout comme pour les téléphones).
 - Vie privée : avant de lire, la ligne efface ce qui a plus de 24 heures
   (`nabpresence::status::PURGE`) et n'affiche rien de plus vieux ; accueil coupé, tous les états
   sont oubliés (`FORGET`). Elle ne connaît que le prénom saisi : jamais le nom Bluetooth d'un

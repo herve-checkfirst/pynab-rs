@@ -2,12 +2,18 @@
 //! `telegram/bot.rs`): two levels, answers by number and by « OUI », texts
 //! said aloud.
 
+use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use nabvoices::MAX_SCHEDULED;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::actions::Radio;
 use crate::choreographies::Library;
+use crate::commands::{
+    CLOCK_NOT_SET, NOT_ENROLLED, SCHEDULE_USAGE, refused, scheduled_list, warning,
+};
+use crate::scheduled::Scheduled;
 use crate::weather_query::Answer;
 
 /// The fake rabbit of every test of the commands (Nostr here, Telegram in
@@ -36,6 +42,17 @@ pub(crate) struct FakeRabbit {
     pub weather_said: usize,
     /// The questions of `/meteo <ville> <jour>`.
     pub weathers: Vec<String>,
+    /// The scheduled messages, and who asked each (the table).
+    pub scheduled: Vec<(String, Scheduled)>,
+    /// The rabbit is on no message server: nothing is scheduled.
+    pub no_voice_server: bool,
+    /// No time of the network yet since the start.
+    pub clock_unset: bool,
+}
+
+/// The time zone of the fake rabbit.
+pub(crate) fn paris() -> TimeZone {
+    TimeZone::get("Europe/Paris").unwrap_or(TimeZone::UTC)
 }
 
 /// A radio of a tag.
@@ -50,6 +67,15 @@ pub(crate) fn fip() -> Radio {
 impl World for FakeRabbit {
     fn now(&self) -> Timestamp {
         self.now
+    }
+    fn clock_set(&self) -> bool {
+        !self.clock_unset
+    }
+    async fn voice_enrolled(&mut self) -> bool {
+        !self.no_voice_server
+    }
+    fn zone(&self) -> TimeZone {
+        paris()
     }
     fn choreographies(&self) -> &Library {
         &self.choreographies
@@ -128,6 +154,63 @@ impl World for FakeRabbit {
             self.said.push(text);
         }
         self.voice
+    }
+    /// As `scheduled::add`: the same checks, in the same order.
+    async fn schedule(
+        &mut self,
+        text: &str,
+        tone: Tone,
+        at: Timestamp,
+        asked_by: &str,
+    ) -> Result<(), String> {
+        let text = nabvoices::schedulable(text, at, self.now).map_err(refused)?;
+        if self.no_voice_server {
+            return Err(refused(Refusal::NoVoiceServer));
+        }
+        let waiting = |mine: bool| {
+            self.scheduled
+                .iter()
+                .filter(|(by, row)| !row.said && (!mine || by == asked_by))
+                .count()
+        };
+        if waiting(false) >= MAX_SCHEDULED {
+            return Err(refused(Refusal::Full));
+        }
+        if waiting(true) >= nabvoices::own_limit(asked_by) {
+            return Err(refused(Refusal::FullForYou));
+        }
+        let id = self
+            .scheduled
+            .iter()
+            .map(|(_, row)| row.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let row = Scheduled {
+            id,
+            text: text.to_owned(),
+            tone,
+            at,
+            said: false,
+        };
+        self.scheduled.push((asked_by.to_owned(), row));
+        Ok(())
+    }
+    async fn scheduled(&mut self, asked_by: &str) -> Result<Vec<Scheduled>, String> {
+        let mut rows: Vec<Scheduled> = self
+            .scheduled
+            .iter()
+            .filter(|(by, row)| by == asked_by && !row.said)
+            .map(|(_, row)| row.clone())
+            .collect();
+        rows.sort_by_key(|row| (row.at, row.id));
+        Ok(rows)
+    }
+    async fn unschedule(&mut self, id: i32, asked_by: &str) -> Result<bool, String> {
+        let before = self.scheduled.len();
+        self.scheduled
+            .retain(|(by, row)| !(row.id == id && by == asked_by && !row.said));
+        Ok(self.scheduled.len() < before)
     }
 }
 
@@ -569,4 +652,312 @@ async fn first_text_told_once() {
     assert_eq!(test.send(TOM, false, "Salut").await.as_deref(), Some(TOLD));
     assert_eq!(test.send(TOM, false, "Re").await, None);
     assert_eq!(test.rabbit.said, ["Salut", "Re"]);
+}
+
+/// The instant of `local` (`2027-01-16T09:00`) in Paris.
+pub(crate) fn paris_time(local: &str) -> Timestamp {
+    local
+        .parse::<jiff::civil::DateTime>()
+        .ok()
+        .and_then(|time| time.to_zoned(paris()).ok())
+        .map(|zoned| zoned.timestamp())
+        .unwrap_or_default()
+}
+
+/// The texts scheduled for `asked_by`, with their tone.
+fn scheduled_by(rabbit: &FakeRabbit, asked_by: &str) -> Vec<(String, Tone, Timestamp)> {
+    rabbit
+        .scheduled
+        .iter()
+        .filter(|(by, _)| by == asked_by)
+        .map(|(_, row)| (row.text.clone(), row.tone, row.at))
+        .collect()
+}
+
+/// `/programmer`, its tone, `/programmes`, then cancelled by its number,
+/// once (the list answers once).
+#[tokio::test]
+async fn schedule_list_and_cancel_by_number() {
+    let mut test = Test::new();
+    // Friday 15 January 2027, 09:00 in Paris.
+    assert_eq!(test.rabbit.now, paris_time("2027-01-15T09:00"));
+    let asked = test
+        .send(LEA, false, "/programmer demain à 9h Coucou mamie")
+        .await;
+    assert!(
+        asked.as_deref().is_some_and(
+            |reply| reply.starts_with("Sur quel ton ?") && reply.contains("2. 😄 Enjoué")
+        ),
+        "{asked:?}"
+    );
+    assert!(test.rabbit.scheduled.is_empty(), "nothing before the tone");
+    let done = test.send(LEA, false, "2").await;
+    assert_eq!(
+        done.as_deref(),
+        Some("C'est noté (ton enjoué) : je le dirai samedi 16 janvier, 09:00.")
+    );
+    let tomorrow = paris_time("2027-01-16T09:00");
+    assert_eq!(
+        scheduled_by(&test.rabbit, "nostr:1"),
+        vec![("Coucou mamie".to_owned(), Tone::Enjoue, tomorrow)]
+    );
+    test.send(LEA, false, "/programmer 21h30 Bonne nuit").await;
+    test.send(LEA, false, "1").await;
+    let list = test.send(LEA, false, "/programmes").await;
+    assert_eq!(
+        list.as_deref(),
+        Some(
+            "Tes messages programmés :\n\
+             1. vendredi 15 janvier, 21:30 : « Bonne nuit »\n\
+             2. samedi 16 janvier, 09:00 : « Coucou mamie » (ton enjoué)\n\
+             Réponds par son numéro pour l'annuler."
+        )
+    );
+    let cancelled = test.send(LEA, false, "2").await;
+    assert_eq!(
+        cancelled.as_deref(),
+        Some("Message annulé : je ne le dirai pas.")
+    );
+    assert_eq!(scheduled_by(&test.rabbit, "nostr:1").len(), 1);
+    // Used once: « 1 » is now a text, said aloud; « Bonne nuit » stays.
+    let again = test.send(LEA, false, "1").await;
+    assert_ne!(
+        again.as_deref(),
+        Some("Message annulé : je ne le dirai pas.")
+    );
+    assert_eq!(scheduled_by(&test.rabbit, "nostr:1").len(), 1);
+}
+
+/// Each person sees and cancels her own messages only, even with the
+/// action of another's (a forged Telegram button).
+#[tokio::test]
+async fn each_sees_and_cancels_only_hers() {
+    let mut test = Test::new();
+    test.send(LEA, false, "/programmer demain 9h Coucou").await;
+    test.send(LEA, false, "1").await;
+    let theirs = test.send(TOM, false, "/programmes").await;
+    assert!(
+        theirs
+            .as_deref()
+            .is_some_and(|reply| reply.starts_with("Tu n'as aucun message programmé.")),
+        "{theirs:?}"
+    );
+    let forged = test
+        .desk
+        .handle(
+            &mut test.rabbit,
+            &TOM,
+            false,
+            Input::Action(&Action::Unschedule(1)),
+        )
+        .await
+        .map(|reply| reply.text);
+    assert_eq!(
+        forged.as_deref(),
+        Some("Ce message n'est plus programmé (déjà dit ou annulé).")
+    );
+    assert_eq!(scheduled_by(&test.rabbit, "nostr:1").len(), 1);
+}
+
+/// What cannot be scheduled is refused before the tone, but for what only
+/// the table knows (the messages waiting).
+#[tokio::test]
+async fn schedule_refusals() {
+    let mut test = Test::new();
+    for (asked, answer) in [
+        ("/programmer aujourd'hui 8h Coucou", "C'est déjà passé."),
+        (
+            "/programmer 20 janvier 2028 9h Coucou",
+            "Pas plus d'un an à l'avance.",
+        ),
+        ("/programmer 31/04 9h Coucou", "Cette date n'existe pas."),
+        ("/programmer demain Coucou", SCHEDULE_USAGE),
+        ("/programmer", SCHEDULE_USAGE),
+    ] {
+        assert_eq!(
+            test.send(LEA, false, asked).await.as_deref(),
+            Some(answer),
+            "{asked}"
+        );
+    }
+    let long = format!("/programmer demain 9h {}", "a".repeat(MAX_TEXT + 1));
+    assert_eq!(
+        test.send(LEA, false, &long).await.as_deref(),
+        Some("Écris un message de 1 à 300 caractères.")
+    );
+    // A year ahead at most: 15 January 2028 at 10:00 is within it.
+    test.send(LEA, false, "/programmer 15 janvier 2028 10h Coucou")
+        .await;
+    let far = test.send(LEA, false, "1").await;
+    assert!(far.is_some_and(|reply| reply.starts_with("C'est noté")));
+}
+
+/// Without a message server, `/programmer` is refused before the tone is
+/// asked: nothing to choose for nothing.
+#[tokio::test]
+async fn schedule_refused_at_once_without_voice_server() {
+    let mut test = Test::new();
+    test.rabbit.no_voice_server = true;
+    assert_eq!(
+        test.send(LEA, false, "/programmer demain 9h Coucou")
+            .await
+            .as_deref(),
+        Some(NOT_ENROLLED)
+    );
+    // No tone waits: « 1 » is a text said aloud.
+    test.send(LEA, false, "1").await;
+    assert!(test.rabbit.scheduled.is_empty());
+}
+
+/// Before the time of the network, « demain » would be read on the clock
+/// of the last stop: refused, nothing read, no tone asked.
+#[tokio::test]
+async fn schedule_refused_before_the_clock_is_set() {
+    let mut test = Test::new();
+    test.rabbit.clock_unset = true;
+    assert_eq!(
+        test.send(LEA, false, "/programmer demain 9h Coucou")
+            .await
+            .as_deref(),
+        Some(CLOCK_NOT_SET)
+    );
+    test.send(LEA, false, "1").await;
+    assert!(test.rabbit.scheduled.is_empty());
+    test.rabbit.clock_unset = false;
+    test.send(LEA, false, "/programmer demain 9h Coucou").await;
+    let noted = test.send(LEA, false, "1").await;
+    assert!(noted.is_some_and(|reply| reply.starts_with("C'est noté")));
+}
+
+/// On Nostr, a scheduled message counts in the texts of the hour (its
+/// voice is a request to the server), with the others said.
+#[tokio::test]
+async fn schedule_counts_in_the_texts_of_the_hour() {
+    let mut test = Test::new();
+    for _ in 0..VOICE_PER_HOUR {
+        test.send(LEA, false, "/programmer demain 9h Coucou").await;
+        let noted = test.send(LEA, false, "1").await;
+        assert!(noted.is_some_and(|reply| reply.starts_with("C'est noté")));
+    }
+    assert_eq!(
+        test.send(LEA, false, "/programmer demain 9h Encore")
+            .await
+            .as_deref(),
+        Some(TOO_MUCH_VOICE)
+    );
+    // Tom has his own.
+    test.send(TOM, false, "/programmer demain 9h Coucou").await;
+    let noted = test.send(TOM, false, "1").await;
+    assert!(noted.is_some_and(|reply| reply.starts_with("C'est noté")));
+    // An hour later, Léa again.
+    test.later(61);
+    test.send(LEA, false, "/programmer demain 10h Encore").await;
+    let noted = test.send(LEA, false, "1").await;
+    assert!(noted.is_some_and(|reply| reply.starts_with("C'est noté")));
+    assert_eq!(test.rabbit.scheduled.len(), VOICE_PER_HOUR + 2);
+}
+
+/// Ten waiting for a person: « plein pour toi »; twenty for all: « plein »,
+/// for everybody.
+#[tokio::test]
+async fn scheduled_full_for_one_then_for_all() {
+    let mut test = Test::new();
+    let waiting = |asked_by: &str, id: i32| {
+        (
+            asked_by.to_owned(),
+            Scheduled {
+                id,
+                text: "Avant".to_owned(),
+                tone: Tone::Normal,
+                at: start() + SignedDuration::from_hours(5),
+                said: false,
+            },
+        )
+    };
+    for id in 1..=10 {
+        test.rabbit.scheduled.push(waiting("nostr:2", id));
+    }
+    test.send(TOM, false, "/programmer demain 9h Coucou").await;
+    let full = test.send(TOM, false, "1").await;
+    assert_eq!(
+        full.as_deref(),
+        Some(
+            "Tu as déjà 10 messages programmés qui attendent d'être dits : annules-en un \
+             avec /programmes, ou réessaie quand l'un d'eux sera passé."
+        )
+    );
+    for id in 11..=20 {
+        test.rabbit.scheduled.push(waiting("web", id));
+    }
+    test.send(LEA, false, "/programmer demain 9h Coucou").await;
+    let full = test.send(LEA, false, "1").await;
+    assert!(
+        full.as_deref()
+            .is_some_and(|reply| reply.starts_with("20 messages programmés attendent déjà")),
+        "{full:?}"
+    );
+    assert_eq!(test.rabbit.scheduled.len(), MAX_SCHEDULED);
+}
+
+/// The tone of a scheduled message waits ten minutes, as a message's.
+#[tokio::test]
+async fn schedule_tone_expires() {
+    let mut test = Test::new();
+    test.send(LEA, false, "/programmer demain 9h Coucou").await;
+    test.later(11);
+    let late = test
+        .desk
+        .handle(
+            &mut test.rabbit,
+            &LEA,
+            false,
+            Input::Action(&Action::Tone(Some(Tone::Calme))),
+        )
+        .await
+        .map(|reply| reply.text);
+    assert_eq!(
+        late.as_deref(),
+        Some("Message expiré, renvoie-le avec /programmer.")
+    );
+    assert!(test.rabbit.scheduled.is_empty());
+}
+
+/// A long text is cut in the list, on one line.
+#[test]
+fn listed_texts_cut_on_one_line() {
+    let rows = [Scheduled {
+        id: 4,
+        text: format!("Ligne\n{}", "é".repeat(80)),
+        tone: Tone::Normal,
+        at: paris_time("2027-01-16T09:00"),
+        said: false,
+    }];
+    let reply = scheduled_list(&rows, &paris());
+    assert_eq!(reply.choices, Choices::Unschedule(vec![4]));
+    let line = reply.text.lines().nth(1).unwrap_or_default();
+    assert_eq!(
+        line,
+        format!(
+            "1. samedi 16 janvier, 09:00 : « Ligne {}… »",
+            "é".repeat(54)
+        )
+    );
+    assert_eq!(reply.text.lines().count(), 2);
+}
+
+#[test]
+fn warning_of_the_day_before() {
+    let row = Scheduled {
+        id: 4,
+        text: "Bon anniversaire !".to_owned(),
+        tone: Tone::Normal,
+        at: paris_time("2027-01-16T09:00"),
+        said: false,
+    };
+    assert_eq!(
+        warning(&row, &paris()),
+        "Je dois dire « Bon anniversaire ! » samedi 16 janvier, 09:00, mais sa voix n'est \
+         pas encore prête (le serveur de messages ne l'a pas encore faite). Si elle manque \
+         encore à l'heure, je ferai seulement sonner un carillon."
+    );
 }

@@ -9,6 +9,7 @@
 //! their turn in the [`Speaker`].
 
 mod doorbell;
+pub mod prepare;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -24,7 +25,7 @@ use zeroize::Zeroizing;
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
 use crate::nostr_hub::Hub;
-use crate::services::{data_path, expires_in, wait_or_reload};
+use crate::services::{data_path, rfc3339, wait_or_reload};
 use crate::voice::{self, Enrolment};
 
 /// Downloaded messages, under [`DATA_DIR`](crate::services::DATA_DIR); nabd
@@ -37,7 +38,7 @@ const SIGNATURES: &str = "nabsurprised/respirations";
 /// Their files, `Respiration01.mp3` to `Respiration12.mp3`.
 const SIGNATURE_COUNT: usize = 12;
 /// A message waits this long for the rabbit to wake up (one day).
-const MESSAGE_EXPIRATION_MINUTES: i64 = 24 * 60;
+const MESSAGE_EXPIRATION: SignedDuration = SignedDuration::from_hours(24);
 /// Messages handled per poll (downloaded in memory one at a time); the
 /// others wait for the next poll.
 const MAX_MESSAGES_PER_POLL: usize = 20;
@@ -173,7 +174,8 @@ async fn poll(
                 .map_err(|error| error.to_string())?
                 .is_some();
             if !said {
-                play(nabd, &message.id.to_string(), MESSAGE_EXPIRATION_MINUTES)
+                let expiration = Timestamp::now() + MESSAGE_EXPIRATION;
+                play(nabd, &received(&message.id.to_string()), expiration)
                     .await
                     .map_err(|error| error.to_string())?;
                 db.execute(
@@ -199,19 +201,25 @@ async fn poll(
     result.err().map(|error| error.chars().take(300).collect())
 }
 
-/// Plays `received/<file>.mp3` as a message (signature, choreography),
-/// unless the rabbit could not say it within `minutes`.
-async fn play(nabd: &Nabd, file: &str, minutes: i64) -> Result<()> {
+/// The resource of `<file>.mp3` of [`RECEIVED_DIR`], for nabd.
+fn received(file: &str) -> String {
+    format!("nabmessagesd/received/{file}.mp3")
+}
+
+/// Plays the sound `resource` as a message (signature, choreography),
+/// unless the rabbit could not say it by `expiration` (asleep, busy): a
+/// received message, a text said, a scheduled message.
+pub(crate) async fn play(nabd: &Nabd, resource: &str, expiration: Timestamp) -> Result<()> {
     let signature = fastrand::usize(1..=SIGNATURE_COUNT);
-    let mut packet = message_packet(file, signature, &expires_in(minutes));
+    let mut packet = message_packet(resource, signature, &rfc3339(expiration));
     Library::default().apply(Usage::Message, &mut packet).await;
     nabd.send(&packet).await
 }
 
 /// A text said on demand is said within this delay (a rabbit asleep or
 /// busy longer does not say it), then its audio is removed.
-const SAID_MINUTES: i64 = 10;
-const SAID_KEEP: Duration = Duration::from_secs(SAID_MINUTES.unsigned_abs() * 60 + 60);
+const SAID_WITHIN: SignedDuration = SignedDuration::from_mins(10);
+const SAID_KEEP: Duration = Duration::from_secs(SAID_WITHIN.as_secs().unsigned_abs() + 60);
 
 /// How long a text said by the server may wait for its voice: a long text
 /// on a slow server takes minutes, behind the other texts of its queue.
@@ -308,14 +316,18 @@ async fn say_text(db: &Client, nabd: &Nabd, http: &reqwest::Client, text: &str) 
         "the rabbit is not enrolled on a message server (Messages row)"
     );
     let mut rings = doorbell::rings();
-    let id = voice::announce(http, &enrolment, text).await?;
-    wait_ready(http, &enrolment, id, SAY_WAIT, &mut rings).await?;
+    let id = voice::announce(http, &enrolment, text, nabvoices::Tone::Normal).await?;
+    match wait_ready(http, &enrolment, id, SAY_WAIT, SAY_CHECK, &mut rings).await? {
+        Synthesized::Ready => {}
+        Synthesized::Failed(reason) => anyhow::bail!("synthesis failed: {reason}"),
+        Synthesized::TooLong => anyhow::bail!("synthesis too long"),
+    }
     let folder = data_path(RECEIVED_DIR);
     tokio::fs::create_dir_all(&folder).await?;
     let file = format!("annonce-{id}");
     let path = folder.join(format!("{file}.mp3"));
     voice::download_audio(http, &enrolment, "annonces", id, &path).await?;
-    play(nabd, &file, SAID_MINUTES).await?;
+    play(nabd, &received(&file), Timestamp::now() + SAID_WITHIN).await?;
     tokio::spawn(async move {
         tokio::time::sleep(SAID_KEEP).await;
         let _ = tokio::fs::remove_file(path).await;
@@ -323,27 +335,40 @@ async fn say_text(db: &Client, nabd: &Nabd, http: &reqwest::Client, text: &str) 
     Ok(())
 }
 
-/// Waits until the announcement `id` is ready, at most `wait`: its state
-/// read every [`SAY_CHECK`], and at once at a ring of the doorbell.
-async fn wait_ready(
+/// How the wait for an announcement ended ([`wait_ready`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Synthesized {
+    Ready,
+    /// The server could not say the text, for this reason.
+    Failed(String),
+    /// Still waiting at the end of the wait.
+    TooLong,
+}
+
+/// Waits until the announcement `id` is synthesized, at most `wait`: its
+/// state read every `check`, and at once at a ring of the doorbell.
+pub(crate) async fn wait_ready(
     http: &reqwest::Client,
     enrolment: &Enrolment,
     id: i64,
     wait: Duration,
+    check: Duration,
     rings: &mut watch::Receiver<()>,
-) -> Result<()> {
+) -> Result<Synthesized, voice::VoiceError> {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
         // A ring during the reading below wakes the wait after it.
         rings.mark_unchanged();
         match voice::announcement_state(http, enrolment, id).await? {
-            (voice::Synthesis::Ready, _) => return Ok(()),
-            (voice::Synthesis::Failed, reason) => anyhow::bail!("synthesis failed: {reason}"),
+            (voice::Synthesis::Ready, _) => return Ok(Synthesized::Ready),
+            (voice::Synthesis::Failed, reason) => return Ok(Synthesized::Failed(reason)),
             (voice::Synthesis::Waiting, _) => {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-                anyhow::ensure!(!left.is_zero(), "synthesis too long");
+                if left.is_zero() {
+                    return Ok(Synthesized::TooLong);
+                }
                 tokio::select! {
-                    () = tokio::time::sleep(SAY_CHECK.min(left)) => {}
+                    () = tokio::time::sleep(check.min(left)) => {}
                     _ = rings.changed() => {}
                 }
             }
@@ -351,16 +376,16 @@ async fn wait_ready(
     }
 }
 
-/// The `message` packet of a received message: nabd plays the signature
+/// The `message` packet of the sound `resource`: nabd plays the signature
 /// (breath number `signature`, given in full so that the same one comes
-/// back: a wildcard would be drawn again), the message, then the signature
+/// back: a wildcard would be drawn again), the sound, then the signature
 /// again.
-fn message_packet(file: &str, signature: usize, expiration: &str) -> Value {
+fn message_packet(resource: &str, signature: usize, expiration: &str) -> Value {
     json!({
         "type": "message",
         "signature": {"audio": [format!("{SIGNATURES}/Respiration{signature:02}.mp3")]},
         "body": [{
-            "audio": [format!("nabmessagesd/received/{file}.mp3")],
+            "audio": [resource],
             "choreography": CHOREOGRAPHY,
         }],
         "expiration": expiration,
@@ -454,7 +479,9 @@ mod tests {
             std::future::pending::<()>().await;
         });
         let http = voice::http_client()?;
-        wait_ready(&http, &enrolment(&url), 3, SAY_WAIT, &mut rings).await?;
+        let synthesized =
+            wait_ready(&http, &enrolment(&url), 3, SAY_WAIT, SAY_CHECK, &mut rings).await?;
+        assert_eq!(synthesized, Synthesized::Ready);
         assert!(start.elapsed() < SAY_CHECK, "{:?}", start.elapsed());
         Ok(())
     }
@@ -505,10 +532,11 @@ mod tests {
             &enrolment(&url),
             3,
             Duration::from_secs(1),
+            SAY_CHECK,
             &mut rings,
         )
-        .await;
-        assert!(result.is_err_and(|error| error.to_string() == "synthesis too long"));
+        .await?;
+        assert_eq!(result, Synthesized::TooLong);
         assert!(start.elapsed() >= Duration::from_secs(1));
         // Read at the start and at the end of the wait.
         assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 2);
@@ -517,7 +545,7 @@ mod tests {
 
     #[test]
     fn a_message_between_two_identical_breaths() {
-        let packet = message_packet("7", 3, "2026-12-01T00:00:00Z");
+        let packet = message_packet(&received("7"), 3, "2026-12-01T00:00:00Z");
         assert_eq!(packet["type"], "message");
         assert_eq!(
             packet["signature"]["audio"],

@@ -172,12 +172,19 @@ New or redone pages and settings, each described separately:
   the sound card has an input). See [Microphone](micro.md).
 - **Upgrade**: see [Upgrades](mise-a-jour.md). A badge in the menu flags a new version.
 - **Telegram**: see [Telegram](telegram.md).
-- **Messages**: see [Messages](messages.md). Of the last ten messages received, the row
-  shows the three most recent; the others are folded under "Older messages", which opens with a
-  click.
-- **Birthdays**: see [Birthdays](anniversaires.md).
+- **Messages**: see [Messages](messages.md). Once the rabbit is enrolled, the row has the
+  sections "Write to a rabbit" and "Last messages": of the last ten messages received, it shows
+  the three most recent; the others are folded under "Older messages", which opens with a click.
+  Below, enrolled or not, the section "Have this rabbit say it later": the list of the scheduled
+  messages, with their origin and the state of their voice, then the form, greyed out without a
+  message server (see [Having a message said later](messages.md#having-a-message-said-later)).
+- **Birthdays**: see [Birthdays](anniversaires.md). Each birthday shows the state of its wish:
+  "Wish ready", "voice in preparation…" or "no message server".
 - **Podcasts**: see [Podcasts](podcasts.md).
-- **Welcome by phone**: see [Welcome by phone](accueil.md).
+- **Welcome by phone**: see [Welcome by phone](accueil.md). The section "Phrases of the
+  welcome" gives, per person, the box "Say a phrase when greeting" and their phrases, then the
+  "Phrases for everyone"; greyed out without a message server (see
+  [Saying a phrase](accueil.md#saying-a-phrase)).
 - **MQTT and Home Assistant**: see [MQTT](mqtt.md).
 - **Bass and treble**: see below.
 - **nabblockly**: see below.

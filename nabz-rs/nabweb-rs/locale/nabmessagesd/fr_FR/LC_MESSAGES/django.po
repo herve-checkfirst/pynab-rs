@@ -97,8 +97,8 @@ msgstr "ce lapin"
 msgid "Your message, said with the rabbit's voice…"
 msgstr "Votre message, dit avec la voix du lapin…"
 
-msgid "Send"
-msgstr "Envoyer"
+msgid "Send now"
+msgstr "Envoyer maintenant"
 
 #, python-format
 msgid "from %(sender)s"
@@ -120,3 +120,74 @@ msgstr "Message envoyé. Il sera dit dans quelques minutes, une fois sa voix pr�
 
 msgid "Please enter the code given by the administrator."
 msgstr "Saisissez le code donné par l'administrateur."
+
+# Scheduled messages (nabz 1.8): templates/nabmessagesd/scheduled.html, pages/scheduled.rs.
+msgid "Have this rabbit say it later"
+msgstr "Faire dire par ce lapin, plus tard"
+
+msgid "Voice ready"
+msgstr "Voix prête"
+
+msgid "Voice in preparation…"
+msgstr "Voix en préparation…"
+
+msgid "No message server"
+msgstr "Sans serveur de messages"
+
+msgid "Not ready yet: if it is still missing at that time, the rabbit only rings a chime."
+msgstr "Pas encore prête : si elle manque encore à l'heure dite, le lapin fera seulement sonner un carillon."
+
+msgid "Delete this scheduled message?"
+msgstr "Supprimer ce message programmé ?"
+
+msgid "No scheduled message."
+msgstr "Aucun message programmé."
+
+msgid "Enrol the rabbit on a message server first: it makes the voice of the message."
+msgstr "Inscrivez d'abord le lapin sur un serveur de messages : c'est lui qui fabrique la voix du message."
+
+msgid "Date and time"
+msgstr "Date et heure"
+
+msgid "Time"
+msgstr "Heure"
+
+msgid "What the rabbit will say…"
+msgstr "Ce que dira le lapin…"
+
+msgid "Schedule"
+msgstr "Programmer"
+
+#, python-format
+msgid "Telegram: %(name)s"
+msgstr "Telegram : %(name)s"
+
+msgid "Telegram (account removed)"
+msgstr "Telegram (compte retiré)"
+
+#, python-format
+msgid "Nostr: %(name)s"
+msgstr "Nostr : %(name)s"
+
+msgid "Nostr (person removed)"
+msgstr "Nostr (personne retirée)"
+
+msgid "From this page"
+msgstr "Depuis cette page"
+
+msgid "That time has already passed."
+msgstr "C'est déjà passé."
+
+msgid "No more than a year ahead."
+msgstr "Pas plus d'un an à l'avance."
+
+#, python-format
+msgid "%(max)s messages wait already: delete one to schedule another."
+msgstr "%(max)s messages attendent déjà : supprimez-en un pour en programmer un autre."
+
+msgid "Please choose a date and a time."
+msgstr "Choisissez une date et une heure."
+
+#, python-format
+msgid "Scheduled: the rabbit will say it on %(when)s."
+msgstr "C'est noté : le lapin le dira %(when)s."

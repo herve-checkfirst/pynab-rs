@@ -18,7 +18,7 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The eighteen services (eleven from pynab, seven added) run in
+- **No more Python on the rabbit.** The twenty services (eleven from pynab, nine added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
 - **An open web interface, as with pynab**, which an optional password set on the **System**
@@ -70,7 +70,7 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The eighteen services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The twenty services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |

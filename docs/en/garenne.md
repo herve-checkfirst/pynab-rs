@@ -74,6 +74,13 @@ format, supported too). Once a person is allowed, the rabbit publishes a profile
 "Nabaztag (nabz)", no picture) and the list of its relays: the application finds it and shows its
 name.
 
+Allow the key **before** the person writes: a message sent before she was allowed is ignored
+(give or take a minute, the gap between the clocks); just send it again.
+
+**Removing** a person ("Remove this person? Their scheduled messages not said yet are deleted
+with them.") cuts their access: the rabbit no longer reads their messages, and their scheduled
+messages (`/programmer`) not said yet are deleted.
+
 Damus sends its NIP-04 messages **to its own relays**: the rabbit must share at least one with the
 person (`wss://nos.lol` is among the default relays of both). Recent NIP-17 applications write to
 the message relays the rabbit publishes (NIP-17, kind 10050).
@@ -98,16 +105,21 @@ What the rabbit does with a message:
 | `/podcast` | The last episode of a podcast (Podcasts row), likewise. |
 | `/radio` | One of the radios of the [NFC tags](tags-nfc.md), likewise (`/radio fip`). |
 | `/message texte` | A voice message for a rabbit (Messages row): the rabbit asks which rabbit will say it, then in which tone; `/message` alone first asks for the text. |
+| `/programmer demain 9h texte` | A message this rabbit will say later, on the day and at the time given; it asks for the tone (1.8, as on [Telegram](telegram.md#having-a-message-said-later-18)). |
+| `/programmes` | The messages the person scheduled and not said yet, numbered: "Réponds par son numéro pour l'annuler." (Answer with its number to cancel it.) (1.8). |
 | `/etat`, `/redemarrer`, `/eteindre` | Only for a person whose box **Can restart and shut down the rabbit** is ticked: the state of the rabbit, restart it, shut it down. |
 | Another command (`/xyz`) | "Je ne connais pas cette commande" (I do not know this command), with a reminder of `/aide`. It is not read aloud. |
 | Any other text | A pink wink; then the text is read aloud if **Read them aloud** is ticked (cut at 280 characters). To the first text of each person since the rabbit started, it answers "Je le dis à voix haute. /aide pour mes commandes." (I say it aloud. /aide for my commands.), or "Clin d'œil ! /aide pour mes commandes." (Wink! …) if it does not read it; then no answer, unless the text cannot be read (see below). |
 
-When the rabbit offers a choice, it sends a numbered list: the person **answers with the
-number** ("2"), within ten minutes, once (the choice made, a number is a text again). To
-**restart or shut down**, it asks to **answer OUI (yes) within two minutes**; only the person who
-asked can confirm, "non" cancels, and any other text gets "Réponds OUI ou NON." (Answer YES or
-NO.). These conversations stay in the memory of the rabbit, never in the database: a restarted
-rabbit forgets them.
+When the rabbit offers a choice, it sends a numbered list: the person **answers with the number**
+("2"), within ten minutes, once (the choice made, a number is a text again). The list of
+`/programmes` too: "2" cancels the second message ("Message annulé : je ne le dirai pas."), and
+another number afterwards is a text; to cancel another one, send `/programmes` again. Each person
+sees and cancels her own messages only; the Messages row of the web interface sees them all ("Nostr:
+Léa"). To **restart or shut down**, it asks to **answer OUI (yes) within two minutes**; only the
+person who asked can confirm, "non" cancels, and any other text gets "Réponds OUI ou NON." (Answer
+YES or NO.). These conversations stay in the memory of the rabbit, never in the database: a
+restarted rabbit forgets them.
 
 **Two levels.** By default, an allowed person has the commands of the family. The box **Can
 restart and shut down the rabbit**, on the row of each person, also opens `/etat`, `/redemarrer`
@@ -119,17 +131,35 @@ The answers are in French, like the commands; only the weather of elsewhere
 Reading goes through the message server of the [Messages](messages.md) row: the rabbit must be
 enrolled there, and the text goes to that server to be spoken. Messages of a person not in the
 list are ignored, and so is a message older than ten minutes, or written before the service
-started: a rabbit switched back on does not repeat what it already said. A person can send six
-messages a minute, and gets ten answers a minute at most. She can have five texts said an hour,
-counting the texts read, the weather of elsewhere said and the voice messages (`/message`);
-beyond: "Trop de messages vocaux pour l'instant, réessaie plus tard." (Too many voice messages for
-now, try again later.) The texts are read one after the other, with those of [MQTT](mqtt.md) and
-the weather of elsewhere: four at most wait for their turn (beyond: "Le lapin en dit déjà
-d'autres : réessaie dans un moment." (The rabbit is already saying others: try again in a
-moment.)), and a text that has waited for more than ten minutes is no longer read. The same rules
-hold for the NIP-04 messages
-(Damus); those of others are dropped as they arrive, without any computation. Neither the
-messages nor the answers are written in the logs.
+started (a rabbit switched back on does not repeat what it already said) or before the person was
+allowed. A person can send six messages a minute, and gets ten answers a minute at most. She can
+have five texts said an hour, counting the texts read, the weather of elsewhere said, the voice
+messages (`/message`) and the scheduled messages (`/programmer`); beyond: "Trop de messages
+vocaux pour l'instant, réessaie plus tard." (Too many voice messages for now, try again later.)
+The texts are read one after the other, with those of [MQTT](mqtt.md) and the weather of
+elsewhere: four at most wait for their turn (beyond: "Le lapin en dit déjà d'autres : réessaie
+dans un moment." (The rabbit is already saying others: try again in a moment.)), and a text that
+has waited for more than ten minutes is no longer read. The same rules hold for the NIP-04
+messages (Damus); those of others are dropped as they arrive, without any computation. Neither
+the messages nor the answers are written in the logs.
+
+Scheduled messages (`/programmer`) wait on the rabbit: ten at most per person ("Tu as déjà 10
+messages programmés qui attendent d'être dits : annules-en un avec /programmes, ou réessaie
+quand l'un d'eux sera passé." (You already have 10 scheduled messages waiting…)), twenty at most
+wherever they come from, and the rabbit prepares their voices at its own pace. The day before a
+scheduled message whose voice is still not ready, the rabbit warns the person, once, as on
+[Telegram](telegram.md#having-a-message-said-later-18); if its answer cannot leave at that moment
+(too many answers that hour), it tries again later.
+
+The NIP-17 message of a person who is not in the list leaves a line in the log of nabz
+(`journalctl -u nabz | grep "unknown sender"`): "people: message ignored: unknown sender", with the
+beginning of her key (`sender=npub1qpzry9x`, twelve characters: enough to recognize her in her
+application before allowing her, not her whole key). The key is written only once the signature
+of her message is checked: nobody can make the key of someone else appear there. Each key is
+named once every ten minutes at most, eight keys at most in those ten minutes; `others` counts the
+messages of strangers ignored since the previous line. Never the text. A NIP-04
+message (Damus) of a person who is not in the list never gets that far: dropped as it arrives, it
+leaves no line.
 
 ## The relays
 
