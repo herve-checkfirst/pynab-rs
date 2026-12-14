@@ -250,10 +250,15 @@ impl World for RealRabbit {
     }
 
     async fn health_text(&mut self) -> String {
-        let figures =
-            tokio::task::spawn_blocking(|| health::read_health(std::path::Path::new("/")))
-                .await
-                .unwrap_or_default();
+        let mut figures = tokio::task::spawn_blocking(|| health::Health {
+            address: health::local_address(),
+            failed_services: health::failed_services(),
+            newer_release: health::newer_release(),
+            ..health::read_health(std::path::Path::new("/"))
+        })
+        .await
+        .unwrap_or_default();
+        figures.clock_synchronized = Some(crate::services::clock::synchronized_since_boot());
         let state = self.nabd_state.borrow().clone();
         health::format_health(&figures, &self.rabbit_name().await, state.as_deref())
     }

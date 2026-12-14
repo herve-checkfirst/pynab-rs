@@ -343,13 +343,19 @@ Le bot répond par un résumé, par exemple :
 Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
+Adresse : 192.0.2.20 (nabaztag-123.local)
 Charge : 0.41 / 0.52 / 0.60
 Mémoire : 70 / 477 Mo utilisés
-Carte SD : 9.8 Go libres sur 14.6
+Carte SD : 3.9 / 14.5 Go utilisés (27 %)
 Température : 48 °C
+Alimentation : OK
 Wi-Fi : 90 %
-DietPi 8.25.1
-nabz : 0.2.0
+Heure : synchronisée
+Services : tous actifs
+Système : Debian GNU/Linux 13 (trixie)
+Carte : Raspberry Pi Zero W Rev 1.1
+DietPi 9.20.2
+nabz : 1.8.1 (1.9.0 disponible)
 ```
 
 | Ligne | Signification |
@@ -357,14 +363,20 @@ nabz : 0.2.0
 | Nom | Le nom du lapin sur le serveur de messages, sinon son nom d'hôte. |
 | État | réveillé, endormi, en train de jouer, à l'écoute (commande vocale) ou occupé. |
 | Allumé depuis | Le temps depuis le dernier démarrage. |
+| Adresse | L'adresse du lapin sur le réseau local, et son nom en `.local` : de quoi ouvrir son interface. |
 | Charge | La charge moyenne du processeur sur 1, 5 et 15 minutes. |
 | Mémoire | La mémoire utilisée (mémoire totale moins mémoire disponible) sur la mémoire totale. |
-| Carte SD | L'espace libre sur la carte SD. |
+| Carte SD | L'espace utilisé sur la carte SD, sur sa taille, en Go de 1024 Mo comme DietPi, et la part utilisée. |
 | Température | La température du processeur. |
+| Alimentation | « OK », ou « tension trop basse » quand le Pi la signale : bloc secteur trop faible, câble trop long ou mauvais contact. Première cause des plantages inexpliqués. |
 | Wi-Fi | La qualité de la liaison Wi-Fi. |
-| DietPi | La version du système, et « mise à jour disponible » quand DietPi en signale une. |
+| Heure | « synchronisée » quand le lapin a reçu l'heure du réseau depuis son démarrage. Sinon, les messages programmés, les anniversaires et le coucher attendent. |
+| Services | « tous actifs », ou la liste des services du système en panne. |
+| Système | Le système d'exploitation (nom et version de Debian ou Raspbian). |
+| Carte | Le modèle de Raspberry Pi. |
+| DietPi | La version de DietPi, et « mise à jour disponible » quand DietPi en signale une. |
 | Paquets à mettre à jour | Le nombre de paquets du système en attente, s'il y en a. |
-| nabz | La version de nabz installée. |
+| nabz | La version de nabz installée, et la dernière publiée si elle est plus récente (vérifiée au plus une fois par jour). |
 
 Une ligne dont la valeur ne peut pas être lue est omise (par exemple DietPi sur un autre
 système).

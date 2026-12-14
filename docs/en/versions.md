@@ -7,6 +7,20 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.8.1
+
+**`/etat` tells more, and more accurately.** Fixes and additions to the `/etat` command (Telegram
+and Nostr); nothing else changes.
+
+- **SD card**: "3.9 / 14.5 Go utilisés (27 %)" (used out of total), counted as DietPi shows it.
+  The old line gave the free space in billions of bytes ("11.4 Go libres sur 15.6") and read
+  like the space in use.
+- **New lines**: the rabbit's address on the network and its `.local` name, the power supply
+  ("tension trop basse", voltage too low, when the Pi reports it), whether the time is
+  synchronized, the system services that failed, the system (Debian or Raspbian) and the
+  Raspberry Pi model, and the latest published nabz version when it is newer. See
+  [Telegram](telegram.md#health-status-etat).
+
 ## 1.8.0
 
 **The rabbit speaks at the chosen time.** It says a message scheduled in advance, welcomes each

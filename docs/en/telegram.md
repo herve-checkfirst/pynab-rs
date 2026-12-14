@@ -368,13 +368,19 @@ The bot replies with a summary, for example:
 Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
+Adresse : 192.0.2.20 (nabaztag-123.local)
 Charge : 0.41 / 0.52 / 0.60
 Mémoire : 70 / 477 Mo utilisés
-Carte SD : 9.8 Go libres sur 14.6
+Carte SD : 3.9 / 14.5 Go utilisés (27 %)
 Température : 48 °C
+Alimentation : OK
 Wi-Fi : 90 %
-DietPi 8.25.1
-nabz : 0.2.0
+Heure : synchronisée
+Services : tous actifs
+Système : Debian GNU/Linux 13 (trixie)
+Carte : Raspberry Pi Zero W Rev 1.1
+DietPi 9.20.2
+nabz : 1.8.1 (1.9.0 disponible)
 ```
 
 | Line | Meaning |
@@ -382,14 +388,20 @@ nabz : 0.2.0
 | Name | The rabbit's name on the message server, otherwise its host name. |
 | État (State) | réveillé (awake), endormi (asleep), en train de jouer (playing), à l'écoute (listening, voice command) or occupé (busy). |
 | Allumé depuis (Up for) | The time since the last start. |
+| Adresse (Address) | The rabbit's address on the local network, and its `.local` name: enough to open its interface. |
 | Charge (Load) | The average processor load over 1, 5 and 15 minutes. |
 | Mémoire (Memory) | The memory used (total memory minus available memory) out of the total memory. |
-| Carte SD (SD card) | The free space on the SD card. |
+| Carte SD (SD card) | The space used on the SD card out of its size, in GiB as DietPi shows it, and the share used. |
 | Température (Temperature) | The processor temperature. |
+| Alimentation (Power) | "OK", or "tension trop basse" (voltage too low) when the Pi reports it: power supply too weak, cable too long or bad contact. The first cause of unexplained crashes. |
 | Wi-Fi | The quality of the Wi-Fi link. |
-| DietPi | The system version, and "mise à jour disponible" (update available) when DietPi reports one. |
+| Heure (Time) | "synchronisée" (synchronized) once the rabbit got the time from the network since it started. Until then, scheduled messages, birthdays and bedtime wait. |
+| Services | "tous actifs" (all running), or the list of the system services that failed. |
+| Système (System) | The operating system (name and version of Debian or Raspbian). |
+| Carte (Board) | The Raspberry Pi model. |
+| DietPi | The DietPi version, and "mise à jour disponible" (update available) when DietPi reports one. |
 | Paquets à mettre à jour (Packages to update) | The number of pending system packages, if there are any. |
-| nabz | The installed nabz version. |
+| nabz | The installed nabz version, and the latest published one if it is newer (checked at most once a day). |
 
 A line whose value cannot be read is left out (for example DietPi on another system).
 

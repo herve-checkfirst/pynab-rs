@@ -7,6 +7,19 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.8.1
+
+**`/etat` en dit plus, et plus juste.** Correctifs et ajouts à la commande `/etat` (Telegram et
+Nostr) ; rien d'autre ne change.
+
+- **Carte SD** : « 3.9 / 14.5 Go utilisés (27 %) », comptée comme DietPi la montre. L'ancienne
+  ligne donnait l'espace libre en milliards d'octets (« 11.4 Go libres sur 15.6 ») et se lisait
+  comme de l'espace occupé.
+- **Nouvelles lignes** : l'adresse du lapin sur le réseau et son nom en `.local`, l'alimentation
+  (« tension trop basse » quand le Pi la signale), l'heure synchronisée ou non, les services du
+  système en panne, le système (Debian ou Raspbian) et le modèle de Raspberry Pi, et la dernière
+  version de nabz publiée quand elle est plus récente. Voir [Telegram](telegram.md#létat-de-santé--etat).
+
 ## 1.8.0
 
 **Le lapin parle à l'heure dite.** Il dit un message programmé à l'avance, accueille chacun par une

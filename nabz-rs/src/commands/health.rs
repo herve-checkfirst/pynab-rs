@@ -1,8 +1,13 @@
 //! Health of the rabbit for /etat (Telegram, Nostr): figures read from /proc, /sys and the
-//! DietPi files, and their French summary.
+//! DietPi files, a few asked of systemd and nabz-upgrade, and their French summary.
 
 use std::fs;
+use std::io::Read;
+use std::net::{IpAddr, UdpSocket};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Figures of the rabbit; a figure that cannot be read is `None`.
 #[derive(Debug, Default, PartialEq)]
@@ -11,11 +16,24 @@ pub struct Health {
     pub load: Option<[String; 3]>,
     pub memory_total_kb: Option<u64>,
     pub memory_available_kb: Option<u64>,
-    /// SD card: (total, free) in bytes.
-    pub disk: Option<(u64, u64)>,
+    /// The SD card (the file system of the root).
+    pub disk: Option<Disk>,
     pub temperature_c: Option<f64>,
     /// Link quality of wlan0, as a percentage (the driver reports it out of 70).
     pub wifi_quality: Option<u32>,
+    /// The Pi signals a supply voltage too low (`rpi_volt` sensor of the kernel).
+    pub under_voltage: Option<bool>,
+    pub hostname: Option<String>,
+    /// The local address the rabbit reaches the network with.
+    pub address: Option<IpAddr>,
+    /// Whether the clock was set by the network since the start (filled by the caller).
+    pub clock_synchronized: Option<bool>,
+    /// The units of systemd that failed (empty: all fine).
+    pub failed_services: Option<Vec<String>>,
+    /// The system, as `/etc/os-release` names it ("Debian GNU/Linux 13 (trixie)").
+    pub system: Option<String>,
+    /// The model of the Raspberry Pi ("Raspberry Pi Zero 2 W Rev 1.0").
+    pub board: Option<String>,
     pub dietpi_version: Option<String>,
     /// Written by DietPi when a new version is available.
     pub dietpi_update: Option<String>,
@@ -23,6 +41,29 @@ pub struct Health {
     /// Version of nabz installed (`/opt/nabz/VERSION`, written by its
     /// installation).
     pub nabz_version: Option<String>,
+    /// A newer version of nabz published (`nabz-upgrade verifier`).
+    pub newer_release: Option<String>,
+}
+
+/// The space of a file system, in bytes, counted as DietPi counts it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Disk {
+    pub total: u64,
+    /// Blocks in use: total minus free (the blocks reserved for root count as free).
+    pub used: u64,
+}
+
+impl Disk {
+    /// The share used, in percent of the total, rounded to the nearest (as DietPi shows
+    /// it). `None` for an empty file system.
+    pub fn percent_used(&self) -> Option<u64> {
+        let total = u128::from(self.total);
+        if total == 0 {
+            return None;
+        }
+        // At most 100 when used <= total: the conversion only fails on absurd figures.
+        u64::try_from((u128::from(self.used) * 100 + total / 2) / total).ok()
+    }
 }
 
 fn read(root: &Path, path: &str) -> Option<String> {
@@ -66,6 +107,130 @@ fn dietpi_version(text: &str) -> Option<String> {
     ))
 }
 
+/// The value of `PRETTY_NAME` in an os-release file, without its quotes.
+fn os_name(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+        .map(|value| value.trim().trim_matches('"').trim_matches('\'').to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// Whether the `rpi_volt` sensor of the kernel (raspberrypi-hwmon) signals a supply
+/// voltage too low; `None` off a Raspberry Pi.
+fn under_voltage(root: &Path) -> Option<bool> {
+    fs::read_dir(root.join("sys/class/hwmon"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|sensor| {
+            fs::read_to_string(sensor.join("name")).is_ok_and(|name| name.trim() == "rpi_volt")
+        })
+        .and_then(|sensor| fs::read_to_string(sensor.join("in0_lcrit_alarm")).ok())
+        .map(|alarm| alarm.trim() == "1")
+}
+
+/// The local address the rabbit reaches the network with. Connecting a UDP socket sends
+/// nothing: it only asks the kernel for the route (192.0.2.1 is a documentation address).
+pub fn local_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip()).filter(|ip| !ip.is_unspecified())
+}
+
+/// The standard output of a program that ended with success within `limit`; past it, the
+/// program is killed. For short answers only: an output larger than the pipe (64 KiB)
+/// would block the program until the limit.
+fn output_within(program: &str, args: &[&str], limit: Duration) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let mut text = String::new();
+                child.stdout.take()?.read_to_string(&mut text).ok()?;
+                return Some(text);
+            }
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(100)),
+            Ok(Some(_)) => return None,
+            _ => {
+                // Already ended or impossible to kill: nothing more to do.
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// The names of the units in `systemctl list-units --plain --no-legend` lines.
+fn unit_names(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.split_whitespace().find(|word| *word != "●"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The units of systemd that failed (blocking, a few seconds at most).
+pub fn failed_services() -> Option<Vec<String>> {
+    let args = [
+        "list-units",
+        "--state=failed",
+        "--plain",
+        "--no-legend",
+        "--no-pager",
+    ];
+    output_within("systemctl", &args, Duration::from_secs(5)).map(|text| unit_names(&text))
+}
+
+/// The answer of `nabz-upgrade verifier`: `Some(Some(version))` when a newer version is
+/// published, `Some(None)` when nabz is up to date, `None` when it is unreadable.
+fn release_check(text: &str) -> Option<Option<String>> {
+    let value = |key: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .map(str::trim)
+    };
+    match (value("disponible")?, value("etat")?) {
+        ("", _) => None,
+        (latest, "nouvelle") => Some(Some(latest.to_owned())),
+        (_, "a-jour") => Some(None),
+        _ => None,
+    }
+}
+
+const UPGRADE_TOOL: &str = "/opt/nabz/bin/nabz-upgrade";
+/// GitHub is asked at most once a day (ten minutes after a failure), as the System page does.
+const RELEASE_KEEP: Duration = Duration::from_secs(86_400);
+const RELEASE_KEEP_FAILED: Duration = Duration::from_secs(600);
+/// The last answer of nabz-upgrade, and when it came.
+type ReleaseAnswer = (Instant, Option<Option<String>>);
+static RELEASE: Mutex<Option<ReleaseAnswer>> = Mutex::new(None);
+
+/// A newer version of nabz published, if any (blocking: up to 20 s when GitHub is asked).
+pub fn newer_release() -> Option<String> {
+    let mut last = RELEASE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, answer)) = last.as_ref() {
+        let keep = if answer.is_some() {
+            RELEASE_KEEP
+        } else {
+            RELEASE_KEEP_FAILED
+        };
+        if at.elapsed() < keep {
+            return answer.clone().flatten();
+        }
+    }
+    let answer = output_within(UPGRADE_TOOL, &["verifier"], Duration::from_secs(20))
+        .and_then(|text| release_check(&text));
+    *last = Some((Instant::now(), answer.clone()));
+    answer.flatten()
+}
+
 /// Where the version of nabz is, under the root of the system.
 const NABZ_VERSION: &str = "opt/nabz/VERSION";
 
@@ -82,20 +247,29 @@ pub fn read_health(root: &Path) -> Health {
         }),
         memory_total_kb: meminfo(&meminfo_text, "MemTotal"),
         memory_available_kb: meminfo(&meminfo_text, "MemAvailable"),
-        disk: rustix::fs::statvfs(root).ok().map(|stats| {
-            (
-                stats.f_blocks * stats.f_frsize,
-                stats.f_bavail * stats.f_frsize,
-            )
+        disk: rustix::fs::statvfs(root).ok().map(|stats| Disk {
+            total: stats.f_blocks.saturating_mul(stats.f_frsize),
+            used: stats
+                .f_blocks
+                .saturating_sub(stats.f_bfree)
+                .saturating_mul(stats.f_frsize),
         }),
         temperature_c: read(root, "sys/class/thermal/thermal_zone0/temp")
             .and_then(|text| text.parse::<f64>().ok())
             .map(|millidegrees| millidegrees / 1000.0),
         wifi_quality: read(root, "proc/net/wireless").and_then(|text| wifi_quality(&text)),
+        under_voltage: under_voltage(root),
+        hostname: read(root, "etc/hostname").filter(|name| !name.is_empty()),
+        system: read(root, "etc/os-release").and_then(|text| os_name(&text)),
+        // The device tree ends the model with a NUL byte.
+        board: read(root, "proc/device-tree/model")
+            .map(|model| model.trim_end_matches('\0').trim().to_owned())
+            .filter(|model| !model.is_empty()),
         dietpi_version: read(root, "boot/dietpi/.version").and_then(|text| dietpi_version(&text)),
         dietpi_update: read(root, "run/dietpi/.update_available").filter(|text| !text.is_empty()),
         apt_updates: read(root, "run/dietpi/.apt_updates").and_then(|text| text.parse().ok()),
         nabz_version: read(root, NABZ_VERSION).filter(|text| !text.is_empty()),
+        ..Health::default()
     }
 }
 
@@ -132,6 +306,12 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
     if let Some(uptime) = health.uptime_s {
         lines.push(format!("Allumé depuis : {}", duration(uptime)));
     }
+    match (health.address, &health.hostname) {
+        (Some(address), Some(host)) => lines.push(format!("Adresse : {address} ({host}.local)")),
+        (Some(address), None) => lines.push(format!("Adresse : {address}")),
+        (None, Some(host)) => lines.push(format!("Adresse : {host}.local")),
+        (None, None) => {}
+    }
     if let Some(load) = &health.load {
         lines.push(format!("Charge : {}", load.join(" / ")));
     }
@@ -142,16 +322,58 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
             total / 1024
         ));
     }
-    if let Some((total, free)) = health.disk {
+    if let Some(disk) = &health.disk {
+        // In GiB, as DietPi shows it, and as the memory is shown in MiB.
         #[allow(clippy::cast_precision_loss)] // display only
-        let (total, free) = (total as f64 / 1e9, free as f64 / 1e9);
-        lines.push(format!("Carte SD : {free:.1} Go libres sur {total:.1}"));
+        let gib = |bytes: u64| bytes as f64 / f64::from(1_u32 << 30);
+        let percent = disk
+            .percent_used()
+            .map(|percent| format!(" ({percent} %)"))
+            .unwrap_or_default();
+        lines.push(format!(
+            "Carte SD : {:.1} / {:.1} Go utilisés{percent}",
+            gib(disk.used),
+            gib(disk.total)
+        ));
     }
     if let Some(temperature) = health.temperature_c {
         lines.push(format!("Température : {temperature:.0} °C"));
     }
+    match health.under_voltage {
+        Some(false) => lines.push("Alimentation : OK".to_owned()),
+        Some(true) => lines.push(
+            "Alimentation : tension trop basse (bloc secteur trop faible ou mauvais contact)"
+                .to_owned(),
+        ),
+        None => {}
+    }
     if let Some(quality) = health.wifi_quality {
         lines.push(format!("Wi-Fi : {quality} %"));
+    }
+    match health.clock_synchronized {
+        Some(true) => lines.push("Heure : synchronisée".to_owned()),
+        Some(false) => lines.push(
+            "Heure : pas synchronisée (messages programmés, anniversaires et coucher en attente)"
+                .to_owned(),
+        ),
+        None => {}
+    }
+    match health.failed_services.as_deref() {
+        Some([]) => lines.push("Services : tous actifs".to_owned()),
+        Some(failed) => {
+            let names: Vec<&str> = failed
+                .iter()
+                .map(|unit| unit.strip_suffix(".service").unwrap_or(unit))
+                .collect();
+            lines.push(format!("Services en panne : {}", names.join(", ")));
+        }
+        None => {}
+    }
+    if let Some(system) = &health.system {
+        lines.push(format!("Système : {system}"));
+    }
+    if let Some(board) = &health.board {
+        lines.push(format!("Carte : {board}"));
     }
     if let Some(version) = &health.dietpi_version {
         let update = health
@@ -165,7 +387,12 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
         lines.push(format!("Paquets à mettre à jour : {count}"));
     }
     if let Some(version) = &health.nabz_version {
-        lines.push(format!("nabz : {version}"));
+        let newer = health
+            .newer_release
+            .as_ref()
+            .map(|newer| format!(" ({newer} disponible)"))
+            .unwrap_or_default();
+        lines.push(format!("nabz : {version}{newer}"));
     }
     lines.join("\n")
 }
@@ -204,7 +431,25 @@ mod tests {
         );
         write(root, "run/dietpi/.apt_updates", "4");
         write(root, "opt/nabz/VERSION", "0.2.0\n");
+        write(
+            root,
+            "etc/os-release",
+            "NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian",
+        );
+        write(
+            root,
+            "proc/device-tree/model",
+            "Raspberry Pi Zero 2 W Rev 1.0\0",
+        );
         let health = read_health(root);
+        assert_eq!(
+            health.system.as_deref(),
+            Some("Debian GNU/Linux 13 (trixie)")
+        );
+        assert_eq!(
+            health.board.as_deref(),
+            Some("Raspberry Pi Zero 2 W Rev 1.0")
+        );
         assert_eq!(health.nabz_version.as_deref(), Some("0.2.0"));
         assert_eq!(health.wifi_quality, Some(90));
         assert_eq!(health.dietpi_version.as_deref(), Some("9.20.2"));
@@ -218,6 +463,7 @@ mod tests {
             "DietPi 9.20.2",
             "Paquets à mettre à jour : 4",
             "nabz : 0.2.0",
+            "Système : Debian GNU/Linux 13 (trixie)\nCarte : Raspberry Pi Zero 2 W Rev 1.0\nDietPi",
         ] {
             assert!(text.contains(expected), "{expected} absent de :\n{text}");
         }
@@ -236,8 +482,137 @@ mod tests {
             }
         );
         let text = format_health(&health, "Nabz", None);
-        for absent in ["État", "Allumé", "Mémoire", "DietPi", "Wi-Fi", "nabz :"] {
+        for absent in [
+            "État", "Allumé", "Mémoire", "DietPi", "Wi-Fi", "nabz :", "Système", "Carte :",
+        ] {
             assert!(!text.contains(absent), "{absent} présent dans :\n{text}");
+        }
+    }
+
+    const GIB: u64 = 1 << 30;
+
+    /// The figures of the report (2026-12-14): DietPi said "3.9 GiB of 14.5 GiB, 27.0%",
+    /// where /etat said "11.4 Go libres sur 15.6".
+    #[test]
+    fn disk_as_dietpi_shows_it() {
+        let disk = Disk {
+            total: 14_500 * GIB / 1000,
+            used: 3_900 * GIB / 1000,
+        };
+        assert_eq!(disk.percent_used(), Some(27));
+        let health = Health {
+            disk: Some(disk),
+            ..Health::default()
+        };
+        let text = format_health(&health, "Nabz", None);
+        assert!(
+            text.contains("Carte SD : 3.9 / 14.5 Go utilisés (27 %)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn percent_used_edges() {
+        let disk = |used, total| Disk { total, used };
+        // Rounded to the nearest.
+        assert_eq!(disk(4, 1000).percent_used(), Some(0));
+        assert_eq!(disk(5, 1000).percent_used(), Some(1));
+        assert_eq!(disk(0, 1000).percent_used(), Some(0));
+        assert_eq!(disk(1000, 1000).percent_used(), Some(100));
+        assert_eq!(disk(0, 0).percent_used(), None);
+        // Large cards do not overflow.
+        assert_eq!(disk(u64::MAX / 2, u64::MAX).percent_used(), Some(50));
+    }
+
+    #[test]
+    fn os_name_forms() {
+        assert_eq!(
+            os_name("PRETTY_NAME='Raspbian GNU/Linux 11 (bullseye)'").as_deref(),
+            Some("Raspbian GNU/Linux 11 (bullseye)")
+        );
+        assert_eq!(os_name("PRETTY_NAME=DietPi").as_deref(), Some("DietPi"));
+        assert_eq!(os_name("PRETTY_NAME=\"\""), None);
+        assert_eq!(os_name("NAME=Debian"), None);
+    }
+
+    #[test]
+    fn power_sensor() {
+        let root = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let root = root.path();
+        assert_eq!(under_voltage(root), None);
+        write(root, "sys/class/hwmon/hwmon0/name", "cpu_thermal\n");
+        write(root, "sys/class/hwmon/hwmon1/name", "rpi_volt\n");
+        write(root, "sys/class/hwmon/hwmon1/in0_lcrit_alarm", "0\n");
+        assert_eq!(under_voltage(root), Some(false));
+        write(root, "sys/class/hwmon/hwmon1/in0_lcrit_alarm", "1\n");
+        assert_eq!(under_voltage(root), Some(true));
+    }
+
+    #[test]
+    fn failed_units() {
+        assert!(unit_names("").is_empty());
+        assert_eq!(
+            unit_names(
+                "nabz-bt.service loaded failed failed Bluetooth\n\
+                 ● logrotate.service loaded failed failed Rotate log files\n"
+            ),
+            ["nabz-bt.service", "logrotate.service"]
+        );
+    }
+
+    #[test]
+    fn release_answers() {
+        let check = |text| release_check(text);
+        assert_eq!(
+            check("installee=1.8.0\ndisponible=1.8.1\netat=nouvelle\n"),
+            Some(Some("1.8.1".to_owned()))
+        );
+        assert_eq!(
+            check("installee=1.8.0\ndisponible=1.8.0\netat=a-jour"),
+            Some(None)
+        );
+        assert_eq!(check("installee=1.8.0\n"), None);
+        assert_eq!(check("disponible=\netat=nouvelle"), None);
+        assert_eq!(check("disponible=1.9.0\netat=autre"), None);
+    }
+
+    #[test]
+    fn new_lines() {
+        let health = Health {
+            hostname: Some("nabaztag-785".to_owned()),
+            address: Some(IpAddr::from([192, 0, 2, 20])),
+            under_voltage: Some(true),
+            clock_synchronized: Some(false),
+            failed_services: Some(vec!["nabz-bt.service".to_owned(), "x.timer".to_owned()]),
+            nabz_version: Some("1.8.0".to_owned()),
+            newer_release: Some("1.8.1".to_owned()),
+            ..Health::default()
+        };
+        let text = format_health(&health, "Nabz", None);
+        for expected in [
+            "Adresse : 192.0.2.20 (nabaztag-785.local)",
+            "Alimentation : tension trop basse",
+            "Heure : pas synchronisée",
+            "Services en panne : nabz-bt, x.timer",
+            "nabz : 1.8.0 (1.8.1 disponible)",
+        ] {
+            assert!(text.contains(expected), "{expected} absent de :\n{text}");
+        }
+        let fine = Health {
+            hostname: Some("nabaztag-785".to_owned()),
+            under_voltage: Some(false),
+            clock_synchronized: Some(true),
+            failed_services: Some(Vec::new()),
+            ..Health::default()
+        };
+        let text = format_health(&fine, "Nabz", None);
+        for expected in [
+            "Adresse : nabaztag-785.local",
+            "Alimentation : OK",
+            "Heure : synchronisée",
+            "Services : tous actifs",
+        ] {
+            assert!(text.contains(expected), "{expected} absent de :\n{text}");
         }
     }
 }
