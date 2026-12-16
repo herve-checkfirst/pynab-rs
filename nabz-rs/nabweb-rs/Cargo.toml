@@ -1,6 +1,6 @@
 [package]
 name = "nabweb-rs"
-version = "1.9.0"
+version = "1.9.1"
 edition.workspace = true
 rust-version.workspace = true
 description = "Interface web du Nabaztag en Rust (remplace nabweb, Django)"
@@ -12,6 +12,8 @@ anyhow.workspace = true
 # Le modèle des chorégraphies et le contrat avec nabz (page Chorégraphies).
 nabchor = { path = "../nabchor" }
 nabtags = { path = "../nabtags" }
+# The colours of the LEDs shared with nabd-rs: the default heartbeat.
+nabclient = { path = "../nabclient" }
 # Welcome home: addresses, settings and states shared with nabz.
 nabpresence = { path = "../nabpresence" }
 # The voices prepared by nabz (folder, names, texts, tones): whether one is ready.

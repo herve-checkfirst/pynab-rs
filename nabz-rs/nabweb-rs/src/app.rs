@@ -178,7 +178,7 @@ async fn install_status(State(app): State<Arc<App>>) -> Response {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
-        .route("/", get(home::index).post(home::set_locale))
+        .route("/", get(home::index).post(home::save))
         .route("/services/", get(home::services))
         .route("/services/status", get(home::services_status))
         // New in nabz 1.4: the links with other systems, apart from the
@@ -812,9 +812,14 @@ const LOCAL_SUFFIXES: [&str; 6] = [
     "localdomain",
 ];
 
+/// The short name that nabz-wifi publishes beside the own name of the
+/// rabbit, while no other machine has it (nabz-wifi/src/alias.rs, the same
+/// name).
+const SHORT_NAME: &str = "nabaztag.local";
+
 /// Whether the `Host` of a request names this rabbit: an IP address,
 /// `localhost`, its name alone or followed by a local suffix (lapin.local,
-/// lapin.lan…), with a port or not. Any other name is refused: a page of
+/// lapin.lan…), its short name ([`SHORT_NAME`]), with a port or not. Any other name is refused: a page of
 /// another site whose name was made to point at the rabbit (DNS rebinding)
 /// cannot use the interface.
 fn host_allowed(host: &str, system: &str) -> bool {
@@ -834,7 +839,10 @@ fn host_allowed(host: &str, system: &str) -> bool {
                     .strip_prefix('.')
                     .is_some_and(|suffix| LOCAL_SUFFIXES.contains(&suffix))
         });
-    own_name || name == "localhost" || name.parse::<std::net::Ipv4Addr>().is_ok()
+    own_name
+        || name == SHORT_NAME
+        || name == "localhost"
+        || name.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 /// A request that changes something comes from a page of the rabbit: its
@@ -1333,6 +1341,8 @@ pub mod tests {
             "192.0.2.20:80",
             "[fe80::1]",
             "[::1]:80",
+            "nabaztag.local",
+            "Nabaztag.local.:80",
         ] {
             assert!(host_allowed(host, "lapin"), "{host}");
         }
@@ -1343,6 +1353,9 @@ pub mod tests {
             "lapinou.local",
             "lapin.vpn",
             "lapin.lan.evil.example",
+            "nabaztag.local.evil.example",
+            "nabaztag.lan",
+            "nabaztag",
             "",
             "[fe80::1",
             "[evil]",

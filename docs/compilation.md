@@ -114,12 +114,12 @@ version non signée, ou signée par une autre clé que celle qu'il a.
 ### Fabriquer l'image de carte SD
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.0          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.1          # la version publiée
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
 ```
 
 Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
-`nabz-1.9.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
+`nabz-1.9.1-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
 pour Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
 compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker, dans
 un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;

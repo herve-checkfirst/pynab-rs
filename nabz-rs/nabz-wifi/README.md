@@ -122,9 +122,13 @@ Binaire ARMv6 statique strippé : 2,4 Mo environ.
   remplace.
 - Le réessai depuis le point d'accès attend que personne n'utilise le portail (au plus
   15 minutes) ; comitup comptait les stations avec `iw`, que nabz-wifi n'utilise pas.
-- Pas de nom mDNS en plus : comitup publiait `Nabaztag-664.local` et un service
-  `_Nabaztag._tcp` par avahi ; `Nabaztag.local`, le nom d'hôte, reste publié par avahi-daemon
-  lui-même, qui ne dépend pas de comitup.
+- Un seul nom mDNS en plus, `nabaztag.local` (depuis la 1.9.1, `src/alias.rs`) : comitup
+  publiait `Nabaztag-664.local` et un service `_Nabaztag._tcp` par avahi. Le nom d'hôte
+  (`nabaztag-664.local`) reste publié par avahi-daemon lui-même. nabz-wifi demande à Avahi, par
+  D-Bus, l'adresse IPv4 du Wi-Fi sous `nabaztag.local`, sans enregistrement inverse, et la suit
+  quand elle change (toutes les 30 s) ; si une autre machine a déjà le nom (un deuxième
+  lapin), elle le garde, et nabz-wifi le redemande 5 minutes plus tard. Rien n'est publié si le
+  nom d'hôte est déjà `nabaztag`.
 - Le service web est toujours `nginx.service` (la clé `web_service` est ignorée). Pas de bouton
   « Locate », pas de mode à deux périphériques (`router`), pas de « nuke », pas de copie de
   `/boot/comitup.conf`.

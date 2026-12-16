@@ -7,6 +7,19 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.9.1
+
+**A violet heartbeat, and an address easy to remember.**
+
+- **Heartbeat**: at rest, the bottom LED of the rabbit pulses **violet**, as the first Nabaztag
+  from the company Violet (pynab pulsed cyan). The colour is chosen on the Rabbit page, **Lights**
+  section: violet, cyan as pynab, blue, green, pink, white, or another colour. Orange and red stay
+  the signals of a problem with the connection. See [Web interface](interface-web.md).
+- **`http://nabaztag.local/`**: besides its own name (`nabaztag-123.local`), the rabbit answers
+  at `nabaztag.local`. With several rabbits at home, the first one switched on keeps it, the
+  others stay reachable at their own name. See [The address of the
+  rabbit](interface-web.md#the-address-of-the-rabbit).
+
 ## 1.9.0
 
 **An interface designed for someone new to it.** Every screen was walked through step by step as a

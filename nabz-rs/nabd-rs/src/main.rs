@@ -159,6 +159,7 @@ async fn run(pidfile: &Path) -> Result<()> {
         ears,
         sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
         locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
+        heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
         data_dir: PathBuf::from(resources::DATA_DIR),
         power: hw::Power::SYSTEM,
     };
@@ -200,6 +201,19 @@ async fn run(pidfile: &Path) -> Result<()> {
     micro.resume_mixerd();
     let daemon = nabd::Nabd::new(hw, reader, model, voice::Kws::from_env(), micro);
     tokio::spawn(Arc::clone(&daemon).idle_worker());
+    // The heartbeat chosen on the Rabbit page, as the locale above: for a
+    // minute, PostgreSQL may start after nabd. Violet until then.
+    let target = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        for _ in 0..12 {
+            match target.read_heartbeat().await {
+                Ok(()) => return,
+                Err(error) => tracing::debug!(%error, "heartbeat not read yet"),
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+        tracing::warn!("heartbeat not read, violet kept");
+    });
     let target = Arc::clone(&daemon);
     tokio::spawn(async move {
         while let Some(event) = button_events.recv().await {

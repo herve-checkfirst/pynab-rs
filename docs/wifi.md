@@ -53,7 +53,9 @@ carte).
 5. La page affiche « Le lapin essaie de se connecter à … ». Reconnectez le téléphone à votre
    réseau habituel.
 6. **Nez vert** : c'est gagné. L'interface du lapin est à l'adresse que donnait le portail,
-   `http://nabaztag-<nnn>.local/` (`http://nabaztag.local/` pour un lapin installé sans l'image).
+   `http://nabaztag.local/` ; avec plusieurs lapins à la maison, chacun garde aussi son nom à
+   lui, `http://nabaztag-<nnn>.local/` (voir [L'adresse du
+   lapin](interface-web.md#ladresse-du-lapin)).
 7. **Échec** (mot de passe refusé, réseau introuvable, réseau sans Internet pendant la
    première installation) : le point d'accès revient au bout d'une minute environ (trois pour
    un réseau sans Internet). Reconnectez le téléphone à `Nabaztag-<nnn>` : le portail dit
@@ -155,8 +157,9 @@ changer.
   vite.
 - Un réseau connu donné sur le portail met à jour sa fiche au lieu d'en créer une seconde.
 - Le point d'accès n'est jamais enregistré sur la carte SD.
-- Pas de nom réseau supplémentaire : le lapin reste joignable sous son nom d'hôte,
-  `nabaztag.local`, comme avant.
+- Le lapin est joignable sous son nom d'hôte, `nabaztag-<nnn>.local` (`nabaztag.local` pour un
+  lapin installé sans l'image), et depuis la 1.9.1 aussi sous `nabaztag.local`, tant qu'aucun
+  autre lapin du réseau ne l'a pris.
 
 Le reste (configuration, durcissement du service, tests) est dans
 [nabz-rs/nabz-wifi/README.md](../nabz-rs/nabz-wifi/README.md).

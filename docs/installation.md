@@ -97,7 +97,9 @@ s'en charge.
    de passe). Une page s'ouvre toute seule ; sinon, ouvrez n'importe quelle adresse
    `http://` dans le navigateur.
 4. Choisissez votre box dans la liste, tapez son mot de passe Wi-Fi, puis **Connecter**. La
-   page dit à quelle adresse vous retrouverez le lapin : **`http://nabaztag-123.local/`**.
+   page dit à quelle adresse vous retrouverez le lapin : **`http://nabaztag.local/`** (avec
+   plusieurs lapins à la maison : `http://nabaztag-123.local/`, voir [L'adresse du
+   lapin](interface-web.md#ladresse-du-lapin)).
 5. Le nez passe à l'**orange** (le lapin essaie), puis au **vert** (il est sur la box). Le
    téléphone revient de lui-même sur votre box.
 6. Le lapin **s'installe** : 15 à 20 minutes après le choix du Wi-Fi (essais réels :
@@ -108,8 +110,8 @@ s'en charge.
    l'installation.
 7. Quand c'est fini, **il dit bonjour** (son et nez vert), et le bandeau de l'interface
    devient « C'est prêt ! ». Ouvrez
-   `http://nabaztag-123.local/` (sinon : l'adresse du lapin dans la liste des appareils de
-   votre box). L'interface est ouverte : réglez la langue et les services.
+   `http://nabaztag.local/` (avec plusieurs lapins : `http://nabaztag-123.local/` ; sinon,
+   l'adresse du lapin dans la liste des appareils de votre box). L'interface est ouverte : réglez la langue et les services.
 8. **Mettez le lapin à jour** : page **Système**, section Mise à jour, cliquez sur **Mettre à
    jour**. L'image installe une version plus ancienne, la page propose la dernière. Ne
    débranchez pas le lapin pendant la mise à jour (quelques minutes) ; s'il n'y a rien à
@@ -293,7 +295,8 @@ Il peut être relancé sans risque : chaque étape vérifie ce qui est déjà fa
    exemple : le réseau de `wpa_supplicant.conf` n'est pas repris), il ouvre au redémarrage son
    point d'accès `Nabaztag-<nnn>`, nez rouge : donnez-lui le réseau sur le portail, voir
    [Wi-Fi](wifi.md).
-4. Ouvrez l'adresse donnée par le portail Wi-Fi (`http://nabaztag-<nnn>.local/`) : la page du
+4. Ouvrez l'adresse donnée par le portail Wi-Fi (`http://nabaztag.local/`, ou
+   `http://nabaztag-<nnn>.local/`) : la page du
    lapin s'ouvre directement, sans mot de passe. Réglez la langue et les services.
 5. Facultatif : réglez le micro (voir [Micro](micro.md)).
 

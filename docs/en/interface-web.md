@@ -16,12 +16,21 @@ nothing from the Internet (its fonts, Overpass and Overpass Mono, are served by 
 
 ## Getting there
 
-From a computer or a phone on the same network as the rabbit, open `http://nabaztag.local/`
-(the rabbit's host name followed by `.local`), or its IP address, which your internet box shows
-in its list of devices.
+From a computer or a phone on the same network as the rabbit, open
+**`http://nabaztag.local/`**, or its IP address, which your internet box shows in its list of
+devices.
+
+### The address of the rabbit
+
+Each rabbit has its own name on the network, `nabaztag-<nnn>` (the three digits of its Wi-Fi
+access point, `Nabaztag-<nnn>`): `http://nabaztag-123.local/`. Since 1.9.1, it also answers at
+`http://nabaztag.local/`, easier to remember: with a single rabbit at home, it is always this
+one. With several, the first one switched on keeps `nabaztag.local`; the others open at their
+own name (the Wi-Fi portal gives it, and so does the Telegram bot, command `/etat`). If the
+first one is switched off, another one takes `nabaztag.local` within a few minutes.
 
 The interface opens at these addresses, and also at the name your box gives the rabbit (for
-instance `nabaztag.home` or `nabaztag.lan`). At another one, it answers "Unknown address: open
+instance `nabaztag-123.home` or `nabaztag-123.lan`). At another one, it answers "Unknown address: open
 the interface at the name of the rabbit (ending in .local) or at its IP address." This stops a
 page of another site from passing itself off as the rabbit.
 
@@ -122,13 +131,13 @@ with a Bluetooth problem, the messages when the rabbit is enrolled and their las
 
 | Page (menu) | Address | Contents |
 |---|---|---|
-| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Tai chi**, **Surprise**, **Tell the weather**, then **Put to sleep** or **Wake up** last (asleep, the rabbit switches its lights off). After an action, a message says what to look at ("Here it goes: watch the rabbit dance."); if the rabbit is asleep, it says to wake it up first, as the rabbit does nothing while it sleeps. While Welcome home is off, a link leads to its settings. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds). |
+| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Tai chi**, **Surprise**, **Tell the weather**, then **Put to sleep** or **Wake up** last (asleep, the rabbit switches its lights off). After an action, a message says what to look at ("Here it goes: watch the rabbit dance."); if the rabbit is asleep, it says to wake it up first, as the rabbit does nothing while it sleeps. While Welcome home is off, a link leads to its settings. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone), the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds) and the **Lights**: the colour of the **heartbeat**, the bottom LED that pulses while the rabbit is at rest (violet by default, as the first Nabaztag; cyan as pynab, blue, green, pink, white, or another colour). |
 | Services | `/services/` | What the rabbit does by itself, by category: **House** (Welcome home, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, Welcome home, Warren), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The radio and the webhook are set tag by tag, on the NFC tags page. |
 | System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), the **state** (name, address, Wi-Fi, system, nabd), the **hardware** (tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation). |
-| Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED at rest (cyan, orange or red: the state of the connection), the one of the nose while the Wi-Fi is set up (red, orange, green, see [Wi-Fi](wifi.md)), and the links to the documentation and the repository. |
+| Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED at rest (the heartbeat, violet or the colour chosen on the Rabbit page; orange or red: a problem with the connection), the one of the nose while the Wi-Fi is set up (red, orange, green, see [Wi-Fi](wifi.md)), and the links to the documentation and the repository. |
 | History | `/history/` | The Nabaztag from 2003 to today, with its sources (at the bottom of the menu). |
 
 The old addresses still work: `/upgrade/` leads to the Upgrade section of the System page

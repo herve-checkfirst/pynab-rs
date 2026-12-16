@@ -18,11 +18,19 @@ Overpass Mono, sont servies par le lapin).
 ## S'y rendre
 
 Depuis un ordinateur ou un téléphone sur le même réseau que le lapin, ouvrez
-`http://nabaztag.local/` (le nom d'hôte du lapin suivi de `.local`), ou son adresse IP, que
-la box indique dans la liste des appareils.
+**`http://nabaztag.local/`**, ou son adresse IP, que la box indique dans la liste des appareils.
+
+### L'adresse du lapin
+
+Chaque lapin a son nom à lui sur le réseau, `nabaztag-<nnn>` (les trois chiffres de son point
+d'accès Wi-Fi, `Nabaztag-<nnn>`) : `http://nabaztag-123.local/`. Depuis la 1.9.1, il répond
+aussi à `http://nabaztag.local/`, plus facile à retenir : avec un seul lapin à la maison, c'est
+toujours lui. Avec plusieurs, le premier allumé garde `nabaztag.local` ; les autres s'ouvrent
+par leur nom à lui (le portail Wi-Fi le donne, et le bot Telegram aussi, commande `/etat`). Si
+le premier s'éteint, un autre prend `nabaztag.local` en quelques minutes.
 
 L'interface s'ouvre à ces adresses, et aussi au nom que la box donne au lapin (par exemple
-`nabaztag.home` ou `nabaztag.lan`). À une autre, elle répond « Adresse inconnue : ouvrez
+`nabaztag-123.home` ou `nabaztag-123.lan`). À une autre, elle répond « Adresse inconnue : ouvrez
 l'interface au nom du lapin (qui finit par .local) ou à son adresse IP. » Cela empêche une page
 d'un autre site de se faire passer pour le lapin.
 
@@ -126,13 +134,13 @@ que la dernière relève a échoué).
 
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
-| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Tai chi**, **Une humeur**, **Dire la météo**, puis **Endormir** ou **Réveiller** en dernier (endormi, le lapin éteint ses lumières). Après une action, un message dit quoi regarder (« C'est parti : regardez le lapin danser. ») ; si le lapin dort, il dit de le réveiller d'abord, car le lapin ne fait rien pendant son sommeil. Tant que l'accueil au retour à la maison est éteint, un lien mène à son réglage. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin). |
+| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Tai chi**, **Une humeur**, **Dire la météo**, puis **Endormir** ou **Réveiller** en dernier (endormi, le lapin éteint ses lumières). Après une action, un message dit quoi regarder (« C'est parti : regardez le lapin danser. ») ; si le lapin dort, il dit de le réveiller d'abord, car le lapin ne fait rien pendant son sommeil. Tant que l'accueil au retour à la maison est éteint, un lien mène à son réglage. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau), la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin) et la **Lumière** : la couleur du **battement de cœur**, la LED du bas qui pulse quand le lapin est au repos (violet par défaut, comme le premier Nabaztag ; cyan comme pynab, bleu, vert, rose, blanc, ou une autre couleur). |
 | Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil au retour à la maison, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil au retour à la maison, Garenne), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
 | Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation). |
-| Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas au repos (cyan, orange ou rouge : l'état de la connexion), celle du nez pendant le réglage du Wi-Fi (rouge, orange, vert, voir [Wi-Fi](wifi.md)), et les liens vers la documentation et le dépôt. |
+| Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas au repos (le battement de cœur, violet ou la couleur choisie page Lapin ; orange ou rouge : un problème de connexion), celle du nez pendant le réglage du Wi-Fi (rouge, orange, vert, voir [Wi-Fi](wifi.md)), et les liens vers la documentation et le dépôt. |
 | L'histoire du Nabaztag | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
 
 Les anciennes adresses restent valables : `/upgrade/` mène à la section Mise à jour de la page

@@ -110,6 +110,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "voices",
         sql: include_str!("../migrations/0009_voices.sql"),
     },
+    // The colour of the heartbeat, the bottom LED at rest (new in 1.9.1).
+    Migration {
+        version: 10,
+        name: "heartbeat",
+        sql: include_str!("../migrations/0010_heartbeat.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -893,7 +899,8 @@ pub(crate) mod tests {
                 "warren",
                 "settings",
                 "people",
-                "voices"
+                "voices",
+                "heartbeat"
             ])
         );
         let created = tables(&db).await?;
@@ -902,6 +909,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabbookd_bookmark"));
         assert!(created.contains("nabpodcastd_feed"));
         assert!(created.contains("nabpresenced_phone"));
+        assert!(created.contains("nabd_heartbeat"));
         assert!(created.contains("nabwarrend_member"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
@@ -940,7 +948,8 @@ pub(crate) mod tests {
              DROP TABLE nabpresenced_config; DROP TABLE nabpresenced_phrase; \
              DROP TABLE nabpresenced_phone; DROP TABLE nabmessagesd_scheduled; \
              DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
-             DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay",
+             DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay; \
+             DROP TABLE nabd_heartbeat",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -977,7 +986,8 @@ pub(crate) mod tests {
                     "warren",
                     "settings",
                     "people",
-                    "voices"
+                    "voices",
+                    "heartbeat"
                 ]
             }
         );
@@ -1001,6 +1011,7 @@ pub(crate) mod tests {
         assert!(after.remove("nabpresenced_phone"));
         assert!(after.remove("nabpresenced_phrase"));
         assert!(after.remove("nabmessagesd_scheduled"));
+        assert!(after.remove("nabd_heartbeat"));
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1032,7 +1043,10 @@ pub(crate) mod tests {
         let tom = "2".repeat(64);
         let insert_1_6 = "INSERT INTO nabwarrend_human (name, public_key) VALUES ($1, $2)";
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["people", "voices"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["people", "voices", "heartbeat"])
+        );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
             .query(
@@ -1074,7 +1088,7 @@ pub(crate) mod tests {
         let insert_1_7 = "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3) RETURNING id";
         db.execute(insert_1_7, &[&"Léa", &"AA:BB:CC:DD:EE:01", &"taichi"])
             .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["voices"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["voices", "heartbeat"]));
         let tom: i32 = db
             .query_one(
                 insert_1_7,
@@ -1283,6 +1297,34 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A 1.9.0 (migrations 1 to 9) gets the violet heartbeat, its settings
+    /// row untouched; only `#rrggbb` in lowercase is taken.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn battement_de_la_1_9_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_battement", 9).await?;
+        db.execute("UPDATE nabd_config SET locale = 'en_GB' WHERE id = 1", &[])
+            .await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["heartbeat"]));
+        let row = db
+            .query_one(
+                "SELECT locale, colour::text FROM nabd_config, nabd_heartbeat",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.try_get::<_, String>(0)?, "en_GB");
+        assert_eq!(
+            row.try_get::<_, String>(1)?,
+            nabclient::colours::DEFAULT_HEARTBEAT
+        );
+        let set = "UPDATE nabd_heartbeat SET colour = $1 WHERE id = 1";
+        db.execute(set, &[&"#00ffff"]).await?;
+        for refused in ["#00FFFF", "00ffff", "#0ff", "#00ffff0"] {
+            assert!(db.execute(set, &[&refused]).await.is_err(), "{refused}");
+        }
+        Ok(())
+    }
+
     /// The three databases a 1.5 may find, new, made by pynab (Django),
     /// left by 1.4.0: all end with the same schema, the same record of the
     /// migrations and every settings row.
@@ -1296,7 +1338,7 @@ pub(crate) mod tests {
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
         assert_eq!(
             migrate(&mut release_1_4).await?,
-            applied(&["settings", "people", "voices"])
+            applied(&["settings", "people", "voices", "heartbeat"])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;

@@ -269,7 +269,7 @@ summary .summary-text { display: block; font-size: var(--t-s); color: var(--ink-
 nav.menu .menu-discreet a { font-weight: 400; color: var(--ink-2); }
 nav.menu .menu-discreet a[aria-current="page"] { color: var(--bg); }
 .led { display: inline-block; min-width: 5em; text-align: center; font: 500 var(--t-xs)/1 var(--font-data); padding: 4px 7px; border-radius: 99px; color: #fff; }
-.led.cyan { background: #0a7d8c; }
+.led.violet { background: #6a1fd0; }
 .led.orange { background: #b05e00; }
 .led.red { background: #c62828; }
 .service-body { padding: 4px 0 18px 36px; }

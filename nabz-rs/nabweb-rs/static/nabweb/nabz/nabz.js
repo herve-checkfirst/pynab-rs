@@ -15,8 +15,8 @@
      shown again from the cache of the browser, or DOWNLOAD_HOLD later).
    - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
      a form again.
-   - The badges of the menu, the Rabbit page (state, sleep, volume, sounds), the NFC tags
-     page and the upgrade of the System page.
+   - The badges of the menu, the Rabbit page (state, sleep, volume, sounds, the colour of the
+     heartbeat), the NFC tags page and the upgrade of the System page.
    Every text shown is rendered and translated by the server: in the page, or in data-text-*
    attributes read here (pageText). Data from JSON is inserted with textContent; only HTML
    fragments rendered (and escaped) by the server are parsed. */
@@ -1417,6 +1417,28 @@
     setTimeout(ask, 30000);
   }
 
+  // ---------- Colour choice ----------
+
+  // select[data-colour-choice="<id>"]: colours by name (value #rrggbb) and "other", for the
+  // input[type=color] of that id (the heartbeat of the Rabbit page). Choosing a name shows its
+  // colour in the field; picking a colour in the field chooses "other". The server reads the
+  // field only for "other".
+  function setUpColourChoice() {
+    document.querySelectorAll('select[data-colour-choice]').forEach(function (list) {
+      var field = document.getElementById(list.getAttribute('data-colour-choice'));
+      if (!field) return;
+      list.addEventListener('change', function () {
+        if (list.value.charAt(0) === '#') field.value = list.value;
+      });
+      field.addEventListener('input', function () {
+        var named = Array.prototype.some.call(list.options, function (option) {
+          return option.value === field.value;
+        });
+        list.value = named ? field.value : 'other';
+      });
+    });
+  }
+
   // ---------- Start ----------
 
   function start() {
@@ -1429,6 +1451,7 @@
     setUpVolume();
     setUpTone();
     setUpSounds();
+    setUpColourChoice();
     setUpTags();
     setUpUpgrade();
     setUpInstallBanner();

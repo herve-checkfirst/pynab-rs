@@ -10,6 +10,7 @@
 //! (`DBUS_WAIT`): a NetworkManager that hangs gives an error, not a hang.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -36,6 +37,7 @@ const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const IP4_CONFIG: &str = "org.freedesktop.NetworkManager.IP4Config";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// Longest wait for an answer of D-Bus (zbus has no timeout of its own).
@@ -155,6 +157,25 @@ impl Nm {
 
     async fn property(&self, path: &str, interface: &str, name: &str) -> Result<OwnedValue> {
         self.call(path, PROPERTIES, "Get", &(interface, name)).await
+    }
+
+    /// The connection to the system bus, also for Avahi (alias.rs).
+    pub fn bus(&self) -> &Connection {
+        &self.connection
+    }
+
+    /// The IPv4 address of the device: the first of its IP4Config, None
+    /// without one (not connected).
+    pub async fn ipv4(&self) -> Result<Option<Ipv4Addr>> {
+        let config = self
+            .property(self.device.as_str(), DEVICE, "Ip4Config")
+            .await?;
+        let Some(path) = as_path(&config).filter(|path| *path != "/") else {
+            return Ok(None);
+        };
+        let path = path.to_owned();
+        let data = self.property(&path, IP4_CONFIG, "AddressData").await?;
+        Ok(first_address(&data))
     }
 
     async fn device_state(&self) -> Result<u32> {
@@ -424,7 +445,7 @@ impl Nm {
 }
 
 /// A method call to `destination`, bounded by `DBUS_WAIT`.
-async fn call_raw<B>(
+pub(crate) async fn call_raw<B>(
     connection: &Connection,
     destination: &str,
     path: &str,
@@ -661,6 +682,20 @@ fn as_path<'a>(value: &'a Value<'a>) -> Option<&'a str> {
         Value::ObjectPath(path) => Some(path.as_str()),
         _ => None,
     }
+}
+
+/// The first `address` of an `AddressData` (`aa{sv}`), if it is IPv4.
+fn first_address(value: &Value) -> Option<Ipv4Addr> {
+    let Value::Array(entries) = inner(value) else {
+        return None;
+    };
+    let Value::Dict(first) = entries.iter().next()? else {
+        return None;
+    };
+    first
+        .iter()
+        .find(|(key, _)| as_str(key) == Some("address"))
+        .and_then(|(_, address)| as_str(address)?.parse().ok())
 }
 
 fn as_bytes(value: &Value) -> Option<Vec<u8>> {
@@ -904,6 +939,30 @@ mod tests {
     use super::*;
     use crate::network::Psk;
     use crate::network::tests::ssid as name;
+
+    /// AddressData as NetworkManager gives it: a list of dictionaries,
+    /// their values in variants; the first address counts.
+    #[test]
+    fn the_first_ipv4_address() {
+        let entry = |address: &str| {
+            HashMap::from([
+                (
+                    "address".to_owned(),
+                    Value::Value(Box::new(Value::from(address.to_owned()))),
+                ),
+                ("prefix".to_owned(), Value::Value(Box::new(Value::U32(24)))),
+            ])
+        };
+        let data = Value::from(vec![entry("192.0.2.7"), entry("192.0.2.8")]);
+        assert_eq!(first_address(&data), Some(Ipv4Addr::new(192, 0, 2, 7)));
+        let none: Vec<HashMap<String, Value>> = vec![];
+        assert_eq!(first_address(&Value::from(none)), None);
+        assert_eq!(
+            first_address(&Value::from(vec![entry("not an address")])),
+            None
+        );
+        assert_eq!(first_address(&Value::U32(7)), None);
+    }
 
     fn test_path(path: &'static str) -> OwnedObjectPath {
         ObjectPath::from_static_str_unchecked(path).into()

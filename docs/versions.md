@@ -7,6 +7,19 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.9.1
+
+**Le battement de cœur violet, et une adresse facile à retenir.**
+
+- **Battement de cœur** : au repos, la LED du bas du lapin pulse en **violet**, comme le premier
+  Nabaztag de la marque Violet (pynab la faisait pulser en cyan). La couleur se choisit sur la
+  page Lapin, rubrique **Lumière** : violet, cyan comme pynab, bleu, vert, rose, blanc, ou une
+  autre couleur. L'orange et le rouge restent les signaux d'un problème de connexion. Voir
+  [Interface web](interface-web.md).
+- **`http://nabaztag.local/`** : en plus de son nom à lui (`nabaztag-123.local`), le lapin répond
+  à `nabaztag.local`. Avec plusieurs lapins à la maison, le premier allumé le garde, les autres
+  restent joignables par leur nom. Voir [L'adresse du lapin](interface-web.md#ladresse-du-lapin).
+
 ## 1.9.0
 
 **Une interface pensée pour quelqu'un qui découvre.** Chaque écran a été parcouru pas à pas comme

@@ -92,7 +92,9 @@ On that page, at the very bottom, under **Assets**, click the file whose name en
 3. On the phone, in the Wi-Fi settings, join **`Nabaztag-123`** (no password). A page opens
    by itself; else open any `http://` address in the browser.
 4. Choose your router in the list, type its Wi-Fi password, then **Connect**. The page tells
-   where you will find the rabbit: **`http://nabaztag-123.local/`**.
+   where you will find the rabbit: **`http://nabaztag.local/`** (with several rabbits at home:
+   `http://nabaztag-123.local/`, see [The address of the
+   rabbit](interface-web.md#the-address-of-the-rabbit)).
 5. The nose turns **orange** (the rabbit tries), then **green** (it is on your router). The
    phone goes back to your router by itself.
 6. The rabbit **installs itself**: 15 to 20 minutes after the Wi-Fi is chosen (real
@@ -102,7 +104,8 @@ On that page, at the very bottom, under **Assets**, click the file whose name en
    while the rabbit installs its software); the upgrade there waits for the end of the installation.
 7. When it is done, **it says hello** (a sound and a green nose), and the interface's banner
    becomes "Ready!". Open
-   `http://nabaztag-123.local/` (else: the rabbit's address in your router's list of devices).
+   `http://nabaztag.local/` (with several rabbits: `http://nabaztag-123.local/`; else, the
+   rabbit's address in your router's list of devices).
    The interface is open: set the language and the services.
 8. **Upgrade the rabbit**: **System** page, Upgrade section, click **Upgrade now**. The image
    installs an older version, the page offers the latest one. Do not unplug the rabbit during
@@ -283,7 +286,8 @@ It can safely be run again: each step checks what has already been done.
    example: the network from `wpa_supplicant.conf` is not carried over), it opens its access
    point `Nabaztag-<nnn>` on restart, red nose: give it the network on the portal, see
    [Wi-Fi](wifi.md).
-4. Open the address given by the Wi-Fi portal (`http://nabaztag-<nnn>.local/`): the rabbit's
+4. Open the address given by the Wi-Fi portal (`http://nabaztag.local/`, or
+   `http://nabaztag-<nnn>.local/`): the rabbit's
    page opens at once, without a password. Set the language and the services.
 5. Optional: set up the microphone (see [Microphone](micro.md)).
 

@@ -103,4 +103,34 @@
       </div>
     </div>
   </section>
+
+  {#- The heartbeat: the bottom LED at rest (nabd-rs), violet by default. A classic form, as
+      that of the language; picking a colour in the field chooses "Other colour", choosing a
+      name shows its colour (nabz.js, select[data-colour-choice]). #}
+  <section class="section" id="lights">
+    <h2>{{ page.lang.t("Lights") }}</h2>
+    <form method="post" action="/#lights">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <div class="setting">
+        <div>
+          <label for="heartbeat">{{ page.lang.t("Heartbeat") }}</label>
+          <p class="note">{{ page.lang.t("At rest, the bottom LED of the rabbit pulses slowly: its heartbeat. Orange or red means a problem with the connection (see Help).") }}</p>
+        </div>
+        <div class="field">
+          <select name="heartbeat" id="heartbeat" data-colour-choice="heartbeat-other">
+            {% for choice in heartbeats %}
+            <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.name }}</option>
+            {% endfor %}
+            <option value="other"{% if other_colour %} selected{% endif %}>{{ page.lang.t("Other colour") }}</option>
+          </select>
+          <label for="heartbeat-other" class="visually-hidden">{{ page.lang.t("Other colour") }}</label>
+          <input type="color" id="heartbeat-other" name="heartbeat_other" value="{{ heartbeat }}">
+        </div>
+      </div>
+      {% if heartbeat_saved %}<p class="note" role="status">{{ page.lang.t("Saved: look at the bottom LED of the rabbit.") }}</p>{% endif %}
+      <div class="form-actions">
+        <button type="submit" class="btn primary">{{ page.lang.t("Save") }}</button>
+      </div>
+    </form>
+  </section>
 {% endblock %}

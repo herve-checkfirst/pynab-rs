@@ -20,6 +20,8 @@ pub struct Hardware {
     pub sound: Sound,
     /// Locale of the rabbit (fr_FR…), for the sounds and choreographies.
     pub locale: Arc<RwLock<String>>,
+    /// Colour of the heartbeat: the bottom LED that pulses at rest.
+    pub heartbeat: Arc<RwLock<leds::Rgb>>,
     /// Where the sounds and choreographies are looked for
     /// ([`crate::resources::DATA_DIR`] on the rabbit).
     pub data_dir: PathBuf,
@@ -54,6 +56,7 @@ impl Hardware {
             // Never the test binary as a decoder: every sound fails.
             sound: Sound::with_programs(&["false"], &["false"]),
             locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
+            heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
             data_dir: data_dir.to_path_buf(),
             // Never the machine of the tests.
             power: Power {
@@ -68,6 +71,13 @@ impl Hardware {
             .read()
             .map(|locale| locale.clone())
             .unwrap_or_else(|_| crate::config::DEFAULT_LOCALE.to_owned())
+    }
+
+    pub fn heartbeat(&self) -> leds::Rgb {
+        self.heartbeat
+            .read()
+            .map(|colour| *colour)
+            .unwrap_or_else(|_| nabclient::colours::DEFAULT_HEARTBEAT_RGB)
     }
 
     /// A sound or a choreography of the services.

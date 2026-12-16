@@ -10,6 +10,22 @@ pub type Rgb = (u8, u8, u8);
 /// An LED off.
 pub const OFF: Rgb = (0, 0, 0);
 
+/// The heartbeat of the rabbit: the bottom LED that pulses while it is idle
+/// (the state of the connection otherwise: orange, red). Violet by default,
+/// as the first Nabaztag, from the company Violet (pynab pulsed cyan).
+/// Chosen on the Rabbit page of nabweb-rs, kept in `nabd_heartbeat.colour`
+/// (`#rrggbb`, lowercase), whose default (migration 0010) is this one.
+pub const DEFAULT_HEARTBEAT: &str = "#8000ff";
+/// [`DEFAULT_HEARTBEAT`] read.
+pub const DEFAULT_HEARTBEAT_RGB: Rgb = (0x80, 0, 0xff);
+
+/// The colour of the heartbeat: `#rrggbb` only, as the database keeps it.
+pub fn parse_heartbeat(text: &str) -> Option<Rgb> {
+    text.strip_prefix('#')
+        .filter(|digits| digits.len() == 6)
+        .and_then(|_| parse_info_colour(text))
+}
+
 /// The colour of an LED, from a text: exactly 6 hexadecimal digits after
 /// `#` or `0x` (`#rrggbb`, `0xrrggbb`), or 1 to 6 alone (`rrggbb`, read as
 /// pynab's `int(c, 16)`: its weather writes `"00000"`). `"#fff"` is not
@@ -64,6 +80,20 @@ pub fn check_info_colours(colors: &Value) -> Result<(), &'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn heartbeat() {
+        assert_eq!(
+            parse_heartbeat(DEFAULT_HEARTBEAT),
+            Some(DEFAULT_HEARTBEAT_RGB)
+        );
+        assert_eq!(parse_heartbeat("#00FFff"), Some((0, 255, 255)));
+        for refused in [
+            "", "#", "8000ff", "0x8000ff", "#80f", "#8000ff0", "#80 0ff", "#8000fg",
+        ] {
+            assert_eq!(parse_heartbeat(refused), None, "{refused:?}");
+        }
+    }
 
     #[test]
     fn couleurs() {

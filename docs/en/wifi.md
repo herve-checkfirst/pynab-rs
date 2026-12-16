@@ -51,8 +51,9 @@ another one); **red** nose, the installation could not be done (write the card a
 5. The page shows "The rabbit is trying to connect to ...". Reconnect the phone to your usual
    network.
 6. **Green nose**: you're done. The rabbit's interface is at the address the portal gave,
-   `http://nabaztag-<nnn>.local/` (`http://nabaztag.local/` for a rabbit installed without the
-   image).
+   `http://nabaztag.local/`; with several rabbits at home, each also keeps its own name,
+   `http://nabaztag-<nnn>.local/` (see [The address of the
+   rabbit](interface-web.md#the-address-of-the-rabbit)).
 7. **Failure** (password rejected, network not found, network without Internet during the
    first installation): the access point comes back after about a minute (three for a network
    without Internet). Reconnect the phone to `Nabaztag-<nnn>`: the portal tells you why.
@@ -154,8 +155,9 @@ changing anything.
   sooner.
 - A known network given on the portal updates its entry instead of creating a second one.
 - The access point is never saved on the SD card.
-- No extra network name: the rabbit stays reachable under its host name, `nabaztag.local`, as
-  before.
+- The rabbit is reachable under its host name, `nabaztag-<nnn>.local` (`nabaztag.local` for a
+  rabbit installed without the image), and since 1.9.1 also under `nabaztag.local`, as long as
+  no other rabbit of the network has taken it.
 
 The rest (configuration, service hardening, tests) is in
 [nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md).

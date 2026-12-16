@@ -3,6 +3,7 @@
 //! then opens an access point (`Nabaztag-<nnn>`) with a captive portal to
 //! choose a network. See README.md.
 
+mod alias;
 mod config;
 mod host;
 mod i18n;
@@ -145,8 +146,10 @@ async fn run(setup: Setup) -> Result<ExitCode> {
         machine::Machine::new(&nm, &host, portal, hotspot, machine::Timings::default());
     let mut terminate = signal(SignalKind::terminate()).context("SIGTERM handler")?;
     let mut interrupt = signal(SignalKind::interrupt()).context("SIGINT handler")?;
+    let hostname = hostname();
     let result = tokio::select! {
         result = machine.run() => result,
+        () = alias::run(&nm, &hostname) => Ok(()),
         _ = terminate.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
     };

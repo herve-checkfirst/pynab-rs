@@ -5,8 +5,9 @@
 //! itself (`static/nabweb/nabz/nabz.js`), from the places of
 //! `crate::services`.
 //!
-//! The language form of `/` takes only the language (up to nabz 1.3 it took
-//! the password of the interface too: now on the System page).
+//! The forms of `/` take the language, or the colour of the heartbeat (up
+//! to nabz 1.3 the language form took the password of the interface too:
+//! now on the System page).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,12 +31,36 @@ use crate::services::{Category, Place, SERVICES, cards_of};
 
 /// The service whose row is on the Rabbit page.
 const CLOCK: &str = "nabclockd";
-/// nabd is told that the locale changed; its answer is not needed.
+/// nabd is told that the locale or the heartbeat changed; its answer is
+/// not needed.
 const CONFIG_UPDATE_WAIT: Duration = Duration::from_secs(2);
 
 /// A choice of the language list.
 pub struct LocaleChoice {
     code: &'static str,
+    name: &'static str,
+    selected: bool,
+}
+
+/// The colours of the heartbeat offered by name, `#rrggbb` (the first,
+/// [`nabclient::colours::DEFAULT_HEARTBEAT`]); any other is "Other colour".
+/// No orange nor red: the bottom LED pulses so for a problem of the
+/// connection (Help page).
+const HEARTBEATS: [(&str, &str); 6] = [
+    ("#8000ff", "Violet (as the first Nabaztag)"),
+    ("#00ffff", "Cyan (as pynab)"),
+    ("#0000ff", "Blue"),
+    ("#00ff00", "Green"),
+    ("#ff00ff", "Pink"),
+    ("#ffffff", "White"),
+];
+/// The value of "Other colour" in the list: the colour is then that of
+/// the colour field.
+const OTHER_COLOUR: &str = "other";
+
+/// A choice of the heartbeat list.
+pub struct HeartbeatChoice {
+    value: &'static str,
     name: &'static str,
     selected: bool,
 }
@@ -86,6 +111,13 @@ pub struct CategoryCards {
 struct Index {
     page: Page,
     locales: Vec<LocaleChoice>,
+    heartbeats: Vec<HeartbeatChoice>,
+    /// The colour of the heartbeat, `#rrggbb`; "Other colour" is chosen
+    /// when it is none of [`HEARTBEATS`].
+    heartbeat: String,
+    other_colour: bool,
+    /// The heartbeat was just saved: the page says so.
+    heartbeat_saved: bool,
     state: RabbitState,
     /// The state as JSON, for the script of the page.
     state_json: String,
@@ -117,20 +149,50 @@ pub async fn index(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
-    render_index(&app, &session, &locale).await
+    render_index(&app, &session, &locale, false).await
 }
 
 #[derive(Deserialize)]
-pub struct LocaleForm {
+pub struct RabbitForm {
     locale: Option<String>,
+    /// One of [`HEARTBEATS`], or [`OTHER_COLOUR`] for `heartbeat_other`.
+    heartbeat: Option<String>,
+    heartbeat_other: Option<String>,
 }
 
-/// The language form of the Rabbit page.
-pub async fn set_locale(
+/// The colour of the heartbeat that the form chose, `#rrggbb` in
+/// lowercase; None for anything else.
+fn chosen_heartbeat(choice: &str, other: Option<&str>) -> Option<String> {
+    let colour = if choice == OTHER_COLOUR {
+        other?
+    } else {
+        choice
+    }
+    .to_ascii_lowercase();
+    nabclient::colours::parse_heartbeat(&colour).map(|_| colour)
+}
+
+/// The forms of the Rabbit page: the language, or the heartbeat.
+pub async fn save(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
-    Form(form): Form<LocaleForm>,
+    Form(form): Form<RabbitForm>,
 ) -> Result<Response, AppError> {
+    let mut heartbeat_saved = false;
+    if let Some(choice) = form.heartbeat {
+        let Some(colour) = chosen_heartbeat(&choice, form.heartbeat_other.as_deref()) else {
+            return Ok(json_error(
+                StatusCode::BAD_REQUEST,
+                "heartbeat: not a colour",
+            ));
+        };
+        db::set_heartbeat(&*app.db.client().await?, &colour).await?;
+        let packet = json!({"type": "config-update", "service": "nabd", "slot": "heartbeat"});
+        if let Err(error) = app.nabd.request(packet, CONFIG_UPDATE_WAIT, false).await {
+            tracing::info!(%error, "heartbeat not sent to nabd");
+        }
+        heartbeat_saved = true;
+    }
     if let Some(locale) = form.locale {
         // Django saved any text; nabd builds paths of sounds with it.
         if !LANGUAGES.iter().any(|(code, _)| *code == locale) {
@@ -143,7 +205,7 @@ pub async fn set_locale(
         }
     }
     let locale = app.locale().await?;
-    render_index(&app, &session, &locale).await
+    render_index(&app, &session, &locale, heartbeat_saved).await
 }
 
 /// Today's wake up and sleep times of the clock (`HH:MM`), at the rabbit's
@@ -198,7 +260,12 @@ async fn people_at_home(db: &tokio_postgres::Client) -> Option<Vec<String>> {
     })
 }
 
-async fn render_index(app: &App, session: &Session, locale: &str) -> Result<Response, AppError> {
+async fn render_index(
+    app: &App,
+    session: &Session,
+    locale: &str,
+    heartbeat_saved: bool,
+) -> Result<Response, AppError> {
     let page = app.page(locale, session, "/");
     let lang = page.lang;
     let locales = LANGUAGES
@@ -209,10 +276,23 @@ async fn render_index(app: &App, session: &Session, locale: &str) -> Result<Resp
             selected: *code == locale,
         })
         .collect();
-    let (clock, at_home) = {
+    let (clock, at_home, heartbeat) = {
         let db = app.db.client().await?;
-        (ClockConfig::load(&db).await?, people_at_home(&db).await)
+        (
+            ClockConfig::load(&db).await?,
+            people_at_home(&db).await,
+            db::heartbeat(&db).await?,
+        )
     };
+    let heartbeats: Vec<HeartbeatChoice> = HEARTBEATS
+        .iter()
+        .map(|(value, name)| HeartbeatChoice {
+            value,
+            name: lang.t(name),
+            selected: *value == heartbeat,
+        })
+        .collect();
+    let other_colour = !heartbeats.iter().any(|choice| choice.selected);
     let now =
         jiff::Timestamp::now().to_zoned(crate::dates::rabbit_zone(&app.settings.timezone_file));
     let (wakeup, bedtime) = today_times(&clock, &now);
@@ -221,6 +301,10 @@ async fn render_index(app: &App, session: &Session, locale: &str) -> Result<Resp
         state_json: serde_json::to_string(&state)?,
         state,
         locales,
+        heartbeats,
+        heartbeat,
+        other_colour,
+        heartbeat_saved,
         wakeup,
         bedtime,
         at_home: at_home.map(|names| {
@@ -421,6 +505,95 @@ mod tests {
         let response = test.post_form("/", &[("locale", "../../etc")]).await?;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(db::locale(&db).await?, "en_GB");
+        Ok(())
+    }
+
+    /// The colour that the heartbeat form chose: a name, or the field for
+    /// "Other colour", in lowercase; anything else is refused.
+    #[test]
+    fn heartbeat_choices() {
+        use super::{HEARTBEATS, chosen_heartbeat};
+        assert_eq!(HEARTBEATS[0].0, nabclient::colours::DEFAULT_HEARTBEAT);
+        for (value, _) in HEARTBEATS {
+            assert_eq!(chosen_heartbeat(value, None).as_deref(), Some(value));
+            assert!(nabclient::colours::parse_heartbeat(value).is_some());
+        }
+        // The field counts only for "Other colour".
+        assert_eq!(
+            chosen_heartbeat("#00ffff", Some("#123456")).as_deref(),
+            Some("#00ffff")
+        );
+        assert_eq!(
+            chosen_heartbeat("other", Some("#AbCdEf")).as_deref(),
+            Some("#abcdef")
+        );
+        for (choice, other) in [
+            ("other", None),
+            ("other", Some("red")),
+            ("violet", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                chosen_heartbeat(choice, other),
+                None,
+                "{choice:?} {other:?}"
+            );
+        }
+    }
+
+    /// Violet by default; a name, or another colour, is saved and the page
+    /// says so; a wrong one changes nothing.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn heartbeat_form() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let page = body_text(test.get("/").await?).await?;
+        assert!(
+            page.contains(
+                "<option value=\"#8000ff\" selected>Violet (comme le premier Nabaztag)</option>"
+            ),
+            "{page}"
+        );
+        assert!(
+            page.contains("<option value=\"other\">Autre couleur</option>"),
+            "{page}"
+        );
+        assert!(!page.contains("Enregistré : regardez"), "{page}");
+        let db = test.app.db.client().await?;
+
+        let page = body_text(test.post_form("/", &[("heartbeat", "#00ffff")]).await?).await?;
+        assert_eq!(db::heartbeat(&db).await?, "#00ffff");
+        assert!(
+            page.contains("<option value=\"#00ffff\" selected>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("Enregistré : regardez la LED du bas du lapin."),
+            "{page}"
+        );
+        // The language stays.
+        assert_eq!(db::locale(&db).await?, "fr_FR");
+
+        let page = body_text(
+            test.post_form(
+                "/",
+                &[("heartbeat", "other"), ("heartbeat_other", "#3366CC")],
+            )
+            .await?,
+        )
+        .await?;
+        assert_eq!(db::heartbeat(&db).await?, "#3366cc");
+        assert!(page.contains("<option value=\"other\" selected>"), "{page}");
+        assert!(page.contains("value=\"#3366cc\""), "{page}");
+
+        let refused = test
+            .post_form(
+                "/",
+                &[("heartbeat", "other"), ("heartbeat_other", "orange")],
+            )
+            .await?;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(db::heartbeat(&db).await?, "#3366cc");
         Ok(())
     }
 

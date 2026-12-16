@@ -96,3 +96,26 @@ pub async fn set_locale(db: &Client, locale: &str) -> Result<()> {
     .context("nabd_config")?;
     Ok(())
 }
+
+/// Colour of the heartbeat of the rabbit, `#rrggbb` (`nabd_heartbeat`;
+/// [`nabclient::colours::DEFAULT_HEARTBEAT`] by default).
+pub async fn heartbeat(db: &Client) -> Result<String> {
+    singleton(db, "nabd_heartbeat").await?;
+    let row = db
+        .query_one("SELECT colour::text FROM nabd_heartbeat WHERE id = 1", &[])
+        .await
+        .context("nabd_heartbeat")?;
+    Ok(row.try_get(0)?)
+}
+
+/// `colour`: `#rrggbb` in lowercase, as the CHECK of the column wants.
+pub async fn set_heartbeat(db: &Client, colour: &str) -> Result<()> {
+    singleton(db, "nabd_heartbeat").await?;
+    db.execute(
+        "UPDATE nabd_heartbeat SET colour = $1 WHERE id = 1",
+        &[&colour],
+    )
+    .await
+    .context("nabd_heartbeat")?;
+    Ok(())
+}

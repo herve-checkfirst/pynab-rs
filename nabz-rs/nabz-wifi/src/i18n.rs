@@ -149,6 +149,7 @@ pub struct Texts {
     pub trying_leave: &'static str,
     pub trying_install: &'static str,
     pub trying_then: &'static str,
+    pub trying_several: &'static str,
     pub trying_other: &'static str,
     pub trying_failure: &'static str,
     pub no_network: &'static str,
@@ -187,7 +188,8 @@ const FRENCH: Texts = Texts {
     trying_install: "Au premier démarrage, le lapin s'installe ensuite tout seul (une heure \
                      environ) : ne le débranchez pas.",
     trying_then: "Quand il a dit bonjour, ouvrez son interface :",
-    trying_other: "(sinon, l'adresse du lapin dans la liste des appareils de la box)",
+    trying_several: "avec plusieurs lapins à la maison :",
+    trying_other: " ; sinon, l'adresse du lapin dans la liste des appareils de la box",
     trying_failure: "En cas d'échec, le point d'accès du lapin revient dans une minute \
                      environ : reconnectez-y ce téléphone, le portail dira pourquoi.",
     no_network: "Choisissez un réseau ou saisissez le nom d'un réseau caché.",
@@ -227,7 +229,8 @@ const ENGLISH: Texts = Texts {
     trying_install: "On its first boot, the rabbit then installs itself (about an hour): do \
                      not unplug it.",
     trying_then: "Once it has said hello, open its interface:",
-    trying_other: "(else, the rabbit's address in the router's list of devices)",
+    trying_several: "with several rabbits at home:",
+    trying_other: "; else, the rabbit's address in the router's list of devices",
     trying_failure: "If it fails, the rabbit's access point comes back in about a minute: \
                      reconnect this phone to it, the portal will tell why.",
     no_network: "Choose a network or type the name of a hidden one.",

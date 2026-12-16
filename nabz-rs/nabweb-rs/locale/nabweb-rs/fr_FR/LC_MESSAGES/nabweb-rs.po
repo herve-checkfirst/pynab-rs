@@ -1936,8 +1936,8 @@ msgid "Bottom LED colour at rest"
 msgstr "La couleur de la LED du bas, au repos"
 
 msgctxt "LED colour"
-msgid "Cyan"
-msgstr "Cyan"
+msgid "Violet"
+msgstr "Violet"
 
 msgctxt "LED colour"
 msgid "Orange"
@@ -1947,8 +1947,39 @@ msgctxt "LED colour"
 msgid "Red"
 msgstr "Rouge"
 
-msgid "All is fine: the rabbit is connected to your Wi-Fi and to the Internet."
-msgstr "Tout va bien : le lapin est connecté à votre Wi-Fi et à Internet."
+msgid "All is fine: the rabbit is connected to your Wi-Fi and to the Internet. This is its heartbeat: violet, or the colour chosen on the Rabbit page."
+msgstr "Tout va bien : le lapin est connecté à votre Wi-Fi et à Internet. C'est son battement de cœur : violet, ou la couleur choisie sur la page Lapin."
+
+# The heartbeat (Rabbit page, Lights section): the bottom LED at rest.
+msgid "Lights"
+msgstr "Lumière"
+
+msgid "Heartbeat"
+msgstr "Battement de cœur"
+
+msgid "At rest, the bottom LED of the rabbit pulses slowly: its heartbeat. Orange or red means a problem with the connection (see Help)."
+msgstr "Au repos, la LED du bas du lapin pulse doucement : c'est son battement de cœur. Orange ou rouge signale un problème de connexion (voir Aide)."
+
+msgid "Violet (as the first Nabaztag)"
+msgstr "Violet (comme le premier Nabaztag)"
+
+msgid "Cyan (as pynab)"
+msgstr "Cyan (comme pynab)"
+
+msgid "Blue"
+msgstr "Bleu"
+
+msgid "Green"
+msgstr "Vert"
+
+msgid "Pink"
+msgstr "Rose"
+
+msgid "White"
+msgstr "Blanc"
+
+msgid "Saved: look at the bottom LED of the rabbit."
+msgstr "Enregistré : regardez la LED du bas du lapin."
 
 msgid "Not so good: the rabbit is on your Wi-Fi, but does not reach the Internet (check your Internet box)."
 msgstr "Pas très bien : le lapin est sur votre Wi-Fi, mais n'atteint pas Internet (vérifiez votre box)."

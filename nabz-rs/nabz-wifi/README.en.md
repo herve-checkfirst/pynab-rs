@@ -115,9 +115,13 @@ portal only runs in access point mode. Stripped static ARMv6 binary: about 2.4 M
   it.
 - The retry from the access point waits until nobody is using the portal (15 minutes at most);
   comitup counted stations with `iw`, which nabz-wifi does not use.
-- No extra mDNS name: comitup published `Nabaztag-664.local` and a `_Nabaztag._tcp` service
-  through avahi; `Nabaztag.local`, the host name, is still published by avahi-daemon itself,
-  which does not depend on comitup.
+- A single extra mDNS name, `nabaztag.local` (since 1.9.1, `src/alias.rs`): comitup published
+  `Nabaztag-664.local` and a `_Nabaztag._tcp` service through avahi. The host name
+  (`nabaztag-664.local`) is still published by avahi-daemon itself. nabz-wifi asks Avahi, over
+  D-Bus, for the IPv4 address of the Wi-Fi under `nabaztag.local`, without reverse record, and
+  follows it when it changes (every 30 s); if another machine already has the name (a second
+  rabbit), it keeps it, and nabz-wifi asks again 5 minutes later. Nothing is published if the
+  host name is already `nabaztag`.
 - The web service is always `nginx.service` (the `web_service` key is ignored). No "Locate"
   button, no two-device mode (`router`), no "nuke", no copy of `/boot/comitup.conf`.
 - The external callback script is not configured by default: nabz-wifi already does what

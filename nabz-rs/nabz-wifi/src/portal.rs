@@ -315,6 +315,7 @@ async fn connect(
         ap_name: &shared.ap_name,
         ssid: &ssid,
         host: &crate::hostname(),
+        short: crate::alias::NAME,
     })
 }
 
@@ -377,6 +378,8 @@ struct TryingPage<'a> {
     /// The name of the rabbit on the network (`nabaztag-664`: its
     /// interface at `http://nabaztag-664.local/`).
     host: &'a str,
+    /// Its short name, `nabaztag.local` (alias.rs).
+    short: &'a str,
 }
 
 /// The page of the portal; `selected` (hexadecimal) and `hidden` keep what
@@ -661,6 +664,10 @@ mod tests {
         assert!(body.contains("essaie de se connecter"));
         assert!(body.contains("Freebox"));
         assert!(body.contains(&format!("http://{}.local/", crate::hostname())));
+        assert!(
+            body.contains("<strong>http://nabaztag.local/</strong>"),
+            "{body}"
+        );
         match requests.try_recv()? {
             Request::Join(profile) => {
                 assert_eq!(profile.ssid, ssid("Freebox"));

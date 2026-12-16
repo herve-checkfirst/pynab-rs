@@ -571,8 +571,24 @@ impl Nabd {
                 right.unwrap_or(INIT_EAR_POSITION),
             )
             .await;
-        self.hw.leds.pulse(leds::BOTTOM, CYAN);
+        self.hw.leds.pulse(leds::BOTTOM, self.hw.heartbeat());
         self.check_network();
+    }
+
+    /// Reads the colour of the heartbeat (at start, then at each
+    /// config-update of its slot); idle, the bottom LED pulses with it at
+    /// once, and the network is checked again, whose problem shows over it.
+    /// Unread (no database yet, a database not migrated), the colour stays.
+    pub async fn read_heartbeat(self: &Arc<Self>) -> Result<()> {
+        let colour = crate::config::heartbeat().await?;
+        if let Ok(mut current) = self.hw.heartbeat.write() {
+            *current = colour;
+        }
+        if self.state() == State::Idle {
+            self.hw.leds.pulse(leds::BOTTOM, colour);
+            self.check_network();
+        }
+        Ok(())
     }
 
     /// Checks the network in the background (up to 18 s without Internet);
@@ -1306,7 +1322,7 @@ impl Nabd {
         self.respond(Some(packet), response, connection);
     }
 
-    async fn process_config_update(&self, packet: &Packet, connection: ConnectionId) {
+    async fn process_config_update(self: &Arc<Self>, packet: &Packet, connection: ConnectionId) {
         let Some(service) = packet.get("service") else {
             self.respond(
                 Some(packet),
@@ -1315,6 +1331,14 @@ impl Nabd {
             );
             return;
         };
+        // nabz: the heartbeat of nabd, answered too.
+        if service == "nabd" && packet.get("slot") == Some(&json!("heartbeat")) {
+            if let Err(error) = self.read_heartbeat().await {
+                tracing::warn!(%error, "reading the heartbeat");
+            }
+            self.respond(Some(packet), status("ok"), connection);
+            return;
+        }
         // As pynab: only the locale of nabd is answered.
         if service == "nabd" && packet.get("slot") == Some(&json!("locale")) {
             match crate::config::locale().await {
@@ -1325,7 +1349,7 @@ impl Nabd {
                 }
                 Err(error) => tracing::warn!(%error, "reading the locale"),
             }
-            self.hw.leds.pulse(leds::BOTTOM, CYAN);
+            self.hw.leds.pulse(leds::BOTTOM, self.hw.heartbeat());
             self.respond(Some(packet), status("ok"), connection);
         }
     }
