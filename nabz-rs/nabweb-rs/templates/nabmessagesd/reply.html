@@ -1,0 +1,16 @@
+{#- The reply to an action of the card of the messages (settings.html, scheduled.html), just above
+    the button of its form: the page scrolls to it and gives it the focus (data-card-message).
+    Before a message to every rabbit, the question, how to write to one rabbit instead, and two
+    buttons: one renounces (the card loaded again), one confirms. #}
+{% if reply.confirm_all %}
+<div class="alert warn" role="alert" data-card-message>
+  <p>{{ reply.text }}</p>
+  <p class="note">{{ lang.t("For a single rabbit, choose it in the “To” list.") }}</p>
+  <div class="form-actions">
+    <button type="button" class="btn" data-reload>{{ lang.t("Do not send") }}</button>
+    <button type="submit" class="btn" name="all_rabbits_confirmed" value="yes">{{ lang.t("Send to all the rabbits") }}</button>
+  </div>
+</div>
+{% else %}
+<p class="alert {{ reply.kind.class() }}" role="{% if reply.kind == Alert::Bad %}alert{% else %}status{% endif %}" data-card-message>{{ reply.text }}</p>
+{% endif %}

@@ -105,7 +105,7 @@ checks the rule.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | The "Advanced access (SSH)" section of the System page, folded: the password of root and dietpi, public keys. The root tool `nabweb-ssh` (installed in `/usr/local/sbin`, four actions allowed by its sudo rule) reads everything on its standard input and checks the form again; nothing is logged. With a password on the interface, it is asked again. |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of the welcome by phone), `warren` (Warren row). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
@@ -113,6 +113,17 @@ the code calls it a *card* (`card` in the templates and CSS classes). A line of 
 database is a *record*. A *category* is a group of rows of the Services page (House, News, Games
 and surprises, Messages; `Category` in the code, CSS class `category`); *family* is kept for the
 rabbits married in the Warren.
+
+Words of the displayed texts:
+- *Delete* (*Supprimer*) erases what the person wrote themselves: a birthday, a scheduled
+  message, a choreography, which would have to be made again. *Remove* (*Retirer*) takes off the
+  rabbit's list a thing that exists elsewhere: a podcast, a phone, a person, a relay, a key, an
+  account, the password.
+- *Cancel* (*Annuler*) closes a confirmation window without doing anything; elsewhere, the text
+  is *Reset* (« Défaire les changements »). A confirmation opens in a *window* (*fenêtre*).
+- An error says what happened, then what to do; the retry reads "if it happens again" (« si cela
+  recommence »), and the English uses the plain imperative, without "Please".
+- Quotation marks are « » in French and “ ” in English (no escaping in the `.po` files).
 
 Environment variables (all optional): `NABWEB_DATA_DIR` (`/opt/nabz/donnees`: the data
 directory, sounds and choreographies of the services, saved choreographies, remembered tags),
@@ -382,7 +393,7 @@ New, with no Django equivalent:
 | Interface of nabz 1.6 | `/nabz/tone` GET, POST: bass and treble (Rabbit page), kept by nabd-rs (`tone.json`); `/history/` GET: the History page |
 | "Shut down the rabbit" tag | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode`: `shutdown` or `reboot`, the text written on the tag), in the NFC tags page |
 | Podcasts | `/nabpodcastd/settings` GET, POST (row of the Services page, News category); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number in the Podcasts row, the text written on the tag), in the NFC tags page: see "Podcasts" below |
-| Welcome by phone | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome by phone" below |
+| Welcome home | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome home" below |
 | Warren | `/nabwarrend/settings` GET, POST (row of the Services page, Messages category): see "Warren" below |
 
 As with Django, the packets for nabd are built as JSON, their values taken from fixed
@@ -479,9 +490,9 @@ feeds at once.
   `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, written by nabz alone (created by
   `installer-paquet.sh`); nabweb-rs does not touch it.
 
-### Welcome by phone
+### Welcome home
 
-The row of the welcome by phone (`src/pages/presence.rs`, `templates/nabpresenced/settings.html`,
+The row of Welcome home (`src/pages/presence.rs`, `templates/nabpresenced/settings.html`,
 Services page; `presence` in the code, `nabpresenced` for its tables, as pynab's services), read by
 nabz (`src/presence/`, see `docs/en/accueil.md`): tables `nabpresenced_config` (one row: `enabled`,
 `absence_minutes`, `quiet_start` and `quiet_end` in minutes since midnight, `sleep_when_away`, and
@@ -491,19 +502,28 @@ nabz (`src/presence/`, see `docs/en/accueil.md`): tables `nabpresenced_config` (
 (`0009_voices`: the phrases of a phone, or for everyone when `phone_id` is NULL, the three offered
 among them). The contracts shared with nabz are the crate `nabpresence` (bounds, keys of the
 greetings, states and problems, retention) and the crate `nabvoices` (the file of the voice of a
-phrase, which nabz makes in advance: the row shows how many are ready). Form POST `action=settings`,
-`add` (`name`, `address`, `greeting`), `greeting` (`id`, `greeting`), `remove` (`id`), `speak`
-(`id`, `speak`), `add_phrase` (`phone`, empty for everyone, `text`) or `remove_phrase` (`id`); each
-save tells nabz (SIGUSR1). The phrases are greyed out while the rabbit is not enrolled on a message
-server.
+phrase, which nabz makes in advance: the row shows how many are ready). Form POST
+`action=settings` (`absence_minutes`, `quiet_start`, `quiet_end`, `sleep_when_away`; never
+`enabled`), `switch` (the switch of the row, in a form of its own: `enabled`, `on` or absent;
+off, the states are forgotten), `enable` (the button “Turn Welcome home on”), `add` (`name`,
+`address`, `greeting`), `greeting` (`id`, `greeting`), `remove` (`id`), `speak` (`id`, `speak`),
+`add_phrase` (`phone`, empty for everyone, `text`) or `remove_phrase` (`id`); each save tells nabz
+(SIGUSR1). Only `switch`, `enable` and the first phone added to an empty list (in the transaction
+of the addition) change `enabled`: a tab left open does not turn off what another one turned on.
+After an action, the row says what happened next to the form concerned, in a single element
+`data-card-message` (`CardMessage`, `templates/nabpresenced/message.html`). The phrases are
+greyed out while the rabbit is not enrolled on a message server.
 
 - Checked: 6 phones at most (`MAX_PHONES`: a round of calls fits in the shortest period; count
   and addition in one transaction, the table locked, on a connection of its own); a first name
   of 1 to 40 characters without control nor invisible character (Unicode category Cf); a strict
   Bluetooth address (`nabpresence::Address`: six hexadecimal pairs, neither all zeros nor all
-  ones; lower case and dashes accepted when typed, kept in upper case, the form the table checks
-  too); a greeting of the closed list or a saved choreography that exists; an absence of 5 to
-  1440 minutes; times `HH:MM`. Neither the first name nor the address already in the list. A
+  ones, kept in upper case, the form the table checks too; when typed, `Address::from_typed` is
+  tolerant: 40 characters at most, lower case, separators `:`, `-`, `.` or spaces between two
+  pairs, or none, invisible Cf characters of a copy and paste ignored; each refusal says what to
+  fix, a control character shown by its code `U+XXXX`); a greeting of the closed list or a saved
+  choreography that exists; an absence of 5 to 1440 minutes; times `HH:MM`. Neither the first
+  name nor the address already in the list (the address first, with the first name that has it). A
   phrase of 1 to 120 characters, on one line, without invisible characters, with at most 5
   `{prénom}` (the text said stays under the 300 characters of the server with the longest first
   name); 10 phrases at most for each phone and for everyone (counted and added as the phones).

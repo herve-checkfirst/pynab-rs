@@ -86,7 +86,7 @@ const LOCKED: Refusal = refusal(
 );
 const FAILED: Refusal = refusal(
     "backup-failed",
-    "The backup failed. Try again in a moment; if it fails again, the log of the interface says why (journalctl -u nabweb).",
+    "The backup failed. Try again in a moment; if it happens again, restart the rabbit (below), then try once more.",
 );
 const TOO_LONG: Refusal = refusal(
     "backup-too-long",

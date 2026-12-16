@@ -134,6 +134,10 @@ struct Settings {
     received_text: Html,
     divorce_question: String,
     married_text: Html,
+    /// The state of the wedding is the answer of the action just done (a
+    /// proposal sent, a proposal accepted): marked as the message of the
+    /// card only then (nabz.js, `data-card-message`), not after a reload.
+    answered: bool,
 }
 
 /// The text of a message of ours, its tags removed (a link around the
@@ -152,7 +156,7 @@ fn without_tags(html: &str) -> String {
     text
 }
 
-async fn render(app: &App, session: &Session) -> Result<Response, AppError> {
+async fn render(app: &App, session: &Session, answered: bool) -> Result<Response, AppError> {
     let config = load(&*app.db.client().await?).await?;
     let card = app.card(session).await?;
     let lang = card.lang;
@@ -207,6 +211,7 @@ async fn render(app: &App, session: &Session) -> Result<Response, AppError> {
             spouse_handle: handle,
             instance: config.instance,
         },
+        answered,
         lang,
     };
     html(&settings, &card.locale)
@@ -216,7 +221,7 @@ pub async fn settings(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
-    render(&app, &session).await
+    render(&app, &session, false).await
 }
 
 /// Base URL of an instance.
@@ -331,7 +336,7 @@ pub async fn disconnect(
     load(&db).await?;
     reset_access_token(&db).await?;
     app.privileged.reload("nabmastodond").await;
-    render(&app, &session).await
+    render(&app, &session, false).await
 }
 
 /// GET `?code=…&state=…`, from the instance: the token of the account.
@@ -490,7 +495,7 @@ pub async fn propose(
         .await?;
         app.privileged.reload("nabmastodond").await;
     }
-    render(&app, &session).await
+    render(&app, &session, true).await
 }
 
 /// POST `accept=true|false`, `spouse`: answers a proposal.
@@ -528,7 +533,9 @@ pub async fn answer_proposal(
         }
         app.privileged.reload("nabmastodond").await;
     }
-    render(&app, &session).await
+    // Accepted: the wedding shown is the answer; refused, the card goes back to its first state,
+    // with nothing to say (the form sets data-no-saved-toast).
+    render(&app, &session, true).await
 }
 
 async fn forget_spouse(db: &Client) -> Result<(), AppError> {
@@ -562,7 +569,7 @@ pub async fn divorce(
         forget_spouse(&db).await?;
         app.privileged.reload("nabmastodond").await;
     }
-    render(&app, &session).await
+    render(&app, &session, false).await
 }
 
 #[cfg(test)]
@@ -575,6 +582,50 @@ mod tests {
         );
         assert_eq!(super::without_tags("a < b"), "a ");
         assert_eq!(super::without_tags("no tag"), "no tag");
+    }
+
+    /// The state of the wedding is the message of the card only as the
+    /// answer of the action just done; a proposal received never is (no
+    /// action of this page made it), and its Accept / Reject form says no
+    /// "Saved.".
+    #[test]
+    fn wedding_marked_only_as_an_answer() -> anyhow::Result<()> {
+        use askama::Template;
+        let card = |state: &str, answered: bool| {
+            super::Settings {
+                lang: crate::i18n::Lang::of_locale("en_US"),
+                csrf_token: "token".to_owned(),
+                config: super::View {
+                    connected: true,
+                    has_username: true,
+                    has_display_name: false,
+                    instance: "mastodon.example".to_owned(),
+                    username: "lapin".to_owned(),
+                    display_name: String::new(),
+                    avatar: String::new(),
+                    state: state.to_owned(),
+                    spouse_handle: "ami@mastodon.example".to_owned(),
+                },
+                cancel_question: "Cancel?".to_owned(),
+                proposed_text: crate::i18n::Html("Proposed.".to_owned()),
+                received_text: crate::i18n::Html("Received.".to_owned()),
+                divorce_question: "Divorce?".to_owned(),
+                married_text: crate::i18n::Html("Married.".to_owned()),
+                answered,
+            }
+            .render()
+        };
+        for state in ["proposed", "married"] {
+            assert!(card(state, true)?.contains("data-card-message"), "{state}");
+            assert!(
+                !card(state, false)?.contains("data-card-message"),
+                "{state}"
+            );
+        }
+        let received = card("waiting_approval", true)?;
+        assert!(!received.contains("data-card-message"), "{received}");
+        assert!(received.contains("data-no-saved-toast"), "{received}");
+        Ok(())
     }
 
     use super::*;

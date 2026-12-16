@@ -46,7 +46,7 @@ cargo build --release --workspace --locked --target arm-unknown-linux-musleabihf
 
 The binaries come out in `nabz-rs/target/arm-unknown-linux-musleabihf/release/`: `nabz`,
 `nabd-rs`, `nabz-kws`, `nabweb-rs`, `nabz-wifi`, `nabz-bt` (the Bluetooth of the
-[welcome by phone](accueil.md)) and `nabz-sudoku` (the [Sudoku](sudoku.md), a
+[Welcome home](accueil.md)) and `nabz-sudoku` (the [Sudoku](sudoku.md), a
 [third-party application](applications-tierces.md)).
 
 ### Time and memory
@@ -113,12 +113,12 @@ unsigned release, or one signed with a key other than the one it has.
 ### Making the SD card image
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.8.1          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.0          # the published version
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
 ```
 
 The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
-`nabz-1.8.1-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
+`nabz-1.9.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
 for Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
 for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
 **privileged** container (loop devices to mount the image's partitions); `--emulation` registers ARM

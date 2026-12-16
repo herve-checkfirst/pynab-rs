@@ -17,8 +17,8 @@ Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Anniversai
 3. **Ajouter**.
 
 La ligne liste les anniversaires, avec l'âge atteint et le délai (« aujourd'hui », « demain »,
-« dans 12 jours »). **Modifier** et **Supprimer** sont à côté de chacun ; la suppression demande
-« Confirmer ? » au premier clic.
+« dans 12 jours »). **Modifier** et **Supprimer** sont à côté de chacun ; avant de supprimer,
+une fenêtre demande « Supprimer cet anniversaire ? ».
 
 Une personne née un 29 février est fêtée le 28 février les années non bissextiles.
 

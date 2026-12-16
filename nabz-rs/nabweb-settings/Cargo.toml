@@ -1,9 +1,9 @@
 [package]
 name = "nabweb-settings"
-version = "1.8.1"
+version = "1.9.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Réglages de nabweb-rs partagés avec nabzctl et nabz : chemins, base de données, outil du volume, fuseau du lapin"
+description = "Réglages de nabweb-rs partagés avec nabzctl et nabz : chemins, base de données, outil du volume, fuseau et règle du sommeil du lapin"
 license.workspace = true
 publish.workspace = true
 

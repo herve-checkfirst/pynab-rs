@@ -110,7 +110,7 @@ answer (30 seconds by default; for `send`, no limit without the option).
 ### The services
 
 In their order of start: `nabd-rs` (the others talk to it), `nabz-bt` if its socket is installed
-(the Bluetooth of the [welcome by phone](accueil.md), which `nabz` asks; its socket is only
+(the Bluetooth of [Welcome home](accueil.md), which `nabz` asks; its socket is only
 enabled once Bluetooth is set up), `nabz`, `nabweb` (its socket, which
 starts the interface at the first request), `nabblockly` if its unit is installed, the
 [third-party applications](applications-tierces.md) (their socket), and `nabz-wifi` last, as
@@ -157,7 +157,7 @@ those above it, must belong to root (`/root`, `/var/backups`), otherwise another
 divert what root writes there. The free space is checked first. Ctrl+C, SIGTERM or a closed SSH
 session stop the backup cleanly (`pg_dump` included) and remove its temporary files; what a
 killed backup (SIGKILL, power cut) left (`.nabzctl-…`) is removed by the next one. The phones of the
-[welcome by phone](accueil.md#privacy) go into it with their settings only, never their state
+[Welcome home](accueil.md#privacy) go into it with their settings only, never their state
 nor its times: a backup carries nothing of the comings and goings; a restoration forgets any
 state too.
 

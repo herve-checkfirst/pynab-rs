@@ -208,7 +208,8 @@
   // The Error of a refused answer, `answer` its JSON (null: none): its "message", the
   // answer kept in error.answer (the class and state of a refusal of nabd). Without JSON:
   // 502, 503 or 504 come from nginx, the interface out of reach (it restarts): error.network;
-  // else the status.
+  // else the plain words of server-error, the status kept in error.status (not shown: a
+  // number says nothing to the person).
   function refusedBy(response, answer) {
     var error;
     if (answer) {
@@ -217,8 +218,9 @@
     } else if ([502, 503, 504].indexOf(response.status) >= 0) {
       error = unreachable();
     } else {
-      error = new Error(pageText('server-error') + ' (HTTP ' + response.status + ')');
+      error = new Error(pageText('server-error'));
     }
+    error.status = response.status;
     return error;
   }
 
@@ -252,18 +254,51 @@
     });
   }
 
-  var toast, toastTimer;
+  // A message in the zone of base.html ([data-toast-zone], role="status", empty from the
+  // start: screen readers say what comes in it). A success goes away after TOAST_TIME; a
+  // failure stays until its Close button, which gives the focus back to where it was.
+  var TOAST_TIME = 6000;
+  var toastTimer;
   function notify(message, failed) {
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.setAttribute('role', 'status');
-      document.body.appendChild(toast);
-    }
-    toast.className = 'toast' + (failed ? ' bad' : '');
-    toast.textContent = message;
-    toast.hidden = false;
+    var zone = document.querySelector('[data-toast-zone]');
+    if (!zone) return;   // the login page: no message of a script there
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.hidden = true; }, failed ? 6000 : 2500);
+    var toast = document.createElement('div');
+    toast.className = 'toast' + (failed ? ' bad' : '');
+    var text = document.createElement('span');
+    text.textContent = message;
+    toast.appendChild(text);
+    if (failed) {
+      var before = document.activeElement;
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = pageText('close');
+      close.addEventListener('click', function () {
+        zone.textContent = '';
+        focusBack(before);
+      });
+      toast.appendChild(close);
+    } else {
+      toastTimer = setTimeout(function () { zone.textContent = ''; }, TOAST_TIME);
+    }
+    zone.replaceChildren(toast);
+  }
+
+  // Gives the focus back to `before`, where it was when a failure was shown. Its card may have
+  // been replaced meanwhile (`before` no longer in the page): then the control of the new card
+  // that stands for it, else that card; never <body>.
+  function focusBack(before) {
+    if (!before || before === document.body) return;
+    if (before.isConnected) {
+      before.focus();
+      return;
+    }
+    var card = cardOf(before);
+    var url = card && card.getAttribute('data-card');
+    var fresh = url && Array.prototype.filter.call(document.querySelectorAll('[data-card]'), function (element) {
+      return element.getAttribute('data-card') === url;
+    })[0];
+    if (fresh) sameControl(fresh, card, before).focus();
   }
 
   // The confirmation dialog of base.html: resolves to true if confirmed.
@@ -292,10 +327,17 @@
     return confirmAction(question, label, element.getAttribute('data-confirm-note'));
   }
 
+  // A button disabled while its request runs. Disabled, it may lose the focus (to <body>):
+  // given back at the end if nothing else took it meanwhile.
   function busy(button, running) {
     if (!button) return;
+    if (running) button.hadFocus = document.activeElement === button;
     button.disabled = running;
     button.classList.toggle('busy', running);
+    if (!running && button.hadFocus && button.isConnected &&
+        (!document.activeElement || document.activeElement === document.body)) {
+      button.focus();
+    }
   }
 
   // ---------- Dialogs ----------
@@ -399,6 +441,29 @@
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }
 
+  // A plain form (not a card) with data-confirm (the removal of an SSH key), or sent by a
+  // button with data-confirm (Remove the password, beside Change the password): asked first,
+  // then sent as the browser sends it (form.submit() does not fire "submit" again).
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    var submitter = event.submitter;
+    var asking = submitter && submitter.hasAttribute('data-confirm') ? submitter : form;
+    if (form.matches('[data-card-form]') || !asking.hasAttribute('data-confirm')) return;
+    event.preventDefault();
+    confirmed(asking, submitter).then(function (yes) {
+      if (!yes) return;
+      // The button pressed, its name and value sent as by the browser.
+      if (submitter && submitter.name) {
+        var pressed = document.createElement('input');
+        pressed.type = 'hidden';
+        pressed.name = submitter.name;
+        pressed.value = submitter.value;
+        form.appendChild(pressed);
+      }
+      form.submit();
+    });
+  });
+
   document.addEventListener('submit', function (event) {
     var section = event.target.closest('section');
     if (!section) return;
@@ -412,9 +477,19 @@
   //                               fragment of HTML, replaces the card;
   //   button[data-action]        sends action=… (and data-id as id) with the fields of its form;
   //   select[data-action]        the same on a change, with its own value;
-  //   input[data-autosave]       submits its form on a change (the on/off switch in a row's header);
+  //   input[data-autosave]       submits its form on a change (the on/off switch of a row);
   //   input[data-bool]           a checkbox sent as true or false;
   //   button[data-reload]        loads the card again (Reset);
+  //   [data-card-message]        in an answered fragment: the confirmation or the refusal of
+  //                               the action just done, by the control that sent it; shown and
+  //                               focused (see replaceCard). Only the answer of that action:
+  //                               never a lasting state (a code shown, a note "asked"), which
+  //                               would take the focus and the "Saved." of every other action
+  //                               of the card (the server passes what it has just done, so that
+  //                               the template marks the state only then). Without one, a form
+  //                               saved says "Saved." and the focus goes back to the same
+  //                               control in the new card;
+  //   form[data-no-saved-toast]  a form that saves nothing (cancel, leave): no "Saved.";
   //   [data-shown-when="f=v"]    shown only while the field f is v (a fieldset hidden so is
   //                               also disabled: its fields are not sent);
   //   img[data-picture-of="f"]   shows data-picture-src, its {} replaced by the value of f;
@@ -424,6 +499,12 @@
 
   function cardOf(element) {
     return element.closest('[data-card]');
+  }
+
+  // The <details> of a card that opens: the card itself, or the one in a row with its switch
+  // beside (.service-row); null for a card that does not open (a section).
+  function rowOf(card) {
+    return card.matches('details') ? card : card.querySelector(':scope > details');
   }
 
   // Where the rules of fields apply: a card, or an element [data-fields].
@@ -458,6 +539,9 @@
     data.forEach(function (value, name) {
       if (typeof value === 'string') fields.append(name, value);
     });
+    // The button pressed, set by hand too: before Safari 16.4 (iPadOS 15…), FormData ignores
+    // its second argument, and the server would never hear "yes" (all_rabbits_confirmed).
+    if (submitter && submitter.name) fields.set(submitter.name, submitter.value);
     Array.prototype.forEach.call(form.elements, function (field) {
       if (field.type === 'checkbox' && field.name && field.hasAttribute('data-bool')) {
         fields.set(field.name, field.checked ? 'true' : 'false');
@@ -476,28 +560,112 @@
     }
   }
 
-  // Puts the fragment `html` in place of `card`: the open state of a <details> stays.
-  function replaceCard(card, html) {
+  // The message of an answered card ([data-card-message]), if it says something.
+  function cardMessage(card) {
+    var message = card.querySelector('[data-card-message]');
+    return message && !message.hidden && message.textContent.trim() ? message : null;
+  }
+
+  // Opens the closed <details> of `card` around `element` (`card` itself may be one).
+  function openAround(element, card) {
+    var details = element.closest('details');
+    while (details && card.contains(details)) {
+      details.open = true;
+      details = details.parentElement && details.parentElement.closest('details');
+    }
+  }
+
+  var FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]';
+
+  function canTakeFocus(element) {
+    return !element.disabled && element.getClientRects().length > 0;
+  }
+
+  // What tells a control from the others of its card: its name, its action, its id; the value
+  // of a button or a choice (not of a field: it is what was typed).
+  function controlKey(element) {
+    var choice = element.tagName === 'BUTTON' || element.type === 'radio' || element.type === 'checkbox';
+    return [element.tagName, element.type, element.getAttribute('name'), element.getAttribute('data-action'),
+      element.getAttribute('data-id'), choice ? element.getAttribute('value') : ''].join('\n');
+  }
+
+  // In the new card `fresh`, the control that stands for `origin` of the old `card`: the same
+  // id, else the same key (the same rank among those of that key), else the same rank among
+  // the controls; else the first control, else the card itself.
+  function sameControl(fresh, card, origin) {
+    if (origin.id) {
+      var byId = fresh.querySelector('#' + CSS.escape(origin.id));
+      if (byId && canTakeFocus(byId)) return byId;
+    }
+    var key = controlKey(origin);
+    var keyed = function (element) { return controlKey(element) === key; };
+    var before = Array.prototype.filter.call(card.querySelectorAll(FOCUSABLE), keyed);
+    var after = Array.prototype.filter.call(fresh.querySelectorAll(FOCUSABLE), keyed).filter(canTakeFocus);
+    if (after.length) return after[Math.min(Math.max(before.indexOf(origin), 0), after.length - 1)];
+    var controls = Array.prototype.filter.call(fresh.querySelectorAll(FOCUSABLE), canTakeFocus);
+    if (controls.length) {
+      var rank = Array.prototype.indexOf.call(card.querySelectorAll(FOCUSABLE), origin);
+      return controls[Math.min(Math.max(rank, 0), controls.length - 1)];
+    }
+    fresh.setAttribute('tabindex', '-1');
+    return fresh;
+  }
+
+  // Puts the fragment `html` in place of `card`: the open state of a <details> stays. After an
+  // action (`origin`: the control that sent it), the focus never falls back on <body>: it goes
+  // to the message of the new card ([data-card-message], scrolled to the middle of the
+  // screen), or else to the control of the new card that stands for `origin`. A message in a
+  // closed row (its switch, outside the <details>, sent the action): a refusal or a warning
+  // opens the row; a confirmation ("ok") leaves it closed and is said in a toast. Returns the
+  // new card.
+  function replaceCard(card, html, origin) {
     var template = document.createElement('template');
     template.innerHTML = html.trim();
     var fresh = template.content.firstElementChild;
     if (!fresh) return card;
-    if (card.tagName === 'DETAILS' && fresh.tagName === 'DETAILS' && card.open) fresh.open = true;
+    var row = rowOf(card), freshRow = rowOf(fresh);
+    if (row && freshRow && row.open) freshRow.open = true;
     card.replaceWith(fresh);
     prepare(fresh);
+    if (!origin) return fresh;
+    var message = cardMessage(fresh);
+    if (message && !message.classList.contains('ok')) openAround(message, fresh);
+    if (message && message.getClientRects().length) {
+      var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      message.setAttribute('tabindex', '-1');
+      message.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+      message.focus({ preventScroll: true });
+    } else {
+      if (message) notify(message.textContent.trim(), message.classList.contains('bad'));
+      sameControl(fresh, card, origin).focus({ preventScroll: true });
+    }
     return fresh;
   }
 
+  // The control of `card` an action comes from: the one that has the focus (the switch, the
+  // select…), else the button pressed (Safari does not focus a button clicked).
+  function originIn(card, button) {
+    var focused = document.activeElement;
+    return focused && focused !== card && card.contains(focused) ? focused : button || null;
+  }
+
   // Sends to a card's URL; the answered fragment replaces the card. A fragment that refuses
-  // (an error status in HTML) replaces it too: it says why itself.
-  function sendCard(card, method, url, body, button) {
+  // (an error status in HTML) replaces it too: it says why itself. `options.saving`: a form or
+  // a choice sent, which, accepted and without a message of its own in the new card, says
+  // "Saved.".
+  function sendCard(card, method, url, body, button, options) {
+    var saving = Boolean(options && options.saving);
     var error = card.querySelector('[data-card-error]');
     if (error) error.hidden = true;
+    var origin = originIn(card, button);
     busy(button, true);
     return request(method, url, body).then(function (response) {
       var type = response.headers.get('Content-Type') || '';
       if (type.indexOf('text/html') === 0) {
-        return response.text().then(function (html) { replaceCard(card, html); });
+        return response.text().then(function (html) {
+          var fresh = replaceCard(card, html, origin);
+          if (saving && response.ok && !cardMessage(fresh)) notify(pageText('saved'));
+        });
       }
       return acceptedAnswer(response);
     }).catch(function (failure) {
@@ -508,9 +676,10 @@
     });
   }
 
-  function loadCard(card) {
+  // Loads a card (again: Reset, its button `origin`).
+  function loadCard(card, origin) {
     return request('GET', card.getAttribute('data-card')).then(accepted).then(function (response) {
-      return response.text().then(function (html) { replaceCard(card, html); });
+      return response.text().then(function (html) { replaceCard(card, html, origin); });
     }).catch(function (failure) {
       var slot = card.querySelector('.summary-text') || card;
       slot.textContent = failure.message;
@@ -533,10 +702,11 @@
     card.querySelectorAll('[data-check-url]').forEach(function (element) {
       checkCard(card, element.getAttribute('data-check-url'));
     });
-    // #nabpresenced (or #nabpresenced&nabz=dark) opens the line of the welcome by phone, once.
-    if (!anchorOpened && card.id && location.hash.split('&')[0] === '#' + card.id && card.tagName === 'DETAILS') {
+    // #nabpresenced (or #nabpresenced&nabz=dark) opens the Welcome home row, once.
+    var row = rowOf(card);
+    if (!anchorOpened && card.id && location.hash.split('&')[0] === '#' + card.id && row) {
       anchorOpened = true;
-      card.open = true;
+      row.open = true;
       card.scrollIntoView();
     }
   }
@@ -599,7 +769,8 @@
       }
       var url = form.getAttribute('action') || card.getAttribute('data-card');
       var method = form.getAttribute('data-method') || 'POST';
-      return sendCard(card, method, url, body, button)
+      // data-no-saved-toast: a form that saves nothing (cancel, leave…): the new card says it.
+      return sendCard(card, method, url, body, button, { saving: !form.hasAttribute('data-no-saved-toast') })
         .then(function (answer) {
           // An answer that sends the browser elsewhere (Mastodon: its login page).
           var next = answer && answer.request_url;
@@ -613,7 +784,7 @@
     if (!button || !cardOf(button)) return;
     var card = cardOf(button);
     if (button.hasAttribute('data-reload')) {
-      loadCard(card);
+      loadCard(card, button);
     } else if (button.hasAttribute('data-fill')) {
       fillForm(card, button);
     } else if (button.hasAttribute('data-set')) {
@@ -632,16 +803,6 @@
     }
   });
 
-  // The switch in the header of a row turns the service on or off without opening the row.
-  document.addEventListener('click', function (event) {
-    var toggle = event.target.closest('summary .switch');
-    if (!toggle) return;
-    event.preventDefault();
-    var input = toggle.querySelector('input');
-    input.checked = !input.checked;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-
   document.addEventListener('change', function (event) {
     var field = event.target;
     var scope = scopeOf(field);
@@ -649,13 +810,23 @@
     var card = cardOf(field);
     if (!card) return;
     if (field.hasAttribute('data-autosave') && field.form) {
+      // Focused (a click on a label may leave the focus elsewhere), so that the focus comes
+      // back to this switch in the card answered (sendCard).
+      field.focus({ preventScroll: true });
+      // A field the browser refuses, in the closed body of the row: the browser would block the
+      // sending without a word (it cannot point at a hidden field). The row opens, so that it
+      // shows the field and says what is wrong.
+      var invalid = Array.prototype.filter.call(field.form.elements, function (element) {
+        return element.willValidate && !element.checkValidity();
+      })[0];
+      if (invalid) openAround(invalid, card);
       field.form.requestSubmit();
     } else if (field.matches('select[data-action]')) {
       var fields = formFields(null);
       fields.set('action', field.getAttribute('data-action'));
       if (field.hasAttribute('data-id')) fields.set('id', field.getAttribute('data-id'));
       fields.set(field.name, field.value);
-      sendCard(card, 'POST', card.getAttribute('data-card'), fields, null);
+      sendCard(card, 'POST', card.getAttribute('data-card'), fields, null, { saving: true });
     }
   });
 
@@ -744,6 +915,20 @@
   });
 
   // ---------- Menu badges ----------
+  // The badge shows a short mark (a number, a version, "!"), hidden from screen readers, and
+  // says it in words for them; its title says it to a mouse.
+
+  function fillBadge(badge, mark, words, title) {
+    var shown = document.createElement('span');
+    shown.setAttribute('aria-hidden', 'true');
+    shown.textContent = mark;
+    var said = document.createElement('span');
+    said.className = 'visually-hidden';
+    said.textContent = words;
+    badge.replaceChildren(shown, said);
+    badge.title = title;
+    badge.hidden = false;
+  }
 
   function updateBadges() {
     var upgrade = document.getElementById('badge-upgrade');
@@ -753,24 +938,21 @@
         if (answer.status === 'installing') return;
         if (answer.status === 'ok') {
           if (!answer.newer) return;
-          upgrade.textContent = answer.latest;
-          upgrade.title = pageText('upgrade-available');
+          fillBadge(upgrade, answer.latest, pageText('upgrade-available') + ' ' + answer.latest, pageText('upgrade-available'));
         } else {
-          upgrade.textContent = '!';
           upgrade.classList.add('warn');
-          upgrade.title = answer.message || pageText('releases-unknown');
+          fillBadge(upgrade, '!', pageText('version-not-found'), answer.message || pageText('releases-unknown'));
         }
-        upgrade.hidden = false;
       }).catch(function () { /* the menu stays as it is */ });
     }
     var services = document.getElementById('badge-services');
     if (services) {
       request('GET', '/services/status').then(acceptedAnswer).then(function (answer) {
         if (!answer.problems) return;
-        services.textContent = answer.problems;
-        services.title = pageText('service-problem');
+        // The plural of English and French alike: a badge counts 1 or more.
+        var words = pageText(answer.problems === 1 ? 'services-to-check-one' : 'services-to-check-many');
         services.classList.add('warn');
-        services.hidden = false;
+        fillBadge(services, String(answer.problems), words.replace('%(count)s', answer.problems), pageText('service-problem'));
       }).catch(function () { /* the menu stays as it is */ });
     }
   }
@@ -803,8 +985,6 @@
     light.classList.toggle('asleep', state.asleep);
     light.classList.toggle('unknown', !state.known);
     panel.querySelector('[data-state-label]').textContent = state.label;
-    var ears = panel.querySelector('[data-ears]');
-    if (ears) ears.textContent = state.ears ? state.ears.join(' · ') : '—';
     var sleep = panel.querySelector('[data-sleep]');
     if (sleep) {
       sleep.hidden = !state.known;
@@ -833,8 +1013,13 @@
     if (sleep) {
       sleep.addEventListener('click', function () {
         busy(sleep, true);
-        request('POST', '/nabz/sleep', { asleep: sleep.getAttribute('data-sleep') === 'true' })
-          .then(checkedAnswer).then(function (state) { showRabbitState(panel, state); })
+        var asleep = sleep.getAttribute('data-sleep') === 'true';
+        request('POST', '/nabz/sleep', { asleep: asleep })
+          .then(checkedAnswer).then(function (state) {
+            showRabbitState(panel, state);
+            // Its lights off: said, so that a sleeping rabbit does not look broken.
+            if (asleep && state.asleep) notify(sleep.getAttribute('data-asleep-done'));
+          })
           .catch(function (failure) { notify(failure.message, true); })
           .then(function () { busy(sleep, false); });
       });
@@ -1145,7 +1330,9 @@
       asked.then(function (yes) { if (yes) write(); });
     });
     rememberButton.addEventListener('click', remember);
-    forgetButton.addEventListener('click', forget);
+    forgetButton.addEventListener('click', function () {
+      confirmed(forgetButton).then(function (yes) { if (yes) forget(); });
+    });
   }
 
   // ---------- System page: the upgrade ----------
@@ -1250,5 +1437,6 @@
   else start();
 
   // For the scripts of the pages (Micro, Choreographies).
-  window.nabz = { request: request, checkedAnswer: checkedAnswer, pageText: pageText };
+  window.nabz = { request: request, checkedAnswer: checkedAnswer, pageText: pageText, confirmAction: confirmAction };
+
 })();

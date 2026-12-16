@@ -109,7 +109,7 @@ mod tests {
             (
                 "fr_FR",
                 "<h1>Petite histoire du Nabaztag</h1>",
-                ">Histoire</a>",
+                ">L&#39;histoire du Nabaztag</a>",
             ),
             (
                 "en_US",

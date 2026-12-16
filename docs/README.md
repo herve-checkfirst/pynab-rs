@@ -31,7 +31,7 @@ mémoire totale moins mémoire disponible).
 - **Une page pour régler le micro**, qui mesure, compare plusieurs réglages et choisit le
   meilleur.
 - **De nouveaux services** : un bot Telegram, des messages lus par le lapin, les
-  anniversaires, les podcasts, l'accueil par le téléphone, la Garenne (des familles de lapins
+  anniversaires, les podcasts, l'accueil au retour à la maison, la Garenne (des familles de lapins
   qui bougent les oreilles ensemble).
 - **Un Wi-Fi plus robuste** : `nabz-wifi` remplace comitup.
 - **Des applications tierces**, avec leur propre page derrière la même connexion que l'interface :
@@ -56,7 +56,7 @@ mémoire totale moins mémoire disponible).
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |
-| Accueil par le téléphone | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil par le téléphone](accueil.md) |
+| Accueil au retour à la maison | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil au retour à la maison](accueil.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
 | Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Flasher l'image de nabz sur une carte SD, installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
@@ -75,7 +75,7 @@ mémoire totale moins mémoire disponible).
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
-| `nabz-bt` | La présence des téléphones par Bluetooth ([Accueil par le téléphone](accueil.md)), démarré à la demande, seul à toucher la puce. |
+| `nabz-bt` | La présence des téléphones par Bluetooth ([Accueil au retour à la maison](accueil.md)), démarré à la demande, seul à toucher la puce. |
 | `nabz-upgrade` | La mise à jour depuis les versions publiées. |
 | `nabzctl` | L'[administration en ligne de commande](nabzctl.md), sauvegarde et restauration comprises. |
 | `nabz-sudoku` | Le [Sudoku](sudoku.md), première [application tierce](applications-tierces.md), arrêté par défaut. |

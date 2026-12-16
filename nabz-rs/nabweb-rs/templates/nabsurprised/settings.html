@@ -2,7 +2,7 @@
 <details class="service" id="nabsurprised" data-card="/nabsurprised/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Surprise") }}</span><span class="summary-text">{% if config.surprise_frequency == 0 %}{{ lang.pt("Surprise frequency", "Never") }}{% else if config.surprise_frequency <= 30 %}{{ lang.pt("Surprise frequency", "Rarely") }}{% else if config.surprise_frequency <= 50 %}{{ lang.pt("Surprise frequency", "Sometimes") }}{% else if config.surprise_frequency <= 125 %}{{ lang.pt("Surprise frequency", "Often") }}{% else %}{{ lang.pt("Surprise frequency", "Very often") }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Surprise") }}</span><span class="summary-text">{% if config.surprise_frequency == 0 %}{{ lang.pt("Surprise frequency", "Never") }}{% else if config.surprise_frequency <= 30 %}{{ lang.pt("Surprise frequency", "Rarely") }}{% else if config.surprise_frequency <= 50 %}{{ lang.pt("Surprise frequency", "Sometimes") }}{% else if config.surprise_frequency <= 125 %}{{ lang.pt("Surprise frequency", "Often") }}{% else %}{{ lang.pt("Surprise frequency", "Very often") }}{% endif %}</span></span>
     {% if config.surprise_frequency > 0 %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabsurprised/settings" data-card-form>
@@ -21,7 +21,7 @@
       </div>
     </div>
     <div class="form-actions">
-      <button type="button" class="btn" data-put="/nabsurprised/settings" data-done="{{ lang.t("Surprise requested.") }}">{{ lang.t("Surprise me now!") }}</button>
+      <button type="button" class="btn" data-put="/nabsurprised/settings" data-done="{{ lang.t("Here we go: listen to the rabbit.") }}">{{ lang.t("Surprise me now!") }}</button>
       <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
       <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>

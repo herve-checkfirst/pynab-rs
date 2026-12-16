@@ -1,5 +1,5 @@
-//! nabz-bt: is a phone at home? The small privileged daemon of the welcome
-//! by phone, the only program of nabz that touches the Bluetooth chip. It
+//! nabz-bt: is a phone at home? The small privileged daemon of
+//! Welcome home, the only program of nabz that touches the Bluetooth chip. It
 //! asks a phone for its name (HCI Remote Name Request on its classic
 //! address: no pairing, no bluetoothd) and only keeps whether it answered.
 //! Its protocol, and what nabz and nabweb-rs share with it, are in the

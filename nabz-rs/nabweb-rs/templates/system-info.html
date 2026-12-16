@@ -107,6 +107,7 @@
       <div>
         <span class="label">{{ page.lang.t("Interface password") }}</span>
         <p class="note">{{ page.lang.t("Give the current one, then the new one twice. The change ends every open session: you will log in again.") }}</p>
+        <p class="note">{{ page.lang.t("Write it down: without it, getting access back takes a technical operation.") }}</p>
       </div>
       <div class="field stack">
         {% if let Some(error) = password_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
@@ -117,7 +118,7 @@
         <label for="confirmPassword" class="note">{{ page.lang.t("Confirm the new password") }}</label>
         <input type="password" id="confirmPassword" name="confirm_password" autocomplete="new-password">
         <button type="submit" class="btn">{{ page.lang.t("Change the password") }}</button>
-        <button type="submit" class="btn danger" name="remove" value="true">{{ page.lang.t("Remove the password") }}</button>
+        <button type="submit" class="btn danger" name="remove" value="true" data-confirm="{{ page.lang.t("Remove the password?") }}" data-confirm-note="{{ page.lang.t("Anyone on your home network can then open this interface again.") }}">{{ page.lang.t("Remove the password") }}</button>
       </div>
     </form>
     {% else %}
@@ -126,6 +127,7 @@
       <div>
         <span class="label">{{ page.lang.t("Interface password") }}</span>
         <p class="note">{{ page.lang.t("Optional. Today anyone on your home network can open this interface. With a password, it will be asked on each new device.") }}</p>
+        <p class="note">{{ page.lang.t("Write it down: without it, getting access back takes a technical operation.") }}</p>
       </div>
       <div class="field stack">
         {% if let Some(error) = password_error %}<p class="alert bad" role="alert" data-refusal>{{ error }}</p>{% endif %}
@@ -139,6 +141,9 @@
     {% endif %}
   </section>
 
+  {#- A true <h2> in the <summary> (HTML allows a heading there): a section of the page, its
+      summary holds nothing else. The rows of services, whose summary also holds a state and a
+      chevron, take a span role="heading" instead. #}
   <details class="section" id="ssh-access"{% if ssh_error.is_some() || ssh_done %} open{% endif %}>
     <summary><h2>{{ page.lang.t("Advanced access (SSH)") }}</h2></summary>
     <p class="note">{{ page.lang.t("Only for those who log in to the rabbit with SSH (account root, dietpi or pi). Nothing here is needed to use the rabbit.") }}</p>
@@ -162,18 +167,18 @@
     <form method="post" action="/system-info/ssh-key#ssh-access" class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
       <div>
-        <span class="label">{{ page.lang.t("Public SSH key") }}</span>
+        <label class="label" for="ssh-key">{{ page.lang.t("Public SSH key") }}</label>
         <p class="note">{{ page.lang.t("Paste your public key (the content of a .pub file, one line): it is allowed for root and dietpi (or pi).") }}</p>
       </div>
       <div class="field stack">
-        <textarea name="key" rows="3" class="data" spellcheck="false" autocapitalize="off" required></textarea>
+        <textarea id="ssh-key" name="key" rows="3" class="data" spellcheck="false" autocapitalize="off" required></textarea>
         {% if password_set %}<label class="note">{{ page.lang.t("Interface password") }} <input type="password" name="interface_password" autocomplete="current-password"></label>{% endif %}
         <button type="submit" class="btn">{{ page.lang.t("Add the key") }}</button>
       </div>
     </form>
     {% if ssh_keys.others > 0 %}<p class="note">{{ page.lang.blocktrans("Other lines of authorized_keys, not managed here, are kept as they are: %(count)s.", [("count", ssh_keys.others.to_string().as_str())]) }}</p>{% endif %}
     {% for key in ssh_keys.keys %}
-    <form method="post" action="/system-info/ssh-key/remove#ssh-access" class="setting">
+    <form method="post" action="/system-info/ssh-key/remove#ssh-access" class="setting" data-confirm="{{ page.lang.t("Remove this key?") }}" data-confirm-note="{{ page.lang.t("Whoever used it to log in will no longer reach the rabbit.") }}">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
       <input type="hidden" name="key" value="{{ key.blob }}">
       <div>

@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use jiff::Timestamp;
 use jiff::civil::Weekday;
+use nabweb_settings::sleep::{self, SleepSchedule, SleepTimes};
 use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -43,6 +44,17 @@ pub struct Settings {
     pub play_sounds: bool,
     /// Sleep (true) or wake up (false) until the schedule agrees.
     pub sleep_override: Option<bool>,
+}
+
+impl Settings {
+    /// The times of the card, for the rule of the sleep.
+    fn sleep_schedule(&self) -> SleepSchedule {
+        SleepSchedule {
+            per_day: self.settings_per_day,
+            every_day: SleepTimes::of_columns(self.every_day),
+            days: self.per_day.map(SleepTimes::of_columns),
+        }
+    }
 }
 
 /// What to do now.
@@ -133,28 +145,13 @@ pub fn follow_external_change(
 }
 
 /// What the schedule of `day` says at (`hour`, `minute`), without the
-/// override: sleep (true), awake (false), or nothing (no schedule set).
-pub fn scheduled(settings: &Settings, (hour, minute): (i8, i8), day: Weekday) -> Option<bool> {
-    let times = if settings.settings_per_day {
-        settings.per_day[usize::from(day.to_monday_zero_offset().unsigned_abs())]
-    } else {
-        settings.every_day
-    };
-    let now = (i32::from(hour), i32::from(minute));
-    match times {
-        [Some(wake_h), Some(wake_m), Some(sleep_h), Some(sleep_m)] => {
-            let (wake, sleep) = ((wake_h, wake_m), (sleep_h, sleep_m));
-            Some(if wake < sleep {
-                now < wake || now >= sleep
-            } else {
-                now < wake && now >= sleep
-            })
-        }
-        _ => None,
-    }
+/// override: sleep (true), awake (false), or nothing (no schedule set). The
+/// rule is shared with nabweb-rs (`nabweb_settings::sleep`).
+pub fn scheduled(settings: &Settings, time: (i8, i8), day: Weekday) -> Option<bool> {
+    settings.sleep_schedule().asleep(day, time)
 }
 
-/// What the schedule says now, and the override (the welcome by phone
+/// What the schedule says now, and the override (Welcome home
 /// sleeps and wakes through it).
 pub(crate) async fn schedule_now(db: &Client) -> Result<(Option<bool>, Option<bool>)> {
     let settings = read_settings(db).await?;
@@ -167,11 +164,7 @@ pub(crate) async fn schedule_now(db: &Client) -> Result<(Option<bool>, Option<bo
 
 /// Day whose settings apply: until 3 am (wall clock), the previous one.
 pub fn settings_day(now: &jiff::Zoned) -> Weekday {
-    if now.hour() < 3 {
-        now.weekday().wrapping_sub(1)
-    } else {
-        now.weekday()
-    }
+    sleep::settings_day(now.datetime())
 }
 
 async fn read_settings(db: &Client) -> Result<Settings> {

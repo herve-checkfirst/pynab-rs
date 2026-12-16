@@ -92,7 +92,7 @@ struct Index {
     /// Today's wake up and sleep times.
     wakeup: String,
     bedtime: String,
-    /// The first names of the people at home (welcome by phone), if it
+    /// The first names of the people at home (Welcome home), if it
     /// is on.
     at_home: Option<String>,
     clock: CardPlace,
@@ -167,7 +167,7 @@ fn today_times(clock: &ClockConfig, now: &jiff::Zoned) -> (String, String) {
     (times.wakeup(), times.sleep())
 }
 
-/// The first names of the people at home, if the welcome by phone is on
+/// The first names of the people at home, if Welcome home is on
 /// (what nabz wrote in the last 24 hours only, as its card). Its tables
 /// come with a migration of nabz: without them (a database not migrated
 /// yet), the page shows the rest.
@@ -306,7 +306,7 @@ pub async fn connections(
 
 /// What makes a service need attention: a query that counts it.
 const PROBLEMS: [&str; 2] = [
-    // The welcome by phone on, with a problem of Bluetooth.
+    // Welcome home on, with a Bluetooth problem.
     "SELECT count(*) FROM nabpresenced_config WHERE enabled AND problem <> 'none'",
     // The messages enrolled, their last check failed.
     "SELECT count(*) FROM nabmessagesd_config \
@@ -408,7 +408,7 @@ mod tests {
         let (_, token) = test.login()?;
         assert!(page.contains(&format!("<meta name=\"csrf-token\" content=\"{token}\">")));
         // No nabd here: the state is unknown, the sleep button hidden.
-        assert!(page.contains("Nabd ne fonctionne pas."), "{page}");
+        assert!(page.contains("Le lapin ne répond pas."), "{page}");
 
         let response = test.post_form("/", &[("locale", "en_GB")]).await?;
         assert_eq!(response.headers()[CONTENT_LANGUAGE], "en-gb");
@@ -487,7 +487,7 @@ mod tests {
 
     /// Every row of the Services page, on a new database: a state tag in
     /// its summary, and the on/off switch there for the services that have
-    /// one (Magic 8 Ball, welcome by phone, Warren). The Magic 8 Ball is on.
+    /// one (Magic 8 Ball, Welcome home, Warren). The Magic 8 Ball is on.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn consistent_rows_on_a_new_database() -> anyhow::Result<()> {
@@ -514,13 +514,20 @@ mod tests {
                 "{}: {summary}",
                 service.name
             );
-            // The on/off switch in the header of the row, visible without
-            // opening it, for the services that have one.
+            // The on/off switch of the row, visible without opening it, for
+            // the services that have one: beside the <details>, never in its
+            // <summary> (no control in a control).
+            assert!(
+                !summary.contains("class=\"switch"),
+                "{}: {summary}",
+                service.name
+            );
             let switch = ["nab8balld", "nabpresenced", "nabwarrend"].contains(&service.name);
             assert_eq!(
-                summary.contains("class=\"switch\""),
+                card.trim_start().starts_with("<div class=\"service-row\"")
+                    && card.contains("<label class=\"switch row-switch\">"),
                 switch,
-                "{}: {summary}",
+                "{}: {card}",
                 service.name
             );
         }

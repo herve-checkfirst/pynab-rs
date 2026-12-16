@@ -348,7 +348,7 @@ msgstr "Enregistrer"
 
 #: templates/nabweb/index.html:43
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"
 
 #: templates/nabweb/rfid/index.html:10
 msgid "Tag with foreign data"

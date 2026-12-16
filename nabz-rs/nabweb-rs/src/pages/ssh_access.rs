@@ -65,7 +65,7 @@ const KEY_INVALID: Refusal = refusal(
 );
 const NOT_DONE: Refusal = refusal(
     "ssh-not-done",
-    "The change could not be made (see the journal of nabweb).",
+    "The change could not be made. Try again in a moment; if it happens again, restart the rabbit (below).",
 );
 pub const REFUSALS: [Refusal; 5] = [
     WRONG_INTERFACE_PASSWORD,

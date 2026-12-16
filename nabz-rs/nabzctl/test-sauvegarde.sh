@@ -193,7 +193,7 @@ essai() {
   }
 
   lapin "$r"
-  # Un téléphone de l'accueil par le téléphone (réglages), sans état.
+  # Un téléphone de l'accueil au retour à la maison (réglages), sans état.
   $admin -X -q -d pynab -c "INSERT INTO nabpresenced_phone (name, address) VALUES ('Alice', 'AA:BB:CC:DD:EE:01')"
   base > "$t/base-avant"
   empreinte_fichiers "$r" > "$t/fichiers-avant"
@@ -205,7 +205,7 @@ essai() {
   archive=$t/sauvegarde$version.tar.gz
   tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
   grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N	f\$" "$t/telephone" ||
-    echec "accueil par le téléphone : état ou heures dans l'archive : $(cat "$t/telephone")"
+    echec "accueil au retour à la maison : état ou heures dans l'archive : $(cat "$t/telephone")"
   [ "$(stat -c %a "$archive")" = 600 ] || echec "archive pas en 0600"
   tar -tzf "$archive" > "$t/liste"
   [ "$(tail -n 1 "$t/liste")" = manifest.json ] || echec "manifeste pas en dernier"
@@ -226,7 +226,7 @@ essai() {
   tar -tzf "$t/flux$version.tar.gz" | cmp -s - "$t/liste" || echec "backup - : contenu différent"
   [ -z "$(ls -A "$r/var/backups" 2>/dev/null)" ] || echec "backup - : restes dans /var/backups"
   ok "PostgreSQL $version : sauvegarde sur la sortie standard (même contenu, rien laissé)"
-  ok "PostgreSQL $version : accueil par le téléphone sauvegardé sans état ni heures"
+  ok "PostgreSQL $version : accueil au retour à la maison sauvegardé sans état ni heures"
   ok "PostgreSQL $version : sauvegarde (0600, dossiers écrits par les services seuls, sans les voix préparées, lien piégé ni suivi ni sauvegardé)"
 
   # Le lapin change après la sauvegarde : base, fichiers, réglages.

@@ -113,8 +113,8 @@ fn errors_of(child: &mut Child) -> std::thread::JoinHandle<String> {
 }
 
 /// `pg_dump` of the database of nabz into `output`: plain SQL, without
-/// owners nor privileges, and without the comings and goings of the welcome
-/// by phone ([`without_presence`]); run as [`DATABASE_ACCOUNT`], connected
+/// owners nor privileges, and without the comings and goings of Welcome home
+/// ([`without_presence`]); run as [`DATABASE_ACCOUNT`], connected
 /// as the owner of the database. `interrupted` set meanwhile (a signal,
 /// [`system::catch_signals`]): pg_dump is stopped ([`stop`]), and the dump
 /// fails.
@@ -192,11 +192,11 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// The table of the phones of the welcome by phone, as pg_dump copies it.
+/// The table of the phones of Welcome home, as pg_dump copies it.
 const PRESENCE_COPY: &[u8] = b"COPY public.nabpresenced_phone (";
 
 /// Copies a plain dump from `input` to `output`, the rows of the phones of
-/// the welcome by phone without their state nor its times: `state`
+/// Welcome home without their state nor its times: `state`
 /// unknown, `state_at` and `last_seen` empty (nabpresence::status). Their
 /// first name, address and greeting stay: they are settings. A backup thus
 /// never keeps when someone came or went.
@@ -286,7 +286,7 @@ pub fn size(system: &System) -> Result<u64> {
         .with_context(|| format!("size of the database: {text:?}"))
 }
 
-/// `sql` on the table of the phones of the welcome by phone, if the
+/// `sql` on the table of the phones of Welcome home, if the
 /// database has it (a version before it has not), in one line.
 fn on_presence(sql: &str) -> String {
     format!(
@@ -295,7 +295,7 @@ fn on_presence(sql: &str) -> String {
     )
 }
 
-/// After a restoration: no state of the welcome by phone is restored (they
+/// After a restoration: no state of Welcome home is restored (they
 /// were true when the backup was made, not now).
 pub fn forget_presence(system: &System) -> Result<()> {
     query(system, DATABASE, &on_presence(nabpresence::status::FORGET)).map(drop)
@@ -1249,7 +1249,7 @@ mod tests {
         Ok(())
     }
 
-    /// The phones of the welcome by phone go into a backup without their
+    /// The phones of Welcome home go into a backup without their
     /// state nor its times; every other line as it is.
     #[test]
     fn dump_without_presence() -> Result<()> {

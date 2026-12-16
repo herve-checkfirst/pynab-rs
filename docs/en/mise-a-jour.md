@@ -52,7 +52,7 @@ Allow a few minutes. The rabbit stays plugged in during that time; if the power 
 [Resuming after a power cut](#resuming-after-a-power-cut).
 
 The upgrade replaces the programs, the interface, the voice command model, nabz-wifi and nabz-bt
-(the Bluetooth of the [welcome by phone](accueil.md): it never enables it, see the setup of
+(the Bluetooth of [Welcome home](accueil.md): it never enables it, see the setup of
 Bluetooth). It
 does not touch the settings (kept in the database), the choreographies, or the sounds already
 on the rabbit, except for the few sounds added since installation (for example the weather
@@ -89,7 +89,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.8.1 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.9.0 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";
@@ -111,7 +111,7 @@ recorded: try again later.
 
 ### Database refused
 
-"Version 1.8.1 does not recognise the database of this rabbit: nothing was installed, the rabbit
+"Version 1.9.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
 stayed at version 1.4.0." This rabbit's database has migrations the new version does not know
 (the same number for another one): the case of a rabbit that went through a trial version.
 Nothing is lost, the rabbit goes on with its version. Trying again will change nothing: report

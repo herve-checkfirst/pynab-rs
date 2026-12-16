@@ -4,12 +4,12 @@
 <details class="service" id="externes" data-card="/services/externes">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Install from an address") }}</span><span class="summary-text">{{ lang.t("Services written by others for the rabbit, signed by their author") }}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Install from an address") }}</span><span class="summary-text">{{ lang.t("Services written by others for the rabbit, signed by their author") }}</span></span>
     {% if settings.install_from_address %}<span class="tag warn">{{ lang.pt("installation from an address", "allowed") }}</span>{% else %}<span class="tag">{{ lang.pt("installation from an address", "forbidden") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/services/externes">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     {%- if !settings.install_from_address %}
     <div class="alert warn" role="alert">
@@ -38,7 +38,7 @@
     {% when Stage::Confirm(summary) %}
     <input type="hidden" name="token" value="{{ summary.token }}">
     <input type="hidden" name="address" value="{{ summary.source }}">
-    <h3>{{ summary.title }} <span class="note data">{{ summary.version }}</span></h3>
+    <h4>{{ summary.title }} <span class="note data">{{ summary.version }}</span></h4>
     <p>{{ summary.description }}</p>
     <dl class="facts">
       <dt>{{ lang.t("Name") }}</dt><dd><code>{{ summary.name }}</code></dd>
@@ -59,11 +59,11 @@
     <p><label class="check"><input type="checkbox" name="any_version" id="externes-any-version">{{ lang.t("This version is not newer than the installed one: install it all the same.") }}</label></p>
     {%- endif %}
     <div class="form-actions">
-      <button type="button" class="btn" data-action="cancel">{{ lang.t("Cancel") }}</button>
+      <button type="button" class="btn" data-action="cancel">{{ lang.t("Do not install") }}</button>
       <button type="button" class="btn danger" data-action="install">{{ lang.t("Install") }}</button>
     </div>
     {% when Stage::Installed(message) %}
-    <p class="alert ok" role="status">{{ message }}</p>
+    <p class="alert ok" role="status" data-card-message>{{ message }}</p>
     <div class="form-actions left"><a class="btn primary" href="/connections/">{{ lang.t("Reload the page") }}</a></div>
     {% endmatch %}
     {%- if password_asked %}

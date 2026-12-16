@@ -4,7 +4,8 @@
 //!   the interface, kind, author, state of its main unit (the socket of a
 //!   page, the service of a service), Start and Stop, link to its page;
 //!   for one installed from an address, the fingerprint of the key of its
-//!   author and Uninstall (asked twice). Starting, stopping and
+//!   author and Uninstall (asked first in the confirmation dialog of
+//!   the page, `data-confirm`). Starting, stopping and
 //!   uninstalling go through `sudo -n` to the tool `nabweb-appli`
 //!   (`Privileged::appli_tool`, rule of `nabweb.sudoers`), which checks the
 //!   name against the installed applications (`crate::appli_tool`); an
@@ -34,7 +35,7 @@ use serde::Deserialize;
 use crate::app::{App, AppError, html, json_error, page_lang, page_locale};
 use crate::applis::{self, Appli, AppliName, Kind, Origin};
 use crate::auth::Session;
-use crate::i18n::{Html, Lang};
+use crate::i18n::{Html, Lang, interpolate};
 use crate::units::{Unit, unit_state};
 
 /// The locale of the rabbit, given to the applications by nginx.
@@ -55,12 +56,12 @@ pub enum Action {
     Start,
     /// Stopped, and no longer at boot.
     Stop,
-    /// Installed from an address: asks to confirm.
+    /// Installed from an address: uninstalled (units, folder, state, key),
+    /// once the dialog of the page has asked (`data-confirm`). Sent as
+    /// "confirm-uninstall": the "uninstall" of an older page, its first
+    /// step of two, is refused rather than taken for a confirmation.
+    #[serde(rename = "confirm-uninstall")]
     Uninstall,
-    /// Installed from an address: uninstalled (units, folder, state, key).
-    ConfirmUninstall,
-    /// The question of Uninstall answered no: the card again.
-    Cancel,
 }
 
 /// The form of a button (its CSRF token is checked before).
@@ -70,16 +71,14 @@ pub struct ActionForm {
 }
 
 impl Action {
-    /// The line read by `nabweb-appli` on its standard input, if the
-    /// action runs it.
-    fn request(self, name: &AppliName) -> Option<String> {
+    /// The line read by `nabweb-appli` on its standard input.
+    fn request(self, name: &AppliName) -> String {
         let action = match self {
             Action::Start => "start",
             Action::Stop => "stop",
-            Action::ConfirmUninstall => "uninstall",
-            Action::Uninstall | Action::Cancel => return None,
+            Action::Uninstall => "uninstall",
         };
-        Some(format!("{action} {name}"))
+        format!("{action} {name}")
     }
 
     /// Whether the card of an application of this origin offers it, in
@@ -88,8 +87,7 @@ impl Action {
         match self {
             Action::Start => unit.can_start(),
             Action::Stop => unit.can_stop(),
-            Action::Uninstall | Action::ConfirmUninstall => origin == Origin::External,
-            Action::Cancel => true,
+            Action::Uninstall => origin == Origin::External,
         }
     }
 }
@@ -118,8 +116,9 @@ struct Card {
     missing: Html,
     /// "Open <title>".
     open: Html,
-    /// Uninstall asked: the question.
-    confirm: Option<Html>,
+    /// The question of the dialog before Uninstall (plain text: an
+    /// attribute).
+    uninstall_question: String,
     error: Option<Html>,
 }
 
@@ -140,8 +139,8 @@ struct Incomplete {
     lang: Lang,
     csrf_token: String,
     name: String,
-    /// The question of the confirmation of its uninstallation, asked.
-    confirm: Option<Html>,
+    /// The question of the dialog before Uninstall (plain text).
+    uninstall_question: String,
     error: Option<Html>,
 }
 
@@ -149,7 +148,6 @@ async fn render(
     app: &App,
     session: &Session,
     appli: Appli,
-    confirm: bool,
     error: Option<&str>,
 ) -> Result<Response, AppError> {
     let card = app.card(session).await?;
@@ -172,7 +170,7 @@ async fn render(
             )
         },
         open: lang.blocktrans("Open %(title)s", [("title", title.as_str())]),
-        confirm: confirm.then(|| uninstall_question(lang, &title)),
+        uninstall_question: uninstall_question(lang, &title),
         external: (appli.origin == Origin::External).then(|| {
             crate::externes::kept_key(&app.settings.external, &appli.name)
                 .ok()
@@ -221,11 +219,11 @@ fn shown(app: &App, name: &str) -> Option<Shown> {
     }
 }
 
-/// What the card asks before an uninstallation.
-fn uninstall_question(lang: Lang, title: &str) -> Html {
-    lang.blocktrans(
-        "Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten.",
-        [("title", title)],
+/// What the dialog asks before an uninstallation (escaped by the template).
+fn uninstall_question(lang: Lang, title: &str) -> String {
+    interpolate(
+        lang.t("Uninstall %(title)s? Its program, its units and what it kept on the rabbit are deleted, and the key of its author is forgotten."),
+        &[("title", title)],
     )
 }
 
@@ -240,7 +238,6 @@ async fn render_incomplete(
     app: &App,
     session: &Session,
     name: AppliName,
-    confirm: bool,
     error: Option<&str>,
 ) -> Result<Response, AppError> {
     let card = app.card(session).await?;
@@ -249,7 +246,7 @@ async fn render_incomplete(
     let page = Incomplete {
         lang,
         csrf_token: card.csrf_token,
-        confirm: confirm.then(|| uninstall_question(lang, &name)),
+        uninstall_question: uninstall_question(lang, &name),
         name,
         error: error
             .map(|error| lang.blocktrans("The command failed: %(error)s", [("error", error)])),
@@ -264,13 +261,13 @@ pub async fn card(
     Path(name): Path<String>,
 ) -> Result<Response, AppError> {
     match shown(&app, &name) {
-        Some(Shown::Installed(appli)) => render(&app, &session, appli, false, None).await,
-        Some(Shown::Incomplete(name)) => render_incomplete(&app, &session, name, false, None).await,
+        Some(Shown::Installed(appli)) => render(&app, &session, appli, None).await,
+        Some(Shown::Incomplete(name)) => render_incomplete(&app, &session, name, None).await,
         None => Ok(not_installed(&app).await),
     }
 }
 
-/// POST `action=start|stop|uninstall|confirm-uninstall|cancel`: runs it if
+/// POST `action=start|stop|confirm-uninstall`: runs it if
 /// the card offers it in the current state (nothing otherwise), then
 /// answers the card again, with the error of the command if it failed.
 pub async fn act(
@@ -292,13 +289,13 @@ pub async fn act(
             Some(unit) => unit_state(&app.settings.systemctl, unit).await,
             None => Unit::Missing,
         };
-        match action.request(&appli_name) {
-            Some(request) if action.offered(origin, unit) => app
-                .privileged
-                .appli_tool(&request, Vec::new(), ACTION_WAIT)
+        if action.offered(origin, unit) {
+            app.privileged
+                .appli_tool(&action.request(&appli_name), Vec::new(), ACTION_WAIT)
                 .await
-                .err(),
-            _ => None,
+                .err()
+        } else {
+            None
         }
     };
     if let Some(error) = &error {
@@ -306,7 +303,7 @@ pub async fn act(
     }
     let uninstall_offered = origin == Origin::External;
     match (action, shown) {
-        (Action::ConfirmUninstall, shown) if uninstall_offered && error.is_none() => {
+        (Action::Uninstall, shown) if uninstall_offered && error.is_none() => {
             tracing::info!(name, "third-party application uninstalled");
             let lang = crate::app::page_lang(&app).await;
             let title = match &shown {
@@ -320,15 +317,9 @@ pub async fn act(
             html(&page, &page_locale(&app).await)
         }
         (_, Shown::Incomplete(name)) => {
-            let confirm = action == Action::Uninstall;
-            render_incomplete(&app, &session, name, confirm, error.as_deref()).await
+            render_incomplete(&app, &session, name, error.as_deref()).await
         }
-        (Action::Uninstall, Shown::Installed(appli)) => {
-            render(&app, &session, appli, uninstall_offered, None).await
-        }
-        (_, Shown::Installed(appli)) => {
-            render(&app, &session, appli, false, error.as_deref()).await
-        }
+        (_, Shown::Installed(appli)) => render(&app, &session, appli, error.as_deref()).await,
     }
 }
 
@@ -554,27 +545,17 @@ mod tests {
     #[test]
     fn demandes_a_l_outil() -> anyhow::Result<()> {
         let sudoku = AppliName::parse("sudoku").ok_or_else(|| anyhow::anyhow!("name"))?;
-        assert_eq!(
-            Action::Start.request(&sudoku).as_deref(),
-            Some("start sudoku")
-        );
-        assert_eq!(
-            Action::Stop.request(&sudoku).as_deref(),
-            Some("stop sudoku")
-        );
-        assert_eq!(Action::Uninstall.request(&sudoku), None, "asks first");
-        assert_eq!(
-            Action::ConfirmUninstall.request(&sudoku).as_deref(),
-            Some("uninstall sudoku")
-        );
+        assert_eq!(Action::Start.request(&sudoku), "start sudoku");
+        assert_eq!(Action::Stop.request(&sudoku), "stop sudoku");
+        assert_eq!(Action::Uninstall.request(&sudoku), "uninstall sudoku");
         let action = |text: &str| serde_json::from_str::<Action>(text).ok();
         assert_eq!(action("\"start\""), Some(Action::Start));
         assert_eq!(action("\"stop\""), Some(Action::Stop));
-        assert_eq!(
-            action("\"confirm-uninstall\""),
-            Some(Action::ConfirmUninstall)
-        );
+        assert_eq!(action("\"confirm-uninstall\""), Some(Action::Uninstall));
         assert_eq!(action("\"restart\""), None);
+        // Asked by the dialog of the page now: the old first step is gone.
+        assert_eq!(action("\"uninstall\""), None);
+        assert_eq!(action("\"cancel\""), None);
         assert_eq!(action("\"Start\""), None);
         let stopped = Unit::Installed {
             running: false,
@@ -583,8 +564,8 @@ mod tests {
         assert!(Action::Start.offered(Origin::Nabz, stopped));
         assert!(!Action::Stop.offered(Origin::Nabz, stopped));
         assert!(!Action::Start.offered(Origin::Nabz, Unit::Missing));
-        assert!(!Action::ConfirmUninstall.offered(Origin::Nabz, stopped));
-        assert!(Action::ConfirmUninstall.offered(Origin::External, Unit::Missing));
+        assert!(!Action::Uninstall.offered(Origin::Nabz, stopped));
+        assert!(Action::Uninstall.offered(Origin::External, Unit::Missing));
         Ok(())
     }
 
@@ -862,7 +843,8 @@ mod tests {
     }
 
     /// An application installed from an address: its author, the
-    /// fingerprint of its key, Uninstall asked twice, through the tool.
+    /// fingerprint of its key, Uninstall asked by the dialog (its question in
+    /// `data-confirm`), through the tool.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn carte_d_une_appli_externe() -> anyhow::Result<()> {
@@ -898,19 +880,9 @@ mod tests {
         );
         let print = author.public().fingerprint();
         assert!(card.contains(&print), "{card}");
-        assert!(card.contains("data-action=\"uninstall\""), "{card}");
+        assert!(card.contains("data-action=\"confirm-uninstall\""), "{card}");
+        assert!(card.contains("data-confirm=\"Uninstall Garden?"), "{card}");
         assert!(card.contains("data-action=\"start\""), "{card}");
-        // Uninstall: asked first, nothing run.
-        let asked = body_text(
-            test.post_form("/services/applis/potager", &[("action", "uninstall")])
-                .await?,
-        )
-        .await?;
-        assert!(asked.contains("Uninstall Garden?"), "{asked}");
-        assert!(
-            asked.contains("data-action=\"confirm-uninstall\""),
-            "{asked}"
-        );
         assert!(!directory.path().join("nabweb-rs.log").exists());
         let done = body_text(
             test.post_form(
@@ -935,7 +907,10 @@ mod tests {
         )
         .await?;
         assert!(!sudoku.contains("uninstalled"), "{sudoku}");
-        assert!(!sudoku.contains("data-action=\"uninstall\""), "{sudoku}");
+        assert!(
+            !sudoku.contains("data-action=\"confirm-uninstall\""),
+            "{sudoku}"
+        );
         // An update cut (the previous version aside): its card says so, and
         // offers Uninstall; the Connections page lists it.
         std::fs::create_dir_all(directory.path().join("externes/.coupee.ancien"))?;
@@ -946,25 +921,9 @@ mod tests {
         );
         let cut = body_text(test.get("/services/applis/coupee").await?).await?;
         assert!(cut.contains("not fully installed"), "{cut}");
-        assert!(cut.contains("data-action=\"uninstall\""), "{cut}");
-        let asked = body_text(
-            test.post_form("/services/applis/coupee", &[("action", "uninstall")])
-                .await?,
-        )
-        .await?;
-        assert!(
-            asked.contains("data-action=\"confirm-uninstall\""),
-            "{asked}"
-        );
-        // As the other cards: the question, then Cancel, then Uninstall.
-        let question = asked.find("<div class=\"alert warn\" role=\"alert\">");
-        let cancel = asked.find("data-action=\"cancel\"");
-        let uninstall = asked.find("data-action=\"confirm-uninstall\"");
-        assert!(
-            question.is_some() && question < cancel && cancel < uninstall,
-            "{asked}"
-        );
-        assert!(asked.contains("Uninstall coupee?"), "{asked}");
+        assert!(cut.contains("data-action=\"confirm-uninstall\""), "{cut}");
+        // As the other cards: the question in the dialog of the page.
+        assert!(cut.contains("data-confirm=\"Uninstall coupee?"), "{cut}");
         std::fs::remove_file(directory.path().join("nabweb-rs.log"))?;
         let done = body_text(
             test.post_form(

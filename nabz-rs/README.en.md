@@ -19,8 +19,8 @@ Cargo workspace of eighteen crates:
 | `meteofrance` | | Météo-France for nabz and nabweb-rs: the token, the search of places, answers bounded in size. |
 | `applis/sudoku` | `nabz-sudoku` | The [Sudoku](../docs/en/sudoku.md), first [third-party application](../docs/en/applications-tierces.md): generator and solver written for nabz, embedded web page, the rabbit plays along. |
 | `exemples/clignote` | `nabz-clignote` | The example service of a [third-party application](../docs/en/applications-tierces.md#publishing-an-application) installed from an address: stays `idle` and, at a double press on the head, sends a command whose choreography makes the LEDs blink yellow for 3 s (not an info: nabd shows those in turn); its unit, as nabz writes it, in `unites/`; published by `exemples/publier-appli.sh`. |
-| `nabz-bt` | `nabz-bt` | The Bluetooth of the welcome by phone: a small daemon, the only one to touch the chip (Remote Name Request on a raw HCI socket, call timeout 2 s, one question at a time, spaced), started by its socket under a dynamic user with `CAP_NET_RAW` only; `nabz-bt up`, run as root by systemd just before, powers the controller on; see [docs/en/accueil.md](../docs/en/accueil.md). |
-| `nabpresence` | | The contract of the welcome by phone, shared by nabz-bt, nabz and nabweb-rs, without input or output: Bluetooth address, protocol of the socket of nabz-bt, settings of the row, states and problems, retention of 24 hours. |
+| `nabz-bt` | `nabz-bt` | The Bluetooth of Welcome home: a small daemon, the only one to touch the chip (Remote Name Request on a raw HCI socket, call timeout 2 s, one question at a time, spaced), started by its socket under a dynamic user with `CAP_NET_RAW` only; `nabz-bt up`, run as root by systemd just before, powers the controller on; see [docs/en/accueil.md](../docs/en/accueil.md). |
+| `nabpresence` | | The contract of Welcome home, shared by nabz-bt, nabz and nabweb-rs, without input or output: Bluetooth address, protocol of the socket of nabz-bt, settings of the row, states and problems, retention of 24 hours. |
 | `nabvoices` | | The voices prepared in advance (birthday wishes, scheduled messages, phrases of the welcome), shared by nabz, which has them made, and nabweb-rs, which tells whether they are ready, without input or output: folder, file name taken from the text and the tone, tones, length of the texts, `{prénom}`, cap and rules of the scheduled messages. |
 | `hci-sys` | | The four system calls of the raw HCI socket (socket, bind, filter, `HCIDEVUP`) behind a safe interface, for nabz-bt. |
 | `ws281x-sys` | | The C LED driver (rpi_ws281x, commit 4b41a83) behind a small facade. With `hci-sys`, the only `unsafe` code. |
@@ -43,7 +43,7 @@ mode.
   `docs/en/podcasts.md`; episodes in mp3, AAC, Ogg Vorbis or FLAC, never fetched from the local
   network, tried again after 1, 2, 4... hours on failure; an episode is listened to only if it is
   the one played to the end), **MQTT and Home Assistant** (`src/mqtt/`, MQTT row, `nabmqttd_config`
-  table: see `docs/en/mqtt.md`), and **the welcome by phone** (`src/presence/`, its row,
+  table: see `docs/en/mqtt.md`), and **Welcome home** (`src/presence/`, its row,
   `nabpresenced_config`, `nabpresenced_phone` and `nabpresenced_phrase` tables: see
   `docs/en/accueil.md`; nabz asks nabz-bt whether each phone answers, one question at a time, 6 s
   apart, every phone every 60 s ± 15 % whatever its state, gone after 3 misses in a row; a failure

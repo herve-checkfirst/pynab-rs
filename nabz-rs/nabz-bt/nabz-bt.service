@@ -1,5 +1,5 @@
 # nabz-bt : le seul programme de nabz qui touche la puce Bluetooth (présence des téléphones,
-# ligne Accueil par le téléphone). Démarré à la demande par nabz-bt.socket, il s'arrête de
+# ligne Accueil au retour à la maison). Démarré à la demande par nabz-bt.socket, il s'arrête de
 # lui-même après 10 min sans question. Pas de section [Install] : c'est la socket qui est
 # activée.
 #

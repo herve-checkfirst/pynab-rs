@@ -75,7 +75,7 @@ msgid "Save"
 msgstr "Enregistrer"
 
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"
 
 msgid "Once (9 am)"
 msgstr "1 fois (9 h)"

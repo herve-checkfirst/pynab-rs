@@ -77,7 +77,7 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "podcasts",
         sql: include_str!("../migrations/0004_podcasts.sql"),
     },
-    // The welcome by phone (presence by Bluetooth), new in nabz.
+    // Welcome home (presence by Bluetooth), new in nabz.
     Migration {
         version: 5,
         name: "presence",
@@ -104,7 +104,7 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0008_people.sql"),
     },
     // The voices prepared in advance: the scheduled messages, the phrases
-    // of the welcome by phone (new in 1.8).
+    // of Welcome home (new in 1.8).
     Migration {
         version: 9,
         name: "voices",

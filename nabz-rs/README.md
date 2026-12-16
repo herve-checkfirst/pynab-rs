@@ -19,8 +19,8 @@ Espace de travail Cargo de dix-huit crates :
 | `meteofrance` | | Météo-France pour nabz et nabweb-rs : le jeton, la recherche des lieux, des réponses bornées en taille. |
 | `applis/sudoku` | `nabz-sudoku` | Le [Sudoku](../docs/sudoku.md), première [application tierce](../docs/applications-tierces.md) : générateur et solveur écrits pour nabz, page web embarquée, le lapin joue avec. |
 | `exemples/clignote` | `nabz-clignote` | Le service d'exemple d'une [application tierce](../docs/applications-tierces.md#publier-une-application) installée depuis une adresse : reste en `idle` et, à un double appui sur la tête, envoie une commande dont la chorégraphie fait clignoter les LED en jaune pendant 3 s (pas une info : nabd les montre à tour de rôle) ; son unité, telle que nabz l'écrit, dans `unites/` ; publié par `exemples/publier-appli.sh`. |
-| `nabz-bt` | `nabz-bt` | Le Bluetooth de l'accueil par le téléphone : petit démon, seul à toucher la puce (Remote Name Request sur une socket HCI brute, durée d'appel 2 s, une demande à la fois, espacées), démarré par sa socket sous un utilisateur dynamique avec `CAP_NET_RAW` seul ; `nabz-bt up`, lancé en root par systemd juste avant, allume le contrôleur ; voir [docs/accueil.md](../docs/accueil.md). |
-| `nabpresence` | | Le contrat de l'accueil par le téléphone, commun à nabz-bt, nabz et nabweb-rs, sans entrées-sorties : adresse Bluetooth, protocole de la socket de nabz-bt, réglages de la ligne, états et problèmes, rétention de 24 heures. |
+| `nabz-bt` | `nabz-bt` | Le Bluetooth de l'accueil au retour à la maison : petit démon, seul à toucher la puce (Remote Name Request sur une socket HCI brute, durée d'appel 2 s, une demande à la fois, espacées), démarré par sa socket sous un utilisateur dynamique avec `CAP_NET_RAW` seul ; `nabz-bt up`, lancé en root par systemd juste avant, allume le contrôleur ; voir [docs/accueil.md](../docs/accueil.md). |
+| `nabpresence` | | Le contrat de l'accueil au retour à la maison, commun à nabz-bt, nabz et nabweb-rs, sans entrées-sorties : adresse Bluetooth, protocole de la socket de nabz-bt, réglages de la ligne, états et problèmes, rétention de 24 heures. |
 | `nabvoices` | | Les voix préparées à l'avance (vœux d'anniversaire, messages programmés, phrases de l'accueil), communes à nabz, qui les fait fabriquer, et à nabweb-rs, qui dit si elles sont prêtes, sans entrées-sorties : dossier, nom du fichier tiré du texte et du ton, tons, longueur des textes, `{prénom}`, plafond et règles des messages programmés. |
 | `hci-sys` | | Les quatre appels système de la socket HCI brute (socket, bind, filtre, `HCIDEVUP`) derrière une interface sûre, pour nabz-bt. |
 | `ws281x-sys` | | Le pilote C des LED (rpi_ws281x, commit 4b41a83) derrière une petite façade. Avec `hci-sys`, le seul code `unsafe`. |
@@ -43,8 +43,8 @@ mode point d'accès.
   `nabpodcastd_config` et `nabpodcastd_feed` : voir `docs/podcasts.md` ; épisodes en mp3, AAC, Ogg
   Vorbis ou FLAC, jamais pris sur le réseau local, retentés après 1, 2, 4… heures en cas d'échec ;
   un épisode n'est écouté que si c'est lui qui a été joué jusqu'au bout), **MQTT et Home Assistant**
-  (`src/mqtt/`, ligne MQTT, table `nabmqttd_config` : voir `docs/mqtt.md`), et **l'accueil par le
-  téléphone** (`src/presence/`, ligne Accueil par le téléphone, tables `nabpresenced_config`,
+  (`src/mqtt/`, ligne MQTT, table `nabmqttd_config` : voir `docs/mqtt.md`), et **l'accueil au
+  retour à la maison** (`src/presence/`, ligne du même nom, tables `nabpresenced_config`,
   `nabpresenced_phone` et `nabpresenced_phrase` : voir `docs/accueil.md` ; nabz demande à nabz-bt si
   chaque téléphone répond, une demande à la fois, 6 s d'écart, chaque téléphone toutes les 60 s ± 15
   % quel que soit son état, parti après 3 ratés de suite ; une panne n'est jamais un départ ;

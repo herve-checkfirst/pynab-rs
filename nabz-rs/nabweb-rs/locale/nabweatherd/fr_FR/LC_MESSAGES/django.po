@@ -174,7 +174,7 @@ msgstr "Enregistrer"
 
 #: templates/nabweatherd/settings.html:73
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"
 
 #: templates/nabweatherd/settings.html:122
 msgid "Unknown server error"

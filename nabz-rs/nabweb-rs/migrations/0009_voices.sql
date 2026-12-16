@@ -1,5 +1,5 @@
 -- Les voix préparées à l'avance (nouveau en 1.8) : les messages programmés de ce lapin et les
--- phrases de l'accueil par le téléphone. nabz (src/messages/prepare.rs) en fait fabriquer la
+-- phrases de l'accueil au retour à la maison. nabz (src/messages/prepare.rs) en fait fabriquer la
 -- voix par le serveur de messages, comme celle des vœux d'anniversaire, et la garde dans le
 -- dossier des vœux sous un nom tiré du texte et du ton (crate nabvoices) : une voix est prête
 -- quand son fichier est là. Ni état ni nom de fichier en base.

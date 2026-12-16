@@ -1,6 +1,6 @@
 [English](en/accueil.md) · **Français**
 
-# L'accueil par le téléphone
+# L'accueil au retour à la maison
 
 Le lapin reconnaît le retour des personnes de la maison à leur téléphone, par Bluetooth, et les
 accueille : un geste des oreilles et des lumières, un son, ou une chorégraphie choisie pour
@@ -117,18 +117,21 @@ première demande du lapin, jamais visible (`ISCAN`) ni joignable (`PSCAN`).
 
 ## Régler l'accueil
 
-Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Accueil par le téléphone** :
+Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Accueil au retour à la
+maison**. L'interrupteur de la ligne (**Accueillir les personnes de la maison**) s'enregistre
+tout seul : rien n'est demandé aux téléphones tant qu'il est éteint, ni tant que la liste est
+vide. Seuls cet interrupteur et le bouton **Allumer l'accueil** allument ou éteignent l'accueil :
+le bouton **Enregistrer** des réglages n'y touche jamais (un onglet resté ouvert ne peut pas
+éteindre ce qu'un autre a allumé).
 
-- **Accueillir les personnes de la maison** : rien n'est demandé aux téléphones tant que cette
-  case n'est pas cochée, ni tant que la liste est vide ;
-- **Accueil après une absence d'au moins** : de 5 à 1440 minutes ;
-- **Heures calmes** : pas d'accueil entre ces deux heures (égales : jamais d'heures calmes) ;
-- **Dormir quand tout le monde est parti** (décoché par défaut) : voir plus bas.
+### Ajouter un téléphone
 
-Le bouton **Enregistrer** applique ces réglages. Pour chaque personne (6 au plus), remplissez un
-**Prénom** (de 1 à 40 caractères, sans caractère invisible ; c'est le seul nom que le lapin
-connaisse), l'**Adresse Bluetooth** de son téléphone et le **Geste d'accueil**, puis cliquez
-sur **Ajouter** :
+Sous **Ajouter un téléphone**, pour chaque personne (6 au plus) :
+
+- **Prénom** : de 1 à 40 caractères, sans caractère invisible ; c'est le seul nom que le lapin
+  connaisse ;
+- **Adresse Bluetooth du téléphone** (voir [plus bas](#où-trouver-ladresse-bluetooth)) ;
+- **Geste d'accueil** :
 
 | Geste | Ce que fait le lapin |
 |---|---|
@@ -138,28 +141,64 @@ sur **Ajouter** :
 | Un son de réveil (Horloge) | Un son du réveil, avec les oreilles et les lumières. |
 | Chorégraphie : … | Une chorégraphie enregistrée dans la page [Chorégraphies](choregraphies.md) (supprimée depuis : oreilles et lumières). |
 
-Le geste se change dans la liste, sous chaque prénom. **Retirer** demande « Confirmer ? » au
-premier clic.
+puis cliquez sur **Ajouter** : c'est enregistré aussitôt, et la ligne le confirme (« Téléphone
+de Léa ajouté. »). **Le premier téléphone d'une liste vide allume l'accueil** s'il était éteint
+(« L'accueil est maintenant allumé. »). Une saisie refusée garde ce qui a été tapé, et le message
+s'affiche juste au-dessus du bouton **Ajouter**, avec ce qu'il faut corriger (il manque un
+chiffre, une lettre O à la place d'un zéro, un prénom déjà pris, un téléphone déjà dans la liste
+sous un autre prénom…). Si la liste s'est remplie entre-temps (6 téléphones, ajoutés depuis un
+autre onglet), le refus s'affiche en haut de la ligne.
+
+Chaque téléphone de la liste montre son prénom, son état, son adresse, son geste (qui se change
+dans le menu de la ligne, aussitôt enregistré) et un bouton **Retirer**. Celui-ci demande
+« Retirer le téléphone de Léa ? » ; si la personne a ses propres phrases, la fenêtre prévient
+qu'elles seront retirées aussi.
+
+L'état est **À la maison**, **Absent** ou **Pas encore connu**, avec depuis quand le téléphone a
+été vu, jamais plus de 24 heures en arrière ; il ne se met pas à jour tout seul : le bouton
+**Actualiser les états** recharge la ligne. Quand l'accueil est éteint, l'état dit **Accueil
+éteint**, et la ligne propose sous la liste un bouton **Allumer l'accueil**.
+
+### Vérifier que ça marche
+
+Un téléphone à portée passe à **À la maison** en une minute environ après l'ajout (le premier
+état vu n'est jamais accueilli). Le premier accueil viendra la prochaine fois que la personne
+rentrera après au moins le délai réglé (30 minutes par défaut), hors des heures calmes : le
+lapin remarque le départ 2 à 3 minutes après, et salue environ une minute après le retour
+(voir [Comment ça marche](#comment-ça-marche)).
+
+### Quand accueillir
+
+Ces réglages s'appliquent avec le bouton **Enregistrer** placé juste dessous (**Défaire les
+changements** les remet comme ils sont enregistrés) :
+
+- **Accueil après une absence d'au moins** : de 5 à 1440 minutes ;
+- **Heures calmes** : pas d'accueil entre ces deux heures (égales : jamais d'heures calmes) ;
+- **Dormir quand tout le monde est parti** (décoché par défaut) : voir plus bas.
 
 Pour faire dire une phrase après le geste, voir [Dire une phrase](#dire-une-phrase).
 
-La liste montre l'état de chaque téléphone (**À la maison**, **Absent**, **Pas encore connu**)
-et depuis quand il a été vu, jamais plus de 24 heures en arrière. Un problème du Bluetooth
-s'affiche en haut de la ligne :
+### Les problèmes du Bluetooth
+
+Un problème du Bluetooth s'affiche en haut de la ligne, en mots simples (redémarrer le lapin,
+demander de l'aide) ; **Détail pour l'aide** donne la cause technique :
 
 | Problème | Que faire |
 |---|---|
-| Le Bluetooth n'est pas encore préparé | Lancer `activer-bluetooth.sh` (plus haut). |
-| Le service Bluetooth refuse les demandes | `nabz-bt` est en panne ou arrêté : `systemctl status nabz-bt`, `nabzctl logs nabz-bt`. |
-| Pas le droit de joindre `nabz-bt` | Les droits de `/run/nabz-bt.sock` ont été changés (attendu : root, groupe nabz, 0660). |
-| Le service Bluetooth ne répond pas | Une demande n'a pas abouti à temps ; si cela dure, redémarrer `nabz-bt`. |
+| Le Bluetooth n'est pas installé (pas de socket `/run/nabz-bt.sock`) | Lancer `activer-bluetooth.sh` ([plus haut](#préparer-le-bluetooth-une-fois)). |
+| `nabz-bt` refuse les demandes | `nabz-bt` est en panne ou arrêté : `systemctl status nabz-bt`, `nabzctl logs nabz-bt`. |
+| Pas le droit de joindre `/run/nabz-bt.sock` | Les droits de la socket ont été changés (attendu : root, groupe nabz, 0660). |
+| `nabz-bt` ne répond pas à temps | Une demande n'a pas abouti à temps ; si cela recommence, redémarrer `nabz-bt`. |
 | Pas de contrôleur Bluetooth (hci0) | Redémarrer le lapin après la préparation ; vérifier `hciuart.service`. |
-| Le contrôleur ne répond pas comme il le devrait | Redémarrer le lapin ; si cela dure, voir le journal de `nabz-bt`. |
+| Le contrôleur ne répond pas comme il le devrait | Redémarrer le lapin ; si cela recommence, voir le journal de `nabz-bt`. |
 
 ### Où trouver l'adresse Bluetooth
 
-Six paires de chiffres hexadécimaux séparées par deux-points, comme `00:11:22:33:44:55` (les
-minuscules et les tirets sont acceptés).
+Douze chiffres ou lettres de A à F, comme `00:11:22:33:44:55`. Recopiez-la comme le téléphone
+l'affiche : minuscules ou majuscules, séparés par deux-points, tirets, points ou espaces, ou
+sans séparateur (`001122334455`) ; la ligne la remet sous la forme `00:11:22:33:44:55`. Les
+caractères invisibles qu'un copier-coller ajoute parfois sont ignorés ; une adresse faite
+seulement de zéros ou de F n'est celle d'aucun téléphone.
 
 - **iPhone** : Réglages → Général → Informations → **Bluetooth**.
 - **Android** : Paramètres → À propos du téléphone → **État** (ou « Informations sur le
@@ -178,11 +217,11 @@ la ligne est grisée. Dans la rubrique **Phrases de l'accueil** :
 - les **phrases de la personne** (10 au plus), sous sa case une fois cochée ;
 - les **Phrases pour tout le monde** (10 au plus), dites à chaque personne dont la case est
   cochée. Trois sont proposées au départ : « Bonjour {prénom} ! », « Te revoilà, {prénom} ! »,
-  « Contente de te revoir, {prénom}. » ; on peut les retirer.
+  « Contente de te revoir, {prénom}. » ; on peut les supprimer.
 
 Une phrase a de 1 à 120 caractères, sur une ligne ; `{prénom}` y est remplacé par le prénom de la
 personne (5 fois au plus, pour que la phrase reste dans ce que le serveur accepte). **Ajouter** et
-**Retirer** l'appliquent aussitôt.
+**Supprimer** (après la fenêtre « Supprimer cette phrase ? ») l'appliquent aussitôt.
 
 À chaque retour, le lapin tire au hasard une des phrases de la personne et des phrases pour tout
 le monde **dont la voix est prête**, jamais deux fois de suite la même (sauf s'il n'y en a qu'une).
@@ -195,7 +234,7 @@ phrase de chaque personne dont la case est cochée (une phrase pour tout le mond
 personne), et la garde sur la carte SD. Il ne le fait que quand les phrases, les cases ou les
 prénoms changent : 3 personnes avec les 3 phrases proposées, c'est 9 voix, prêtes en une heure
 environ. Sous la case de chaque personne, la ligne dit où on en est (« 3 phrases prêtes sur 5 »).
-Une phrase retirée, une case décochée ou un téléphone retiré : ses voix sont effacées au ménage
+Une phrase supprimée, une case décochée ou un téléphone retiré : ses voix sont effacées au ménage
 suivant. Les voix ne vont pas dans les sauvegardes : le lapin les refait après une restauration.
 
 ## Dormir quand tout le monde est parti
@@ -285,8 +324,8 @@ Les allées et venues d'un foyer ne doivent pas devenir un historique de ses hab
 
 ## Défaire
 
-Décocher **Accueillir** sur la ligne suffit à ne plus rien demander (et efface les états). Pour
-couper le Bluetooth comme avant, en root :
+Éteindre l'interrupteur de la ligne (**Accueillir les personnes de la maison**) suffit à ne plus
+rien demander (et efface les états). Pour couper le Bluetooth comme avant, en root :
 
 ```sh
 systemctl disable --now nabz-bt.socket hciuart.service

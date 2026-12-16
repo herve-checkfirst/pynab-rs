@@ -55,9 +55,14 @@
   --psy-butter: #ffeab2;
   --psy-yellow: #ffd64f;
   --psy-orange: #db6c36;
-  --psy-orange-bright: #f77a3b;
   --psy-periwinkle: #6184c2;
   --psy-pink: #e18ab7;
+  /* The same hues, darker, for texts and the focus ring: 4.5:1 at least on the paper of the
+     panels (the titles of the categories), on the cream too for the orange (links, ring),
+     white on the orange too. The bright hues stay for what is drawn. */
+  --psy-orange-text: #b14f20;
+  --psy-periwinkle-text: #4d74ba;
+  --psy-pink-text: #c93884;
   --psy-shadow: 3px 3px 0 0 var(--psy-ink);
   --psy-relief: 1px 1px 0 #132e5d, 1px 2px 0 #132e5d, 2px 2px 0 #132e5d, 2px 3px 0 #132e5d, 3px 3px 0 #132e5d, 3px 4px 0 #132e5d;
 
@@ -67,7 +72,7 @@
   --ink-2: #4a5d86;
   --line: #c9c2d6;
   --line-strong: var(--psy-ink);
-  --action: var(--psy-orange);
+  --action: var(--psy-orange-text);
   --action-soft: rgb(255 214 79 / .45);
   --led-off: #d9d2e6;
   --font-title: "DynaPuff", "Fredoka", "Comic Sans MS", system-ui, sans-serif;
@@ -87,7 +92,7 @@
 }
 :root[data-theme="psyche"] .brand b,
 :root[data-theme="psyche"] .page-head h1,
-:root[data-theme="psyche"] .login-box header b {
+:root[data-theme="psyche"] .login-box header h1 {
   color: #dde6fe;
   -webkit-text-stroke: 2px var(--psy-ink);
   paint-order: stroke fill;
@@ -108,9 +113,9 @@
 }
 :root[data-theme="psyche"] .section > h2,
 :root[data-theme="psyche"] .category > h2 { border-bottom: 2px dashed var(--psy-ink); }
-:root[data-theme="psyche"] .category:nth-of-type(4n+1) > h2 { color: var(--psy-orange); }
-:root[data-theme="psyche"] .category:nth-of-type(4n+2) > h2 { color: var(--psy-pink); }
-:root[data-theme="psyche"] .category:nth-of-type(4n+3) > h2 { color: var(--psy-periwinkle); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+1) > h2 { color: var(--psy-orange-text); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+2) > h2 { color: var(--psy-pink-text); }
+:root[data-theme="psyche"] .category:nth-of-type(4n+3) > h2 { color: var(--psy-periwinkle-text); }
 
 /* Orange pill buttons. */
 :root[data-theme="psyche"] .btn {
@@ -118,16 +123,20 @@
   font-family: var(--font-title); text-transform: uppercase; letter-spacing: .02em;
 }
 :root[data-theme="psyche"] .btn:hover { background: var(--psy-butter); color: var(--psy-ink); transform: translate(-1px, -1px); }
-:root[data-theme="psyche"] .btn.primary { background: var(--psy-orange); color: #fff; -webkit-text-stroke: .9px var(--psy-ink); paint-order: stroke fill; }
-:root[data-theme="psyche"] .btn.primary:hover { background: var(--psy-orange-bright); filter: none; }
+:root[data-theme="psyche"] .btn.primary { background: var(--psy-orange-text); color: #fff; }
+/* Hovered: lifted (.btn:hover), its orange kept, the white text readable. */
+:root[data-theme="psyche"] .btn.primary:hover { background: var(--psy-orange-text); color: #fff; filter: none; }
 :root[data-theme="psyche"] input:not([type="checkbox"], [type="radio"], [type="range"]),
 :root[data-theme="psyche"] select,
 :root[data-theme="psyche"] textarea { border: 2px solid var(--psy-ink); border-radius: 10px; }
 :root[data-theme="psyche"] .switch input:checked + .track { background: var(--psy-periwinkle); }
-:root[data-theme="psyche"] .switch .track { border: 2px solid var(--psy-ink); }
+/* Its ink border makes the switch turned off visible: the track keeps its pale fill. */
+:root[data-theme="psyche"] .switch .track { border: 2px solid var(--psy-ink); background: var(--led-off); }
 :root[data-theme="psyche"] .switch .track::after { top: 1px; left: 1px; }
 :root[data-theme="psyche"] .badge { background: var(--psy-pink); color: var(--psy-ink); border: 2px solid var(--psy-ink); }
-:root[data-theme="psyche"] a { color: var(--psy-orange); font-weight: 600; }
+:root[data-theme="psyche"] a { color: var(--psy-orange-text); font-weight: 600; }
+/* A link drawn as a button (a.btn) stays a button: the colour of the buttons, not of the links. */
+:root[data-theme="psyche"] a.btn:not(.primary) { color: var(--psy-ink); }
 :root[data-theme="psyche"] .progress > div { background: repeating-linear-gradient(-45deg, var(--psy-orange) 0 12px, var(--psy-yellow) 12px 24px); }
 
 /* ---------- Decor ---------- */

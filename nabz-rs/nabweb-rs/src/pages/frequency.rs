@@ -14,7 +14,7 @@ use axum::response::{Html, IntoResponse, Response};
 use serde_json::json;
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, json_ok};
+use crate::app::{App, AppError, html, json_error, json_ok, refused_asleep};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
@@ -73,8 +73,11 @@ async fn save(
     Ok(Ok(frequency))
 }
 
-/// PUT: due now.
+/// PUT: due now (refused while the rabbit sleeps).
 async fn now(app: &App, kind: &Kind) -> Result<Response, AppError> {
+    if let Some(refused) = refused_asleep(app).await {
+        return Ok(refused);
+    }
     let db = app.db.client().await?;
     load(&db, kind).await?;
     let update = format!(
@@ -255,6 +258,95 @@ pub async fn taichi_rfid_serialize() -> axum::Json<serde_json::Value> {
 mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_json, body_text};
+
+    /// Asleep, the rabbit would drop the action after a minute: refused
+    /// with what to do, before the database. Another state (playing), or a
+    /// state that cannot be read (nabd absent): the action goes on (here,
+    /// to the database that is missing).
+    #[tokio::test]
+    async fn now_refused_while_asleep() -> anyhow::Result<()> {
+        for state in ["asleep", "playing", "absent"] {
+            let (address, _packets) = if state == "absent" {
+                // Nothing listens there: NotRunning.
+                ("127.0.0.1:9".to_owned(), None)
+            } else {
+                let (address, packets) = crate::nabd::tests::fake_nabd(state, None).await?;
+                (address, Some(packets))
+            };
+            let test = TestApp::new(|settings| settings.nabd = address)?;
+            for uri in [
+                "/nabtaichid/settings",
+                "/nabsurprised/settings",
+                "/nabairqualityd/settings",
+                "/nabbirthdayd/settings",
+            ] {
+                let request = test.request("PUT", uri)?.body(axum::body::Body::empty())?;
+                let response = test.send(request).await?;
+                if state == "asleep" {
+                    assert_eq!(response.status(), StatusCode::CONFLICT, "{uri}");
+                    let answer = body_json(response).await?;
+                    assert_eq!(answer["status"], "error", "{uri}");
+                    assert_eq!(
+                        answer["message"],
+                        Lang::of_locale(crate::i18n::DEFAULT_LOCALE).t(crate::app::ASLEEP),
+                        "{uri}"
+                    );
+                } else {
+                    assert_ne!(response.status(), StatusCode::CONFLICT, "{uri}");
+                }
+            }
+            let request = test
+                .request("PUT", "/nabweatherd/settings")?
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from("type=today"))?;
+            let status = test.send(request).await?.status();
+            assert_eq!(
+                status == StatusCode::CONFLICT,
+                state == "asleep",
+                "weather {state}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Asleep, with the database: refused, and the next time of the
+    /// service is left as it was (nothing written, nothing reloaded).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn now_refused_while_asleep_writes_nothing() -> anyhow::Result<()> {
+        let (address, _packets) = crate::nabd::tests::fake_nabd("asleep", None).await?;
+        let test = TestApp::with_database(|settings| settings.nabd = address).await?;
+        let db = test.app.db.client().await?;
+        for (uri, select) in [
+            (
+                "/nabtaichid/settings",
+                "SELECT next_taichi::text FROM nabtaichid_config",
+            ),
+            (
+                "/nabsurprised/settings",
+                "SELECT next_surprise::text FROM nabsurprised_config",
+            ),
+        ] {
+            // A new database has no row yet: none before, none after.
+            let read = || async {
+                db.query_opt(select, &[])
+                    .await?
+                    .map(|row| row.try_get::<_, Option<String>>(0))
+                    .transpose()
+                    .map_err(anyhow::Error::from)
+            };
+            let before = read().await?;
+            let request = test.request("PUT", uri)?.body(axum::body::Body::empty())?;
+            assert_eq!(
+                test.send(request).await?.status(),
+                StatusCode::CONFLICT,
+                "{uri}"
+            );
+            let after = read().await?;
+            assert_eq!(after, before, "{uri}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn surprise_tags() {

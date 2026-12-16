@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prépare le Bluetooth du lapin pour l'accueil par le téléphone (présence des téléphones,
+# Prépare le Bluetooth du lapin pour l'accueil au retour à la maison (présence des téléphones,
 # nabz-bt). Une fois, à la main, en root, puis redémarrer le lapin :
 #
 #   /opt/nabz/share/nabz-bt/activer-bluetooth.sh && reboot
@@ -25,7 +25,7 @@
 #     est bien sur ttyAMA0 (alias serial1 de l'arbre des périphériques : l'UART PL011) ;
 #  6. hciuart.service et nabz-bt.socket activés (démarrés au prochain démarrage).
 #
-# Ensuite, dans l'interface : page Services, ligne « Accueil par le téléphone ». Défaire : voir
+# Ensuite, dans l'interface : page Services, ligne « Accueil au retour à la maison ». Défaire : voir
 # docs/accueil.md.
 #
 # --image : dans l'image d'une carte SD en cours de fabrication (chroot de
@@ -164,8 +164,9 @@ systemctl enable hciuart.service
 systemctl enable nabz-bt.socket
 trap - EXIT
 if [ $image -eq 1 ]; then
-  echo "Bluetooth prêt pour l'accueil par le téléphone dès le premier démarrage."
+  echo "Bluetooth prêt pour l'accueil au retour à la maison dès le premier démarrage."
   exit 0
 fi
-echo "Bluetooth prêt pour l'accueil par le téléphone : redémarrer le lapin (reboot), puis vérifier :"
+echo "Bluetooth prêt pour l'accueil au retour à la maison : redémarrer le lapin (reboot)," \
+  "puis vérifier :"
 echo "  hciconfig hci0   (après la première demande de nabz : UP RUNNING, sans PSCAN ni ISCAN)"

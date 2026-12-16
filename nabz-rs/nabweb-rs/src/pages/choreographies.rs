@@ -61,8 +61,7 @@ const FULL: &str = "At most 100 choreographies: delete one first.";
 const TAGS_FULL: &str = "At most 200 choreography tags.";
 const NOT_WRITTEN: &str = "The choreography could not be written on the rabbit.";
 const NOT_READ: &str = "The choreographies could not be read on the rabbit.";
-const USAGES_UNREADABLE: &str =
-    "The file of the usages is unreadable: nothing was changed (see the journal of nabweb).";
+const USAGES_UNREADABLE: &str = "The choices of the choreographies cannot be read: nothing was changed. Restart the rabbit (System page), then try again.";
 
 /// Label of a usage in the page (a msgid).
 fn usage_label(usage: Usage) -> &'static str {
@@ -697,7 +696,12 @@ mod tests {
         for (lang, texts) in [
             (
                 Lang::English,
-                ["Start again", "At random", "Erase everything?", "Replace?"],
+                [
+                    "Start again",
+                    "At random",
+                    "Erase everything?",
+                    "Replace the choreography being composed?",
+                ],
             ),
             (
                 Lang::French,
@@ -705,7 +709,7 @@ mod tests {
                     "Tout recommencer",
                     "Au hasard",
                     "Tout effacer ?",
-                    "Remplacer ?",
+                    "Remplacer la chorégraphie en cours ?",
                 ],
             ),
         ] {
@@ -733,6 +737,8 @@ mod tests {
             ] {
                 assert!(page.contains(&expected), "{lang:?}: {expected}");
             }
+            // The questions go to the dialog of the page: no second button.
+            assert!(!page.contains("chor-clear-confirm"), "{lang:?}");
         }
         Ok(())
     }

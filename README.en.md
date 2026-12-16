@@ -35,6 +35,30 @@ publishing); to propose a change: [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 The `python` branch keeps the Python fork as it was before the switch to Rust; `release` is the
 original f-laurens base.
 
+## The interface
+
+The rabbit is set up from a browser, on a computer or a phone at home
+([docs](docs/en/interface-web.md)). The Rabbit page shows what it is doing, its hours and its
+voice, with everyday actions one click away:
+
+![The Rabbit page of the web interface, light theme: the rabbit is awake, wakes up at 07:00, goes to bed at 22:00, nobody at home; buttons Tai chi, Play a mood, Tell the weather, Have a message said, Put to sleep; below, the clock settings.](docs/images/lapin-light-en.png)
+
+Three themes to choose from, at the top of every page: light, dark and Psyché, more colourful.
+
+<img src="docs/images/lapin-dark-en.png" width="49%" alt="The same Rabbit page in the dark theme."> <img src="docs/images/lapin-psyche-en.png" width="49%" alt="The same Rabbit page in the Psyché theme: cream background, drawn rainbows, flowers and mushrooms, thick-edged buttons.">
+
+On a phone, the menu moves to the top and the buttons stack up:
+
+<img src="docs/images/telephone-lapin-en.png" width="260" alt="The Rabbit page on a phone: the menu at the top, the rabbit's state, then the buttons one below the other."> <img src="docs/images/telephone-services-en.png" width="260" alt="The Services page on a phone: one row per service, with its switch.">
+
+Each service fits on one row, with its switch; open it to set it up. Here the welcome home,
+with two known phones:
+
+![The Welcome home row of the Services page, open: the switch on, two saved phones (Léa and Tom) with their Bluetooth address, and the form to add another one.](docs/images/services-accueil-en.png)
+
+The Choreographies page composes a dance of the LEDs and ears, which you watch on a drawn
+rabbit before having the real one play it ([docs](docs/en/choregraphies.md)).
+
 ## What changes compared with pynab
 
 - **Web interface** open on the home network, as with pynab; an optional password protects it,
@@ -45,7 +69,7 @@ original f-laurens base.
   ([docs](docs/en/micro.md)).
 - **New services**: Telegram bot ([docs](docs/en/telegram.md)), messages read out by the rabbit,
   also at a scheduled time ([docs](docs/en/messages.md)), birthdays
-  ([docs](docs/en/anniversaires.md)), podcasts ([docs](docs/en/podcasts.md)), welcome by phone
+  ([docs](docs/en/anniversaires.md)), podcasts ([docs](docs/en/podcasts.md)), Welcome home
   (Bluetooth) ([docs](docs/en/accueil.md)).
 - **Wi-Fi through `nabz-wifi`** instead of comitup ([docs](docs/en/wifi.md)).
 - **Third-party applications**: programs that add their own page to the rabbit, behind the
@@ -68,7 +92,7 @@ original f-laurens base.
 | Program | Language | Role |
 |---|---|---|
 | `nabd-rs` | Rust | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and serves the [nabd protocol](PROTOCOL.en.md) on `127.0.0.1:10543`. |
-| `nabz` | Rust | The 20 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 9 additions: Telegram, voice messages, scheduled messages, voices prepared in advance, birthdays, podcasts, the MQTT link with Home Assistant, the welcome by phone, and the Warren (families of rabbits over Nostr). |
+| `nabz` | Rust | The 20 services: clock, weather, air quality, tai chi, Surprise (moods), radio, webhook, IFTTT, Magic 8 Ball, books, Mastodon (the 11 from pynab), and our 9 additions: Telegram, voice messages, scheduled messages, voices prepared in advance, birthdays, podcasts, the MQTT link with Home Assistant, Welcome home, and the Warren (families of rabbits over Nostr). |
 | `nabz-bt` | Rust | The presence of the phones over Bluetooth, for the welcome: a small daemon that keeps a single capability (`CAP_NET_RAW`), the only one to touch the chip, started on demand; neither history nor log of the comings and goings. |
 | `nabz-kws` | Rust | Voice commands (keywords), started by nabd-rs for the duration of one listen. |
 | `nabweb-rs` | Rust | The web interface: one settings row per service, NFC tags, choreographies, connections, system (upgrade included), microphone. Runs as the `nabweb` user, started on demand (`nabweb.socket`), stopped after 15 min without a request; its privileged actions go through sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). It owns the database schema (`nabweb-rs migrate`). |

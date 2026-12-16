@@ -230,7 +230,7 @@ fn start_services(
             s.db, s.nabd, s.state, s.nostr, s.commands, s.reload,
         ))
     });
-    start("welcome by phone", |s| {
+    start("Welcome home", |s| {
         Box::pin(presence::run(s.db, s.nabd, s.reload))
     });
     start("air quality", |s| {

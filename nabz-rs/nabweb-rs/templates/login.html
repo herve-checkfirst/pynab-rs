@@ -1,6 +1,7 @@
 {#- Login page: no menu (its links need a session). Only when a password is set (System page):
     without one the interface is open and this page sends to the home page. The other state: a
-    password file that cannot be read. #}
+    password file that cannot be read. A wrong password, or one that cannot be read, points to
+    the help on a forgotten password (docs/interface-web.md). #}
 <!DOCTYPE html>
 <html lang="{{ lang.code() }}">
   <head>
@@ -11,20 +12,21 @@
     <main class="login">
       <div class="login-box">
         <header>
-          <b>nabz</b>
+          <h1>nabz<span class="visually-hidden"> · {{ lang.t("Log in") }}</span></h1>
           <span class="note">{{ lang.t("The rabbit") }} <span class="data">{{ hostname }}</span></span>
         </header>
         {% if changed %}<div class="alert ok" role="status">{{ lang.t("The password has been changed: log in with the new one.") }}</div>{% endif %}
         {% if password_set %}
         <form method="post" action="/login">
           <label for="password">{{ lang.t("Interface password") }}
-            <input type="password" id="password" name="password" autocomplete="current-password" required autofocus{% if failed %} aria-invalid="true" aria-describedby="password-error"{% endif %}>
+            <input type="password" id="password" name="password" autocomplete="current-password" required autofocus{% if failed %} aria-invalid="true" aria-describedby="password-error password-forgotten"{% endif %}>
           </label>
-          {% if failed %}<p class="alert bad" id="password-error" role="alert">{{ lang.t("Wrong password.") }}</p>{% endif %}
+          {% if failed %}<p class="alert bad" id="password-error" role="alert">{{ lang.t("Wrong password.") }}</p>
+          <p class="note" id="password-forgotten">{{ lang.t_html("Forgot the password? It can only be replaced from a computer: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/interface-web.md#forgotten-password' rel='noopener noreferrer'>the online help<span class='visually-hidden'> (opens in a new tab)</span></a>.") }}</p>{% endif %}
           <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Log in") }}</button></div>
         </form>
         {% else %}
-        <p class="alert bad" role="alert">{{ lang.t("The password of this interface cannot be read (see the journal of nabweb).") }}</p>
+        <p class="alert bad" role="alert">{{ lang.t_html("The rabbit cannot read its password. Unplug it, then plug it back in; if that is not enough, see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/interface-web.md#forgotten-password' rel='noopener noreferrer'>the online help<span class='visually-hidden'> (opens in a new tab)</span></a>.") }}</p>
         {% endif %}
       </div>
     </main>

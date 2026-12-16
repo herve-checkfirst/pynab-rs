@@ -1,4 +1,4 @@
-//! The settings of the card of the welcome by phone (nabweb-rs, tables
+//! The settings of the Welcome home card (nabweb-rs, tables
 //! nabpresenced_* of migration 0005_presence) that nabz and nabweb-rs must
 //! read alike: the bounds of the columns, the greetings, the quiet hours,
 //! the phrases of the welcome (table nabpresenced_phrase, migration
@@ -45,8 +45,9 @@ fn visible_line(text: &str) -> bool {
 
 /// The characters of Unicode category Cf (format) that a name could hide
 /// or turn around: the ranges of Unicode 15 (without a table of categories
-/// in the standard library).
-fn format_character(c: char) -> bool {
+/// in the standard library). Also ignored in a typed address
+/// ([`crate::Address::from_typed`]).
+pub(crate) fn format_character(c: char) -> bool {
     matches!(c,
         '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{890}'..='\u{891}'
         | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'

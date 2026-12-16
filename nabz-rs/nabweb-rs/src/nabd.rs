@@ -72,6 +72,12 @@ impl Nabd {
         connection.exchange(packet, wait).await
     }
 
+    /// The state of the rabbit (`idle`, `asleep`, `playing`…), as nabd sends
+    /// it on connection.
+    pub async fn state(&self) -> Result<String, NabdError> {
+        Connection::open(&self.address).await?.state().await
+    }
+
     /// Reads a tag (`/rfid/read`): the rabbit must be idle; it goes into
     /// interactive mode for the tags (no service gets them meanwhile), shows
     /// a red nose, and the first tag put on it is returned (None after
@@ -123,15 +129,24 @@ impl Connection {
         })
     }
 
-    /// The state nabd sends on connection must be `idle`.
-    async fn expect_idle(&mut self) -> Result<(), NabdError> {
+    /// The state nabd sends on connection.
+    async fn state(&mut self) -> Result<String, NabdError> {
         let state = timeout(STATE_TIMEOUT, self.next_packet())
             .await
             .map_err(|_| NabdError::Unresponsive)??;
         match (state["type"].as_str(), state["state"].as_str()) {
-            (Some("state"), Some("idle")) => Ok(()),
-            (Some("state"), Some(other)) => Err(NabdError::Busy(other.to_owned())),
+            (Some("state"), Some(state)) => Ok(state.to_owned()),
             _ => Err(NabdError::ExpectedState),
+        }
+    }
+
+    /// The state nabd sends on connection must be `idle`.
+    async fn expect_idle(&mut self) -> Result<(), NabdError> {
+        let state = self.state().await?;
+        if state == "idle" {
+            Ok(())
+        } else {
+            Err(NabdError::Busy(state))
         }
     }
 

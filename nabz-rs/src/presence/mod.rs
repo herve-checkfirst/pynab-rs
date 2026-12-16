@@ -1,4 +1,4 @@
-//! The welcome by phone (presence of the phones over Bluetooth): the rabbit
+//! Welcome home (presence of the phones over Bluetooth): the rabbit
 //! greets someone who comes home after an absence, and may sleep while
 //! everyone is away. In the code: `presence`, and `nabpresenced` for its
 //! tables and card (the naming of pynab's services).
@@ -377,7 +377,7 @@ impl Service {
                 target: "nabz::presence::radio",
                 questions = misses.questions,
                 isolated_misses = misses.isolated,
-                "welcome by phone: calls missed by phones at home, last hour"
+                "Welcome home: calls missed by phones at home, last hour"
             );
         }
         self.last_purge = Some(now);

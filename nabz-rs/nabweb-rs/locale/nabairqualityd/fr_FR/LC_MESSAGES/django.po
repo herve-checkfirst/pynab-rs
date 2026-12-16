@@ -130,7 +130,7 @@ msgstr "Enregistrer"
 
 #: templates/nabairqualityd/settings.html:51
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"
 
 #: templates/nabairqualityd/settings.html:81
 msgid "Unknown server error"

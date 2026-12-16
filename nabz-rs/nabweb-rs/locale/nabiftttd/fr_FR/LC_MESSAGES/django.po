@@ -77,4 +77,4 @@ msgstr "Enregistrer"
 
 #: templates/nabiftttd/settings.html:32
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"

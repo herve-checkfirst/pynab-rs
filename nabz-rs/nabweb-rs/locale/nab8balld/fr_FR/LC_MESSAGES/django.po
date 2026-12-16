@@ -91,4 +91,4 @@ msgstr "Enregistrer"
 
 #: templates/nab8balld/settings.html:22
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"

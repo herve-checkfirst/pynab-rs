@@ -1,18 +1,19 @@
 {#- The card of MQTT (new in nabweb-rs, pages/mqtt.rs): the broker, and the discovery by Home
     Assistant. On or off from the switch of its row, which saves the whole form.
     The switch is sent as a browser does ("on", or absent: pages/mqtt.rs), not as data-bool. #}
-<details class="service" id="nabmqttd" data-card="/nabmqttd/settings">
+<div class="service-row" id="nabmqttd" data-card="/nabmqttd/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nabmqttd-form" data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Connect to the broker") }}</span></label>
+<details class="service">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("MQTT and Home Assistant") }}</span><span class="summary-text">{% if config.host.is_empty() %}{{ lang.t("No broker yet") }}{% else %}{{ config.host }}:{{ config.port }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("MQTT and Home Assistant") }}</span><span class="summary-text">{% if config.host.is_empty() %}{{ lang.t("No broker yet") }}{% else %}{{ config.host }}:{{ config.port }}{% endif %}</span></span>
     {% if config.enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
-    <label class="switch"><input type="checkbox" name="enabled" form="nabmqttd-form" data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Connect to the broker") }}</span></label>
   </summary>
   <form id="nabmqttd-form" class="service-body" action="/nabmqttd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <p class="note intro">{{ lang.t("The rabbit joins an MQTT broker (Mosquitto of Home Assistant…): Home Assistant finds it by itself, shows its state, its button and its NFC tags, and drives it (sleep, ears, choreographies, tai chi, weather, text to say).") }}</p>
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
-    {% if saved %}<p class="alert ok" role="status">{{ lang.t("Saved: the rabbit applies these settings.") }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
+    {% if saved %}<p class="alert ok" role="status" data-card-message>{{ lang.t("Saved: the rabbit applies these settings.") }}</p>{% endif %}
     {% if clear_text_warning %}<p class="alert warn" role="alert">{{ lang.t("Without TLS, the password and the commands go in clear text: fine on the local network, not to a broker on the Internet.") }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     <div class="setting">
@@ -65,3 +66,4 @@
     </div>
   </form>
 </details>
+</div>

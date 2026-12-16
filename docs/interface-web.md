@@ -73,8 +73,9 @@ votre réseau, sans page de connexion.
 
 Page **Système**, section **Accès**, ligne **Mot de passe de l'interface** : tapez
 deux fois le mot de passe (8 à 1024 caractères), puis **Choisir ce mot de passe**. La page de
-connexion s'ouvre ensuite. En SSH, `/opt/nabz/bin/nabweb-rs password` fait la même chose. Un
-lapin qui avait déjà un mot de passe le garde.
+connexion s'ouvre ensuite. Notez-le : sans lui, il faudra une manipulation technique pour
+retrouver l'accès (voir « Mot de passe oublié »). En SSH, `/opt/nabz/bin/nabweb-rs password`
+fait la même chose. Un lapin qui avait déjà un mot de passe le garde.
 
 ### Se connecter
 
@@ -125,18 +126,18 @@ que la dernière relève a échoué).
 
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
-| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Endormir** ou **Réveiller**, **Tai chi**, **Humeurs**, **Dire la météo**. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin). |
-| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil par le téléphone, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil par le téléphone, Garenne), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
+| Lapin | `/` | Le lapin tel qu'il est : son dessin (oreilles à leur position, LED allumées s'il est éveillé), son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Tai chi**, **Une humeur**, **Dire la météo**, puis **Endormir** ou **Réveiller** en dernier (endormi, le lapin éteint ses lumières). Après une action, un message dit quoi regarder (« C'est parti : regardez le lapin danser. ») ; si le lapin dort, il dit de le réveiller d'abord, car le lapin ne fait rien pendant son sommeil. Tant que l'accueil au retour à la maison est éteint, un lien mène à son réglage. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau) et la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin). |
+| Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil au retour à la maison, anniversaires), **Infos** (météo, qualité de l'air, podcasts, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil au retour à la maison, Garenne), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). La radio et le webhook se règlent tag par tag, dans la page Tags NFC. |
 | Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation). |
-| Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas, et les liens vers la documentation et le dépôt. |
-| Histoire | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
+| Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas au repos (cyan, orange ou rouge : l'état de la connexion), celle du nez pendant le réglage du Wi-Fi (rouge, orange, vert, voir [Wi-Fi](wifi.md)), et les liens vers la documentation et le dépôt. |
+| L'histoire du Nabaztag | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
 
 Les anciennes adresses restent valables : `/upgrade/` mène à la section Mise à jour de la page
 Système (`/system-info/#upgrade`). Une ligne de service s'ouvre directement par son adresse, par
-exemple `/services/#nabpresenced` pour l'accueil par le téléphone.
+exemple `/services/#nabpresenced` pour l'accueil au retour à la maison.
 
 Pages et réglages nouveaux ou refaits, chacun décrit à part :
 
@@ -190,7 +191,7 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Anniversaires** : voir [Anniversaires](anniversaires.md). Chaque anniversaire indique l'état
   de son vœu : « Vœu prêt », « voix en préparation… » ou « sans serveur de messages ».
 - **Podcasts** : voir [Podcasts](podcasts.md).
-- **Accueil par le téléphone** : voir [Accueil par le téléphone](accueil.md). La rubrique
+- **Accueil au retour à la maison** : voir [Accueil au retour à la maison](accueil.md). La rubrique
   « Phrases de l'accueil » donne, par personne, la case « Dire une phrase en l'accueillant » et
   ses phrases, puis les « Phrases pour tout le monde » ; grisée sans serveur de messages (voir
   [Dire une phrase](accueil.md#dire-une-phrase)).
@@ -221,7 +222,7 @@ Page **Système**, section repliée **Accès avancé (SSH)** :
   DietPi, connu de tous : choisissez-en un avant d'activer SSH.
 - **Clé publique SSH** : collez le contenu d'un fichier `.pub` (une ligne), puis **Ajouter la
   clé** ; elle est autorisée pour root et dietpi. Les clés déjà autorisées sont listées, chacune
-  avec **Retirer**.
+  avec **Retirer** (une fenêtre demande confirmation).
 - Puis **Activer SSH**, section **Accès** (voir la ligne SSH plus haut).
 
 Si l'interface a un mot de passe, il est redemandé pour ces actions, qui donnent des droits sur

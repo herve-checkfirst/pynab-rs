@@ -3,7 +3,7 @@
 <details class="service" id="nabairqualityd" data-card="/nabairqualityd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Air quality") }}</span><span class="summary-text">{% if config.localisation.is_empty() %}{{ lang.t("No measurement yet") }}{% else %}{{ config.localisation }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Air quality") }}</span><span class="summary-text">{% if config.localisation.is_empty() %}{{ lang.t("No measurement yet") }}{% else %}{{ config.localisation }}{% endif %}</span></span>
     {% if config.visual_airquality != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabairqualityd/settings" data-card-form>
@@ -38,7 +38,7 @@
       </div>
     </div>
     <div class="form-actions">
-      <button type="button" class="btn" data-put="/nabairqualityd/settings" data-done="{{ lang.t("Air quality requested.") }}">{{ lang.t("Forecast") }} · {{ lang.t("Today") }}</button>
+      <button type="button" class="btn" data-put="/nabairqualityd/settings" data-done="{{ lang.t("The rabbit tells the air quality: watch and listen.") }}">{{ lang.t("Forecast") }} · {{ lang.t("Today") }}</button>
       <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
       <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>

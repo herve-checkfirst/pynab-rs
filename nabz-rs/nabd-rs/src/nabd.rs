@@ -196,7 +196,7 @@ fn interactive_events(packet: &Packet) -> Vec<String> {
         .unwrap_or_else(|| vec!["ears".to_owned(), "button".to_owned()])
 }
 
-/// The `request_id` of the greetings of the welcome by phone (nabz,
+/// The `request_id` of the greetings of Welcome home (nabz,
 /// src/presence/greeting.rs): their packets are never logged, even at debug
 /// level, as a greeting dates the return of someone.
 const PRIVATE_REQUEST: &str = "nabpresenced";

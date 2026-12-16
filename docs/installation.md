@@ -145,7 +145,7 @@ carte.
   `Europe/Paris` (le fuseau se change aussi dans l'interface). Le fichier `dietpi-wifi.txt` de
   la carte n'est pas lu : le Wi-Fi passe par le réseau `Nabaztag-<nnn>` (nabz-wifi, voir
   [nabz-rs/nabz-wifi/README.md](../nabz-rs/nabz-wifi/README.md)).
-- **Le Bluetooth** est prêt dès le premier démarrage : l'accueil par le téléphone se règle dans
+- **Le Bluetooth** est prêt dès le premier démarrage : l'accueil au retour à la maison se règle dans
   la page Services (voir [Accueil](accueil.md)). Le micro : [Micro](micro.md).
 - **Ce qui se passe au premier démarrage** : clés propres au lapin et nom `nabaztag-<nnn>`
   (`nabz-premier-demarrage`), agrandissement de la partition par DietPi, réseau par nabz-wifi,
@@ -293,7 +293,8 @@ Il peut être relancé sans risque : chaque étape vérifie ce qui est déjà fa
    exemple : le réseau de `wpa_supplicant.conf` n'est pas repris), il ouvre au redémarrage son
    point d'accès `Nabaztag-<nnn>`, nez rouge : donnez-lui le réseau sur le portail, voir
    [Wi-Fi](wifi.md).
-4. Ouvrez `http://nabaztag.local/`, connectez-vous, réglez la langue et les services.
+4. Ouvrez l'adresse donnée par le portail Wi-Fi (`http://nabaztag-<nnn>.local/`) : la page du
+   lapin s'ouvre directement, sans mot de passe. Réglez la langue et les services.
 5. Facultatif : réglez le micro (voir [Micro](micro.md)).
 
 Sous DietPi, si `wlan0` est déclaré dans `/etc/network/interfaces`, NetworkManager le laisse de

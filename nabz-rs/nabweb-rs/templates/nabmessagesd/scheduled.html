@@ -1,16 +1,18 @@
 {#- The scheduled messages in the card of the messages (settings.html, pages/scheduled.rs): those
-    waiting, whoever asked them, and the form that schedules one more. #}
-    <h3>{{ lang.t("Have this rabbit say it later") }}</h3>
+    waiting, whoever asked them, and the form that schedules one more (the text first, then when;
+    after a refusal, what was typed is kept: schedule_draft). #}
+    <h4>{{ lang.t("Have this rabbit say it later") }}</h4>
+    <p class="note">{{ lang.t("Only this rabbit can say a scheduled message. For another rabbit, use “Write to a rabbit” at the right time.") }}</p>
     <ul class="lines">
       {% for item in scheduled.items %}
       <li>
         <span class="grow">
           <span class="note">{{ item.when }} · {{ item.origin }}{% if let Some(tone) = item.tone %} · {{ tone }}{% endif %}</span>
           <em>{{ item.text }}</em>
-          <span class="note">{% if item.voice == "ready" %}{{ lang.t("Voice ready") }}{% else if item.voice == "preparing" %}{{ lang.t("Voice in preparation…") }}{% else %}{{ lang.t("No message server") }}{% endif %}
-            {% if item.late %}<span class="warn">{{ lang.t("Not ready yet: if it is still missing at that time, the rabbit only rings a chime.") }}</span>{% endif %}</span>
+          <span class="note">{% if item.voice == "ready" %}{{ lang.t("Voice ready") }}{% else if item.voice == "preparing" %}{{ lang.t("Voice in preparation…") }}{% else %}{{ lang.t("Voice impossible: no message server") }}{% endif %}
+            {% if item.late %}<span class="warn">{{ lang.t("Not ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the rabbit is connected to the Internet.") }}</span>{% endif %}</span>
         </span>
-        <button type="button" class="btn small danger" data-action="unschedule" data-id="{{ item.id }}" data-confirm="{{ lang.t("Delete this scheduled message?") }}">{{ lang.t("Delete") }}</button>
+        <button type="button" class="btn danger" data-action="unschedule" data-id="{{ item.id }}" data-confirm="{{ lang.t("Delete this scheduled message?") }}" data-confirm-note="{{ lang.t("The rabbit will not say it.") }}">{{ lang.t("Delete") }}</button>
       </li>
       {% else %}
       <li class="empty">{{ lang.t("No scheduled message.") }}</li>
@@ -24,25 +26,27 @@
     <form action="/nabmessagesd/settings" data-card-form data-action="schedule">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <fieldset class="bare"{% if !scheduled.enrolled || scheduled.full %} disabled{% endif %}>
+        <div class="setting wide">
+          <div><label for="scheduledText">{{ lang.t("Message") }}</label></div>
+          <textarea id="scheduledText" name="scheduled_text" rows="2" maxlength="{{ scheduled.text_max }}" required placeholder="{{ lang.t("What the rabbit will say…") }}" aria-describedby="scheduledCount">{{ schedule_draft.text }}</textarea>
+          <p class="note" id="scheduledCount"><span data-count-of="scheduled_text">0</span> / {{ scheduled.text_max }} {{ lang.t("characters") }}</p>
+        </div>
         <div class="setting">
           <div><label for="scheduledDate">{{ lang.t("Date and time") }}</label></div>
           <div class="field">
-            <input type="date" id="scheduledDate" name="date" min="{{ scheduled.today }}" required>
-            <input type="time" id="scheduledTime" name="time" aria-label="{{ lang.t("Time") }}" required>
+            <input type="date" id="scheduledDate" name="date" min="{{ scheduled.today }}" value="{{ schedule_draft.date }}" required>
+            <input type="time" id="scheduledTime" name="time" aria-label="{{ lang.t("Time") }}" value="{{ schedule_draft.time }}" required>
           </div>
         </div>
         <div class="setting">
           <div><span class="label">{{ lang.t("Tone") }}</span></div>
           <div class="field choices">
             {% for tone in scheduled.tones %}
-            <label class="check"><input type="radio" name="tone" id="scheduledTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.is_normal() %} checked{% endif %}>{{ lang.t(tone.label()) }}</label>
+            <label class="check"><input type="radio" name="tone" id="scheduledTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.as_str() == schedule_draft.tone.as_str() %} checked{% endif %}>{{ lang.t(tone.label()) }}</label>
             {% endfor %}
           </div>
         </div>
-        <div class="setting wide">
-          <textarea id="scheduledText" name="scheduled_text" rows="2" maxlength="{{ scheduled.text_max }}" placeholder="{{ lang.t("What the rabbit will say…") }}" aria-label="{{ lang.t("Message") }}"></textarea>
-          <p class="note"><span data-count-of="scheduled_text">0</span> / {{ scheduled.text_max }}</p>
-        </div>
+        {% if let Some(reply) = reply %}{% if reply.place == Place::Schedule %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
         <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Schedule") }}</button></div>
       </fieldset>
     </form>

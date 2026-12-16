@@ -4,26 +4,16 @@
 <details class="service" id="appli-{{ name }}" data-card="/services/applis/{{ name }}" open>
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name"><code>{{ name }}</code></span><span class="summary-text">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</span></span>
+    <span><span class="name" role="heading" aria-level="3"><code>{{ name }}</code></span><span class="summary-text">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</span></span>
     <span class="tag warn">{{ lang.t("needs attention") }}</span>
   </summary>
   <form class="service-body" action="/services/applis/{{ name }}">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <p class="alert warn">{{ lang.t("This application is not fully installed: an update was cut. Restart the rabbit to put the previous version back, or uninstall it.") }}</p>
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
-    {%- if let Some(confirm) = confirm %}
-    <div class="alert warn" role="alert">
-      <p>{{ confirm }}</p>
-      <div class="form-actions">
-        <button type="button" class="btn" data-action="cancel">{{ lang.t("Cancel") }}</button>
-        <button type="button" class="btn danger" data-action="confirm-uninstall">{{ lang.t("Uninstall") }}</button>
-      </div>
-    </div>
-    {%- else %}
     <div class="form-actions left">
-      <button type="button" class="btn danger" data-action="uninstall">{{ lang.t("Uninstall") }}</button>
+      <button type="button" class="btn danger" data-action="confirm-uninstall" data-confirm="{{ uninstall_question }}">{{ lang.t("Uninstall") }}</button>
     </div>
-    {%- endif %}
   </form>
 </details>

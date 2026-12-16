@@ -3,13 +3,13 @@
 <details class="service" id="nabbirthdayd" data-card="/nabbirthdayd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Birthdays") }}</span><span class="summary-text">{% if let Some(next) = birthdays.first() %}{{ lang.t("Next:") }} {{ next.name }}, {{ next.when }}{% else %}{{ lang.t("No birthday yet") }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Birthdays") }}</span><span class="summary-text">{% if let Some(next) = birthdays.first() %}{{ lang.t("Next:") }} {{ next.name }}, {{ next.when }}{% else %}{{ lang.t("No birthday yet") }}{% endif %}</span></span>
     {% if birthdays.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
   </summary>
   <div class="service-body">
-    <p class="note intro">{{ lang.t("On each birthday, at the chosen times, the rabbit sings \"Happy birthday\" with its lights. If it is asleep, it sings when it wakes up.") }}
+    <p class="note intro">{{ lang.t("On each birthday, at the chosen times, the rabbit sings “Happy birthday” with its lights. If it is asleep, it sings when it wakes up.") }}
       {% if voice_enrolled %}{{ lang.t("Before the song, it says the wish with its voice.") }}{% else %}{{ lang.t("To hear the wish with its voice before the song, enrol the rabbit in the Messages row.") }}{% endif %}</p>
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
     <ul class="lines">
@@ -33,7 +33,7 @@
     <form action="/nabbirthdayd/settings" data-card-form data-action="save" data-fills>
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="id" value="">
-      <h3>{{ lang.t("Add a birthday") }}</h3>
+      <h4>{{ lang.t("Add a birthday") }}</h4>
       <div class="setting">
         <div><label for="birthdayName">{{ lang.t("Name") }}</label></div>
         <div class="field"><input type="text" id="birthdayName" name="name" maxlength="{{ name_max_length }}" class="grow"></div>
@@ -57,7 +57,7 @@
         </div>
       </div>
       <div class="form-actions">
-        <button type="button" class="btn" data-reload data-editing hidden>{{ lang.t("Cancel") }}</button>
+        <button type="button" class="btn" data-reload data-editing hidden>{{ lang.t("Do not change") }}</button>
         <button type="submit" class="btn primary" data-adding>{{ lang.t("Add") }}</button>
         <button type="submit" class="btn primary" data-editing hidden>{{ lang.t("Save the birthday") }}</button>
       </div>
@@ -65,7 +65,7 @@
 
     <form action="/nabbirthdayd/settings" data-card-form data-action="times">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <h3>{{ lang.t("Singing times") }}</h3>
+      <h4>{{ lang.t("Singing times") }}</h4>
       <div class="setting">
         <div>
           <label for="birthdayTimes">{{ lang.t("Singing times") }}</label>
@@ -80,7 +80,7 @@
       </div>
       {% if let Some(next_song) = next_song %}<p class="note">{{ next_song }}</p>{% endif %}
       <div class="form-actions">
-        <button type="button" class="btn" data-put="/nabbirthdayd/settings" data-done="{{ lang.t("Song requested.") }}">{{ lang.t("Sing now!") }}</button>
+        <button type="button" class="btn" data-put="/nabbirthdayd/settings" data-done="{{ lang.t("Here we go: listen to the rabbit sing.") }}">{{ lang.t("Sing now!") }}</button>
         <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
         <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
       </div>

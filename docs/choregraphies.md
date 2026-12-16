@@ -23,6 +23,8 @@ Elle est dans le menu de l'interface, entre « Tags NFC » et « Connexions ». 
 La durée totale s'affiche à côté de la durée d'un temps ; elle passe en rouge au-delà de
 5 minutes.
 
+![La partie Composition de la page : la palette de couleurs, la durée d'un temps et la durée totale, la frise des étapes avec les LED colorées, les oreilles et les temps de chaque étape ; à droite le lapin dessiné et les boutons Aperçu ici, Jouer sur le lapin et Arrêter.](images/choregraphie-editeur.png)
+
 ## Composer
 
 1. Choisissez une couleur dans la palette, puis cliquez sur les cases des LED à allumer. La
@@ -56,6 +58,8 @@ chorégraphies »).
   temps. Le lapin doit être au repos : s'il dort, ou s'il est occupé (une annonce, la radio…),
   la page le dit, et il suffit de réessayer plus tard.
 - **Arrêter** interrompt les deux.
+
+<img src="images/choregraphie-apercu.png" width="180" alt="Le lapin dessiné pendant l'aperçu : les oreilles penchées, des LED allumées.">
 
 À la fin, le lapin reprend de lui-même son état habituel : les oreilles reviennent à leur
 position et les LED à leur animation (météo, qualité de l'air…).

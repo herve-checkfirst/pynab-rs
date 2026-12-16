@@ -401,7 +401,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabpodcastd/rfid-data",
             get(podcasts::rfid_data).post(podcasts::rfid_serialize),
         )
-        // New in nabz: the welcome by phone (presence by Bluetooth).
+        // New in nabz: Welcome home (presence by Bluetooth).
         .route(
             "/nabpresenced/settings",
             get(presence::settings).post(presence::save),
@@ -540,34 +540,90 @@ pub async fn page_lang(app: &App) -> Lang {
 
 pub const BUSY: &str = "The rabbit is busy: wait until it is idle, then try again.";
 pub const ASLEEP: &str = "The rabbit is asleep: wake it up, then try again.";
-pub const REFUSED: &str = "Nabd refused the request.";
-pub const INVALID: &str = "Nabd sent an invalid packet.";
+pub const REFUSED: &str = "The rabbit refused the request. Try again in a moment.";
+pub const INVALID: &str = "The rabbit gave an answer that cannot be read. Try again; if it happens again, restart it (System page).";
+pub const NOT_RUNNING: &str = "The rabbit is not responding. Wait a minute and try again; if it happens again, unplug the rabbit and plug it back in.";
+pub const TIMED_OUT: &str = "The rabbit took too long to answer. Try again in a moment; if it happens again, restart it (System page).";
+pub const CLOSED: &str = "The rabbit cut the exchange short. Try again in a moment; if it happens again, restart it (System page).";
 
-/// Why nabd could not be asked: the class for the scripts (`StateError`:
-/// the rabbit is not idle), its state, and the msgid shown.
-pub fn nabd_refusal(
-    error: &crate::nabd::NabdError,
-) -> (&'static str, Option<String>, &'static str) {
-    use crate::nabd::NabdError;
-    match error {
-        NabdError::Busy(state) if state == "asleep" => ("StateError", Some(state.clone()), ASLEEP),
-        NabdError::Busy(state) => ("StateError", Some(state.clone()), BUSY),
-        NabdError::NotRunning => ("NabdError", None, "Nabd is not running."),
-        NabdError::Unresponsive | NabdError::Timeout(_) => {
-            ("NabdError", None, "Communication with Nabd timed out.")
+/// Why nabd could not be asked, as the pages say it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NabdRefusal {
+    /// The class for the scripts (`StateError`: the rabbit is not idle).
+    pub class: &'static str,
+    /// The state of a rabbit that is not idle.
+    pub state: Option<String>,
+    /// The msgid shown, in everyday words.
+    pub msgid: &'static str,
+}
+
+impl NabdRefusal {
+    /// The refusal of `error`, nothing more: for what only shows a state
+    /// (the Rabbit page, at each display), not for an action that failed.
+    pub fn of(error: &crate::nabd::NabdError) -> NabdRefusal {
+        use crate::nabd::NabdError;
+        let (class, msgid) = match error {
+            NabdError::Busy(state) if state == "asleep" => ("StateError", ASLEEP),
+            NabdError::Busy(_) => ("StateError", BUSY),
+            NabdError::NotRunning => ("NabdError", NOT_RUNNING),
+            NabdError::Unresponsive | NabdError::Timeout(_) => ("NabdError", TIMED_OUT),
+            NabdError::Closed => ("NabdError", CLOSED),
+            NabdError::InvalidPacket | NabdError::ExpectedState => ("NabdError", INVALID),
+        };
+        let state = match error {
+            NabdError::Busy(state) => Some(state.clone()),
+            _ => None,
+        };
+        NabdRefusal {
+            class,
+            state,
+            msgid,
         }
-        NabdError::Closed => ("NabdError", None, "Nabd closed the connection."),
-        NabdError::InvalidPacket | NabdError::ExpectedState => ("NabdError", None, INVALID),
+    }
+
+    /// The refusal of an action that failed: the error itself goes to the
+    /// journal, for those who help (not a rabbit merely busy).
+    pub fn logged(error: &crate::nabd::NabdError) -> NabdRefusal {
+        if !matches!(error, crate::nabd::NabdError::Busy(_)) {
+            tracing::info!(%error, "nabd could not be asked");
+        }
+        NabdRefusal::of(error)
+    }
+
+    /// `{"status": "error", "class": …, "state": …, "message": …}`.
+    pub fn json(&self, lang: Lang) -> Value {
+        json!({
+            "status": "error", "class": self.class, "state": self.state,
+            "message": lang.t(self.msgid),
+        })
     }
 }
 
-/// The answer of a JSON page when nabd could not be asked.
+/// An action asked "now" (Tai chi, the weather…) while the rabbit sleeps:
+/// refused, with what to do. nabd would keep it a minute (the `expiration`
+/// of the services), then drop it without a word, while the page said it
+/// was on its way. A state that cannot be read: not refused, the service
+/// tries as before.
+pub async fn refused_asleep(app: &App) -> Option<Response> {
+    let state = app.nabd.state().await.ok()?;
+    if state != "asleep" {
+        return None;
+    }
+    Some(json_error(
+        StatusCode::CONFLICT,
+        page_lang(app).await.t(ASLEEP),
+    ))
+}
+
+/// Why an action could not be asked to nabd, in everyday words (see
+/// `NabdRefusal::json`), the error written to the journal.
+pub fn nabd_failure(lang: Lang, error: &crate::nabd::NabdError) -> Value {
+    NabdRefusal::logged(error).json(lang)
+}
+
+/// The answer of a JSON page when nabd could not be asked: `nabd_failure`.
 pub fn nabd_error_response(lang: Lang, error: &crate::nabd::NabdError) -> Response {
-    let (class, state, msgid) = nabd_refusal(error);
-    axum::Json(json!({
-        "status": "error", "class": class, "state": state, "message": lang.t(msgid),
-    }))
-    .into_response()
+    axum::Json(nabd_failure(lang, error)).into_response()
 }
 
 /// A rendered template, in the language of the rabbit.
@@ -1185,6 +1241,47 @@ pub mod tests {
         assert_eq!(home.status(), StatusCode::OK);
         assert!(home.headers().contains_key(SET_COOKIE));
         Ok(())
+    }
+
+    /// Why nabd could not be asked: a sleeping rabbit apart from a busy
+    /// one, the state kept for the scripts; one JSON for every page.
+    #[test]
+    fn nabd_refusals() {
+        use crate::nabd::NabdError;
+        let asleep = NabdRefusal::of(&NabdError::Busy("asleep".to_owned()));
+        assert_eq!(
+            asleep,
+            NabdRefusal {
+                class: "StateError",
+                state: Some("asleep".to_owned()),
+                msgid: ASLEEP,
+            }
+        );
+        assert_eq!(
+            NabdRefusal::of(&NabdError::Busy("playing".to_owned())).msgid,
+            BUSY
+        );
+        let timeout = NabdError::Timeout("response".to_owned());
+        assert_eq!(NabdRefusal::logged(&timeout), NabdRefusal::of(&timeout));
+        for (error, msgid) in [
+            (NabdError::NotRunning, NOT_RUNNING),
+            (NabdError::Unresponsive, TIMED_OUT),
+            (timeout, TIMED_OUT),
+            (NabdError::Closed, CLOSED),
+            (NabdError::InvalidPacket, INVALID),
+            (NabdError::ExpectedState, INVALID),
+        ] {
+            let refusal = NabdRefusal::of(&error);
+            assert_eq!(
+                (refusal.class, refusal.state, refusal.msgid),
+                ("NabdError", None, msgid)
+            );
+        }
+        let english = Lang::of_locale("en_US");
+        assert_eq!(
+            nabd_failure(english, &NabdError::Busy("asleep".to_owned())),
+            json!({"status": "error", "class": "StateError", "state": "asleep", "message": ASLEEP})
+        );
     }
 
     /// The same rule as nabd-rs and the image: 2 or no file, done.

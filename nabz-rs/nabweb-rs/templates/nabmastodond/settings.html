@@ -1,9 +1,10 @@
 {#- The card of Mastodon (pages/mastodon.rs): the account of the rabbit on an instance, and its
-    wedding with another rabbit (proposal, answer, divorce). #}
+    wedding with another rabbit (proposal, answer, divorce). The state of the wedding is the
+    message of the card only when it answers the action just done (mastodon.rs, answered). #}
 <details class="service" id="nabmastodond" data-card="/nabmastodond/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">Mastodon</span><span class="summary-text">{% if config.connected %}{% if config.has_username %}{{ config.username }}@{{ config.instance }}{% else %}{{ config.instance }}{% endif %}{% else %}{{ lang.t("Not connected") }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">Mastodon</span><span class="summary-text">{% if config.connected %}{% if config.has_username %}{{ config.username }}@{{ config.instance }}{% else %}{{ config.instance }}{% endif %}{% else %}{{ lang.t("Not connected") }}{% endif %}</span></span>
     {% if config.connected %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <div class="service-body">
@@ -19,14 +20,14 @@
       </div>
       <div class="field">
         {% if !config.avatar.is_empty() %}<img src="{{ config.avatar }}" width="56" height="56" alt="" referrerpolicy="no-referrer" loading="lazy" class="avatar">{% endif %}
-        <form action="/nabmastodond/connect" data-card-form data-method="DELETE" data-confirm="{{ lang.t("Disconnect from Mastodon?") }}">
+        <form action="/nabmastodond/connect" data-card-form data-no-saved-toast data-method="DELETE" data-confirm="{{ lang.t("Disconnect from Mastodon?") }}">
           <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
           <button type="submit" class="btn danger">{{ lang.pt("button", "Disconnect") }}</button>
         </form>
       </div>
     </div>
     {% if config.state == "none" %}
-    <form class="propose-form" action="/nabmastodond/wedding" data-card-form data-method="PUT" data-encoding="json">
+    <form class="propose-form" action="/nabmastodond/wedding" data-card-form data-no-saved-toast data-method="PUT" data-encoding="json">
       <p class="note">{{ lang.t("You can propose another Nabaztag registered on Mastodon with the button below. They will receive the proposal and will be able to accept it.") }}</p>
       <div class="setting">
         <div><label for="mastodonSpouse">{{ lang.t("Kindred soul") }}</label></div>
@@ -37,13 +38,13 @@
       </div>
     </form>
     {% else if config.state == "proposed" %}
-    <form action="/nabmastodond/wedding" data-card-form data-method="DELETE" data-encoding="json" data-confirm="{{ cancel_question }}" data-confirm-label="{{ lang.t("Really cancel") }}" class="setting">
+    <form action="/nabmastodond/wedding" data-card-form data-no-saved-toast data-method="DELETE" data-encoding="json" data-confirm="{{ cancel_question }}" data-confirm-label="{{ lang.t("Really cancel") }}" class="setting">
       <input type="hidden" name="spouse" value="{{ config.spouse_handle }}">
-      <div><span class="label">{{ lang.t("Kindred soul") }}</span><p class="note">{{ proposed_text }}</p></div>
+      <div><span class="label">{{ lang.t("Kindred soul") }}</span><p class="note"{% if answered %} data-card-message{% endif %}>{{ proposed_text }}</p></div>
       <div class="field"><button type="submit" class="btn danger">{{ lang.t("Cancel proposal") }}</button></div>
     </form>
     {% else if config.state == "waiting_approval" %}
-    <form action="/nabmastodond/wedding" data-card-form class="setting">
+    <form action="/nabmastodond/wedding" data-card-form data-no-saved-toast class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="spouse" value="{{ config.spouse_handle }}">
       <div><span class="label">{{ lang.t("Kindred soul") }}</span><p class="note">{{ received_text }}</p></div>
@@ -53,9 +54,9 @@
       </div>
     </form>
     {% else if config.state == "married" %}
-    <form action="/nabmastodond/wedding" data-card-form data-method="DELETE" data-encoding="json" data-confirm="{{ divorce_question }}" data-confirm-label="{{ lang.t("Divorce") }}" class="setting">
+    <form action="/nabmastodond/wedding" data-card-form data-no-saved-toast data-method="DELETE" data-encoding="json" data-confirm="{{ divorce_question }}" class="setting">
       <input type="hidden" name="spouse" value="{{ config.spouse_handle }}">
-      <div><span class="label">{{ lang.t("Kindred soul") }}</span><p class="note">{{ married_text }}</p></div>
+      <div><span class="label">{{ lang.t("Kindred soul") }}</span><p class="note"{% if answered %} data-card-message{% endif %}>{{ married_text }}</p></div>
       <div class="field"><button type="submit" class="btn danger">{{ lang.t("Divorce") }}</button></div>
     </form>
     {% endif %}

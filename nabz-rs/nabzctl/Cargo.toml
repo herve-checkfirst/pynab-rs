@@ -1,6 +1,6 @@
 [package]
 name = "nabzctl"
-version = "1.8.1"
+version = "1.9.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Outil d'administration du Nabaztag en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration"
@@ -17,7 +17,7 @@ flate2 = "1"
 # The date of a backup (UTC, no time zone database needed).
 jiff.workspace = true
 nabclient = { path = "../nabclient" }
-# The retention of the states of the welcome by phone (24 hours), purged before a backup.
+# The retention of the states of Welcome home (24 hours), purged before a backup.
 nabpresence = { path = "../nabpresence" }
 # The folder of the voices prepared, not saved (made again from their texts).
 nabvoices = { path = "../nabvoices" }

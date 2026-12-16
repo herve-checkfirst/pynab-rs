@@ -92,19 +92,36 @@ pub fn tone_of_field(value: &str) -> Option<Tone> {
     Tone::from_name(value)
 }
 
-/// A refusal of the server, or no answer.
+/// A refusal of the server, or no answer. Its detail (in English, for
+/// the log) never goes to the page: the card says in plain words what
+/// happened and what to do.
 #[derive(Debug, PartialEq)]
-pub struct ServerError(String);
+pub enum ServerError {
+    /// No answer (network, server down): worth trying again later.
+    Unreachable(String),
+    /// An answer with an error status, or not the one expected.
+    Refused(String),
+}
 
 impl std::fmt::Display for ServerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            ServerError::Unreachable(detail) => write!(f, "server unreachable: {detail}"),
+            ServerError::Refused(detail) => write!(f, "server refused: {detail}"),
+        }
     }
 }
 
-/// Error message of the server (FastAPI: a text, or a list of errors).
+/// Error message of the server (FastAPI: a text, or a list of errors),
+/// for the log: short, and its control characters (line breaks…) made
+/// spaces, so that a server cannot write a line of its own in the log.
 fn detail(body: &[u8]) -> String {
-    let short = |text: String| text.chars().take(200).collect::<String>();
+    let short = |text: String| {
+        text.chars()
+            .take(200)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+    };
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(object)) => match object.get("detail") {
             Some(Value::Array(items)) => short(
@@ -143,23 +160,37 @@ async fn call(
     let mut response = request
         .send()
         .await
-        .map_err(|error| ServerError(format!("server unreachable: {}", error.without_url())))?;
+        .map_err(|error| ServerError::Unreachable(error.without_url().to_string()))?;
     let status = response.status().as_u16();
     let body = read_limited(&mut response, MAX_JSON_BYTES)
         .await
-        .map_err(|error| ServerError(format!("server unreachable: {error}")))?;
+        .map_err(|error| ServerError::Unreachable(error.to_string()))?;
     if status >= 300 {
-        return Err(ServerError(format!("HTTP {status}: {}", detail(&body))));
+        return Err(ServerError::Refused(format!(
+            "HTTP {status}: {}",
+            detail(&body)
+        )));
     }
     match serde_json::from_slice(&body) {
         Ok(Value::Object(object)) => Ok(object),
-        Ok(_) => Err(ServerError("unexpected answer".into())),
-        Err(_) => Err(ServerError("unexpected answer (not JSON)".into())),
+        Ok(_) => Err(unexpected()),
+        Err(_) => Err(ServerError::Refused("unexpected answer (not JSON)".into())),
     }
 }
 
 fn unexpected() -> ServerError {
-    ServerError("unexpected answer".into())
+    ServerError::Refused("unexpected answer".into())
+}
+
+/// What the card says of a failure of the server (`unreachable`: no
+/// answer; `refused`: an error), the detail in the log, under `what`.
+fn said(lang: Lang, error: &ServerError, what: &str, unreachable: &str, refused: &str) -> String {
+    tracing::warn!(%error, "message server: {what}");
+    lang.t(match error {
+        ServerError::Unreachable(_) => unreachable,
+        ServerError::Refused(_) => refused,
+    })
+    .to_owned()
 }
 
 /// Exchanges a one-time code for the token of this rabbit: (id, name, token).
@@ -333,18 +364,93 @@ pub struct Received {
     text: String,
 }
 
+/// The fields of a form shown again after a refusal, so that nothing is
+/// typed twice; empty (the defaults) otherwise. The two forms of messages
+/// use it: to write to a rabbit (`recipient`, `tone`, `text`) and to
+/// schedule (`date`, `time`, `tone`, `scheduled_text`).
+#[derive(Debug, Default, PartialEq)]
+pub struct Draft {
+    pub recipient: String,
+    pub date: String,
+    pub time: String,
+    pub tone: Tone,
+    pub text: String,
+}
+
+impl Draft {
+    /// The fields of `form`, its text in the field `text_field`.
+    fn of_form(form: &HashMap<String, String>, text_field: &str) -> Draft {
+        let field = |name: &str| form.get(name).map_or("", String::as_str);
+        Draft {
+            recipient: field("recipient").trim().to_owned(),
+            date: field("date").trim().to_owned(),
+            time: field("time").trim().to_owned(),
+            tone: tone_of_field(field("tone").trim()).unwrap_or_default(),
+            text: field(text_field).to_owned(),
+        }
+    }
+}
+
+/// Where the reply to an action goes: just above the button of its form,
+/// or at the top of the card for the actions without a form of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Card,
+    Enrol,
+    Send,
+    Schedule,
+}
+
+/// The kind of a reply, and the class of its alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    Ok,
+    Warn,
+    Bad,
+}
+
+impl Alert {
+    /// The class of the alert (nabz.css).
+    pub fn class(self) -> &'static str {
+        match self {
+            Alert::Ok => "ok",
+            Alert::Warn => "warn",
+            Alert::Bad => "bad",
+        }
+    }
+}
+
+/// The answer to an action, shown just above the button of its form; the
+/// page scrolls to it and gives it the focus (`data-card-message`).
+pub struct Reply {
+    pub place: Place,
+    pub kind: Alert,
+    pub text: String,
+    /// The question asked before sending to every rabbit: a button
+    /// confirms it.
+    pub confirm_all: bool,
+}
+
+/// What the card shows after an action: its reply, and the fields kept
+/// after a refusal.
+#[derive(Default)]
+struct Answer {
+    reply: Option<Reply>,
+    send: Draft,
+    schedule: Draft,
+}
+
 #[derive(Template)]
 #[template(path = "nabmessagesd/settings.html")]
 struct Settings {
     lang: Lang,
     csrf_token: String,
-    error: Option<String>,
-    notice: Option<String>,
+    reply: Option<Reply>,
     config: Config,
     enrolled_as: Html,
     last_check: Option<Html>,
     rabbits: Vec<Rabbit>,
-    rabbits_error: Option<Html>,
+    rabbits_error: Option<String>,
     /// The last messages received: the latest ones (`SHOWN_MESSAGES`),
     /// then the older ones, folded.
     shown: Vec<Received>,
@@ -358,14 +464,34 @@ struct Settings {
     code_min_length: usize,
     /// The messages this rabbit says later (nabmessagesd/scheduled.html).
     scheduled: scheduled::Section,
+    /// The fields of the two forms (kept after a refusal).
+    send_draft: Draft,
+    schedule_draft: Draft,
+    /// The recipient kept is none of the list (none chosen, or a rabbit
+    /// gone from the server): « Choose a rabbit » is selected, so that the
+    /// browser does not pick the first rabbit by itself.
+    no_recipient: bool,
 }
 
-async fn render(
-    app: &App,
-    session: &Session,
-    error: Option<String>,
-    notice: Option<String>,
-) -> Result<Response, AppError> {
+impl Settings {
+    /// The reply is that of a message (its place, above « Send now »).
+    fn send_replied(&self) -> bool {
+        self.reply
+            .as_ref()
+            .is_some_and(|reply| reply.place == Place::Send)
+    }
+}
+
+/// Whether `recipient` (the field kept) is none of the options: every
+/// rabbit, or one of `rabbits`.
+fn recipient_unlisted(recipient: &str, rabbits: &[Rabbit]) -> bool {
+    recipient != ALL_RABBITS
+        && !rabbits
+            .iter()
+            .any(|rabbit| rabbit.id.to_string() == recipient)
+}
+
+async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let (config, last_poll) = load(&db).await?;
     let card = app.card(session).await?;
@@ -384,10 +510,13 @@ async fn render(
                     .collect();
             }
             Err(error) => {
-                let error = error.to_string();
-                rabbits_error = Some(lang.blocktrans(
-                    "Rabbit list unavailable: %(error)s",
-                    [("error", error.as_str())],
+                rabbits_error = Some(said(
+                    lang,
+                    &error,
+                    "list of rabbits",
+                    "Rabbit list unavailable: the message server does not answer. Try again later.",
+                    "Rabbit list unavailable: the message server refused to give it. Try again \
+                     later; if it happens again, ask its administrator.",
                 ));
             }
         }
@@ -420,10 +549,16 @@ async fn render(
         lang.blocktrans("Last check: %(when)s.", [("when", when.as_str())])
     });
     let scheduled = scheduled::section(app, &db, lang, config.enrolled).await?;
+    // Without the list, the form of the message is not shown: the question
+    // before every rabbit has no button to confirm it (that of the form),
+    // and the error of the list says what happened.
+    let reply = answer
+        .reply
+        .filter(|reply| !(reply.confirm_all && rabbits_error.is_some()));
     let settings = Settings {
         csrf_token: card.csrf_token,
-        error,
-        notice,
+        reply,
+        no_recipient: recipient_unlisted(&answer.send.recipient, &rabbits),
         config,
         enrolled_as,
         last_check,
@@ -439,6 +574,8 @@ async fn render(
         tones: Tone::ALL,
         code_min_length: CODE_MIN_LENGTH,
         scheduled,
+        send_draft: answer.send,
+        schedule_draft: answer.schedule,
         lang,
     };
     html(&settings, &card.locale)
@@ -448,25 +585,118 @@ pub async fn settings(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
-    render(&app, &session, None, None).await
+    render(&app, &session, Answer::default()).await
 }
 
-/// Result of an action: a notice, or the reason of a refusal.
-pub type Outcome = Result<Option<String>, String>;
+/// Result of an action.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// Done, with a notice or not.
+    Done(Option<String>),
+    /// Done, with a notice that warns (the time chosen falls in the sleep
+    /// of the rabbit).
+    Warned(String),
+    /// Not done: the reason, and what to do.
+    Refused(String),
+    /// Every rabbit chosen: asked once more before the message goes.
+    ConfirmAll,
+}
 
 fn refusal(lang: Lang, msgid: &str, values: &[(&str, &str)]) -> Outcome {
-    Err(interpolate(lang.t(msgid), values))
+    Outcome::Refused(interpolate(lang.t(msgid), values))
 }
+
+/// The refusal of an empty text.
+pub const WRITE_THE_MESSAGE: &str = "Write the message the rabbit must say.";
+
+/// The text of a message as typed (fields `text`, `scheduled_text`),
+/// trimmed, its line breaks counted as the page counts them: one character
+/// each, though the browser sends two (CR LF). Refused when empty, or
+/// longer than [`MAX_TEXT`] (the `maxlength` of the field: a page from
+/// another version, a text pasted by a script).
+pub fn typed_text(lang: Lang, typed: &str) -> Result<String, Outcome> {
+    let text = typed.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim();
+    match text.chars().count() {
+        0 => Err(refusal(lang, WRITE_THE_MESSAGE, &[])),
+        count if count > MAX_TEXT => Err(refusal(
+            lang,
+            "The message is too long: %(max)s characters at most.",
+            &[("max", &MAX_TEXT.to_string())],
+        )),
+        _ => Ok(text.to_owned()),
+    }
+}
+
+/// The actions of the card (field `action`), read once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Enrol,
+    Forget,
+    Interval,
+    Send,
+    Schedule,
+    Unschedule,
+}
+
+impl Action {
+    fn of_field(value: &str) -> Option<Action> {
+        Some(match value {
+            "enrol" => Action::Enrol,
+            "forget" => Action::Forget,
+            "interval" => Action::Interval,
+            "send" => Action::Send,
+            "schedule" => Action::Schedule,
+            "unschedule" => Action::Unschedule,
+            _ => return None,
+        })
+    }
+
+    /// Where its reply goes (see [`Reply`]): above the button of its form;
+    /// an enrolment `done` (its form gone) and the other actions at the top
+    /// of the card. Every action but the interval (a save) has a reply:
+    /// without one, nabz.js would show « Saved. ».
+    fn place(self, done: bool) -> Place {
+        match self {
+            Action::Enrol if !done => Place::Enrol,
+            Action::Send => Place::Send,
+            // The deletion: its button is in the list, just above the form.
+            Action::Schedule | Action::Unschedule => Place::Schedule,
+            Action::Enrol | Action::Forget | Action::Interval => Place::Card,
+        }
+    }
+}
+
+/// The rabbits a message is written to (field `recipient`).
+#[derive(Debug, PartialEq)]
+enum Recipient {
+    All,
+    One(i64),
+}
+
+/// The recipient of the form; None when none is chosen (the first option,
+/// empty) or the value is not one of the list.
+fn recipient_of_field(value: &str) -> Option<Recipient> {
+    match value.trim() {
+        ALL_RABBITS => Some(Recipient::All),
+        id => id.parse().ok().map(Recipient::One),
+    }
+}
+
+/// The message server did not answer a message.
+const SERVER_SILENT: &str = "The message server does not answer. Check the rabbit's Internet \
+                             connection, then try again in a few minutes.";
 
 async fn act(
     app: &App,
     db: &Client,
     lang: Lang,
+    action: Action,
     form: &HashMap<String, String>,
 ) -> Result<Outcome, AppError> {
     let field = |name: &str| form.get(name).map_or("", String::as_str);
-    match field("action") {
-        "enrol" => {
+    match action {
+        Action::Enrol => {
             let Some(server) = normalize_url(field("server_url")) else {
                 return Ok(refusal(
                     lang,
@@ -481,7 +711,7 @@ async fn act(
                     lang,
                     // Not the msgid of nabbirthdayd (« prénom »), whose
                     // catalog comes first.
-                    "Please enter the name of the rabbit (%(max)s characters at most).",
+                    "Enter the name of the rabbit (%(max)s characters at most).",
                     &[("max", &max)],
                 ));
             }
@@ -489,18 +719,22 @@ async fn act(
             if code.chars().count() < CODE_MIN_LENGTH {
                 return Ok(refusal(
                     lang,
-                    "Please enter the code given by the administrator.",
+                    "Enter the code given by the administrator.",
                     &[],
                 ));
             }
             let (id, name, token) = match enrol(app, &server, code, name).await {
                 Ok(answer) => answer,
                 Err(error) => {
-                    return Ok(refusal(
+                    return Ok(Outcome::Refused(said(
                         lang,
-                        "Enrolment refused: %(error)s",
-                        &[("error", &error.to_string())],
-                    ));
+                        &error,
+                        "enrolment",
+                        "Enrolment failed: the message server does not answer. Check its \
+                         address and the rabbit's Internet connection, then try again.",
+                        "Enrolment refused by the message server. Check the code (it is used \
+                         only once), or ask the administrator for a new one.",
+                    )));
                 }
             };
             ensure(db).await?;
@@ -510,18 +744,24 @@ async fn act(
                 &[&server, &token, &name, &id],
             )
             .await?;
-            Ok(Ok(None))
+            Ok(Outcome::Done(Some(
+                lang.t("Enrolled. The rabbit checks its messages now.")
+                    .to_owned(),
+            )))
         }
-        "forget" => {
+        Action::Forget => {
             ensure(db).await?;
             db.execute(
                 "UPDATE nabmessagesd_config SET token = '', next_poll = NULL WHERE id = 1",
                 &[],
             )
             .await?;
-            Ok(Ok(None))
+            Ok(Outcome::Done(Some(
+                lang.t("Server forgotten: the rabbit no longer checks its messages.")
+                    .to_owned(),
+            )))
         }
-        "interval" => {
+        Action::Interval => {
             let minutes = field("poll_minutes")
                 .trim()
                 .parse::<i32>()
@@ -536,48 +776,70 @@ async fn act(
                 &[&minutes],
             )
             .await?;
-            Ok(Ok(None))
+            Ok(Outcome::Done(None))
         }
-        "send" => {
-            let text = field("text").trim();
-            if !(1..=MAX_TEXT).contains(&text.chars().count()) {
-                let max = MAX_TEXT.to_string();
-                return Ok(refusal(
-                    lang,
-                    "Please write a message (%(max)s characters at most).",
-                    &[("max", &max)],
-                ));
-            }
-            let recipient = field("recipient");
-            let rabbits = if recipient == ALL_RABBITS {
-                None
-            } else {
-                match recipient.trim().parse::<i64>() {
-                    Ok(id) => Some(vec![id]),
-                    Err(_) => return Ok(refusal(lang, "Please choose a rabbit.", &[])),
-                }
-            };
-            let Some(tone) = tone_of_field(field("tone").trim()) else {
-                return Ok(refusal(lang, "Unknown tone.", &[]));
-            };
-            let (config, _) = load(db).await?;
-            if let Err(error) =
-                send_message(app, &config.server_url, &config.token, text, rabbits, tone).await
-            {
-                return Ok(refusal(
-                    lang,
-                    "Message refused: %(error)s",
-                    &[("error", &error.to_string())],
-                ));
-            }
-            let notice = "Message sent. It will be said in a few minutes, once its voice is ready \
-                          and the rabbit has checked its messages.";
-            Ok(Ok(Some(lang.t(notice).to_owned())))
-        }
-        "schedule" => scheduled::schedule(app, db, lang, form).await,
-        "unschedule" => scheduled::unschedule(db, form).await,
-        _ => Ok(refusal(lang, "Unknown action", &[])),
+        Action::Send => send(app, db, lang, form).await,
+        Action::Schedule => scheduled::schedule(app, db, lang, form).await,
+        Action::Unschedule => scheduled::unschedule(db, lang, form).await,
     }
+}
+
+/// Action `send`: the message of the form (recipient, tone, text), written
+/// at once; to every rabbit only once confirmed (`all_rabbits_confirmed`).
+async fn send(
+    app: &App,
+    db: &Client,
+    lang: Lang,
+    form: &HashMap<String, String>,
+) -> Result<Outcome, AppError> {
+    let field = |name: &str| form.get(name).map_or("", String::as_str);
+    let text = match typed_text(lang, field("text")) {
+        Ok(text) => text,
+        Err(refused) => return Ok(refused),
+    };
+    const CHOOSE: &str = "Choose a rabbit in the “To” list.";
+    let Some(recipient) = recipient_of_field(field("recipient")) else {
+        return Ok(refusal(lang, CHOOSE, &[]));
+    };
+    let Some(tone) = tone_of_field(field("tone").trim()) else {
+        return Ok(refusal(lang, "Unknown tone.", &[]));
+    };
+    if recipient == Recipient::All && field("all_rabbits_confirmed") != "yes" {
+        return Ok(Outcome::ConfirmAll);
+    }
+    const REFUSED: &str = "The message server refused the message. Try again later.";
+    let (config, _) = load(db).await?;
+    // The name of the rabbit, for the notice; a rabbit no longer on the
+    // server is refused before anything is sent.
+    let (rabbits, name) = match recipient {
+        Recipient::All => (None, None),
+        Recipient::One(id) => match list_rabbits(app, &config.server_url, &config.token).await {
+            Ok(list) => match list.into_iter().find(|(rabbit, _)| *rabbit == id) {
+                Some((_, name)) => (Some(vec![id]), Some(name)),
+                None => return Ok(refusal(lang, CHOOSE, &[])),
+            },
+            Err(error) => {
+                let text = said(lang, &error, "list of rabbits", SERVER_SILENT, REFUSED);
+                return Ok(Outcome::Refused(text));
+            }
+        },
+    };
+    if let Err(error) =
+        send_message(app, &config.server_url, &config.token, &text, rabbits, tone).await
+    {
+        let text = said(lang, &error, "message not sent", SERVER_SILENT, REFUSED);
+        return Ok(Outcome::Refused(text));
+    }
+    let notice = match name {
+        Some(name) => interpolate(
+            lang.t("Message sent to %(name)s. It will be said in a few minutes."),
+            &[("name", &name)],
+        ),
+        None => lang
+            .t("Message sent to all the rabbits. It will be said in a few minutes.")
+            .to_owned(),
+    };
+    Ok(Outcome::Done(Some(notice)))
 }
 
 pub async fn save(
@@ -587,13 +849,45 @@ pub async fn save(
 ) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let lang = Lang::of_locale(&app.locale().await?);
-    match act(&app, &db, lang, &form).await? {
-        Ok(notice) => {
-            app.privileged.reload("nabmessagesd").await;
-            render(&app, &session, None, notice).await
+    let action = Action::of_field(form.get("action").map_or("", String::as_str));
+    let outcome = match action {
+        Some(action) => act(&app, &db, lang, action, &form).await?,
+        None => refusal(lang, "Unknown action", &[]),
+    };
+    let done = matches!(outcome, Outcome::Done(_) | Outcome::Warned(_));
+    let reply = |kind, text| Reply {
+        place: action.map_or(Place::Card, |action| action.place(done)),
+        kind,
+        text,
+        confirm_all: false,
+    };
+    let mut answer = Answer::default();
+    match outcome {
+        Outcome::Done(notice) => answer.reply = notice.map(|text| reply(Alert::Ok, text)),
+        Outcome::Warned(text) => answer.reply = Some(reply(Alert::Warn, text)),
+        Outcome::Refused(text) => answer.reply = Some(reply(Alert::Bad, text)),
+        Outcome::ConfirmAll => {
+            answer.reply = Some(Reply {
+                confirm_all: true,
+                ..reply(
+                    Alert::Warn,
+                    lang.t("Send this message to all the rabbits of the server?")
+                        .to_owned(),
+                )
+            })
         }
-        Err(error) => render(&app, &session, Some(error), None).await,
     }
+    if done {
+        app.privileged.reload("nabmessagesd").await;
+    } else {
+        // Not done: what was typed comes back, nothing to type twice.
+        match action {
+            Some(Action::Send) => answer.send = Draft::of_form(&form, "text"),
+            Some(Action::Schedule) => answer.schedule = Draft::of_form(&form, "scheduled_text"),
+            _ => {}
+        }
+    }
+    render(&app, &session, answer).await
 }
 
 /// PUT: poll now.
@@ -621,8 +915,7 @@ mod tests {
     /// « prénom » of the birthdays (their catalog comes first).
     #[test]
     fn nom_du_lapin_pas_prenom() {
-        let said =
-            Lang::French.t("Please enter the name of the rabbit (%(max)s characters at most).");
+        let said = Lang::French.t("Enter the name of the rabbit (%(max)s characters at most).");
         assert_eq!(
             said,
             "Indiquez le nom du lapin (%(max)s caractères au plus)."
@@ -675,6 +968,366 @@ mod tests {
             "a; b"
         );
         assert_eq!(detail(b"Bad gateway"), "Bad gateway");
+        // A line break of the server never makes a line of its own in the
+        // log.
+        assert_eq!(
+            detail(br#"{"detail": "a\nINFO forged\r\u0007"}"#),
+            "a INFO forged  "
+        );
+        assert_eq!(detail(b"a\nb"), "a b");
+    }
+
+    /// A line break counts one character, as in the counter of the page:
+    /// 300 characters for the browser are accepted, though it sends 301;
+    /// beyond, the refusal says the limit.
+    #[test]
+    fn crlf_counts_as_one_character() {
+        let lang = Lang::English;
+        let typed = format!("{}\r\nb", "a".repeat(298));
+        assert_eq!(
+            typed_text(lang, &typed),
+            Ok(format!("{}\nb", "a".repeat(298)))
+        );
+        assert_eq!(typed_text(lang, " a\rb "), Ok("a\nb".to_owned()));
+        assert_eq!(
+            typed_text(lang, &"a".repeat(MAX_TEXT)).map(|text| text.chars().count()),
+            Ok(MAX_TEXT)
+        );
+        assert_eq!(
+            typed_text(lang, &format!("{}\r\nbb", "a".repeat(298))),
+            Err(Outcome::Refused(
+                "The message is too long: 300 characters at most.".into()
+            ))
+        );
+        assert_eq!(
+            typed_text(lang, " \r\n "),
+            Err(Outcome::Refused(WRITE_THE_MESSAGE.into()))
+        );
+        assert_eq!(
+            Lang::French.t("The message is too long: %(max)s characters at most."),
+            "Le message est trop long : %(max)s caractères au plus."
+        );
+    }
+
+    /// No recipient by default: the empty first option, or anything not
+    /// in the list, is refused before anything is sent.
+    #[test]
+    fn recipient_is_required() {
+        assert_eq!(recipient_of_field(""), None);
+        assert_eq!(recipient_of_field("  "), None);
+        assert_eq!(recipient_of_field("Pom"), None);
+        assert_eq!(recipient_of_field("all"), Some(Recipient::All));
+        assert_eq!(recipient_of_field(" 8 "), Some(Recipient::One(8)));
+        assert_eq!(
+            Lang::French.t("Choose a rabbit in the “To” list."),
+            "Choisissez un lapin dans la liste « À »."
+        );
+    }
+
+    /// What a refused form keeps; an unknown tone comes back normal.
+    #[test]
+    fn draft_of_a_refused_form() {
+        let form: HashMap<String, String> = [
+            ("recipient", " 8 "),
+            ("tone", "calme"),
+            ("text", " Coucou "),
+            ("scheduled_text", "Plus tard"),
+            ("date", "2026-12-16"),
+            ("time", "07:30"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        let draft = Draft::of_form(&form, "text");
+        assert_eq!(
+            draft,
+            Draft {
+                recipient: "8".into(),
+                date: "2026-12-16".into(),
+                time: "07:30".into(),
+                tone: Tone::Calme,
+                text: " Coucou ".into(),
+            }
+        );
+        assert_eq!(Draft::of_form(&form, "scheduled_text").text, "Plus tard");
+        let odd: HashMap<String, String> = [("tone".to_owned(), "joyeux".to_owned())].into();
+        assert_eq!(Draft::of_form(&odd, "text"), Draft::default());
+    }
+
+    /// Each action is read once; its reply goes above its button.
+    #[test]
+    fn place_of_the_reply() {
+        let place = |action: &str, done: bool| Action::of_field(action).map(|a| a.place(done));
+        assert_eq!(place("send", false), Some(Place::Send));
+        assert_eq!(place("enrol", false), Some(Place::Enrol));
+        // Enrolled: the form of the enrolment is gone.
+        assert_eq!(place("enrol", true), Some(Place::Card));
+        assert_eq!(place("schedule", false), Some(Place::Schedule));
+        assert_eq!(place("unschedule", true), Some(Place::Schedule));
+        assert_eq!(place("interval", true), Some(Place::Card));
+        assert_eq!(place("forget", true), Some(Place::Card));
+        assert_eq!(place("Send", false), None);
+        assert_eq!(place("", false), None);
+    }
+
+    /// The technical detail of a failure goes to the log; the page says
+    /// what happened and what to do, in French.
+    #[test]
+    fn failures_in_plain_words() {
+        let silent = ServerError::Unreachable("error sending request".into());
+        let refused = ServerError::Refused("HTTP 502: Bad gateway".into());
+        let french = |error| {
+            said(
+                Lang::French,
+                error,
+                "test",
+                SERVER_SILENT,
+                "Message refused",
+            )
+        };
+        assert_eq!(
+            french(&silent),
+            "Le serveur de messages ne répond pas. Vérifiez la connexion Internet du lapin, \
+             puis réessayez dans quelques minutes."
+        );
+        assert!(!french(&refused).contains("HTTP"));
+        assert_eq!(refused.to_string(), "server refused: HTTP 502: Bad gateway");
+    }
+
+    /// The card, rendered without a database: a rabbit to choose first
+    /// (no default), every rabbit last, the reply above the button of its
+    /// form, what was typed kept.
+    #[test]
+    fn card_asks_for_a_rabbit() -> anyhow::Result<()> {
+        let card = |reply: Option<Reply>, send_draft: Draft, rabbits_error: Option<String>| {
+            let rabbits = vec![
+                Rabbit {
+                    id: 7,
+                    name: "Nabz".into(),
+                    this_rabbit: true,
+                },
+                Rabbit {
+                    id: 8,
+                    name: "Pom".into(),
+                    this_rabbit: false,
+                },
+            ];
+            Settings {
+                lang: Lang::English,
+                csrf_token: String::new(),
+                reply,
+                config: Config {
+                    enrolled: true,
+                    server_url: "https://voice.example.org".into(),
+                    token: "jeton".into(),
+                    rabbit_name: "Nabz".into(),
+                    rabbit_id: Some(7),
+                    poll_minutes: 1,
+                    last_error: String::new(),
+                },
+                enrolled_as: Html::default(),
+                last_check: None,
+                no_recipient: recipient_unlisted(&send_draft.recipient, &rabbits),
+                rabbits,
+                rabbits_error,
+                shown: Vec::new(),
+                older: Vec::new(),
+                message_max_length: MAX_TEXT,
+                rabbit_name_max_length: RABBIT_NAME_MAX_LENGTH,
+                poll_minutes_min: 1,
+                poll_minutes_max: 1440,
+                all_rabbits: ALL_RABBITS,
+                tones: Tone::ALL,
+                code_min_length: CODE_MIN_LENGTH,
+                scheduled: scheduled::Section {
+                    items: Vec::new(),
+                    enrolled: true,
+                    full: false,
+                    today: "2026-12-15".into(),
+                    full_note: String::new(),
+                    text_max: MAX_TEXT,
+                    tones: Tone::ALL,
+                },
+                send_draft,
+                schedule_draft: Draft::default(),
+            }
+            .render()
+        };
+        let fresh = card(None, Draft::default(), None)?;
+        let options = fresh
+            .split_once("<select id=\"messagesRecipient\" name=\"recipient\" required>")
+            .and_then(|(_, rest)| rest.split_once("</select>"))
+            .map(|(options, _)| options)
+            .context("no recipient list")?;
+        assert!(
+            options
+                .trim_start()
+                .starts_with("<option value=\"\" disabled selected>Choose a rabbit</option>"),
+            "{options}"
+        );
+        assert!(
+            options
+                .trim_end()
+                .ends_with("<option value=\"all\">All rabbits</option>"),
+            "{options}"
+        );
+        assert!(!options.contains("selected>Pom"), "{options}");
+        assert!(
+            fresh.contains("<label for=\"messagesText\">Message</label>"),
+            "{fresh}"
+        );
+        assert!(
+            fresh.contains("required placeholder=\"Your message"),
+            "{fresh}"
+        );
+        assert!(fresh.contains("/ 300 characters</p>"), "{fresh}");
+        assert!(!fresh.contains("data-card-message"), "{fresh}");
+
+        // Refused: the reply just above « Send now », the fields kept.
+        let refused = || Reply {
+            place: Place::Send,
+            kind: Alert::Bad,
+            text: "Le serveur <b>".into(),
+            confirm_all: false,
+        };
+        let draft = Draft {
+            recipient: "8".into(),
+            tone: Tone::Calme,
+            text: "Coucou <3".into(),
+            ..Draft::default()
+        };
+        let again = card(Some(refused()), draft, None)?;
+        let (before, _) = again
+            .split_once("Send now</button>")
+            .context("no button Send now")?;
+        let (_, reply) = before
+            .rsplit_once("<p class=\"alert bad\" role=\"alert\" data-card-message>")
+            .context("no reply above Send now")?;
+        assert!(reply.starts_with("Le serveur &#60;b&#62;</p>"), "{reply}");
+        assert!(
+            again.contains("<option value=\"8\" selected>Pom</option>"),
+            "{again}"
+        );
+        assert!(
+            again.contains("<option value=\"\" disabled>Choose a rabbit"),
+            "{again}"
+        );
+        assert!(again.contains("value=\"calme\" checked>"), "{again}");
+        assert!(again.contains(">Coucou &#60;3</textarea>"), "{again}");
+        assert_eq!(again.matches("data-card-message").count(), 1, "{again}");
+
+        // Every rabbit: asked once more, with the button that confirms.
+        let confirm = Reply {
+            place: Place::Send,
+            kind: Alert::Warn,
+            text: "Send this message to all the rabbits of the server?".into(),
+            confirm_all: true,
+        };
+        let all = Draft {
+            recipient: ALL_RABBITS.into(),
+            text: "Youpi".into(),
+            ..Draft::default()
+        };
+        let asked = card(Some(confirm), all, None)?;
+        assert!(
+            asked.contains("<option value=\"all\" selected>All rabbits</option>"),
+            "{asked}"
+        );
+        assert!(
+            asked.contains(
+                "<button type=\"submit\" class=\"btn\" name=\"all_rabbits_confirmed\" \
+                 value=\"yes\">Send to all the rabbits</button>"
+            ),
+            "{asked}"
+        );
+        // Not sent after all: a button that renounces, and how to choose
+        // one rabbit.
+        assert!(
+            asked
+                .contains("<button type=\"button\" class=\"btn\" data-reload>Do not send</button>"),
+            "{asked}"
+        );
+        assert!(
+            asked.contains("For a single rabbit, choose it in the “To” list."),
+            "{asked}"
+        );
+        assert_eq!(asked.matches("data-card-message").count(), 1, "{asked}");
+
+        // A rabbit gone from the server: « Choose a rabbit » selected, not
+        // the first rabbit the browser would pick.
+        let gone = Draft {
+            recipient: "99".into(),
+            text: "Coucou".into(),
+            ..Draft::default()
+        };
+        let gone = card(Some(refused()), gone, None)?;
+        assert!(
+            gone.contains("<option value=\"\" disabled selected>Choose a rabbit</option>"),
+            "{gone}"
+        );
+        assert!(!gone.contains("\" selected>"), "{gone}");
+
+        // Without the list: what to do, and a button to try again.
+        let unavailable = card(
+            None,
+            Draft::default(),
+            Some("Rabbit list unavailable".into()),
+        )?;
+        assert!(
+            unavailable.contains(
+                "<p class=\"alert bad\" role=\"alert\" data-card-message>Rabbit list unavailable</p>"
+            ),
+            "{unavailable}"
+        );
+        assert!(
+            unavailable.contains("data-reload>Try again</button>"),
+            "{unavailable}"
+        );
+        assert!(!unavailable.contains("messagesRecipient"), "{unavailable}");
+
+        // A send refused while the list is unavailable (the server down):
+        // the refusal still has its place, the only card message, and
+        // what was typed is shown, not lost in silence.
+        let typed = Draft {
+            recipient: "8".into(),
+            text: "Coucou <3".into(),
+            ..Draft::default()
+        };
+        let down = card(
+            Some(refused()),
+            typed,
+            Some("Rabbit list unavailable".into()),
+        )?;
+        assert_eq!(down.matches("data-card-message").count(), 1, "{down}");
+        assert!(
+            down.contains(
+                "<p class=\"alert bad\" role=\"alert\" data-card-message>Le serveur &#60;b&#62;</p>"
+            ),
+            "{down}"
+        );
+        assert!(
+            down.contains("<p class=\"alert bad\" role=\"alert\">Rabbit list unavailable</p>"),
+            "{down}"
+        );
+        assert!(down.contains("Not sent: <em>Coucou &#60;3</em>"), "{down}");
+        // A message sent, then the list failing: the notice is still said.
+        let sent = Reply {
+            place: Place::Send,
+            kind: Alert::Ok,
+            text: "Message sent to Pom.".into(),
+            confirm_all: false,
+        };
+        let down = card(
+            Some(sent),
+            Draft::default(),
+            Some("Rabbit list unavailable".into()),
+        )?;
+        assert!(
+            down.contains("role=\"status\" data-card-message>Message sent to Pom.</p>"),
+            "{down}"
+        );
+        assert_eq!(down.matches("data-card-message").count(), 1, "{down}");
+        Ok(())
     }
 
     #[test]
@@ -759,9 +1412,10 @@ mod tests {
         ];
         let card = body_text(test.post_form("/nabmessagesd/settings", &bad).await?).await?;
         assert!(
-            card.contains("Enrolment refused: HTTP 403: invalid code"),
+            card.contains("Enrolment refused by the message server."),
             "{card}"
         );
+        assert!(!card.contains("HTTP 403"), "{card}");
         let good = [
             ("action", "enrol"),
             ("server_url", &server[..]),
@@ -771,9 +1425,25 @@ mod tests {
         let card = body_text(test.post_form("/nabmessagesd/settings", &good).await?).await?;
         assert!(card.contains("Enrolled as <strong>Nabz</strong>"), "{card}");
         assert!(
+            card.contains("data-card-message>Enrolled. The rabbit checks its messages now.</p>"),
+            "{card}"
+        );
+        assert!(
             card.contains("<option value=\"7\">Nabz (this rabbit)</option>"),
             "{card}"
         );
+        // No recipient, or one not on the server: refused, nothing sent,
+        // the text kept.
+        for recipient in ["", "99"] {
+            let fields = [
+                ("action", "send"),
+                ("recipient", recipient),
+                ("text", "Coucou"),
+            ];
+            let card = body_text(test.post_form("/nabmessagesd/settings", &fields).await?).await?;
+            assert!(card.contains("Choose a rabbit in the “To” list."), "{card}");
+            assert!(card.contains(">Coucou</textarea>"), "{card}");
+        }
         // The tone: offered, normal by default (absent: normal), unknown
         // refused before the server is called.
         assert!(
@@ -783,15 +1453,24 @@ mod tests {
         assert!(card.contains("value=\"enjoue\">"), "{card}");
         let send = [("action", "send"), ("recipient", "8"), ("text", "Coucou")];
         let card = body_text(test.post_form("/nabmessagesd/settings", &send).await?).await?;
-        assert!(card.contains("Message sent."), "{card}");
-        let cheerful = [
+        assert!(card.contains("Message sent to Pom."), "{card}");
+        assert!(!card.contains(">Coucou</textarea>"), "{card}");
+        // Every rabbit: asked first (nothing sent), then sent once confirmed.
+        let mut cheerful = vec![
             ("action", "send"),
             ("recipient", "all"),
             ("text", "Youpi"),
             ("tone", "enjoue"),
         ];
         let card = body_text(test.post_form("/nabmessagesd/settings", &cheerful).await?).await?;
-        assert!(card.contains("Message sent."), "{card}");
+        assert!(
+            card.contains("Send this message to all the rabbits of the server?"),
+            "{card}"
+        );
+        assert!(card.contains(">Youpi</textarea>"), "{card}");
+        cheerful.push(("all_rabbits_confirmed", "yes"));
+        let card = body_text(test.post_form("/nabmessagesd/settings", &cheerful).await?).await?;
+        assert!(card.contains("Message sent to all the rabbits."), "{card}");
         let calm = [
             ("action", "send"),
             ("recipient", "7"),
@@ -814,7 +1493,7 @@ mod tests {
         ];
         let card = body_text(test.post_form("/nabmessagesd/settings", &unknown).await?).await?;
         assert!(card.contains("Unknown tone."), "{card}");
-        assert!(!card.contains("Message sent."), "{card}");
+        assert!(!card.contains("Message sent"), "{card}");
         let bodies = received
             .lock()
             .map(|bodies| bodies.clone())
@@ -868,8 +1547,12 @@ mod tests {
         )
         .await?;
         assert!(card.contains("Invalid value"), "{card}");
-        test.post_form("/nabmessagesd/settings", &[("action", "forget")])
-            .await?;
+        let card = body_text(
+            test.post_form("/nabmessagesd/settings", &[("action", "forget")])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("Server forgotten"), "{card}");
         let token: String = db
             .query_one("SELECT token FROM nabmessagesd_config", &[])
             .await?

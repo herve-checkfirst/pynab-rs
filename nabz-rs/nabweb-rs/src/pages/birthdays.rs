@@ -17,7 +17,7 @@ use nabvoices::{DEFAULT_WISH, MAX_TEXT, PLACEHOLDER, Tone, wish_text};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_ok};
+use crate::app::{App, AppError, html, json_ok, refused_asleep};
 use crate::auth::Session;
 use crate::dates;
 use crate::db;
@@ -336,7 +336,7 @@ async fn save_birthday(
         let max = NAME_MAX_LENGTH.to_string();
         return Ok(refuse(
             lang,
-            "Please enter a name (%(max)s characters at most).",
+            "Enter a name (%(max)s characters at most).",
             &[("max", &max)],
         ));
     }
@@ -345,7 +345,7 @@ async fn save_birthday(
         .then(|| date.parse::<Date>().ok())
         .flatten()
     else {
-        return Ok(refuse(lang, "Please enter a valid date.", &[]));
+        return Ok(refuse(lang, "Enter a valid date.", &[]));
     };
     let unknown_year = !field("unknown_year").is_empty();
     if !unknown_year && date > rabbit_today(app) {
@@ -358,7 +358,7 @@ async fn save_birthday(
             let max = WISH_MAX_LENGTH.to_string();
             return Ok(refuse(
                 lang,
-                "Please enter a wish (%(max)s characters at most).",
+                "Enter a wish (%(max)s characters at most).",
                 &[("max", &max)],
             ));
         }
@@ -450,6 +450,9 @@ pub async fn save(
 
 /// PUT, "Sing now!": due at once, with the names of the next birthday.
 pub async fn sing_now(State(app): State<Arc<App>>) -> Result<Response, AppError> {
+    if let Some(refused) = refused_asleep(&app).await {
+        return Ok(refused);
+    }
     let db = app.db.client().await?;
     ensure(&db).await?;
     let mut names = next_names(&birthdays(&db).await?, rabbit_today(&app));

@@ -34,14 +34,14 @@
        data-text-save="{{ page.lang.t("Save") }}"
        data-text-replace="{{ page.lang.t("Replace") }}"
        data-text-erase-confirm="{{ page.lang.t("Erase everything?") }}"
-       data-text-replace-confirm="{{ page.lang.t("Replace?") }}"
+       data-text-replace-confirm="{{ page.lang.t("Replace the choreography being composed?") }}"
        data-text-saved="{{ page.lang.pt("choreography", "Saved.") }}"
        data-text-open="{{ page.lang.t("Open") }}"
        data-text-rename="{{ page.lang.t("Rename") }}"
        data-text-new-name="{{ page.lang.t("New name") }}"
        data-text-download="{{ page.lang.t("Download") }}"
        data-text-delete="{{ page.lang.t("Delete") }}"
-       data-text-delete-confirm="{{ page.lang.t("Delete?") }}"
+       data-text-delete-confirm="{{ page.lang.t("Delete the choreography %(title)s?") }}"
        data-text-usual="{{ page.lang.t("Usual choreography") }}"
        data-text-count="{{ page.lang.t("%(count)s of %(max)s") }}">
   <section class="section">
@@ -65,7 +65,6 @@
           <button type="button" class="btn small" id="chor-add">{{ page.lang.t("Add a step") }}</button>
           <button type="button" class="btn small" id="chor-clear">{{ page.lang.t("Start again") }}</button>
           <button type="button" class="btn small" id="chor-random">{{ page.lang.t("At random") }}</button>
-          <button type="button" class="btn small danger" id="chor-clear-confirm" hidden>{{ page.lang.t("Erase everything?") }}</button>
         </div>
       </div>
       <div class="chor-preview">
@@ -93,8 +92,10 @@
       <div><label for="chor-name">{{ page.lang.t("Name for the services") }}</label></div>
       <div class="field">
         <input type="text" id="chor-name" maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" autocomplete="off" spellcheck="false" class="data grow">
-        <button type="button" class="btn primary" id="chor-save">{{ page.lang.t("Save") }}</button>
       </div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn primary" id="chor-save">{{ page.lang.t("Save") }}</button>
     </div>
     <p class="note" id="chor-library-empty" hidden>{{ page.lang.t("No choreography saved yet.") }}</p>
     <div class="scroll">
@@ -114,7 +115,7 @@
     <table class="table" id="chor-usages">
       <tbody>
         {% for (key, label) in usages %}
-        <tr data-usage="{{ key }}"><td>{{ page.lang.t(label) }}</td><td><select></select></td></tr>
+        <tr data-usage="{{ key }}"><td>{{ page.lang.t(label) }}</td><td><select aria-label="{{ page.lang.t(label) }}"></select></td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -131,6 +132,8 @@
       var chor = document.getElementById("chor");
       // A translated text of the page: data-text-NAME of #chor.
       function pageText(name) { return nabz.pageText(name, chor); }
+      // The confirmation dialog of base.html, as the other pages (nabz.js: confirmAction).
+      function ask(question, confirmLabel) { return nabz.confirmAction(question, confirmLabel); }
       var LEDS = ["nose", "left", "center", "right", "bottom"];
       var EARS = ["left", "right"];
       var PALETTE = ["#ff0000", "#ff8000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ffffff"];
@@ -288,10 +291,11 @@
           label.className = "chor-row";
           label.textContent = pageText("ear-" + ear);
           row.appendChild(label);
-          model.steps.forEach(function (step) {
+          model.steps.forEach(function (step, index) {
             var td = row.insertCell();
             var select = document.createElement("select");
             select.className = "";
+            select.setAttribute("aria-label", pageText("ear-" + ear) + ", " + (index + 1));
             var none = new Option("—", "");
             none.title = pageText("unchanged");
             select.add(none);
@@ -331,8 +335,9 @@
         ticksLabel.className = "chor-row";
         ticksLabel.textContent = pageText("ticks");
         ticksRow.appendChild(ticksLabel);
-        model.steps.forEach(function (step) {
+        model.steps.forEach(function (step, index) {
           var input = document.createElement("input");
+          input.setAttribute("aria-label", pageText("ticks") + ", " + (index + 1));
           input.type = "number";
           input.min = 1;
           input.max = 255;
@@ -354,11 +359,10 @@
       }
       function showTotal() {
         var milliseconds = duration();
-        total.textContent = pageText("total").replace("%(seconds)s", (milliseconds / 1000).toLocaleString(undefined, {maximumFractionDigits: 2}));
+        total.textContent = pageText("total").replace("%(seconds)s", (milliseconds / 1000).toLocaleString(document.documentElement.lang, {maximumFractionDigits: 2}));
         total.className = milliseconds > limits.max_duration_ms ? "bad" : "note";
       }
       function changed(again) {
-        confirmButton.hidden = true;
         keep();
         if (again) { render(); } else { showTotal(); }
       }
@@ -385,18 +389,6 @@
         model.steps.push(emptyStep());
         changed(true);
       });
-      // Start again and At random replace the whole choreography: when there
-      // is work to lose, a second button asks first ("Erase everything?" or
-      // "Replace?"); any other change hides it again.
-      var confirmButton = document.getElementById("chor-clear-confirm");
-      var pendingAction = null;
-      function askFirst(action, question) {
-        var secondClick = !confirmButton.hidden && pendingAction === action;
-        pendingAction = action;
-        confirmButton.textContent = pageText(question);
-        confirmButton.hidden = secondClick;
-      }
-      confirmButton.addEventListener("click", function () { pendingAction(); });
       // The model as it was last replaced, or the example (JSON): nothing to
       // lose while unchanged.
       var disposable = JSON.stringify(example());
@@ -416,11 +408,16 @@
       }
       function startAgain() { replace({tempo_ms: model.tempo_ms, steps: [emptyStep()]}); }
       function atRandom() { replace(randomChoreography()); }
-      function replaceOrAsk(action, question) {
-        if (JSON.stringify(model) === disposable) { action(); } else { askFirst(action, question); }
+      // Start again and At random replace the whole choreography: when there
+      // is work to lose, the dialog asks first.
+      function replaceOrAsk(action, button, question) {
+        if (JSON.stringify(model) === disposable) { action(); return; }
+        ask(pageText(question), button.textContent.trim()).then(function (yes) { if (yes) { action(); } });
       }
-      document.getElementById("chor-clear").addEventListener("click", function () { replaceOrAsk(startAgain, "erase-confirm"); });
-      document.getElementById("chor-random").addEventListener("click", function () { replaceOrAsk(atRandom, "replace-confirm"); });
+      var clearButton = document.getElementById("chor-clear");
+      var randomButton = document.getElementById("chor-random");
+      clearButton.addEventListener("click", function () { replaceOrAsk(startAgain, clearButton, "erase-confirm"); });
+      randomButton.addEventListener("click", function () { replaceOrAsk(atRandom, randomButton, "replace-confirm"); });
       tempo.addEventListener("change", function () {
         var value = Math.round(Number(tempo.value) / 10) * 10;
         model.tempo_ms = Math.min(limits.tempo_max_ms, Math.max(limits.tempo_min_ms, isFinite(value) ? value : 100));
@@ -680,7 +677,7 @@
       });
 
       function seconds(milliseconds) {
-        return (milliseconds / 1000).toLocaleString(undefined, {maximumFractionDigits: 2}) + " s";
+        return (milliseconds / 1000).toLocaleString(document.documentElement.lang, {maximumFractionDigits: 2}) + " s";
       }
       function linkButton(label, action) {
         var button = document.createElement("button");
@@ -715,14 +712,9 @@
           download.textContent = pageText("download");
           actions.appendChild(download);
           var remove = linkButton(pageText("delete"), function () {
-            // Two clicks: no confirmation dialog.
-            if (!remove.dataset.armed) {
-              remove.dataset.armed = "1";
-              remove.textContent = pageText("delete-confirm");
-              remove.classList.add("bad");
-              return;
-            }
-            call("DELETE", libraryUrl(item.name)).catch(failed).then(refreshLibrary);
+            ask(pageText("delete-confirm").replace("%(title)s", item.title), pageText("delete")).then(function (yes) {
+              if (yes) { call("DELETE", libraryUrl(item.name)).catch(failed).then(refreshLibrary); }
+            });
           });
           actions.appendChild(remove);
         });

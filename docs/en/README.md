@@ -30,7 +30,7 @@ available memory).
 - **A page to set up the microphone**, which measures, compares several settings and picks the
   best one.
 - **New services**: a Telegram bot, messages read aloud by the rabbit, birthdays,
-  podcasts, the welcome by phone, the Warren (families of rabbits that move their ears
+  podcasts, Welcome home, the Warren (families of rabbits that move their ears
   together).
 - **More robust Wi-Fi**: `nabz-wifi` replaces comitup.
 - **Third-party applications**, with their own page behind the same login as the interface: the
@@ -55,7 +55,7 @@ available memory).
 | Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |
-| Welcome by phone | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome by phone](accueil.md) |
+| Welcome home | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome home](accueil.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
 | Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
 | Installation | Flash the nabz image on an SD card, install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
@@ -74,7 +74,7 @@ available memory).
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
-| `nabz-bt` | The presence of the phones over Bluetooth ([Welcome by phone](accueil.md)), started on demand, the only one to touch the chip. |
+| `nabz-bt` | The presence of the phones over Bluetooth ([Welcome home](accueil.md)), started on demand, the only one to touch the chip. |
 | `nabz-upgrade` | Upgrading from the published versions. |
 | `nabzctl` | The [administration from the command line](nabzctl.md), backup and restoration included. |
 | `nabz-sudoku` | The [Sudoku](sudoku.md), first [third-party application](applications-tierces.md), stopped by default. |

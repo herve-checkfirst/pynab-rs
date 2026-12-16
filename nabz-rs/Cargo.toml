@@ -49,7 +49,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.8.1"
+version = "1.9.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -64,11 +64,11 @@ nabchor = { path = "nabchor" }
 meteofrance = { path = "meteofrance" }
 # The tag applications and the shutdown mode, shared with nabd-rs and nabweb-rs.
 nabtags = { path = "nabtags" }
-# The time zone of the rabbit, the same as nabweb-rs's.
+# The time zone of the rabbit and the rule of its sleep, the same as nabweb-rs's.
 nabweb-settings = { path = "nabweb-settings" }
 # The client of nabd, shared with the third-party applications.
 nabclient = { path = "nabclient" }
-# The welcome by phone: the protocol of nabz-bt and the settings shared with the card.
+# Welcome home: the protocol of nabz-bt and the settings shared with the card.
 nabpresence = { path = "nabpresence" }
 # The voices prepared in advance (folder, names, texts, tones), shared with the cards.
 nabvoices = { path = "nabvoices" }
@@ -110,7 +110,7 @@ tracing-subscriber = { workspace = true, features = ["ansi"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-# Paused time: the loop of the welcome by phone tested over half an hour in an instant; several
+# Paused time: the loop of Welcome home tested over half an hour in an instant; several
 # threads: the rabbits of the integration test of the warren and their relays side by side.
 tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 

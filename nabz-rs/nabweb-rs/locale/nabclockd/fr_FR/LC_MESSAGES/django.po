@@ -99,4 +99,4 @@ msgstr "Enregistrer"
 
 #: templates/nabclockd/settings.html:204
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"

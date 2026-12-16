@@ -4,10 +4,12 @@
 //! the folders of the third-party applications ([`NABZ_APPLIS_DIR`],
 //! [`ExternalPaths`]) and the tool of the speaker volume ([`volume`]). One
 //! reading of files, shared with nabz: the time zone of the rabbit
-//! ([`rabbit_zone`]).
+//! ([`rabbit_zone`]). Also shared with nabz, the rule of the sleep of the
+//! rabbit ([`sleep`]).
 
 mod external;
 mod settings;
+pub mod sleep;
 pub mod volume;
 mod zone;
 

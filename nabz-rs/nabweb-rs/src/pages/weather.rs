@@ -21,7 +21,7 @@ use meteofrance::{place_field, place_name};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, json_ok};
+use crate::app::{App, AppError, html, json_error, json_ok, refused_asleep};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::{Lang, to_language};
@@ -199,6 +199,9 @@ pub async fn weather_now(
             "type: today or tomorrow",
         ));
     };
+    if let Some(refused) = refused_asleep(&app).await {
+        return Ok(refused);
+    }
     let db = app.db.client().await?;
     ensure_weather(&db).await?;
     db.execute(
@@ -353,6 +356,9 @@ pub async fn air_save(
 
 /// PUT: today's air quality now.
 pub async fn air_now(State(app): State<Arc<App>>) -> Result<Response, AppError> {
+    if let Some(refused) = refused_asleep(&app).await {
+        return Ok(refused);
+    }
     let db = app.db.client().await?;
     ensure_air(&db).await?;
     db.execute(

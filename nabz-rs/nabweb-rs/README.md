@@ -108,7 +108,7 @@ vérifie la règle.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | La section « Accès avancé (SSH) » de la page Système, repliée : mot de passe de root et de dietpi, clés publiques. L'outil root `nabweb-ssh` (installé dans `/usr/local/sbin`, quatre actions permises par sa règle sudo) lit tout sur son entrée standard et revérifie la forme ; rien n'est journalisé. Avec un mot de passe sur l'interface, il est redemandé. |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil par le téléphone), `warren` (ligne Garenne). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
@@ -116,6 +116,17 @@ MQTT) ; le code l'appelle *card* (`card` dans les gabarits et les classes CSS). 
 table de la base est un *enregistrement*. Une *rubrique* est un groupe de lignes de la page
 Services (Maison, Infos, Jeux et surprises, Messages ; `Category` dans le code, classe CSS
 `category`) ; *famille* est réservé aux lapins mariés de la Garenne.
+
+Mots des textes affichés :
+- *Supprimer* (*Delete*) efface ce que la personne a écrit elle-même : un anniversaire, un
+  message programmé, une chorégraphie, qu'il faudrait refaire. *Retirer* (*Remove*) ôte de la
+  liste du lapin une chose qui existe ailleurs : un podcast, un téléphone, une personne, un
+  relais, une clé, un compte, le mot de passe.
+- *Annuler* (*Cancel*) ferme une fenêtre de confirmation, sans rien faire ; ailleurs, on écrit
+  « Défaire les changements » (*Reset*). Une confirmation s'ouvre dans une *fenêtre* (*window*).
+- Une erreur dit ce qui s'est passé, puis quoi faire ; la relance s'écrit « si cela recommence »
+  (*if it happens again*), et l'anglais dit l'impératif sans « Please ».
+- Les guillemets sont « » en français et “ ” en anglais (sans échappement dans les `.po`).
 
 Variables d'environnement (toutes facultatives) : `NABWEB_DATA_DIR` (`/opt/nabz/donnees` : le
 dossier des données, sons et chorégraphies des services, chorégraphies enregistrées, tags
@@ -382,10 +393,10 @@ Nouveau, sans équivalent Django :
 | Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
 | Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles), pour la page Lapin ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
-| Interface de nabz 1.6 | `/nabz/tone` GET, POST : les basses et les aigus (page Lapin), gardés par nabd-rs (`tone.json`) ; `/history/` GET : la page Histoire |
+| Interface de nabz 1.6 | `/nabz/tone` GET, POST : les basses et les aigus (page Lapin), gardés par nabd-rs (`tone.json`) ; `/history/` GET : la page « L'histoire du Nabaztag » |
 | Tag « Éteindre le lapin » | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode` : `shutdown` ou `reboot`, le texte écrit sur le tag), dans la page Tags NFC |
 | Podcasts | `/nabpodcastd/settings` GET, POST (ligne de la page Services, rubrique Infos) ; `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed` : le numéro du podcast, son numéro dans la ligne Podcasts, texte écrit sur le tag), dans la page Tags NFC : voir « Podcasts » ci-dessous |
-| Accueil par le téléphone | `/nabpresenced/settings` GET, POST (ligne de la page Services, rubrique Maison) : voir « Accueil par le téléphone » ci-dessous |
+| Accueil au retour à la maison | `/nabpresenced/settings` GET, POST (ligne de la page Services, rubrique Maison) : voir « Accueil au retour à la maison » ci-dessous |
 | Garenne | `/nabwarrend/settings` GET, POST (ligne de la page Services, rubrique Messages) : voir « Garenne » ci-dessous |
 
 Comme avec Django, les paquets pour nabd sont construits en JSON, leurs valeurs prises dans des
@@ -483,9 +494,9 @@ nabz (SIGUSR1), qui consulte aussitôt les flux.
   `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, écrit par nabz seul (créé par
   `installer-paquet.sh`) ; nabweb-rs n'y touche pas.
 
-### Accueil par le téléphone
+### Accueil au retour à la maison
 
-La ligne de l'accueil par le téléphone (`src/pages/presence.rs`,
+La ligne de l'accueil au retour à la maison (`src/pages/presence.rs`,
 `templates/nabpresenced/settings.html`, page Services ; `presence` dans le code, `nabpresenced` pour
 ses tables, comme les services de pynab), lue par nabz (`src/presence/`, voir `docs/accueil.md`) :
 tables `nabpresenced_config` (une ligne : `enabled`, `absence_minutes`, `quiet_start` et `quiet_end`
@@ -496,19 +507,29 @@ en minutes depuis minuit, `sleep_when_away`, et `problem`, écrit par nabz) et `
 monde si `phone_id` est NULL, dont les trois proposées). Les contrats communs avec nabz sont la
 crate `nabpresence` (bornes, clés des gestes, des états et des problèmes, rétention) et la crate
 `nabvoices` (le fichier de la voix d'une phrase, que nabz fabrique à l'avance : la ligne affiche
-combien sont prêtes). Formulaire POST `action=settings`, `add` (`name`, `address`, `greeting`),
-`greeting` (`id`, `greeting`), `remove` (`id`), `speak` (`id`, `speak`), `add_phrase` (`phone`, vide
-pour tout le monde, `text`) ou `remove_phrase` (`id`) ; chaque enregistrement prévient nabz
-(SIGUSR1). Les phrases sont grisées tant que le lapin n'est pas inscrit sur un serveur de messages.
+combien sont prêtes). Formulaire POST `action=settings` (`absence_minutes`, `quiet_start`,
+`quiet_end`, `sleep_when_away` ; jamais `enabled`), `switch` (l'interrupteur de la ligne, dans
+son propre formulaire : `enabled`, `on` ou absent ; éteint, les états sont oubliés), `enable` (le
+bouton « Allumer l'accueil »), `add` (`name`, `address`, `greeting`), `greeting` (`id`,
+`greeting`), `remove` (`id`), `speak` (`id`, `speak`), `add_phrase` (`phone`, vide pour tout le
+monde, `text`) ou `remove_phrase` (`id`) ; chaque enregistrement prévient nabz (SIGUSR1). Seuls
+`switch`, `enable` et le premier téléphone ajouté à une liste vide (dans la transaction de
+l'ajout) changent `enabled` : un onglet resté ouvert n'éteint pas ce qu'un autre a allumé. Après
+une action, la ligne dit ce qui s'est passé à côté du formulaire concerné, dans un seul élément
+`data-card-message` (`CardMessage`, `templates/nabpresenced/message.html`). Les phrases sont
+grisées tant que le lapin n'est pas inscrit sur un serveur de messages.
 
 - Vérifiés : 6 téléphones au plus (`MAX_PHONES` : un tour d'appels tient dans la plus courte
   période ; compte et ajout dans une transaction, la table verrouillée, sur une connexion à
   part) ; un prénom de 1 à 40 caractères sans caractère de contrôle ni invisible (catégorie
   Unicode Cf) ; une adresse Bluetooth stricte (`nabpresence::Address` : six paires
-  hexadécimales, ni tout à zéro ni tout à un ; minuscules et tirets acceptés à la saisie, gardée
-  en majuscules, forme que la table vérifie aussi) ; un geste de la liste fermée ou une
-  chorégraphie enregistrée qui existe ; un délai de 5 à 1440 minutes ; des heures `HH:MM`. Ni le
-  prénom ni l'adresse déjà dans la liste. Une phrase de 1 à 120 caractères, sur une ligne, sans
+  hexadécimales, ni tout à zéro ni tout à un, gardée en majuscules, forme que la table vérifie
+  aussi ; à la saisie, `Address::from_typed` est tolérant : 40 caractères au plus, minuscules,
+  séparateurs `:`, `-`, `.` ou espaces entre deux paires, ou aucun, caractères invisibles Cf d'un
+  copier-coller ignorés ; chaque refus dit quoi corriger, un caractère de contrôle montré par son
+  code `U+XXXX`) ; un geste de la liste fermée ou une chorégraphie enregistrée qui existe ; un
+  délai de 5 à 1440 minutes ; des heures `HH:MM`. Ni le prénom ni l'adresse déjà dans la liste
+  (l'adresse d'abord, avec le prénom qui l'a). Une phrase de 1 à 120 caractères, sur une ligne, sans
   caractère invisible, avec au plus 5 `{prénom}` (le texte dit reste sous les 300 caractères du
   serveur avec le plus long prénom) ; 10 phrases au plus par téléphone et pour tout le monde
   (compte et ajout comme pour les téléphones).

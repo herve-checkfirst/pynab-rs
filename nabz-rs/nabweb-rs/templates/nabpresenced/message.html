@@ -1,0 +1,4 @@
+{#- What the card of Welcome home says after an action (CardMessage, pages/presence.rs), next to
+    the form concerned: nabz.js scrolls to it and focuses it (data-card-message). The refusal of
+    an addition is the description of its invalid field (presenceAddError). #}
+<p class="alert {{ message.kind.class() }}" role="{{ message.kind.role() }}"{% if message.place == Place::Add %} id="presenceAddError"{% endif %} data-card-message>{{ message.text }}</p>

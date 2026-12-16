@@ -9,7 +9,7 @@
 //! ready when its file is there: no table, no state column. A new text (or
 //! tone) gets a new file; the old one goes at the next cleaning. Every
 //! prepared voice is in this one folder: the wishes of the birthdays, the
-//! scheduled messages, the phrases of the welcome by phone.
+//! scheduled messages, the phrases of Welcome home.
 
 use std::path::{Path, PathBuf};
 

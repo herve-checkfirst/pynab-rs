@@ -1,10 +1,11 @@
 {#- The card of the magic 8 ball (pages/eightball.rs): on or off, from the switch of its row. #}
-<details class="service" id="nab8balld" data-card="/nab8balld/settings">
+<div class="service-row" id="nab8balld" data-card="/nab8balld/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nab8balld-form" data-bool data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Wake up the guru") }}</span></label>
+<details class="service">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Magic 8 Ball") }}</span><span class="summary-text">{{ lang.t("Answers a question asked aloud") }}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Magic 8 Ball") }}</span><span class="summary-text">{{ lang.t("Answers a question asked aloud") }}</span></span>
     {% if config.enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
-    <label class="switch"><input type="checkbox" name="enabled" form="nab8balld-form" data-bool data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Wake up the guru") }}</span></label>
   </summary>
   <div class="service-body">
     <form id="nab8balld-form" action="/nab8balld/settings" data-card-form>
@@ -14,3 +15,4 @@
     <p class="note intro">{{ lang.t("To use Magic 8 Ball, think about something you want to ") }}<a href="/help/#asr">{{ lang.t("ask to your rabbit") }}</a>{{ lang.t_html(", then click and hold the button, say <q>Tell me rabbit</q> and release the button for the answer.") }}</p>
   </div>
 </details>
+</div>

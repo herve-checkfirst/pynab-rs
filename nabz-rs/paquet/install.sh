@@ -393,8 +393,8 @@ fi
 echo "nabz $version installé."
 echo "L'interface est ouverte à tout appareil du réseau, comme avec pynab. Mot de passe" \
   "facultatif : page Système de l'interface, ou /opt/nabz/bin/nabweb-rs password"
-echo "Accueil par le téléphone (facultatif, Bluetooth) : /opt/nabz/share/nabz-bt/activer-bluetooth.sh," \
-  "puis reboot (docs/accueil.md)."
+echo "Accueil au retour à la maison (facultatif, Bluetooth) :" \
+  "/opt/nabz/share/nabz-bt/activer-bluetooth.sh, puis reboot (docs/accueil.md)."
 if [ $pilotes -eq 1 ]; then
   echo "Pilotes installés : redémarrer le lapin (reboot) pour les charger."
 fi

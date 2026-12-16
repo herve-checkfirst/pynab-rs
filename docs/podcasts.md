@@ -17,8 +17,8 @@ Dans l'interface web, page **Services**, rubrique **Infos**, ligne **Podcasts** 
 2. cliquez sur **Ajouter**.
 
 Le lapin suit 10 podcasts au plus. Deux podcasts ne peuvent avoir ni le même nom, ni la même
-adresse. **Retirer**, à côté d'un podcast, demande « Confirmer ? » au premier clic ; un second
-clic retire le podcast et son épisode.
+adresse. **Retirer**, à côté d'un podcast, ouvre une fenêtre qui demande « Retirer ce podcast ? » ;
+**Retirer**, dans la fenêtre, retire le podcast et son épisode.
 
 ## Le téléchargement des épisodes
 

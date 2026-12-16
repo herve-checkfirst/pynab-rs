@@ -4,12 +4,12 @@
 <details class="service" id="nabtelegramd" data-card="/nabtelegramd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">Telegram</span><span class="summary-text">{% if config.token.is_empty() %}{{ lang.t("No bot yet") }}{% else if accounts.is_empty() %}{{ lang.t("No account paired") }}{% else %}{% for account in accounts %}{% if !loop.first %}, {% endif %}{{ account.name }}{% endfor %}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">Telegram</span><span class="summary-text">{% if config.token.is_empty() %}{{ lang.t("No bot yet") }}{% else if accounts.is_empty() %}{{ lang.t("No account paired") }}{% else %}{% for account in accounts %}{% if !loop.first %}, {% endif %}{{ account.name }}{% endfor %}{% endif %}</span></span>
     {% if config.token.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
   </summary>
   <div class="service-body">
     <p class="note intro">{{ lang.t("Drive the rabbit from Telegram: health, voice messages to the enrolled rabbits, sleep and wake-up, tai chi, moods, reboot and shut-down. Only the paired Telegram accounts are obeyed.") }}</p>
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
     {% if !config.token.is_empty() %}
@@ -31,12 +31,12 @@
       <div><span class="label">{{ bot }}</span></div>
       <div class="field"><button type="button" class="btn danger" data-action="forget" data-confirm="{{ lang.t("Forget this bot?") }}" data-confirm-note="{{ lang.t("The scheduled messages of its accounts not said yet are deleted too.") }}">{{ lang.t("Forget this bot") }}</button></div>
     </div>
-    <h3>{{ lang.t("Paired accounts") }}</h3>
+    <h4>{{ lang.t("Paired accounts") }}</h4>
     <ul class="lines">
       {% for account in accounts %}
       <li>
         <span class="grow">{{ account.name }} <span class="note">· {{ account.paired_at }}</span></span>
-        <button type="button" class="btn small danger" data-action="remove" data-id="{{ account.id }}" data-confirm="{{ lang.t("Remove this account?") }}" data-confirm-note="{{ lang.t("Its scheduled messages not said yet are deleted with it.") }}" data-confirm-label="{{ lang.t("Remove") }}">{{ lang.t("Remove") }}</button>
+        <button type="button" class="btn small danger" data-action="remove" data-id="{{ account.id }}" data-confirm="{{ lang.t("Remove this account?") }}" data-confirm-note="{{ lang.t("Its scheduled messages not said yet are deleted with it.") }}">{{ lang.t("Remove") }}</button>
       </li>
       {% else %}
       <li class="empty">{{ lang.t("No account yet.") }}</li>

@@ -14,7 +14,7 @@
 - le dernier noyau du dépôt de Raspberry Pi au jour de la fabrication : le méta-paquet des
   en-têtes, qu'installe `install.sh`, le tire ; celui de DietPi reste installé, ses pilotes
   compilés aussi ;
-- le Bluetooth préparé pour l'accueil par le téléphone (`activer-bluetooth.sh --image`) :
+- le Bluetooth préparé pour l'accueil au retour à la maison (`activer-bluetooth.sh --image`) :
   rien à lancer après le flash, il reste à allumer son interrupteur sur la page Services ;
 - le Wi-Fi par nabz-wifi et NetworkManager : point d'accès `Nabaztag-<nnn>` et portail au
   premier démarrage (voir « Le Wi-Fi » plus bas) ;
@@ -350,7 +350,7 @@ une image :
 4. si le premier démarrage installe un noyau, une seule recompilation des pilotes
    (`/var/lib/nabz/pilotes`), puis, après redémarrage, `lsmod` montre wm8960, tagtagtag-ears
    et le pilote du lecteur ;
-5. son, oreilles, LED, lecteur NFC, accueil par le téléphone (Bluetooth sous le noyau 6.18).
+5. son, oreilles, LED, lecteur NFC, accueil au retour à la maison (Bluetooth sous le noyau 6.18).
 
 ## Limites
 

@@ -12,7 +12,7 @@
 /// Category of the Services page (« rubrique »), in the order of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
-    /// The people of the house: the welcome by phone, the birthdays.
+    /// The people of the house: Welcome home, the birthdays.
     Home,
     /// What the rabbit tells: weather, air quality, podcasts, books.
     News,
@@ -83,7 +83,7 @@ pub const SERVICES: [Service; 19] = [
     service("nabclockd", "Clock", Place::Rabbit, Some("Clock")),
     service(
         "nabpresenced",
-        "Welcome by phone",
+        "Welcome home",
         Place::Services(Category::Home),
         None,
     ),

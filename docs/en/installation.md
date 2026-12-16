@@ -137,8 +137,8 @@ red and the rabbit makes a short sound every 30 seconds: write the card again.
   the interface too). The card's `dietpi-wifi.txt` is not read: the Wi-Fi goes through the
   `Nabaztag-<nnn>` network (nabz-wifi, see
   [nabz-rs/nabz-wifi/README.en.md](../../nabz-rs/nabz-wifi/README.en.md)).
-- **Bluetooth** is ready from the first boot: the greeting by the phone is set on the Services
-  page (see [Welcome by phone](accueil.md)). The microphone: [Microphone](micro.md).
+- **Bluetooth** is ready from the first boot: Welcome home is set on the Services
+  page (see [Welcome home](accueil.md)). The microphone: [Microphone](micro.md).
 - **What happens on the first boot**: keys of this rabbit and name `nabaztag-<nnn>`
   (`nabz-premier-demarrage`), DietPi grows the partition, network by nabz-wifi, then DietPi's
   update (`nabz-attente-reseau` holds it until the Wi-Fi, and starts it again after a
@@ -283,7 +283,8 @@ It can safely be run again: each step checks what has already been done.
    example: the network from `wpa_supplicant.conf` is not carried over), it opens its access
    point `Nabaztag-<nnn>` on restart, red nose: give it the network on the portal, see
    [Wi-Fi](wifi.md).
-4. Open `http://nabaztag.local/`, log in, set the language and the services.
+4. Open the address given by the Wi-Fi portal (`http://nabaztag-<nnn>.local/`): the rabbit's
+   page opens at once, without a password. Set the language and the services.
 5. Optional: set up the microphone (see [Microphone](micro.md)).
 
 Under DietPi, if `wlan0` is declared in `/etc/network/interfaces`, NetworkManager leaves it

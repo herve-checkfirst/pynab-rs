@@ -7,6 +7,30 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.9.0
+
+**Une interface pensée pour quelqu'un qui découvre.** Chaque écran a été parcouru pas à pas comme
+le ferait une personne novice, puis vérifié pour l'accessibilité (WCAG 2.2 AA, outil axe-core) :
+lecteur d'écran, malvoyance, daltonisme, téléphone.
+
+- **Chaque action répond** : « Enregistré. », ou le message de la ligne juste à côté du bouton ;
+  une erreur reste affichée jusqu'à « Fermer ». Une saisie refusée n'est plus effacée.
+- **Accueil au retour à la maison** (nouveau nom de l'accueil par le téléphone) : il s'allume dès
+  le premier téléphone ajouté ; l'adresse Bluetooth s'écrit comme on veut (espaces, tirets, sans
+  séparateur) ; la ligne explique comment vérifier que ça marche. Voir
+  [Accueil au retour à la maison](accueil.md).
+- **Messages** : le destinataire est à choisir (plus de « Tous les lapins » par défaut, et une
+  confirmation pour l'envoi à tous) ; un message programmé qui tomberait pendant le sommeil du
+  lapin est refusé, avec les heures possibles. Voir [Messages](messages.md).
+- **Page Lapin** : « Endormir » passe en dernier ; une action demandée pendant le sommeil dit de
+  réveiller le lapin au lieu de rester sans effet ; des liens mènent aux messages et à l'accueil.
+- **Lisibilité** : contrastes renforcés dans les trois thèmes, champs et interrupteurs bien
+  visibles, boutons plus grands au doigt, menu sur plusieurs lignes sur téléphone.
+- **Mots** : erreurs en langage courant avec quoi faire, « Défaire les changements » au lieu d'un
+  second « Annuler », une confirmation avant chaque suppression.
+- **Et aussi** : le README et la page [Chorégraphies](choregraphies.md) montrent l'interface en
+  captures d'écran ; la durée d'une chorégraphie s'écrit selon la langue de la page.
+
 ## 1.8.1
 
 **`/etat` en dit plus, et plus juste.** Correctifs et ajouts à la commande `/etat` (Telegram et

@@ -16,8 +16,8 @@ In the web interface, **Services** page, **News** category, **Podcasts** row:
 2. click **Add**.
 
 The rabbit follows 10 podcasts at most. No two podcasts can share a name or an address.
-**Remove**, next to a podcast, asks "Confirm?" on the first click; a second click removes the
-podcast and its episode.
+**Remove**, next to a podcast, opens a window that asks "Remove this podcast?"; **Remove**, in
+the window, removes the podcast and its episode.
 
 ## Downloading the episodes
 

@@ -115,7 +115,7 @@ réponse (30 secondes par défaut ; pour `send`, pas de limite sans l'option).
 ### Les services
 
 Dans leur ordre de démarrage : `nabd-rs` (les autres lui parlent), `nabz-bt` si sa socket est
-installée (le Bluetooth de l'[accueil par le téléphone](accueil.md), à qui `nabz` pose ses
+installée (le Bluetooth de l'[accueil au retour à la maison](accueil.md), à qui `nabz` pose ses
 demandes ; sa socket n'est activée qu'une fois le Bluetooth préparé), `nabz`, `nabweb` (sa socket,
 qui lance l'interface à la première requête), `nabblockly` si son unité est installée, les
 [applications tierces](applications-tierces.md) (leur socket), et `nabz-wifi` en dernier, comme
@@ -163,10 +163,10 @@ au-dessus, doivent appartenir à root (`/root`, `/var/backups`), sans quoi un au
 pourrait détourner ce que root y écrit. La place libre est vérifiée avant. Ctrl+C, SIGTERM ou une
 session SSH fermée arrêtent la sauvegarde proprement (`pg_dump` compris) et retirent ses fichiers
 provisoires ; ce qu'une sauvegarde tuée (SIGKILL, coupure de courant) a laissé (`.nabzctl-…`) est
-retiré par la suivante. Les téléphones de
-l'[accueil par le téléphone](accueil.md#vie-privée) y vont avec leurs réglages seulement, jamais
-leur état ni ses heures : la sauvegarde n'emporte rien des allées et venues ; une restauration
-oublie aussi tout état.
+retiré par la suivante. Les téléphones de l'[accueil au retour à la
+maison](accueil.md#vie-privée) y vont avec leurs réglages seulement, jamais leur état ni ses
+heures : la sauvegarde n'emporte rien des allées et venues ; une restauration oublie aussi tout
+état.
 
 > **L'archive contient les secrets du lapin** : la clé et le mot de passe de l'interface, les
 > jetons de Telegram, de Mastodon et de MQTT (dans la base), le mot de passe du point d'accès

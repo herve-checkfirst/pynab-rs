@@ -17,8 +17,8 @@ In the web interface, **Services** page, **House** category, **Birthdays** row:
 3. **Add**.
 
 The row lists the birthdays, with the age reached and how long until then ("today",
-"tomorrow", "in 12 days"). **Edit** and **Delete** are next to each one; deleting asks
-"Confirm?" on the first click.
+"tomorrow", "in 12 days"). **Edit** and **Delete** are next to each one; before deleting, a
+window asks "Delete this birthday?".
 
 Someone born on 29 February is celebrated on 28 February in non-leap years.
 

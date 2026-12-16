@@ -1,6 +1,6 @@
 //! The services of nabz, in their order of start: nabd-rs first (the others
 //! talk to it), nabz-bt if its socket is installed (the Bluetooth of the
-//! welcome by phone, which nabz asks), nabz, the web interface (its socket, which starts nabweb-rs
+//! Welcome home, which nabz asks), nabz, the web interface (its socket, which starts nabweb-rs
 //! at the first request), NabBlockly if its unit is installed, the
 //! third-party applications (their socket), nabz-wifi last if its unit is
 //! installed, as nabz-upgrade restarts it last (stopped, it leaves the
@@ -58,7 +58,7 @@ impl Service {
 
 /// The name of nabz-wifi (left running by a restoration: the network stays).
 pub const WIFI: &str = "nabz-wifi";
-/// The name of nabz-bt (socket and service: the welcome by phone).
+/// The name of nabz-bt (socket and service: Welcome home).
 pub const BLUETOOTH: &str = "nabz-bt";
 
 /// The services of the rabbit, in their order of start.
@@ -69,7 +69,7 @@ pub fn services(system: &System) -> Vec<Service> {
             .any(|folder| system.path(Path::new(folder).join(unit)).is_file())
     };
     let mut services = vec![Service::Unit("nabd-rs".to_owned())];
-    // The Bluetooth daemon of the welcome by phone, before nabz which asks
+    // The Bluetooth daemon of Welcome home, before nabz which asks
     // it; installed by every package, its socket enabled only once Bluetooth
     // is set up (activer-bluetooth.sh).
     if installed("nabz-bt.socket") {
@@ -427,7 +427,7 @@ pub mod tests {
         Ok(())
     }
 
-    /// nabz-bt (the welcome by phone) when its socket is installed: before
+    /// nabz-bt (Welcome home) when its socket is installed: before
     /// nabz, which asks it; stopped socket first.
     #[test]
     fn nabz_bt_si_installe() -> Result<()> {

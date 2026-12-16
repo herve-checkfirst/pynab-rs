@@ -33,12 +33,16 @@ serveur.
    - « Nom du lapin » : le nom sous lequel les autres le verront (60 caractères au plus).
 3. Cliquez sur **Inscrire**.
 
-La ligne affiche alors « Inscrit sous le nom … sur … ». Le code ne sert qu'une fois : le lapin
-reçoit en échange une clé à lui, gardée dans sa base.
+La ligne affiche alors « Inscrit sous le nom … sur … » (son résumé, ligne fermée, devient
+« Écrire, programmer, messages reçus »). Le code ne sert qu'une fois : le lapin reçoit en échange
+une clé à lui, gardée dans sa base.
 
 L'adresse doit commencer par `https://` : la clé du lapin y passe à chaque relève. Le `http://`
 simple n'est accepté que pour un serveur sur le réseau local. Si le serveur refuse, la ligne le
-dit : « Inscription refusée : … ».
+dit juste au-dessus du bouton **Inscrire** : « Inscription refusée par le serveur de messages.
+Vérifiez le code (il ne sert qu'une fois), ou demandez-en un nouveau à l'administrateur. » ; s'il
+ne répond pas : « Inscription impossible : le serveur de messages ne répond pas. … ». Le détail
+technique (code HTTP, message du serveur) va dans le journal de nabweb-rs, pas dans la page.
 
 ## Recevoir des messages
 
@@ -111,15 +115,34 @@ anciens », qui s'ouvre d'un clic.
 
 Depuis la ligne Messages, rubrique « Écrire à un lapin » :
 
-1. « À » : choisissez **Tous les lapins**, ou un lapin de la liste (le vôtre est marqué « ce
-   lapin ») ;
-2. « Ton » : **Normal** (coché par défaut), **Enjoué** ou **Calme** (voir plus bas) ;
-3. écrivez le message, 300 caractères au plus ;
+1. « Message » : écrivez le message, 300 caractères au plus (le compteur dit « 0 / 300
+   caractères » ; un retour à la ligne compte pour un caractère) ;
+2. « À » : choisissez un lapin de la liste (le vôtre est marqué « ce lapin »), ou **Tous les
+   lapins**, en dernier. Aucun lapin n'est choisi d'avance : la liste dit « Choisissez un lapin »
+   tant qu'on n'a pas choisi ;
+3. « Ton » : **Normal** (coché par défaut), **Enjoué** ou **Calme** (voir plus bas) ;
 4. cliquez sur **Envoyer maintenant**.
 
-La ligne répond : « Message envoyé. Il sera dit dans quelques minutes, une fois sa voix prête et
-les messages relevés par le lapin. » Le délai dépend du temps de préparation de la parole sur le
+La réponse s'affiche juste au-dessus du bouton, et la page y défile : « Message envoyé à Pom. Il
+sera dit dans quelques minutes. » Le délai dépend du temps de préparation de la parole sur le
 serveur, puis de l'intervalle de relève du lapin destinataire.
+
+- **Tous les lapins** : un message à tous ne se rattrape pas. La ligne demande d'abord
+  « Envoyer ce message à tous les lapins du serveur ? », puis rappelle « Pour un seul lapin,
+  choisissez-le dans la liste « À ». ». Le message ne part qu'avec le bouton **Envoyer à tous les
+  lapins** ; **Ne pas envoyer** renonce (la ligne est rechargée, le texte n'est pas gardé). Pour
+  un seul lapin, choisissez-le dans la liste et cliquez à nouveau sur **Envoyer maintenant**.
+- **Un refus garde ce qui est écrit** : le texte, le destinataire et le ton restent dans le
+  formulaire. Les refus : « Écrivez le message que le lapin doit dire. », « Le message est trop
+  long : 300 caractères au plus. », « Choisissez un lapin
+  dans la liste « À ». » (aucun lapin choisi, ou un lapin qui n'est plus sur le serveur), « Le
+  serveur de messages ne répond pas. Vérifiez la connexion Internet du lapin, puis réessayez dans
+  quelques minutes. », « Le serveur de messages a refusé le message. Réessayez plus tard. ».
+- **La liste des lapins ne vient pas** (serveur injoignable) : à la place du formulaire, la ligne
+  dit « Liste des lapins indisponible : le serveur de messages ne répond pas. Réessayez plus
+  tard. », avec un bouton **Réessayer**. Si c'est arrivé pendant un envoi, la réponse de l'envoi
+  reste au-dessus, et le texte qui n'est pas parti s'affiche après « Pas envoyé : », pour le
+  recopier.
 
 On peut aussi écrire depuis Telegram, avec la commande `/message` : voir [Telegram](telegram.md).
 
@@ -145,29 +168,39 @@ Le lapin peut dire un message à une date et une heure choisies à l'avance : un
 nuit », un « joyeux Noël » à minuit. Dans la ligne Messages, rubrique « Faire dire par ce lapin,
 plus tard » :
 
-1. « Date et heure » : le jour et l'heure, à l'heure du lapin (celle de la ligne Horloge) ;
-2. « Ton » : **Normal**, **Enjoué** ou **Calme**, comme pour un message écrit à un lapin ;
-3. écrivez le message, 300 caractères au plus ;
+1. « Message » : écrivez le message, 300 caractères au plus ;
+2. « Date et heure » : le jour et l'heure, à l'heure du lapin (celle de la ligne Horloge) ;
+3. « Ton » : **Normal**, **Enjoué** ou **Calme**, comme pour un message écrit à un lapin ;
 4. cliquez sur **Programmer**.
 
-La ligne répond : « C'est noté : le lapin le dira samedi 19 décembre, 09:00. » Le message
-s'ajoute à la liste au-dessus du formulaire, avec son origine (« Depuis cette page »), son ton et
-l'état de sa voix. Un message ne se modifie pas : supprimez-le (**Supprimer**) et programmez-en un
-autre.
+La réponse s'affiche juste au-dessus du bouton : « C'est noté : le lapin le dira samedi
+19 décembre, 09:00. » Le message s'ajoute à la liste au-dessus du formulaire, avec son origine
+(« Depuis cette page »), son ton et l'état de sa voix. Un refus garde le texte, la date, l'heure
+et le ton saisis. Un message ne se modifie pas : supprimez-le (**Supprimer** ; une fenêtre
+demande « Supprimer ce message programmé ? » et précise « Le lapin ne le dira pas. ») et
+programmez-en un autre.
 
 La voix du message est **préparée à l'avance** par le serveur de messages, dans les minutes qui
 suivent (plus longtemps si le lapin en prépare beaucoup d'autres : vœux d'anniversaire, phrases
 de l'accueil). À l'heure dite, le lapin n'a plus besoin du serveur : il dit le message même sans
 réseau, pourvu qu'il connaisse l'heure (voir plus bas le lapin redémarré sans Internet). La liste
-indique « Voix prête », « Voix en préparation… » ou « Sans serveur de messages ».
+indique « Voix prête », « Voix en préparation… » ou « Voix impossible : pas de serveur de
+messages ».
 
-- **Le lapin dort ?** Il dit le message à son réveil, s'il se réveille le même jour ; sinon, le
-  message n'est pas dit.
+- **Le lapin dort ?** Il dit le message à son réveil, s'il se réveille le même jour. La réponse
+  le signale, d'après les heures de la ligne Horloge : « Attention : à cette heure le lapin dort ;
+  il le dira à son réveil, à 07:00. ». S'il ne se réveille que le lendemain, le message ne serait
+  jamais dit : il est refusé, la saisie reste dans le formulaire, et la réponse donne les heures
+  de veille de ce jour-là : « À cette heure le lapin dort jusqu'au lendemain : il ne pourrait pas
+  dire ce message. Choisissez une heure entre 07:00 et 22:00. ». Un sommeil ou un réveil forcés
+  (tag NFC, `/dormir`) ne comptent pas : ils ne durent que jusqu'à la prochaine heure de
+  l'horloge. La nuit du passage à l'heure d'été, un réveil réglé à 02:30 (une heure qui n'existe
+  pas) a lieu à 03:00.
 - **La voix n'est pas prête à l'heure dite** (serveur injoignable depuis la programmation) : le
   lapin sonne un carillon et bouge les oreilles et les lumières, pour montrer qu'il avait quelque
   chose à dire. La veille (et au plus tôt une heure après la programmation), la liste prévient :
   « Pas encore prête : si elle manque encore à l'heure dite, le lapin fera seulement sonner un
-  carillon. »
+  carillon. Vérifiez que le lapin est bien relié à Internet. »
 - **Un message n'est jamais dit deux fois**, même si l'horloge du lapin recule ou s'il redémarre
   en le disant (il est marqué dit juste avant).
 - **Le lapin éteint à l'heure dite** : rallumé le même jour, il dit le message aussitôt ;
@@ -180,8 +213,8 @@ indique « Voix prête », « Voix en préparation… » ou « Sans serveur de m
   d'hiver) est la première.
 - **Vingt messages au plus attendent** (« 20 messages attendent déjà : supprimez-en un pour en
   programmer un autre. »), d'où qu'ils viennent, dont dix au plus pour chaque compte Telegram
-  ou personne de la Garenne ; pas plus d'un an à l'avance ; jamais dans le passé (« C'est déjà
-  passé. »).
+  ou personne de la Garenne ; pas plus d'un an à l'avance ; jamais dans le passé (« Cette heure
+  est déjà passée : choisissez une heure plus tard, ou un autre jour. »).
 - **Sans serveur de messages**, le formulaire est grisé : c'est le serveur qui fabrique la voix
   du message. Les messages déjà programmés restent dans la liste.
 
@@ -189,23 +222,24 @@ On peut aussi en programmer depuis [Telegram](telegram.md#faire-dire-un-message-
 ou par Nostr ([Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin)), avec
 `/programmer demain 9h texte` ; la personne y est prévenue la veille si la voix n'est pas prête.
 
-Ce message est pour **ce lapin seulement** ; en faire dire un par un autre lapin de la Garenne
-viendra dans une version suivante. **Ce que voit le serveur** : le texte et le ton du message,
-au moment de préparer sa voix (son administrateur peut les voir pendant sept jours), jamais
-l'heure à laquelle le lapin le dira.
+Ce message est pour **ce lapin seulement**, comme le rappelle la note sous le titre : pour un
+autre lapin, utilisez « Écrire à un lapin » au moment voulu ; en faire dire un par un autre lapin
+de la Garenne viendra dans une version suivante. **Ce que voit le serveur** : le texte et le ton
+du message, au moment de préparer sa voix (son administrateur peut les voir pendant sept jours),
+jamais l'heure à laquelle le lapin le dira.
 
 ## Quitter le serveur
 
-**Oublier ce serveur**, sur la ligne, efface l'inscription (la ligne demande confirmation par un
-second clic). Le lapin ne relève plus de messages. Pour revenir, il faut un nouveau code.
+**Oublier ce serveur**, sur la ligne, efface l'inscription (une fenêtre demande confirmation). Le
+lapin ne relève plus de messages. Pour revenir, il faut un nouveau code.
 
 ## Dépannage
 
 | Symptôme | Piste |
 |---|---|
-| « Inscription refusée : … » | Code déjà utilisé, mal recopié, ou périmé : demandez-en un autre. |
+| « Inscription refusée par le serveur de messages… » | Code déjà utilisé, mal recopié, ou périmé : demandez-en un autre. Le détail est dans le journal de nabweb-rs. |
 | « Adresse de serveur invalide » | L'adresse doit être `https://nom-du-serveur`, sans chemin après. |
-| « Liste des lapins indisponible : … » | Le serveur ne répond pas : réessayez plus tard. |
+| « Liste des lapins indisponible : … » | Le serveur ne répond pas, ou refuse : réessayez plus tard (bouton **Réessayer**) ; si cela recommence, demandez à son administrateur. Le détail est dans le journal de nabweb-rs. |
 | Un message envoyé n'est pas dit. | La parole est-elle prête sur le serveur ? Le lapin destinataire dort-il ? Regardez la dernière relève et son erreur sur sa ligne Messages. |
 | Un message programmé n'est qu'un carillon. | Sa voix n'était pas prête : le serveur de messages répondait-il depuis la programmation ? Regardez la dernière relève et son erreur. |
 | Un message n'est dit qu'à la relève suivante. | Le serveur n'a pas de sonnette, ou ses relais sont injoignables : le journal de nabz dit « messages: doorbell on » quand le lapin l'écoute. |

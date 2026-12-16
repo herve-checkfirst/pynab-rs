@@ -7,6 +7,29 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.9.0
+
+**An interface designed for someone new to it.** Every screen was walked through step by step as a
+novice would, then checked for accessibility (WCAG 2.2 AA, axe-core): screen reader, low vision,
+colour blindness, phone.
+
+- **Every action answers**: "Saved.", or the row's own message right next to the button; an error
+  stays until "Close". A refused entry is no longer wiped.
+- **Welcome home** (new name of the welcome by phone): it turns on with the first phone added; the
+  Bluetooth address can be typed any way (spaces, dashes, no separator); the row explains how to
+  check that it works. See [Welcome home](accueil.md).
+- **Messages**: the recipient must be chosen (no more "All rabbits" by default, and a confirmation
+  to send to all); a scheduled message that would fall while the rabbit sleeps is refused, with the
+  hours it can take. See [Messages](messages.md).
+- **Rabbit page**: "Put to sleep" comes last; an action asked while the rabbit sleeps says to wake
+  it up instead of having no effect; links lead to messages and to Welcome home.
+- **Readability**: stronger contrasts in the three themes, clearly visible fields and switches,
+  bigger buttons for fingers, a menu on several lines on phones.
+- **Words**: errors in plain language with what to do, distinct French names for "Reset"
+  and "Cancel", a confirmation before every deletion.
+- **And more**: the README and the [Choreographies](choregraphies.md) page show the interface in
+  screenshots; the length of a choreography is written in the page's language.
+
 ## 1.8.1
 
 **`/etat` tells more, and more accurately.** Fixes and additions to the `/etat` command (Telegram

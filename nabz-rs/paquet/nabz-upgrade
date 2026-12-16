@@ -607,7 +607,7 @@ services() {
 }
 
 redemarrer() {
-  # nabz-bt (accueil par le téléphone) arrêté avant nabz : la première question du nouveau nabz
+  # nabz-bt (accueil au retour à la maison) arrêté avant nabz : la première question du nouveau nabz
   # trouve le nouveau nabz-bt (sa socket le relance). Sa socket, si elle est activée, est
   # (re)démarrée : après un retour arrière vers une version qui ne la connaissait pas, puis une
   # nouvelle mise à jour, elle était restée arrêtée.

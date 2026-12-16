@@ -99,3 +99,74 @@ pub async fn login(
 pub async fn logout() -> Response {
     see_other("/login", &expired_session_cookie())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(lang: Lang, password_set: bool, failed: bool) -> anyhow::Result<String> {
+        let login = Login {
+            lang,
+            statics: Statics::of(std::path::Path::new("static")),
+            hostname: "lapin".to_owned(),
+            password_set,
+            failed,
+            changed: false,
+        };
+        Ok(login.render()?)
+    }
+
+    #[test]
+    fn a_heading_names_the_page() -> anyhow::Result<()> {
+        let html = page(Lang::French, true, false)?;
+        assert!(
+            html.contains("<h1>nabz<span class=\"visually-hidden\"> · Connexion</span></h1>"),
+            "{html}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_wrong_password_points_to_the_help() -> anyhow::Result<()> {
+        let html = page(Lang::French, true, true)?;
+        assert!(html.contains("Mot de passe incorrect."), "{html}");
+        assert!(html.contains("Mot de passe oublié ?"), "{html}");
+        assert!(
+            html.contains("docs/interface-web.md#mot-de-passe-oublié"),
+            "{html}"
+        );
+        // The field is described by the error and by the way out.
+        assert!(
+            html.contains("aria-describedby=\"password-error password-forgotten\""),
+            "{html}"
+        );
+        assert!(html.contains("id=\"password-forgotten\""), "{html}");
+        // In English, the English help.
+        let html = page(Lang::English, true, true)?;
+        assert!(
+            html.contains("docs/en/interface-web.md#forgotten-password"),
+            "{html}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn no_way_out_without_a_wrong_password() -> anyhow::Result<()> {
+        let html = page(Lang::French, true, false)?;
+        assert!(!html.contains("password-forgotten"), "{html}");
+        assert!(!html.contains("aria-invalid"), "{html}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_unreadable_password_in_plain_words() -> anyhow::Result<()> {
+        let html = page(Lang::French, false, false)?;
+        assert!(
+            html.contains("Le lapin n'arrive pas à lire son mot de passe."),
+            "{html}"
+        );
+        assert!(!html.contains("journal"), "{html}");
+        assert!(!html.contains("<form"), "{html}");
+        Ok(())
+    }
+}

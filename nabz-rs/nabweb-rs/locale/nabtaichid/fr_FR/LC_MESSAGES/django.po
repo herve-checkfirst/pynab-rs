@@ -55,4 +55,4 @@ msgstr "Enregistrer"
 
 #: templates/nabtaichid/settings.html:30
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"

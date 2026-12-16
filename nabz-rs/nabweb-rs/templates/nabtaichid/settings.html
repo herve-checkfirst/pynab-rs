@@ -2,7 +2,7 @@
 <details class="service" id="nabtaichid" data-card="/nabtaichid/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("Tai chi") }}</span><span class="summary-text">{% if config.taichi_frequency == 0 %}{{ lang.pt("Tai chi frequency", "Not at all") }}{% else if config.taichi_frequency <= 50 %}{{ lang.pt("Tai chi frequency", "Somewhat...") }}{% else if config.taichi_frequency <= 125 %}{{ lang.pt("Tai chi frequency", "A lot...") }}{% else %}{{ lang.pt("Tai chi frequency", "Like crazy...") }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Tai chi") }}</span><span class="summary-text">{% if config.taichi_frequency == 0 %}{{ lang.pt("Tai chi frequency", "Not at all") }}{% else if config.taichi_frequency <= 50 %}{{ lang.pt("Tai chi frequency", "Somewhat...") }}{% else if config.taichi_frequency <= 125 %}{{ lang.pt("Tai chi frequency", "A lot...") }}{% else %}{{ lang.pt("Tai chi frequency", "Like crazy...") }}{% endif %}</span></span>
     {% if config.taichi_frequency > 0 %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabtaichid/settings" data-card-form>
@@ -20,7 +20,7 @@
       </div>
     </div>
     <div class="form-actions">
-      <button type="button" class="btn" data-put="/nabtaichid/settings" data-done="{{ lang.t("Tai chi requested.") }}">{{ lang.t("Practice Tai chi now!") }}</button>
+      <button type="button" class="btn" data-put="/nabtaichid/settings" data-done="{{ lang.t("Here we go: watch the rabbit dance.") }}">{{ lang.t("Practice Tai chi now!") }}</button>
       <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
       <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
     </div>

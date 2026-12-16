@@ -20,9 +20,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use crate::app::{App, AppError, Page, html, json_error, page_lang};
+use crate::app::{App, AppError, Page, html, json_error, nabd_failure, page_lang};
 use crate::auth::Session;
 use crate::files::write_whole;
+use crate::i18n::Lang;
 use crate::nabd::NabdError;
 use crate::pages::system::gestalt;
 use crate::services::rfid_applications;
@@ -150,7 +151,7 @@ pub async fn page(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
-    let gestalt = gestalt(&app).await;
+    let gestalt = gestalt(&app, Lang::of_locale(&locale)).await;
     let rfid_error = (gestalt["status"] == "error")
         .then(|| gestalt["message"].as_str().unwrap_or_default().to_owned());
     let rfid = Rfid {
@@ -175,7 +176,7 @@ pub async fn read(State(app): State<Arc<App>>) -> Response {
     let body = match app.nabd.read_tag(READ_WAIT).await {
         Ok(Some(event)) => json!({"status": "ok", "event": with_name(&app, event).await}),
         Ok(None) => json!({"status": "timeout", "message": NO_TAG}),
-        Err(error) => json!({"status": "error", "message": error.to_string()}),
+        Err(error) => nabd_failure(page_lang(&app).await, &error),
     };
     axum::Json(body).into_response()
 }
@@ -233,7 +234,7 @@ pub async fn write(
             body
         }
         Err(NabdError::Timeout(_)) => json!({"status": "timeout", "message": NO_TAG}),
-        Err(error) => json!({"status": "error", "message": error.to_string()}),
+        Err(error) => nabd_failure(page_lang(&app).await, &error),
     };
     axum::Json::<Value>(body).into_response()
 }
@@ -487,7 +488,10 @@ mod tests {
         let read = busy.request("POST", "/rfid/read")?.body(Body::empty())?;
         assert_eq!(
             body_json(busy.send(read).await?).await?,
-            json!({"status": "error", "message": "Nabaztag is busy (asleep)"})
+            json!({
+                "status": "error", "class": "StateError", "state": "asleep",
+                "message": "Le lapin dort : réveillez-le, puis réessayez.",
+            })
         );
         Ok(())
     }

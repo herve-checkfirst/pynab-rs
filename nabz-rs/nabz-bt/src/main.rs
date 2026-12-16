@@ -1,4 +1,4 @@
-//! nabz-bt: the Bluetooth daemon of the welcome by phone (see the crate
+//! nabz-bt: the Bluetooth daemon of Welcome home (see the crate
 //! documentation, and docs/accueil.md).
 //!
 //! - `nabz-bt up`: powers the controller on (HCIDEVUP). Run as root by
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "nabz-bt {}: Bluetooth daemon of the welcome by phone, started by \
+                "nabz-bt {}: Bluetooth daemon of Welcome home, started by \
                  nabz-bt.socket. Usage: nabz-bt [up | --version]",
                 env!("CARGO_PKG_VERSION")
             );

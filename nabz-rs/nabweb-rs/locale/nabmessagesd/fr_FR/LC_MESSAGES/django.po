@@ -74,16 +74,45 @@ msgstr "Adresse de serveur invalide (ex. https://voice.example.org)."
 msgid "Please enter a name (%(max)s characters at most)."
 msgstr "Indiquez un nom (%(max)s caractères au plus)."
 
-#, python-format
-msgid "Enrolment refused: %(error)s"
-msgstr "Inscription refusée : %(error)s"
+msgid "Enrolment failed: the message server does not answer. Check its address and the rabbit's Internet connection, then try again."
+msgstr "Inscription impossible : le serveur de messages ne répond pas. Vérifiez son adresse et la connexion Internet du lapin, puis réessayez."
+
+msgid "Enrolment refused by the message server. Check the code (it is used only once), or ask the administrator for a new one."
+msgstr "Inscription refusée par le serveur de messages. Vérifiez le code (il ne sert qu'une fois), ou demandez-en un nouveau à l'administrateur."
+
+msgid "Enrolled. The rabbit checks its messages now."
+msgstr "Inscrit. Le lapin relève ses messages dès maintenant."
+
+msgid "Server forgotten: the rabbit no longer checks its messages."
+msgstr "Serveur oublié : le lapin ne relève plus ses messages."
+
+msgid "Scheduled message deleted."
+msgstr "Message programmé supprimé."
+
+msgid "This message is no longer in the list: it was said or deleted meanwhile."
+msgstr "Ce message n'est plus dans la liste : il a été dit ou supprimé entre-temps."
 
 msgid "Write to a rabbit"
 msgstr "Écrire à un lapin"
 
-#, python-format
-msgid "Rabbit list unavailable: %(error)s"
-msgstr "Liste des lapins indisponible : %(error)s"
+msgid "Write, schedule, messages received"
+msgstr "Écrire, programmer, messages reçus"
+
+# The link of the Rabbit page (templates/index.html) to the row of the messages.
+msgid "Have a message said"
+msgstr "Faire dire un message"
+
+msgid "Rabbit list unavailable: the message server does not answer. Try again later."
+msgstr "Liste des lapins indisponible : le serveur de messages ne répond pas. Réessayez plus tard."
+
+msgid "Rabbit list unavailable: the message server refused to give it. Try again later; if it happens again, ask its administrator."
+msgstr "Liste des lapins indisponible : le serveur de messages a refusé de la donner. Réessayez plus tard ; si cela recommence, demandez à son administrateur."
+
+msgid "Choose a rabbit"
+msgstr "Choisissez un lapin"
+
+msgid "characters"
+msgstr "caractères"
 
 msgid "To"
 msgstr "À"
@@ -104,26 +133,40 @@ msgstr "Envoyer maintenant"
 msgid "from %(sender)s"
 msgstr "de %(sender)s"
 
+msgid "Write the message the rabbit must say."
+msgstr "Écrivez le message que le lapin doit dire."
+
+msgid "Choose a rabbit in the “To” list."
+msgstr "Choisissez un lapin dans la liste « À »."
+
+msgid "Send this message to all the rabbits of the server?"
+msgstr "Envoyer ce message à tous les lapins du serveur ?"
+
+msgid "Send to all the rabbits"
+msgstr "Envoyer à tous les lapins"
+
+msgid "The message server does not answer. Check the rabbit's Internet connection, then try again in a few minutes."
+msgstr "Le serveur de messages ne répond pas. Vérifiez la connexion Internet du lapin, puis réessayez dans quelques minutes."
+
+msgid "The message server refused the message. Try again later."
+msgstr "Le serveur de messages a refusé le message. Réessayez plus tard."
+
 #, python-format
-msgid "Please write a message (%(max)s characters at most)."
-msgstr "Saisissez un message (%(max)s caractères au plus)."
+msgid "Message sent to %(name)s. It will be said in a few minutes."
+msgstr "Message envoyé à %(name)s. Il sera dit dans quelques minutes."
 
-msgid "Please choose a rabbit."
-msgstr "Choisissez un lapin."
+msgid "Message sent to all the rabbits. It will be said in a few minutes."
+msgstr "Message envoyé à tous les lapins. Il sera dit dans quelques minutes."
 
-#, python-format
-msgid "Message refused: %(error)s"
-msgstr "Message refusé : %(error)s"
-
-msgid "Message sent. It will be said in a few minutes, once its voice is ready and the rabbit has checked its messages."
-msgstr "Message envoyé. Il sera dit dans quelques minutes, une fois sa voix prête et les messages relevés par le lapin."
-
-msgid "Please enter the code given by the administrator."
+msgid "Enter the code given by the administrator."
 msgstr "Saisissez le code donné par l'administrateur."
 
 # Scheduled messages (nabz 1.8): templates/nabmessagesd/scheduled.html, pages/scheduled.rs.
 msgid "Have this rabbit say it later"
 msgstr "Faire dire par ce lapin, plus tard"
+
+msgid "Only this rabbit can say a scheduled message. For another rabbit, use “Write to a rabbit” at the right time."
+msgstr "Seul ce lapin-ci peut dire un message programmé. Pour un autre lapin, utilisez « Écrire à un lapin » au moment voulu."
 
 msgid "Voice ready"
 msgstr "Voix prête"
@@ -131,14 +174,17 @@ msgstr "Voix prête"
 msgid "Voice in preparation…"
 msgstr "Voix en préparation…"
 
-msgid "No message server"
-msgstr "Sans serveur de messages"
+msgid "Voice impossible: no message server"
+msgstr "Voix impossible : pas de serveur de messages"
 
-msgid "Not ready yet: if it is still missing at that time, the rabbit only rings a chime."
-msgstr "Pas encore prête : si elle manque encore à l'heure dite, le lapin fera seulement sonner un carillon."
+msgid "Not ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the rabbit is connected to the Internet."
+msgstr "Pas encore prête : si elle manque encore à l'heure dite, le lapin fera seulement sonner un carillon. Vérifiez que le lapin est bien relié à Internet."
 
 msgid "Delete this scheduled message?"
 msgstr "Supprimer ce message programmé ?"
+
+msgid "The rabbit will not say it."
+msgstr "Le lapin ne le dira pas."
 
 msgid "No scheduled message."
 msgstr "Aucun message programmé."
@@ -175,8 +221,8 @@ msgstr "Nostr (personne retirée)"
 msgid "From this page"
 msgstr "Depuis cette page"
 
-msgid "That time has already passed."
-msgstr "C'est déjà passé."
+msgid "This time has already passed: choose a later time, or another day."
+msgstr "Cette heure est déjà passée : choisissez une heure plus tardive, ou un autre jour."
 
 msgid "No more than a year ahead."
 msgstr "Pas plus d'un an à l'avance."
@@ -185,9 +231,30 @@ msgstr "Pas plus d'un an à l'avance."
 msgid "%(max)s messages wait already: delete one to schedule another."
 msgstr "%(max)s messages attendent déjà : supprimez-en un pour en programmer un autre."
 
-msgid "Please choose a date and a time."
+msgid "Choose a date and a time."
 msgstr "Choisissez une date et une heure."
 
 #, python-format
 msgid "Scheduled: the rabbit will say it on %(when)s."
 msgstr "C'est noté : le lapin le dira %(when)s."
+
+#, python-format
+msgid "Careful: at that time the rabbit sleeps; it will say it when it wakes up, at %(wakeup)s."
+msgstr "Attention : à cette heure le lapin dort ; il le dira à son réveil, à %(wakeup)s."
+
+#, python-format
+msgid "At that time the rabbit sleeps until the next day: it could not say this message. Choose a time between %(wakeup)s and %(bedtime)s."
+msgstr "À cette heure le lapin dort jusqu'au lendemain : il ne pourrait pas dire ce message. Choisissez une heure entre %(wakeup)s et %(bedtime)s."
+
+#, python-format
+msgid "The message is too long: %(max)s characters at most."
+msgstr "Le message est trop long : %(max)s caractères au plus."
+
+msgid "For a single rabbit, choose it in the “To” list."
+msgstr "Pour un seul lapin, choisissez-le dans la liste « À »."
+
+msgid "Do not send"
+msgstr "Ne pas envoyer"
+
+msgid "Not sent:"
+msgstr "Pas envoyé :"

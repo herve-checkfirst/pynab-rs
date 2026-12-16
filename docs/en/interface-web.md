@@ -72,7 +72,8 @@ network, without a login page.
 
 **System** page, **Access** section, row **Interface password**: type the
 password twice (8 to 1024 characters), then **Set the password**. The login page opens next.
-Over SSH, `/opt/nabz/bin/nabweb-rs password` does the same. A rabbit that already had a
+Write it down: without it, getting access back takes a technical operation (see "Forgotten
+password"). Over SSH, `/opt/nabz/bin/nabweb-rs password` does the same. A rabbit that already had a
 password keeps it.
 
 ### Logging in
@@ -114,25 +115,25 @@ the browser; `#nabz=psyche` at the end of the address forces it for a visit.
 
 On the left (at the top on a phone), the menu. Badges show what is waiting: next to **System**,
 a new published version (its number), or "!" when the published versions cannot be read; next
-to **Services**, the number of services that need attention (the welcome by phone turned on
+to **Services**, the number of services that need attention (Welcome home turned on
 with a Bluetooth problem, the messages when the rabbit is enrolled and their last check failed).
 
 ## The pages
 
 | Page (menu) | Address | Contents |
 |---|---|---|
-| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Put to sleep** or **Wake up**, **Tai chi**, **Surprise**, **Tell the weather**. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds). |
-| Services | `/services/` | What the rabbit does by itself, by category: **House** (welcome by phone, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, welcome by phone, Warren), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
+| Rabbit | `/` | The rabbit as it is: its drawing (ears at their position, LEDs lit while it is awake), its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Tai chi**, **Surprise**, **Tell the weather**, then **Put to sleep** or **Wake up** last (asleep, the rabbit switches its lights off). After an action, a message says what to look at ("Here it goes: watch the rabbit dance."); if the rabbit is asleep, it says to wake it up first, as the rabbit does nothing while it sleeps. While Welcome home is off, a link leads to its settings. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone) and the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds). |
+| Services | `/services/` | What the rabbit does by itself, by category: **House** (Welcome home, birthdays), **News** (weather, air quality, podcasts, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, Welcome home, Warren), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The radio and the webhook are set tag by tag, on the NFC tags page. |
 | System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), the **state** (name, address, Wi-Fi, system, nabd), the **hardware** (tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation). |
-| Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED, and the links to the documentation and the repository. |
+| Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED at rest (cyan, orange or red: the state of the connection), the one of the nose while the Wi-Fi is set up (red, orange, green, see [Wi-Fi](wifi.md)), and the links to the documentation and the repository. |
 | History | `/history/` | The Nabaztag from 2003 to today, with its sources (at the bottom of the menu). |
 
 The old addresses still work: `/upgrade/` leads to the Upgrade section of the System page
 (`/system-info/#upgrade`). A service row opens directly from its address, for example
-`/services/#nabpresenced` for the welcome by phone.
+`/services/#nabpresenced` for Welcome home.
 
 New or redone pages and settings, each described separately:
 
@@ -181,7 +182,7 @@ New or redone pages and settings, each described separately:
 - **Birthdays**: see [Birthdays](anniversaires.md). Each birthday shows the state of its wish:
   "Wish ready", "voice in preparation…" or "no message server".
 - **Podcasts**: see [Podcasts](podcasts.md).
-- **Welcome by phone**: see [Welcome by phone](accueil.md). The section "Phrases of the
+- **Welcome home**: see [Welcome home](accueil.md). The section "Phrases of the
   welcome" gives, per person, the box "Say a phrase when greeting" and their phrases, then the
   "Phrases for everyone"; greyed out without a message server (see
   [Saying a phrase](accueil.md#saying-a-phrase)).
@@ -211,7 +212,8 @@ the image, SSH starts off stopped.
   password**. Until you choose one, it is the one of DietPi's image, known to everyone: choose
   one before enabling SSH.
 - **Public SSH key**: paste the content of a `.pub` file (one line), then **Add the key**; it is
-  allowed for root and dietpi. The keys already allowed are listed, each with **Remove**.
+  allowed for root and dietpi. The keys already allowed are listed, each with **Remove** (a
+  window asks for confirmation).
 - Then **Enable SSH**, **Access** section (see the SSH row above).
 
 If the interface has a password, it is asked again for these actions, which give rights on the

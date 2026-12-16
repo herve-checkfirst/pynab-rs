@@ -359,10 +359,17 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
         Ok(answer) => answer,
         // Still playing.
         Err(NabdError::Timeout(_)) => json!({"status": "ok"}),
-        Err(error) => return Ok(json_error(StatusCode::BAD_GATEWAY, &error.to_string())),
+        Err(error) => {
+            let message = crate::app::NabdRefusal::logged(&error).msgid;
+            return Ok(json_error(
+                StatusCode::BAD_GATEWAY,
+                page_lang(&app).await.t(message),
+            ));
+        }
     };
     if answer["status"] != "ok" {
-        let message = answer["message"].as_str().unwrap_or("nabd");
+        tracing::warn!(%answer, "sound refused by nabd");
+        let message = page_lang(&app).await.t(crate::app::REFUSED);
         return Ok(json_error(StatusCode::BAD_GATEWAY, message));
     }
     Ok(json_ok(json!({ "sound": sound })))
@@ -401,7 +408,7 @@ impl RabbitState {
         let gestalt = match gestalt {
             Ok(gestalt) => gestalt,
             Err(error) => {
-                let label = crate::app::nabd_refusal(&error).2;
+                let label = crate::app::NabdRefusal::of(&error).msgid;
                 return RabbitState {
                     known: false,
                     asleep: false,
@@ -484,7 +491,7 @@ pub async fn sleep(State(app): State<Arc<App>>, body: Bytes) -> Result<Response,
         Ok(_) | Err(NabdError::Timeout(_)) => {}
         Err(error) => {
             db.execute(OVERRIDE, &[&before]).await?;
-            let (_, _, message) = crate::app::nabd_refusal(&error);
+            let message = crate::app::NabdRefusal::logged(&error).msgid;
             return Ok(json_error(StatusCode::BAD_GATEWAY, lang.t(message)));
         }
     }
@@ -574,7 +581,12 @@ mod tests {
         assert_eq!(odd.label, "Unknown state");
         let gone = RabbitState::of(Lang::French, Err(NabdError::NotRunning));
         assert!(!gone.known && !gone.asleep);
-        assert_eq!(gone.label, "Nabd ne fonctionne pas.");
+        assert_eq!(gone.label, Lang::French.t(crate::app::NOT_RUNNING));
+        assert!(
+            gone.label.starts_with("Le lapin ne répond pas."),
+            "{}",
+            gone.label
+        );
     }
 
     #[tokio::test]

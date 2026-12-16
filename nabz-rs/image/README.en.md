@@ -14,7 +14,7 @@
 - the latest kernel of the Raspberry Pi repository on the build day: the headers
   meta-package, which `install.sh` installs, pulls it in; DietPi's kernel stays installed,
   with its drivers built too;
-- Bluetooth prepared for the phone welcome (`activer-bluetooth.sh --image`): nothing to run
+- Bluetooth prepared for Welcome home (`activer-bluetooth.sh --image`): nothing to run
   after flashing, its switch on the Services page still needs turning on;
 - Wi-Fi by nabz-wifi and NetworkManager: access point `Nabaztag-<nnn>` and portal on the
   first boot (see "Wi-Fi" below);
@@ -341,7 +341,7 @@ What neither the build nor qemu can see, to check on a rabbit before publishing 
 4. if the first boot installs a kernel, a single rebuild of the drivers
    (`/var/lib/nabz/pilotes`), then, after rebooting, `lsmod` shows wm8960, tagtagtag-ears and
    the reader's driver;
-5. sound, ears, LEDs, NFC reader, phone welcome (Bluetooth under kernel 6.18).
+5. sound, ears, LEDs, NFC reader, Welcome home (Bluetooth under kernel 6.18).
 
 ## Limits
 

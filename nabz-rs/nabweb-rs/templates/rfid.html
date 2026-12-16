@@ -73,7 +73,7 @@
         <div class="setting">
           <div>
             <label for="tag-name">{{ page.lang.t("Name (optional)") }}</label>
-            <p class="note">{{ page.lang.t("To find the tag again later, for example \"blue key ring, hall drawer\". Only kept if you press Remember on the rabbit.") }}</p>
+            <p class="note">{{ page.lang.t("To find the tag again later, for example “blue key ring, hall drawer”. Only kept if you press Remember on the rabbit.") }}</p>
           </div>
           <div class="field">
             <input type="text" id="tag-name" name="name" maxlength="{{ max_name }}" autocomplete="off" class="grow">
@@ -108,7 +108,7 @@
         <p class="alert bad" data-message="remember-error" hidden></p>
       </div>
       <div class="form-actions">
-        <button type="button" class="btn danger" data-tag-forget hidden>{{ page.lang.t("Forget") }}</button>
+        <button type="button" class="btn danger" data-tag-forget data-confirm="{{ page.lang.t("Forget this tag?") }}" hidden>{{ page.lang.t("Forget") }}</button>
         <button type="button" class="btn" data-tag-remember hidden>{{ page.lang.t("Remember on the rabbit") }}</button>
         <button type="button" class="btn primary" data-tag-write hidden>{{ page.lang.t("Write tag") }}</button>
       </div>

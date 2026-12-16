@@ -1,10 +1,10 @@
 **English** · [Français](../accueil.md)
 
-# Welcome by phone
+# Welcome home
 
 The rabbit notices that someone of the house is back from their phone, over Bluetooth, and
 greets them: a gesture of the ears and lights, a sound, or a choreography chosen for each person,
-followed if wanted by a phrase said with the voice of the message server ("Te revoilà, Léa !").
+followed if wanted by a phrase said with the voice of the message server (“Te revoilà, Léa !”).
 It can also go to sleep when everyone is away and wake up at the first return.
 
 [Back to contents](README.md)
@@ -24,7 +24,7 @@ It can also go to sleep when everyone is away and wake up at the first return.
 ## How it works
 
 The rabbit regularly asks each phone of the row whether it is in range: it asks for its name
-over classic Bluetooth (a "Remote Name Request"), as a device does to know whom it talks to. A
+over classic Bluetooth (a “Remote Name Request”), as a device does to know whom it talks to. A
 phone in range answers, even **without pairing** and without anyone touching it (an iPhone
 answers in 0.2 to 1.3 s, measured on the rabbit). **Only the answer counts**: the name the phone
 gives (often the full name of its owner) is never kept, logged or shown.
@@ -110,17 +110,19 @@ rabbit's first question, never visible (`ISCAN`) nor connectable (`PSCAN`).
 
 ## Setting the welcome
 
-In the web interface, **Services** page, **House** category, **Welcome by phone** row:
+In the web interface, **Services** page, **House** category, **Welcome home** row. The switch of
+the row (**Greet the people of the house**) saves itself: no phone is asked anything while it is
+off, nor while the list is empty. Only this switch and the **Turn Welcome home on** button turn
+it on or off: the **Save** button of the settings never does (a tab left open cannot turn off
+what another one turned on).
 
-- **Greet the people of the house**: no phone is asked anything until this box is checked, nor
-  while the list is empty;
-- **Greeted after an absence of at least**: 5 to 1440 minutes;
-- **Quiet hours**: no greeting between these two times (equal: no quiet hours);
-- **Sleep while everyone is away** (unchecked by default): see below.
+### Adding a phone
 
-The **Save** button applies these settings. For each person (6 at most), fill in a **First
-name** (1 to 40 characters, no invisible character; the only name the rabbit knows), the
-**Bluetooth address** of their phone and the **Greeting**, then click **Add**:
+Under **Add a phone**, for each person (6 at most):
+
+- **First name**: 1 to 40 characters, no invisible character; the only name the rabbit knows;
+- **Bluetooth address of the phone** (see [below](#where-to-find-the-bluetooth-address));
+- **Greeting**:
 
 | Greeting | What the rabbit does |
 |---|---|
@@ -130,30 +132,64 @@ name** (1 to 40 characters, no invisible character; the only name the rabbit kno
 | A wake-up sound (Clock) | A wake-up sound, with the ears and lights. |
 | Choreography: … | A choreography saved in the [Choreographies](choregraphies.md) page (deleted since: ears and lights). |
 
-The greeting is changed in the list, under each first name. **Remove** asks "Confirm?" at the
-first click.
+then click **Add**: it is saved at once, and the row confirms it (“Léa's phone added.”).
+**The first phone of an empty list turns the welcome on** if it was off (“Welcome home is now
+on.”). A refused entry keeps what was typed, and the message shows just above the **Add**
+button, with what to fix (a digit missing, a letter O instead of a zero, a first name taken, a
+phone already in the list under another first name…). If the list filled up meanwhile (6
+phones, added from another tab), the refusal shows at the top of the row.
+
+Each phone of the list shows its first name, its state, its address, its greeting (changed in the
+menu of the row, saved at once) and a **Remove** button. It asks “Remove Léa's phone?”; if the
+person has their own phrases, the window warns that they are removed too.
+
+The state is **At home**, **Away** or **Not known yet**, with when the phone was last seen, never
+more than 24 hours back; it does not update by itself: the **Refresh the states** button reloads
+the row. While the welcome is off, the state says **Welcome home is off**, and the row offers a
+**Turn Welcome home on** button under the list.
+
+### Checking that it works
+
+A phone in range becomes **At home** about a minute after it is added (the first state seen is
+never greeted). The first greeting comes the next time the person comes home after at least the
+set absence (30 minutes by default), outside the quiet hours: the rabbit notices the departure 2
+to 3 minutes after it, and greets about a minute after the return (see
+[How it works](#how-it-works)).
+
+### When to greet
+
+These settings are applied by the **Save** button just below them (**Reset** puts them back as
+saved):
+
+- **Greeted after an absence of at least**: 5 to 1440 minutes;
+- **Quiet hours**: no greeting between these two times (equal: no quiet hours);
+- **Sleep while everyone is away** (unchecked by default): see below.
 
 To have a phrase said after the greeting, see [Saying a phrase](#saying-a-phrase).
 
-The list shows the state of each phone (**At home**, **Away**, **Not known yet**) and when it was
-last seen, never more than 24 hours back. A problem of Bluetooth shows at the top of the row:
+### Bluetooth problems
+
+A Bluetooth problem shows at the top of the row, in plain words (restart the rabbit, ask for
+help); **Detail for help** gives the technical cause:
 
 | Problem | What to do |
 |---|---|
-| Bluetooth is not set up yet | Run `activer-bluetooth.sh` (above). |
-| The Bluetooth service refuses the questions | `nabz-bt` failed or was stopped: `systemctl status nabz-bt`, `nabzctl logs nabz-bt`. |
-| No right to reach `nabz-bt` | The rights of `/run/nabz-bt.sock` were changed (expected: root, group nabz, 0660). |
-| The Bluetooth service does not answer | A question did not end in time; if it lasts, restart `nabz-bt`. |
+| Bluetooth is not installed (no socket `/run/nabz-bt.sock`) | Run `activer-bluetooth.sh` ([above](#setting-up-bluetooth-once)). |
+| `nabz-bt` refuses the questions | `nabz-bt` failed or was stopped: `systemctl status nabz-bt`, `nabzctl logs nabz-bt`. |
+| No right to reach `/run/nabz-bt.sock` | The rights of the socket were changed (expected: root, group nabz, 0660). |
+| `nabz-bt` does not answer in time | A question did not end in time; if it happens again, restart `nabz-bt`. |
 | No Bluetooth controller (hci0) | Restart the rabbit after the setup; check `hciuart.service`. |
-| The controller does not answer as it should | Restart the rabbit; if it lasts, see the log of `nabz-bt`. |
+| The controller does not answer as it should | Restart the rabbit; if it happens again, see the log of `nabz-bt`. |
 
 ### Where to find the Bluetooth address
 
-Six pairs of hexadecimal digits separated by colons, such as `00:11:22:33:44:55` (lower case and
-dashes are accepted).
+Twelve digits or letters from A to F, such as `00:11:22:33:44:55`. Copy it as the phone shows it:
+lower or upper case, separated by colons, dashes, dots or spaces, or not separated at all
+(`001122334455`); the row puts it back as `00:11:22:33:44:55`. The invisible characters a copy
+and paste sometimes adds are ignored; an address made only of zeros or of F belongs to no phone.
 
 - **iPhone**: Settings → General → About → **Bluetooth**.
-- **Android**: Settings → About phone → **Status** (or "Hardware information") → Bluetooth
+- **Android**: Settings → About phone → **Status** (or “Hardware information”) → Bluetooth
   address.
 
 It is the **classic**, fixed address of the phone: the one the rabbit asks. The phone's
@@ -168,12 +204,12 @@ the row is greyed out. In the section **Phrases of the welcome**:
 - **Say a phrase when greeting**, one box per person (unticked by default);
 - the **phrases of the person** (10 at most), under their box once ticked;
 - the **Phrases for everyone** (10 at most), said to every person whose box is ticked. Three are
-  offered at first: "Bonjour {prénom} !", "Te revoilà, {prénom} !", "Contente de te revoir,
-  {prénom}." (the voice speaks French); they can be removed.
+  offered at first: “Bonjour {prénom} !”, “Te revoilà, {prénom} !”, “Contente de te revoir,
+  {prénom}.” (the voice speaks French); they can be deleted.
 
 A phrase has 1 to 120 characters, on one line; `{prénom}` in it is replaced by the first name of
 the person (5 times at most, so that the phrase stays within what the server accepts). **Add**
-and **Remove** apply at once.
+and **Delete** (after the window “Delete this phrase?”) apply at once.
 
 At each return, the rabbit draws at random one of the phrases of the person and of the phrases
 for everyone **whose voice is ready**, never the same twice in a row (unless there is only one).
@@ -185,20 +221,20 @@ server, one phrase at a time and at most 10 an hour and 30 a day, for the voice 
 each person whose box is ticked (a phrase for everyone makes one voice per person), and keeps it
 on the SD card. It only does so when the phrases, the boxes or the first names change: 3 people
 with the 3 phrases offered make 9 voices, ready in about an hour. Under the box of each person,
-the row tells how far it is ("3 phrases ready out of 5"). A phrase removed, a box unticked or a
+the row tells how far it is (“3 phrases ready out of 5”). A phrase deleted, a box unticked or a
 phone removed: its voices are deleted at the next cleaning. The voices do not go into the
 backups: the rabbit makes them again after a restoration.
 
 ## Sleeping while everyone is away
 
-With this option, when the last phone leaves, the rabbit goes to sleep, as with "go to sleep" by
+With this option, when the last phone leaves, the rabbit goes to sleep, as with “go to sleep” by
 voice: through the override of the Clock. While everyone is away, the sleep is set again if the
 Clock lifted it (its schedule agreed at bedtime, then its wake-up in the morning), never over
-somebody else's override; a wake-up or a sleep by hand (button, voice, tag) ends it. A "go to
-sleep" of someone (voice, tag, nabzctl, Home Assistant) already in force when everyone leaves
+somebody else's override; a wake-up or a sleep by hand (button, voice, tag) ends it. A “go to
+sleep” of someone (voice, tag, nabzctl, Home Assistant) already in force when everyone leaves
 stays theirs: the welcome does not take it over, never lifts it (neither at the return nor when
 the option is turned off), and greets nobody while the rabbit sleeps on that order. Limit: a
-"go to sleep" said while the welcome already keeps the rabbit asleep writes the same override;
+“go to sleep” said while the welcome already keeps the rabbit asleep writes the same override;
 nabz cannot tell it from its own, and lifts it at the first return. In the
 morning, the Clock may wake the rabbit, with its wake-up sound if set, before the next question
 puts it back to sleep: up to a minute.
@@ -210,7 +246,7 @@ puts it back to sleep at the next departure. A return during quiet hours (or bef
 synchronised) leaves the rabbit asleep until they end: the wake-up is owed, then done. Waking up
 may take up to a minute (the Clock looks every minute).
 
-"Everyone is away" means: nobody at home and at least one phone away; a phone still unknown (not
+“Everyone is away” means: nobody at home and at least one phone away; a phone still unknown (not
 asked yet, or whose questions fail) holds the house back 10 minutes at most. Removing the last
 phone at home from the row counts as a departure too. Turning the option or the welcome off, or
 removing the phones, lifts the override set by the welcome (never somebody else's). What the
@@ -251,7 +287,7 @@ The comings and goings of a household must not become a history of its habits.
   home answers by itself, on the radio: a listener who also hears the phones knows who is in,
   welcome or not. The constant rhythm only protects from the first.
 - **Presence is a hint**, never an authentication: a Bluetooth address can be read and imitated.
-  Someone who knows the address of a phone could make it "come home" (a greeting, a wake-up).
+  Someone who knows the address of a phone could make it “come home” (a greeting, a wake-up).
   Do not use the welcome for anything else.
 
 ## Security
@@ -262,7 +298,7 @@ The comings and goings of a household must not become a history of its habits.
   `CAP_NET_ADMIN`); the daemon itself only keeps `CAP_NET_RAW` (talking to the chip), under a
   dynamic user, the system read-only, neither IP network nor PostgreSQL. If it finds the
   controller off after it worked, it stops: the next question starts it again after powering on.
-  If it was off from the start (no chip yet), it answers "no controller" and tries a new power
+  If it was off from the start (no chip yet), it answers “no controller” and tries a new power
   on every 5 minutes at most, within the start limit of systemd.
 - Only `nabz` may talk to it (socket `/run/nabz-bt.sock`, group `nabz`, 0660); it strictly
   checks each address, makes one call at a time, and does not call a phone for a client already
@@ -274,8 +310,8 @@ The comings and goings of a household must not become a history of its habits.
 
 ## Undoing
 
-Unchecking **Greet** in the row is enough to ask nothing any more (and empties the states). To
-turn Bluetooth off as before, as root:
+Turning off the switch of the row (**Greet the people of the house**) is enough to ask nothing any
+more (and empties the states). To turn Bluetooth off as before, as root:
 
 ```sh
 systemctl disable --now nabz-bt.socket hciuart.service

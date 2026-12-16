@@ -1,4 +1,4 @@
-//! The card of the welcome by phone (new in nabz; `presence` in the code,
+//! The Welcome home card (new in nabz; `presence` in the code,
 //! `nabpresenced` for its tables, as the services of pynab): the phones
 //! whose return the rabbit greets (nabz-rs/src/presence, and the daemon
 //! nabz-bt), the absence that makes a return worth a greeting, the quiet
@@ -13,6 +13,17 @@
 //!
 //! The card only knows the first name typed here: never the name a phone
 //! gives over Bluetooth, which nabz-bt drops.
+//!
+//! Its name for the person is « Accueil au retour à la maison » (Welcome
+//! home). The first phone added to an empty list turns the welcome on (the
+//! migration keeps it off by default: nothing is asked of a phone before
+//! someone adds one). Only the switch of the row (action `switch`) and the
+//! button of the card (action `enable`) change `enabled`: the settings form
+//! never does, so that a tab left open cannot turn off what another one
+//! turned on. After an action, the card says what happened next to the form
+//! concerned, in one element `data-card-message` ([`CardMessage`]) that
+//! nabz.js scrolls to and focuses; a refused addition gives back what was
+//! typed.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -23,7 +34,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
 use nabpresence::Address;
-use nabpresence::address::TEXT_LENGTH;
+use nabpresence::address::{TYPED_MAX_LENGTH, Typo};
 use nabpresence::settings::{
     DAY_MINUTES, Greeting, MAX_ABSENCE, MAX_NAME, MAX_PHONES, MAX_PHRASE, MAX_PHRASES, MIN_ABSENCE,
     valid_name, valid_phrase,
@@ -57,6 +68,10 @@ pub struct Phone {
     /// How many of its phrases (its own and those for everyone, with its
     /// first name) have their voice ready, translated.
     ready: String,
+    /// The question of the dialog of its Remove button, with its first name.
+    remove_question: String,
+    /// What the dialog adds: its own phrases go with it (empty: it has none).
+    remove_note: String,
 }
 
 /// A phrase of the welcome, as written in the card (with `{prénom}`).
@@ -68,19 +83,112 @@ pub struct Phrase {
 /// A choice of the greeting list: (key, label).
 type Choice = (String, String);
 
+/// A problem of Bluetooth, translated: what to do, in everyday words, and
+/// the technical detail for whoever helps (empty: none).
+pub struct ProblemText {
+    text: String,
+    detail: String,
+}
+
+/// What was typed in a refused addition, given back to its fields.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Typed {
+    name: String,
+    address: String,
+    greeting: String,
+}
+
+/// Where the card says the outcome of an action: next to the form it
+/// concerns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// The top of the card: an action of no particular form.
+    Top,
+    /// Under the list of the phones: a phone added or removed, the welcome
+    /// turned on.
+    Phones,
+    /// Just above the button of the addition: its refusal.
+    Add,
+    /// Just above the button of the settings: their refusal.
+    Settings,
+    /// Under the title of the phrases.
+    Phrases,
+}
+
+/// The tone of a message of the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AlertKind {
+    Ok,
+    Bad,
+}
+
+impl AlertKind {
+    /// The class of its `.alert`.
+    fn class(self) -> &'static str {
+        match self {
+            AlertKind::Ok => "ok",
+            AlertKind::Bad => "bad",
+        }
+    }
+
+    /// Its role: a refusal is announced at once, a confirmation politely.
+    fn role(self) -> &'static str {
+        match self {
+            AlertKind::Ok => "status",
+            AlertKind::Bad => "alert",
+        }
+    }
+}
+
+/// What the card says after an action (templates/nabpresenced/message.html,
+/// the element `data-card-message`): one at most.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CardMessage {
+    place: Place,
+    kind: AlertKind,
+    text: String,
+}
+
+/// A field of the addition, marked invalid after its refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Name,
+    Address,
+    Greeting,
+}
+
+/// What the card shows after an action.
+#[derive(Debug, Default)]
+struct Notices {
+    message: Option<CardMessage>,
+    /// What was typed in the refused addition.
+    typed: Typed,
+    /// The field of the refused addition.
+    invalid: Option<Field>,
+}
+
+impl Notices {
+    /// `field` is the one the refused addition is about.
+    fn invalid(&self, field: Field) -> bool {
+        self.invalid == Some(field)
+    }
+}
+
 #[derive(Template)]
 #[template(path = "nabpresenced/settings.html")]
 struct Card {
     lang: Lang,
     csrf_token: String,
-    error: Option<String>,
+    notices: Notices,
     enabled: bool,
     absence_minutes: i32,
+    /// When the first greeting comes, with the absence of the settings.
+    first_greeting: String,
     quiet_start: String,
     quiet_end: String,
     sleep_when_away: bool,
-    /// The problem of Bluetooth, translated (empty: none).
-    problem: String,
+    /// The problem of Bluetooth, shown only while the welcome is on.
+    problem: Option<ProblemText>,
     phones: Vec<Phone>,
     greetings: Vec<Choice>,
     full: bool,
@@ -95,6 +203,21 @@ struct Card {
     max_address: usize,
     min_absence: i32,
     max_absence: i32,
+}
+
+impl Card {
+    /// The message of the card if it goes at `place`. A full list has no
+    /// form of addition: the refusal of one (another tab added the last
+    /// phone meanwhile) goes to the top of the card.
+    fn message_at(&self, place: Place) -> Option<&CardMessage> {
+        let message = self.notices.message.as_ref()?;
+        let shown = if self.full && message.place == Place::Add {
+            Place::Top
+        } else {
+            message.place
+        };
+        (shown == place).then_some(message)
+    }
 }
 
 /// `HH:MM` of minutes since midnight.
@@ -114,38 +237,77 @@ fn parse_clock_time(text: &str) -> Option<i32> {
     (hours < 24 && minutes < 60 && total < i32::from(DAY_MINUTES)).then_some(total)
 }
 
-/// An address typed in the card: spaces around, lower case and `-` are
-/// accepted (Android shows `aa:bb:…`, some write `AA-BB-…`); kept in the
-/// upper case form, the only one of the table.
-fn normalized_address(text: &str) -> Option<String> {
-    let text = text.trim().to_ascii_uppercase().replace('-', ":");
-    text.parse::<Address>()
-        .ok()
+/// An address typed in the card ([`Address::from_typed`]: spaces, dots,
+/// dashes, no separator, lower case), kept in the written form, the only
+/// one of the table (`AA:BB:CC:DD:EE:FF`).
+fn typed_address(text: &str) -> Result<String, Refusal> {
+    Address::from_typed(text)
         .map(|address| address.to_string())
+        .map_err(Refusal::Address)
 }
 
-/// The problem written by nabz, translated (empty: none); an unknown key
+/// The problem the card shows: the one written by nabz, only while the
+/// welcome is on (off, nabz does not look for the phones).
+fn shown_problem(lang: Lang, enabled: bool, key: &str) -> Option<ProblemText> {
+    if enabled {
+        problem_text(lang, key)
+    } else {
+        None
+    }
+}
+
+/// The problem written by nabz, translated (None: none); an unknown key
 /// (from another nabz) as it is.
-fn problem_text(lang: Lang, key: &str) -> String {
+fn problem_text(lang: Lang, key: &str) -> Option<ProblemText> {
     let Some(problem) = Problem::from_key(key) else {
-        return key.to_owned();
+        return Some(ProblemText {
+            text: key.to_owned(),
+            detail: String::new(),
+        });
     };
-    let msgid = match problem {
-        Problem::None => return String::new(),
-        Problem::NotSetUp => {
-            "Bluetooth is not set up on this rabbit yet: run activer-bluetooth.sh once (see the help below)."
-        }
-        Problem::ServiceDown => {
-            "The Bluetooth service of the rabbit (nabz-bt) refuses the questions: it failed or was stopped (systemctl status nabz-bt)."
-        }
-        Problem::NoAccess => "The service of the welcome by phone may not reach nabz-bt.",
-        Problem::NoAnswer => "The Bluetooth service of the rabbit does not answer.",
-        Problem::NoController => {
-            "The rabbit has no Bluetooth controller (hci0): restart the rabbit after setting Bluetooth up."
-        }
-        Problem::Controller => "The Bluetooth controller does not answer as it should.",
+    // What to do first, for anyone; then the cause, for whoever helps.
+    const RESTART: &str = "The Bluetooth of the rabbit does not start. Restart the rabbit (System page). If it happens again, ask the person who installed the rabbit for help.";
+    let (text, detail) = match problem {
+        Problem::None => return None,
+        Problem::NotSetUp => (
+            "The Bluetooth of the rabbit is not installed. Ask the person who installed the rabbit for help: it is done once, on the rabbit itself.",
+            "No socket /run/nabz-bt.sock: Bluetooth is not set up. On a rabbit installed from the nabz image it is done already; under DietPi, run once as root /opt/nabz/share/nabz-bt/activer-bluetooth.sh, then restart (documentation, Welcome home).",
+        ),
+        Problem::ServiceDown => (
+            RESTART,
+            "The Bluetooth daemon nabz-bt refuses the questions: it failed or was stopped (systemctl status nabz-bt, nabzctl logs nabz-bt).",
+        ),
+        Problem::NoAccess => (
+            RESTART,
+            "nabz may not reach /run/nabz-bt.sock (expected: owner root, group nabz, mode 0660).",
+        ),
+        Problem::NoAnswer => (
+            "The Bluetooth of the rabbit does not answer for now. Wait a few minutes; if it happens again, restart the rabbit (System page).",
+            "nabz-bt did not answer a question in time; if it happens again, restart nabz-bt.",
+        ),
+        Problem::NoController => (
+            RESTART,
+            "No Bluetooth controller (hci0): the rabbit was not restarted since Bluetooth was set up, or hciuart.service failed.",
+        ),
+        Problem::Controller => (
+            RESTART,
+            "The Bluetooth controller (hci0) does not answer as it should: see the log of nabz-bt.",
+        ),
     };
-    lang.t(msgid).to_owned()
+    Some(ProblemText {
+        text: lang.t(text).to_owned(),
+        detail: lang.t(detail).to_owned(),
+    })
+}
+
+/// When the first greeting comes, once a phone is added: never for the
+/// first state nabz sees (docs/accueil.md), so at the next return after
+/// `absence_minutes` away.
+fn first_greeting(lang: Lang, absence_minutes: i32) -> String {
+    interpolate(
+        lang.t("The first greeting comes the next time the person comes home after at least %(minutes)s minutes away, outside the quiet hours."),
+        &[("minutes", absence_minutes.to_string().as_str())],
+    )
 }
 
 /// The label of a greeting of the list.
@@ -174,7 +336,7 @@ async fn greetings(app: &App, lang: Lang) -> Vec<Choice> {
             );
             (Greeting::Choreography(name).key(), label)
         })),
-        Err(error) => tracing::warn!(%error, "choreographies not listed for the welcome by phone"),
+        Err(error) => tracing::warn!(%error, "choreographies not listed for Welcome home"),
     }
     choices
 }
@@ -205,6 +367,15 @@ async fn phones(
         let key: String = row.try_get(4)?;
         let seconds: Option<i64> = row.try_get(5)?;
         let own = phrases.own.remove(&id).unwrap_or_default();
+        let remove_question = interpolate(
+            lang.t("Remove %(name)s's phone?"),
+            &[("name", name.as_str())],
+        );
+        let remove_note = if own.is_empty() {
+            String::new()
+        } else {
+            lang.t("Their own phrases will be removed too.").to_owned()
+        };
         let texts: Vec<String> = own
             .iter()
             .chain(&phrases.general)
@@ -219,6 +390,8 @@ async fn phones(
         phones.push(Phone {
             id,
             ready: ready_text(lang, &texts, voices),
+            remove_question,
+            remove_note,
             name,
             speak: row.try_get(6)?,
             phrases: own,
@@ -290,7 +463,7 @@ async fn phrases(db: &Client) -> Result<Phrases, AppError> {
     Ok(phrases)
 }
 
-async fn render(app: &App, session: &Session, error: Option<String>) -> Result<Response, AppError> {
+async fn render(app: &App, session: &Session, notices: Notices) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let row = db
         .query_one(
@@ -305,6 +478,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     let phones = phones(&db, card.lang, &mut phrases, &voices).await?;
     let enabled: bool = row.try_get(0)?;
     let problem: String = row.try_get(5)?;
+    let absence_minutes: i32 = row.try_get(1)?;
     html(
         &Card {
             full: phones.len() >= MAX_PHONES,
@@ -314,22 +488,19 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             max_phrases: MAX_PHRASES,
             max_phrase: MAX_PHRASE,
             placeholder: PLACEHOLDER,
-            problem: if enabled {
-                problem_text(card.lang, &problem)
-            } else {
-                String::new()
-            },
+            problem: shown_problem(card.lang, enabled, &problem),
             lang: card.lang,
             csrf_token: card.csrf_token,
-            error,
+            notices,
             enabled,
-            absence_minutes: row.try_get(1)?,
+            first_greeting: first_greeting(card.lang, absence_minutes),
+            absence_minutes,
             quiet_start: clock_time(row.try_get(2)?),
             quiet_end: clock_time(row.try_get(3)?),
             sleep_when_away: row.try_get(4)?,
             phones,
             max_name: MAX_NAME,
-            max_address: TEXT_LENGTH,
+            max_address: TYPED_MAX_LENGTH,
             min_absence: MIN_ABSENCE,
             max_absence: MAX_ABSENCE,
         },
@@ -341,17 +512,65 @@ pub async fn settings(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
-    render(&app, &session, None).await
+    render(&app, &session, Notices::default()).await
+}
+
+/// An action of the card (the field `action` of its forms).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    /// The settings: absence, quiet hours, sleep while away.
+    Settings,
+    /// The switch of the row: on or off.
+    Switch,
+    Add,
+    Greeting,
+    Remove,
+    /// The button of the card that turns the welcome on.
+    Enable,
+    Speak,
+    AddPhrase,
+    RemovePhrase,
+}
+
+impl Action {
+    fn of(text: &str) -> Option<Action> {
+        Some(match text {
+            "settings" => Action::Settings,
+            "switch" => Action::Switch,
+            "add" => Action::Add,
+            "greeting" => Action::Greeting,
+            "remove" => Action::Remove,
+            "enable" => Action::Enable,
+            "speak" => Action::Speak,
+            "add_phrase" => Action::AddPhrase,
+            "remove_phrase" => Action::RemovePhrase,
+            _ => return None,
+        })
+    }
+
+    /// Where the card says its outcome (None: an unknown action).
+    fn place(action: Option<Action>, refused: bool) -> Place {
+        match action {
+            Some(Action::Speak | Action::AddPhrase | Action::RemovePhrase) => Place::Phrases,
+            Some(Action::Add) if refused => Place::Add,
+            Some(Action::Settings) if refused => Place::Settings,
+            _ if refused => Place::Top,
+            _ => Place::Phones,
+        }
+    }
 }
 
 /// Why the card refused an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Refusal {
     Name,
-    Address,
+    Address(Typo),
     Greeting,
     Full,
-    Taken,
+    /// Another phone has this first name.
+    NameTaken,
+    /// This phone is in the list already, under this first name.
+    AddressTaken(String),
     Phrase,
     PhrasesFull,
     Absence,
@@ -361,7 +580,7 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn message(self, lang: Lang) -> String {
+    fn message(&self, lang: Lang) -> String {
         let counted = |msgid: &str, count: usize| {
             interpolate(lang.t(msgid), &[("count", count.to_string().as_str())])
         };
@@ -370,14 +589,33 @@ impl Refusal {
                 "A first name has 1 to %(count)s characters, on one line, without invisible characters.",
                 MAX_NAME,
             ),
-            Refusal::Address => lang
-                .t("A Bluetooth address is six pairs of hexadecimal digits separated by colons, such as 00:11:22:33:44:55.")
+            Refusal::Address(Typo::Digits(count)) => interpolate(
+                lang.ngettext(
+                    "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55.",
+                    "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55.",
+                    u64::try_from(*count).unwrap_or(u64::MAX),
+                ),
+                &[("count", count.to_string().as_str())],
+            ),
+            Refusal::Address(Typo::Character(character)) => interpolate(
+                lang.t("An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:11:22:33:44:55."),
+                &[("character", shown_character(*character).as_str())],
+            ),
+            Refusal::Address(Typo::Shape) => lang
+                .t("This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:11:22:33:44:55.")
+                .to_owned(),
+            Refusal::Address(Typo::NotADevice) => lang
+                .t("This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:11:22:33:44:55.")
                 .to_owned(),
             Refusal::Greeting => lang.t("Unknown greeting.").to_owned(),
             Refusal::Full => counted("%(count)s phones at most.", MAX_PHONES),
-            Refusal::Taken => lang
-                .t("This first name or address is already in the list.")
+            Refusal::NameTaken => lang
+                .t("Another phone has this first name. Choose another one, for example with the initial of the last name.")
                 .to_owned(),
+            Refusal::AddressTaken(name) => interpolate(
+                lang.t("This phone is already in the list: it is %(name)s's."),
+                &[("name", name.as_str())],
+            ),
             Refusal::Phrase => interpolate(
                 lang.t("A phrase has 1 to %(count)s characters, on one line, without invisible characters, and at most %(placeholders)s times %(placeholder)s."),
                 &[
@@ -401,12 +639,71 @@ impl Refusal {
             Refusal::UnknownAction => lang.t("Unknown action").to_owned(),
         }
     }
+
+    /// The field of the addition it concerns, marked invalid (None: none in
+    /// particular).
+    fn field(&self) -> Option<Field> {
+        match self {
+            Refusal::Name | Refusal::NameTaken => Some(Field::Name),
+            Refusal::Address(_) | Refusal::AddressTaken(_) => Some(Field::Address),
+            Refusal::Greeting => Some(Field::Greeting),
+            _ => None,
+        }
+    }
 }
 
-/// The settings of the form (action `settings`), checked.
+/// A refused character as the message shows it: a control character has no
+/// glyph, so its code (`U+0001`); any other as it is.
+fn shown_character(character: char) -> String {
+    if character.is_control() {
+        format!("U+{:04X}", u32::from(character))
+    } else {
+        character.to_string()
+    }
+}
+
+/// What an action did, for the confirmation of the card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Done {
+    /// Saved, nothing to say (the card shows it).
+    Saved,
+    /// A phone added; `turned_on`: the first one, which turned the welcome on.
+    Added { name: String, turned_on: bool },
+    /// A phone removed, with its first name.
+    Removed(String),
+    /// The welcome turned on by the button of the card.
+    TurnedOn,
+    /// A phrase of the welcome added.
+    PhraseAdded,
+    /// A phrase of the welcome deleted.
+    PhraseDeleted,
+}
+
+impl Done {
+    fn confirmation(&self, lang: Lang) -> Option<String> {
+        let named = |msgid: &str, name: &str| interpolate(lang.t(msgid), &[("name", name)]);
+        match self {
+            Done::Saved => None,
+            Done::Added { name, turned_on } => {
+                let added = named("%(name)s's phone added.", name);
+                Some(if *turned_on {
+                    format!("{added} {}", lang.t("Welcome home is now on."))
+                } else {
+                    added
+                })
+            }
+            Done::Removed(name) => Some(named("%(name)s's phone removed.", name)),
+            Done::TurnedOn => Some(lang.t("Welcome home is on.").to_owned()),
+            Done::PhraseAdded => Some(lang.t("Phrase added.").to_owned()),
+            Done::PhraseDeleted => Some(lang.t("Phrase deleted.").to_owned()),
+        }
+    }
+}
+
+/// The settings of the form (action `settings`), checked; never `enabled`
+/// (the switch of the row, action `switch`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CardSettings {
-    enabled: bool,
     absence_minutes: i32,
     quiet_start: i32,
     quiet_end: i32,
@@ -420,7 +717,6 @@ fn checked_settings(field: impl Fn(&str) -> String) -> Result<CardSettings, Refu
         .filter(|minutes| (MIN_ABSENCE..=MAX_ABSENCE).contains(minutes))
         .ok_or(Refusal::Absence)?;
     Ok(CardSettings {
-        enabled: field("enabled") == "on",
         absence_minutes,
         quiet_start: parse_clock_time(&field("quiet_start")).ok_or(Refusal::Time)?,
         quiet_end: parse_clock_time(&field("quiet_end")).ok_or(Refusal::Time)?,
@@ -500,13 +796,17 @@ async fn add_phrase(
 
 /// Adds a phone, at most [`MAX_PHONES`]: the count and the insertion in one
 /// transaction, the table locked against another addition meanwhile (a
-/// connection of its own: the shared one may serve another request).
+/// connection of its own: the shared one may serve another request). The
+/// first phone of an empty list turns the welcome on: whoever adds a phone
+/// wants it greeted. A first name or an address already in the list is
+/// refused, the address first (the phone is there already, under its first
+/// name).
 async fn add_phone(
     app: &App,
     name: &str,
     address: &str,
     greeting: &str,
-) -> Result<Result<(), Refusal>, AppError> {
+) -> Result<Result<Done, Refusal>, AppError> {
     let mut db = app.db.dedicated().await?;
     let transaction = db.transaction().await?;
     transaction
@@ -519,39 +819,59 @@ async fn add_phone(
     if usize::try_from(count).is_ok_and(|count| count >= MAX_PHONES) {
         return Ok(Err(Refusal::Full));
     }
-    let added = transaction
+    // The columns are UNIQUE: the table locked, nothing else adds one.
+    let taken = transaction
+        .query_opt(
+            "SELECT name, address = $2 FROM nabpresenced_phone WHERE name = $1 OR address = $2 \
+             ORDER BY address = $2 DESC LIMIT 1",
+            &[&name, &address],
+        )
+        .await?;
+    if let Some(row) = taken {
+        return Ok(Err(if row.try_get(1)? {
+            Refusal::AddressTaken(row.try_get(0)?)
+        } else {
+            Refusal::NameTaken
+        }));
+    }
+    transaction
         .execute(
-            "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3) \
-             ON CONFLICT DO NOTHING",
+            "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3)",
             &[&name, &address, &greeting],
         )
         .await?;
+    let turned_on = count == 0 && transaction.execute(TURN_ON, &[]).await? == 1;
     transaction.commit().await?;
-    Ok(if added == 0 {
-        Err(Refusal::Taken)
-    } else {
-        Ok(())
-    })
+    Ok(Ok(Done::Added {
+        name: name.to_owned(),
+        turned_on,
+    }))
 }
 
-/// Applies the action of the form.
+/// Turns the welcome on; one row changed if it was off.
+const TURN_ON: &str = "UPDATE nabpresenced_config SET enabled = true WHERE id = 1 AND NOT enabled";
+
+/// Applies the action of the form (None: unknown).
 async fn apply_action(
     app: &App,
     db: &Client,
+    action: Option<Action>,
     form: &HashMap<String, String>,
-) -> Result<Result<(), Refusal>, AppError> {
+) -> Result<Result<Done, Refusal>, AppError> {
     let field = |name: &str| form.get(name).map_or("", |value| value.trim()).to_owned();
-    match field("action").as_str() {
-        "settings" => {
+    let Some(action) = action else {
+        return Ok(Err(Refusal::UnknownAction));
+    };
+    match action {
+        Action::Settings => {
             let settings = match checked_settings(field) {
                 Ok(settings) => settings,
                 Err(refusal) => return Ok(Err(refusal)),
             };
             db.execute(
-                "UPDATE nabpresenced_config SET enabled = $1, absence_minutes = $2, \
-                 quiet_start = $3, quiet_end = $4, sleep_when_away = $5 WHERE id = 1",
+                "UPDATE nabpresenced_config SET absence_minutes = $1, \
+                 quiet_start = $2, quiet_end = $3, sleep_when_away = $4 WHERE id = 1",
                 &[
-                    &settings.enabled,
                     &settings.absence_minutes,
                     &settings.quiet_start,
                     &settings.quiet_end,
@@ -559,18 +879,28 @@ async fn apply_action(
                 ],
             )
             .await?;
-            if !settings.enabled {
+        }
+        Action::Switch => {
+            // As a browser sends a checkbox: "on", or absent.
+            let enabled = field("enabled") == "on";
+            db.execute(
+                "UPDATE nabpresenced_config SET enabled = $1 WHERE id = 1",
+                &[&enabled],
+            )
+            .await?;
+            if !enabled {
                 // Nothing is kept of a welcome turned off.
                 db.execute(FORGET, &[]).await?;
             }
         }
-        "add" => {
+        Action::Add => {
             let name = field("name");
             if !valid_name(&name) {
                 return Ok(Err(Refusal::Name));
             }
-            let Some(address) = normalized_address(&field("address")) else {
-                return Ok(Err(Refusal::Address));
+            let address = match typed_address(&field("address")) {
+                Ok(address) => address,
+                Err(refusal) => return Ok(Err(refusal)),
             };
             let greeting = match checked_greeting(app, &field("greeting")).await {
                 Ok(greeting) => greeting,
@@ -578,7 +908,7 @@ async fn apply_action(
             };
             return add_phone(app, &name, &address, &greeting).await;
         }
-        "greeting" => {
+        Action::Greeting => {
             let Ok(id) = field("id").parse::<i32>() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
@@ -592,16 +922,29 @@ async fn apply_action(
             )
             .await?;
         }
-        "remove" => {
+        Action::Remove => {
             let Ok(id) = field("id").parse::<i32>() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
             // Its phrases go with it (ON DELETE CASCADE); nabz removes their
-            // voices at its next cleaning.
-            db.execute("DELETE FROM nabpresenced_phone WHERE id = $1", &[&id])
+            // voices at its next cleaning. Already removed (another tab):
+            // nothing to confirm.
+            let removed = db
+                .query_opt(
+                    "DELETE FROM nabpresenced_phone WHERE id = $1 RETURNING name",
+                    &[&id],
+                )
                 .await?;
+            if let Some(row) = removed {
+                return Ok(Ok(Done::Removed(row.try_get(0)?)));
+            }
         }
-        "speak" => {
+        Action::Enable => {
+            // Already on (another tab): said the same way.
+            db.execute(TURN_ON, &[]).await?;
+            return Ok(Ok(Done::TurnedOn));
+        }
+        Action::Speak => {
             let Ok(id) = field("id").parse::<i32>() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
@@ -611,7 +954,7 @@ async fn apply_action(
             )
             .await?;
         }
-        "add_phrase" => {
+        Action::AddPhrase => {
             // Empty: a phrase for everyone.
             let phone = match field("phone").as_str() {
                 "" => None,
@@ -624,18 +967,70 @@ async fn apply_action(
                 Ok(text) => text,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            return add_phrase(app, phone, &text).await;
+            return Ok(add_phrase(app, phone, &text)
+                .await?
+                .map(|()| Done::PhraseAdded));
         }
-        "remove_phrase" => {
+        Action::RemovePhrase => {
             let Ok(id) = field("id").parse::<i32>() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
-            db.execute("DELETE FROM nabpresenced_phrase WHERE id = $1", &[&id])
-                .await?;
+            // Already removed (another tab): nothing to confirm.
+            if db
+                .execute("DELETE FROM nabpresenced_phrase WHERE id = $1", &[&id])
+                .await?
+                == 1
+            {
+                return Ok(Ok(Done::PhraseDeleted));
+            }
         }
-        _ => return Ok(Err(Refusal::UnknownAction)),
     }
-    Ok(Ok(()))
+    Ok(Ok(Done::Saved))
+}
+
+/// What the card says of the outcome of `action` ([`Action::place`]): a
+/// refusal next to its form (the addition keeps what was typed and marks
+/// its field), a confirmation next to the list.
+fn notices(
+    lang: Lang,
+    action: Option<Action>,
+    form: &HashMap<String, String>,
+    outcome: Result<Done, Refusal>,
+) -> Notices {
+    let refusal = match outcome {
+        Ok(done) => {
+            return Notices {
+                message: done.confirmation(lang).map(|text| CardMessage {
+                    place: Action::place(action, false),
+                    kind: AlertKind::Ok,
+                    text,
+                }),
+                ..Notices::default()
+            };
+        }
+        Err(refusal) => refusal,
+    };
+    let message = Some(CardMessage {
+        place: Action::place(action, true),
+        kind: AlertKind::Bad,
+        text: refusal.message(lang),
+    });
+    if action != Some(Action::Add) {
+        return Notices {
+            message,
+            ..Notices::default()
+        };
+    }
+    let field = |name: &str| form.get(name).cloned().unwrap_or_default();
+    Notices {
+        message,
+        typed: Typed {
+            name: field("name"),
+            address: field("address"),
+            greeting: field("greeting"),
+        },
+        invalid: refusal.field(),
+    }
 }
 
 pub async fn save(
@@ -645,14 +1040,14 @@ pub async fn save(
 ) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let lang = Lang::of_locale(&app.locale().await?);
-    let error = match apply_action(&app, &db, &form).await? {
-        Ok(()) => {
-            app.privileged.reload("nabpresenced").await;
-            None
-        }
-        Err(refusal) => Some(refusal.message(lang)),
-    };
-    render(&app, &session, error).await
+    let action = form
+        .get("action")
+        .and_then(|action| Action::of(action.trim()));
+    let outcome = apply_action(&app, &db, action, &form).await?;
+    if outcome.is_ok() {
+        app.privileged.reload("nabpresenced").await;
+    }
+    render(&app, &session, notices(lang, action, &form, outcome)).await
 }
 
 #[cfg(test)]
@@ -665,22 +1060,76 @@ mod tests {
             ("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:01"),
             (" aa:bb:cc:dd:ee:01 ", "AA:BB:CC:DD:EE:01"),
             ("00-11-22-33-44-55", "00:11:22:33:44:55"),
+            ("001122334455", "00:11:22:33:44:55"),
+            ("00 11 22 33 44 55", "00:11:22:33:44:55"),
+            ("0011.2233.4455", "00:11:22:33:44:55"),
+            ("00:11-22.33 44:55", "00:11:22:33:44:55"),
         ] {
-            assert_eq!(normalized_address(typed).as_deref(), Some(kept), "{typed}");
+            assert_eq!(typed_address(typed).as_deref(), Ok(kept), "{typed}");
         }
-        for refused in [
-            "",
-            "AA:BB:CC:DD:EE",
-            "AA:BB:CC:DD:EE:0G",
-            "AABBCCDDEE01",
-            "AA:BB:CC:DD:EE:01:02",
-            "00:00:00:00:00:00",
-            "FF:FF:FF:FF:FF:FF",
-            "AA:BB:CC:DD:EE:01'; DROP TABLE x; --",
-            "AA:BB:CC:DD:EE:0\u{1}",
+        for (refused, typo) in [
+            ("", Typo::Digits(0)),
+            ("AA:BB:CC:DD:EE", Typo::Digits(10)),
+            ("AA:BB:CC:DD:EE:01:02", Typo::Digits(14)),
+            ("AA:BB:CC:DD:EE:0G", Typo::Character('G')),
+            (
+                "AA:BB:CC:DD:EE:01'; DROP TABLE x; --",
+                Typo::Character('\''),
+            ),
+            ("AA:BB:CC:DD:EE:0\u{1}", Typo::Character('\u{1}')),
+            // Invisible format characters of a copy: ignored.
+            ("\u{200E}AA:BB:CC:DD:EE:0G", Typo::Character('G')),
+            ("A:ABB:CC:DD:EE:01", Typo::Shape),
+            ("00:00:00:00:00:00", Typo::NotADevice),
+            ("FF:FF:FF:FF:FF:FF", Typo::NotADevice),
         ] {
-            assert_eq!(normalized_address(refused), None, "{refused:?}");
+            assert_eq!(
+                typed_address(refused),
+                Err(Refusal::Address(typo)),
+                "{refused:?}"
+            );
         }
+        // Each refusal says what to do, with the made-up example.
+        let english = Lang::of_locale("en_US");
+        for typo in [
+            Typo::Digits(10),
+            Typo::Character('O'),
+            Typo::Shape,
+            Typo::NotADevice,
+        ] {
+            let message = Refusal::Address(typo).message(english);
+            assert!(message.contains("00:11:22:33:44:55"), "{message}");
+        }
+        assert!(
+            Refusal::Address(Typo::Digits(10))
+                .message(english)
+                .contains("10 digits")
+        );
+        assert!(
+            Refusal::Address(Typo::Character('O'))
+                .message(english)
+                .contains("“O”")
+        );
+        // A control character has no glyph: shown by its code.
+        let control = Refusal::Address(Typo::Character('\u{1}')).message(english);
+        assert!(
+            control.contains("“U+0001”") && !control.contains('\u{1}'),
+            "{control}"
+        );
+        assert_eq!(shown_character('\u{7F}'), "U+007F");
+        assert_eq!(shown_character('é'), "é");
+        assert_eq!(
+            typed_address("\u{200E}aa:bb:cc:dd:ee:01\u{FEFF}").as_deref(),
+            Ok("AA:BB:CC:DD:EE:01")
+        );
+        // All zeros: six pairs indeed, but no phone; said apart.
+        let zeros = Refusal::Address(Typo::NotADevice).message(english);
+        assert!(
+            zeros.contains("all zeros") && !zeros.contains("6 pairs"),
+            "{zeros}"
+        );
+        // The field of the card takes what the tolerant reading takes.
+        assert!("00 : 11 : 22 : 33 : 44 : 55".len() <= TYPED_MAX_LENGTH);
     }
 
     #[test]
@@ -708,7 +1157,7 @@ mod tests {
             checked_settings(move |name| fields.get(name).cloned().unwrap_or_default())
         };
         let good = [
-            ("enabled", "on"),
+            ("sleep_when_away", "on"),
             ("absence_minutes", "30"),
             ("quiet_start", "22:00"),
             ("quiet_end", "08:00"),
@@ -716,11 +1165,10 @@ mod tests {
         assert_eq!(
             form(&good),
             Ok(CardSettings {
-                enabled: true,
                 absence_minutes: 30,
                 quiet_start: 1320,
                 quiet_end: 480,
-                sleep_when_away: false
+                sleep_when_away: true
             })
         );
         let mut low = good;
@@ -788,22 +1236,424 @@ mod tests {
     }
 
     #[test]
-    fn problems_translated() {
+    fn problems_translated() -> anyhow::Result<()> {
         let english = Lang::of_locale("en_US");
-        assert_eq!(problem_text(english, Problem::None.key()), "");
-        assert!(problem_text(english, Problem::NotSetUp.key()).contains("activer-bluetooth.sh"));
-        assert!(problem_text(english, Problem::ServiceDown.key()).contains("nabz-bt"));
+        assert!(problem_text(english, Problem::None.key()).is_none());
+        // Everyday words first, the technical detail apart, for whoever helps.
         for problem in Problem::ALL.into_iter().skip(1) {
+            let Some(shown) = problem_text(english, problem.key()) else {
+                anyhow::bail!("{problem:?}: not shown");
+            };
             assert!(
-                !problem_text(english, problem.key()).is_empty(),
+                !shown.text.is_empty() && !shown.detail.is_empty(),
                 "{problem:?}"
             );
+            for jargon in [
+                "nabz-bt",
+                "hci0",
+                "systemctl",
+                "root",
+                "/opt",
+                ".sh",
+                "socket",
+            ] {
+                assert!(!shown.text.contains(jargon), "{problem:?}: {}", shown.text);
+            }
         }
-        assert_eq!(problem_text(english, "autre"), "autre");
+        let detail = |problem: Problem| {
+            problem_text(english, problem.key()).map_or_else(String::new, |shown| shown.detail)
+        };
+        assert!(detail(Problem::NotSetUp).contains("activer-bluetooth.sh"));
+        assert!(detail(Problem::ServiceDown).contains("systemctl status nabz-bt"));
+        assert!(detail(Problem::NoController).contains("hci0"));
+        let unknown = problem_text(english, "autre");
+        assert_eq!(
+            unknown.map(|shown| (shown.text, shown.detail)),
+            Some(("autre".to_owned(), String::new()))
+        );
         assert_eq!(
             Refusal::Full.message(english),
             format!("{MAX_PHONES} phones at most.")
         );
+        // Off, nabz does not look for the phones: no problem shown.
+        let key = Problem::NotSetUp.key();
+        assert!(shown_problem(english, false, key).is_none());
+        assert!(shown_problem(english, true, key).is_some());
+        assert!(shown_problem(english, true, Problem::None.key()).is_none());
+        // Two different problems, two different words.
+        let text = |problem: Problem| {
+            problem_text(Lang::French, problem.key()).map_or_else(String::new, |shown| shown.text)
+        };
+        assert!(text(Problem::NotSetUp).contains("n'est pas installé"));
+        assert!(text(Problem::ServiceDown).contains("ne démarre pas"));
+        Ok(())
+    }
+
+    #[test]
+    fn actions_of_the_form() {
+        for (text, action) in [
+            ("settings", Action::Settings),
+            ("switch", Action::Switch),
+            ("add", Action::Add),
+            ("greeting", Action::Greeting),
+            ("remove", Action::Remove),
+            ("enable", Action::Enable),
+            ("speak", Action::Speak),
+            ("add_phrase", Action::AddPhrase),
+            ("remove_phrase", Action::RemovePhrase),
+        ] {
+            assert_eq!(Action::of(text), Some(action), "{text}");
+        }
+        for unknown in ["", "Add", "inconnue", "add "] {
+            assert_eq!(Action::of(unknown), None, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn notices_next_to_their_form() {
+        let english = Lang::of_locale("en_US");
+        let form = |fields: &[(&str, &str)]| -> HashMap<String, String> {
+            fields
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let place = |notices: &Notices| notices.message.as_ref().map(|message| message.place);
+        let kind = |notices: &Notices| notices.message.as_ref().map(|message| message.kind);
+        // A refused addition: above its button, with what was typed.
+        let add = form(&[
+            ("action", "add"),
+            ("name", " Léa "),
+            ("address", "00:11:22:33:44:5G"),
+            ("greeting", "taichi"),
+        ]);
+        let adding = Some(Action::Add);
+        let refused = notices(
+            english,
+            adding,
+            &add,
+            Err(Refusal::Address(Typo::Character('G'))),
+        );
+        assert_eq!(place(&refused), Some(Place::Add));
+        assert_eq!(kind(&refused), Some(AlertKind::Bad));
+        assert_eq!(
+            refused.typed,
+            Typed {
+                name: " Léa ".to_owned(),
+                address: "00:11:22:33:44:5G".to_owned(),
+                greeting: "taichi".to_owned(),
+            }
+        );
+        assert!(refused.invalid(Field::Address) && !refused.invalid(Field::Name));
+        let invalid = |refusal: Refusal| notices(english, adding, &add, Err(refusal)).invalid;
+        assert_eq!(invalid(Refusal::Name), Some(Field::Name));
+        assert_eq!(invalid(Refusal::NameTaken), Some(Field::Name));
+        assert_eq!(
+            invalid(Refusal::AddressTaken("Tom".to_owned())),
+            Some(Field::Address)
+        );
+        assert_eq!(invalid(Refusal::Greeting), Some(Field::Greeting));
+        assert_eq!(invalid(Refusal::Full), None);
+        // The settings: above their button; the switch, another action: at
+        // the top.
+        let at = |action: &str, outcome: Result<Done, Refusal>| {
+            let fields = form(&[("action", action)]);
+            place(&notices(english, Action::of(action), &fields, outcome))
+        };
+        assert_eq!(at("settings", Err(Refusal::Absence)), Some(Place::Settings));
+        assert_eq!(at("switch", Err(Refusal::InvalidValue)), Some(Place::Top));
+        assert_eq!(at("remove", Err(Refusal::InvalidValue)), Some(Place::Top));
+        assert_eq!(at("x", Err(Refusal::UnknownAction)), Some(Place::Top));
+        assert_eq!(at("add_phrase", Err(Refusal::Phrase)), Some(Place::Phrases));
+        assert_eq!(
+            at("remove_phrase", Ok(Done::PhraseDeleted)),
+            Some(Place::Phrases)
+        );
+        assert_eq!(
+            at("remove", Ok(Done::Removed("Tom".to_owned()))),
+            Some(Place::Phones)
+        );
+        assert_eq!(at("enable", Ok(Done::TurnedOn)), Some(Place::Phones));
+        // Saved: nothing to say (nabz.js says "Saved.").
+        assert_eq!(at("settings", Ok(Done::Saved)), None);
+        assert_eq!(at("switch", Ok(Done::Saved)), None);
+        let phrase = notices(
+            english,
+            Some(Action::AddPhrase),
+            &form(&[("action", "add_phrase"), ("text", "Coucou")]),
+            Err(Refusal::Phrase),
+        );
+        assert_eq!(phrase.typed, Typed::default());
+        assert_eq!(phrase.invalid, None);
+        // A success: the confirmation, the fields empty.
+        let added = notices(
+            english,
+            adding,
+            &add,
+            Ok(Done::Added {
+                name: "Léa".to_owned(),
+                turned_on: true,
+            }),
+        );
+        assert_eq!(
+            added.message,
+            Some(CardMessage {
+                place: Place::Phones,
+                kind: AlertKind::Ok,
+                text: "Léa's phone added. Welcome home is now on.".to_owned(),
+            })
+        );
+        assert_eq!(added.typed, Typed::default());
+        assert_eq!(added.invalid, None);
+        let confirmation = |done: Done| done.confirmation(english);
+        assert_eq!(
+            confirmation(Done::Added {
+                name: "Tom".to_owned(),
+                turned_on: false
+            })
+            .as_deref(),
+            Some("Tom's phone added.")
+        );
+        assert_eq!(
+            confirmation(Done::Removed("Tom".to_owned())).as_deref(),
+            Some("Tom's phone removed.")
+        );
+        assert_eq!(
+            confirmation(Done::TurnedOn).as_deref(),
+            Some("Welcome home is on.")
+        );
+        assert_eq!(confirmation(Done::Saved), None);
+        assert_eq!(
+            Refusal::AddressTaken("Tom".to_owned()).message(english),
+            "This phone is already in the list: it is Tom's."
+        );
+        // In French, as the catalogue says.
+        assert_eq!(
+            Done::Added {
+                name: "Léa".to_owned(),
+                turned_on: true
+            }
+            .confirmation(Lang::French)
+            .as_deref(),
+            Some("Téléphone de Léa ajouté. L'accueil est maintenant allumé.")
+        );
+        assert!(
+            Refusal::Address(Typo::Digits(1))
+                .message(Lang::French)
+                .starts_with("Cette adresse a 1 chiffre ou lettre au lieu de 12.")
+        );
+        assert!(
+            Refusal::Address(Typo::Digits(11))
+                .message(Lang::French)
+                .starts_with("Cette adresse a 11 chiffres ou lettres au lieu de 12.")
+        );
+        assert_eq!(
+            Refusal::AddressTaken("Tom".to_owned()).message(Lang::French),
+            "Ce téléphone est déjà dans la liste : c'est celui de Tom."
+        );
+        // One msgid for the detail, as the third-party applications say it.
+        assert_eq!(Lang::French.t("Detail for help"), "Détail pour l'aide");
+    }
+
+    /// The card without the database: a phone, the welcome on or off, a
+    /// problem, a notice.
+    fn card(enabled: bool, problem: &str, notices: Notices) -> Card {
+        let lang = Lang::of_locale("en_US");
+        let phone = Phone {
+            id: 7,
+            name: "Léa".to_owned(),
+            address: "00:11:22:33:44:55".to_owned(),
+            greeting: "ears-and-lights".to_owned(),
+            state: lang.t("At home").to_owned(),
+            present: true,
+            seen: String::new(),
+            speak: false,
+            phrases: Vec::new(),
+            ready: String::new(),
+            remove_question: interpolate(lang.t("Remove %(name)s's phone?"), &[("name", "Léa")]),
+            remove_note: lang.t("Their own phrases will be removed too.").to_owned(),
+        };
+        Card {
+            lang,
+            csrf_token: "jeton".to_owned(),
+            notices,
+            enabled,
+            absence_minutes: 30,
+            first_greeting: first_greeting(lang, 30),
+            quiet_start: clock_time(1320),
+            quiet_end: clock_time(480),
+            sleep_when_away: false,
+            problem: shown_problem(lang, enabled, problem),
+            phones: vec![phone],
+            greetings: Greeting::BUILT_IN
+                .iter()
+                .map(|greeting| (greeting.key(), greeting_label(lang, greeting)))
+                .collect(),
+            full: false,
+            general: Vec::new(),
+            voice_enrolled: false,
+            max_phrases: MAX_PHRASES,
+            max_phrase: MAX_PHRASE,
+            placeholder: PLACEHOLDER,
+            max_name: MAX_NAME,
+            max_address: TYPED_MAX_LENGTH,
+            min_absence: MIN_ABSENCE,
+            max_absence: MAX_ABSENCE,
+        }
+    }
+
+    #[test]
+    fn card_says_the_welcome_is_off() -> anyhow::Result<()> {
+        let off = card(false, "none", Notices::default()).render()?;
+        assert!(off.contains("Welcome home is off"), "{off}");
+        assert!(off.contains("data-action=\"enable\""), "{off}");
+        assert!(off.contains("Turn Welcome home on"), "{off}");
+        assert!(!off.contains("To check:"), "{off}");
+        assert!(!off.contains("data-card-message"), "{off}");
+        let on = card(true, "none", Notices::default()).render()?;
+        assert!(!on.contains("Welcome home is off") && !on.contains("data-action=\"enable\""));
+        // The switch: its own form, before the content of the row (the order
+        // of the focus); the settings never send `enabled`.
+        assert!(
+            on.contains("name=\"enabled\" form=\"nabpresenced-switch\"")
+                && on.contains("id=\"nabpresenced-switch\" action=\"/nabpresenced/settings\" data-card-form data-action=\"switch\""),
+            "{on}"
+        );
+        assert_eq!(on.matches("name=\"enabled\"").count(), 1, "{on}");
+        let switch = on.find("row-switch");
+        let content = on.find("<details class=\"service\">");
+        assert!(
+            switch.is_some_and(|switch| content.is_some_and(|content| switch < content)),
+            "{on}"
+        );
+        assert!(
+            on.contains("To check:") && on.contains("at least 30 minutes"),
+            "{on}"
+        );
+        assert!(on.contains("At home"), "{on}");
+        // Lines, not a table; the dialog names the person and her phrases.
+        assert!(!on.contains("<table"), "{on}");
+        assert!(
+            on.contains("data-confirm=\"Remove Léa&#39;s phone?\""),
+            "{on}"
+        );
+        assert!(on.contains("data-confirm-note=\"Their own phrases"), "{on}");
+        // The jargon only in the detail of a problem.
+        assert!(
+            !on.contains("activer-bluetooth.sh") && !on.contains("root"),
+            "{on}"
+        );
+        let problem = card(true, Problem::NotSetUp.key(), Notices::default()).render()?;
+        assert!(
+            problem.contains("<details><summary>Detail for help</summary>"),
+            "{problem}"
+        );
+        assert!(problem.contains("activer-bluetooth.sh"), "{problem}");
+        Ok(())
+    }
+
+    #[test]
+    fn card_keeps_what_was_typed() -> anyhow::Result<()> {
+        let english = Lang::of_locale("en_US");
+        let add = [
+            ("action", "add"),
+            ("name", "Zoé <b>"),
+            ("address", "00:11:22:33:44:5G"),
+            ("greeting", "taichi"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        let refused = notices(
+            english,
+            Some(Action::Add),
+            &add,
+            Err(Refusal::Address(Typo::Character('G'))),
+        );
+        let html = card(true, "none", refused).render()?;
+        // Escaped, given back, the error just above the button Add.
+        assert!(
+            html.contains("value=\"Zoé &#60;b&#62;\"") || html.contains("value=\"Zoé &lt;b&gt;\""),
+            "{html}"
+        );
+        assert!(html.contains("value=\"00:11:22:33:44:5G\""), "{html}");
+        assert!(
+            html.contains("<option value=\"taichi\" selected>"),
+            "{html}"
+        );
+        assert_eq!(html.matches("data-card-message").count(), 1, "{html}");
+        let error = html.find("id=\"presenceAddError\"");
+        let add_button = html.find(">Add</button>");
+        assert!(
+            error.is_some_and(|error| add_button.is_some_and(|button| error < button)),
+            "{html}"
+        );
+        assert!(html.contains("aria-invalid=\"true\""), "{html}");
+        // A confirmation: one message, the fields empty.
+        let added = notices(
+            english,
+            Some(Action::Add),
+            &add,
+            Ok(Done::Added {
+                name: "Zoé".to_owned(),
+                turned_on: false,
+            }),
+        );
+        let html = card(true, "none", added).render()?;
+        assert_eq!(html.matches("data-card-message").count(), 1, "{html}");
+        // The apostrophe escaped as any text of a template.
+        assert!(html.contains("Zoé&#39;s phone added."), "{html}");
+        assert!(
+            html.contains("id=\"presenceName\" name=\"name\" value=\"\""),
+            "{html}"
+        );
+        assert!(!html.contains("aria-invalid"), "{html}");
+        Ok(())
+    }
+
+    /// The list filled by another tab meanwhile: the form of addition is
+    /// gone, its refusal is said at the top of the card, never lost.
+    #[test]
+    fn card_full_says_the_refused_addition() -> anyhow::Result<()> {
+        let english = Lang::of_locale("en_US");
+        let add = [("action", "add"), ("name", "Zoé")]
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        let refused = notices(english, Some(Action::Add), &add, Err(Refusal::Full));
+        let mut full = card(true, "none", refused);
+        full.full = true;
+        let html = full.render()?;
+        assert!(!html.contains("data-action=\"add\""), "{html}");
+        assert_eq!(html.matches("data-card-message").count(), 1, "{html}");
+        assert!(
+            html.contains(&format!(
+                "<p class=\"alert bad\" role=\"alert\" id=\"presenceAddError\" data-card-message>{MAX_PHONES} phones at most.</p>"
+            )),
+            "{html}"
+        );
+        // At the top: before the list of the phones.
+        let message = html.find("data-card-message");
+        let list = html.find("<ul class=\"lines\">");
+        assert!(
+            message.is_some_and(|message| list.is_some_and(|list| message < list)),
+            "{html}"
+        );
+        // Not full: just above the button Add.
+        let refused = notices(english, Some(Action::Add), &add, Err(Refusal::NameTaken));
+        let html = card(true, "none", refused).render()?;
+        assert_eq!(html.matches("data-card-message").count(), 1, "{html}");
+        let message = html.find("data-card-message");
+        let form = html.find("data-action=\"add\"");
+        assert!(
+            message.is_some_and(|message| form.is_some_and(|form| message > form)),
+            "{html}"
+        );
+        assert!(
+            html.contains("name=\"name\" value=\"Zoé\" maxlength=\"40\" autocomplete=\"off\" class=\"grow\" aria-invalid=\"true\""),
+            "{html}"
+        );
+        Ok(())
     }
 
     /// As every card: no change without the CSRF token of the session, nor
@@ -926,7 +1776,7 @@ mod tests {
         for fields in refused {
             let card = body_text(test.post_form(CARD, fields).await?).await?;
             assert!(
-                card.contains("alert bad\" role=\"alert\">"),
+                card.contains("alert bad\" role=\"alert\"") && card.contains("data-card-message"),
                 "{fields:?}: {card}"
             );
         }
@@ -992,7 +1842,9 @@ mod tests {
             .await?
             .try_get(0)?;
         assert_eq!(kept, 0);
-        // Turned off: every state forgotten.
+        // The settings without `enabled` (a browser sends nothing for a
+        // switch off, and the switch is no longer in their form): still on,
+        // the states kept.
         db.batch_execute(
             "UPDATE nabpresenced_phone SET state = 'present', state_at = now(), last_seen = now()",
         )
@@ -1007,6 +1859,24 @@ mod tests {
             ],
         )
         .await?;
+        let still: (bool, i64) = {
+            let row = db
+                .query_one(
+                    "SELECT enabled, (SELECT count(*) FROM nabpresenced_phone \
+                     WHERE last_seen IS NOT NULL) FROM nabpresenced_config",
+                    &[],
+                )
+                .await?;
+            (row.try_get(0)?, row.try_get(1)?)
+        };
+        assert_eq!(still, (true, 1));
+        // Turned off by the switch: every state forgotten.
+        test.post_form(CARD, &[("action", "switch")]).await?;
+        let enabled: bool = db
+            .query_one("SELECT enabled FROM nabpresenced_config", &[])
+            .await?
+            .try_get(0)?;
+        assert!(!enabled);
         let kept: i64 = db
             .query_one(
                 "SELECT count(*) FROM nabpresenced_phone WHERE last_seen IS NOT NULL",
@@ -1033,17 +1903,22 @@ mod tests {
         assert_eq!(greeting, "wakeup");
         test.post_form(CARD, &[("action", "remove"), ("id", &id)])
             .await?;
-        // MAX_PHONES at most.
+        // MAX_PHONES at most: the one too many is refused at the top of the
+        // card, which has no form of addition any more.
+        let mut card = String::new();
         for number in 0..=MAX_PHONES {
             let address = format!("AA:BB:CC:DD:EE:{number:02X}");
-            test.post_form(
-                CARD,
-                &[
-                    ("action", "add"),
-                    ("name", &format!("Personne {number}")),
-                    ("address", &address),
-                    EARS,
-                ],
+            card = body_text(
+                test.post_form(
+                    CARD,
+                    &[
+                        ("action", "add"),
+                        ("name", &format!("Personne {number}")),
+                        ("address", &address),
+                        EARS,
+                    ],
+                )
+                .await?,
             )
             .await?;
         }
@@ -1052,6 +1927,12 @@ mod tests {
             .await?
             .try_get(0)?;
         assert_eq!(usize::try_from(count)?, MAX_PHONES);
+        assert!(
+            card.contains(&format!(
+                "data-card-message>{MAX_PHONES} téléphones au plus.</p>"
+            )) && !card.contains("data-action=\"add\""),
+            "{card}"
+        );
         Ok(())
     }
 
@@ -1164,7 +2045,7 @@ mod tests {
         for fields in refused {
             let card = body_text(test.post_form(CARD, fields).await?).await?;
             assert!(
-                card.contains("alert bad\" role=\"alert\">"),
+                card.contains("alert bad\" role=\"alert\"") && card.contains("data-card-message"),
                 "{fields:?}: {card}"
             );
         }
@@ -1223,6 +2104,291 @@ mod tests {
             .await?
             .try_get(0)?;
         assert!(!speak);
+        Ok(())
+    }
+
+    /// The first phone added to an empty list turns the welcome on; with
+    /// phones already, an addition leaves it as it is, and the button of the
+    /// card turns it on. A refused addition keeps what was typed; the
+    /// address is taken as the person writes it.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn premier_telephone_allume_l_accueil_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_carte_premier").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_carte_premier");
+        })?;
+        const CARD: &str = "/nabpresenced/settings";
+        let enabled = || async {
+            anyhow::Ok(
+                db.query_one("SELECT enabled FROM nabpresenced_config", &[])
+                    .await?
+                    .try_get::<_, bool>(0)?,
+            )
+        };
+        let add = |name: &'static str, address: &'static str| {
+            [
+                ("action", "add"),
+                ("name", name),
+                ("address", address),
+                ("greeting", "ears-and-lights"),
+            ]
+        };
+        // The switch of the row, turned off: a browser sends no `enabled`.
+        const OFF: [(&str, &str); 1] = [("action", "switch")];
+        assert!(!enabled().await?, "off by default (migration 0005)");
+        // The first phone, typed with spaces and in lower case: on.
+        let card = body_text(
+            test.post_form(CARD, &add("Léa", "aa bb cc dd ee 01"))
+                .await?,
+        )
+        .await?;
+        assert!(enabled().await?);
+        assert!(
+            card.contains("Téléphone de Léa ajouté. L&#39;accueil est maintenant allumé."),
+            "{card}"
+        );
+        let address: String = db
+            .query_one("SELECT address FROM nabpresenced_phone", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(address, "AA:BB:CC:DD:EE:01");
+        // Off with a phone: a second one leaves it off, and the card says so.
+        test.post_form(CARD, &OFF).await?;
+        assert!(!enabled().await?);
+        let card = body_text(test.post_form(CARD, &add("Tom", "AABBCCDDEE02")).await?).await?;
+        assert!(!enabled().await?);
+        assert!(card.contains("Téléphone de Tom ajouté.") && !card.contains("maintenant allumé"));
+        assert!(
+            card.contains("Accueil éteint") && card.contains("Allumer l&#39;accueil"),
+            "{card}"
+        );
+        // Its button turns it on.
+        let card = body_text(test.post_form(CARD, &[("action", "enable")]).await?).await?;
+        assert!(enabled().await?);
+        assert!(card.contains("L&#39;accueil est allumé."), "{card}");
+        // A refused addition: what was typed is given back, nothing added.
+        let card = body_text(
+            test.post_form(
+                CARD,
+                &[
+                    ("action", "add"),
+                    ("name", "Zoé"),
+                    ("address", "AA:BB:CC:DD:EE:0G"),
+                    ("greeting", "taichi"),
+                ],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("value=\"Zoé\"") && card.contains("value=\"AA:BB:CC:DD:EE:0G\""),
+            "{card}"
+        );
+        assert!(
+            card.contains("<option value=\"taichi\" selected>"),
+            "{card}"
+        );
+        assert!(
+            card.contains("id=\"presenceAddError\" data-card-message"),
+            "{card}"
+        );
+        // Removed: named in the dialog and in the confirmation.
+        assert!(card.contains("Retirer le téléphone de Tom ?"), "{card}");
+        let tom: i32 = db
+            .query_one("SELECT id FROM nabpresenced_phone WHERE name = 'Tom'", &[])
+            .await?
+            .try_get(0)?;
+        let card = body_text(
+            test.post_form(CARD, &[("action", "remove"), ("id", &tom.to_string())])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("Téléphone de Tom retiré."), "{card}");
+        // The list emptied, the welcome off: the next first phone turns it on.
+        let lea: i32 = db
+            .query_one("SELECT id FROM nabpresenced_phone", &[])
+            .await?
+            .try_get(0)?;
+        test.post_form(CARD, &[("action", "remove"), ("id", &lea.to_string())])
+            .await?;
+        test.post_form(CARD, &OFF).await?;
+        test.post_form(CARD, &add("Léa", "AA:BB:CC:DD:EE:01"))
+            .await?;
+        assert!(enabled().await?);
+        Ok(())
+    }
+
+    /// A tab left open on the card, the welcome off and the list empty;
+    /// another one adds the first phone, which turns it on. The settings
+    /// saved from the first tab leave it on; only the switch turns it off,
+    /// and on again.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn onglet_perime_n_eteint_pas_l_accueil_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_carte_onglet").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_carte_onglet");
+        })?;
+        const CARD: &str = "/nabpresenced/settings";
+        let enabled = || async {
+            anyhow::Ok(
+                db.query_one("SELECT enabled FROM nabpresenced_config", &[])
+                    .await?
+                    .try_get::<_, bool>(0)?,
+            )
+        };
+        test.post_form(
+            CARD,
+            &[
+                ("action", "add"),
+                ("name", "Léa"),
+                ("address", "AA:BB:CC:DD:EE:01"),
+                ("greeting", "ears-and-lights"),
+            ],
+        )
+        .await?;
+        assert!(enabled().await?);
+        // The stale tab: its settings, without `enabled`, even with "off".
+        for stale in [None, Some(("enabled", ""))] {
+            let mut fields = vec![
+                ("action", "settings"),
+                ("absence_minutes", "10"),
+                ("quiet_start", "22:00"),
+                ("quiet_end", "08:00"),
+            ];
+            fields.extend(stale);
+            test.post_form(CARD, &fields).await?;
+            assert!(enabled().await?, "{fields:?}");
+        }
+        let absence: i32 = db
+            .query_one("SELECT absence_minutes FROM nabpresenced_config", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(absence, 10);
+        // The switch: off, then on again.
+        let card = body_text(test.post_form(CARD, &[("action", "switch")]).await?).await?;
+        assert!(!enabled().await?);
+        assert!(card.contains("Accueil éteint"), "{card}");
+        test.post_form(CARD, &[("action", "switch"), ("enabled", "on")])
+            .await?;
+        assert!(enabled().await?);
+        Ok(())
+    }
+
+    /// Two additions at the same time on an empty list (two tabs, two
+    /// people): both phones added, the welcome turned on once, said once.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn deux_ajouts_simultanes_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_carte_simultanes").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_carte_simultanes");
+        })?;
+        const CARD: &str = "/nabpresenced/settings";
+        let add = |name: &'static str, address: &'static str| {
+            [
+                ("action", "add"),
+                ("name", name),
+                ("address", address),
+                ("greeting", "ears-and-lights"),
+            ]
+        };
+        let (lea, tom) = (
+            add("Léa", "AA:BB:CC:DD:EE:01"),
+            add("Tom", "AA:BB:CC:DD:EE:02"),
+        );
+        let (first, second) = tokio::join!(test.post_form(CARD, &lea), test.post_form(CARD, &tom));
+        let cards = [body_text(first?).await?, body_text(second?).await?];
+        let said = cards
+            .iter()
+            .filter(|card| card.contains("maintenant allumé"))
+            .count();
+        assert_eq!(said, 1, "{cards:?}");
+        let row = db
+            .query_one(
+                "SELECT enabled, (SELECT count(*) FROM nabpresenced_phone) FROM nabpresenced_config",
+                &[],
+            )
+            .await?;
+        assert!(row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, i64>(1)?, 2);
+        Ok(())
+    }
+
+    /// A first name or an address already in the list: refused, its field
+    /// marked, the address said with the first name that has it.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn deja_dans_la_liste_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_carte_deja").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_carte_deja");
+        })?;
+        const CARD: &str = "/nabpresenced/settings";
+        let add = |name: &'static str, address: &'static str| {
+            [
+                ("action", "add"),
+                ("name", name),
+                ("address", address),
+                ("greeting", "ears-and-lights"),
+            ]
+        };
+        test.post_form(CARD, &add("Léa", "AA:BB:CC:DD:EE:01"))
+            .await?;
+        // The same phone, typed otherwise, under another first name.
+        let card = body_text(
+            test.post_form(CARD, &add("Tom", "aa-bb-cc-dd-ee-01"))
+                .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("Ce téléphone est déjà dans la liste : c&#39;est celui de Léa."),
+            "{card}"
+        );
+        assert!(
+            card.contains(
+                "aria-describedby=\"presenceAddError presenceAddressHelp\" aria-invalid=\"true\""
+            ),
+            "{card}"
+        );
+        // Both taken: the phone first.
+        let card = body_text(
+            test.post_form(CARD, &add("Léa", "AA:BB:CC:DD:EE:01"))
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("c&#39;est celui de Léa"), "{card}");
+        // The first name only.
+        let card = body_text(
+            test.post_form(CARD, &add("Léa", "AA:BB:CC:DD:EE:02"))
+                .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("Un autre téléphone a déjà ce prénom.")
+                && card.contains(
+                    "class=\"grow\" aria-invalid=\"true\" aria-describedby=\"presenceAddError\""
+                ),
+            "{card}"
+        );
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabpresenced_phone", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(count, 1);
         Ok(())
     }
 

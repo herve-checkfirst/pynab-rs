@@ -69,8 +69,8 @@ msgstr "Réglage %(n)s sur %(total)s : après le signal sonore, dites « quelle 
 msgid "The setting is kept. The voice commands use it from now on."
 msgstr "Le réglage est enregistré. Les commandes vocales l'utilisent dès maintenant."
 
-msgid "The setting is kept. NABD_KWS_CHANNEL, set in nabd-rs.service, still decides the channel of the voice commands."
-msgstr "Le réglage est enregistré. NABD_KWS_CHANNEL, défini dans nabd-rs.service, choisit toujours le canal des commandes vocales."
+msgid "The setting is kept, but a setting of the rabbit's system (NABD_KWS_CHANNEL) still decides the channel of the voice commands."
+msgstr "Le réglage est enregistré, mais un réglage du système du lapin (NABD_KWS_CHANNEL) choisit toujours le canal des commandes vocales."
 
 msgid "The previous setting is restored."
 msgstr "Le réglage précédent est rétabli."
@@ -90,26 +90,28 @@ msgstr "Le lapin est occupé : la recherche s'arrête avec les réglages déjà 
 msgid "The rabbit is busy: wait until it is idle, then try again."
 msgstr "Le lapin est occupé : attendez qu'il soit au repos, puis réessayez."
 
-msgid "The microphone could not record (see the journal of nabd)."
-msgstr "Le micro n'a pas pu enregistrer (voir le journal de nabd)."
+msgid "The microphone could not record. Try again; if it happens again, restart the rabbit (System page)."
+msgstr "Le micro n'a pas pu enregistrer. Réessayez ; si cela recommence, redémarrez le lapin (page Système)."
 
-msgid "The setting of the microphone could not be changed (see the journal of nabd)."
-msgstr "Le réglage du micro n'a pas pu être changé (voir le journal de nabd)."
+msgid "The setting of the microphone could not be changed. Try again; if it happens again, restart the rabbit (System page)."
+msgstr "Le réglage du micro n'a pas pu être changé. Réessayez ; si cela recommence, redémarrez le lapin (page Système)."
 
-msgid "Nabd refused the request."
-msgstr "Nabd a refusé la demande."
+# Why nabd (the program that drives the rabbit) could not be asked (app.rs): what happened,
+# then what to do; the error itself goes to the journal.
+msgid "The rabbit refused the request. Try again in a moment."
+msgstr "Le lapin a refusé la demande. Réessayez dans un moment."
 
-msgid "Nabd sent an invalid packet."
-msgstr "Nabd a envoyé un paquet invalide."
+msgid "The rabbit gave an answer that cannot be read. Try again; if it happens again, restart it (System page)."
+msgstr "Le lapin a donné une réponse illisible. Réessayez ; si cela recommence, redémarrez-le (page Système)."
 
-msgid "Nabd is not running."
-msgstr "Nabd ne fonctionne pas."
+msgid "The rabbit is not responding. Wait a minute and try again; if it happens again, unplug the rabbit and plug it back in."
+msgstr "Le lapin ne répond pas. Attendez une minute et réessayez ; si cela recommence, débranchez-le, puis rebranchez-le."
 
-msgid "Communication with Nabd timed out."
-msgstr "Nabd n'a pas répondu à temps."
+msgid "The rabbit took too long to answer. Try again in a moment; if it happens again, restart it (System page)."
+msgstr "Le lapin a mis trop de temps à répondre. Réessayez dans un moment ; si cela recommence, redémarrez-le (page Système)."
 
-msgid "Nabd closed the connection."
-msgstr "Nabd a fermé la connexion."
+msgid "The rabbit cut the exchange short. Try again in a moment; if it happens again, restart it (System page)."
+msgstr "Le lapin a coupé l'échange. Réessayez dans un moment ; si cela recommence, redémarrez-le (page Système)."
 
 msgid "Channel"
 msgstr "Canal"
@@ -186,8 +188,8 @@ msgstr "Les commandes vocales utilisent le meilleur canal, %(channel)s."
 msgid "The best channel is %(best)s, but the voice commands use %(current)s: look for the best setting, then apply it."
 msgstr "Le meilleur canal est le %(best)s, mais les commandes vocales utilisent le %(current)s : cherchez le meilleur réglage, puis appliquez-le."
 
-msgid "NABD_KWS_CHANNEL is set in nabd-rs.service: it decides the channel, whatever this page applies."
-msgstr "NABD_KWS_CHANNEL est défini dans nabd-rs.service : c'est lui qui choisit le canal, quoi que cette page applique."
+msgid "The channel is fixed by a setting of the rabbit's system (NABD_KWS_CHANNEL): what this page applies does not change it."
+msgstr "Le canal est fixé par un réglage du système du lapin (NABD_KWS_CHANNEL) : ce que cette page applique ne le change pas."
 
 msgid "Capture"
 msgstr "Capture"
@@ -229,8 +231,11 @@ msgstr "Le nouveau mot de passe doit faire au moins %(count)s caractères."
 msgid "The new password may have %(count)s characters at most."
 msgstr "Le nouveau mot de passe doit faire au plus %(count)s caractères."
 
-msgid "The password could not be saved (see the journal of nabweb)."
-msgstr "Le mot de passe n'a pas pu être enregistré (voir le journal de nabweb)."
+msgid "The password could not be saved. Try again in a moment; if it happens again, restart the rabbit (below)."
+msgstr "Le mot de passe n'a pas pu être enregistré. Réessayez dans un moment ; si cela recommence, redémarrez le lapin (plus bas)."
+
+msgid "Write it down: without it, getting access back takes a technical operation."
+msgstr "Notez-le : sans lui, il faudra une manipulation technique pour retrouver l'accès."
 
 msgid "The password has been changed: log in with the new one."
 msgstr "Le mot de passe a été changé : connectez-vous avec le nouveau."
@@ -341,7 +346,7 @@ msgid "Choreographies"
 msgstr "Chorégraphies"
 
 msgid "History"
-msgstr "Histoire"
+msgstr "L'histoire du Nabaztag"
 
 msgid "Make the lights and ears of the rabbit dance. Each column is a step: choose a colour in the palette, then click the LEDs of the step; set the position of the ears and the length of the step. What a step does not set stays as it was. At the end, the rabbit gets back to its usual state."
 msgstr "Faites danser les lumières et les oreilles du lapin. Chaque colonne est une étape : choisissez une couleur dans la palette, puis cliquez sur les LED de l'étape ; réglez la position des oreilles et la durée de l'étape. Ce qu'une étape ne règle pas reste comme avant. À la fin, le lapin reprend son état habituel."
@@ -361,8 +366,8 @@ msgstr "Tout recommencer"
 msgid "Erase everything?"
 msgstr "Tout effacer ?"
 
-msgid "Replace?"
-msgstr "Remplacer ?"
+msgid "Replace the choreography being composed?"
+msgstr "Remplacer la chorégraphie en cours ?"
 
 msgid "Preview of the rabbit"
 msgstr "Aperçu du lapin"
@@ -494,11 +499,11 @@ msgstr "Renommer"
 msgid "Download"
 msgstr "Télécharger"
 
-msgid "Delete?"
-msgstr "Supprimer ?"
+msgid "Delete the choreography %(title)s?"
+msgstr "Supprimer la chorégraphie %(title)s ?"
 
 msgid "Saved."
-msgstr "Enregistrée."
+msgstr "Enregistré."
 
 msgid "New name"
 msgstr "Nouveau nom"
@@ -553,8 +558,8 @@ msgstr "200 tags de chorégraphie au plus."
 msgid "The choreographies could not be read on the rabbit."
 msgstr "Les chorégraphies n'ont pas pu être lues sur le lapin."
 
-msgid "The file of the usages is unreadable: nothing was changed (see the journal of nabweb)."
-msgstr "Le fichier des utilisations est illisible : rien n'a été changé (voir le journal de nabweb)."
+msgid "The choices of the choreographies cannot be read: nothing was changed. Restart the rabbit (System page), then try again."
+msgstr "Les choix des chorégraphies ne peuvent pas être lus : rien n'a été changé. Redémarrez le lapin (page Système), puis réessayez."
 
 # Tag qui éteint ou redémarre le lapin (pynab #418).
 msgid "Shut down the rabbit"
@@ -575,6 +580,9 @@ msgstr "Retenir sur le lapin"
 
 msgid "Forget"
 msgstr "Oublier"
+
+msgid "Forget this tag?"
+msgstr "Oublier ce tag ?"
 
 msgid "Remembered by the rabbit"
 msgstr "Retenu par le lapin"
@@ -781,6 +789,12 @@ msgstr "L'épisode n'a pas pu être enregistré sur la carte SD."
 # Rows of the third-party applications (pages/applis.rs, templates/applis/card.html). "Start",
 # "Stop", "starts with the rabbit"… are above (nabblockly row). Context: an application,
 # feminine in French.
+msgid "This application is not fully installed. Restart the rabbit; if it happens again, install it again."
+msgstr "Cette application n'est pas complètement installée. Redémarrez le lapin ; si cela recommence, installez-la de nouveau."
+
+msgid "Detail for help"
+msgstr "Détail pour l'aide"
+
 msgid "This application is not fully installed: its socket unit (%(unit)s) is missing."
 msgstr "Cette application n'est pas entièrement installée : son unité de socket (%(unit)s) manque."
 
@@ -1113,12 +1127,48 @@ msgstr "Activer SSH"
 msgid "Disable SSH"
 msgstr "Désactiver SSH"
 
-# Ligne Accueil par le téléphone (présence par le téléphone, pages/presence.rs).
-msgid "Welcome by phone"
-msgstr "Accueil par le téléphone"
+# Ligne Accueil au retour à la maison (présence des téléphones, pages/presence.rs).
+msgid "Welcome home"
+msgstr "Accueil au retour à la maison"
 
-msgid "The rabbit greets each person who comes home after an absence: it asks their phone, over Bluetooth, whether it is in range (no pairing; only the answer counts, never the name of the phone)."
-msgstr "Le lapin accueille chaque personne qui rentre après une absence : il demande à son téléphone, par Bluetooth, s'il est à portée (sans appairage ; seule la réponse compte, jamais le nom du téléphone)."
+msgid "The rabbit greets each person who comes home. It recognises their phone over Bluetooth: nothing to install, nothing to pair, the Bluetooth of the phone just has to stay on. It keeps no history of comings and goings."
+msgstr "Le lapin salue chaque personne qui rentre à la maison. Il reconnaît son téléphone par Bluetooth : rien à installer, rien à appairer, il suffit que le Bluetooth du téléphone reste allumé. Il ne garde aucun historique des allées et venues."
+
+msgid "Welcome home is off"
+msgstr "Accueil éteint"
+
+msgid "To check: when a phone is in range, its state becomes “At home” within about a minute."
+msgstr "Pour vérifier : quand un téléphone est à portée, son état passe à « À la maison » en une minute environ."
+
+msgid "The first greeting comes the next time the person comes home after at least %(minutes)s minutes away, outside the quiet hours."
+msgstr "Le premier accueil viendra la prochaine fois que la personne rentrera après au moins %(minutes)s minutes d'absence, hors des heures calmes."
+
+msgid "Refresh the states"
+msgstr "Actualiser les états"
+
+msgid "Welcome home is off: the rabbit is not looking for these phones yet."
+msgstr "L'accueil est éteint : le lapin ne cherche pas encore ces téléphones."
+
+msgid "Turn Welcome home on"
+msgstr "Allumer l'accueil"
+
+msgid "Welcome home is on."
+msgstr "L'accueil est allumé."
+
+msgid "Welcome home is now on."
+msgstr "L'accueil est maintenant allumé."
+
+msgid "%(name)s's phone added."
+msgstr "Téléphone de %(name)s ajouté."
+
+msgid "%(name)s's phone removed."
+msgstr "Téléphone de %(name)s retiré."
+
+msgid "Add a phone"
+msgstr "Ajouter un téléphone"
+
+msgid "When to greet"
+msgstr "Quand accueillir"
 
 msgid "Greet the people of the house"
 msgstr "Accueillir les personnes de la maison"
@@ -1144,14 +1194,11 @@ msgstr "Aucun téléphone pour l'instant."
 msgid "First name"
 msgstr "Prénom"
 
-msgid "Bluetooth address"
-msgstr "Adresse Bluetooth"
+msgid "Bluetooth address of the phone"
+msgstr "Adresse Bluetooth du téléphone"
 
-msgid "iPhone: Settings, General, About, Bluetooth. Android: Settings, About phone, Status (Bluetooth address)."
-msgstr "iPhone : Réglages, Général, Informations, Bluetooth. Android : Paramètres, À propos du téléphone, État (adresse Bluetooth)."
-
-msgid "Bluetooth must first be set up on the rabbit, once, as root: /opt/nabz/share/nabz-bt/activer-bluetooth.sh, then a restart (see the documentation, Welcome by phone)."
-msgstr "Le Bluetooth doit d'abord être préparé sur le lapin, une fois, en root : /opt/nabz/share/nabz-bt/activer-bluetooth.sh, puis un redémarrage (voir la documentation, Accueil par le téléphone)."
+msgid "Where to find it: iPhone: Settings, General, About, Bluetooth. Android: Settings, About phone, Status (Bluetooth address)."
+msgstr "Où la trouver : iPhone : Réglages, Général, Informations, Bluetooth. Android : Paramètres, À propos du téléphone, État (adresse Bluetooth)."
 
 msgid "At home"
 msgstr "À la maison"
@@ -1183,8 +1230,19 @@ msgstr "Chorégraphie : %(title)s"
 msgid "A first name has 1 to %(count)s characters, on one line, without invisible characters."
 msgstr "Un prénom a de 1 à %(count)s caractères, sur une ligne, sans caractère invisible."
 
-msgid "A Bluetooth address is six pairs of hexadecimal digits separated by colons, such as 00:11:22:33:44:55."
-msgstr "Une adresse Bluetooth est faite de six paires de chiffres hexadécimaux séparées par deux-points, comme 00:11:22:33:44:55."
+msgid "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55."
+msgid_plural "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55."
+msgstr[0] "Cette adresse a %(count)s chiffre ou lettre au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+msgstr[1] "Cette adresse a %(count)s chiffres ou lettres au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+
+msgid "An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:11:22:33:44:55."
+msgstr "Une adresse ne contient que des chiffres et les lettres A à F : « %(character)s » n'en fait pas partie (un O à la place d'un zéro ?). Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+
+msgid "This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:11:22:33:44:55."
+msgstr "Cette adresse ne ressemble pas à une adresse Bluetooth. Recopiez-la telle que le téléphone l'affiche : 6 paires de chiffres ou de lettres, par exemple 00:11:22:33:44:55."
+
+msgid "This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:11:22:33:44:55."
+msgstr "Cette adresse n'est celle d'aucun téléphone (que des zéros ou que des F). Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
 
 msgid "Unknown greeting."
 msgstr "Geste d'accueil inconnu."
@@ -1192,8 +1250,11 @@ msgstr "Geste d'accueil inconnu."
 msgid "%(count)s phones at most."
 msgstr "%(count)s téléphones au plus."
 
-msgid "This first name or address is already in the list."
-msgstr "Ce prénom ou cette adresse est déjà dans la liste."
+msgid "Another phone has this first name. Choose another one, for example with the initial of the last name."
+msgstr "Un autre téléphone a déjà ce prénom. Choisissez-en un autre, par exemple avec l'initiale du nom."
+
+msgid "This phone is already in the list: it is %(name)s's."
+msgstr "Ce téléphone est déjà dans la liste : c'est celui de %(name)s."
 
 msgid "The absence is from %(min)s to %(max)s minutes."
 msgstr "L'absence va de %(min)s à %(max)s minutes."
@@ -1201,28 +1262,45 @@ msgstr "L'absence va de %(min)s à %(max)s minutes."
 msgid "A time is written HH:MM, from 00:00 to 23:59."
 msgstr "Une heure s'écrit HH:MM, de 00:00 à 23:59."
 
-# Problèmes du Bluetooth (clés écrites par nabz, nabpresence::status::Problem).
-msgid "Bluetooth is not set up on this rabbit yet: run activer-bluetooth.sh once (see the help below)."
-msgstr "Le Bluetooth n'est pas encore préparé sur ce lapin : lancez une fois activer-bluetooth.sh (voir l'aide plus bas)."
+# Problèmes du Bluetooth (clés écrites par nabz, nabpresence::status::Problem) : ce qu'il
+# faut faire, en mots de tous les jours, vouvoyé, puis le détail technique (« Detail for help »),
+# pour qui aide : à l'infinitif, comme une note de dépannage.
+msgid "The Bluetooth of the rabbit does not start. Restart the rabbit (System page). If it happens again, ask the person who installed the rabbit for help."
+msgstr "Le Bluetooth du lapin ne démarre pas. Redémarrez le lapin (page Système). Si cela recommence, demandez de l'aide à la personne qui a installé le lapin."
 
-msgid "The Bluetooth service of the rabbit (nabz-bt) refuses the questions: it failed or was stopped (systemctl status nabz-bt)."
-msgstr "Le service Bluetooth du lapin (nabz-bt) refuse les demandes : il est en panne ou a été arrêté (systemctl status nabz-bt)."
+msgid "The Bluetooth of the rabbit is not installed. Ask the person who installed the rabbit for help: it is done once, on the rabbit itself."
+msgstr "Le Bluetooth n'est pas installé sur ce lapin. Demandez de l'aide à la personne qui a installé le lapin : cela se fait une fois, sur le lapin lui-même."
 
-msgid "The service of the welcome by phone may not reach nabz-bt."
-msgstr "Le service de l'accueil par le téléphone n'a pas le droit de joindre nabz-bt."
+msgid "The Bluetooth of the rabbit does not answer for now. Wait a few minutes; if it happens again, restart the rabbit (System page)."
+msgstr "Le Bluetooth du lapin ne répond pas pour l'instant. Attendez quelques minutes ; si cela recommence, redémarrez le lapin (page Système)."
 
-msgid "The Bluetooth service of the rabbit does not answer."
-msgstr "Le service Bluetooth du lapin ne répond pas."
+msgid "No socket /run/nabz-bt.sock: Bluetooth is not set up. On a rabbit installed from the nabz image it is done already; under DietPi, run once as root /opt/nabz/share/nabz-bt/activer-bluetooth.sh, then restart (documentation, Welcome home)."
+msgstr "Pas de socket /run/nabz-bt.sock : le Bluetooth n'est pas préparé. Sur un lapin installé depuis l'image de nabz, c'est déjà fait ; sous DietPi, lancer une fois en root /opt/nabz/share/nabz-bt/activer-bluetooth.sh, puis redémarrer (documentation, Accueil au retour à la maison)."
 
-msgid "The rabbit has no Bluetooth controller (hci0): restart the rabbit after setting Bluetooth up."
-msgstr "Le lapin n'a pas de contrôleur Bluetooth (hci0) : redémarrez le lapin après avoir préparé le Bluetooth."
+msgid "The Bluetooth daemon nabz-bt refuses the questions: it failed or was stopped (systemctl status nabz-bt, nabzctl logs nabz-bt)."
+msgstr "Le démon Bluetooth nabz-bt refuse les demandes : il est en panne ou a été arrêté (systemctl status nabz-bt, nabzctl logs nabz-bt)."
 
-msgid "The Bluetooth controller does not answer as it should."
-msgstr "Le contrôleur Bluetooth ne répond pas comme il le devrait."
+msgid "nabz may not reach /run/nabz-bt.sock (expected: owner root, group nabz, mode 0660)."
+msgstr "nabz n'a pas le droit de joindre /run/nabz-bt.sock (attendu : propriétaire root, groupe nabz, mode 0660)."
+
+msgid "nabz-bt did not answer a question in time; if it happens again, restart nabz-bt."
+msgstr "nabz-bt n'a pas répondu à temps à une demande ; si cela recommence, redémarrer nabz-bt."
+
+msgid "No Bluetooth controller (hci0): the rabbit was not restarted since Bluetooth was set up, or hciuart.service failed."
+msgstr "Pas de contrôleur Bluetooth (hci0) : le lapin n'a pas été redémarré depuis la préparation du Bluetooth, ou hciuart.service a échoué."
+
+msgid "The Bluetooth controller (hci0) does not answer as it should: see the log of nabz-bt."
+msgstr "Le contrôleur Bluetooth (hci0) ne répond pas comme il le devrait : voir le journal de nabz-bt."
 
 # Phrases de l'accueil (nabz 1.8, pages/presence.rs). Une phrase : féminin.
 msgid "Phrases of the welcome"
 msgstr "Phrases de l'accueil"
+
+msgid "Phrase added."
+msgstr "Phrase ajoutée."
+
+msgid "Phrase deleted."
+msgstr "Phrase supprimée."
 
 msgid "After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are made in advance by the message server, a few each hour, only when the phrases or the first names change: it never knows when someone comes home."
 msgstr "Après le geste, le lapin peut dire une des phrases de la personne, ou une des phrases pour tout le monde, au hasard, jamais deux fois de suite la même. %(placeholder)s est remplacé par le prénom. Leurs voix sont fabriquées à l'avance par le serveur de messages, quelques-unes par heure, seulement quand les phrases ou les prénoms changent : il ne sait jamais quand quelqu'un rentre."
@@ -1233,8 +1311,8 @@ msgstr "Pour entendre les phrases, inscrivez le lapin dans la ligne Messages."
 msgid "Say a phrase when greeting"
 msgstr "Dire une phrase en l'accueillant"
 
-msgid "Remove this phrase?"
-msgstr "Retirer cette phrase ?"
+msgid "Delete this phrase?"
+msgstr "Supprimer cette phrase ?"
 
 msgid "Only the phrases for everyone."
 msgstr "Seulement les phrases pour tout le monde."
@@ -1305,6 +1383,21 @@ msgstr "Une nouvelle version est disponible."
 msgid "A service needs attention."
 msgstr "Un service demande votre attention."
 
+msgid "%(count)s service to check"
+msgstr "%(count)s service à vérifier"
+
+msgid "%(count)s services to check"
+msgstr "%(count)s services à vérifier"
+
+msgid "Version not found"
+msgstr "Version introuvable"
+
+msgid "The rabbit could not do this action. Try again in a moment."
+msgstr "Le lapin n'a pas pu faire cette action. Réessayez dans un moment."
+
+msgid "Close"
+msgstr "Fermer"
+
 msgid "Playing: %(sound)s"
 msgstr "Le lapin joue : %(sound)s"
 
@@ -1333,8 +1426,11 @@ msgstr "Le lapin"
 msgid "Interface password"
 msgstr "Mot de passe de l'interface"
 
-msgid "The password of this interface cannot be read (see the journal of nabweb)."
-msgstr "Le mot de passe de cette interface ne peut pas être lu (voir le journal de nabweb)."
+msgid "The rabbit cannot read its password. Unplug it, then plug it back in; if that is not enough, see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/interface-web.md#forgotten-password' rel='noopener noreferrer'>the online help<span class='visually-hidden'> (opens in a new tab)</span></a>."
+msgstr "Le lapin n'arrive pas à lire son mot de passe. Débranchez-le, puis rebranchez-le ; si cela ne suffit pas, voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/interface-web.md#mot-de-passe-oublié' rel='noopener noreferrer'>l'aide en ligne<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
+
+msgid "Forgot the password? It can only be replaced from a computer: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/interface-web.md#forgotten-password' rel='noopener noreferrer'>the online help<span class='visually-hidden'> (opens in a new tab)</span></a>."
+msgstr "Mot de passe oublié ? Il ne se remplace que depuis un ordinateur : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/interface-web.md#mot-de-passe-oublié' rel='noopener noreferrer'>l'aide en ligne<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
 
 msgid "Optional. Today anyone on your home network can open this interface. With a password, it will be asked on each new device."
 msgstr "Facultatif. Aujourd'hui, tout appareil de votre réseau peut ouvrir cette interface. Avec un mot de passe, il sera demandé sur chaque nouvel appareil."
@@ -1396,20 +1492,33 @@ msgstr "Réveiller"
 msgid "Tell the weather"
 msgstr "Dire la météo"
 
-msgid "Tai chi requested."
-msgstr "Tai chi demandé."
+msgid "Play a mood"
+msgstr "Jouer une humeur"
 
-msgid "Surprise requested."
-msgstr "Humeur demandée."
+msgid "The rabbit is asleep: its lights are off. Press Wake up to wake it up."
+msgstr "Le lapin dort : ses lumières sont éteintes. Appuyez sur Réveiller pour le réveiller."
 
-msgid "Weather requested."
-msgstr "Météo demandée."
+msgid "The rabbit can greet you when you come home."
+msgstr "Le lapin peut vous saluer quand vous rentrez."
 
-msgid "Air quality requested."
-msgstr "Qualité de l'air demandée."
+msgid "Set up"
+msgstr "Régler"
 
-msgid "Song requested."
-msgstr "Chanson demandée."
+# What the rabbit is about to do (toasts of the buttons "now"): what to look at.
+msgid "Here we go: watch the rabbit dance."
+msgstr "C'est parti : regardez le lapin danser."
+
+msgid "Here we go: listen to the rabbit."
+msgstr "C'est parti : écoutez le lapin."
+
+msgid "The rabbit tells the weather: watch and listen."
+msgstr "Le lapin va dire la météo : regardez-le et écoutez-le."
+
+msgid "The rabbit tells the air quality: watch and listen."
+msgstr "Le lapin va dire la qualité de l'air : regardez-le et écoutez-le."
+
+msgid "Here we go: listen to the rabbit sing."
+msgstr "C'est parti : écoutez le lapin chanter."
 
 msgid "Check requested."
 msgstr "Relève demandée."
@@ -1508,8 +1617,11 @@ msgstr "Supprimer cet anniversaire ?"
 msgid "Actions"
 msgstr "Actions"
 
-msgid "Remove this phone?"
-msgstr "Retirer ce téléphone ?"
+msgid "Remove %(name)s's phone?"
+msgstr "Retirer le téléphone de %(name)s ?"
+
+msgid "Their own phrases will be removed too."
+msgstr "Ses phrases seront retirées aussi."
 
 msgid "No greeting at night."
 msgstr "Pas d'accueil la nuit."
@@ -1614,8 +1726,8 @@ msgstr "Une autre sauvegarde est en cours de téléchargement : réessayez quand
 msgid "An upgrade, a restore or another backup is running: try again once it is over."
 msgstr "Une mise à jour, une restauration ou une autre sauvegarde est en cours : réessayez quand elle sera finie."
 
-msgid "The backup failed. Try again in a moment; if it fails again, the log of the interface says why (journalctl -u nabweb)."
-msgstr "La sauvegarde a échoué. Réessayez dans un moment ; si l'échec se répète, le détail est dans le journal de l'interface (journalctl -u nabweb)."
+msgid "The backup failed. Try again in a moment; if it happens again, restart the rabbit (below), then try once more."
+msgstr "La sauvegarde a échoué. Réessayez dans un moment ; si cela recommence, redémarrez le lapin (plus bas), puis réessayez."
 
 msgid "The backup took too long and was stopped."
 msgstr "La sauvegarde a pris trop de temps : elle a été arrêtée."
@@ -1686,7 +1798,7 @@ msgstr "Tags retenus qui éteignent ou redémarrent le lapin :"
 msgid "Name (optional)"
 msgstr "Nom (facultatif)"
 
-msgid "To find the tag again later, for example \"blue key ring, hall drawer\". Only kept if you press Remember on the rabbit."
+msgid "To find the tag again later, for example “blue key ring, hall drawer”. Only kept if you press Remember on the rabbit."
 msgstr "Pour retrouver le tag, par exemple « porte-clés bleu, tiroir de l'entrée ». Gardé seulement si vous cliquez sur Retenir sur le lapin."
 
 msgid "To unplug the rabbit without damaging its SD card, first shut it down with an NFC tag."
@@ -1820,8 +1932,8 @@ msgid "Services written by others for the rabbit, signed by their author"
 msgstr "Des services écrits par d'autres pour le lapin, signés par leur auteur"
 
 # Colours of the LED of the base (Help page).
-msgid "Base LED pulse colour"
-msgstr "La couleur de pulsation de la LED de base"
+msgid "Bottom LED colour at rest"
+msgstr "La couleur de la LED du bas, au repos"
 
 msgctxt "LED colour"
 msgid "Cyan"
@@ -1835,17 +1947,23 @@ msgctxt "LED colour"
 msgid "Red"
 msgstr "Rouge"
 
-msgid "All is fine: the rabbit has an address on your local network, and reaches the Internet."
-msgstr "Tout va bien : le lapin a une adresse sur votre réseau local, et atteint Internet."
+msgid "All is fine: the rabbit is connected to your Wi-Fi and to the Internet."
+msgstr "Tout va bien : le lapin est connecté à votre Wi-Fi et à Internet."
 
-msgid "Not so good: the rabbit has a local address, but no Internet (check your router)."
-msgstr "Pas très bien : le lapin a une adresse locale, mais pas Internet (vérifiez votre box)."
+msgid "Not so good: the rabbit is on your Wi-Fi, but does not reach the Internet (check your Internet box)."
+msgstr "Pas très bien : le lapin est sur votre Wi-Fi, mais n'atteint pas Internet (vérifiez votre box)."
 
-msgid "Bad: the rabbit has no address (check your Wi-Fi access point or its DHCP server)."
-msgstr "Mauvais : le lapin n'a pas d'adresse (vérifiez votre point d'accès Wi-Fi ou son serveur DHCP)."
+msgid "Bad: the rabbit is not connected to your Wi-Fi (check that your Internet box is on and close enough)."
+msgstr "Mauvais : le lapin n'est pas connecté à votre Wi-Fi (vérifiez que votre box est allumée et assez proche)."
+
+msgid "Nose colour while the Wi-Fi is being set up"
+msgstr "La couleur du nez, pendant le réglage du Wi-Fi"
+
+msgid "Red: the rabbit waits for a Wi-Fi network; with your phone, join the network it has made, Nabaztag-…, to choose yours. Orange: it tries to connect. Green: it is connected. This is the nose, not the bottom LED: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/wifi.md' rel='noopener noreferrer'>the Wi-Fi help<span class='visually-hidden'> (opens in a new tab)</span></a>."
+msgstr "Rouge : le lapin attend un réseau Wi-Fi ; avec votre téléphone, rejoignez le réseau Nabaztag-… qu'il a créé, pour choisir le vôtre. Orange : il essaie de se connecter. Vert : il est connecté. C'est le nez, pas la LED du bas : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/wifi.md' rel='noopener noreferrer'>l'aide sur le Wi-Fi<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
 
 #, python-format
-msgid "Please enter the name of the rabbit (%(max)s characters at most)."
+msgid "Enter the name of the rabbit (%(max)s characters at most)."
 msgstr "Indiquez le nom du lapin (%(max)s caractères au plus)."
 
 msgid "Origin checking failed."
@@ -2104,8 +2222,14 @@ msgstr "Le mot de passe et sa confirmation diffèrent."
 msgid "This is not a public SSH key (one line: type, key, comment; nothing before the type)."
 msgstr "Ce n'est pas une clé publique SSH (une ligne : type, clé, commentaire ; rien avant le type)."
 
-msgid "The change could not be made (see the journal of nabweb)."
-msgstr "Le changement n'a pas pu être fait (voir le journal de nabweb)."
+msgid "The change could not be made. Try again in a moment; if it happens again, restart the rabbit (below)."
+msgstr "Le changement n'a pas pu être fait. Réessayez dans un moment ; si cela recommence, redémarrez le lapin (plus bas)."
+
+msgid "Remove this key?"
+msgstr "Retirer cette clé ?"
+
+msgid "Whoever used it to log in will no longer reach the rabbit."
+msgstr "Quiconque se connectait avec elle n'aura plus accès au lapin."
 
 # Mise à jour : pendant l'installation de DietPi, après un échec (pages/upgrade.rs).
 msgid "Upgrades are possible once the rabbit has finished its installation."
@@ -2163,3 +2287,38 @@ msgstr "Basses"
 
 msgid "Treble"
 msgstr "Aigus"
+
+# Buttons that leave a thing as it is, outside a window (« Annuler » only closes a window).
+msgid "Do not change"
+msgstr "Ne pas modifier"
+
+msgid "Cancel the code"
+msgstr "Annuler le code"
+
+msgid "Do not install"
+msgstr "Ne pas installer"
+
+msgid "Keep SSH"
+msgstr "Garder SSH"
+
+msgid "Remove the password?"
+msgstr "Retirer le mot de passe ?"
+
+msgid "Anyone on your home network can then open this interface again."
+msgstr "Tout le monde sur le réseau de la maison pourra de nouveau ouvrir cette interface."
+
+# Texts once in the catalogs of the Django applications, without "Please" now.
+msgid "Could not reach the rabbit. Try again."
+msgstr "Le lapin ne répond pas. Réessayez."
+
+msgid "Enter a name (%(max)s characters at most)."
+msgstr "Indiquez un prénom (%(max)s caractères au plus)."
+
+msgid "Enter a valid date."
+msgstr "Indiquez une date valide."
+
+msgid "Enter a wish (%(max)s characters at most)."
+msgstr "Saisissez un vœu (%(max)s caractères au plus)."
+
+msgid "On each birthday, at the chosen times, the rabbit sings “Happy birthday” with its lights. If it is asleep, it sings when it wakes up."
+msgstr "Le jour de chaque anniversaire, aux heures choisies, le lapin chante « Joyeux anniversaire » avec ses lumières. S'il dort, il chante à son réveil."

@@ -370,7 +370,7 @@ mod tests {
         for body in &refused {
             let card = body_text(test.send(post("/nabpodcastd/settings", body)?).await?).await?;
             assert!(
-                card.contains("alert bad\" role=\"alert\">"),
+                card.contains("alert bad\" role=\"alert\" data-card-message>"),
                 "{body}: {card}"
             );
         }

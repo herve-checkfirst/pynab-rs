@@ -188,9 +188,48 @@ struct Card {
     /// How the last pairing ended, translated (empty: nothing to say).
     pairing_news: String,
     leave_pending: bool,
+    /// What the card answers: the part of the row marked as the message of
+    /// the action just done (`data-card-message`, nabz.js).
+    answer: Answer,
     max_name: usize,
     humans_full: bool,
     relays_full: bool,
+}
+
+/// What a card answers. A lasting state (a code shown, a leave asked) is
+/// the message of the card only when it is the answer of the action just
+/// done: marked after every action, it would take the focus and the
+/// "Saved." of all the others (nabz.js, `data-card-message`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    /// The card loaded (Refresh): the state of the pairing is the answer.
+    Shown,
+    /// A code given or typed: the code shown is the answer.
+    Pairing,
+    /// The leave asked: its note is the answer.
+    Leave,
+    /// Any other action: only a refusal speaks.
+    Other,
+}
+
+impl Answer {
+    /// Is the state of the pairing (its code, how it ended) the answer?
+    fn pairing(self) -> bool {
+        matches!(self, Answer::Shown | Answer::Pairing)
+    }
+
+    fn leave(self) -> bool {
+        self == Answer::Leave
+    }
+
+    /// The answer of an `action` accepted.
+    fn of_action(action: &str) -> Answer {
+        match action {
+            "propose" | "accept" => Answer::Pairing,
+            "leave" => Answer::Leave,
+            _ => Answer::Other,
+        }
+    }
 }
 
 fn news(lang: Lang, state: &str) -> String {
@@ -211,7 +250,12 @@ fn news(lang: Lang, state: &str) -> String {
     lang.t(msgid).to_owned()
 }
 
-async fn render(app: &App, session: &Session, error: Option<String>) -> Result<Response, AppError> {
+async fn render(
+    app: &App,
+    session: &Session,
+    error: Option<String>,
+    answer: Answer,
+) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let row = db
         .query_one(
@@ -302,6 +346,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             code: row.try_get(5)?,
             minutes_left: minutes_left.unwrap_or(0),
             leave_pending: row.try_get(8)?,
+            answer,
             max_name: MAX_NAME,
         },
         &card.locale,
@@ -312,7 +357,7 @@ pub async fn settings(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
-    render(&app, &session, None).await
+    render(&app, &session, None, Answer::Shown).await
 }
 
 /// Why the row refused an action.
@@ -561,14 +606,15 @@ pub async fn save(
 ) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     let lang = Lang::of_locale(&app.locale().await?);
-    let error = match apply_action(&app, &db, &form).await? {
+    let (error, answer) = match apply_action(&app, &db, &form).await? {
         Ok(()) => {
             app.privileged.reload("nabwarrend").await;
-            None
+            let action = form.get("action").map_or("", |action| action.trim());
+            (None, Answer::of_action(action))
         }
-        Err(refusal) => Some(refusal.message(lang)),
+        Err(refusal) => (Some(refusal.message(lang)), Answer::Other),
     };
-    render(&app, &session, error).await
+    render(&app, &session, error, answer).await
 }
 
 #[cfg(test)]
@@ -699,6 +745,87 @@ mod tests {
         for state in ["done", "expired", "busy", "failed"] {
             assert!(crate::i18n::has_french(&news(english, state)), "{state}");
         }
+    }
+
+    /// A row rendered without the database: `role` of the pairing, the
+    /// news of the last one, a leave asked or not, and the answer.
+    fn row(role: &str, news: &str, leave_pending: bool, answer: Answer) -> anyhow::Result<String> {
+        let member = Member {
+            name: "Lapin de Léa".to_owned(),
+            npub: "npub1example".to_owned(),
+            print: "carotte lune".to_owned(),
+        };
+        Ok(Card {
+            lang: Lang::of_locale("en_US"),
+            csrf_token: "token".to_owned(),
+            error: None,
+            enabled: true,
+            name: String::new(),
+            speak_messages: false,
+            npub: String::new(),
+            print: String::new(),
+            waiting_clock: false,
+            family_full: false,
+            // A member: the form to leave is shown (with its note).
+            members: if role == "none" {
+                vec![member]
+            } else {
+                Vec::new()
+            },
+            humans: Vec::new(),
+            relays: Vec::new(),
+            connected: 0,
+            role: role.to_owned(),
+            code: "abaisser-abandon-abdiquer-abeille".to_owned(),
+            minutes_left: 9,
+            pairing_news: news.to_owned(),
+            leave_pending,
+            answer,
+            max_name: MAX_NAME,
+            humans_full: false,
+            relays_full: false,
+        }
+        .render()?)
+    }
+
+    /// A lasting state (the code shown, the news of a pairing, the leave
+    /// asked) is the message of the card only when it answers the action
+    /// just done: after another action (a relay added, the switch), the
+    /// focus stays on that action's control and "Saved." is said (nabz.js).
+    #[test]
+    fn lasting_states_marked_only_as_an_answer() -> anyhow::Result<()> {
+        let marked = |html: &str| html.matches("data-card-message").count();
+        for (answer, code, leave) in [
+            (Answer::Shown, 1, 0),
+            (Answer::Pairing, 1, 0),
+            (Answer::Leave, 0, 1),
+            (Answer::Other, 0, 0),
+        ] {
+            for role in ["propose", "accept"] {
+                assert_eq!(
+                    marked(&row(role, "", false, answer)?),
+                    code,
+                    "{role} {answer:?}"
+                );
+            }
+            assert_eq!(
+                marked(&row("none", "Married!", false, answer)?),
+                code,
+                "news {answer:?}"
+            );
+            assert_eq!(
+                marked(&row("none", "", true, answer)?),
+                leave,
+                "leave {answer:?}"
+            );
+        }
+        assert_eq!(Answer::of_action("propose"), Answer::Pairing);
+        assert_eq!(Answer::of_action("accept"), Answer::Pairing);
+        assert_eq!(Answer::of_action("leave"), Answer::Leave);
+        for action in ["settings", "cancel", "add_relay", "set_admin", ""] {
+            assert_eq!(Answer::of_action(action), Answer::Other, "{action}");
+        }
+        Ok(())
     }
 
     /// As every row: no change without the CSRF token of the session, nor

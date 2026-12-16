@@ -29,7 +29,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::app::{App, AppError, Page, html, json_error, page_locale};
+use crate::app::{App, AppError, Page, html, json_error, nabd_failure, page_lang, page_locale};
 use crate::auth::{
     MAXIMUM_PASSWORD_CHARS, MINIMUM_PASSWORD_CHARS, Session, expired_session_cookie, hash_password,
 };
@@ -49,14 +49,14 @@ const COMMAND_WAIT: Duration = Duration::from_secs(10);
 
 /// `{"status": "ok", "result": …}` or `{"status": "error", "message": …}`
 /// (`query_gestalt`).
-pub async fn gestalt(app: &App) -> Value {
+pub async fn gestalt(app: &App, lang: Lang) -> Value {
     match app
         .nabd
         .request(json!({"type": "gestalt"}), GESTALT_WAIT, false)
         .await
     {
         Ok(result) => json!({"status": "ok", "result": result}),
-        Err(error) => json!({"status": "error", "message": error.to_string()}),
+        Err(error) => nabd_failure(lang, &error),
     }
 }
 
@@ -284,7 +284,7 @@ pub async fn page(
             .filter(|refusal| refusal.section == section)
             .map(|refusal| refusal.message(lang))
     };
-    let gestalt = gestalt(&app).await;
+    let gestalt = gestalt(&app, lang).await;
     let info = SystemInfo {
         upgrade: section(&app, lang).await,
         os: os_info(lang).await,
@@ -354,7 +354,7 @@ const TOO_LONG: Refusal = Refusal {
 /// The hash or its writing failed (logged).
 const NOT_SAVED: Refusal = password_refusal(
     "password-not-saved",
-    "The password could not be saved (see the journal of nabweb).",
+    "The password could not be saved. Try again in a moment; if it happens again, restart the rabbit (below).",
 );
 const PASSWORD_REFUSALS: [Refusal; 5] = [WRONG_CURRENT, MISMATCH, TOO_SHORT, TOO_LONG, NOT_SAVED];
 
@@ -476,7 +476,7 @@ pub async fn hardware_test(
     let packet = json!({"type": "test", "test": test});
     let body = match app.nabd.request(packet, TEST_WAIT, false).await {
         Ok(result) => json!({"status": "ok", "result": result}),
-        Err(error) => json!({"status": "error", "message": error.to_string()}),
+        Err(error) => nabd_failure(page_lang(&app).await, &error),
     };
     axum::Json(body).into_response()
 }
@@ -486,7 +486,7 @@ pub async fn os_shutdown(app: &App, mode: &str) -> Value {
     let packet = json!({"type": "shutdown", "mode": mode});
     match app.nabd.request(packet, SHUTDOWN_WAIT, false).await {
         Ok(result) => json!({"status": "ok", "result": result}),
-        Err(error) => json!({"status": "error", "message": error.to_string()}),
+        Err(error) => nabd_failure(page_lang(app).await, &error),
     }
 }
 
@@ -938,7 +938,10 @@ mod tests {
         .await?;
         assert_eq!(
             answer,
-            json!({"status": "error", "message": "Nabd is not running."})
+            json!({
+                "status": "error", "class": "NabdError", "state": null,
+                "message": Lang::French.t(crate::app::NOT_RUNNING),
+            })
         );
         Ok(())
     }

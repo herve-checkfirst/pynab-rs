@@ -36,6 +36,30 @@ sécurité, essais, publication) ; pour proposer un changement : [CONTRIBUTING.m
 La branche `python` garde le fork Python tel qu'il était avant le passage en Rust ; `release`
 est la base f-laurens d'origine.
 
+## L'interface
+
+Le lapin se règle depuis un navigateur, sur un ordinateur ou un téléphone de la maison
+([docs](docs/interface-web.md)). La page Lapin montre ce qu'il fait, ses horaires et sa voix,
+avec les gestes du quotidien à portée de clic :
+
+![La page Lapin de l'interface web, thème clair : le lapin est éveillé, réveil à 7 h, coucher à 22 h, personne à la maison ; boutons Tai chi, Jouer une humeur, Dire la météo, Faire dire un message, Endormir ; en dessous, les réglages de l'horloge.](docs/images/lapin-light.png)
+
+Trois thèmes au choix, en haut de chaque page : clair, sombre et Psyché, plus coloré.
+
+<img src="docs/images/lapin-dark.png" width="49%" alt="La même page Lapin en thème sombre."> <img src="docs/images/lapin-psyche.png" width="49%" alt="La même page Lapin en thème Psyché : fond crème, arcs-en-ciel, fleurs et champignons dessinés, boutons à bord épais.">
+
+Sur un téléphone, le menu passe au-dessus et les boutons s'empilent :
+
+<img src="docs/images/telephone-lapin.png" width="260" alt="La page Lapin sur un téléphone : le menu en haut, l'état du lapin, puis les boutons les uns sous les autres."> <img src="docs/images/telephone-services.png" width="260" alt="La page Services sur un téléphone : une ligne par service, avec son interrupteur.">
+
+Chaque service tient sur une ligne, avec son interrupteur ; on l'ouvre pour le régler. Ici
+l'accueil au retour à la maison, avec deux téléphones connus :
+
+![La ligne Accueil de la page Services, ouverte : l'interrupteur allumé, deux téléphones enregistrés (Léa et Tom) avec leur adresse Bluetooth, et le formulaire pour en ajouter un.](docs/images/services-accueil.png)
+
+La page Chorégraphies compose une danse des LED et des oreilles, qu'on regarde sur un lapin
+dessiné avant de la faire jouer au vrai ([docs](docs/choregraphies.md)).
+
 ## Ce qui change par rapport à pynab
 
 - **Interface web** ouverte sur le réseau de la maison, comme avec pynab ; un mot de passe
@@ -46,7 +70,7 @@ est la base f-laurens d'origine.
   ([docs](docs/micro.md)).
 - **Nouveaux services** : bot Telegram ([docs](docs/telegram.md)), messages lus par le lapin, aussi
   à une heure programmée ([docs](docs/messages.md)), anniversaires ([docs](docs/anniversaires.md)),
-  podcasts ([docs](docs/podcasts.md)), accueil par le téléphone (Bluetooth)
+  podcasts ([docs](docs/podcasts.md)), accueil au retour à la maison (Bluetooth)
   ([docs](docs/accueil.md)).
 - **Wi-Fi par `nabz-wifi`** au lieu de comitup ([docs](docs/wifi.md)).
 - **Applications tierces** : des programmes qui s'ajoutent au lapin avec leur propre page,
@@ -71,7 +95,7 @@ est la base f-laurens d'origine.
 | Programme | Langage | Rôle |
 |---|---|---|
 | `nabd-rs` | Rust | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et sert le [protocole nabd](PROTOCOL.md) sur `127.0.0.1:10543`. |
-| `nabz` | Rust | Les 20 services : horloge, météo, qualité de l'air, tai chi, humeurs, radio, webhook, IFTTT, Gourou, livres, Mastodon (les 11 de pynab), et nos 9 ajouts : Telegram, messages vocaux, messages programmés, voix préparées à l'avance, anniversaires, podcasts, le lien MQTT avec Home Assistant, l'accueil par le téléphone, et la garenne (familles de lapins par Nostr). |
+| `nabz` | Rust | Les 20 services : horloge, météo, qualité de l'air, tai chi, humeurs, radio, webhook, IFTTT, Gourou, livres, Mastodon (les 11 de pynab), et nos 9 ajouts : Telegram, messages vocaux, messages programmés, voix préparées à l'avance, anniversaires, podcasts, le lien MQTT avec Home Assistant, l'accueil au retour à la maison, et la garenne (familles de lapins par Nostr). |
 | `nabz-bt` | Rust | La présence des téléphones par Bluetooth, pour l'accueil : petit démon qui ne garde qu'une capacité (`CAP_NET_RAW`), seul à toucher la puce, démarré à la demande ; ni historique ni journal des allées et venues. |
 | `nabz-kws` | Rust | Les commandes vocales (mots-clés), lancé par nabd-rs le temps d'une écoute. |
 | `nabweb-rs` | Rust | L'interface web : une ligne de réglages par service, tags NFC, chorégraphies, connexions, système (mise à jour comprise), micro. Sous l'utilisateur `nabweb`, démarrée à la demande (`nabweb.socket`), arrêtée après 15 min sans requête ; ses actions privilégiées passent par sudo (`nabz-rs/nabweb-rs/nabweb.sudoers`). Elle possède le schéma de la base (`nabweb-rs migrate`). |

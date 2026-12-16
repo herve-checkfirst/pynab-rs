@@ -78,8 +78,8 @@ jouer() {
       ! grep -qx "$de" "$r/connectees" 2>/dev/null || echec "la base $de est employée"
       mv "$b/$de" "$b/$vers"
       ;;
-    # États de l'accueil par le téléphone purgés ou oubliés : rien ici (la base n'est qu'un texte),
-    # la ligne est notée dans psql.log.
+    # États de l'accueil au retour à la maison purgés ou oubliés : rien ici (la base n'est qu'un
+    # texte), la ligne est notée dans psql.log.
     "DO \$\$ BEGIN IF to_regclass('public.nabpresenced_phone') IS NOT NULL THEN UPDATE nabpresenced_phone SET "*) ;;
     "") ;;
     *) echec "instruction inconnue : $ligne" ;;

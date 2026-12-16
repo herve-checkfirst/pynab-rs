@@ -121,4 +121,4 @@ msgstr "Enregistrer"
 
 #: templates/nabsurprised/settings.html:31
 msgid "Reset"
-msgstr "Annuler"
+msgstr "Défaire les changements"

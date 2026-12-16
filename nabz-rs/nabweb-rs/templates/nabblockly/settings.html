@@ -3,13 +3,13 @@
 <details class="service" id="nabblockly" data-card="/nabblockly/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">nabblockly</span><span class="summary-text">{{ lang.t("A block programming game, like Scratch") }}</span></span>
+    <span><span class="name" role="heading" aria-level="3">nabblockly</span><span class="summary-text">{{ lang.t("A block programming game, like Scratch") }}</span></span>
     {% if unit.is_running() %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else if unit.is_installed() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag">—</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabblockly/settings">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <p class="note intro">{{ lang.t("A block programming game, like Scratch, to make the rabbit move, speak and light up from a web browser. It uses about 30 MB of the rabbit's memory while it runs.") }}</p>
-    {% if let Some(error) = error %}<p class="alert bad" role="alert">{{ error }}</p>{% endif %}
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     {% match unit %}
     {% when Unit::Missing %}

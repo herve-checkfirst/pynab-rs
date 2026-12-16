@@ -1,5 +1,5 @@
--- Accueil par le téléphone (présence Bluetooth) : la carte de nabweb-rs règle le service, nabz
--- (src/presence) demande à nabz-bt si chaque téléphone répond, y écrit l'état et accueille les
+-- Accueil au retour à la maison (présence Bluetooth) : la ligne de nabweb-rs règle le service,
+-- nabz (src/presence) demande à nabz-bt si chaque téléphone répond, y écrit l'état et accueille les
 -- retours. Contrat commun (bornes, clés, purge) : la crate nabpresence.
 CREATE TABLE nabpresenced_config (
     id integer PRIMARY KEY CHECK (id = 1),

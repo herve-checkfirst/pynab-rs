@@ -2,7 +2,7 @@
 <details class="service" id="nabiftttd" data-card="/nabiftttd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name">{{ lang.t("If This Then That") }}</span><span class="summary-text">{% if config.ifttt_key.is_empty() %}{{ lang.t("No key yet") }}{% else %}{{ lang.t("With an NFC tag") }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("If This Then That") }}</span><span class="summary-text">{% if config.ifttt_key.is_empty() %}{{ lang.t("No key yet") }}{% else %}{{ lang.t("With an NFC tag") }}{% endif %}</span></span>
     {% if config.ifttt_key.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabiftttd/settings" data-card-form>

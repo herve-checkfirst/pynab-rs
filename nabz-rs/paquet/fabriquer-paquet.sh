@@ -112,7 +112,7 @@ cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$ici/nabz-upgrade-reprise.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
   "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"
-# Présence Bluetooth (accueil par le téléphone) : le script lancé à la main, une fois, pour
+# Présence Bluetooth (accueil au retour à la maison) : le script lancé à la main, une fois, pour
 # préparer le Bluetooth, et la règle udev qu'il pose ; jamais lancé par l'installation.
 cp "$nabz_rs/nabz-bt/activer-bluetooth.sh" "$nabz_rs/nabz-bt/99-nabz-serial1.rules" "$p/share/nabz-bt/"
 # NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).

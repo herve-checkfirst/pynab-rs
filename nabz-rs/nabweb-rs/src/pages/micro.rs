@@ -23,8 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::app::{
-    App, AppError, BUSY, INVALID, JsonBody, Page, REFUSED, html, json_error, nabd_refusal,
-    page_lang,
+    App, AppError, BUSY, INVALID, JsonBody, NabdRefusal, Page, REFUSED, html, json_error, page_lang,
 };
 use crate::auth::Session;
 use crate::commands::error_tail;
@@ -217,7 +216,7 @@ fn report_html(
     }
     if channel_fixed {
         advice.push(Html(
-            lang.t("NABD_KWS_CHANNEL is set in nabd-rs.service: it decides the channel, whatever this page applies.")
+            lang.t("The channel is fixed by a setting of the rabbit's system (NABD_KWS_CHANNEL): what this page applies does not change it.")
                 .to_owned(),
         ));
     }
@@ -278,10 +277,10 @@ impl Refusal {
         let msgid = match (class, asked) {
             ("StateError", _) => BUSY,
             ("MicrophoneError", Asked::Take) => {
-                "The microphone could not record (see the journal of nabd)."
+                "The microphone could not record. Try again; if it happens again, restart the rabbit (System page)."
             }
             ("MicrophoneError", Asked::Setting) => {
-                "The setting of the microphone could not be changed (see the journal of nabd)."
+                "The setting of the microphone could not be changed. Try again; if it happens again, restart the rabbit (System page)."
             }
             _ => REFUSED,
         };
@@ -293,7 +292,11 @@ impl Refusal {
     }
 
     fn of_error(error: &NabdError) -> Refusal {
-        let (class, state, msgid) = nabd_refusal(error);
+        let NabdRefusal {
+            class,
+            state,
+            msgid,
+        } = NabdRefusal::logged(error);
         Refusal {
             class: class.to_owned(),
             state,
@@ -713,7 +716,7 @@ mod tests {
         // The message of nabd goes to the journal; the page has its own.
         assert_eq!(
             body_json(failing.send(request).await?).await?["message"],
-            "Le micro n'a pas pu enregistrer (voir le journal de nabd)."
+            "Le micro n'a pas pu enregistrer. Réessayez ; si cela recommence, redémarrez le lapin (page Système)."
         );
         // Busy after its take (packets waiting): the class and the state go
         // to the page, which tries again.
@@ -784,7 +787,11 @@ mod tests {
             .header("content-type", "application/json")
             .body(Body::from("{}"))?;
         let answer = body_json(absent.send(request).await?).await?;
-        assert_eq!(answer["message"], "Nabd ne fonctionne pas.", "{answer}");
+        assert_eq!(
+            answer["message"],
+            Lang::French.t(crate::app::NOT_RUNNING),
+            "{answer}"
+        );
         assert_eq!(answer["class"], "NabdError", "{answer}");
         Ok(())
     }

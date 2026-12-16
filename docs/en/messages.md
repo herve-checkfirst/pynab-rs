@@ -32,12 +32,16 @@ Enrolment is done once, with a one-time code given by the server administrator.
    - "Rabbit name": the name under which the others will see it (60 characters at most).
 3. Click **Enrol**.
 
-The row then shows "Enrolled as ... on ...". The code is only used once: in exchange, the
-rabbit receives a key of its own, kept in its database.
+The row then shows "Enrolled as ... on ..." (its summary, row closed, becomes "Write, schedule,
+messages received"). The code is only used once: in exchange, the rabbit receives a key of its
+own, kept in its database.
 
 The address must start with `https://`: the rabbit's key travels to it at every check. Plain
 `http://` is only accepted for a server on the local network. If the server refuses, the row
-says so: "Enrolment refused: ...".
+says so just above the **Enrol** button: "Enrolment refused by the message server. Check the code
+(it is used only once), or ask the administrator for a new one."; if it does not answer:
+"Enrolment failed: the message server does not answer. ...". The technical detail (HTTP code,
+message of the server) goes to the log of nabweb-rs, not to the page.
 
 ## Receiving messages
 
@@ -109,15 +113,32 @@ which opens with a click.
 
 From the Messages row, "Write to a rabbit" section:
 
-1. "To": choose **All rabbits**, or a rabbit from the list (yours is marked "this
-   rabbit");
-2. "Tone": **Normal** (checked by default), **Cheerful** or **Calm** (see below);
-3. write the message, 300 characters at most;
+1. "Message": write the message, 300 characters at most (the counter says "0 / 300
+   characters"; a line break counts as one character);
+2. "To": choose a rabbit from the list (yours is marked "this rabbit"), or **All rabbits**,
+   last. No rabbit is chosen in advance: the list says "Choose a rabbit" until you choose;
+3. "Tone": **Normal** (checked by default), **Cheerful** or **Calm** (see below);
 4. click **Send now**.
 
-The row answers: "Message sent. It will be said in a few minutes, once its voice is ready and
-the rabbit has checked its messages." The delay depends on the time it takes to prepare the
-speech on the server, then on the check interval of the recipient rabbit.
+The answer shows just above the button, and the page scrolls to it: "Message sent to Pom. It
+will be said in a few minutes." The delay depends on the time it takes to prepare the speech on
+the server, then on the check interval of the recipient rabbit.
+
+- **All rabbits**: a message to all cannot be taken back. The row first asks "Send this message
+  to all the rabbits of the server?", then recalls "For a single rabbit, choose it in the “To”
+  list.". The message only goes with the **Send to all the rabbits** button; **Do not send**
+  gives up (the row is loaded again, the text is not kept). For a single rabbit, choose it in
+  the list and click **Send now** again.
+- **A refusal keeps what is written**: the text, the recipient and the tone stay in the form.
+  The refusals: "Write the message the rabbit must say.", "The message is too long: 300
+  characters at most.", "Choose a rabbit in the “To” list." (no
+  rabbit chosen, or a rabbit no longer on the server), "The message server does not answer.
+  Check the rabbit's Internet connection, then try again in a few minutes.", "The message server
+  refused the message. Try again later.".
+- **The list of rabbits does not come** (server unreachable): instead of the form, the row says
+  "Rabbit list unavailable: the message server does not answer. Try again later.", with a **Try
+  again** button. If it happened while sending, the answer to the sending stays above, and the
+  text that did not go is shown after "Not sent:", to copy it.
 
 You can also write from Telegram, with the `/message` command: see [Telegram](telegram.md).
 
@@ -142,27 +163,37 @@ Telegram.
 The rabbit can say a message at a date and time chosen in advance: a reminder, a "good night",
 a "merry Christmas" at midnight. In the Messages row, section "Have this rabbit say it later":
 
-1. "Date and time": the day and the time, in the rabbit's time (the one of the Clock row);
-2. "Tone": **Normal**, **Cheerful** or **Calm**, as for a message written to a rabbit;
-3. write the message, 300 characters at most;
+1. "Message": write the message, 300 characters at most;
+2. "Date and time": the day and the time, in the rabbit's time (the one of the Clock row);
+3. "Tone": **Normal**, **Cheerful** or **Calm**, as for a message written to a rabbit;
 4. click **Schedule**.
 
-The row answers: "Scheduled: the rabbit will say it on Saturday 19 December, 09:00." The message
-joins the list above the form, with its origin ("From this page"), its tone and the state of its
-voice. A message cannot be changed: delete it (**Delete**) and schedule another one.
+The answer shows just above the button: "Scheduled: the rabbit will say it on Saturday
+19 December, 09:00." The message joins the list above the form, with its origin ("From this
+page"), its tone and the state of its voice. A refusal keeps the text, date, time and tone
+typed. A message cannot be changed: delete it (**Delete**; a window asks "Delete this scheduled
+message?" and adds "The rabbit will not say it.") and schedule another one.
 
 The voice of the message is **prepared in advance** by the message server, in the minutes that
 follow (longer if the rabbit prepares many others: birthday wishes, phrases of the welcome). At
 the chosen time, the rabbit no longer needs the server: it says the message even without a
 network, as long as it knows the time (see below the rabbit restarted without the Internet). The
-list shows "Voice ready", "Voice in preparation…" or "No message server".
+list shows "Voice ready", "Voice in preparation…" or "Voice impossible: no message server".
 
-- **The rabbit is asleep?** It says the message when it wakes up, if it wakes up the same day;
-  otherwise, the message is not said.
+- **The rabbit is asleep?** It says the message when it wakes up, if it wakes up the same day.
+  The answer warns about it, from the times of the Clock row: "Careful: at that time the rabbit
+  sleeps; it will say it when it wakes up, at 07:00.". If it only wakes up the next day, the
+  message would never be said: it is refused, what was typed stays in the form, and the answer
+  gives the waking hours of that day: "At that time the rabbit sleeps until the next day: it
+  could not say this message. Choose a time between 07:00 and 22:00.". A forced sleep or wake-up
+  (NFC tag, `/dormir`) does not count: it only lasts until the next time of the clock. On the
+  night of the change to summer time, a wake-up set at 02:30 (a time that does not exist) comes
+  at 03:00.
 - **The voice is not ready at the chosen time** (server unreachable since the message was
   scheduled): the rabbit rings a chime and moves its ears and lights, to show it had something
   to say. The day before (and at the earliest one hour after scheduling), the list warns: "Not
-  ready yet: if it is still missing at that time, the rabbit only rings a chime."
+  ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the
+  rabbit is connected to the Internet."
 - **A message is never said twice**, even if the rabbit's clock goes back or if it restarts
   while saying it (it is marked said just before).
 - **The rabbit is off at the chosen time**: switched on again the same day, it says the message
@@ -174,7 +205,8 @@ list shows "Voice ready", "Voice in preparation…" or "No message server".
   the time after it (03:30); a time that comes twice (the night clocks go back) is the first.
 - **Twenty messages wait at most** ("20 messages wait already: delete one to schedule
   another."), wherever they come from, ten at most for each Telegram account or person of the
-  Warren; no more than a year ahead; never in the past ("That time has already passed.").
+  Warren; no more than a year ahead; never in the past ("This time has already passed: choose a
+  later time, or another day.").
 - **Without a message server**, the form is greyed out: the server makes the voice of the
   message.
   The messages already scheduled stay in the list.
@@ -184,23 +216,24 @@ Nostr ([Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit)), with
 `/programmer demain 9h texte`; the person is warned there the day before if the voice is not
 ready.
 
-This message is for **this rabbit only**; having another rabbit of the Warren say one will come
-in a later version. **What the server sees**: the text and the tone of the message, when it
-prepares its voice (its administrator can see them for seven days), never the time the rabbit
-will say it.
+This message is for **this rabbit only**, as the note under the title recalls: for another
+rabbit, use "Write to a rabbit" at the right time; having another rabbit of the Warren say one
+will come in a later version. **What the server sees**: the text and the tone of the message,
+when it prepares its voice (its administrator can see them for seven days), never the time the
+rabbit will say it.
 
 ## Leaving the server
 
-**Forget this server**, in the row, erases the enrolment (the row asks for confirmation with
-a second click). The rabbit no longer checks for messages. To come back, a new code is needed.
+**Forget this server**, in the row, erases the enrolment (a window asks for confirmation). The
+rabbit no longer checks for messages. To come back, a new code is needed.
 
 ## Troubleshooting
 
 | Symptom | Lead |
 |---|---|
-| "Enrolment refused: ..." | Code already used, mistyped, or expired: ask for another one. |
+| "Enrolment refused by the message server..." | Code already used, mistyped, or expired: ask for another one. The detail is in the log of nabweb-rs. |
 | "Invalid server address" | The address must be `https://server-name`, with no path after it. |
-| "Rabbit list unavailable: ..." | The server does not answer: try again later. |
+| "Rabbit list unavailable: ..." | The server does not answer, or refuses: try again later (**Try again** button); if it happens again, ask its administrator. The detail is in the log of nabweb-rs. |
 | A message sent is not said. | Is the speech ready on the server? Is the recipient rabbit asleep? Look at the last check and its error in its Messages row. |
 | A scheduled message is only a chime. | Its voice was not ready: did the message server answer since it was scheduled? Look at the last check and its error. |
 | A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it. |

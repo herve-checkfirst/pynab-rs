@@ -16,17 +16,21 @@
       <dl class="measures">
         <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
         <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>
-        <div><dt>{{ page.lang.t("Ears") }}</dt><dd data-ears>{% if let Some(ears) = state.ears %}{{ ears[0] }} · {{ ears[1] }}{% else %}—{% endif %}</dd></div>
         <div><dt>{{ page.lang.t("Volume") }}</dt><dd data-volume-shown>…</dd></div>
         {% if let Some(names) = at_home %}<div><dt>{{ page.lang.t("At home") }}</dt><dd>{{ names }}</dd></div>{% endif %}
       </dl>
+      {#- Asleep, the server refuses the actions (app::refused_asleep): the toast then says to
+          wake it up. Put to sleep: last, not the main button, it switches the lights off. #}
       <div class="actions">
-        <button class="btn primary" type="button" data-sleep="{{ !state.asleep }}"
-                data-sleep-label="{{ page.lang.t("Put to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Put to sleep") }}{% endif %}</button>
-        <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Tai chi requested.") }}">{{ page.lang.t("Tai chi") }}</button>
-        <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Surprise requested.") }}">{{ page.lang.t("Surprise") }}</button>
-        <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("Weather requested.") }}">{{ page.lang.t("Tell the weather") }}</button>
+        <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Here we go: watch the rabbit dance.") }}">{{ page.lang.t("Tai chi") }}</button>
+        <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Here we go: listen to the rabbit.") }}">{{ page.lang.t("Play a mood") }}</button>
+        <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("The rabbit tells the weather: watch and listen.") }}">{{ page.lang.t("Tell the weather") }}</button>
+        <a class="btn" href="/services/#nabmessagesd">{{ page.lang.t("Have a message said") }}</a>
+        <button class="btn" type="button" data-sleep="{{ !state.asleep }}"
+                data-sleep-label="{{ page.lang.t("Put to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"
+                data-asleep-done="{{ page.lang.t("The rabbit is asleep: its lights are off. Press Wake up to wake it up.") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Put to sleep") }}{% endif %}</button>
       </div>
+      {% if at_home.is_none() %}<p class="note">{{ page.lang.t("The rabbit can greet you when you come home.") }} <a href="/services/#nabpresenced">{{ page.lang.t("Set up") }}</a></p>{% endif %}
     </div>
   </div>
 
@@ -37,19 +41,23 @@
 
   <section class="section" id="voice">
     <h2>{{ page.lang.t("Voice") }}</h2>
-    <form method="post" action="/" class="setting">
+    <form method="post" action="/">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
-      <div>
-        <label for="locale">{{ page.lang.t("Language") }}</label>
-        <p class="note">{{ page.lang.t("The language of the recorded sounds and of the voice commands. U.S. English and British English have distinct voices.") }}</p>
+      <div class="setting">
+        <div>
+          <label for="locale">{{ page.lang.t("Language") }}</label>
+          <p class="note">{{ page.lang.t("The language of the recorded sounds and of the voice commands. U.S. English and British English have distinct voices.") }}</p>
+        </div>
+        <div class="field">
+          <select name="locale" id="locale">
+            {% for locale in locales %}
+            <option value="{{ locale.code }}"{% if locale.selected %} selected{% endif %}>{{ locale.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
       </div>
-      <div class="field">
-        <select name="locale" id="locale">
-          {% for locale in locales %}
-          <option value="{{ locale.code }}"{% if locale.selected %} selected{% endif %}>{{ locale.name }}</option>
-          {% endfor %}
-        </select>
-        <button type="submit" class="btn">{{ page.lang.t("Save") }}</button>
+      <div class="form-actions">
+        <button type="submit" class="btn primary">{{ page.lang.t("Save") }}</button>
       </div>
     </form>
     <div class="setting">

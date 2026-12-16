@@ -54,7 +54,7 @@
 # sudo du volume (nabweb-volume) n'est posée que si cet outil existe, appartient à root et n'est
 # modifiable que par root, son dossier aussi ; sinon elle est retirée.
 #
-# nabz-bt (présence Bluetooth, ligne Accueil par le téléphone) : binaire, unités (socket et
+# nabz-bt (présence Bluetooth, ligne Accueil au retour à la maison) : binaire, unités (socket et
 # service) et /opt/nabz/share/nabz-bt (activer-bluetooth.sh et sa règle udev). Rien n'est activé
 # ni démarré : le Bluetooth se prépare à la main, une fois (activer-bluetooth.sh, qui active la
 # socket). La ligne seule ne réveille jamais la puce sans lui.

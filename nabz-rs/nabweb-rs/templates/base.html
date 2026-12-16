@@ -1,5 +1,6 @@
 {#- The frame of every page: brand bar (name of the rabbit, theme, log out), menu with its
-    badges (nabz.js), the page, the confirmation dialog. #}
+    badges (nabz.js), the page, the zone of the messages of nabz.js (empty and there from the
+    start, so that screen readers say them), the confirmation dialog. #}
 <!DOCTYPE html>
 <html lang="{{ page.lang.code() }}">
   <head>
@@ -9,12 +10,17 @@
     <meta name="csrf-token" content="{{ page.csrf_token }}">
     {% block head %}{% endblock %}
   </head>
-  <body data-text-unreachable="{{ page.lang.t("Could not reach the rabbit. Please try again.") }}"
-        data-text-server-error="{{ page.lang.t("Unknown server error") }}"
+  <body data-text-unreachable="{{ page.lang.t("Could not reach the rabbit. Try again.") }}"
+        data-text-server-error="{{ page.lang.t("The rabbit could not do this action. Try again in a moment.") }}"
+        data-text-saved="{{ page.lang.t("Saved.") }}"
+        data-text-close="{{ page.lang.t("Close") }}"
         data-text-confirm="{{ page.lang.t("Confirm") }}"
         data-text-upgrade-available="{{ page.lang.t("A new version is available.") }}"
         data-text-releases-unknown="{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}"
+        data-text-version-not-found="{{ page.lang.t("Version not found") }}"
         data-text-service-problem="{{ page.lang.t("A service needs attention.") }}"
+        data-text-services-to-check-one="{{ page.lang.t("%(count)s service to check") }}"
+        data-text-services-to-check-many="{{ page.lang.t("%(count)s services to check") }}"
         data-text-playing="{{ page.lang.t("Playing: %(sound)s") }}"
         data-text-volume-unavailable="{{ page.lang.t("Volume unavailable") }}">
     <div class="frame">
@@ -52,6 +58,7 @@
         {% block content %}{% endblock %}
       </main>
     </div>
+    <div class="toast-zone" role="status" data-toast-zone></div>
     <dialog id="confirm-dialog">
       <form method="dialog">
         <h2 data-question></h2>
