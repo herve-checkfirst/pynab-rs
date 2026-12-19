@@ -55,8 +55,9 @@
 #  - SHA256SUMS.sig n'est pas vérifiée ici : la fabrication l'a déjà fait, avec la clé du
 #    dépôt, avant d'entrer dans l'image (un paquet local non signé y est accepté) ; les sommes
 #    le sont toujours ;
-#  - tous les pilotes compilés (rien n'est détecté dans un chroot), pour chaque noyau de
-#    l'image (/lib/modules), pas celui de la machine qui fabrique ;
+#  - tous les pilotes compilés (rien n'est détecté dans un chroot), pour le plus récent des
+#    noyaux de l'image (/lib/modules), celui qu'elle démarre, pas celui de la machine qui
+#    fabrique ;
 #  - pas de clé secrète de l'interface : elle est générée au premier démarrage du lapin (rien
 #    d'unique dans l'image) ;
 #  - NetworkManager installé (policy-rc.d de dans-image.sh : rien n'est démarré) et activé avec
@@ -156,7 +157,9 @@ sha256sum -c --quiet SHA256SUMS
 # Les en-têtes des noyaux installés : raspberrypi-kernel-headers sous Raspbian 11 (un paquet
 # pour tous) ; sinon, pour chaque paquet linux-image-* installé, son linux-headers-* (le
 # méta-paquet, linux-headers-rpi-v6, suit les noyaux à venir ; celui de la version, les
-# en-têtes exacts du noyau installé).
+# en-têtes exacts du noyau installé), s'il ne l'est pas déjà : install.sh relancé ne demande
+# pas à apt les métapaquets que la mise à jour du système a bloqués (nabz-systeme), qu'il
+# refuserait de changer.
 # Installé : « install ok installed », ou « hold ok installed » (apt-mark hold : ii ou hi).
 entetes_des_noyaux() {
   case $(dpkg-query -W -f '${Status}' raspberrypi-kernel 2>/dev/null) in
@@ -165,9 +168,16 @@ entetes_des_noyaux() {
       return
       ;;
   esac
-  entetes=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'linux-image-*' 2>/dev/null |
-    awk '$1 ~ /^[ih]i$/ { sub("^linux-image-", "linux-headers-", $2); print $2 }')
-  echo "${entetes:-raspberrypi-kernel-headers}"
+  paquets=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'linux-image-*' 'linux-headers-*' \
+    2>/dev/null | awk '$1 ~ /^[ih]i$/ { print $2 }')
+  if ! printf '%s\n' "$paquets" | grep -q '^linux-image-'; then
+    echo raspberrypi-kernel-headers
+    return
+  fi
+  printf '%s\n' "$paquets" | awk '
+    /^linux-headers-/ { installes[$0] = 1 }
+    /^linux-image-/ { sub("^linux-image-", "linux-headers-"); voulus[$0] = 1 }
+    END { for (p in voulus) if (!(p in installes)) print p }'
 }
 
 echo "== Paquets du système"
@@ -229,10 +239,11 @@ if [ $trixie -eq 1 ]; then
     mkdir -p "$crochet"
     ln -sfn /opt/nabz/share/nabz-pilotes/nabz-pilotes "$crochet/nabz-pilotes"
   done
-  # Les pilotes au commit de pilotes.txt (clonés s'ils manquent), compilés pour chaque noyau
-  # installé qui ne les a pas encore à ce commit : à l'installation comme quand install.sh est
-  # relancé (rien à refaire s'ils sont à jour). Un dossier modifié à la main, un réseau coupé
-  # ou une compilation ratée arrêtent l'installation (nabz-pilotes dit quoi faire).
+  # Les pilotes au commit de pilotes.txt (clonés s'ils manquent), compilés pour le noyau en
+  # service et le plus récent installé (celui qui démarrera), s'ils ne les ont pas encore à ce
+  # commit : à l'installation comme quand install.sh est relancé (rien à refaire s'ils sont à
+  # jour). Un dossier modifié à la main, un réseau coupé ou une compilation ratée arrêtent
+  # l'installation (nabz-pilotes dit quoi faire).
   share/nabz-pilotes/nabz-pilotes --aligner --strict
   if [ $a_compiler -eq 1 ]; then
     pilotes=1

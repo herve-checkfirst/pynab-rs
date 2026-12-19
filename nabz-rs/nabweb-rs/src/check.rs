@@ -62,6 +62,7 @@ fn sudo_commands() -> Vec<(Vec<&'static str>, &'static str)> {
         (vec![APPLI_TOOL], NABWEB_RULES),
         (BACKUP.to_vec(), NABWEB_RULES),
         (crate::pages::restore::START.to_vec(), NABWEB_RULES),
+        (crate::pages::system_update::START.to_vec(), NABWEB_RULES),
         (vec![PASSWORD_TOOL], PASSWORD_RULE),
     ]
 }

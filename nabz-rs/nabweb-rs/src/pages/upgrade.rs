@@ -4,7 +4,8 @@
 //! installer`, run as root by `nabweb-upgrade.service` (started through
 //! sudo, it survives the restart of the interface); its log
 //! (`/var/lib/nabz/nabz-upgrade.log`; up to 0.1.1 `/var/log/nabz-upgrade.log`,
-//! read if more recent and not empty) ends with the step in progress.
+//! read if more recent and not empty) tells the step in progress by a code
+//! ([`STEPS`]), which the progress window translates.
 //!
 //! No git repository on the rabbit any more: Django's page (`GitInfo`,
 //! commits of each repository) is replaced.
@@ -378,6 +379,101 @@ const BACKUP_RUNNING: &str =
 /// (« Échec à l'étape n : … »).
 const FAILURE_LINE: &str = "Échec";
 
+/// Said when the upgrade failed after the download without writing what
+/// happened (the check of the database could not be done, for instance).
+const FAILED_UNEXPLAINED: &str = "The upgrade could not be done. Try again later; the log of the last upgrade, on this page, tells why.";
+
+/// The steps of nabz-upgrade, by the code of their line in the log
+/// (`[2/7 telechargement] Téléchargement de la version 1.10.0`), and what
+/// the progress window says of each. The same codes as the header of
+/// nabz-upgrade; the line of a code missing here is shown as it is.
+const STEPS: [(&str, &str); 9] = [
+    ("recherche", "Looking for the latest version"),
+    ("telechargement", "Downloading the new version"),
+    ("verification", "Checking the new version"),
+    ("sauvegarde", "Saving the current version"),
+    ("installation", "Installing the new version"),
+    ("redemarrage", "Restarting the rabbit's programs"),
+    (
+        "pilotes",
+        "Almost done: the rabbit is rebuilding its drivers (sound, ears, tag reader). This can take up to 30 minutes: do not unplug it.",
+    ),
+    ("fini", "New version installed"),
+    ("retour", "Going back to the previous version"),
+];
+
+/// The codes of steps 1 to 7 for the lines of nabz-upgrade up to 1.9.3
+/// (« texte - n/7 », no code): the new interface reads them once, at the
+/// end of the upgrade that installs it (steps 6 and 7).
+const NUMBERED_STEPS: [&str; 7] = [
+    "recherche",
+    "telechargement",
+    "verification",
+    "sauvegarde",
+    "installation",
+    "redemarrage",
+    "pilotes",
+];
+
+/// A step line of the log of nabz-upgrade.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Step<'a> {
+    pub number: usize,
+    pub steps: usize,
+    pub code: &'a str,
+    /// The French text, for whoever reads the log.
+    pub text: &'a str,
+}
+
+/// The step of a line of the log (pure: tested without the log): `[n/m
+/// code] texte`, or `texte - n/7` (up to 1.9.3); None for any other line
+/// (what nabz-upgrade says between two steps), and for a step out of its
+/// range (the window draws its bar at n/m).
+pub(crate) fn parse_step(line: &str) -> Option<Step<'_>> {
+    let fraction = |fraction: &str| -> Option<(usize, usize)> {
+        let (number, steps) = fraction.split_once('/')?;
+        let (number, steps) = (number.parse().ok()?, steps.parse().ok()?);
+        (1..=steps).contains(&number).then_some((number, steps))
+    };
+    let line = line.trim();
+    if let Some(rest) = line.strip_prefix('[') {
+        let (head, text) = rest.split_once(']')?;
+        let (numbers, code) = head.split_once(' ')?;
+        let (number, steps) = fraction(numbers)?;
+        let code = code.trim();
+        return (!code.is_empty()).then_some(Step {
+            number,
+            steps,
+            code,
+            text: text.trim(),
+        });
+    }
+    let (text, numbers) = line.rsplit_once(" - ")?;
+    let (number, steps) = fraction(numbers)?;
+    let code = NUMBERED_STEPS.get(number - 1)?;
+    (steps == NUMBERED_STEPS.len()).then_some(Step {
+        number,
+        steps,
+        code,
+        text,
+    })
+}
+
+/// What the progress window shows of the last step of the log: its
+/// translation and where it is, `Téléchargement de la nouvelle version -
+/// 2/7` (the form the script of the page reads, also that of the pages
+/// opened before the upgrade restarted the interface); None before the
+/// first step. `steps`: the codes and their msgids ([`STEPS`] here, those
+/// of `system_update` for nabz-systeme).
+pub(crate) fn step_message(lang: Lang, log: &str, steps: &[(&str, &str)]) -> Option<String> {
+    let step = log.lines().rev().find_map(parse_step)?;
+    let label = steps
+        .iter()
+        .find(|(code, _)| *code == step.code)
+        .map_or(step.text, |(_, msgid)| lang.t(msgid));
+    Some(format!("{label} - {}/{}", step.number, step.steps))
+}
+
 /// Whether the last line of the log is a failure at step 1 or 2 (the
 /// releases read, the download): the Internet was not reached.
 fn failed_before_checks(last_log_line: &str) -> bool {
@@ -434,6 +530,15 @@ async fn state(app: &App) -> UpgradeState {
     let show = show().await;
     let queued = app.upgrade_start.queued();
     upgrade_state(&show, &last_log_line(app).await, queued.as_deref())
+}
+
+/// An upgrade of nabz is running, or started and waiting for systemd: the
+/// update of the system waits for it (`system_update::start`).
+pub(crate) async fn running(app: &App) -> bool {
+    matches!(
+        state(app).await,
+        UpgradeState::Running | UpgradeState::Queued
+    )
 }
 
 /// How long a start from the page may wait for systemd before what it says
@@ -531,10 +636,10 @@ async fn upgrade_log(app: &App) -> String {
     }
 }
 
-/// GET `/upgrade/now`: the step of the upgrade in progress (the last line
-/// of its log), done, or failed (with the last line of its log, which
-/// nabz-upgrade ends with the failure). It reads the log and asks systemd,
-/// never the database: during an upgrade, the new nabweb-rs may answer it
+/// GET `/upgrade/now`: the step of the upgrade in progress (the last step
+/// line of its log, translated), done, or failed (said plainly). It reads
+/// the log and asks systemd; of the database, only the language, French if
+/// it does not answer: during an upgrade, the new nabweb-rs may answer it
 /// before `nabweb-rs migrate` has run (installer-paquet.sh starts
 /// nabweb.socket again as it exits), and serving never changes the schema
 /// (only `nabweb-rs migrate` does).
@@ -542,7 +647,13 @@ pub async fn progress(State(app): State<Arc<App>>) -> Response {
     let body = match state(&app).await {
         // Neither a step nor a result yet: the page asks again.
         UpgradeState::Queued => json!({"status": "starting"}),
-        UpgradeState::Running => json!({"status": "ok", "message": last_log_line(&app).await}),
+        UpgradeState::Running => {
+            let lang = page_lang(&app).await;
+            match step_message(lang, &upgrade_log(&app).await, &STEPS) {
+                Some(message) => json!({"status": "ok", "message": message}),
+                None => json!({"status": "starting"}),
+            }
+        }
         UpgradeState::Done => json!({"status": "done"}),
         UpgradeState::Locked => {
             json!({"status": "error", "message": page_lang(&app).await.t(LOCKED)})
@@ -554,22 +665,26 @@ pub async fn progress(State(app): State<Arc<App>>) -> Response {
                 "message": failure_message(page_lang(&app).await, &failure).0,
             }),
             None => {
-                let line = last_log_line(&app).await;
-                let message = if failed_before_checks(&line) {
-                    page_lang(&app).await.t(NO_INTERNET).to_owned()
+                let msgid = if failed_before_checks(&last_log_line(&app).await) {
+                    NO_INTERNET
                 } else {
-                    line
+                    FAILED_UNEXPLAINED
                 };
-                json!({"status": "error", "message": message})
+                json!({"status": "error", "message": page_lang(&app).await.t(msgid)})
             }
         },
     };
     axum::Json(body).into_response()
 }
 
+/// Said while the system of the rabbit is being updated (`system_update`).
+const SYSTEM_UPDATE_RUNNING: &str =
+    "The rabbit's system is being updated: the upgrade waits until it is over. Try again then.";
+
 /// POST `/upgrade/now`: starts the upgrade; the next check asks again.
 /// Refused while a backup is being downloaded (nabz-upgrade would find the
-/// lock held by nabzctl).
+/// lock held by nabzctl), and while the system is being updated (the same
+/// lock, held by nabz-systeme).
 pub async fn start(State(app): State<Arc<App>>) -> Response {
     if app.backups.available_permits() == 0 {
         let lang = page_lang(&app).await;
@@ -579,11 +694,12 @@ pub async fn start(State(app): State<Arc<App>>) -> Response {
         let lang = page_lang(&app).await;
         return json_error(StatusCode::CONFLICT, lang.t(INSTALLING));
     }
-    if matches!(
-        state(&app).await,
-        UpgradeState::Running | UpgradeState::Queued
-    ) {
+    if running(&app).await {
         return axum::Json(json!({"status": "ok"})).into_response();
+    }
+    if crate::pages::system_update::running(&app).await {
+        let lang = page_lang(&app).await;
+        return json_error(StatusCode::CONFLICT, lang.t(SYSTEM_UPDATE_RUNNING));
     }
     *app.releases.0.lock().await = None;
     let before = show().await;
@@ -739,6 +855,143 @@ mod tests {
     }
 
     #[test]
+    fn lignes_d_etape() {
+        let step = |number, steps, code, text| {
+            Some(Step {
+                number,
+                steps,
+                code,
+                text,
+            })
+        };
+        assert_eq!(
+            parse_step("[2/7 telechargement] Téléchargement de la version 1.10.0"),
+            step(
+                2,
+                7,
+                "telechargement",
+                "Téléchargement de la version 1.10.0"
+            )
+        );
+        assert_eq!(
+            parse_step("[5/7 retour]"),
+            step(5, 7, "retour", ""),
+            "no text"
+        );
+        // Up to 1.9.3: the code from the number.
+        assert_eq!(
+            parse_step("Mise à jour presque finie : préparation du son - 7/7"),
+            step(
+                7,
+                7,
+                "pilotes",
+                "Mise à jour presque finie : préparation du son"
+            )
+        );
+        assert_eq!(
+            parse_step("Redémarrage des services - 6/7\r"),
+            step(6, 7, "redemarrage", "Redémarrage des services")
+        );
+        for line in [
+            "",
+            "installée : 1.9.3, publiée : 1.10.0",
+            "Échec à l'étape 5 : Installation de la version 1.10.0",
+            "[0/7 recherche] zéro",
+            "[8/7 recherche] trop loin",
+            "[1/0 recherche] aucune étape",
+            "[x/7 recherche] illisible",
+            "[1/7] sans code",
+            "[1/7 ] code vide",
+            "[1/7 recherche sans crochet fermant",
+            "gcc -c x.c - 3/4",
+            "Une étape de trop - 8/7",
+            "Ailleurs - 2/9",
+            "Zéro - 0/7",
+            "[-1/7 recherche] négatif",
+        ] {
+            assert_eq!(parse_step(line), None, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn etape_traduite() {
+        let log = "Mise à jour de nabz\n[1/7 recherche] Recherche de la dernière version\n\
+            installée : 1.10.0, publiée : 1.10.1\n[2/7 telechargement] Téléchargement de la version 1.10.1\n\
+            curl: (28) lent\n";
+        // The last step, not the last line.
+        assert_eq!(
+            step_message(Lang::English, log, &STEPS).as_deref(),
+            Some("Downloading the new version - 2/7")
+        );
+        assert_eq!(
+            step_message(Lang::French, log, &STEPS).as_deref(),
+            Some("Téléchargement de la nouvelle version - 2/7")
+        );
+        assert_eq!(
+            step_message(Lang::English, "Mise à jour de nabz\n", &STEPS),
+            None
+        );
+        assert_eq!(step_message(Lang::English, "", &STEPS), None);
+        // A code unknown here: the line's own text.
+        assert_eq!(
+            step_message(Lang::English, "[3/8 nouveau] Étape nouvelle\n", &STEPS).as_deref(),
+            Some("Étape nouvelle - 3/8")
+        );
+        // The script of 1.9.3, read by the new interface after the restart.
+        let old = "Redémarrage des services - 6/7\n\
+            Mise à jour presque finie : préparation du son (jusqu'à 30 minutes), ne débranchez pas - 7/7\n";
+        let message = step_message(Lang::English, old, &STEPS).unwrap_or_default();
+        assert!(message.starts_with("Almost done: the rabbit is rebuilding its drivers"));
+        assert!(message.ends_with(" - 7/7"), "{message}");
+        // Every step is translated, and its French says what the step does.
+        for (code, msgid) in STEPS {
+            let french = Lang::French.t(msgid);
+            assert_ne!(french, msgid, "{code}");
+            let line = format!("[1/7 {code}] texte");
+            assert_eq!(
+                step_message(Lang::French, &line, &STEPS),
+                Some(format!("{french} - 1/7"))
+            );
+        }
+        for code in NUMBERED_STEPS {
+            assert!(STEPS.iter().any(|(known, _)| *known == code), "{code}");
+        }
+        let drivers = STEPS.iter().find(|(code, _)| *code == "pilotes");
+        assert!(drivers.is_some_and(|(_, msgid)| {
+            Lang::French
+                .t(msgid)
+                .contains("pilotes (son, oreilles, lecteur de tags)")
+        }));
+        assert_ne!(Lang::French.t(FAILED_UNEXPLAINED), FAILED_UNEXPLAINED);
+    }
+
+    /// The codes of nabz-upgrade are those of [`STEPS`]: a step added there
+    /// and forgotten here would show its French text.
+    #[test]
+    fn codes_de_nabz_upgrade() -> anyhow::Result<()> {
+        let script = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../paquet/nabz-upgrade"
+        ))?;
+        let mut codes: Vec<&str> = script
+            .lines()
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                matches!(words.next(), Some("etape" | "annoncer"))
+                    .then(|| words.nth(1))
+                    .flatten()
+            })
+            .filter(|code| !code.starts_with('"'))
+            .collect();
+        codes.sort_unstable();
+        codes.dedup();
+        let mut known: Vec<&str> = STEPS.iter().map(|(code, _)| *code).collect();
+        known.sort_unstable();
+        assert_eq!(codes, known);
+        Ok(())
+    }
+
+    #[test]
     fn nouvelle_version() {
         assert!(known("0.2.0", true).newer());
         assert!(!known("0.2.0", false).newer());
@@ -857,12 +1110,17 @@ mod tests {
         let done = body_json(test.get("/upgrade/now").await?).await?;
         assert_eq!(done, json!({"status": "done"}));
         let log = directory.path().join("upgrade.log");
-        std::fs::write(&log, "Mise à jour\nÉchec à l'étape 5 : installation\n")?;
+        // Nothing noted by nabz-upgrade: said plainly all the same, never
+        // the French line of the log.
+        std::fs::write(&log, "Mise à jour\nÉchec à l'étape 3 : contrôle\n")?;
         let failed = body_json(test.get("/upgrade/now").await?).await?;
         assert_eq!(
             failed,
-            json!({"status": "error", "message": "Échec à l'étape 5 : installation"})
+            json!({"status": "error", "message": Lang::French.t(FAILED_UNEXPLAINED)})
         );
+        std::fs::write(&log, "Mise à jour\nÉchec à l'étape 2 : téléchargement\n")?;
+        let failed = body_json(test.get("/upgrade/now").await?).await?;
+        assert_eq!(failed["message"], Lang::French.t(NO_INTERNET));
         // nabz-upgrade noted what happened: said plainly (the page's language).
         std::fs::write(
             &test.app.settings.upgrade_failure,
@@ -1116,7 +1374,13 @@ mod tests {
         assert!(!failed_before_checks("Échec à l'étape 10 : x"));
         let lang = Lang::of_locale("fr_FR");
         assert_ne!(lang.t(NO_INTERNET), NO_INTERNET);
-        for msgid in [STAYED, DATABASE_REFUSED, FAILED, BACK_PENDING] {
+        for msgid in [
+            STAYED,
+            DATABASE_REFUSED,
+            FAILED,
+            BACK_PENDING,
+            SYSTEM_UPDATE_RUNNING,
+        ] {
             assert!(crate::i18n::has_french(msgid), "{msgid}");
         }
     }

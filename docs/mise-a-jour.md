@@ -34,17 +34,22 @@ possibles quand le lapin aura fini son installation. »
 
 1. Cliquez sur **Mettre à jour** (le bouton n'apparaît que si une version plus récente est
    publiée), puis confirmez.
-2. La fenêtre « Mise à jour en cours » montre l'étape en cours, sur sept :
-   1. recherche de la dernière version ;
-   2. téléchargement ;
-   3. vérification de la signature et des sommes ;
-   4. sauvegarde de la version installée ;
-   5. installation ;
-   6. redémarrage des services ;
-   7. version installée. Sous Debian 13 (l'image), si les pilotes de la carte changent,
-      l'étape 7 dit d'abord « Mise à jour presque finie : préparation du son (jusqu'à 30
-      minutes), ne débranchez pas » : la nouvelle version est déjà en place, le lapin
-      recompile ses pilotes pour le prochain démarrage.
+2. La fenêtre « Mise à jour en cours » montre l'étape en cours, sur sept, dans la langue de
+   l'interface :
+   1. « Recherche de la dernière version » ;
+   2. « Téléchargement de la nouvelle version » ;
+   3. « Vérification de la nouvelle version » (sa signature, ses sommes, et qu'elle reconnaît la
+      base de données) ;
+   4. « Sauvegarde de la version actuelle » ;
+   5. « Installation de la nouvelle version » ;
+   6. « Redémarrage des programmes du lapin » ;
+   7. « Presque fini : le lapin reconstruit ses pilotes (son, oreilles, lecteur de tags). Cela
+      peut prendre jusqu'à 30 minutes : ne le débranchez pas. » La nouvelle version est déjà en
+      place. Sous Debian 13 (l'image), si les pilotes de la carte changent, le lapin les
+      recompile pour le prochain démarrage ; sinon, l'étape passe en un instant.
+
+   Si l'installation échoue, la fenêtre dit « Retour à la version précédente » le temps de
+   remettre l'ancienne (voir [Le retour arrière automatique](#le-retour-arrière-automatique)).
 3. Pendant le redémarrage, la page affiche « Redémarrage du serveur web », puis se recharge
    d'elle-même : « Mise à jour terminée, rechargement de la page ».
 
@@ -62,6 +67,73 @@ Seule exception : la mise à jour qui suit la 0.1.3 déménage les données de `
 Les [applications tierces](applications-tierces.md) livrées avec nabz (le Sudoku) sont posées
 ou mises à jour sans être démarrées : une application arrêtée le reste, une application démarrée
 voit son programme relancé sur la nouvelle version.
+
+## La mise à jour du système du lapin
+
+Sous Debian 13 Trixie (l'image de carte SD, depuis la 1.10.0), le noyau du Raspberry Pi ne se
+met plus à jour tout seul : ses pilotes (son, oreilles, lecteur de tags) se compilent pour un
+noyau précis, et un noyau d'une série qu'ils ne connaissent pas laisserait le lapin muet. Le
+reste du système (apt, DietPi) se met à jour comme avant.
+
+La section **Mise à jour** de la page **Système** le dit, sous la mise à jour de nabz :
+
+- rien, quand le système est à jour (et sur un lapin sous Raspbian 11, qui n'est pas concerné) ;
+- « Mise à jour du système du lapin disponible », avec le bouton **Mise à jour du système du
+  lapin**, pour un correctif d'une série que cette version de nabz connaît ;
+- « Mise à jour du système du lapin : en attente d'une prochaine version de nabz. », sans
+  bouton, pour une nouvelle série : c'est une version de nabz qui l'ouvrira, une fois ses
+  pilotes vérifiés ;
+- « Mise à jour du système du lapin installée : redémarrez le lapin pour terminer. », avec
+  **Redémarrer maintenant**.
+
+La disponibilité vient des listes d'apt, que DietPi rafraîchit chaque jour : la page ne
+télécharge rien.
+
+**Mettre à jour le système.** Cliquez sur **Mise à jour du système du lapin**, confirmez, et
+comptez 10 à 15 minutes sur un Pi Zero W. La fenêtre « Mise à jour du système du lapin en
+cours » montre l'étape, sur six :
+
+1. « Recherche de la mise à jour » ;
+2. « Téléchargement de la mise à jour » (tout est téléchargé d'abord) ;
+3. « Préparation des pilotes » ;
+4. « Vérification des pilotes (son, oreilles, lecteur de tags) avec le nouveau système. Cela
+   prend 10 à 15 minutes : ne débranchez pas le lapin. » Les pilotes sont compilés pour le
+   nouveau noyau **avant** de l'installer ;
+5. « Installation de la mise à jour » ;
+6. « Mise à jour installée : elle servira au prochain redémarrage du lapin ».
+
+La page se recharge et propose **Redémarrer maintenant** : le nouveau noyau sert au démarrage
+suivant.
+
+**Si les pilotes ne compilent pas**, rien n'est installé : la fenêtre dit « Pas possible pour
+l'instant : le lapin revient comme avant », et la page « Pas possible pour l'instant : les
+pilotes du lapin (son, oreilles, lecteur de tags) ne sont pas prêts pour cette mise à jour de
+son système. Le lapin reste tel quel, rien n'a changé. Une prochaine version de nabz la
+permettra. » Le bouton n'est plus proposé pour ce noyau ; il revient pour le correctif suivant.
+
+Les autres échecs se disent aussi en clair, avec **Réessayer** : le téléchargement a échoué
+(vérifiez la box), apt était déjà occupé par une autre installation (réessayez dans quelques
+minutes), ou la mise à jour a été coupée.
+
+**Une à la fois.** La mise à jour du système et celle de nabz ne tournent jamais ensemble, ni
+pendant une restauration ou le téléchargement d'une sauvegarde : la page refuse et dit pourquoi.
+
+**Coupure de courant.** Une coupure pendant les étapes 3 ou 4 est défaite au démarrage suivant
+(le lapin revient comme avant, la page le dit) ; pendant l'étape 5, l'installation est finie au
+démarrage, sans réseau (tout était téléchargé). Si ce n'est pas encore possible, la page dit
+« La mise à jour du système du lapin n'est pas finie : redémarrez le lapin, elle se finira
+d'elle-même. »
+
+**En ligne de commande**, en SSH :
+
+```sh
+/opt/nabz/bin/nabz-systeme verifier    # état (sans root) : etat=a-jour, disponible, attente, redemarrer ou absent
+/opt/nabz/bin/nabz-systeme installer   # la mise à jour (en root)
+```
+
+Le journal est dans `/var/lib/nabz/nabz-systeme.log`. Le blocage est un `apt-mark hold` des
+métapaquets du noyau (`linux-image-rpi-v6` et `linux-headers-rpi-v6` sur un Pi Zero W,
+`-rpi-v7` sur un Zero 2 W) : `apt-mark showhold` les montre. Ne le levez pas à la main.
 
 ## Des versions signées
 
@@ -90,7 +162,7 @@ l'interface).
 Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page le dit
 en clair (le détail reste dans le journal, « Échec à l'étape n : … ») :
 
-- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.9.3 n'a pas
+- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.10.0 n'a pas
   pu se faire : le lapin est resté en version 1.4.0, rien n'est perdu. » ;
 - après l'installation défaite : « … le lapin est revenu à la version 1.4.0, rien n'est
   perdu. » ;
@@ -108,11 +180,12 @@ connectée, puis réessayez. », et la version reste annoncée.
 Avant même d'installer, le lapin demande à la nouvelle version si elle reconnaît sa base de
 données (`nabweb-rs migrate --check`, sans rien changer) : voir [Base refusée](#base-refusée).
 Si ce contrôle n'a pas pu se faire (la base injoignable pour l'instant), rien n'est installé ni
-noté : réessayez plus tard.
+noté : la page dit « La mise à jour n'a pas pu se faire. Réessayez plus tard ; le journal de la
+dernière mise à jour, sur cette page, dit pourquoi. »
 
 ### Base refusée
 
-« La version 1.9.3 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
+« La version 1.10.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
 lapin est resté en version 1.4.0. » La base de ce lapin a des migrations que la nouvelle version
 ne connaît pas (le même numéro pour une autre) : c'est le cas d'un lapin passé par une version
 d'essai. Rien n'est perdu, le lapin continue avec sa version. Réessayer ne changera rien :

@@ -39,7 +39,7 @@ nabd-rs also reads the rabbit's language from PostgreSQL. Each arrow is describe
 | `nabd-rs` | `nabd-rs.service` | root | The hardware and the [nabd protocol](../../../PROTOCOL.en.md). |
 | `nabd-rs boot` | `nabboot.service`, `nabboot.shutdown` | root | The LEDs at boot and shutdown, the choice of the NFC reader's driver. |
 | `nabz-kws` | none (child of nabd-rs) | that of nabd-rs | Keyword recognition, for the time of one listening. |
-| `nabz` | `nabz.service` | `nabz` | The twenty services, in one process. |
+| `nabz` | `nabz.service` | `nabz` | The twenty-one services, in one process. |
 | `nabweb-rs` | `nabweb.socket`, `nabweb.service` | `nabweb` | The web interface and the database schema. |
 | nginx | `nginx.service` (Debian) | `www-data` | Port 80: static files, interface, third-party applications. |
 | `nabz-wifi` | `nabz-wifi.service` | root | The Wi-Fi: known networks, else access point and portal. |
@@ -108,7 +108,7 @@ The units are in the repository: `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.serv
 - Writes the settings to PostgreSQL, then sends SIGUSR1 to nabz with
   `sudo systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service`.
 - Talks to nabd-rs (127.0.0.1:10543) to play a sound or a choreography, read or write a tag,
-  tune the microphone, put the rabbit to sleep or shut it down.
+  tune the microphone, send the rabbit to sleep or shut it down.
 - **Owns the database schema**: `nabweb-rs migrate` applies the migrations of
   `nabz-rs/nabweb-rs/migrations/` (see [Writing a service](ecrire-un-service.md)).
 - Its privileged actions go through sudo, with fixed commands (see

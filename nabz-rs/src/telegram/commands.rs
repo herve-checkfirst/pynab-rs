@@ -52,6 +52,7 @@ pub fn menu_buttons() -> Buttons {
             ("🎧 Podcast", Command::Podcast),
             ("📻 Radio", Command::Radio),
         ]),
+        row(&[("🎵 Quel est ce morceau ?", Command::Song)]),
         row(&[
             ("🔄 Redémarrer", Command::Reboot),
             ("⏻ Éteindre", Command::Shutdown),
@@ -200,9 +201,9 @@ mod tests {
     #[test]
     fn menu_has_every_command_but_start() {
         let menu = menu();
-        // 1.7: /radio; 1.8: /programmer, /programmes; the ears (/oreilles)
-        // are the warren's, not offered here.
-        assert_eq!(menu.len(), 15);
+        // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau; the
+        // ears (/oreilles) are the warren's, not offered here.
+        assert_eq!(menu.len(), 16);
         assert!(
             menu.iter()
                 .all(|(name, _)| *name != "start" && *name != "oreilles")

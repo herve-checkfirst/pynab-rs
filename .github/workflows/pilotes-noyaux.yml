@@ -1,0 +1,40 @@
+name: Pilotes et noyaux
+# Placé en .github/workflows/pilotes-noyaux.yml du dépôt public par export-public.sh.
+# Chaque lundi (et à la demande) : les pilotes TagTagTag de nabz-rs/paquet/pilotes.txt, à leur
+# commit épinglé, compilés contre chaque série de nabz-rs/paquet/noyaux.txt (celles que les
+# lapins peuvent installer, rpi-6.18.y…) et les deux branches les plus récentes de
+# raspberrypi/linux (celles qui viennent), pour le Pi Zero W et le Zero 2 W
+# (nabz-rs/paquet/test-pilotes-noyaux.sh, le même essai que sur le PC). Un échec : GitHub
+# prévient par courriel ; le tableau des résultats est à la fin de l'étape Compilation, la fin
+# du journal de chaque échec dans l'étape suivante.
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pilotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      # git plutôt qu'une action : rien à épingler de plus (dépôt public).
+      - name: Code
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Compilation
+        env:
+          NABZ_CACHE_NOYAUX: ${{ runner.temp }}/noyaux
+        run: nabz-rs/paquet/test-pilotes-noyaux.sh
+      - name: Journaux des échecs
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/noyaux/journaux"
+          for journal in *.txt; do
+            grep -q 'Error\|error:' "$journal" || continue
+            echo "::group::$journal"; tail -n 40 "$journal"; echo "::endgroup::"
+          done

@@ -5,7 +5,8 @@
 # apt-mark hold). Sous Raspbian 11 (noyau 5.15, pilotes de pguyot), il n'est pas posé.
 #
 #   nabz-pilotes VERSION [CHEMIN_DE_L_IMAGE]   crochet du noyau (toujours code 0)
-#   nabz-pilotes --strict VERSION              install.sh : code non nul si un pilote échoue
+#   nabz-pilotes --strict VERSION              install.sh, nabz-systeme : code non nul si un
+#                                              pilote échoue
 #   nabz-pilotes --aligner                     mise à jour ou retour arrière de nabz (code 0)
 #   nabz-pilotes --aligner --strict            install.sh : code non nul si un pilote n'est
 #                                              pas au commit ou ne compile pas
@@ -18,8 +19,15 @@
 #    VERSION).
 # Il faut les deux paquets sur le disque. Le crochet de l'image laisse faire celui des en-têtes
 # tant que le paquet des en-têtes de la même version n'est pas encore configuré, et ne recompile
-# pas si celui des en-têtes l'a fait après le déballage de l'image (marque dans
-# /var/lib/nabz/pilotes).
+# pas si les pilotes l'ont déjà été, aux commits de pilotes.txt, après le déballage de l'image ou
+# celui des en-têtes (marque dans /var/lib/nabz/pilotes) : le crochet des en-têtes après
+# l'image, ou nabz-systeme (mise à jour du système de la page Système), qui compile avec les
+# seuls en-têtes avant d'installer l'image.
+#
+# --strict VERSION compile aussi pour un noyau dont l'image n'est pas encore installée (pas de
+# /lib/modules/VERSION/kernel : nabz-systeme compile d'abord, installe ensuite). Sans
+# /lib/modules/VERSION/build, le lien vers /usr/src/linux-headers-VERSION est posé s'il y est,
+# comme le fait la CI (test-pilotes-noyaux.sh).
 #
 # La marque d'un noyau, /var/lib/nabz/pilotes/VERSION, posée quand tous les pilotes ont
 # compilé, contient une ligne « pilote commit » par pilote compilé : --aligner la compare à
@@ -39,9 +47,16 @@
 # y est (retour arrière au démarrage, sans réseau), sinon par git fetch, à la profondeur 1 ; un
 # dossier modifié à la main est laissé, et signalé ; un pilote ajouté à pilotes.txt est cloné.
 # Puis, si tous sont au commit, les pilotes sont recompilés (en mode --strict) pour chaque
-# noyau installé dont la marque ne porte pas les commits de pilotes.txt : relancé après une
-# coupure ou un échec, il reprend ; relancé sur des pilotes à jour, il ne fait rien. Ils
-# servent au redémarrage suivant.
+# noyau installé (/lib/modules/VERSION/kernel) dont la marque ne porte pas les commits de
+# pilotes.txt : relancé après une coupure ou un échec, il reprend ; relancé sur des pilotes à
+# jour, il ne fait rien. Ils servent au redémarrage suivant.
+# Seulement pour le noyau en service (uname -r) et, dans chaque variante (rpt-rpi-v6…), le plus
+# récent installé (sort -V), celui que le Pi démarrera : apt garde l'ancien noyau après une
+# mise à jour (son image et ses en-têtes), et le recompiler coûterait encore 9 min sur un Pi
+# Zero W pour un noyau qui ne démarrera plus. Le noyau en service reste compilé tant qu'il
+# tourne : si la copie du nouveau dans /boot/firmware avait raté, c'est lui qui redémarrerait.
+# Un noyau gardé sans en-têtes (/lib/modules/VERSION/build) est signalé, sans échec.
+# Rien n'est désinstallé : les vieux noyaux restent l'affaire d'apt (apt autoremove).
 #
 # Le lecteur que nabboot (nabd-rs boot) a mis en commentaire dans config.txt (avec ou sans
 # paramètres, fin de ligne Windows comprise) y reste : « make install » le remettrait.
@@ -95,6 +110,18 @@ commits_de_la_liste() {
   done < "$liste"
 }
 
+# Le plus récent des noyaux installés ($noyaux, triés) de la même variante que le noyau $1 (ce
+# qui suit le premier « + » : rpt-rpi-v6), s'il est plus récent que lui ; code 1 sinon (une
+# version sans « + » n'a pas d'autre noyau de sa variante). Le Pi démarre le plus récent de sa
+# variante : le crochet z50-raspi-firmware le copie dans /boot/firmware (kernel.img…).
+remplacant() { # NOYAU
+  printf '%s\n' "$noyaux" | awk -v noyau="$1" '
+    function variante(version) { return index(version, "+") ? substr(version, index(version, "+") + 1) : version }
+    vu && variante($0) == variante(noyau) { dernier = $0 }
+    $0 == noyau { vu = 1 }
+    END { if (dernier == "") exit 1; print dernier }'
+}
+
 if [ $aligner -eq 1 ]; then
   [ -L "$RACINE/etc/kernel/header_postinst.d/nabz-pilotes" ] || exit 0
   [ -f "$liste" ] || { echo "nabz : liste des pilotes absente ($liste)" >&2; sortir 1; }
@@ -140,11 +167,24 @@ if [ $aligner -eq 1 ]; then
   # Un pilote pas au commit serait refusé : rien à compiler avant qu'il le soit.
   [ $pas_au_commit -eq 0 ] || sortir 1
   attendus=$(commits_de_la_liste)
+  en_service=$(uname -r)
+  # Les noyaux installés (leurs modules sont là), du plus ancien au plus récent.
+  noyaux=$(for modules_du_noyau in "$RACINE"/lib/modules/*/kernel; do
+    [ -d "$modules_du_noyau" ] && basename "$(dirname "$modules_du_noyau")"
+  done | sort -V)
   recompiles=0 echecs=0
-  for construction in "$RACINE"/lib/modules/*/build; do
-    noyau=$(basename "$(dirname "$construction")")
-    [ -d "$RACINE/lib/modules/$noyau/kernel" ] || continue
+  for noyau in $noyaux; do
     [ "$(cat "$etat/$noyau" 2>/dev/null)" != "$attendus" ] || continue
+    if [ "$noyau" != "$en_service" ] && suivant=$(remplacant "$noyau"); then
+      echo "nabz : noyau $noyau remplacé par $suivant au prochain démarrage, pilotes pas" \
+        "recompilés pour lui"
+      continue
+    fi
+    if [ ! -e "$RACINE/lib/modules/$noyau/build" ]; then
+      echo "nabz : pas d'en-têtes pour le noyau $noyau, pilotes TagTagTag non recompilés" \
+        "(installer linux-headers-$noyau, puis relancer : $0 --aligner)" >&2
+      continue
+    fi
     if sh "$0" --strict "$noyau"; then
       recompiles=$((recompiles + 1))
     else
@@ -164,9 +204,17 @@ fi
 
 [ -n "$version" ] || sortir 2
 case $version in */* | .*) sortir 2 ;; esac
-if [ ! -d "$modules/kernel" ]; then
+if [ ! -d "$modules/kernel" ] && [ $strict -eq 0 ]; then
   # Crochet des en-têtes avant le déballage de l'image : celui de l'image compilera.
   sortir 0
+fi
+entetes=$RACINE/usr/src/linux-headers-$version
+if [ ! -f "$modules/build/Makefile" ] && [ -f "$entetes/Makefile" ] &&
+  { [ ! -e "$modules/build" ] || [ -L "$modules/build" ]; }; then
+  # Les Makefile des pilotes passent par /lib/modules/VERSION/build.
+  mkdir -p "$modules"
+  ln -sfn "$entetes" "$modules/build"
+  echo "nabz : lien $modules/build posé vers $entetes"
 fi
 if [ ! -f "$modules/build/Makefile" ]; then
   echo "nabz : pas d'en-têtes pour le noyau $version, pilotes TagTagTag non recompilés" \
@@ -187,10 +235,13 @@ if [ "$crochet" = postinst.d ]; then
       exit 0
       ;;
   esac
-  liste_image=$RACINE/var/lib/dpkg/info/linux-image-$version.list
-  if [ -f "$marque" ] && [ -f "$liste_image" ] && [ "$marque" -nt "$liste_image" ]; then
-    # Le crochet des en-têtes a déjà compilé, après le déballage de cette image.
-    exit 0
+  # Déjà compilé aux commits de pilotes.txt, après le déballage de cette image (par le crochet
+  # des en-têtes) ou de ces en-têtes (par nabz-systeme, avant l'image).
+  if [ -f "$marque" ] && [ "$(cat "$marque")" = "$(commits_de_la_liste)" ]; then
+    for liste_paquet in "linux-image-$version" "linux-headers-$version"; do
+      liste_paquet=$RACINE/var/lib/dpkg/info/$liste_paquet.list
+      if [ -f "$liste_paquet" ] && [ "$marque" -nt "$liste_paquet" ]; then exit 0; fi
+    done
   fi
 fi
 

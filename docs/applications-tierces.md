@@ -317,7 +317,9 @@ Un service :
 2. **Rester en mode `idle`** et ne s'abonner qu'aux événements dont il a besoin (`mode` avec
    `events`) : ne prendre ni le mode `interactive`, ni le micro, ni les oreilles, ni les tags
    sans que l'utilisateur l'ait voulu (un réglage du service). nabz se sert déjà du clic
-   (`click`) et de l'appui long (`click_and_hold`) ; le double appui (`double_click`) est libre.
+   (`click`) et de l'appui long (`click_and_hold`). Le double appui (`double_click`) est libre,
+   sauf quand [Quel est ce morceau ?](morceau.md) est activé (1.10.0) : nabz le prend alors pour
+   écouter le morceau, et un service qui s'en sert aussi réagit au même appui.
 3. Joindre nabd par sa **socket Unix** `/run/nabd-applis.sock` (`nabclient::APPLIS_SOCKET`,
    donnée à `Link::spawn`) : le port TCP 10543 est sur la boucle locale, fermée à un service. Se
    **reconnecter** quand nabd redémarre (`nabclient::Link` le fait).

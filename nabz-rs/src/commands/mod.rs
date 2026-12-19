@@ -69,6 +69,7 @@ pub enum Command {
     Dance,
     Podcast,
     Radio,
+    Song,
     Reboot,
     Shutdown,
 }
@@ -100,7 +101,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 17] = [
+    pub const ALL: [Entry; 18] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -135,7 +136,7 @@ impl Command {
         entry(
             Command::Sleep,
             "dormir",
-            "Endormir le lapin",
+            "Faire dormir le lapin",
             "/dormir, /reveiller",
         ),
         entry(Command::WakeUp, "reveiller", "Réveiller le lapin", ""),
@@ -165,6 +166,12 @@ impl Command {
             "radio",
             "Une radio de mes tags NFC",
             "/radio : une des radios de mes tags NFC (/radio fip)",
+        ),
+        entry(
+            Command::Song,
+            "morceau",
+            "Quel est ce morceau ?",
+            "/morceau : j'écoute 10 secondes et je te dis quel morceau passe",
         ),
         entry(
             Command::Reboot,
@@ -207,7 +214,10 @@ impl Command {
         match channel {
             // The ears belong to the warren, which Telegram does not reach.
             Channel::Telegram => self != Command::Ears,
-            Channel::Nostr => self != Command::Start && (admin || !self.reserved()),
+            // The answer of a song comes later, written to Telegram only.
+            Channel::Nostr => {
+                !matches!(self, Command::Start | Command::Song) && (admin || !self.reserved())
+            }
         }
     }
 }
@@ -701,6 +711,8 @@ mod tests {
         assert!(!Command::Start.offered(Channel::Nostr, true));
         assert!(Command::Radio.offered(Channel::Telegram, true));
         assert!(Command::Radio.offered(Channel::Nostr, false));
+        assert!(Command::Song.offered(Channel::Telegram, false));
+        assert!(!Command::Song.offered(Channel::Nostr, true));
     }
 
     #[test]
@@ -712,11 +724,16 @@ mod tests {
         assert!(admin.contains("/eteindre") && admin.contains("/etat"));
         let telegram = help(Channel::Telegram, "Nabz", true);
         assert!(telegram.contains("/radio") && !telegram.contains("/oreilles"));
-        // The same lines on both channels, the ears aside.
+        assert!(telegram.contains("/morceau") && !admin.contains("/morceau"));
+        // The same lines on both channels, the ears and the songs aside.
         let common = |help: &str| -> Vec<String> {
             help.lines()
                 .skip(1)
-                .filter(|line| line.starts_with('/') && !line.starts_with("/oreilles"))
+                .filter(|line| {
+                    line.starts_with('/')
+                        && !line.starts_with("/oreilles")
+                        && !line.starts_with("/morceau")
+                })
                 .map(str::to_owned)
                 .collect()
         };

@@ -302,7 +302,7 @@ impl std::io::Write for Logs {
 }
 
 /// The whole loop, in paused time: Alice at home, then away (the rabbit is
-/// put to sleep once she is gone, over a Clock that wants it awake), then
+/// sent to sleep once she is gone, over a Clock that wants it awake), then
 /// back after 12 minutes: one greeting, the override emptied (the Clock
 /// decides). Nothing of her nor of her comings and goings in the logs, even
 /// at debug level.

@@ -104,6 +104,7 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
 | `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
 | `/radio` | Radio | Propose les radios des tags NFC, une par bouton ; le lapin joue celle choisie. |
+| `/morceau` | Quel est ce morceau ? | Écoute 10 secondes, puis écrit le morceau qui passe (1.10.0, expérimental, voir plus bas). |
 | `/redemarrer` | Redémarrer | Redémarre, après confirmation ; il revient dans 2 à 3 minutes. |
 | `/eteindre` | Éteindre | S'éteint, après confirmation. |
 | `/aide` | | Affiche l'aide et les boutons. |
@@ -242,6 +243,14 @@ du site) ; deux radios du même nom, ou un nom qui ne dit rien (`live`, `stream`
 précédées de leur site : « radio.example / live ». Le lapin la joue comme le tag, et le bot
 répond « En direct ! 📻 ». Sans radio, le bot dit d'en donner une à un tag ; une radio retirée
 depuis l'affichage des boutons donne « Cette radio n'existe plus. »
+
+### Quel est ce morceau ?
+
+`/morceau` (ou le bouton « Quel est ce morceau ? ») fait écouter le lapin pendant 10 secondes ; le
+bot répond « J'écoute pendant 10 secondes… 🎵 Je t'écris le morceau dans un moment. », puis écrit
+« 🎵 C'est « titre », de artiste. » avec le lien vers sa page chez Shazam, ou pourquoi il n'a pas
+trouvé. Le service doit être activé dans sa ligne de la page Services ; sinon, ou si le lapin
+dort, le bot le dit. Voir [Quel est ce morceau ?](morceau.md).
 
 ### Choisir tout de suite
 

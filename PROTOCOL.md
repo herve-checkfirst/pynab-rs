@@ -11,6 +11,7 @@
 - [Paquets `command`](#paquets-command)
 - [Paquets `message`](#paquets-message)
 - [Paquets `cancel`](#paquets-cancel)
+- [Paquets `stop`](#paquets-stop)
 - [Paquets `wakeup`](#paquets-wakeup)
 - [Paquets `sleep`](#paquets-sleep)
 - [Paquets `mode`](#paquets-mode)
@@ -24,6 +25,7 @@
 - [Paquets `rfid_write`](#paquets-rfid_write)
 - [Paquets `gestalt`, `test`, `config-update` et `shutdown`](#paquets-gestalt-test-config-update-et-shutdown)
 - [Paquets `mic_test`, `mic_apply` et `mic_restore`](#paquets-mic_test-mic_apply-et-mic_restore)
+- [Paquets `song_signature`](#paquets-song_signature)
 - [Paquets `tone`](#paquets-tone)
 
 ## Introduction
@@ -76,7 +78,8 @@ Le slot `"state"` peut être :
 - `"interactive"` : le lapin est en mode interactif ;
 - `"playing"` : le lapin joue une commande ;
 - `"recording"` : le lapin écoute une commande vocale (bouton maintenu, voir `asr_event`), ou
-  enregistre une prise de la vérification du micro (`mic_test`).
+  enregistre une prise de la vérification du micro (`mic_test`) ou le son d'un morceau
+  (`song_signature`).
 
 ## Paquets `info`
 
@@ -205,6 +208,29 @@ Annule une commande en cours d'exécution (ou programmée).
 - `{"type":"cancel","request_id":request_id}`
 
 Le slot `"request_id"` est requis et correspond au slot `"request_id"` de la commande passée. Ne fonctionne que pour les commandes et les messages, pas pour les autres paquets.
+
+## Paquets `stop`
+
+nabz : arrête ce que joue le lapin, comme un clic sur sa tête (le bouton Arrêter de la page Lapin
+de l'interface web).
+
+Émetteurs: services
+
+- `{"type":"stop","request_id":request_id}`
+
+La commande ou le message en cours est annulé, avec le son d'abandon, s'il est annulable et
+qu'aucun service en mode interactif ne prend le bouton (voir [Paquets `button_event`](#paquets-button_event)) ;
+son émetteur reçoit alors le statut `"canceled"`. Contrairement au clic, rien n'est diffusé aux
+services : `stop` ne réveille jamais le lapin et n'atteint aucun service.
+
+Réponses :
+
+- `{"type":"response","request_id":request_id,"status":"ok"}` : arrêté ;
+- `{"type":"response","request_id":request_id,"status":"error","class":"NotPlaying","message":message}` :
+  rien ne joue ;
+- `{"type":"response","request_id":request_id,"status":"error","class":"NotCancelable","message":message}` :
+  un clic ne l'arrêterait pas non plus (non annulable, ou le bouton va à un service interactif) ;
+  la lecture continue.
 
 ## Paquets `wakeup`
 
@@ -467,6 +493,35 @@ le fichier. Réponses :
 `"restored"` vaut `false` s'il n'y avait rien à rétablir (aucun `mic_apply` avant : le réglage en
 place est déjà celui d'origine). La classe d'erreur est `"MicrophoneError"`, ou `"StateError"`
 (avec `"state"`) pendant une prise ou une commande vocale.
+
+## Paquets `song_signature`
+
+Propre à nabd-rs : l'écoute de l'application « Quel est ce morceau ? » de nabz
+([docs/morceau.md](docs/morceau.md)). nabd-rs enregistre le son autour du lapin et en calcule la
+**signature** au format de Shazam (les pics de son spectre, l'algorithme de SongRec :
+`nabz-rs/nabd-rs/src/signature.rs`) ; le son lui-même ne quitte jamais nabd-rs, et rien n'en est
+gardé.
+
+Émetteurs: services (nabz)
+
+- `{"type":"song_signature","request_id":request_id}`
+
+Seulement si le lapin est en état `"idle"` et qu'aucun paquet n'attend d'être joué ; il passe en
+état `"recording"` le temps de l'écoute, comme pour une commande vocale : nez violet, signal
+sonore `asr/listen.mp3`, 10 s d'enregistrement du canal des commandes vocales (16 kHz, le lecteur
+NFC en pause : son champ ajoute un bourdonnement au micro), puis `asr/acquired.mp3` pendant le
+calcul de la signature, et retour à `"idle"` avant la réponse. Les gains du micro sont ceux en
+place. Réponses :
+
+- `{"type":"response","request_id":request_id,"status":"ok","signature":signature,"samplems":samplems,"peaks":peaks}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"StateError","message":message,"state":state}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"MicrophoneError","message":message}`
+
+`"signature"` : la signature, une adresse `data:audio/vnd.shazam.sig;base64,…` (quelques
+kilooctets) ; `"samplems"` : la durée enregistrée, en millisecondes ; `"peaks"` : le nombre de
+pics (0 pour un silence). `"StateError"` : le lapin n'est pas au repos, ou des paquets attendent
+(`"state"` vaut alors `"idle"`), comme pour `mic_test`. `"MicrophoneError"` : l'enregistrement a
+échoué (micro occupé, arecord absent).
 
 ## Paquets `tone`
 

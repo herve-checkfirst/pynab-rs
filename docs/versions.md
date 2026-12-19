@@ -7,6 +7,75 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.10.0
+
+**Quel est ce morceau ? (expérimental)**
+
+- **Le lapin reconnaît la musique** : à la demande (bouton de la ligne « Quel est ce morceau ? »,
+  double appui sur sa tête, ou `/morceau` sur Telegram), il écoute 10 secondes et dit le titre et
+  l'artiste du morceau. Désactivé par défaut ; seule une empreinte du son part chez Shazam, un
+  service non officiel. Un historique des morceaux reconnus dans la ligne, avec le lien vers leur
+  page chez Shazam ; pas de pochette, qui serait chargée chez Apple. Voir
+  [Quel est ce morceau ?](morceau.md).
+- **nabd-rs** : un paquet `song_signature` qui enregistre 10 secondes et rend leur empreinte au
+  format de Shazam, sans que le son quitte nabd-rs. Voir [PROTOCOL.md](../PROTOCOL.md).
+
+**Démarrage plus court, pilotes recompilés une seule fois.**
+
+- **netplan** : le NetworkManager de Raspberry Pi lançait `netplan generate` à chaque démarrage
+  (16 s sur un Pi Zero W), alors que nabz n'a aucun fichier netplan. Sans fichier `.yaml`, celui
+  de nabz rend la main tout de suite ; sinon, c'est le vrai qui travaille. Sur un Pi Zero W, le
+  démarrage passe de 58,7 à 46,1 s et le Wi-Fi se connecte 12 s plus tôt. Voir
+  [Démarrage](demarrage.md).
+- **Pilotes de la carte** (Debian 13 Trixie) : après une mise à jour du noyau, une mise à jour de
+  nabz ne les recompile plus pour l'ancien noyau, qui ne démarrera plus : 9 min de gagnées sur un
+  Pi Zero W.
+
+**Les pilotes de la carte depuis nos forks : son, lecteur NFC, lecteur RFID** (Debian 13 Trixie)
+
+- **Lecteur RFID CR14** (carte de 2019) : nabd-rs lit ses tags, comme pynab. Son pilote vient de
+  notre fork, corrigé après une revue (retrait sûr, écriture jamais rejouée, blocs système
+  protégés). Pas encore essayé sur une carte de 2019.
+- **Lecteur NFC** : le pilote ne se bat plus avec le module `nfc` du noyau (sa classe s'appelle
+  maintenant `st25r391x`), se retire proprement, et l'oscillateur échoue beaucoup moins souvent.
+  Une écriture de tag refusée par le pilote n'arrête plus le lecteur.
+- **Son** : le pilote du codec (wm8960) est celui du noyau, au lieu d'une copie ; le mélangeur
+  (mixerd) démarre avec la carte son au lieu de démarrer avant elle. L'ancien réglage du micro
+  par défaut, hors plage (`capture-base=90`), devient 39.
+
+**La mise à jour du système du lapin, sans risque pour ses pilotes** (Debian 13 Trixie)
+
+- **Noyau bloqué** : le noyau du Raspberry Pi ne se met plus à jour avec le reste du système ; il
+  ne passe qu'à un correctif d'une série que cette version de nabz connaît (6.18), et seulement
+  si les pilotes (son, oreilles, lecteur de tags) compilent d'abord pour lui. Un lapin déjà en
+  avance reste où il est.
+- **Un bouton** : page Système, section Mise à jour, **Mise à jour du système du lapin** quand un
+  correctif est là (10 à 15 minutes sur un Pi Zero W), puis **Redémarrer maintenant**. Si les
+  pilotes ne compilent pas, rien ne change et la page le dit ; une coupure de courant est défaite
+  ou finie au démarrage suivant. Une nouvelle série attendra une version de nabz. Voir
+  [Mise à jour](mise-a-jour.md#la-mise-à-jour-du-système-du-lapin).
+
+**Un bouton Arrêter sur la page Lapin, et une interface mieux traduite en anglais**
+
+- **Arrêter** : pendant que le lapin joue quelque chose (une radio lancée par un tag, un
+  podcast…), la page Lapin montre un bouton **Arrêter**, qui fait comme un appui sur sa tête. Il
+  disparaît une fois la lecture arrêtée. Voir [Interface web](interface-web.md).
+- **Étapes de la mise à jour traduites** : la fenêtre « Mise à jour en cours » dit chaque étape
+  dans la langue de l'interface au lieu de recopier le journal en français, et ne montre plus les
+  lignes du journal entre deux étapes ni après un échec. La plus longue dit ce qu'elle fait :
+  « Presque fini : le lapin reconstruit ses pilotes (son, oreilles, lecteur de tags). Cela peut
+  prendre jusqu'à 30 minutes : ne le débranchez pas. » Pendant la mise à jour vers la 1.10.0
+  elle-même, les cinq premières étapes restent en français : c'est encore l'ancienne version qui
+  les affiche. Voir [Mise à jour](mise-a-jour.md).
+- **Portail Wi-Fi** : un téléphone réglé dans une autre langue que le français ou l'anglais voit
+  le portail en anglais (il le voyait en français).
+- **« Go to sleep »** : en anglais, le bouton « Put to sleep » de la page Lapin devient « Go to
+  sleep ». En français, « Endormir » devient « Dormir », comme dans Telegram.
+- **Dormir, Réveiller** : la page attend que le lapin ait fini de bouger les oreilles (quelques
+  secondes) ; elle ne dit plus, à tort, qu'il a mis trop de temps à répondre.
+- **nabd-rs** : un paquet `stop`, qui arrête ce que joue le lapin comme un clic sur sa tête. Voir
+  [PROTOCOL.md](../PROTOCOL.md).
+
 ## 1.9.3
 
 **Restaurer une sauvegarde depuis la page Système, et un démarrage plus court.**

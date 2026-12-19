@@ -55,6 +55,51 @@
       <div class="progress indeterminate"><div></div></div>
       <p data-upgrade-status role="status">…</p>
     </dialog>
+    {#- The update of the rabbit's system (pages/system_update.rs): nothing when up to date. #}
+    {% match system.check %}
+    {% when Check::Available { .. } %}
+    <div class="setting" id="system-update">
+      <div>
+        {% if let Some(failure) = system.failure %}<p class="alert warn" role="status">{{ page.lang.t(failure) }}</p>{% endif %}
+        <span class="label">{{ page.lang.t("Rabbit system update available") }}</span>
+        <p class="note">{{ page.lang.t("The rabbit first checks that its drivers (sound, ears, tag reader) work with the new system; if not, it stays as it is. It takes 10 to 15 minutes.") }}</p>
+      </div>
+      {% if system.button %}
+      <div class="field">
+        <button type="button" class="btn" id="system-update-start"
+                data-confirm="{{ page.lang.t("Update the rabbit's system now?") }}"
+                data-confirm-note="{{ page.lang.t("It takes 10 to 15 minutes. Do not unplug the rabbit before the end.") }}">{% if system.retry %}{{ page.lang.t("Try again") }}{% else %}{{ page.lang.t("Update the rabbit's system") }}{% endif %}</button>
+      </div>
+      {% endif %}
+    </div>
+    {% when Check::Waiting %}
+    <p class="note" id="system-update">{{ page.lang.t("Rabbit system update: waiting for a next version of nabz.") }}</p>
+    {% when _ %}
+    {% if system.reboot %}
+    <div class="setting" id="system-update">
+      <div>
+        {% if let Some(failure) = system.failure %}<p class="alert warn" role="status">{{ page.lang.t(failure) }}</p>{% else %}<span class="label">{{ page.lang.t("Rabbit system update installed: reboot the rabbit to finish.") }}</span>{% endif %}
+      </div>
+      <div class="field">
+        <button type="button" class="btn primary" data-post="/system-info/shutdown/reboot"
+                data-confirm="{{ page.lang.t("Reboot the rabbit?") }}" data-confirm-note="{{ page.lang.t("The rabbit cannot be reached for a minute or so.") }}"
+                data-done="{{ page.lang.t("Rebooting.") }}">{{ page.lang.t("Reboot now") }}</button>
+      </div>
+    </div>
+    {% endif %}
+    {% endmatch %}
+    {% if !system.log.is_empty() %}
+    <details class="setting wide">
+      <summary class="note">{{ page.lang.t("Log of the last system update") }}</summary>
+      <pre>{{ system.log }}</pre>
+    </details>
+    {% endif %}
+    <dialog id="system-update-dialog" data-done="{{ page.lang.t("System update installed, reloading page") }}" data-failed="{{ page.lang.t("The update of the rabbit's system failed") }}" data-restarting="{{ page.lang.t("Connection lost, trying again…") }}">
+      <h2>{{ page.lang.t("Update of the rabbit's system in progress") }}</h2>
+      <div class="progress indeterminate"><div></div></div>
+      <p data-upgrade-status role="status">…</p>
+      <p data-progress-close hidden><button type="button" class="btn">{{ page.lang.t("Close") }}</button></p>
+    </dialog>
   </section>
 
   <section class="section" id="state">

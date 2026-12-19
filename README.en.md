@@ -47,7 +47,7 @@ The rabbit is set up from a browser, on a computer or a phone at home
 ([docs](docs/en/interface-web.md)). The Rabbit page shows what it is doing, its hours and its
 voice, with everyday actions one click away:
 
-![The Rabbit page of the web interface, light theme: the rabbit is awake, wakes up at 07:00, goes to bed at 22:00, nobody at home; buttons Tai chi, Play a mood, Tell the weather, Have a message said, Put to sleep; below, the clock settings.](docs/images/lapin-light-en.png)
+![The Rabbit page of the web interface, light theme: the rabbit is awake, wakes up at 07:00, goes to bed at 22:00, nobody at home; buttons Tai chi, Play a mood, Tell the weather, Have a message said, Go to sleep; below, the clock settings.](docs/images/lapin-light-en.png)
 
 Three themes to choose from, at the top of every page: light, dark and Psyché, more colourful.
 

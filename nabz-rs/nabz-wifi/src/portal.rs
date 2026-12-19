@@ -481,9 +481,11 @@ mod tests {
             .body(Body::empty())?)
     }
 
+    /// A form posted by a French browser.
     fn post_form(path: &str, body: &str) -> anyhow::Result<HttpRequest<Body>> {
         Ok(HttpRequest::post(path)
             .header("host", "10.41.0.1")
+            .header("accept-language", "fr-FR,fr;q=0.9")
             .header("content-type", "application/x-www-form-urlencoded")
             .body(Body::from(body.to_owned()))?)
     }
@@ -508,6 +510,12 @@ mod tests {
         let (_, _, body) = send(&shared, get_request("10.41.0.1:80", "/", "en-US")?).await?;
         assert!(body.contains("<html lang=\"en\">"));
         assert!(body.contains("Connect"));
+        // Neither French nor English (a German phone, no header): English.
+        for language in ["de-DE,de;q=0.9", ""] {
+            let (_, _, body) = send(&shared, get_request("10.41.0.1", "/", language)?).await?;
+            assert!(body.contains("<html lang=\"en\">"), "{language}");
+            assert!(body.contains("Visible networks"), "{language}");
+        }
         Ok(())
     }
 

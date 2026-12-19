@@ -1,0 +1,52 @@
+{#- The card of « What's this song? » (pages/songs.rs): on or off from the switch of its row, the
+    button that has the rabbit listen, and the songs recognised, each with its delete button. No
+    cover: the browser would load it from Apple, who would get its IP address. #}
+<div class="service-row" id="nabsongd" data-card="/nabsongd/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nabsongd-form" data-bool data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Recognise the songs") }}</span></label>
+<details class="service">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("What's this song?") }}</span><span class="summary-text">{{ lang.t("Names the song playing near the rabbit") }}</span></span>
+    <span class="tag warn">{{ lang.t("experimental") }}</span>
+    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <div class="service-body">
+    <form id="nabsongd-form" action="/nabsongd/settings" data-card-form>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    </form>
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if let Some(message) = message %}<p class="alert {{ message.kind }}" role="status" data-card-message>{{ message.text }}</p>{% endif %}
+    <p class="note intro">{{ lang.t("On request, the rabbit listens for 10 seconds to the music around it, then says the title and the artist of the song.") }}</p>
+    <p class="alert warn">{{ lang.t("Experimental: a fingerprint of the sound (never the sound itself) is sent to Shazam, an unofficial service that may stop working at any time.") }}</p>
+    {% if enabled %}
+    <p class="note">{{ lang.t("To ask: the button below, a double press on the rabbit's head, or /morceau to its Telegram bot.") }}</p>
+    {% if !voice_enrolled %}<p class="note">{{ lang.t("To hear the answer with its voice, enrol the rabbit in the Messages row; until then, the answer is shown here.") }}</p>{% endif %}
+    <form action="/nabsongd/settings" data-card-form>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="form-actions">
+        <button type="button" class="btn primary" data-action="listen">{{ lang.t("What's this song?") }}</button>
+      </div>
+      <p class="note">{{ lang.t("The answer comes in about 20 seconds.") }}</p>
+    </form>
+    {% else %}
+    <p class="note">{{ lang.t("To use it, switch it on with the switch of this row.") }}</p>
+    {% endif %}
+
+    <h4>{{ lang.t("Songs recognised") }}</h4>
+    <ul class="lines">
+      {% for song in songs %}
+      <li>
+        <span class="grow">
+          <strong>{{ song.title }}</strong>
+          <span class="note">{{ song.artist }} · {{ song.heard }}</span>
+        </span>
+        {% if !song.link.is_empty() %}<a class="btn small" href="{{ song.link }}" target="_blank" rel="noopener noreferrer">{{ lang.t("On Shazam") }}</a>{% endif %}
+        <button type="button" class="btn small danger" data-action="delete" data-id="{{ song.id }}" data-confirm="{{ lang.t("Remove this song from the list?") }}">{{ lang.t("Delete") }}</button>
+      </li>
+      {% else %}
+      <li class="empty">{{ lang.t("No song recognised yet.") }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</details>
+</div>

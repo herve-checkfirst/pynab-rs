@@ -1,0 +1,489 @@
+#!/bin/sh
+# La mise à jour du système du lapin (le noyau de Raspberry Pi), sous Debian 13 Trixie : le noyau
+# reste bloqué (apt-mark hold de ses métapaquets) et ne passe qu'à une version d'une série de
+# noyaux.txt, pour laquelle les quatre pilotes de la carte ont d'abord compilé. Installé en
+# /opt/nabz/bin/nabz-systeme. Commandes : voir usage() ci-dessous.
+#
+# Le blocage : les métapaquets du noyau installés (linux-image-rpi-v6 et linux-headers-rpi-v6 sur
+# le Pi Zero W, -rpi-v7 sur le Zero 2 W) sont mis en « hold » par « bloquer », lancé par
+# installer-paquet.sh (installation et chaque mise à jour de nabz, donc aussi les lapins déjà
+# en service, et l'image avant son premier démarrage). Un noyau déjà en avance reste où il
+# est : jamais de retour en arrière. apt upgrade et dietpi-update mettent à jour tout le reste.
+# Sans ces métapaquets (Raspbian 11, noyau installé à la main), rien n'est bloqué ni proposé.
+#
+# La disponibilité, sans réseau ni minuteur en plus : DietPi rafraîchit les listes d'apt chaque
+# jour ; après chaque « apt-get update », le crochet /etc/apt/apt.conf.d/80nabz-systeme lance
+# « noter », qui lit la version candidate du métapaquet de l'image (apt-cache policy, puis le
+# noyau qu'elle tire : apt-cache show) et l'écrit dans /var/lib/nabz/systeme-candidat.
+# « verifier » (sans root, sans apt : la page Système le lance à chaque affichage) compare ce
+# candidat, le noyau du métapaquet installé et celui en service (uname -r) :
+#   etat=absent      pas de métapaquet du noyau en service : rien à faire, la page le dit ;
+#   etat=a-jour      rien de plus récent que le noyau en service ;
+#   etat=disponible  un correctif d'une série de noyaux.txt : le bouton ;
+#   etat=attente     une série que cette version de nabz ne connaît pas : une ligne discrète ;
+#   etat=redemarrer  le noyau du métapaquet installé est plus récent que celui en service.
+#
+# installer (root ; nabweb-systeme.service, lancé par la page Système) : compiler d'abord,
+# installer ensuite. Étapes, une ligne « [n/6 code] texte » chacune dans le journal
+# (/var/lib/nabz/nabz-systeme.log) : la page traduit d'après le code (STEPS de
+# nabweb-rs/src/pages/system_update.rs), jamais d'après le texte.
+#  1. recherche : candidat relu depuis apt (noter), en root ; rien d'autre qu'un correctif d'une
+#     série validée n'est installé (la version ne vient jamais du navigateur) ;
+#  2. telechargement : tous les paquets d'abord (apt-get --download-only), pour que la suite et
+#     sa reprise au démarrage se passent du réseau ;
+#  3. entetes : seulement linux-headers-<version> (son crochet ne compile rien : l'image n'est
+#     pas là) ;
+#  4. pilotes : nabz-pilotes --strict <version>, les quatre pilotes doivent compiler. Sinon
+#     (code « retour ») : les paquets installés à l'étape 3 sont retirés, /lib/modules/<version>
+#     aussi (l'image de ce noyau n'est pas installée), rien d'autre n'a bougé ;
+#  5. installation : blocage levé, les métapaquets installés (l'image ; son crochet trouve la
+#     marque de nabz-pilotes et ne recompile pas), blocage reposé ;
+#  6. fini : le noyau s'installe au prochain démarrage ; la page propose « Redémarrer
+#     maintenant ».
+# Une seule à la fois, et jamais pendant une mise à jour de nabz, une restauration ou une
+# sauvegarde : le même verrou que nabz-upgrade (/run/nabz-upgrade.lock ; tenu ailleurs : code
+# 75, rien n'est écrit). apt tenu par un autre (DietPi, une installation à la main) : attente de
+# 5 minutes au plus, puis échec « occupe ».
+#
+# Un témoin (/var/lib/nabz/systeme-en-cours, et la liste des en-têtes d'avant à côté) est écrit
+# avant l'étape 3. Une coupure (courant, signal) le laisse : « reprendre », au démarrage
+# (nabz-upgrade-reprise.service) ou au lancement suivant, défait les étapes 3 et 4 (le lapin
+# revient comme avant), ou finit l'étape 5 (paquets déjà téléchargés), puis reposera toujours le
+# blocage. Une mise à jour qui n'a pas pu se faire est notée dans
+# /var/lib/nabz/nabz-systeme-echec (version=, etat= pilotes, reseau, occupe, interrompue,
+# en-attente ou autre, date=), que la page dit en clair ; chaque lancement d'« installer » la
+# retire d'abord, une installation de nabz aussi (ses pilotes ont pu changer).
+#
+# Essais à blanc (test-paquet.sh) : RACINE (préfixe des chemins, saute la garde « en root »),
+# APT_GET, APT_CACHE, APT_MARK, DPKG, DPKG_QUERY, PILOTES (les commandes), EN_SERVICE (au lieu
+# de uname -r), ATTENTE_APT (secondes d'attente du verrou d'apt).
+set -eu
+PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+export PATH
+RACINE=${RACINE:-}
+APT_GET=${APT_GET:-apt-get}
+APT_CACHE=${APT_CACHE:-apt-cache}
+APT_MARK=${APT_MARK:-apt-mark}
+DPKG=${DPKG:-dpkg}
+DPKG_QUERY=${DPKG_QUERY:-dpkg-query}
+PILOTES=${PILOTES:-$RACINE/opt/nabz/share/nabz-pilotes/nabz-pilotes}
+ATTENTE_APT=${ATTENTE_APT:-300}
+NOYAUX=$RACINE/opt/nabz/share/nabz-pilotes/noyaux.txt
+ETAT=$RACINE/var/lib/nabz
+CANDIDAT=$ETAT/systeme-candidat
+JOURNAL=$ETAT/nabz-systeme.log
+TEMOIN=$ETAT/systeme-en-cours
+TEMOIN_AVANT=$ETAT/systeme-en-cours-avant
+ECHEC=$ETAT/nabz-systeme-echec
+VERROU=$RACINE/run/nabz-upgrade.lock
+ETAPES=6
+ETAPE=0
+ETAPE_TEXTE="Début"
+# Le noyau demandé (pour noter un échec), et ce qui a fait échouer, s'il faut le dire.
+DEMANDEE=""
+REFUS=""
+OCCUPE=0
+# Le journal et la page lisent ce que root écrit.
+umask 022
+
+usage() {
+  cat >&2 <<'FIN'
+usage : nabz-systeme verifier | noter | installer | reprendre | bloquer
+  verifier   état de la mise à jour du système (sans root, rien n'est changé)
+  noter      note la version candidate d'apt (root ; crochet d'apt après chaque apt-get update)
+  installer  installe le correctif disponible (root ; nabweb-systeme.service)
+  reprendre  reprend une mise à jour interrompue, s'il y en a une (root ; au démarrage)
+  bloquer    bloque les métapaquets du noyau installés (root ; installer-paquet.sh)
+FIN
+}
+
+en_root() {
+  if [ -z "$RACINE" ] && [ "$(id -u)" -ne 0 ]; then
+    echo "à lancer en root" >&2
+    exit 1
+  fi
+}
+
+# Un nom de noyau (6.18.65+rpt-rpi-v6) : des lettres, chiffres et « .+~_- », sans « / » ni « .. ».
+noyau_valide() {
+  case $1 in
+    '' | .* | *..* | *[!0-9A-Za-z.+~_-]*) return 1 ;;
+  esac
+}
+
+en_service() {
+  if [ -n "${EN_SERVICE:-}" ]; then echo "$EN_SERVICE"; else uname -r; fi
+}
+
+# La variante du noyau en service (rpi-v6 pour 6.18.60+rpt-rpi-v6) ; rien hors de ce modèle.
+variante() {
+  noyau=$(en_service)
+  case $noyau in
+    *+rpt-rpi-*) ;;
+    *) return 0 ;;
+  esac
+  noyau=${noyau##*+rpt-}
+  case $noyau in *[!a-z0-9-]*) return 0 ;; esac
+  echo "$noyau"
+}
+
+# Vrai si le paquet est installé (« ii », ou « hi » s'il est bloqué).
+installe() {
+  # shellcheck disable=SC2016 # un format de dpkg-query
+  case $($DPKG_QUERY -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null) in
+    ii* | hi*) return 0 ;;
+  esac
+  return 1
+}
+
+# Le noyau que tire un métapaquet, d'après son champ Depends : la première dépendance
+# linux-image-<chiffre>… (« linux-image-6.18.65+rpt-rpi-v6 (= 1:6.18.65-1+rpt1) »).
+noyau_des_dependances() {
+  noyau=$(printf '%s\n' "$1" | awk -F '[,|]' '{ for (i = 1; i <= NF; i++) print $i }' |
+    sed -n 's/^[[:space:]]*linux-image-\([0-9][^[:space:](]*\).*/\1/p' | head -n 1)
+  if noyau_valide "$noyau"; then echo "$noyau"; fi
+}
+
+# Le noyau du métapaquet de l'image installé (variante $1).
+noyau_installe() {
+  # shellcheck disable=SC2016 # un format de dpkg-query
+  noyau_des_dependances "$($DPKG_QUERY -W -f '${Depends}' "linux-image-$1" 2>/dev/null || true)"
+}
+
+# Le noyau que tire la version candidate du métapaquet de l'image (variante $1), d'après apt ;
+# rien sans candidat.
+noyau_candidat() {
+  meta=linux-image-$1
+  candidate=$(LC_ALL=C $APT_CACHE policy "$meta" 2>/dev/null |
+    sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p' | head -n 1)
+  case $candidate in '' | '(none)') return 0 ;; esac
+  noyau_des_dependances "$(LC_ALL=C $APT_CACHE show "$meta=$candidate" 2>/dev/null |
+    sed -n 's/^Depends:[[:space:]]*//p' | head -n 1)"
+}
+
+# Vrai si le noyau $1 est plus récent que $2 (leurs numéros, 6.18.65, comparés par sort -V).
+plus_recent() {
+  a=${1%%[+-]*} b=${2%%[+-]*}
+  [ "$a" != "$b" ] && [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n 1)" = "$a" ]
+}
+
+# La série d'un noyau : ses deux premiers nombres (6.18).
+serie() {
+  echo "${1%%[+-]*}" | cut -d. -f1,2
+}
+
+# Vrai si la série $1 est dans noyaux.txt.
+serie_validee() {
+  [ -f "$NOYAUX" ] && sed -e 's/#.*//' -e 's/[[:space:]]//g' "$NOYAUX" | grep -qxF "$1"
+}
+
+# La valeur de « CLÉ=… » dans le fichier $2.
+valeur() {
+  sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1
+}
+
+# Note le candidat d'apt pour la variante en service (fichier écrit à côté, puis renommé).
+noter() {
+  v=$(variante)
+  candidat=""
+  if [ -n "$v" ] && installe "linux-image-$v"; then candidat=$(noyau_candidat "$v"); fi
+  mkdir -p "$ETAT"
+  printf 'variante=%s\ncandidat=%s\n' "$v" "$candidat" > "$CANDIDAT.nouveau"
+  mv -f "$CANDIDAT.nouveau" "$CANDIDAT"
+}
+
+# Fixe ETAT_SYSTEME (voir l'en-tête), VARIANTE, CIBLE (le noyau proposé) et SERIE, d'après le
+# candidat noté, le métapaquet installé et le noyau en service.
+etat_du_systeme() {
+  VARIANTE=$(variante) CIBLE="" SERIE=""
+  if [ -z "$VARIANTE" ] || ! installe "linux-image-$VARIANTE"; then
+    ETAT_SYSTEME=absent
+    return 0
+  fi
+  installe=$(noyau_installe "$VARIANTE")
+  candidat=""
+  if [ "$(valeur variante "$CANDIDAT")" = "$VARIANTE" ]; then
+    candidat=$(valeur candidat "$CANDIDAT")
+    noyau_valide "$candidat" || candidat=""
+  fi
+  CIBLE=$installe
+  if [ -n "$candidat" ] && { [ -z "$CIBLE" ] || plus_recent "$candidat" "$CIBLE"; }; then
+    CIBLE=$candidat
+  fi
+  if [ -z "$CIBLE" ] || ! plus_recent "$CIBLE" "$(en_service)"; then
+    ETAT_SYSTEME=a-jour CIBLE=""
+    return 0
+  fi
+  SERIE=$(serie "$CIBLE")
+  if [ "$CIBLE" = "$installe" ]; then
+    ETAT_SYSTEME=redemarrer
+  elif serie_validee "$SERIE"; then
+    ETAT_SYSTEME=disponible
+  else
+    ETAT_SYSTEME=attente
+  fi
+}
+
+verifier() {
+  etat_du_systeme
+  echo "etat=$ETAT_SYSTEME"
+  echo "en_service=$(en_service)"
+  echo "cible=$CIBLE"
+  echo "serie=$SERIE"
+}
+
+# Les métapaquets du noyau installés mis en « hold » (ceux déjà bloqués restent tels quels).
+bloquer() {
+  # shellcheck disable=SC2016 # un format de dpkg-query
+  a_bloquer=$($DPKG_QUERY -W -f '${db:Status-Abbrev} ${Package}\n' 'linux-image-rpi-*' \
+    'linux-headers-rpi-*' 2>/dev/null | awk '$1 == "ii" { print $2 }' || true)
+  [ -n "$a_bloquer" ] || return 0
+  # shellcheck disable=SC2086 # une liste de noms de paquets
+  $APT_MARK hold $a_bloquer
+}
+
+# Les paquets des en-têtes installés (linux-headers-*, linux-kbuild-*), un par ligne : ceux
+# d'avant l'étape 3, et ceux à retirer si elle est défaite.
+paquets_des_entetes() {
+  # shellcheck disable=SC2016 # un format de dpkg-query
+  $DPKG_QUERY -W -f '${db:Status-Abbrev} ${Package}\n' 'linux-headers-*' 'linux-kbuild-*' \
+    2>/dev/null | awk '$1 ~ /^[ih]i$/ { print $2 }' | LC_ALL=C sort || true
+}
+
+# apt-get sans question, qui attend le verrou d'apt ATTENTE_APT secondes ; sa sortie d'un bloc
+# à la fin (la dernière ligne du journal reste l'étape annoncée). OCCUPE=1 si le verrou est
+# resté pris.
+apt_get() {
+  code=0
+  sortie_apt=$(LC_ALL=C DEBIAN_FRONTEND=noninteractive $APT_GET -y -o "DPkg::Lock::Timeout=$ATTENTE_APT" \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" 2>&1) || code=$?
+  if [ -n "$sortie_apt" ]; then printf '%s\n' "$sortie_apt"; fi
+  if [ "$code" -ne 0 ] && printf '%s\n' "$sortie_apt" | grep -q -e 'Could not get lock' -e 'Unable to acquire'; then
+    OCCUPE=1
+  fi
+  return "$code"
+}
+
+annoncer() {
+  echo "[$1/$ETAPES $2] $3"
+}
+
+etape() {
+  ETAPE=$1 ETAPE_TEXTE=$3
+  annoncer "$@"
+}
+
+# Le même verrou que nabz-upgrade (voir l'en-tête) ; code 75 avant d'écrire dans le journal.
+verrouiller() {
+  mkdir -p "$(dirname "$VERROU")"
+  (umask 077 && : >> "$VERROU")
+  chmod 600 "$VERROU"
+  exec 9> "$VERROU"
+  flock -n 9 || {
+    echo "une mise à jour, une restauration ou une sauvegarde est déjà en cours" >&2
+    exit 75
+  }
+}
+
+noter_echec() { # ÉTAT
+  mkdir -p "$ETAT"
+  printf 'version=%s\netat=%s\ndate=%s\n' "$DEMANDEE" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    > "$ECHEC.nouveau" && mv -f "$ECHEC.nouveau" "$ECHEC"
+}
+
+retirer_temoin() {
+  rm -f "$TEMOIN" "$TEMOIN_AVANT"
+}
+
+# Écrit le témoin (noyau, phase, métapaquets), sur disque avant de continuer.
+temoin() { # PHASE
+  printf 'noyau=%s\nphase=%s\nmetas=%s\n' "$NOYAU" "$1" "$METAS" > "$TEMOIN.nouveau"
+  mv -f "$TEMOIN.nouveau" "$TEMOIN"
+  sync
+}
+
+# Reprend une mise à jour interrompue (témoin présent) : avant l'étape 5, la défait (les
+# en-têtes installés depuis retirés, /lib/modules/<noyau> retiré si l'image de ce noyau n'est
+# pas installée, sa marque de pilotes aussi) ; à l'étape 5, la finit (paquets déjà
+# téléchargés). Le blocage est reposé ensuite. Code 1 si ce n'est pas fini : le témoin reste,
+# pour la fois suivante.
+reprendre() {
+  [ -f "$TEMOIN" ] || return 0
+  noyau=$(valeur noyau "$TEMOIN") phase=$(valeur phase "$TEMOIN") metas=$(valeur metas "$TEMOIN")
+  # Seulement des métapaquets du noyau : sinon, aucun (l'étape 5 n'est pas finie).
+  for meta in $metas; do
+    case $meta in
+      *[!a-z0-9-]*) metas="" && break ;;
+      linux-image-rpi-?* | linux-headers-rpi-?*) ;;
+      *) metas="" && break ;;
+    esac
+  done
+  if ! noyau_valide "$noyau"; then
+    echo "témoin illisible ($TEMOIN) : retiré"
+    retirer_temoin
+    bloquer
+    return 0
+  fi
+  echo "Mise à jour du système vers le noyau $noyau interrompue (étape : $phase) : reprise"
+  $DPKG --configure -a || true
+  if [ "$phase" = installation ]; then
+    # shellcheck disable=SC2086 # une liste de noms de paquets
+    if [ -z "$metas" ] || ! { $APT_MARK unhold $metas && apt_get install --no-install-recommends $metas; }; then
+      bloquer || true
+      echo "installation du noyau $noyau pas finie : reprise au prochain démarrage"
+      return 1
+    fi
+    bloquer
+    retirer_temoin
+    echo "noyau $noyau installé : il servira au prochain démarrage"
+    return 0
+  fi
+  if [ "$ETAPE" -gt 0 ]; then
+    annoncer "$ETAPE" retour "Retour à l'état d'avant"
+  fi
+  nouveaux=$(paquets_des_entetes | grep -vxF -f "$TEMOIN_AVANT" || true)
+  if [ -n "$nouveaux" ]; then
+    # shellcheck disable=SC2086 # une liste de noms de paquets
+    apt_get purge $nouveaux || {
+      bloquer || true
+      echo "en-têtes $nouveaux pas retirés : reprise au prochain démarrage"
+      return 1
+    }
+  fi
+  # Les pilotes compilés en avance, et le lien vers les en-têtes : l'image de ce noyau n'est pas
+  # là (jamais le noyau en service).
+  if ! installe "linux-image-$noyau" && [ "$noyau" != "$(en_service)" ]; then
+    rm -rf "$RACINE/lib/modules/${noyau:?}"
+  fi
+  rm -f "$ETAT/pilotes/$noyau"
+  bloquer
+  retirer_temoin
+  echo "en-têtes du noyau $noyau retirés : le lapin est comme avant"
+}
+
+# Fin d'installer, normale, sur erreur (set -e) ou sur signal : une étape coupée est défaite ou
+# finie (reprendre), l'échec noté ; le blocage est toujours reposé.
+fin() {
+  code_fin=$? # pas « code » : apt_get, lancé par reprendre, le change
+  set +e
+  trap - EXIT HUP INT TERM
+  if [ "$code_fin" -ne 0 ]; then
+    if [ -f "$TEMOIN" ]; then
+      reprendre || echo "reprise impossible pour l'instant : retentée au prochain démarrage"
+    fi
+    if [ -n "$DEMANDEE" ]; then
+      if [ -f "$TEMOIN" ]; then
+        noter_echec en-attente
+      elif [ -n "$REFUS" ]; then
+        noter_echec "$REFUS"
+      elif [ "$OCCUPE" -eq 1 ]; then
+        noter_echec occupe
+      else
+        noter_echec autre
+      fi
+    fi
+    echo "Échec à l'étape $ETAPE : $ETAPE_TEXTE"
+  fi
+  bloquer || echo "blocage des métapaquets du noyau impossible"
+  exit "$code_fin"
+}
+
+pieges() {
+  trap fin EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+installer() {
+  en_root
+  verrouiller
+  mkdir -p "$ETAT"
+  : > "$JOURNAL"
+  exec >> "$JOURNAL" 2>&1
+  pieges
+  # L'échec noté est toujours celui du dernier lancement (la page le lit à la fin de celui-ci).
+  rm -f "$ECHEC"
+  echo "Mise à jour du système du lapin, $(date '+%Y-%m-%d %H:%M:%S')"
+  # Une mise à jour d'avant, coupée : défaite ou finie d'abord (notée si elle ne l'est pas).
+  if [ -f "$TEMOIN" ]; then DEMANDEE=$(valeur noyau "$TEMOIN"); fi
+  reprendre
+  DEMANDEE=""
+
+  etape 1 recherche "Recherche de la mise à jour du système"
+  noter
+  etat_du_systeme
+  echo "noyau en service : $(en_service) ; état : $ETAT_SYSTEME${CIBLE:+ ($CIBLE)}"
+  if [ "$ETAT_SYSTEME" != disponible ]; then
+    echo "Rien à installer"
+    return 0
+  fi
+  NOYAU=$CIBLE DEMANDEE=$CIBLE
+  METAS=linux-image-$VARIANTE
+  if installe "linux-headers-$VARIANTE"; then METAS="$METAS linux-headers-$VARIANTE"; fi
+
+  etape 2 telechargement "Téléchargement du noyau $NOYAU (série $SERIE)"
+  # shellcheck disable=SC2086 # une liste de noms de paquets
+  apt_get install --download-only --no-install-recommends --allow-change-held-packages \
+    "linux-headers-$NOYAU" $METAS || {
+    if [ "$OCCUPE" -eq 0 ]; then REFUS=reseau; fi
+    return 1
+  }
+
+  etape 3 entetes "Installation des en-têtes du noyau $NOYAU"
+  paquets_des_entetes > "$TEMOIN_AVANT"
+  temoin entetes
+  apt_get install --no-install-recommends "linux-headers-$NOYAU"
+
+  etape 4 pilotes "Compilation des pilotes pour le noyau $NOYAU (10 à 15 minutes sur un Pi Zero W)"
+  code_pilotes=0
+  sortie_pilotes=$("$PILOTES" --strict "$NOYAU" 2>&1) || code_pilotes=$?
+  if [ -n "$sortie_pilotes" ]; then printf '%s\n' "$sortie_pilotes"; fi
+  if [ "$code_pilotes" -ne 0 ]; then
+    echo "les pilotes ne compilent pas pour le noyau $NOYAU : rien n'est installé"
+    REFUS=pilotes
+    return 1
+  fi
+
+  etape 5 installation "Installation du noyau $NOYAU"
+  temoin installation
+  # shellcheck disable=SC2086 # une liste de noms de paquets
+  $APT_MARK unhold $METAS
+  # shellcheck disable=SC2086
+  apt_get install --no-install-recommends $METAS
+  bloquer
+  retirer_temoin
+  DEMANDEE=""
+  rm -f "$ECHEC"
+  etape 6 fini "Noyau $NOYAU installé : il servira au prochain démarrage du lapin"
+}
+
+# Au démarrage du lapin (nabz-upgrade-reprise.service) : une mise à jour coupée est défaite ou
+# finie, et notée.
+reprendre_au_demarrage() {
+  en_root
+  [ -f "$TEMOIN" ] || return 0
+  verrouiller
+  mkdir -p "$ETAT"
+  exec >> "$JOURNAL" 2>&1
+  echo "Démarrage du lapin, $(date '+%Y-%m-%d %H:%M:%S')"
+  DEMANDEE=$(valeur noyau "$TEMOIN")
+  noyau_valide "$DEMANDEE" || DEMANDEE=""
+  phase=$(valeur phase "$TEMOIN")
+  if reprendre; then
+    if [ -n "$DEMANDEE" ] && [ "$phase" != installation ]; then noter_echec interrompue; fi
+    if [ "$phase" = installation ]; then rm -f "$ECHEC"; fi
+  else
+    if [ -n "$DEMANDEE" ]; then noter_echec en-attente; fi
+    return 1
+  fi
+}
+
+case ${1:-} in
+  verifier) verifier ;;
+  noter) en_root && noter ;;
+  installer) installer ;;
+  reprendre) reprendre_au_demarrage ;;
+  bloquer) en_root && bloquer ;;
+  *) usage; exit 2 ;;
+esac

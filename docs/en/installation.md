@@ -26,7 +26,9 @@ NFC reader):
   [Wulfaz](https://github.com/Wulfaz) ported to kernel 6, pinned by commit; the `nabz-pilotes`
   hook rebuilds them for each kernel apt installs: nothing to hold. A nabz upgrade (or its
   rollback) that changes the commit moves them to it and rebuilds them (except a folder
-  changed by hand, which is reported); they are used from the next reboot.
+  changed by hand, which is reported); they are used from the next reboot. It only rebuilds
+  them for the running kernel and the newest installed one, the one that will boot: not for
+  the old kernel apt keeps after a kernel upgrade (9 minutes saved on a Pi Zero W).
 
 Not tried: the 2019 board with a CR14 RFID reader, and the Maker Faire 2018 board (without
 microphone or NFC reader).

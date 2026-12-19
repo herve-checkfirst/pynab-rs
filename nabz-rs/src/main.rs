@@ -27,6 +27,7 @@ mod podcasts;
 mod presence;
 mod scheduled;
 mod services;
+mod song;
 mod telegram;
 #[cfg(test)]
 mod testdb;
@@ -110,6 +111,8 @@ struct Shared {
     commands: commands::world::Common,
     /// The texts of `commands.speaker`, for the service that says them.
     texts: messages::Texts,
+    /// The requests of `commands.songs`, for the song recognition.
+    songs_asked: song::Asked,
 }
 
 impl Shared {
@@ -122,6 +125,7 @@ impl Shared {
         nostr: nostr_hub::Hub,
     ) -> Result<Shared> {
         let (speaker, texts) = messages::Speaker::new();
+        let (songs, songs_asked) = song::Requests::new();
         Ok(Shared {
             db,
             nabd,
@@ -134,8 +138,10 @@ impl Shared {
                 weather: Arc::new(weather_query::WeatherQueries::new()?),
                 ears: warren::AskedEars::new(),
                 scheduled_changed: Arc::clone(scheduled_reload),
+                songs,
             },
             texts,
+            songs_asked,
         })
     }
 }
@@ -213,6 +219,15 @@ fn start_services(
         Box::pin(services::interactive::eightball(s.db, s.reload))
     });
     start("books", |s| Box::pin(services::interactive::books(s.db)));
+    start("song recognition", |s| {
+        Box::pin(song::run(
+            s.db,
+            s.nabd,
+            s.commands.speaker,
+            s.songs_asked,
+            s.reload,
+        ))
+    });
     start("mastodon", |s| {
         Box::pin(services::mastodon::run(s.db, s.reload))
     });
@@ -410,7 +425,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 20);
+        assert_eq!(services.len(), 21);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

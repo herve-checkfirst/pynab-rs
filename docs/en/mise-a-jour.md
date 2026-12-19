@@ -33,18 +33,22 @@ the rabbit has finished its installation."
 
 1. Click **Upgrade now** (the button only shows when a newer version is published), then
    confirm.
-2. The "Upgrade in progress" window shows the current step, out of seven:
-   1. looking for the latest version;
-   2. download;
-   3. checking the signature and the checksums;
-   4. backup of the installed version;
-   5. installation;
-   6. restarting the services;
-   7. version installed. Under Debian 13 (the image), if the board's drivers change, step 7
-      first says "Mise à jour presque finie : préparation du son (jusqu'à 30 minutes), ne
-      débranchez pas" (upgrade almost over: preparing the sound, up to 30 minutes, do not
-      unplug): the new version is already in place, the rabbit rebuilds its drivers for the
-      next start.
+2. The "Upgrade in progress" window shows the current step, out of seven, in the language of
+   the interface:
+   1. "Looking for the latest version";
+   2. "Downloading the new version";
+   3. "Checking the new version" (its signature, its checksums, and that it recognizes the
+      database);
+   4. "Saving the current version";
+   5. "Installing the new version";
+   6. "Restarting the rabbit's programs";
+   7. "Almost done: the rabbit is rebuilding its drivers (sound, ears, tag reader). This can
+      take up to 30 minutes: do not unplug it." The new version is already in place. Under
+      Debian 13 (the image), if the board's drivers change, the rabbit rebuilds them for the
+      next start; otherwise, the step is over in an instant.
+
+   If the installation fails, the window says "Going back to the previous version" while it
+   puts the old one back (see [Automatic rollback](#automatic-rollback)).
 3. During the restart, the page shows "Web server is restarting", then reloads by itself:
    "Upgrade finished, reloading page".
 
@@ -62,6 +66,70 @@ moves the data from `/opt/pynab` to `/opt/nabz/donnees` (see [below](#moving-the
 The [third-party applications](applications-tierces.md) delivered with nabz (the Sudoku) are
 installed or updated without being started: a stopped application stays stopped, and a started
 one has its program restarted on the new version.
+
+## Updating the rabbit's system
+
+On Debian 13 Trixie (the SD card image, since 1.10.0), the Raspberry Pi kernel no longer updates
+by itself: the rabbit's drivers (sound, ears, tag reader) are built for a given kernel, and a
+kernel of a series they do not know would leave the rabbit silent. The rest of the system (apt,
+DietPi) updates as before.
+
+The **Upgrade** section of the **System** page says so, below the upgrade of nabz:
+
+- nothing, when the system is up to date (and on a rabbit on Raspbian 11, which is not
+  concerned);
+- "Rabbit system update available", with the **Update the rabbit's system** button, for a fix
+  of a series this version of nabz knows;
+- "Rabbit system update: waiting for a next version of nabz.", without a button, for a new
+  series: a version of nabz will open it, once its drivers are checked;
+- "Rabbit system update installed: reboot the rabbit to finish.", with **Reboot now**.
+
+What is available comes from the lists of apt, which DietPi refreshes every day: the page
+downloads nothing.
+
+**Updating the system.** Click **Update the rabbit's system**, confirm, and allow 10 to 15
+minutes on a Pi Zero W. The "Update of the rabbit's system in progress" window shows the step,
+out of six:
+
+1. "Looking for the update";
+2. "Downloading the update" (everything is downloaded first);
+3. "Preparing the drivers";
+4. "Checking the drivers (sound, ears, tag reader) with the new system. This takes 10 to 15
+   minutes: do not unplug the rabbit." The drivers are built for the new kernel **before** it
+   is installed;
+5. "Installing the update";
+6. "Update installed: it takes effect at the next reboot of the rabbit".
+
+The page reloads and offers **Reboot now**: the new kernel is used from the next start.
+
+**If the drivers do not build**, nothing is installed: the window says "Not possible for now:
+putting the rabbit back as it was", and the page "Not possible for now: the rabbit's drivers
+(sound, ears, tag reader) are not ready for this update of its system. The rabbit stays as it
+is, nothing has changed. A next version of nabz will allow it." The button is no longer offered
+for that kernel; it comes back for the next fix.
+
+The other failures are said plainly too, with **Try again**: the download failed (check the
+router), apt was already busy with another installation (try again in a few minutes), or the
+update was cut.
+
+**One at a time.** The update of the system and the upgrade of nabz never run together, nor
+during a restore or the download of a backup: the page refuses and says why.
+
+**Power cut.** A cut during steps 3 or 4 is undone at the next start (the rabbit goes back to how
+it was, the page says so); during step 5, the installation is finished at the start, without
+network (everything was downloaded). If that is not possible yet, the page says "The update of
+the rabbit's system is not finished: reboot the rabbit, it will finish by itself."
+
+**From the command line**, over SSH:
+
+```sh
+/opt/nabz/bin/nabz-systeme verifier    # state (no root): etat=a-jour, disponible, attente, redemarrer or absent
+/opt/nabz/bin/nabz-systeme installer   # the update (as root)
+```
+
+The log is in `/var/lib/nabz/nabz-systeme.log`. The hold is an `apt-mark hold` of the kernel
+metapackages (`linux-image-rpi-v6` and `linux-headers-rpi-v6` on a Pi Zero W, `-rpi-v7` on a
+Zero 2 W): `apt-mark showhold` lists them. Do not release it by hand.
 
 ## Signed versions
 
@@ -89,7 +157,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.9.3 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.10.0 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";
@@ -107,7 +175,8 @@ try again.", and the version stays announced.
 Before installing at all, the rabbit asks the new version whether it recognizes its database
 (`nabweb-rs migrate --check`, changing nothing): see [Database refused](#database-refused). If
 that check could not be done (the database out of reach for now), nothing is installed or
-recorded: try again later.
+recorded: the page says "The upgrade could not be done. Try again later; the log of the last
+upgrade, on this page, tells why."
 
 ### Database refused
 

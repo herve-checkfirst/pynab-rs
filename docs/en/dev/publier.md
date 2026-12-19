@@ -19,7 +19,9 @@ one) are in [Deploying by hand](deployer-a-la-main.md).
    ([compilation.md](../compilation.md)), in French and in English.
 2. **The release notes**: write them in [docs/versions.md](../../versions.md) and
    [docs/en/versions.md](../versions.md), aligned.
-3. **The full battery** passes: `nabz-rs/batterie.sh` (see [The battery](batterie.md)).
+3. **The battery** passes, once, on the final version: `nabz-rs/batterie.sh` if the release
+   publishes an image, otherwise `nabz-rs/batterie.sh --sans-image` (see
+   [The battery](batterie.md)).
 4. **The tag** `vX.Y.Z` pushed to the public repository: `github-release.yml` creates the
    release as a draft, without a body (see [Release signing](#release-signing)). Put the notes in
    it: `gh release edit vX.Y.Z --notes-file …`, never an empty body.
@@ -117,8 +119,9 @@ System page).
 
 At boot (without the default dependencies, which made an ordering cycle with `nabweb.socket`; see
 `test-systemd.sh`), before nginx, the services (nabz-wifi included), their sockets and NabBlockly:
-recreates `/var/log/nginx` (DietPi's RAMlog) and restores the backup of an interrupted update.
-Replaces `nabweb-boot.service`.
+recreates `/var/log/nginx` (DietPi's RAMlog) and restores the backup of an interrupted update,
+then undoes or finishes an update of the system that was cut (`nabz-systeme reprendre`). Replaces
+`nabweb-boot.service`.
 
 ### `signer-version.sh vX.Y.Z`
 
@@ -176,7 +179,42 @@ Under Debian 13 Trixie, the kernel hook (`/etc/kernel/postinst.d` and `header_po
 from `/opt/nabz/share/nabz-pilotes` by `installer-paquet.sh`) that rebuilds the TagTagTag board's
 drivers for each kernel apt installs, and the list of those drivers, each pinned by commit (also
 read by `install.sh` and the image build). `--strict`: non-zero exit code on any failure
-(`install.sh`).
+(`install.sh`). `--aligner` (nabz upgrade, `install.sh`) only rebuilds for the running kernel and
+the newest one of each flavour (`sort -V`), the one the Pi will boot. `--strict VERSION` also
+builds for a kernel of which only the headers are installed (not the image yet: `nabz-systeme`),
+and then sets the `/lib/modules/VERSION/build` link. The image's hook does not rebuild if the mark
+of that kernel has the commits of `pilotes.txt` and is newer than its headers.
+
+### `nabz-systeme`, `noyaux.txt`, `nabweb-systeme.service`
+
+The update of the rabbit's system (the kernel), under Debian 13 Trixie; everything is in the
+header of `paquet/nabz-systeme`, and the user's path in [Upgrades](../mise-a-jour.md#updating-the-rabbits-system).
+
+- **Hold**: `nabz-systeme bloquer` (run by `installer-paquet.sh`, so at each installation and
+  upgrade of nabz, and by the image before its first boot) puts the installed `linux-image-rpi-*`
+  and `linux-headers-rpi-*` metapackages on `apt-mark hold`. Never backwards: a kernel already
+  ahead stays where it is.
+- **`noyaux.txt`** (installed in `/opt/nabz/share/nabz-pilotes`): the validated series (`6.18`).
+  A fix of a series of the list is offered; another series waits for a version of nabz.
+- **Availability**: the apt hook `/etc/apt/apt.conf.d/80nabz-systeme`
+  (`paquet/apt-nabz-systeme.conf`) runs `nabz-systeme noter` after each `apt-get update`;
+  `nabz-systeme verifier` (no root, no apt) compares it with the installed kernel and the running
+  one, at each display of the System page.
+- **Installation**: `nabweb-systeme.service` (sudo rule of fixed words, no argument) runs
+  `nabz-systeme installer`: download everything, the headers alone, `nabz-pilotes --strict`, then
+  only the image (hold released then set again). Same lock as `nabz-upgrade`
+  (`/run/nabz-upgrade.lock`, code 75). A marker (`/var/lib/nabz/systeme-en-cours`) allows resuming
+  at boot; the failure is written to `/var/lib/nabz/nabz-systeme-echec`, read by the page
+  (`nabweb-rs/src/pages/system_update.rs`).
+
+### `nabz-netplan`
+
+Installed by `installer-paquet.sh` in place of `/usr/sbin/netplan`, diverted by `dpkg-divert` to
+`/usr/sbin/netplan.debian` (netplan.io upgrades go there): `netplan generate` without any `.yaml`
+file returns 0 at once (Raspberry Pi's NetworkManager runs it at every boot); everything else goes
+to the real one. Taken over if the diversion is already there, finished after a power cut, removed
+if netplan.io is uninstalled; someone else's diversion or file is never touched. See
+[Startup](../demarrage.md).
 
 ### `nabz-cle-secrete`
 
@@ -215,6 +253,28 @@ or `vX.Y.Z`.
 
 Schema migrations are not rolled back: a version must keep a schema readable by the previous
 one (see `nabweb-rs/README.en.md`, "Database schema").
+
+## Validating a kernel series
+
+A new kernel series (7.1 after 6.18, for instance) only reaches the rabbits through a version of
+nabz. **A series is added to `paquet/noyaux.txt` only after the CI has built it and a rabbit has
+tried it.**
+
+1. **The CI**: `paquet/test-pilotes-noyaux.sh` (and `github-pilotes-noyaux.yml`, every week)
+   builds the four drivers of `pilotes.txt` for the `rpi-<series>.y` branch of each series of
+   `noyaux.txt`, and for the two most recent branches of Raspberry Pi: a new series is therefore
+   already tried before it is added. To try one by hand: `paquet/test-pilotes-noyaux.sh
+   rpi-7.1.y`.
+2. **A rabbit**: on a test rabbit, release the hold by hand (`apt-mark unhold linux-image-rpi-v6
+   linux-headers-rpi-v6`), install the kernel of the new series, check that `nabz-pilotes` built
+   (`/var/lib/nabz/pilotes/<kernel>`), reboot, then try the sound, the ears and a tag. Set the
+   hold again: `/opt/nabz/bin/nabz-systeme bloquer`.
+3. **The version**: add the series to `noyaux.txt` (one line), note it in
+   [versions.md](../../versions.md) and [en/versions.md](../versions.md), and publish. The rabbits
+   of that version then offer the new series.
+
+A series is removed from the list only if its drivers no longer build; the rabbits already moved
+do not come back from it.
 
 ## nabz-bt and the update
 

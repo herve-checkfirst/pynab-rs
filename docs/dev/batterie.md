@@ -19,6 +19,8 @@ comme la fabrication de l'image.
 cd nabz-rs
 ./batterie.sh                    # toutes les étapes
 ./batterie.sh tests web          # seulement celles-là, dans cet ordre
+./batterie.sh --rapide           # les étapes rapides (environ 7 min)
+./batterie.sh --sans-image       # toutes sauf fabrication, image et image-zero2 (environ 30 min)
 ./batterie.sh --liste            # les étapes
 CARGO_BUILD_JOBS=4 ./batterie.sh # moins de compilations en parallèle (mémoire)
 ```
@@ -27,6 +29,15 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # moins de compilations en parallèle (mémoire
 - **Résumé** (étape, code, durée) : `nabz-rs/target/batterie/resume.txt`.
 - **Code de sortie** : 0 si toutes les étapes passent ; sinon celui de la première étape en
   échec, dont les 20 dernières lignes du journal sont affichées ; 64 pour une étape inconnue.
+
+**Quand lancer quoi** :
+
+- **pendant le travail et après une fusion** : `--rapide` (épingles, fmt, clippy x86, tests,
+  shellcheck) ; une étape plus lente seulement si le changement la touche (`web` pour le web,
+  `paquet` pour le paquet…) ;
+- **avant une version sans image** : `--sans-image`, une fois, sur la version finale ;
+- **avant une version qui publie une image** (l'image ou ce qu'elle installe a changé) :
+  toutes les étapes, une fois.
 
 **Rejouer une étape** : `./batterie.sh <étape>`. Les étapes qui suivent `arm` lisent les
 binaires de `target/arm-unknown-linux-musleabihf/release/`, et `image` le paquet de

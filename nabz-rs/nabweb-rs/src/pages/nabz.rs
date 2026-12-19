@@ -1,6 +1,7 @@
 //! The routes of the Rabbit page (`static/nabweb/nabz/nabz.js`; born in
-//! pynab's nabweb/nabz.py): the state of the rabbit and its sleep, the
-//! speaker volume, the sounds of the rabbit; and the "shut down" NFC tag.
+//! pynab's nabweb/nabz.py): the state of the rabbit, its sleep and the
+//! Stop button, the speaker volume, the sounds of the rabbit; and the
+//! "shut down" NFC tag.
 //! Answers: `{"status": "ok", …}` or `{"status": "error", "message": …}`
 //! with an HTTP error code.
 
@@ -40,6 +41,17 @@ const TONE_UNAVAILABLE: &str = "The bass and treble could not be set: the rabbit
 const VOLUME_UNAVAILABLE: &str = "The volume could not be set: the rabbit is not answering.";
 /// nabd answers a sleep once the rabbit is asleep (after what it plays).
 const SLEEP_WAIT: Duration = Duration::from_secs(5);
+/// After a sleep or a wakeup, how long the page waits for nabd to say the
+/// rabbit is as asked: its ears move first (up to about 6 s measured on a
+/// Pi Zero W), and nabd answers the gestalt only once they have stopped.
+const SLEEP_STATE_WAIT: Duration = Duration::from_secs(10);
+/// After a stop, how long the page waits for the rabbit to leave the
+/// playing state (its command ends at once, its next one may start).
+const STOP_WAIT: Duration = Duration::from_secs(2);
+/// How often the state is asked again, after a stop or a sleep.
+const STATE_POLL: Duration = Duration::from_millis(200);
+/// Said when a click on the head would not stop what plays either.
+const NOT_STOPPABLE: &str = "This cannot be stopped: wait until the rabbit has finished.";
 const SHUTDOWN_MODES: [&str; 2] = ["shutdown", "reboot"];
 const LOCAL_ADDRESSES: [&str; 2] = ["127.0.0.1", "::1"];
 /// Listing the folders reads every sound (seconds on a Pi Zero).
@@ -383,6 +395,8 @@ pub struct RabbitState {
     /// nabd answered.
     pub known: bool,
     pub asleep: bool,
+    /// It plays something (a radio, a podcast…): the Stop button shows.
+    pub playing: bool,
     /// The state, translated ("Awake", "Asleep"…), or why it is unknown.
     pub label: String,
     /// The drawing, for screen readers.
@@ -412,6 +426,7 @@ impl RabbitState {
                 return RabbitState {
                     known: false,
                     asleep: false,
+                    playing: false,
                     label: lang.t(label).to_owned(),
                     description: lang.t("The rabbit: its state is unknown.").to_owned(),
                     ears: None,
@@ -440,6 +455,7 @@ impl RabbitState {
         RabbitState {
             known: true,
             asleep,
+            playing: state == "playing",
             label: lang.t(label).to_owned(),
             description: lang.t(description).to_owned(),
             ears,
@@ -495,7 +511,51 @@ pub async fn sleep(State(app): State<Arc<App>>, body: Bytes) -> Result<Response,
             return Ok(json_error(StatusCode::BAD_GATEWAY, lang.t(message)));
         }
     }
-    Ok(json_ok(json!(rabbit_state(&app, lang).await)))
+    // Right after its answer, nabd may still say the state before, or not
+    // answer the gestalt in time (see SLEEP_STATE_WAIT): asked again until the
+    // rabbit is as asked (still playing, it falls asleep afterwards).
+    // Otherwise the page would keep the old button, or say the rabbit does not
+    // answer.
+    let deadline = Instant::now() + SLEEP_STATE_WAIT;
+    let mut state = rabbit_state(&app, lang).await;
+    while !(state.known && state.asleep == asleep) && Instant::now() < deadline {
+        tokio::time::sleep(STATE_POLL).await;
+        state = rabbit_state(&app, lang).await;
+    }
+    Ok(json_ok(json!(state)))
+}
+
+/// POST: stops what the rabbit plays, as a click on its head does (nabd's
+/// `stop`, the Stop button of the Rabbit page). Answers the new state, once
+/// the rabbit no longer plays (or after [`STOP_WAIT`]). Nothing playing any
+/// more is no error: the button was out of date, the state hides it.
+pub async fn stop(State(app): State<Arc<App>>) -> Response {
+    let lang = page_lang(&app).await;
+    match app
+        .nabd
+        .request(json!({"type": "stop"}), GESTALT_WAIT, false)
+        .await
+    {
+        Ok(answer) if answer["status"] == "ok" || answer["class"] == "NotPlaying" => {}
+        Ok(answer) if answer["class"] == "NotCancelable" => {
+            return json_error(StatusCode::CONFLICT, lang.t(NOT_STOPPABLE));
+        }
+        Ok(answer) => {
+            tracing::warn!(%answer, "stop refused by nabd");
+            return json_error(StatusCode::BAD_GATEWAY, lang.t(crate::app::REFUSED));
+        }
+        Err(error) => {
+            let message = crate::app::NabdRefusal::logged(&error).msgid;
+            return json_error(StatusCode::BAD_GATEWAY, lang.t(message));
+        }
+    }
+    let deadline = Instant::now() + STOP_WAIT;
+    let mut state = rabbit_state(&app, lang).await;
+    while state.playing && Instant::now() < deadline {
+        tokio::time::sleep(STATE_POLL).await;
+        state = rabbit_state(&app, lang).await;
+    }
+    json_ok(json!(state))
 }
 
 /// Address of the client: nginx proxies every request and appends the one
@@ -540,7 +600,7 @@ pub async fn shutdown(
 mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_json};
-    use crate::nabd::tests::fake_nabd;
+    use crate::nabd::tests::{fake_nabd, scripted_nabd};
     use axum::body::Body;
     use axum::extract::Request;
 
@@ -576,11 +636,14 @@ mod tests {
         assert_eq!(asleep.label, "Endormi");
         // One ear unknown: no position drawn.
         assert_eq!(asleep.ears, None);
+        let playing = RabbitState::of(Lang::English, gestalt("playing", "", ""));
+        assert!(playing.known && playing.playing && !playing.asleep);
+        assert!(!awake.playing && !asleep.playing);
         let odd = RabbitState::of(Lang::English, gestalt("dancing", "", ""));
-        assert!(odd.known && !odd.asleep);
+        assert!(odd.known && !odd.asleep && !odd.playing);
         assert_eq!(odd.label, "Unknown state");
         let gone = RabbitState::of(Lang::French, Err(NabdError::NotRunning));
-        assert!(!gone.known && !gone.asleep);
+        assert!(!gone.known && !gone.asleep && !gone.playing);
         assert_eq!(gone.label, Lang::French.t(crate::app::NOT_RUNNING));
         assert!(
             gone.label.starts_with("Le lapin ne répond pas."),
@@ -607,6 +670,100 @@ mod tests {
         Ok(())
     }
 
+    /// A fake nabd whose answer to `stop` is `stop`, and whose gestalts
+    /// say `states` one after the other (then the last one).
+    async fn stopping_nabd(
+        stop: Value,
+        states: &'static [&'static str],
+    ) -> std::io::Result<(String, tokio::sync::mpsc::UnboundedReceiver<Value>)> {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        crate::nabd::tests::scripted_nabd("playing", move |packet| {
+            let mut answer = if packet["type"] == "stop" {
+                stop.clone()
+            } else {
+                let index = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let state = states[index.min(states.len() - 1)];
+                json!({"type": "response", "status": "ok", "state": state, "hardware": {}})
+            };
+            answer["request_id"] = packet["request_id"].clone();
+            vec![answer]
+        })
+        .await
+    }
+
+    async fn post_stop(test: &TestApp) -> anyhow::Result<Response> {
+        test.send(test.request("POST", "/nabz/stop")?.body(Body::empty())?)
+            .await
+    }
+
+    /// Stop: nabd is asked to stop, then the state until it no longer plays.
+    #[tokio::test]
+    async fn stop_then_the_new_state() -> anyhow::Result<()> {
+        let ok = json!({"type": "response", "status": "ok"});
+        let (address, mut packets) = stopping_nabd(ok, &["playing", "idle"]).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let answer = post_stop(&test).await?;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let state = body_json(answer).await?;
+        assert_eq!(state["status"], "ok", "{state}");
+        assert_eq!(state["playing"], false, "{state}");
+        assert_eq!(packets.recv().await.unwrap_or_default()["type"], "stop");
+        assert_eq!(packets.recv().await.unwrap_or_default()["type"], "gestalt");
+        assert_eq!(packets.recv().await.unwrap_or_default()["type"], "gestalt");
+        Ok(())
+    }
+
+    /// Something else starts at once (the next command): the page does not
+    /// wait more than STOP_WAIT, and shows it playing.
+    #[tokio::test]
+    async fn stop_does_not_wait_forever() -> anyhow::Result<()> {
+        let ok = json!({"type": "response", "status": "ok"});
+        let (address, _packets) = stopping_nabd(ok, &["playing"]).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let asked = Instant::now();
+        let state = body_json(post_stop(&test).await?).await?;
+        assert!(asked.elapsed() < STOP_WAIT + Duration::from_secs(2));
+        assert_eq!(state["playing"], true, "{state}");
+        Ok(())
+    }
+
+    /// Nothing playing any more (the button out of date): no error, the
+    /// state; a command that a click does not stop: said, 409.
+    #[tokio::test]
+    async fn stop_with_nothing_to_stop() -> anyhow::Result<()> {
+        let not_playing =
+            json!({"type": "response", "status": "error", "class": "NotPlaying", "message": "x"});
+        let (address, _packets) = stopping_nabd(not_playing, &["idle"]).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let answer = post_stop(&test).await?;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(body_json(answer).await?["playing"], false);
+
+        let not_cancelable = json!({"type": "response", "status": "error", "class": "NotCancelable", "message": "x"});
+        let (address, _packets) = stopping_nabd(not_cancelable, &["playing"]).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let answer = post_stop(&test).await?;
+        assert_eq!(answer.status(), StatusCode::CONFLICT);
+        let answer = body_json(answer).await?;
+        assert_eq!(answer["message"], Lang::French.t(NOT_STOPPABLE));
+        assert_ne!(Lang::French.t(NOT_STOPPABLE), NOT_STOPPABLE, "translated");
+
+        let odd = json!({"type": "response", "status": "error", "class": "MalformedPacket", "message": "x"});
+        let (address, _packets) = stopping_nabd(odd, &["playing"]).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        assert_eq!(post_stop(&test).await?.status(), StatusCode::BAD_GATEWAY);
+
+        // No nabd: said in everyday words.
+        let test = TestApp::new(|_| {})?;
+        let answer = post_stop(&test).await?;
+        assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            body_json(answer).await?["message"],
+            Lang::French.t(crate::app::NOT_RUNNING)
+        );
+        Ok(())
+    }
+
     /// Only `{"asleep": true|false}`: checked before anything is written.
     #[tokio::test]
     async fn sleep_needs_a_boolean() -> anyhow::Result<()> {
@@ -628,12 +785,32 @@ mod tests {
         Ok(())
     }
 
-    /// Asleep now: the clock is told to leave it so, then nabd.
+    /// Asleep now: the clock is told to leave it so, then nabd. Its first
+    /// state after the sleep is the one before (as on a Pi Zero W): asked
+    /// again, the answer is the rabbit as asked.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn sleep_overrides_the_clock() -> anyhow::Result<()> {
-        let ok = json!({"type": "response", "status": "ok", "state": "idle", "hardware": {}});
-        let (address, mut packets) = fake_nabd("idle", Some(ok)).await?;
+        use std::sync::Mutex;
+        // (asleep as asked, gestalts answered since the sleep or the wakeup)
+        let rabbit = Mutex::new((false, 0));
+        let (address, mut packets) = scripted_nabd("idle", move |packet| {
+            let mut rabbit = rabbit.lock().unwrap_or_else(|e| e.into_inner());
+            match packet["type"].as_str() {
+                Some("sleep") => *rabbit = (true, 0),
+                Some("wakeup") => *rabbit = (false, 0),
+                _ => rabbit.1 += 1,
+            }
+            let (asleep, gestalts) = *rabbit;
+            let state = if asleep == (gestalts > 1) {
+                "asleep"
+            } else {
+                "idle"
+            };
+            vec![json!({"type": "response", "status": "ok", "state": state,
+                "hardware": {}, "request_id": packet["request_id"]})]
+        })
+        .await?;
         let test = TestApp::with_database(|settings| settings.nabd = address).await?;
         for asleep in [true, false] {
             let request = test
@@ -651,10 +828,13 @@ mod tests {
                 .await?
                 .try_get(0)?;
             assert_eq!(override_, Some(asleep));
+            assert_eq!(answer["asleep"], asleep, "{answer}");
             let packet = packets.recv().await.unwrap_or_default();
             assert_eq!(packet["type"], if asleep { "sleep" } else { "wakeup" });
-            // Then the state, asked again.
-            assert_eq!(packets.recv().await.unwrap_or_default()["type"], "gestalt");
+            // Then the state, twice: the one before, then the one asked.
+            for _ in 0..2 {
+                assert_eq!(packets.recv().await.unwrap_or_default()["type"], "gestalt");
+            }
         }
         Ok(())
     }

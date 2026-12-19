@@ -12,7 +12,8 @@
 //!   nabd-rs test ears      positions, then a move of each ear
 //!   nabd-rs test sound F   plays a sound (file or URL) as the daemon
 //!   nabd-rs test button    shows the gestures for 40 s
-//!   nabd-rs test nfc       shows the tags put on the nose (30 s)
+//!   nabd-rs test nfc       shows the tags put on the nose (30 s), NFC
+//!                          reader (2022 card) or RFID reader (2019 cards)
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -35,6 +36,7 @@ mod nfc;
 mod perform;
 mod resources;
 mod settings;
+mod signature;
 mod tone;
 mod voice;
 
@@ -52,8 +54,8 @@ enum Top {
         #[arg(long, default_value = "/run/nabd.pid")]
         pidfile: PathBuf,
     },
-    /// LEDs at boot and at shutdown, and the driver of the NFC reader (as
-    /// pynab's nabboot).
+    /// LEDs at boot and at shutdown, and the driver of the tag reader, NFC
+    /// or RFID (as pynab's nabboot).
     Boot {
         #[arg(value_enum)]
         action: BootAction,
@@ -79,10 +81,16 @@ enum BootAction {
 
 #[derive(Subcommand)]
 enum Test {
+    /// Colours on each LED.
     Leds,
+    /// Positions, then a move of each ear.
     Ears,
+    /// Plays a sound (file or URL) as the daemon.
     Sound { file: PathBuf },
+    /// Shows the gestures for 40 s.
     Button,
+    /// Shows the tags put on the nose (30 s): NFC reader (2022 card) or
+    /// RFID reader (2019 cards).
     Nfc,
 }
 
@@ -146,13 +154,14 @@ async fn run(pidfile: &Path) -> Result<()> {
     let reader = if nfc::Reader::is_available() {
         nfc::Reader::start(detections)
             .inspect_err(
-                |error| tracing::error!(%error, "NFC reader unavailable, running without it"),
+                |error| tracing::error!(%error, "tag reader unavailable, running without it"),
             )
             .ok()
     } else {
         None
     };
-    let model = nabd::Model::detect(nfc::Reader::is_available());
+    // The 2022 card (NFC reader); the 2019 cards are told apart by /dev/rfid0.
+    let model = nabd::Model::detect(Path::new(nfc::DEVICE).exists());
     let model_name = model.name;
     let hw = Hardware {
         leds: leds.clone(),

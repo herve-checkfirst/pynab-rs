@@ -314,7 +314,9 @@ A service:
 2. **Stay in `idle` mode** and only subscribe to the events it needs (`mode` with `events`): take
    neither the `interactive` mode, nor the microphone, nor the ears, nor the tags unless the user
    wants it (a setting of the service). nabz already uses the click (`click`) and the long press
-   (`click_and_hold`); the double press (`double_click`) is free.
+   (`click_and_hold`). The double press (`double_click`) is free, except when
+   [What's this song?](morceau.md) is on (1.10.0): nabz then takes it to listen to the song, and
+   a service that uses it too reacts to the same press.
 3. Reach nabd through its **Unix socket** `/run/nabd-applis.sock` (`nabclient::APPLIS_SOCKET`,
    given to `Link::spawn`): TCP port 10543 is on the loopback, closed to a service. **Connect
    again** when nabd restarts (`nabclient::Link` does it).

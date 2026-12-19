@@ -130,6 +130,14 @@ ST25TB et NTAG (T2T, NDEF).
 - **NFC** : `/dev/nfc0`, protocole nfcdev de pynfcdev, porté. Le lecteur NFC des cartes 2022
   est mis en pause pendant l'écoute et pendant une prise du micro (pynab #413) ; il reprend
   aussitôt après.
+- **RFID** (cartes 2019) : `/dev/rfid0`, protocole du pilote cr14 (pynab : `nabd/rfid_dev.py`),
+  si `/dev/nfc0` n'existe pas. Le CR14 ne lit que les tags ST25TB/SRI (les ztamps) : mêmes
+  événements `rfid_event`, même écriture (`rfid_write`, technologie `st25tb`), même pause que
+  le lecteur NFC. Un tag est retiré après 2 s sans le voir (le pilote interroge toutes les
+  0,51 s) ; un tag retiré avant d'être lu n'est signalé que retiré, comme dans pynab. Module
+  `nabd-rs/src/nfc/cr14.rs`, pas encore essayé sur un lapin.
+- **Écriture des tags** (`rfid_write`, deux lecteurs) : `timeout` ramené à 30 s au plus, quatre
+  écritures en attente au plus (la suivante répond `NFCWriteError`).
 - **Commandes vocales** : bouton maintenu au repos, `arecord` sur la même carte, reconnaissance
   par `nabz-kws listen` dans un processus à part, puis `asr_event` aux services (`asr/<app>`).
   Seulement si `nabz-kws` et son modèle sont installés (sinon `hold` reste un `button_event`) ;
@@ -143,6 +151,10 @@ ST25TB et NTAG (T2T, NDEF).
   [kws/README.md](kws/README.md)) ; voir aussi sa section « Régler le micro ». Pendant une
   prise, tagtagtag-mixerd est mis en pause (SIGSTOP) ; il repart à la fin de la prise, même
   abandonnée, et `nabd-rs.service` le relance à l'arrêt de nabd-rs (`ExecStopPost`).
+- **Morceaux** : pour l'application « Quel est ce morceau ? » de nabz, une écoute de 10 s
+  (`song_signature`, lecteur NFC en pause) dont nabd-rs ne rend que la signature au format de
+  Shazam, calculée hors de la boucle (`nabd-rs/src/signature.rs`, d'après SongRec, GPL-3.0) ;
+  le son ne sort jamais de nabd-rs. Voir [docs/morceau.md](../docs/morceau.md).
 
 Différences voulues : des mots-clés au lieu de phrases libres (Kaldi, Snips) ; la nouvelle
 intention `nabradio/play` (la radio du premier tag radio) ; le son d'échec avant le retour au

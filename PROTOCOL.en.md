@@ -11,6 +11,7 @@
 - [`command` packets](#command-packets)
 - [`message` packets](#message-packets)
 - [`cancel` packets](#cancel-packets)
+- [`stop` packets](#stop-packets)
 - [`wakeup` packets](#wakeup-packets)
 - [`sleep` packets](#sleep-packets)
 - [`mode` packets](#mode-packets)
@@ -24,6 +25,7 @@
 - [`rfid_write` packets](#rfid_write-packets)
 - [`gestalt`, `test`, `config-update` and `shutdown` packets](#gestalt-test-config-update-and-shutdown-packets)
 - [`mic_test`, `mic_apply` and `mic_restore` packets](#mic_test-mic_apply-and-mic_restore-packets)
+- [`song_signature` packets](#song_signature-packets)
 - [`tone` packets](#tone-packets)
 
 ## Introduction
@@ -76,7 +78,8 @@ The `"state"` slot can be:
 - `"interactive"`: the rabbit is in interactive mode;
 - `"playing"`: the rabbit is playing a command;
 - `"recording"`: the rabbit is listening to a voice command (button held, see `asr_event`), or
-  recording a take for the microphone check (`mic_test`).
+  recording a take for the microphone check (`mic_test`) or the sound of a song
+  (`song_signature`).
 
 ## `info` packets
 
@@ -204,6 +207,29 @@ Senders: services
 - `{"type":"cancel","request_id":request_id}`
 
 The `"request_id"` slot is required and matches the `"request_id"` slot of the command sent earlier. Only works for commands and messages, not for other packets.
+
+## `stop` packets
+
+nabz: stops what the rabbit is playing, as a click on its head does (the Stop button of the
+Rabbit page of the web interface).
+
+Senders: services
+
+- `{"type":"stop","request_id":request_id}`
+
+The current command or message is cancelled, with the abort sound, if it is cancelable and no
+service in interactive mode takes the button (see [`button_event` packets](#button_event-packets));
+its sender then gets the `"canceled"` status. Unlike a click, nothing is broadcast to the services:
+`stop` never wakes the rabbit nor reaches a service.
+
+Answers:
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`: stopped;
+- `{"type":"response","request_id":request_id,"status":"error","class":"NotPlaying","message":message}`:
+  nothing is playing;
+- `{"type":"response","request_id":request_id,"status":"error","class":"NotCancelable","message":message}`:
+  a click would not stop it either (not cancelable, or the button goes to an interactive service);
+  it goes on.
 
 ## `wakeup` packets
 
@@ -466,6 +492,34 @@ the file. Responses:
 `"restored"` is `false` if there was nothing to restore (no `mic_apply` before: the current
 setting is already the original one). The error class is `"MicrophoneError"`, or `"StateError"`
 (with `"state"`) during a take or a voice command.
+
+## `song_signature` packets
+
+Specific to nabd-rs: the listening of nabz's "What's this song?" application
+([docs/en/morceau.md](docs/en/morceau.md)). nabd-rs records the sound around the rabbit and
+computes its **signature** in Shazam's format (the peaks of its spectrum, SongRec's algorithm:
+`nabz-rs/nabd-rs/src/signature.rs`); the sound itself never leaves nabd-rs, and nothing of it is
+kept.
+
+Senders: services (nabz)
+
+- `{"type":"song_signature","request_id":request_id}`
+
+Only if the rabbit is in the `"idle"` state and no packet is waiting to be played; it goes into
+the `"recording"` state for the listening, as for a voice command: purple nose, `asr/listen.mp3`
+beep, 10 s recorded on the channel of the voice commands (16 kHz, the NFC reader paused: its field
+adds a hum to the microphone), then `asr/acquired.mp3` while the signature is computed, and back
+to `"idle"` before the response. The microphone gains are those in place. Responses:
+
+- `{"type":"response","request_id":request_id,"status":"ok","signature":signature,"samplems":samplems,"peaks":peaks}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"StateError","message":message,"state":state}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"MicrophoneError","message":message}`
+
+`"signature"`: the signature, a `data:audio/vnd.shazam.sig;base64,…` address (a few kilobytes);
+`"samplems"`: the length recorded, in milliseconds; `"peaks"`: the number of peaks (0 for a
+silence). `"StateError"`: the rabbit is not idle, or packets are waiting (`"state"` is then
+`"idle"`), as for `mic_test`. `"MicrophoneError"`: the recording failed (microphone busy, arecord
+missing).
 
 ## `tone` packets
 

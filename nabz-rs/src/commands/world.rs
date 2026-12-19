@@ -103,6 +103,9 @@ pub trait World {
     async fn scheduled(&mut self, asked_by: &str) -> Result<Vec<Scheduled>, String>;
     /// Cancels the message `id` of `asked_by`: whether it was still to say.
     async fn unschedule(&mut self, id: i32, asked_by: &str) -> Result<bool, String>;
+    /// Has the rabbit listen to the song around it, for `asked_by` (the
+    /// answer is written to them later: Telegram only); Err: why not.
+    async fn listen_song(&mut self, asked_by: &str) -> Result<(), String>;
 }
 
 /// The table of the scheduled messages could not be read or written.
@@ -124,6 +127,8 @@ pub struct Common {
     /// reloads every service: here, a person could make Mastodon
     /// reconnect, Telegram poll again… at will).
     pub scheduled_changed: Arc<watch::Sender<()>>,
+    /// The requests of `/morceau`, for the song recognition.
+    pub songs: crate::song::Requests,
 }
 
 /// The real rabbit.
@@ -365,5 +370,37 @@ impl World for RealRabbit {
                 Err(SCHEDULED_UNREADABLE.to_owned())
             }
         }
+    }
+
+    async fn listen_song(&mut self, asked_by: &str) -> Result<(), String> {
+        let Some(chat_id) = asked_by
+            .strip_prefix(nabvoices::ASKED_BY_TELEGRAM)
+            .and_then(|chat| chat.parse::<i64>().ok())
+        else {
+            return Err("Je ne peux répondre que sur Telegram.".to_owned());
+        };
+        match crate::song::enabled(&self.db).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(
+                    "« Quel est ce morceau ? » n'est pas activé : active-le dans sa \
+                            ligne de la page Services du lapin (Jeux et surprises)."
+                        .to_owned(),
+                );
+            }
+            Err(error) => {
+                tracing::warn!(%error, "reading the song recognition settings");
+                return Err(
+                    "Je n'arrive pas à lire les réglages du lapin : réessaie plus tard.".to_owned(),
+                );
+            }
+        }
+        if self.nabd_state.borrow().as_deref() == Some("asleep") {
+            return Err("Le lapin dort : réveille-le d'abord (/reveiller).".to_owned());
+        }
+        self.common
+            .songs
+            .ask(chat_id)
+            .map_err(|_| "Le lapin écoute déjà un morceau : réessaie dans une minute.".to_owned())
     }
 }

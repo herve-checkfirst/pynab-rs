@@ -5,6 +5,10 @@
 #  - si une mise à jour a été interrompue (coupure de courant…), remet la sauvegarde de la
 #    version d'avant (nabz-upgrade reprendre : rien à faire sans le témoin
 #    /var/lib/nabz/upgrade-en-cours ; voir son journal, /var/lib/nabz/nabz-upgrade.log) ;
+#  - reprend une mise à jour du système du lapin interrompue (nabz-systeme reprendre : rien sans
+#    le témoin /var/lib/nabz/systeme-en-cours ; défaite avant l'installation du noyau, finie
+#    pendant, depuis les paquets déjà téléchargés ; le blocage du noyau toujours reposé ; « - » :
+#    une version d'avant la 1.10.0, remise par la reprise, n'a pas nabz-systeme) ;
 #  - remet en ordre les applications installées depuis une adresse qu'une coupure a laissées à
 #    moitié installées, mises à jour ou désinstallées (nabweb-rs appli-tool recover-all, journal
 #    /var/lib/nabz/nabweb-appli.log ; « - » : une version d'avant la 1.2.0, remise par la reprise,
@@ -31,6 +35,7 @@ TimeoutStartSec=infinity
 User=root
 ExecStart=/bin/mkdir -p /var/log/nginx
 ExecStart=/opt/nabz/bin/nabz-upgrade reprendre
+ExecStart=-/opt/nabz/bin/nabz-systeme reprendre
 ExecStart=-/opt/nabz/bin/nabweb-rs appli-tool recover-all
 
 [Install]

@@ -10,11 +10,11 @@ per board (`--carte`, see [Which board](#which-board)), with:
 - nabz installed (`install.sh --image` from the package: programs, sounds, PostgreSQL and its
   database, nginx, services enabled);
 - the four drivers of the TagTagTag board (wm8960 sound, ears, st25r391x NFC and cr14 RFID
-  readers) built for the image's kernels, with their overlays, and the `nabz-pilotes` hook
+  readers) built for the kernel the image boots, with their overlays, and the `nabz-pilotes` hook
   that rebuilds them for each new kernel apt installs;
 - the latest kernel of the Raspberry Pi repository on the build day: the headers
   meta-package, which `install.sh` installs, pulls it in; DietPi's kernel stays installed,
-  with its drivers built too;
+  without the drivers (it no longer boots);
 - Bluetooth prepared for Welcome home (`activer-bluetooth.sh --image`): nothing to run
   after flashing, its switch on the Services page still needs turning on;
 - Wi-Fi by nabz-wifi and NetworkManager: access point `Nabaztag-<nnn>` and portal on the
@@ -158,9 +158,9 @@ by a package reads nothing from the container).
   --image` reads, and the udev rule `99-nabz-serial1.rules` is in place; the board's Wi-Fi and
   Bluetooth firmware is there (`CARTE_MICROCODES`);
 - the drivers: the kernel booted (`kernel.img`, or `kernel7.img` for `zero2`) is one of the
-  installed kernels; the six modules of the four
-  drivers, for each of these kernels exactly (`vermagic`), in `modules.dep`; for each kernel,
-  the `nabz-pilotes` marker (`/var/lib/nabz/pilotes/<kernel>`) holds the commits of
+  installed kernels, the newest one (`sort -V`); the six modules of the four drivers, for that
+  kernel exactly (`vermagic`: not for the DietPi kernel it replaces, which will not boot), in
+  `modules.dep`; for that kernel, the `nabz-pilotes` marker (`/var/lib/nabz/pilotes/<kernel>`) holds the commits of
   `pilotes.txt`; the four overlays in `/boot/firmware/overlays` (kept after the
   `z50-raspi-firmware` hook, which runs after `nabz-pilotes`) and their lines in `config.txt`
   (st25r391x commented out: nabboot enables the right reader at first boot);
@@ -168,7 +168,8 @@ by a package reads nothing from the container).
   in `/opt/nabz`; the drivers' sources in `/opt`, each at the commit of `pilotes.txt`;
 - the services: units enabled (nabboot, nabd-rs, nabz, nabweb, nabz-bt, the nabz-upgrade and
   nabzctl resumes, first boot, installation follow-up, nabz-wifi, NetworkManager,
-  tagtagtag-mixerd, hciuart); bluetoothd masked; `dropbear` neither enabled nor started by a
+  tagtagtag-mixerd, hciuart); netplan, if there: `/usr/sbin/netplan` is the nabz one
+  (`nabz-netplan`), the real one diverted to `/usr/sbin/netplan.debian`; bluetoothd masked; `dropbear` neither enabled nor started by a
   SysV link; logrotate and its timer; `systemd-analyze verify` of the nabz units (systemd
   257, the image's);
 - `dietpi.txt`: its network, time and language settings, and a single copy (none on the FAT

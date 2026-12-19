@@ -116,6 +116,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "heartbeat",
         sql: include_str!("../migrations/0010_heartbeat.sql"),
     },
+    // « What's this song? »: its settings and the songs recognised (new in
+    // 1.10.0).
+    Migration {
+        version: 11,
+        name: "songs",
+        sql: include_str!("../migrations/0011_songs.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -900,7 +907,8 @@ pub(crate) mod tests {
                 "settings",
                 "people",
                 "voices",
-                "heartbeat"
+                "heartbeat",
+                "songs"
             ])
         );
         let created = tables(&db).await?;
@@ -949,7 +957,7 @@ pub(crate) mod tests {
              DROP TABLE nabpresenced_phone; DROP TABLE nabmessagesd_scheduled; \
              DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
              DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay; \
-             DROP TABLE nabd_heartbeat",
+             DROP TABLE nabd_heartbeat; DROP TABLE nabsongd_config; DROP TABLE nabsongd_song",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -987,7 +995,8 @@ pub(crate) mod tests {
                     "settings",
                     "people",
                     "voices",
-                    "heartbeat"
+                    "heartbeat",
+                    "songs"
                 ]
             }
         );
@@ -1012,6 +1021,8 @@ pub(crate) mod tests {
         assert!(after.remove("nabpresenced_phrase"));
         assert!(after.remove("nabmessagesd_scheduled"));
         assert!(after.remove("nabd_heartbeat"));
+        assert!(after.remove("nabsongd_config"));
+        assert!(after.remove("nabsongd_song"));
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1045,7 +1056,7 @@ pub(crate) mod tests {
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["people", "voices", "heartbeat"])
+            applied(&["people", "voices", "heartbeat", "songs"])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
@@ -1088,7 +1099,10 @@ pub(crate) mod tests {
         let insert_1_7 = "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3) RETURNING id";
         db.execute(insert_1_7, &[&"Léa", &"AA:BB:CC:DD:EE:01", &"taichi"])
             .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["voices", "heartbeat"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["voices", "heartbeat", "songs"])
+        );
         let tom: i32 = db
             .query_one(
                 insert_1_7,
@@ -1305,7 +1319,7 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_battement", 9).await?;
         db.execute("UPDATE nabd_config SET locale = 'en_GB' WHERE id = 1", &[])
             .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["heartbeat"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["heartbeat", "songs"]));
         let row = db
             .query_one(
                 "SELECT locale, colour::text FROM nabd_config, nabd_heartbeat",
@@ -1325,6 +1339,38 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A 1.9.3 (migrations 1 to 10) gets « What's this song? » off, without
+    /// a song; the link of a song is https or empty, and there is no cover.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn morceaux_de_la_1_10_0_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["songs"]));
+        let row = db
+            .query_one(
+                "SELECT enabled, outcome::text, asked_at IS NULL FROM nabsongd_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert!(!row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, String>(1)?, "none");
+        assert!(row.try_get::<_, bool>(2)?);
+        let insert = "INSERT INTO nabsongd_song (title, artist, link) VALUES ('T', 'A', $1)";
+        db.execute(insert, &[&""]).await?;
+        db.execute(insert, &[&"https://www.shazam.com/track/1"])
+            .await?;
+        for link in ["javascript:alert(1)", "http://example.com"] {
+            assert!(db.execute(insert, &[&link]).await.is_err(), "{link}");
+        }
+        let cover = "SELECT 1 FROM information_schema.columns \
+                     WHERE table_name = 'nabsongd_song' AND column_name = 'cover_url'";
+        assert!(db.query(cover, &[]).await?.is_empty());
+        let set = "UPDATE nabsongd_config SET outcome = $1 WHERE id = 1";
+        assert!(db.execute(set, &[&"maybe"]).await.is_err());
+        db.execute(set, &[&"limited"]).await?;
+        Ok(())
+    }
+
     /// The three databases a 1.5 may find, new, made by pynab (Django),
     /// left by 1.4.0: all end with the same schema, the same record of the
     /// migrations and every settings row.
@@ -1338,7 +1384,7 @@ pub(crate) mod tests {
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
         assert_eq!(
             migrate(&mut release_1_4).await?,
-            applied(&["settings", "people", "voices", "heartbeat"])
+            applied(&["settings", "people", "voices", "heartbeat", "songs"])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;

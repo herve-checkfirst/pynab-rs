@@ -17,6 +17,8 @@ digest). The `image` and `image-zero2` steps need a privileged container (loop d
 cd nabz-rs
 ./batterie.sh                    # every step
 ./batterie.sh tests web          # only those, in that order
+./batterie.sh --rapide           # the quick steps (about 7 min)
+./batterie.sh --sans-image       # all but fabrication, image and image-zero2 (about 30 min)
 ./batterie.sh --liste            # the steps
 CARGO_BUILD_JOBS=4 ./batterie.sh # fewer parallel compilations (memory)
 ```
@@ -25,6 +27,14 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # fewer parallel compilations (memory)
 - **Summary** (step, code, duration): `nabz-rs/target/batterie/resume.txt`.
 - **Exit code**: 0 if every step passes; otherwise that of the first failing step, whose last
   20 log lines are shown; 64 for an unknown step.
+
+**When to run what**:
+
+- **while working and after a merge**: `--rapide` (pins, fmt, x86 clippy, tests, shellcheck);
+  a slower step only if the change touches it (`web` for the web, `paquet` for the package…);
+- **before a release without an image**: `--sans-image`, once, on the final version;
+- **before a release that publishes an image** (the image or what it installs changed): every
+  step, once.
 
 **Replaying a step**: `./batterie.sh <step>`. The steps after `arm` read the binaries of
 `target/arm-unknown-linux-musleabihf/release/`, and `image` reads the package of `fabrication`:

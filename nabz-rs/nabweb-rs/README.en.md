@@ -105,7 +105,7 @@ checks the rule.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | The "Advanced access (SSH)" section of the System page, folded: the password of root and dietpi, public keys. The root tool `nabweb-ssh` (installed in `/usr/local/sbin`, four actions allowed by its sudo rule) reads everything on its standard input and checks the form again; nothing is logged. With a password on the interface, it is asked again. |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
@@ -222,7 +222,9 @@ signature, RSA and EC keys, invalid PEM.
   a rabbit that already has its records keeps them), `0008_people.sql` (the people of the Warren:
   `admin`, `read_aloud`…), `0009_voices.sql` (name `voices`: tables `nabmessagesd_scheduled` and
   `nabpresenced_phrase`, with the three phrases offered, and column
-  `nabpresenced_phone.speak_phrase`), tables named `<app>_<model>` like Django's;
+  `nabpresenced_phone.speak_phrase`), `0010_heartbeat.sql` (table `nabd_heartbeat`, the colour
+  of the heartbeat), `0011_songs.sql` (tables `nabsongd_config`, with its single row, and
+  `nabsongd_song`, the songs recognised), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -304,9 +306,14 @@ the `nabz` map (nabz, nabweb and root → pynab, `pg_ident.conf`) on a fresh ins
   interrupted upgrade (power cut) is resumed at boot by
   `nabz-upgrade-reprise.service` (`nabz-upgrade reprendre`, before nginx and the rabbit's
   services, `nabz-rs/paquet/`), which replaces `nabweb-boot.service`; the progress
-  is the last line of the log ("étape - n/7"); if the service ends in failure (`Result`
-  of `systemctl show` other than `success`, or last line of the log starting with
-  "Échec à l'étape n :"), the page shows that last line as an error. Right after the start
+  is the last step line of the log ("[n/7 code] texte"; "texte - n/7" up to 1.9.3, the code
+  taken from the number), translated from its code (`STEPS` of `pages/upgrade.rs`), never
+  from the text: `/upgrade/now` answers `{"status": "ok", "message": "Downloading the new
+  version - 2/7"}`, the form the script of the page reads (also that of a page opened before
+  the interface restarted); if the service ends in failure (`Result` of `systemctl show` other
+  than `success`, or last line of the log starting with "Échec à l'étape n :"), the page says
+  plainly what happened (failure file of nabz-upgrade, else "no Internet" at steps 1 and 2,
+  else a general message), never the line of the log. Right after the start
   (`systemctl start --no-block`), systemd still speaks of the previous upgrade: as long as
   `InactiveExitTimestampMonotonic` has not changed (30 s at most), `/upgrade/now` answers
   `{"status": "starting"}` and the page waits. `/upgrade/info/<dépôt>`
@@ -373,7 +380,7 @@ Phase 3 (done): the rest of the interface.
 |---|---|
 | NFC tags | `/rfid/` GET; `/rfid/read` POST (nabd's interactive mode, red nose, first tag laid down, 30 s); `/rfid/write` POST; new: `/rfid/remember`, `/rfid/forget` POST (see "Remembered tags" below) |
 | System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below) |
-| Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`) |
+| Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`); `/upgrade/system` GET (progress), POST (starts `nabweb-systeme.service`, the update of the rabbit's system, since nabz 1.10.0) |
 | Help | `/help/`, `/help/weather`, `/help/airquality` |
 | Addresses without a final `/` | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (and `/services`, `/connections`) GET: 301 to the same address followed by `/` (Django's `APPEND_SLASH`) |
 
@@ -390,11 +397,13 @@ New, with no Django equivalent:
 | Backup | `/system-info/backup` POST `password` (form, CSRF token; password asked again): the archive of `nabzctl backup -`, downloaded; see "Backup" below |
 | MQTT | `/nabmqttd/settings` GET, POST (row of the Connections page): see "MQTT" below |
 | Interface of nabz 1.4 | `/connections/` GET (and `/connections` → 301): the Connections page; `/services/status` GET: `{"status": "ok", "problems": N}`, the services that need attention (badge of the menu); `/nabz/state` GET: the state of the rabbit (nabd's gestalt: asleep or not, position of the ears), for the Rabbit page; `/nabz/sleep` POST `{"asleep": true\|false}`: sleep or wake up now, as the tag and Telegram do (`sleep_wakeup_override` of the clock, then `sleep` or `wakeup` to nabd); `/system-info/password` POST: the form of the password of the interface (System page) |
+| Interface of nabz 1.10.0 | `/nabz/stop` POST: the Stop button of the Rabbit page, shown during a playback (`playing` of `/nabz/state`); `stop` to nabd, as a click on the head; answers the state once the playback is over (2 s at most); nothing to stop: the state, no error; a click would not stop it either: 409 |
 | Interface of nabz 1.6 | `/nabz/tone` GET, POST: bass and treble (Rabbit page), kept by nabd-rs (`tone.json`); `/history/` GET: the History page |
 | "Shut down the rabbit" tag | `/nabshutdown/rfid-data` GET, POST (`nabshutdown_mode`: `shutdown` or `reboot`, the text written on the tag), in the NFC tags page |
 | Podcasts | `/nabpodcastd/settings` GET, POST (row of the Services page, News category); `/nabpodcastd/rfid-data` GET, POST (`nabpodcastd_feed`: the podcast's number, its number in the Podcasts row, the text written on the tag), in the NFC tags page: see "Podcasts" below |
 | Welcome home | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome home" below |
 | Warren | `/nabwarrend/settings` GET, POST (row of the Services page, Messages category): see "Warren" below |
+| What's this song? | `/nabsongd/settings` GET, POST (row of the Services page, Games and surprises category): `enabled` (switch); `action=listen` (one listening: `asked_at` written, nabz reloaded, the answer awaited 45 s at most); `action=delete` and `id` (remove a song). See [docs/en/morceau.md](../../docs/en/morceau.md) |
 
 As with Django, the packets for nabd are built as JSON, their values taken from fixed
 lists (`test`: leds or ears; `mode`: shutdown or reboot; otherwise 400). All of Django's

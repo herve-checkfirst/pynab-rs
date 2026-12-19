@@ -129,6 +129,14 @@ NTAG tags (T2T, NDEF).
 - **NFC**: `/dev/nfc0`, pynfcdev's nfcdev protocol, ported. The NFC reader of the 2022 cards
   is paused while listening and during a microphone take (pynab #413); it starts again right
   after.
+- **RFID** (2019 cards): `/dev/rfid0`, protocol of the cr14 driver (pynab: `nabd/rfid_dev.py`),
+  when `/dev/nfc0` does not exist. The CR14 reads ST25TB/SRI tags only (the ztamps): the same
+  `rfid_event` events, the same writing (`rfid_write`, technology `st25tb`), the same pause as
+  the NFC reader. A tag is removed after 2 s without seeing it (the driver polls every
+  0.51 s); a tag taken off before it was read is only reported removed, as in pynab. Module
+  `nabd-rs/src/nfc/cr14.rs`, not yet tried on a rabbit.
+- **Tag writing** (`rfid_write`, both readers): `timeout` shortened to 30 s at most, four
+  writes waiting at most (the next one answers `NFCWriteError`).
 - **Voice commands**: button held while idle, `arecord` on the same card, recognition by
   `nabz-kws listen` in a separate process, then `asr_event` to the services (`asr/<app>`).
   Only if `nabz-kws` and its model are installed (otherwise `hold` remains a `button_event`);
@@ -143,6 +151,10 @@ NTAG tags (T2T, NDEF).
   its section "Setting the microphone". During a recording, tagtagtag-mixerd is paused
   (SIGSTOP); it resumes at the end of the recording, even an abandoned one, and
   `nabd-rs.service` restarts it when nabd-rs stops (`ExecStopPost`).
+- **Songs**: for nabz's "What's this song?" application, a 10 s listening
+  (`song_signature`, NFC reader paused) of which nabd-rs only gives back the signature in
+  Shazam's format, computed off the loop (`nabd-rs/src/signature.rs`, after SongRec,
+  GPL-3.0); the sound never leaves nabd-rs. See [docs/en/morceau.md](../docs/en/morceau.md).
 
 Intended differences: keywords instead of free phrases (Kaldi, Snips); the new intent
 `nabradio/play` (the radio of the first radio tag); the failure sound before returning to
@@ -151,7 +163,7 @@ sleep request queued behind others no longer loops; a triple click shuts the rab
 during a radio; a malformed tag write request gets an error instead of stopping the queue;
 ID3v2 tags are skipped before decoding (symphonia failed on those of the radio jingles); a
 written tag is not rediscovered: the reader waits for its removal, without announcing it again
-(pynab #389, the sleep tag put the rabbit to sleep as soon as it was written); the LED
+(pynab #389, the sleep tag sent the rabbit to sleep as soon as it was written); the LED
 breathing follows a cosine in 40 steps of 50 ms, 2 s in each direction (pynab #458: 10
 visible linear steps).
 

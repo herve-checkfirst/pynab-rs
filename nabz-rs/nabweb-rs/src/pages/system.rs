@@ -36,6 +36,7 @@ use crate::auth::{
 use crate::commands::{PASSWORD_TOOL, output_of};
 use crate::dates::duration;
 use crate::i18n::{Html, Lang};
+use crate::pages::system_update::{Check, SystemSection};
 use crate::pages::upgrade::{Release, UpgradeSection, section};
 
 /// Tests of nabd.
@@ -212,6 +213,8 @@ fn nabd_view(lang: Lang, gestalt: &Value) -> Nabd {
 struct SystemInfo {
     page: Page,
     upgrade: UpgradeSection,
+    /// The update of the rabbit's system (`system_update`).
+    system: SystemSection,
     os: Os,
     computer: String,
     nabd: Nabd,
@@ -285,8 +288,14 @@ pub async fn page(
             .map(|refusal| refusal.message(lang))
     };
     let gestalt = gestalt(&app, lang).await;
+    // Both ask a tool: at the same time.
+    let (upgrade, system) = tokio::join!(
+        section(&app, lang),
+        crate::pages::system_update::section(&app)
+    );
     let info = SystemInfo {
-        upgrade: section(&app, lang).await,
+        upgrade,
+        system,
         os: os_info(lang).await,
         computer: device_model(),
         nabd: nabd_view(lang, &gestalt),

@@ -6,6 +6,10 @@
 #
 #   nabz-rs/batterie.sh              toutes les étapes
 #   nabz-rs/batterie.sh ÉTAPE…       seulement celles-là, dans l'ordre donné (pour en rejouer une)
+#   nabz-rs/batterie.sh --rapide     les étapes rapides (environ 7 min) : pendant le travail
+#                                    et après une fusion
+#   nabz-rs/batterie.sh --sans-image toutes sauf l'image : avant une version qui ne publie pas
+#                                    d'image (environ 30 min)
 #   nabz-rs/batterie.sh --liste      les étapes, dans l'ordre
 #
 # Journal de chaque étape : target/batterie/ÉTAPE.log ; résumé (étape, code, durée) :
@@ -18,6 +22,10 @@ cd "$(dirname "$0")"
 
 ETAPES="epingles fmt clippy-x86 tests clippy-arm arm armv6 shellcheck web nginx paquet
 attente-reseau systemd sauvegarde fabrication image image-zero2"
+# Les étapes rapides (--rapide) : la compilation et les tests de x86, les épingles, shellcheck.
+ETAPES_RAPIDES="epingles fmt clippy-x86 tests shellcheck"
+# Celles de l'image, retirées par --sans-image.
+ETAPES_IMAGE="fabrication image image-zero2"
 CIBLE_ARM=arm-unknown-linux-musleabihf
 BINAIRES=target/$CIBLE_ARM/release
 TRAVAIL=$PWD/target/batterie
@@ -28,8 +36,8 @@ TRAVAIL=$PWD/target/batterie
 IMAGES_LOCALES="nabz-voix:local nabz-voix-socle nabz-essai-systemd"
 
 # Les scripts vérifiés par shellcheck : en entier, puis seulement les avertissements.
-SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-cle-secrete
-paquet/nabz-volume paquet/signer-version.sh nabweb-rs/nabweb-ssh nabz-bt/activer-bluetooth.sh
+SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-systeme paquet/nabz-netplan
+paquet/nabz-cle-secrete paquet/nabz-volume paquet/signer-version.sh nabweb-rs/nabweb-ssh nabz-bt/activer-bluetooth.sh
 batterie.sh"
 SCRIPTS_AVERTISSEMENTS="paquet/nabz-upgrade nabweb-rs/test-web.sh nabzctl/test-sauvegarde.sh
 paquet/test-paquet.sh image/test-attente-reseau.sh"
@@ -170,6 +178,16 @@ usage() {
 
 case ${1:-} in
   --liste) for etape in $ETAPES; do echo "$etape"; done; exit 0 ;;
+  --rapide) [ $# -eq 1 ] || usage
+    # shellcheck disable=SC2086 # la liste est découpée en mots, voulu
+    set -- $ETAPES_RAPIDES ;;
+  --sans-image) [ $# -eq 1 ] || usage
+    etapes=
+    for etape in $ETAPES; do
+      case " $ETAPES_IMAGE " in *" $etape "*) ;; *) etapes="$etapes $etape" ;; esac
+    done
+    # shellcheck disable=SC2086
+    set -- $etapes ;;
   -*) usage ;;
 esac
 # Sans argument, toutes les étapes (la liste est découpée en mots, voulu).

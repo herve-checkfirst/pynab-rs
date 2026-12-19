@@ -1482,8 +1482,12 @@ msgstr "Volume"
 msgid "nobody"
 msgstr "personne"
 
-msgid "Put to sleep"
-msgstr "Endormir"
+msgid "Go to sleep"
+msgstr "Dormir"
+
+# Le bouton Arrêter de la page Lapin (pages/nabz.rs) : ce qu'un clic sur la tête n'arrête pas.
+msgid "This cannot be stopped: wait until the rabbit has finished."
+msgstr "Ceci ne peut pas être arrêté : attendez que le lapin ait fini."
 
 msgctxt "action"
 msgid "Wake up"
@@ -2336,6 +2340,132 @@ msgstr "La mise à jour vers la version %(version)s n'a pas pu se faire, et le r
 msgid "The rabbit could not reach the Internet: check that the router is on and connected, then try again."
 msgstr "Le lapin n'arrive pas à joindre Internet : vérifiez que la box est allumée et connectée, puis réessayez."
 
+msgid "The upgrade could not be done. Try again later; the log of the last upgrade, on this page, tells why."
+msgstr "La mise à jour n'a pas pu se faire. Réessayez plus tard ; le journal de la dernière mise à jour, sur cette page, dit pourquoi."
+
+# Mise à jour : les étapes de la fenêtre de progression, d'après le code de nabz-upgrade
+# (STEPS, pages/upgrade.rs).
+msgid "Looking for the latest version"
+msgstr "Recherche de la dernière version"
+
+msgid "Downloading the new version"
+msgstr "Téléchargement de la nouvelle version"
+
+msgid "Checking the new version"
+msgstr "Vérification de la nouvelle version"
+
+msgid "Saving the current version"
+msgstr "Sauvegarde de la version actuelle"
+
+msgid "Installing the new version"
+msgstr "Installation de la nouvelle version"
+
+msgid "Restarting the rabbit's programs"
+msgstr "Redémarrage des programmes du lapin"
+
+msgid "Almost done: the rabbit is rebuilding its drivers (sound, ears, tag reader). This can take up to 30 minutes: do not unplug it."
+msgstr "Presque fini : le lapin reconstruit ses pilotes (son, oreilles, lecteur de tags). Cela peut prendre jusqu'à 30 minutes : ne le débranchez pas."
+
+msgid "New version installed"
+msgstr "Nouvelle version installée"
+
+msgid "Going back to the previous version"
+msgstr "Retour à la version précédente"
+
+# Mise à jour du système du lapin (le noyau), section Mise à jour de la page Système
+# (templates/system-info.html, pages/system_update.rs) : jamais le mot « noyau ».
+msgid "Rabbit system update available"
+msgstr "Mise à jour du système du lapin disponible"
+
+msgid "The rabbit first checks that its drivers (sound, ears, tag reader) work with the new system; if not, it stays as it is. It takes 10 to 15 minutes."
+msgstr "Le lapin vérifie d'abord que ses pilotes (son, oreilles, lecteur de tags) fonctionnent avec le nouveau système ; sinon, il reste tel quel. Comptez 10 à 15 minutes."
+
+msgid "Update the rabbit's system now?"
+msgstr "Mettre à jour le système du lapin maintenant ?"
+
+msgid "It takes 10 to 15 minutes. Do not unplug the rabbit before the end."
+msgstr "Comptez 10 à 15 minutes. Ne débranchez pas le lapin avant la fin."
+
+msgid "Update the rabbit's system"
+msgstr "Mise à jour du système du lapin"
+
+msgid "Rabbit system update: waiting for a next version of nabz."
+msgstr "Mise à jour du système du lapin : en attente d'une prochaine version de nabz."
+
+msgid "Rabbit system update installed: reboot the rabbit to finish."
+msgstr "Mise à jour du système du lapin installée : redémarrez le lapin pour terminer."
+
+msgid "Reboot now"
+msgstr "Redémarrer maintenant"
+
+msgid "Log of the last system update"
+msgstr "Journal de la dernière mise à jour du système"
+
+msgid "System update installed, reloading page"
+msgstr "Mise à jour du système installée, rechargement de la page"
+
+msgid "The update of the rabbit's system failed"
+msgstr "La mise à jour du système du lapin a échoué"
+
+msgid "Connection lost, trying again…"
+msgstr "Connexion perdue, nouvel essai…"
+
+msgid "Update of the rabbit's system in progress"
+msgstr "Mise à jour du système du lapin en cours"
+
+
+# Mise à jour du système du lapin : après un échec, refus (pages/system_update.rs, pages/upgrade.rs).
+msgid "Not possible for now: the rabbit's drivers (sound, ears, tag reader) are not ready for this update of its system. The rabbit stays as it is, nothing has changed. A next version of nabz will allow it."
+msgstr "Pas possible pour l'instant : les pilotes du lapin (son, oreilles, lecteur de tags) ne sont pas prêts pour cette mise à jour de son système. Le lapin reste tel quel, rien n'a changé. Une prochaine version de nabz la permettra."
+
+msgid "The rabbit could not download the update of its system: check that the router is on and connected, then try again. Nothing has changed."
+msgstr "Le lapin n'a pas pu télécharger la mise à jour de son système : vérifiez que la box est allumée et connectée, puis réessayez. Rien n'a changé."
+
+msgid "The rabbit was already installing other programs: try again in a few minutes. Nothing has changed."
+msgstr "Le lapin installait déjà d'autres programmes : réessayez dans quelques minutes. Rien n'a changé."
+
+msgid "The last update of the rabbit's system was cut (the rabbit was unplugged or restarted): the rabbit went back to how it was. You can try again."
+msgstr "La dernière mise à jour du système du lapin a été coupée (lapin débranché ou redémarré) : le lapin est revenu comme avant. Vous pouvez réessayer."
+
+msgid "The update of the rabbit's system is not finished: reboot the rabbit, it will finish by itself."
+msgstr "La mise à jour du système du lapin n'est pas finie : redémarrez le lapin, elle se finira d'elle-même."
+
+msgid "The update of the rabbit's system could not be done: the rabbit stays as it is. Try again later; the log, on this page, tells why."
+msgstr "La mise à jour du système du lapin n'a pas pu se faire : le lapin reste tel quel. Réessayez plus tard ; le journal, sur cette page, dit pourquoi."
+
+msgid "An upgrade, a restore or a backup was running: the update of the rabbit's system did not start. Try again once it is over."
+msgstr "Une mise à jour, une restauration ou une sauvegarde était en cours : la mise à jour du système du lapin n'a pas démarré. Réessayez une fois qu'elle est finie."
+
+msgid "An upgrade of nabz is in progress: try again once it is over."
+msgstr "Une mise à jour de nabz est en cours : réessayez une fois qu'elle est finie."
+
+msgid "The rabbit's system is being updated: the upgrade waits until it is over. Try again then."
+msgstr "Le système du lapin est en cours de mise à jour : la mise à jour de nabz attend qu'elle soit finie. Réessayez ensuite."
+
+
+# Mise à jour du système du lapin : les étapes de la fenêtre de progression, d'après le code de
+# nabz-systeme (STEPS, pages/system_update.rs).
+msgid "Looking for the update"
+msgstr "Recherche de la mise à jour"
+
+msgid "Downloading the update"
+msgstr "Téléchargement de la mise à jour"
+
+msgid "Preparing the drivers"
+msgstr "Préparation des pilotes"
+
+msgid "Checking the drivers (sound, ears, tag reader) with the new system. This takes 10 to 15 minutes: do not unplug the rabbit."
+msgstr "Vérification des pilotes (son, oreilles, lecteur de tags) avec le nouveau système. Cela prend 10 à 15 minutes : ne débranchez pas le lapin."
+
+msgid "Installing the update"
+msgstr "Installation de la mise à jour"
+
+msgid "Update installed: it takes effect at the next reboot of the rabbit"
+msgstr "Mise à jour installée : elle servira au prochain redémarrage du lapin"
+
+msgid "Not possible for now: putting the rabbit back as it was"
+msgstr "Pas possible pour l'instant : le lapin revient comme avant"
+
 msgid "What to do: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>the help on upgrades</a>."
 msgstr "Que faire : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>l'aide sur les mises à jour</a>."
 
@@ -2407,3 +2537,70 @@ msgstr "Saisissez un vœu (%(max)s caractères au plus)."
 
 msgid "On each birthday, at the chosen times, the rabbit sings “Happy birthday” with its lights. If it is asleep, it sings when it wakes up."
 msgstr "Le jour de chaque anniversaire, aux heures choisies, le lapin chante « Joyeux anniversaire » avec ses lumières. S'il dort, il chante à son réveil."
+
+# « What's this song? » (pages/songs.rs, templates/nabsongd).
+msgid "What's this song?"
+msgstr "Quel est ce morceau ?"
+
+msgid "Recognise the songs"
+msgstr "Reconnaître les morceaux"
+
+msgid "Names the song playing near the rabbit"
+msgstr "Dit quel morceau passe près du lapin"
+
+msgid "experimental"
+msgstr "expérimental"
+
+msgid "On request, the rabbit listens for 10 seconds to the music around it, then says the title and the artist of the song."
+msgstr "À la demande, le lapin écoute la musique autour de lui pendant 10 secondes, puis dit le titre et l'artiste du morceau."
+
+msgid "Experimental: a fingerprint of the sound (never the sound itself) is sent to Shazam, an unofficial service that may stop working at any time."
+msgstr "Expérimental : une empreinte du son (jamais le son lui-même) est envoyée à Shazam, un service non officiel qui peut cesser de fonctionner à tout moment."
+
+msgid "To ask: the button below, a double press on the rabbit's head, or /morceau to its Telegram bot."
+msgstr "Pour demander : le bouton ci-dessous, un double appui sur la tête du lapin, ou /morceau à son bot Telegram."
+
+msgid "To hear the answer with its voice, enrol the rabbit in the Messages row; until then, the answer is shown here."
+msgstr "Pour entendre la réponse avec sa voix, inscrivez le lapin dans la ligne Messages ; en attendant, la réponse s'affiche ici."
+
+msgid "The answer comes in about 20 seconds."
+msgstr "La réponse arrive en 20 secondes environ."
+
+msgid "To use it, switch it on with the switch of this row."
+msgstr "Pour vous en servir, activez-le avec l'interrupteur de cette ligne."
+
+msgid "Songs recognised"
+msgstr "Morceaux reconnus"
+
+msgid "On Shazam"
+msgstr "Sur Shazam"
+
+msgid "Remove this song from the list?"
+msgstr "Retirer ce morceau de la liste ?"
+
+msgid "No song recognised yet."
+msgstr "Aucun morceau reconnu pour l'instant."
+
+msgid "Switch on “What's this song?” first."
+msgstr "Activez d'abord « Quel est ce morceau ? »."
+
+msgid "It's “%(title)s” by %(artist)s."
+msgstr "C'est « %(title)s », de %(artist)s."
+
+msgid "The rabbit does not know this song. Try again closer to the music, or a little later in the song."
+msgstr "Le lapin ne connaît pas ce morceau. Réessayez plus près de la musique, ou un peu plus loin dans le morceau."
+
+msgid "The recognition service did not answer. Check that the rabbit is connected to the Internet, then try again."
+msgstr "Le service de reconnaissance n'a pas répondu. Vérifiez que le lapin est connecté à Internet, puis réessayez."
+
+msgid "The recognition service refuses too many requests for now: try again in a few minutes."
+msgstr "Le service de reconnaissance refuse les demandes trop nombreuses pour l'instant : réessayez dans quelques minutes."
+
+msgid "The rabbit is busy: try again once it has finished."
+msgstr "Le lapin est occupé : réessayez quand il aura fini."
+
+msgid "The rabbit could not listen: its microphone did not record. Restart the rabbit, then try again."
+msgstr "Le lapin n'a pas pu écouter : son micro n'a rien enregistré. Redémarrez le lapin, puis réessayez."
+
+msgid "The rabbit did not answer in time. Try again in a moment."
+msgstr "Le lapin n'a pas répondu à temps. Réessayez dans un moment."

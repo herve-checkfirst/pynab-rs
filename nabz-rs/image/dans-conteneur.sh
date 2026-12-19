@@ -474,36 +474,63 @@ absent() { [ ! -e "$RACINE$1" ] && [ ! -L "$RACINE$1" ]; }
 verifie "pas de clé secrète de l'interface" absent /etc/pynab/secret_key
 verifie "pas de mot de passe de l'interface" absent /etc/pynab/nabweb-password
 verifie "pas de policy-rc.d" absent /usr/sbin/policy-rc.d
-# Les modules des quatre pilotes, pour chaque noyau installé (vermagic).
+# Les modules des quatre pilotes, pour le noyau démarré (vermagic) : nabz-pilotes ne compile
+# que pour le plus récent de la variante (celui que z50-raspi-firmware copie dans
+# /boot/firmware), pas pour celui de DietPi qu'il remplace.
 verifie "$CARTE_KERNEL : un des noyaux installés" test -n "$noyau_demarre"
+le_plus_recent() {
+  [ "$noyau_demarre" = "$(printf '%s\n' "${noyaux[@]}" | sort -V | tail -n 1)" ]
+}
+verifie "$CARTE_KERNEL : le plus récent des noyaux installés" le_plus_recent
 # Ceux de la carte seulement (le méta-paquet des en-têtes n'en tire pas d'une autre variante).
 noyaux_de_la_carte() {
   local n
   for n in "${noyaux[@]}"; do [[ $n == *-"$CARTE_NOYAU" ]] || return 1; done
 }
 verifie "noyaux installés : tous $CARTE_NOYAU" noyaux_de_la_carte
-module() { # NOYAU CHEMIN dans /lib/modules/<noyau>/kernel
+module() { # NOYAU CHEMIN dans /lib/modules/<noyau>
   local f
-  f=$(sur_l_image "/lib/modules/$1/kernel/$2") &&
+  f=$(sur_l_image "/lib/modules/$1/$2") &&
     [ -f "$f" ] && [ "$(modinfo -F vermagic "$f" | cut -d' ' -f1)" = "$1" ]
 }
-# Les lignes « pilote commit » de pilotes.txt : la marque de nabz-pilotes pour chaque noyau
-# compilé (gardée dans l'image : le crochet ne recompile pas ces noyaux au premier démarrage).
+# Les lignes « pilote commit » de pilotes.txt : la marque de nabz-pilotes pour le noyau
+# compilé (gardée dans l'image : le crochet ne le recompile pas au premier démarrage).
 pilotes_attendus=$(awk '$1 != "" && $1 !~ /^#/ { print $1, $3 }' /depot/nabz-rs/paquet/pilotes.txt)
 marque_des_pilotes() { # NOYAU
   local f
   f=$(sur_l_image "/var/lib/nabz/pilotes/$1") && [ "$(cat "$f")" = "$pilotes_attendus" ]
 }
-for n in "${noyaux[@]}"; do
-  for m in sound/soc/codecs/snd-soc-wm8960.ko sound/soc/codecs/snd-soc-max9759.ko \
-    sound/soc/codecs/snd-soc-volume-gpio.ko input/misc/tagtagtag-ears.ko input/misc/st25r391x.ko \
-    input/misc/cr14.ko; do
-    verifie "module $(basename "$m") pour $n" module "$n" "$m"
-  done
-  verifie "modules.dep de $n à jour" \
-    grep -q 'tagtagtag-ears.ko' "$(sur_l_image "/lib/modules/$n/modules.dep")"
-  verifie "marque des pilotes pour $n : les commits de pilotes.txt" marque_des_pilotes "$n"
+n=$noyau_demarre
+# Le son : le wm8960 du noyau (compressé, réactivé par l'install du fork, plus de copie à
+# côté) ; nos modules max9759 et volume-gpio dans updates/.
+for m in kernel/sound/soc/codecs/snd-soc-wm8960.ko.xz updates/snd-soc-max9759.ko \
+  updates/snd-soc-volume-gpio.ko kernel/input/misc/tagtagtag-ears.ko \
+  kernel/input/misc/st25r391x.ko kernel/input/misc/cr14.ko; do
+  verifie "module $(basename "$m") pour $n" module "$n" "$m"
 done
+wm8960_du_noyau_seul() { # NOYAU
+  local codecs
+  codecs=$(sur_l_image "/lib/modules/$1/kernel/sound/soc/codecs") &&
+    [ ! -e "$codecs/snd-soc-wm8960.ko" ] && [ ! -e "$codecs/snd-soc-wm8960.ko.xz.disabled" ]
+}
+verifie "wm8960 du noyau seul (ni ancienne copie ni .disabled)" wm8960_du_noyau_seul "$n"
+verifie "modules.dep de $n à jour" \
+  grep -q 'tagtagtag-ears.ko' "$(sur_l_image "/lib/modules/$n/modules.dep")"
+verifie "marque des pilotes pour $n : les commits de pilotes.txt" marque_des_pilotes "$n"
+# Le noyau bloqué avant le premier démarrage (nabz-systeme bloquer, par installer-paquet.sh) :
+# ni DietPi ni apt upgrade ne le changent ; sa série est une de celles que nabz laisse passer.
+bloque() { # PAQUET : « hold ok installed » dans la base dpkg de l'image
+  awk -v paquet="$1" '$1 == "Package:" { ici = ($2 == paquet) } ici && $1 == "Status:" { print; exit }' \
+    "$(sur_l_image /var/lib/dpkg/status)" | grep -qx 'Status: hold ok installed'
+}
+for m in "linux-image-$CARTE_NOYAU" "linux-headers-$CARTE_NOYAU"; do
+  verifie "$m bloqué (apt-mark hold)" bloque "$m"
+done
+serie_du_noyau() { # NOYAU : sa série (6.18) est dans noyaux.txt
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' /depot/nabz-rs/paquet/noyaux.txt |
+    grep -qxF "$(echo "${1%%[+-]*}" | cut -d. -f1,2)"
+}
+verifie "série du noyau $n dans noyaux.txt" serie_du_noyau "$n"
 for o in tagtagtag-sound tagtagtag-ears st25r391x cr14; do
   verifie "overlay $o.dtbo dans /boot/firmware/overlays" \
     dtc -q -I dtb -O dts -o /dev/null "$(sur_l_image "/boot/firmware/overlays/$o.dtbo")"
@@ -565,9 +592,21 @@ for u in nabboot.service+ nabd-rs.service+ nabz.service+ nabweb.socket+ nabweb.s
   unites+=("/etc/systemd/system/${u%+}")
   if [[ $u == *+ ]]; then verifie "${u%+} activée" active "${u%+}"; fi
 done
-for u in tagtagtag-mixerd.service hciuart.service NetworkManager.service; do
+# mixerd n'est plus activé : udev le démarre quand la carte son apparaît (règle du fork).
+verifie "règle udev de tagtagtag-mixerd" test -f "$RACINE/etc/udev/rules.d/90-tagtagtag-sound.rules"
+for u in hciuart.service NetworkManager.service; do
   verifie "$u activée" active "$u"
 done
+# netplan, s'il est là (tiré par le NetworkManager de Raspberry Pi) : détourné, remplacé par
+# celui de nabz (installer-paquet.sh, netplan_rapide), le vrai gardé à côté.
+netplan_de_nabz() {
+  grep -qx /usr/sbin/netplan.debian "$RACINE/var/lib/dpkg/diversions" &&
+    { [ -e "$RACINE/usr/sbin/netplan.debian" ] || [ -L "$RACINE/usr/sbin/netplan.debian" ]; } &&
+    cmp -s "$RACINE/usr/sbin/netplan" /depot/nabz-rs/paquet/nabz-netplan
+}
+if [ -e "$RACINE/usr/sbin/netplan" ] || [ -L "$RACINE/usr/sbin/netplan" ]; then
+  verifie "netplan : /usr/sbin/netplan de nabz, le vrai détourné vers netplan.debian" netplan_de_nabz
+fi
 blockly=/opt/nabz/donnees/nabblockly
 verifie "nabblockly compilé" test -x "$RACINE$blockly/_build/default/rel/nabblockly/bin/nabblockly"
 verifie "nabblockly.service présent, désactivé" \

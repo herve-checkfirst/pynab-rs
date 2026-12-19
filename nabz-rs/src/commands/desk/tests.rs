@@ -48,6 +48,8 @@ pub(crate) struct FakeRabbit {
     pub no_voice_server: bool,
     /// No time of the network yet since the start.
     pub clock_unset: bool,
+    /// Who asked for a song (`/morceau`).
+    pub songs: Vec<String>,
 }
 
 /// The time zone of the fake rabbit.
@@ -212,6 +214,10 @@ impl World for FakeRabbit {
             .retain(|(by, row)| !(row.id == id && by == asked_by && !row.said));
         Ok(self.scheduled.len() < before)
     }
+    async fn listen_song(&mut self, asked_by: &str) -> Result<(), String> {
+        self.songs.push(asked_by.to_owned());
+        Ok(())
+    }
 }
 
 /// The answer to the first text of a person, said aloud.
@@ -365,6 +371,9 @@ async fn unknown_command_answered_text_said_aloud() {
         Some("Je ne connais pas cette commande. Envoie /aide pour voir ce que je sais faire.")
     );
     assert_eq!(test.send(LEA, false, "/start").await, unknown);
+    // The answer of a song is written to Telegram only.
+    assert_eq!(test.send(LEA, true, "/morceau").await, unknown);
+    assert!(test.rabbit.songs.is_empty());
     assert_eq!(
         test.send(LEA, false, "Bonne nuit\nles lapins")
             .await

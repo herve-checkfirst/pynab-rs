@@ -3,7 +3,7 @@
 # NFC tags
 
 An NFC tag put on the rabbit's nose triggers an action: say the weather, start a radio, play a
-choreography, put the rabbit to sleep... The tag carries the number of its application, an
+choreography, send the rabbit to sleep... The tag carries the number of its application, an
 image and sometimes a piece of data (for example the shutdown mode). You configure it in the
 **NFC tags** page of the web interface.
 

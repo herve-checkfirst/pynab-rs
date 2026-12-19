@@ -82,6 +82,9 @@ const MEASURE_TIMEOUT: Duration = Duration::from_secs(3);
 pub const TAKE_LIMIT: Duration = Duration::from_secs(12);
 /// Longest start sound of a take (asr/listen.mp3, under 1 s).
 pub const SIGNAL_LIMIT: Duration = Duration::from_secs(3);
+/// Length of a take of the song recognition (`song_signature`): what
+/// Shazam's own application listens to before it answers.
+pub const SONG_SECONDS: u32 = 10;
 /// Longest answer read from amixer or nabz-kws.
 const MAX_OUTPUT: usize = 64 * 1024;
 
@@ -236,6 +239,15 @@ impl VoiceChannel {
     pub fn file(&self) -> &Path {
         &self.file
     }
+}
+
+/// One channel (0 or 1) of stereo S16_LE samples, interleaved; a frame
+/// cut at the end is left out.
+pub fn one_channel(pcm: &[u8], channel: u8) -> Vec<i16> {
+    let at = if channel == 0 { 0 } else { 2 };
+    pcm.chunks_exact(4)
+        .map(|frame| i16::from_le_bytes([frame[at], frame[at + 1]]))
+        .collect()
 }
 
 /// A channel written as text ("0" or "1").
@@ -535,6 +547,13 @@ impl Micro {
         Ok(output.stdout)
     }
 
+    /// A take of `seconds` for the song recognition, with the gains in
+    /// place: the channel of the voice commands (16 kHz mono).
+    pub async fn record_mono(&self, seconds: u32) -> Result<Vec<i16>> {
+        let pcm = self.record(seconds).await?;
+        Ok(one_channel(&pcm, self.channel.get()))
+    }
+
     /// The levels of a take, by nabz-kws.
     async fn measure(&self, pcm: &[u8]) -> Result<Value> {
         let [program, arguments @ ..] = self.measurer.as_slice() else {
@@ -750,6 +769,15 @@ pub mod tests {
     /// (capture, boost) of a mixer.conf.
     fn saved_gains(text: &str) -> (Option<&str>, Option<&str>) {
         (conf_value(text, CAPTURE_KEY), conf_value(text, BOOST_KEY))
+    }
+
+    #[test]
+    fn one_channel_of_two() {
+        // Frames (left, right): (1, -2), (300, 4), then half a frame.
+        let pcm = [1, 0, 0xfe, 0xff, 0x2c, 0x01, 4, 0, 9, 9];
+        assert_eq!(one_channel(&pcm, 0), [1, 300]);
+        assert_eq!(one_channel(&pcm, 1), [-2, 4]);
+        assert!(one_channel(&[], 1).is_empty());
     }
 
     #[test]

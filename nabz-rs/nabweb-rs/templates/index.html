@@ -12,7 +12,7 @@
     {% let rabbit_label = state.description.as_str() %}
     {% include "rabbit.html" %}
     <div class="status-lines">
-      <div class="status-title"><span class="light{% if !state.known %} unknown{% else if state.asleep %} asleep{% endif %}" aria-hidden="true"></span><span data-state-label>{{ state.label }}</span></div>
+      <div class="status-title" tabindex="-1" data-state-title><span class="light{% if !state.known %} unknown{% else if state.asleep %} asleep{% endif %}" aria-hidden="true"></span><span data-state-label>{{ state.label }}</span></div>
       <dl class="measures">
         <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
         <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>
@@ -20,15 +20,18 @@
         {% if let Some(names) = at_home %}<div><dt>{{ page.lang.t("At home") }}</dt><dd>{{ names }}</dd></div>{% endif %}
       </dl>
       {#- Asleep, the server refuses the actions (app::refused_asleep): the toast then says to
-          wake it up. Put to sleep: last, not the main button, it switches the lights off. #}
+          wake it up. Go to sleep: last, not the main button, it switches the lights off.
+          Stop: first and the main button, only while the rabbit plays (a radio, a podcast…);
+          it does what a click on the head does. #}
       <div class="actions">
+        <button class="btn primary" type="button" data-stop{% if !state.playing %} hidden{% endif %}>{{ page.lang.t("Stop") }}</button>
         <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Here we go: watch the rabbit dance.") }}">{{ page.lang.t("Tai chi") }}</button>
         <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Here we go: listen to the rabbit.") }}">{{ page.lang.t("Play a mood") }}</button>
         <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("The rabbit tells the weather: watch and listen.") }}">{{ page.lang.t("Tell the weather") }}</button>
         <a class="btn" href="/services/#nabmessagesd">{{ page.lang.t("Have a message said") }}</a>
         <button class="btn" type="button" data-sleep="{{ !state.asleep }}"
-                data-sleep-label="{{ page.lang.t("Put to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"
-                data-asleep-done="{{ page.lang.t("The rabbit is asleep: its lights are off. Press Wake up to wake it up.") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Put to sleep") }}{% endif %}</button>
+                data-sleep-label="{{ page.lang.t("Go to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"
+                data-asleep-done="{{ page.lang.t("The rabbit is asleep: its lights are off. Press Wake up to wake it up.") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Go to sleep") }}{% endif %}</button>
       </div>
       {% if at_home.is_none() %}<p class="note">{{ page.lang.t("The rabbit can greet you when you come home.") }} <a href="/services/#nabpresenced">{{ page.lang.t("Set up") }}</a></p>{% endif %}
     </div>

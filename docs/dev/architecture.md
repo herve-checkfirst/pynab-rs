@@ -39,7 +39,7 @@ nabd-rs lit aussi la langue du lapin dans PostgreSQL. Chaque flèche est décrit
 | `nabd-rs` | `nabd-rs.service` | root | Le matériel et le [protocole nabd](../../PROTOCOL.md). |
 | `nabd-rs boot` | `nabboot.service`, `nabboot.shutdown` | root | Les LED au démarrage et à l'arrêt, le choix du pilote du lecteur NFC. |
 | `nabz-kws` | aucune (enfant de nabd-rs) | celui de nabd-rs | La reconnaissance des mots-clés, le temps d'une écoute. |
-| `nabz` | `nabz.service` | `nabz` | Les vingt services, dans un processus. |
+| `nabz` | `nabz.service` | `nabz` | Les vingt et un services, dans un processus. |
 | `nabweb-rs` | `nabweb.socket`, `nabweb.service` | `nabweb` | L'interface web et le schéma de la base. |
 | nginx | `nginx.service` (Debian) | `www-data` | Le port 80 : fichiers statiques, interface, applications tierces. |
 | `nabz-wifi` | `nabz-wifi.service` | root | Le Wi-Fi : réseaux connus, sinon point d'accès et portail. |

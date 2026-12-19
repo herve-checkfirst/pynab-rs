@@ -40,6 +40,16 @@ pub struct Settings {
     /// version asked, the one the rabbit is back to), removed by the next
     /// that succeeds (no variable: tests only).
     pub upgrade_failure: PathBuf,
+    /// `nabz-systeme`, asked by the System page whether the rabbit's
+    /// system (its kernel) can be updated (no variable: tests only).
+    pub system_tool: PathBuf,
+    /// Log of the last update of the system, written by `nabz-systeme`
+    /// (no variable: tests only).
+    pub system_log: PathBuf,
+    /// Written by `nabz-systeme` when an update of the system could not be
+    /// done (the kernel asked, why), removed by its next run (no variable:
+    /// tests only).
+    pub system_failure: PathBuf,
     /// The archive sent by the System page to be restored, written by
     /// nabweb-rs, taken by `nabweb-restore.service` (no variable: tests
     /// only).
@@ -98,6 +108,9 @@ impl Default for Settings {
             upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
             old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
             upgrade_failure: PathBuf::from("/var/lib/nabz/nabz-upgrade-echec"),
+            system_tool: PathBuf::from("/opt/nabz/bin/nabz-systeme"),
+            system_log: PathBuf::from("/var/lib/nabz/nabz-systeme.log"),
+            system_failure: PathBuf::from("/var/lib/nabz/nabz-systeme-echec"),
             restore_upload: PathBuf::from("/var/lib/nabz/restauration/envoi.tar.gz"),
             restore_log: PathBuf::from("/var/lib/nabz/nabz-restore.log"),
             install_stage: PathBuf::from("/boot/dietpi/.install_stage"),

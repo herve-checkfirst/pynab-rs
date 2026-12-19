@@ -19,9 +19,9 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les vingt services (onze de pynab, neuf ajoutés) tournent dans
-  un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web est
-  `nabweb-rs`.
+- **Plus de Python sur le lapin.** Les vingt et un services (onze de pynab, dix ajoutés)
+  tournent dans un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web
+  est `nabweb-rs`.
 - **Une interface web ouverte, comme avec pynab**, que l'on peut protéger par un mot de passe
   facultatif depuis la page **Système**.
 - **Des commandes vocales légères** : une liste fermée de mots-clés reconnus sur le lapin
@@ -55,6 +55,7 @@ mémoire totale moins mémoire disponible).
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| Quel est ce morceau ? | Expérimental : à la demande, le lapin écoute 10 secondes et dit le titre et l'artiste du morceau qui passe (reconnu par Shazam, qui ne reçoit qu'une empreinte du son) ; un historique dans l'interface. | [Quel est ce morceau ?](morceau.md) |
 | Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |
 | Accueil au retour à la maison | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil au retour à la maison](accueil.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
@@ -71,7 +72,7 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les vingt services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les vingt et un services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |

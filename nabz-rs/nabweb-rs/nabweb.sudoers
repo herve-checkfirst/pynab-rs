@@ -1,7 +1,7 @@
 # Actions privilégiées de l'interface web : nabweb-rs tourne sous l'utilisateur nabweb
 # (nabweb.service). Installé en /etc/sudoers.d/nabweb (0440) par installer-paquet.sh, après
 # vérification par visudo -c. Les chemins sont ceux qu'emploie nabweb-rs (src/commands.rs,
-# src/pages/upgrade.rs) : sudo compare les commandes telles quelles. Le mot de passe
+# src/pages/upgrade.rs, src/pages/system_update.rs) : sudo compare les commandes telles quelles. Le mot de passe
 # (nabweb-password.sudoers) et le volume (nabweb-volume.sudoers) ont leurs règles à part.
 
 # Pour toutes les règles de nabweb (celles des autres fichiers comprises) : l'environnement
@@ -16,6 +16,9 @@ Defaults:nabweb env_reset, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
 nabweb ALL=(root) NOPASSWD: /bin/systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service
 # Mise à jour (nabweb-upgrade.service : nabz-upgrade).
 nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-upgrade.service
+# Mise à jour du système du lapin (nabweb-systeme.service : nabz-systeme, qui relit lui-même
+# dans apt la version à installer ; rien ne vient du navigateur).
+nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-systeme.service
 # Restauration d'une sauvegarde envoyée par la page Système (nabweb-restore.service :
 # nabweb-restore, qui lance nabzctl restore).
 nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-restore.service

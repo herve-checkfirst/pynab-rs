@@ -419,6 +419,12 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 }
                 Err(why) => Reply::text(why),
             },
+            Command::Song => match world.listen_song(&self.asked_by(person)).await {
+                Ok(()) => Reply::text(
+                    "J'écoute pendant 10 secondes… 🎵 Je t'écris le morceau dans un moment.",
+                ),
+                Err(why) => Reply::text(why),
+            },
             Command::Reboot => self.ask_power(world, person, Power::Reboot),
             Command::Shutdown => self.ask_power(world, person, Power::Shutdown),
         }

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::hw::leds::{BLACK, Rgb};
+use crate::nfc;
 
 /// Colour of the five LEDs at boot: magenta, as pynab.
 pub const BOOT: Rgb = (255, 0, 255);
@@ -55,7 +56,7 @@ const CONFIG_TEMPORARY: &str = "config.txt.nabz-tmp";
 /// Absolute path: nabboot.service runs before PATH matters.
 const REBOOT: &str = "/sbin/reboot";
 /// Devices of the two NFC/RFID drivers: one of them loaded and found its reader.
-const READER_DEVICES: [&str; 2] = ["/dev/nfc0", "/dev/rfid0"];
+const READER_DEVICES: [&str; 2] = [nfc::DEVICE, nfc::RFID_DEVICE];
 /// I2C bus of the reader and its address (both readers).
 const I2C_BUS: &str = "/dev/i2c-1";
 const I2C_ADDRESS: u16 = 0x50;

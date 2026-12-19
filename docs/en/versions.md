@@ -7,6 +7,68 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.10.0
+
+**What's this song? (experimental)**
+
+- **The rabbit recognises music**: on request (button of the "What's this song?" row, double
+  press on its head, or `/morceau` on Telegram), it listens for 10 seconds and says the title and
+  the artist of the song. Off by default; only a fingerprint of the sound goes to Shazam, an
+  unofficial service. A history of the songs recognised in the row, with the link to their page
+  at Shazam; no cover, which would be loaded from Apple. See [What's this song?](morceau.md).
+- **nabd-rs**: a `song_signature` packet that records 10 seconds and returns their fingerprint in
+  Shazam's format, without the sound leaving nabd-rs. See [PROTOCOL.en.md](../../PROTOCOL.en.md).
+
+**A shorter boot, drivers built only once.**
+
+- **netplan**: Raspberry Pi's NetworkManager ran `netplan generate` at every boot (16 s on a
+  Pi Zero W), while nabz has no netplan file. Without a `.yaml` file, the nabz one returns at
+  once; otherwise the real one does the work. On a Pi Zero W, boot goes from 58.7 to 46.1 s and
+  the Wi-Fi connects 12 s earlier. See [Startup](demarrage.md).
+- **Board drivers** (Debian 13 Trixie): after a kernel upgrade, a nabz upgrade no longer rebuilds
+  them for the old kernel, which will not boot again: 9 minutes saved on a Pi Zero W.
+
+**The board's drivers from our forks: sound, NFC reader, RFID reader** (Debian 13 Trixie)
+
+- **CR14 RFID reader** (2019 board): nabd-rs reads its tags, as pynab did. Its driver comes from
+  our fork, fixed after a review (safe removal, a write never replayed, system blocks
+  protected). Not yet tried on a 2019 board.
+- **NFC reader**: the driver no longer clashes with the kernel's `nfc` module (its class is now
+  called `st25r391x`), is removed cleanly, and the oscillator fails much less often. A tag write
+  refused by the driver no longer stops the reader.
+- **Sound**: the codec driver (wm8960) is the kernel's own instead of a copy; the mixer
+  (mixerd) starts with the sound card instead of before it. The old default microphone setting,
+  out of range (`capture-base=90`), becomes 39.
+
+**Updating the rabbit's system, with no risk for its drivers** (Debian 13 Trixie)
+
+- **Kernel held**: the Raspberry Pi kernel no longer updates with the rest of the system; it only
+  moves to a fix of a series this version of nabz knows (6.18), and only if the drivers (sound,
+  ears, tag reader) first build for it. A rabbit already ahead stays where it is.
+- **A button**: System page, Upgrade section, **Update the rabbit's system** when a fix is there
+  (10 to 15 minutes on a Pi Zero W), then **Reboot now**. If the drivers do not build, nothing
+  changes and the page says so; a power cut is undone or finished at the next start. A new series
+  will wait for a version of nabz. See [Upgrades](mise-a-jour.md#updating-the-rabbits-system).
+
+**A Stop button on the Rabbit page, and an interface better translated into English**
+
+- **Stop**: while the rabbit plays something (a radio started by a tag, a podcast…), the Rabbit
+  page shows a **Stop** button, which does what a press on its head does. It goes away once the
+  playback is stopped. See [Web interface](interface-web.md).
+- **Upgrade steps translated**: the "Upgrade in progress" window tells each step in the language
+  of the interface instead of copying the French log, and no longer shows the lines of the log
+  between two steps or after a failure. The longest one says what it does: "Almost done: the
+  rabbit is rebuilding its drivers (sound, ears, tag reader). This can take up to 30 minutes: do
+  not unplug it." During the upgrade to 1.10.0 itself, the first five steps are still in French:
+  the old version is the one that shows them. See [Upgrade](mise-a-jour.md).
+- **Wi-Fi portal**: a phone set to a language other than French or English sees the portal in
+  English (it saw it in French).
+- **"Go to sleep"**: the "Put to sleep" button of the Rabbit page becomes "Go to sleep".
+- **Go to sleep, Wake up**: the page waits until the rabbit has finished moving its ears (a few
+  seconds); it no longer says, wrongly, that the rabbit took too long to answer.
+- **nabd-rs**: a `stop` packet, which stops what the rabbit plays as a click on its head does.
+  See [PROTOCOL.en.md](../../PROTOCOL.en.md).
+
 ## 1.9.3
 
 **Restoring a backup from the System page, and a shorter boot.**

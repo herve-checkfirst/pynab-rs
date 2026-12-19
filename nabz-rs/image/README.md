@@ -10,11 +10,11 @@ carte (`--carte`, voir [Quelle carte](#quelle-carte)), avec :
 - nabz installé (`install.sh --image` du paquet : programmes, sons, PostgreSQL et sa base,
   nginx, services activés) ;
 - les quatre pilotes de la carte TagTagTag (son wm8960, oreilles, lecteurs NFC st25r391x et
-  RFID cr14) compilés pour les noyaux de l'image, avec leurs overlays, et le crochet
+  RFID cr14) compilés pour le noyau que l'image démarre, avec leurs overlays, et le crochet
   `nabz-pilotes` qui les recompile à chaque nouveau noyau installé par apt ;
 - le dernier noyau du dépôt de Raspberry Pi au jour de la fabrication : le méta-paquet des
-  en-têtes, qu'installe `install.sh`, le tire ; celui de DietPi reste installé, ses pilotes
-  compilés aussi ;
+  en-têtes, qu'installe `install.sh`, le tire ; celui de DietPi reste installé, sans les
+  pilotes (il ne démarre plus) ;
 - le Bluetooth préparé pour l'accueil au retour à la maison (`activer-bluetooth.sh --image`) :
   rien à lancer après le flash, il reste à allumer son interrupteur sur la page Services ;
 - le Wi-Fi par nabz-wifi et NetworkManager : point d'accès `Nabaztag-<nnn>` et portail au
@@ -161,9 +161,9 @@ s'il sort de l'image (un lien laissé par un paquet ne fait rien lire du contene
   W que lit `activer-bluetooth.sh --image`, et la règle udev `99-nabz-serial1.rules` est
   posée ; les microcodes du Wi-Fi et du Bluetooth de la carte sont là (`CARTE_MICROCODES`) ;
 - les pilotes : le noyau démarré (`kernel.img`, ou `kernel7.img` pour `zero2`) est l'un des
-  noyaux installés ; les six modules des quatre
-  pilotes, pour chacun de ces noyaux exactement (`vermagic`), dans `modules.dep` ; pour
-  chaque noyau, la marque de `nabz-pilotes` (`/var/lib/nabz/pilotes/<noyau>`) porte les
+  noyaux installés, le plus récent (`sort -V`) ; les six modules des quatre pilotes, pour ce
+  noyau exactement (`vermagic` : pas pour celui de DietPi qu'il remplace, qui ne démarrera
+  pas), dans `modules.dep` ; pour ce noyau, la marque de `nabz-pilotes` (`/var/lib/nabz/pilotes/<noyau>`) porte les
   commits de `pilotes.txt` ; les quatre overlays dans `/boot/firmware/overlays` (gardés après
   le crochet `z50-raspi-firmware`, qui passe après `nabz-pilotes`) et leurs lignes dans
   `config.txt` (st25r391x en commentaire : nabboot active le bon lecteur au premier
@@ -172,7 +172,9 @@ s'il sort de l'image (un lien laissé par un paquet ne fait rien lire du contene
   chacune au commit de `pilotes.txt` ;
 - les services : unités activées (nabboot, nabd-rs, nabz, nabweb, nabz-bt, reprises de
   nabz-upgrade et de nabzctl, premier démarrage, suivi de l'installation, nabz-wifi,
-  NetworkManager, tagtagtag-mixerd, hciuart) ; bluetoothd masqué ; `dropbear` ni activé ni
+  NetworkManager, tagtagtag-mixerd, hciuart) ; netplan, s'il est là : `/usr/sbin/netplan` est
+  celui de nabz (`nabz-netplan`), le vrai détourné vers `/usr/sbin/netplan.debian` ;
+  bluetoothd masqué ; `dropbear` ni activé ni
   lancé par un lien SysV ; logrotate et son timer ; `systemd-analyze verify` des unités de
   nabz (systemd 257, celui de l'image) ;
 - `dietpi.txt` : ses réglages réseau, heure et langue, et une seule copie (aucune sur la

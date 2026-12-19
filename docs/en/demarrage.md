@@ -48,6 +48,17 @@ the time, spends four times less time on it. A copy of the old file is kept once
 `config.txt.avant-i2c-400k`. A speed already written in `config.txt` is kept: to go back to
 100 kHz, replace the line with `dtparam=i2c_arm_baudrate=100000`.
 
+Since 1.10.0, the installation and every upgrade also replace `/usr/sbin/netplan`. Raspberry Pi's
+NetworkManager runs `netplan generate` at every boot (about fifteen seconds on a Pi Zero W, with
+the Wi-Fi waiting), while nabz has no netplan file: the Wi-Fi is saved in
+`/etc/NetworkManager/system-connections`. The real netplan is set aside
+(`/usr/sbin/netplan.debian`, by `dpkg-divert`: its upgrades go there), and the nabz one returns at
+once when there is no `.yaml` file in `/etc/netplan`, `/run/netplan`, `/lib/netplan` or
+`/usr/lib/netplan`; in every other case, it runs the real one. Boot goes from 58.7 to 46.1 s, and
+the Wi-Fi connects 12 s earlier. To go back to the real one, as root:
+`rm /usr/sbin/netplan && dpkg-divert --rename --remove /usr/sbin/netplan` (the next nabz upgrade
+puts it back).
+
 ## Checking the hardware by hand
 
 To check a part of the rabbit, as root, with the hardware program stopped:

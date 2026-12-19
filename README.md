@@ -48,7 +48,7 @@ Le lapin se règle depuis un navigateur, sur un ordinateur ou un téléphone de 
 ([docs](docs/interface-web.md)). La page Lapin montre ce qu'il fait, ses horaires et sa voix,
 avec les gestes du quotidien à portée de clic :
 
-![La page Lapin de l'interface web, thème clair : le lapin est éveillé, réveil à 7 h, coucher à 22 h, personne à la maison ; boutons Tai chi, Jouer une humeur, Dire la météo, Faire dire un message, Endormir ; en dessous, les réglages de l'horloge.](docs/images/lapin-light.png)
+![La page Lapin de l'interface web, thème clair : le lapin est éveillé, réveil à 7 h, coucher à 22 h, personne à la maison ; boutons Tai chi, Jouer une humeur, Dire la météo, Faire dire un message, Dormir ; en dessous, les réglages de l'horloge.](docs/images/lapin-light.png)
 
 Trois thèmes au choix, en haut de chaque page : clair, sombre et Psyché, plus coloré.
 

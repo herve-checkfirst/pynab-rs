@@ -4,7 +4,7 @@
 
 The nabz Telegram service lets you drive the rabbit from the Telegram app, on a phone or a computer,
 at home or elsewhere: check its health, have it say a message, now or at a chosen time, have it give
-the weather, put it to sleep, wake it up, start the tai chi or a mood, play a choreography or the
+the weather, send it to sleep, wake it up, start the tai chi or a mood, play a choreography or the
 latest episode of a podcast, restart it or shut it down.
 
 The rabbit has its own Telegram bot, which you create in a few minutes. It only obeys the
@@ -102,6 +102,7 @@ press the buttons the bot shows below the help.
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
 | `/radio` | Radio | Offers the radios of the NFC tags, one per button; the rabbit plays the chosen one. |
+| `/morceau` | Quel est ce morceau ? | Listens for 10 seconds, then writes the song playing (1.10.0, experimental, see below). |
 | `/redemarrer` | Redémarrer (Restart) | Restarts, after confirmation; it comes back in 2 to 3 minutes. |
 | `/eteindre` | Éteindre (Shut down) | Shuts down, after confirmation. |
 | `/aide` | | Shows the help and the buttons. |
@@ -253,6 +254,15 @@ that, the name of the site); two radios of the same name, or a name that says no
 and the bot answers "En direct ! 📻" (Live!). With no radio, the bot says to give one to a tag; a
 radio removed since the buttons were shown gives "Cette radio n'existe plus." (This radio no
 longer exists.)
+
+### What's this song?
+
+`/morceau` (or the "Quel est ce morceau ?" button) has the rabbit listen for 10 seconds; the bot
+answers "J'écoute pendant 10 secondes… 🎵 Je t'écris le morceau dans un moment." ("I'm listening
+for 10 seconds… I'll write you the song in a moment."), then writes "🎵 C'est « title », de
+artist." with the link to its page at Shazam, or why it found nothing. The service must be on in
+its row of the Services page; otherwise, or if the rabbit is asleep, the bot says so. See
+[What's this song?](morceau.md).
 
 ### Picking at once
 

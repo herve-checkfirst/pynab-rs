@@ -18,7 +18,7 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The twenty services (eleven from pynab, nine added) run in
+- **No more Python on the rabbit.** The twenty-one services (eleven from pynab, ten added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
 - **An open web interface, as with pynab**, which an optional password set on the **System**
@@ -54,6 +54,7 @@ available memory).
 | Messages | The rabbit reads aloud the messages written for it on a message server. | [Messages](messages.md) |
 | Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
+| What's this song? | Experimental: on request, the rabbit listens for 10 seconds and says the title and the artist of the song playing (recognised by Shazam, which only gets a fingerprint of the sound); a history in the interface. | [What's this song?](morceau.md) |
 | Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |
 | Welcome home | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome home](accueil.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
@@ -70,7 +71,7 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The twenty services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The twenty-one services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |

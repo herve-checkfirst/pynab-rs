@@ -67,7 +67,7 @@ enum RabbitCommand {
         #[arg(value_enum)]
         part: Part,
     },
-    /// Put the rabbit to sleep.
+    /// Send the rabbit to sleep.
     Sleep,
     /// Wake the rabbit up.
     Wakeup,

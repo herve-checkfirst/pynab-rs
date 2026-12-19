@@ -113,12 +113,12 @@ unsigned release, or one signed with a key other than the one it has.
 ### Making the SD card image
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.3          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.10.0          # the published version
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
 ```
 
 The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
-`nabz-1.9.3-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
+`nabz-1.10.0-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
 for Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
 for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
 **privileged** container (loop devices to mount the image's partitions); `--emulation` registers ARM

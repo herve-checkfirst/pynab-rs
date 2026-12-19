@@ -39,6 +39,9 @@
 # reçus, vœux synthétisés et épisodes des podcasts (à nabz), chorégraphies enregistrées
 # (nabchor/…) et tags retenus (nabtags/…), dont trois appartiennent à nabweb.
 #
+# Bloque le noyau (nabz-systeme bloquer, voir son en-tête) : il ne change plus que par la mise à
+# jour du système de la page Système.
+#
 # Ne démarre ni n'arrête aucun service (c'est l'affaire de l'appelant), sauf pendant le
 # déménagement (voir plus haut). Recharge systemd et active nabz-upgrade-reprise.service
 # (reprise d'une mise à jour interrompue, au démarrage) et nabzctl-reprise.service (retour
@@ -413,6 +416,8 @@ destinations() {
     echo "systemd/$minuteur.d/nabz.conf /etc/systemd/system/$minuteur.d/nabz.conf 644"
   done
   echo "systemd-shutdown/nabboot /lib/systemd/system-shutdown/nabboot 755"
+  # Le crochet d'apt de la mise à jour du système (nabz-systeme noter).
+  echo "apt/80nabz-systeme /etc/apt/apt.conf.d/80nabz-systeme 644"
   # Même nom que le site de pynab, qu'il remplace (un seul default_server).
   echo "nginx/nabz /etc/nginx/sites-enabled/pynab 644"
   for f in "$paquet"/sbin/*; do echo "sbin/${f##*/} /usr/local/sbin/${f##*/} 755"; done
@@ -484,6 +489,20 @@ services_sans_reseau() {
     -e '/^Wants=network-online\.target$/d' -e 's/^After=\(.*\)network-online\.target */After=\1/'
 }
 
+# Volume du micro : les anciens tagtagtag-mixerd écrivaient capture-base=90 dans mixer.conf,
+# hors de la plage du contrôle (0 à 63) : le noyau le refusait sans bruit, et le mixerd du fork
+# (1.10.0) l'ignore en l'écrivant au journal à chaque démarrage. Seule la ligne qui vaut
+# exactement l'ancienne valeur par défaut devient 39 (+12 dB, ce que le lapin avait en vrai) ;
+# une autre valeur, choisie par le propriétaire, reste. Lu au démarrage suivant de mixerd.
+MIXER_CONF=/var/lib/tagtagtag-sound/mixer.conf
+micro_volume_corrige() {
+  mixer_conf=$RACINE$MIXER_CONF
+  [ -f "$mixer_conf" ] && [ ! -L "$mixer_conf" ] && grep -q '^capture-base=90$' "$mixer_conf" ||
+    return 0
+  sed -i 's/^capture-base=90$/capture-base=39/' "$mixer_conf"
+  echo "mixer.conf : capture-base 90 (hors plage) remplacé par 39"
+}
+
 # Le bus I2C de la carte TagTagTag (lecteur NFC st25r391x, puce du son wm8960) à 400 kHz au
 # lieu des 100 kHz par défaut : le lecteur NFC, qui interroge sans cesse, y passe quatre fois
 # moins de temps (essayé sur un Pi Zero W le 2026-12-19 : NFC et son bons, le pilote NFC en état
@@ -515,6 +534,88 @@ i2c_rapide() {
   mv -f "$config.nouveau" "$config"
   sync
   echo "config.txt : $I2C_LIGNE (bus I2C à 400 kHz, au prochain démarrage)"
+}
+
+# netplan sans rien à générer (essayé sur un Pi Zero W : démarrage de 58,7 à 46,1 s) : le
+# NetworkManager de Raspberry Pi lance « netplan generate » (Python, 10,7 s) puis
+# « systemctl daemon-reload » (5,2 s) à chaque démarrage, alors que nabz n'a aucun fichier
+# netplan. /usr/sbin/netplan du paquet netplan.io est détourné vers /usr/sbin/netplan.debian
+# (dpkg-divert local : une mise à jour de netplan.io écrit là) et remplacé par paquet/nabz-netplan,
+# qui rend 0 tout de suite à « generate » sans aucun .yaml et passe tout le reste au vrai (voir
+# son en-tête). Refait à chaque installation, sans jamais laisser le lapin sans netplan :
+#  - le nôtre est écrit à côté, puis le détournement posé (renommage du vrai), puis le nôtre
+#    renommé à sa place : après une coupure, l'installation suivante finit le travail (un vrai
+#    déjà renommé sans détournement noté : le détournement est noté) ;
+#  - détournement déjà posé par nous, ou à la main exactement ainsi : le nôtre remis à jour,
+#    s'il est absent ou si c'est un nabz-netplan (reconnu à sa deuxième ligne) ;
+#  - netplan.io désinstallé (plus de vrai) : le détournement, puis le nôtre, retirés ;
+#  - le nôtre sans détournement (retrait coupé) : retiré, jamais détourné (il se lancerait
+#    lui-même) ;
+#  - un détournement d'un autre (paquet, autre nom), un netplan qui n'est pas le nôtre à la
+#    place du vrai détourné, ou un vrai à côté d'un netplan sans détournement : rien n'est
+#    touché, c'est signalé.
+# Pas dans --liste : un retour arrière garde ce réglage, que les versions d'avant ignorent. Un
+# dpkg-divert refusé (base dpkg prise par apt…) est signalé, sans faire échouer l'installation.
+# Sans dpkg-divert, ou sans base dpkg sous RACINE (essais à blanc), rien.
+NETPLAN=/usr/sbin/netplan
+NETPLAN_VRAI=/usr/sbin/netplan.debian
+NETPLAN_ENTETE="# nabz : remplace /usr/sbin/netplan"
+# dpkg-divert sous RACINE (--root : ses fichiers et sa base dpkg).
+detourner() {
+  dpkg-divert ${RACINE:+--root "$RACINE"} "$@"
+}
+# Vrai si le chemin $1 existe (un lien cassé compte).
+present() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+# Vrai si $1 est un nabz-netplan (le nôtre, ou celui de l'essai fait à la main).
+netplan_de_nabz() {
+  [ -f "$1" ] && [ ! -L "$1" ] && sed -n 2p "$1" | grep -q "^$NETPLAN_ENTETE"
+}
+netplan_rapide() {
+  nabz=$RACINE$NETPLAN vrai=$RACINE$NETPLAN_VRAI neuf=$1/share/nabz-netplan
+  [ -d "$RACINE/var/lib/dpkg" ] && command -v dpkg-divert > /dev/null || return 0
+  if ! qui=$(detourner --listpackage "$NETPLAN"); then
+    echo "netplan : dpkg-divert refusé, laissé tel quel" >&2
+    return 0
+  fi
+  if [ -n "$qui" ]; then
+    if [ "$qui" != LOCAL ] || [ "$(detourner --truename "$NETPLAN")" != "$NETPLAN_VRAI" ]; then
+      echo "netplan : $NETPLAN détourné par un autre que nabz, laissé tel quel"
+    elif present "$nabz" && ! netplan_de_nabz "$nabz"; then
+      echo "netplan : $NETPLAN n'est pas celui de nabz, laissé tel quel"
+    elif ! present "$vrai"; then
+      if detourner --local --rename --remove "$NETPLAN" > /dev/null; then
+        rm -f "$nabz"
+        echo "netplan : netplan.io désinstallé, détournement retiré"
+      else
+        echo "netplan : dpkg-divert refusé, laissé tel quel" >&2
+      fi
+    elif ! cmp -s "$neuf" "$nabz"; then
+      install -m 755 "$neuf" "$nabz.nouveau"
+      mv -f "$nabz.nouveau" "$nabz"
+      echo "netplan : $NETPLAN de nabz posé (détournement déjà là)"
+    fi
+    return 0
+  fi
+  if netplan_de_nabz "$nabz"; then
+    rm -f "$nabz"
+    echo "netplan : $NETPLAN de nabz sans détournement, retiré"
+  fi
+  if present "$vrai" && present "$nabz"; then
+    echo "netplan : $NETPLAN_VRAI existe sans détournement, rien n'est touché"
+    return 0
+  fi
+  present "$nabz" || present "$vrai" || return 0
+  install -m 755 "$neuf" "$nabz.nouveau"
+  if ! detourner --local --rename --divert "$NETPLAN_VRAI" --add "$NETPLAN" > /dev/null; then
+    rm -f "$nabz.nouveau"
+    echo "netplan : dpkg-divert refusé, laissé tel quel" >&2
+    return 0
+  fi
+  mv -f "$nabz.nouveau" "$nabz"
+  echo "netplan : $NETPLAN détourné vers $NETPLAN_VRAI, remplacé par celui de nabz (rien à" \
+    "générer sans fichier netplan : démarrage plus court)"
 }
 
 case ${1:-} in
@@ -656,7 +757,16 @@ else
   install -d -m 700 "$RACINE/var/lib/nabz/restauration"
 fi
 services_sans_reseau
+netplan_rapide "$paquet"
 i2c_rapide
+micro_volume_corrige
+# Le noyau bloqué (nabz-systeme bloquer : ses métapaquets installés en « hold », là où ils sont ;
+# rien sans eux, sous Raspbian 11 par exemple) : il ne change que par la mise à jour du système
+# de la page Système. Un échec noté de cette mise à jour est oublié : les pilotes de cette
+# version de nabz la permettent peut-être.
+"$paquet/bin/nabz-systeme" bloquer ||
+  echo "noyau pas bloqué (apt-mark hold refusé) : réessayé à la prochaine installation" >&2
+rm -f "$RACINE/var/lib/nabz/nabz-systeme-echec"
 sync
 install -m 644 "$paquet/VERSION" "$RACINE/opt/nabz/VERSION.nouveau"
 mv -f "$RACINE/opt/nabz/VERSION.nouveau" "$RACINE/opt/nabz/VERSION"

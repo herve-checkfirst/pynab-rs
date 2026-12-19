@@ -30,7 +30,7 @@ D-Bus est borné à 25 s : un NetworkManager figé donne une erreur, pas un bloc
    meurt, arrêté à la sortie du point d'accès et avec le service. Pas de mode partagé de
    NetworkManager : la version 1.30 a besoin d'`iptables` pour lui, et le lapin n'a que `nft`.
    nginx est arrêté et le **portail** prend le port 80 de 10.41.0.1.
-4. **Portail** (français ou anglais selon le navigateur) : les réseaux vus avant l'ouverture
+4. **Portail** (français ou anglais selon le navigateur ; anglais pour toute autre langue) : les réseaux vus avant l'ouverture
    du point d'accès, avec leur force, un mot de passe, « Connecter », et la saisie d'un réseau
    caché. Les adresses de détection des téléphones (Android `generate_204`, Apple
    `hotspot-detect.html`, Windows `connecttest.txt`…) et toute autre adresse sont redirigées

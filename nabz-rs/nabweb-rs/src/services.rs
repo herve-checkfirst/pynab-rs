@@ -16,8 +16,8 @@ pub enum Category {
     Home,
     /// What the rabbit tells: weather, air quality, podcasts, books.
     News,
-    /// Tai chi, surprises, the magic 8 ball, the applications delivered
-    /// with nabz (the Sudoku).
+    /// Tai chi, surprises, the magic 8 ball, « What's this song? », the
+    /// applications delivered with nabz (the Sudoku).
     Fun,
     /// Voice messages, Telegram, Mastodon, the warren.
     Messages,
@@ -79,7 +79,7 @@ const fn service(
 }
 
 /// Every service, in the order of the cards on their page.
-pub const SERVICES: [Service; 19] = [
+pub const SERVICES: [Service; 20] = [
     service("nabclockd", "Clock", Place::Rabbit, Some("Clock")),
     service(
         "nabpresenced",
@@ -134,6 +134,12 @@ pub const SERVICES: [Service; 19] = [
         "Magic 8 Ball",
         Place::Services(Category::Fun),
         Some("Magic 8 Ball"),
+    ),
+    service(
+        "nabsongd",
+        "What's this song?",
+        Place::Services(Category::Fun),
+        None,
     ),
     service(
         "nabmessagesd",
@@ -214,7 +220,7 @@ mod tests {
         );
         assert_eq!(
             names(Place::Services(Category::Fun)),
-            ["nabtaichid", "nabsurprised", "nab8balld"]
+            ["nabtaichid", "nabsurprised", "nab8balld", "nabsongd"]
         );
         assert_eq!(
             names(Place::Services(Category::Messages)),

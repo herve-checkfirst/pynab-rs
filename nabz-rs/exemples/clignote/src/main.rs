@@ -4,8 +4,9 @@
 //! nabd (PROTOCOL.md) through `nabclient`:
 //! - idle mode, subscribed to the button: it takes nothing from the other
 //!   services (no interactive mode, no microphone, no ears, no tags);
-//! - a double press on the head (`double_click`, which nabz does not use),
-//!   while the rabbit is idle, sends a `command` whose choreography makes the
+//! - a double press on the head (`double_click`, which nabz takes only when
+//!   « What's this song? » is on: the rabbit then listens too), while the
+//!   rabbit is idle, sends a `command` whose choreography makes the
 //!   LEDs blink yellow for 3 s, without sound. nabd plays it at once, between
 //!   two infos, then shows the infos again. Not an `info`: nabd shows the
 //!   infos in turn, 15 s each, in the order they came, so the info of a

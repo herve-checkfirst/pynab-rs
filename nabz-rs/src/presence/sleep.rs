@@ -18,7 +18,7 @@
 //! - At the first return, if the override is still the sleep of the welcome,
 //!   it is emptied: the Clock's schedule decides. Only a rabbit without
 //!   schedule is woken explicitly (`Some(false)`, remembered as the
-//!   welcome's: the next departure puts it to sleep again). During quiet
+//!   welcome's: the next departure sends it to sleep again). During quiet
 //!   hours (or before the clock is synchronized), the wake-up is owed until
 //!   they end.
 //! - A wake-up or a sleep by hand (another override), the option or the card

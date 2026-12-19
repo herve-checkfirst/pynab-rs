@@ -56,7 +56,17 @@
 #  - nabz-pilotes (crochet du noyau) à blanc : compilation pour le noyau, marque, lecteur gardé
 #    en commentaire, crochet de l'image qui laisse faire celui des en-têtes, échec sans casser apt ;
 #    --aligner : rien hors de Trixie ni si tout est compilé, commit local repris sans réseau,
-#    reprise après une compilation en échec, pilote ajouté cloné ;
+#    reprise après une compilation en échec, pilote ajouté cloné ; deux noyaux : seulement
+#    celui en service et le plus récent de chaque variante, sans en-têtes signalé ;
+#  - nabz-systeme (la mise à jour du système du lapin) à blanc : état (rien, correctif de la
+#    série, autre série, noyau déjà en avance, Zero 2 W, métapaquet absent, Raspbian 11, à
+#    redémarrer), blocage, installation (ordre, blocage levé puis reposé), pilotes en échec
+#    (en-têtes retirés), réseau, apt occupé, verrou tenu, coupures aux étapes 3 à 5 et reprises ;
+#    nabz-pilotes --strict pour un noyau sans image, et la marque qui en dispense le crochet ;
+#  - nabz-netplan à blanc (generate sans .yaml, avec .yaml, --root-dir, autre commande) et sa
+#    pose par installer-paquet.sh avec le vrai dpkg-divert et un faux netplan.io : pose deux
+#    fois, mise à jour de netplan.io, essai fait à la main repris, coupures, retrait à la main,
+#    netplan.io désinstallé, détournements et fichiers d'un autre jamais touchés ;
 #  - un lapin installé par l'image mis à jour vers la version suivante : base contrôlée puis
 #    migrée, nabz-wifi relancé, outil du volume posé, fichiers de l'image intacts ;
 #  - premier démarrage de l'image (nabz-rs/image/premier-demarrage.sh) à blanc : nom
@@ -78,7 +88,7 @@ if [ "${1:-}" != --dedans ]; then
 fi
 
 # ---- Dans le conteneur.
-for outil in openssl flock git strings pkill; do
+for outil in openssl flock git strings pkill dpkg-deb dpkg-divert; do
   command -v "$outil" >/dev/null || { echo "$outil absent de l'image" >&2; exit 1; }
 done
 P=/depot/nabz-rs/paquet
@@ -184,6 +194,10 @@ verifie "contenu install.sh && contenu retrait-python.sh && contenu installer-pa
   "scripts d installation dans l archive"
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-pilotes/nabz-pilotes | grep -q '^-rwxr-xr-x' && tar -xzOf $archive nabz-0.2.0/share/nabz-pilotes/pilotes.txt | cmp -s - $P/pilotes.txt" \
   "crochet du noyau nabz-pilotes et pilotes.txt dans l archive (exécutable)"
+verifie "tar -tzvf $archive nabz-0.2.0/bin/nabz-systeme | grep -q '^-rwxr-xr-x' && tar -xzOf $archive nabz-0.2.0/share/nabz-pilotes/noyaux.txt | cmp -s - $P/noyaux.txt && tar -xzOf $archive nabz-0.2.0/apt/80nabz-systeme | cmp -s - $P/apt-nabz-systeme.conf && contenu systemd/nabweb-systeme.service" \
+  "mise à jour du système dans l archive : nabz-systeme (exécutable), noyaux.txt, crochet d apt, unité"
+verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-systeme.service'" \
+  "règle sudo de la mise à jour du système : démarrer son unité, sans argument"
 verifie "tar -tzvf $archive nabz-0.2.0/sbin/nabz-cle-secrete | grep -q '^-rwxr-xr-x'" \
   "nabz-cle-secrete dans l archive (exécutable)"
 verifie "contenu sudoers/nabweb-volume" "règle sudo du volume à part"
@@ -218,6 +232,8 @@ mkdir "$deballe" && tar -C "$deballe" -xzf $archive
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
+verifie "grep -qx /opt/nabz/bin/nabz-systeme liste && grep -qx /etc/apt/apt.conf.d/80nabz-systeme liste && grep -qx /etc/systemd/system/nabweb-systeme.service liste" \
+  "installer-paquet.sh --liste : nabz-systeme, son crochet d apt et son unité (sauvegardés, retirés au retour)"
 verifie "grep -qx /opt/nabz/share/nabz-pilotes liste && ! grep -q '^/etc/kernel/' liste" \
   "installer-paquet.sh --liste : nabz-pilotes ; pas les crochets du noyau (des liens vers lui)"
 verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q udev liste" \
@@ -238,7 +254,7 @@ verifie "contenu systemd/logrotate.timer.d/nabz.conf && contenu systemd/dpkg-db-
   "surcharges de logrotate.timer et dpkg-db-backup.timer dans l archive et la liste"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
-verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete" "syntaxe de nabz-pilotes et nabz-cle-secrete"
+verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete && sh -n $P/nabz-systeme" "syntaxe de nabz-pilotes, nabz-cle-secrete et nabz-systeme"
 refuse "sh $P/install.sh --sans-signature /etc/hostname >/dev/null 2>&1" \
   "install.sh : --sans-signature (retirée) refusée"
 cp $archive premiere.tar.gz
@@ -534,9 +550,11 @@ revenu() {
     [ ! -e "$RACINE/opt/pynab/nabweatherd/sounds/nabweatherd/no-data-error.mp3" ] &&
     [ ! -e "$RACINE/etc/systemd/system/nabblockly.service.d/nabz.conf" ] &&
     [ ! -e "$RACINE/var/lib/nabz/upgrade-en-cours" ] && [ -z "$(ls -A "$RACINE/var/tmp")" ] &&
-    journal | grep -q "retour à la version 0.1.0" &&
+    # « [5/7 retour] Retour à… », ou « retour à… » pour le nabz-upgrade de la 0.1.3.
+    journal | grep -qE "^(\[[56]/7 retour\] Retour|retour) à la version 0\.1\.0$" &&
     journal | tail -n 1 | grep -q "^Échec à l'étape [56] : "
 }
+# « [7/7 fini] … », ou « … - 7/7 » pour un nabz-upgrade d'avant la 1.10.0 (celui de la 0.1.3).
 installe() { [ "$(version)" = 0.2.0 ] && journal | tail -n 1 | grep -q "7/7"; }
 # Une mise à jour qui doit réussir ; sinon, son journal.
 mettre_a_jour() { $up installer || { echo "ÉCHEC de la mise à jour, journal :"; journal; exit 1; }; }
@@ -835,8 +853,8 @@ verifie "grep -qx version=0.2.0 \$RACINE/var/lib/nabz/nabz-upgrade-echec && grep
 rm "$RACINE/migrate-refuse"
 "$up" installer >/dev/null 2>&1 || true
 verifie "[ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ]" "mise à jour réussie : note d échec retirée"
-verifie "journal | grep -q 'préparation du son' && journal | tail -n 1 | grep -qx 'Version 0.2.0 installée - 7/7'" \
-  "mise à jour réussie : préparation du son annoncée, puis la fin"
+verifie "journal | grep -q '^\[7/7 pilotes\] ' && journal | tail -n 1 | grep -qx '\[7/7 fini\] Version 0.2.0 installée'" \
+  "mise à jour réussie : pilotes annoncés, puis la fin (codes d étape lus par la page)"
 # Le contrôle de la base n'a pas pu se faire (base injoignable : 1 ; programme qui plante : 101,
 # 126) : rien d'installé, rien de noté (la version reste annoncée), « réessayez plus tard ».
 for code_check in 1 101 126; do
@@ -1440,6 +1458,15 @@ verifie "[ -f $blanc/racine/etc/systemd/system/ifupdown-pre.service.d/zz-nabz.co
   "surcharge de ifupdown-pre posée (règle de Debian, sans udevadm settle forcé)"
 verifie "grep -qx Persistent=false $blanc/racine/etc/systemd/system/logrotate.timer.d/nabz.conf && grep -qx OnBootSec=15min $blanc/racine/etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf" \
   "minuteurs posés : pas de rattrapage au démarrage, un quart d heure après"
+# Le noyau bloqué par l'installation (nabz-systeme bloquer) : les métapaquets installés pas encore
+# bloqués ; un échec noté de la mise à jour du système oublié (les pilotes ont pu changer).
+printf '#!/bin/sh\nprintf "ii  linux-image-rpi-v6\\nhi  linux-headers-rpi-v6\\n"\n' > "$blanc/outils/dpkg-query"
+printf '#!/bin/sh\necho "apt-mark $*" >> "$RACINE/appels-apt"\n' > "$blanc/outils/apt-mark"
+chmod 755 "$blanc/outils/dpkg-query" "$blanc/outils/apt-mark"
+echo "version=6.18.65+rpt-rpi-v6" > "$blanc/racine/var/lib/nabz/nabz-systeme-echec"
+chown -R 65534:65534 "$blanc"
+verifie "setpriv --reuid=65534 --regid=65534 --clear-groups env RACINE=$blanc/racine SYSTEMCTL=$blanc/outils/systemctl VISUDO=$blanc/outils/visudo DF=$blanc/outils/df SYSTEMD_RUN=$blanc/outils/systemd-run DPKG_QUERY=$blanc/outils/dpkg-query APT_MARK=$blanc/outils/apt-mark $blanc/deb/nabz-0.2.0/installer-paquet.sh $blanc/deb/nabz-0.2.0 > sortie 2>&1 && [ \"\$(cat $blanc/racine/appels-apt)\" = 'apt-mark hold linux-image-rpi-v6' ] && [ ! -e $blanc/racine/var/lib/nabz/nabz-systeme-echec ] && [ -f $blanc/racine/etc/apt/apt.conf.d/80nabz-systeme ]" \
+  "installation : métapaquets du noyau bloqués (le déjà bloqué laissé), échec de la mise à jour du système oublié, crochet d apt posé"
 sed -i 's/^PartOf=.*/PartOf=postgresql.service\nCondition=nouvelle/' "$pg_debian"
 verifie "installer_a_blanc && grep -qx Condition=nouvelle $pg_copie" \
   "postgresql@.service : refaite à chaque installation (suit l unité de Debian)"
@@ -1475,6 +1502,17 @@ verifie "installer_a_blanc && [ \"\$(sed -n 2p $blanc/racine/boot/config.txt)\" 
   "config.txt de Raspbian 11 (/boot) : bus I2C à 400 kHz"
 verifie "[ \"\$(stat -c %a $blanc/racine/var/lib/nabz/restauration)\" = 700 ]" \
   "dossier de l archive à restaurer posé, 700"
+# Volume du micro : l'ancienne valeur par défaut hors plage (90) devient 39, une autre reste.
+mc=$blanc/racine/var/lib/tagtagtag-sound/mixer.conf
+mkdir -p "${mc%/*}"
+printf 'debug=0\ncapture-base=90\nspeaker-base=12\n' > "$mc"
+chown -R 65534:65534 "${mc%/*}"  # comme le reste de la racine : installer_a_blanc tourne en 65534
+verifie "installer_a_blanc && grep -qx capture-base=39 $mc && grep -qx speaker-base=12 $mc && [ \"\$(wc -l < $mc)\" = 3 ]" \
+  "mixer.conf : capture-base=90 (hors plage) devient 39, le reste gardé"
+printf 'capture-base=50\n' > "$mc"
+verifie "installer_a_blanc && grep -qx capture-base=50 $mc" \
+  "mixer.conf : une autre valeur de capture-base reste"
+rm -f "$mc"
 # nabweb-restore, à blanc : un faux nabzctl (son code : $blanc/code) et un faux systemctl.
 r=$blanc/racine
 mkdir -p "$r/root" "$t/faux-restore"
@@ -1750,6 +1788,9 @@ echo "$pilote make $*" >> "$NABZ_ESSAI_RACINE/appels"
 if [ "$1" = install ]; then sed -i -e "s/^#dtoverlay=$pilote/dtoverlay=$pilote/" "$NABZ_ESSAI_RACINE/boot/firmware/config.txt"; fi
 FIN
 printf '#!/bin/sh\ncat "$NABZ_ESSAI_RACINE/etat-entetes" 2>/dev/null\n' > "$t/pil/outils/dpkg-query"
+# uname -r : le noyau en service, RACINE/en-service (sinon un noyau qui n'est pas installé, comme
+# dans le chroot de l'image).
+printf '#!/bin/sh\ncat "$NABZ_ESSAI_RACINE/en-service" 2>/dev/null || echo 7.0.0-essai\n' > "$t/pil/outils/uname"
 # git init -q DOSSIER ; git -C DOSSIER rev-parse HEAD : DOSSIER/.commit ; status … :
 # DOSSIER/.modifie ; cat-file -e COMMIT^{commit} : COMMIT dans DOSSIER/.objets (le dépôt local) ;
 # fetch -q --depth 1 DÉPÔT COMMIT (refusé si RACINE/reseau-coupe) : COMMIT ajouté à .objets ;
@@ -1811,7 +1852,8 @@ verifie "crochet postinst.d $noyau /boot/vmlinuz && [ ! -e \$R/appels ]" \
   "nabz-pilotes (image) : en-têtes en cours d'installation, leur crochet compilera"
 echo "install ok installed" > "$R/etat-entetes"
 touch -d '2026-01-01' "$R/var/lib/dpkg/info/linux-image-$noyau.list"
-mkdir -p "$R/var/lib/nabz/pilotes" && touch "$R/var/lib/nabz/pilotes/$noyau"
+mkdir -p "$R/var/lib/nabz/pilotes"
+awk '/^[^#]/ && NF { print $1, $3 }' "$P/pilotes.txt" > "$R/var/lib/nabz/pilotes/$noyau"
 verifie "crochet postinst.d $noyau /boot/vmlinuz && [ ! -e \$R/appels ]" \
   "nabz-pilotes (image) : déjà compilé par le crochet des en-têtes, rien de refait"
 rm "$R/var/lib/nabz/pilotes/$noyau"
@@ -1821,6 +1863,33 @@ lapin_pil
 echo "hold ok installed" > "$R/etat-entetes"
 verifie "crochet postinst.d $noyau /boot/vmlinuz && [ \$(grep -c 'make install' \$R/appels) = 4 ]" \
   "nabz-pilotes (image) : en-têtes bloqués (hold ok installed) vus comme installés : compilé"
+# Compilé avant l'image, avec les seuls en-têtes (nabz-systeme) : la marque, plus récente que le
+# déballage des en-têtes mais pas que celui de l'image, suffit ; pas celle d'autres commits.
+lapin_pil
+echo "install ok installed" > "$R/etat-entetes"
+mkdir -p "$R/var/lib/nabz/pilotes"
+touch -d '2026-01-01' "$R/var/lib/dpkg/info/linux-headers-$noyau.list"
+awk '/^[^#]/ && NF { print $1, $3 }' "$P/pilotes.txt" > "$R/var/lib/nabz/pilotes/$noyau"
+touch -d '2026-06-01' "$R/var/lib/nabz/pilotes/$noyau"
+touch "$R/var/lib/dpkg/info/linux-image-$noyau.list"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ ! -e \$R/appels ]" \
+  "nabz-pilotes (image) : compilé avant l image par nabz-systeme (marque après les en-têtes), rien de refait"
+echo "wm8960 0000000000000000000000000000000000000000" > "$R/var/lib/nabz/pilotes/$noyau"
+touch -d '2026-06-01' "$R/var/lib/nabz/pilotes/$noyau"
+verifie "crochet postinst.d $noyau /boot/vmlinuz && [ \$(grep -c 'make install' \$R/appels) = 4 ]" \
+  "nabz-pilotes (image) : marque d autres commits que pilotes.txt, recompilé"
+# --strict pour un noyau dont l'image n'est pas encore installée (nabz-systeme : compiler
+# d'abord) : compilé, le lien /lib/modules/VERSION/build posé vers les en-têtes ; sans --strict
+# (crochet des en-têtes), rien ; sans en-têtes, code non nul.
+lapin_pil
+avance=6.18.70+rpt-rpi-v6
+mkdir -p "$R/usr/src/linux-headers-$avance" && touch "$R/usr/src/linux-headers-$avance/Makefile"
+verifie "crochet header_postinst.d $avance && [ ! -e \$R/appels ] && [ ! -e \$R/lib/modules/$avance ]" \
+  "nabz-pilotes : crochet des en-têtes d un noyau sans image, rien (ni lien)"
+verifie "crochet header_postinst.d --strict $avance && [ \$(grep -c 'make install KERNELRELEASE=$avance' \$R/appels) = 4 ] && [ \"\$(readlink \$R/lib/modules/$avance/build)\" = \$R/usr/src/linux-headers-$avance ] && [ -f \$R/var/lib/nabz/pilotes/$avance ]" \
+  "nabz-pilotes --strict : noyau sans image, lien des en-têtes posé, compilé, marque posée"
+refuse "crochet header_postinst.d --strict 6.18.71+rpt-rpi-v6" \
+  "nabz-pilotes --strict : noyau sans image ni en-têtes, code non nul"
 # Un pilote en échec : sortie 0 (apt continue), marque retirée, message ; --strict : code non nul.
 lapin_pil
 touch "$R/make-en-panne-cr14"
@@ -1901,6 +1970,53 @@ verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
   "nabz-pilotes --aligner : relancé encore, rien de refait"
 verifie "crochet header_postinst.d --aligner --strict && [ ! -s \$R/appels ]" \
   "nabz-pilotes --aligner --strict (install.sh) : tout à jour, code 0, rien de refait"
+# Deux noyaux (apt garde l'ancien après une mise à jour du noyau) : seulement le noyau en
+# service et le plus récent de chaque variante, celui qui démarrera ; l'ancien, signalé
+# seulement s'il était à recompiler ; le plus récent sans en-têtes : signalé, sans échec.
+nouveau=6.18.65+rpt-rpi-v6
+deux_noyaux() { # le lapin avec l'ancien noyau compilé, et le nouveau ($1 : en service)
+  lapin_aligner
+  mkdir -p "$R/lib/modules/$nouveau/kernel" "$R/lib/modules/$nouveau/build"
+  touch "$R/lib/modules/$nouveau/build/Makefile"
+  echo "$1" > "$R/en-service"
+}
+compiles_pour() { grep -c "make install KERNELRELEASE=$1\$" "$R/appels"; }
+deux_noyaux "$nouveau"
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4 ] && ! grep -q 'KERNELRELEASE=$noyau' \$R/appels && ! grep -q remplacé \$t/pil/sortie" \
+  "nabz-pilotes --aligner : deux noyaux, le nouveau en service, seul compilé ; l ancien (déjà compilé) passé sans un mot"
+deux_noyaux "$nouveau"
+nouveau_commit
+verifie "crochet header_postinst.d --aligner --strict && [ \$(compiles_pour $nouveau) = 4 ] && ! grep -q 'KERNELRELEASE=$noyau' \$R/appels && grep -q 'noyau $noyau remplacé par $nouveau' \$t/pil/sortie && grep -q 'recompilés pour 1 noyau' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : pilotes.txt changé, l ancien noyau pas recompilé (signalé), le nouveau oui"
+rm "$R/appels"
+verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
+  "nabz-pilotes --aligner : relancé, rien de refait (l ancien noyau reste sans la marque)"
+deux_noyaux "$noyau"
+nouveau_commit
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4 ] && [ \$(compiles_pour $noyau) = 4 ]" \
+  "nabz-pilotes --aligner : pas encore redémarré (l ancien en service), les deux compilés"
+deux_noyaux 7.0.0-essai
+nouveau_commit
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4 ] && [ \$(compiles_pour $noyau) = 0 ]" \
+  "nabz-pilotes --aligner : noyau en service pas installé (chroot de l image), le plus récent seul"
+deux_noyaux 7.0.0-essai
+nouveau_commit
+rm -r "$R/lib/modules/$nouveau/build"
+verifie "crochet header_postinst.d --aligner --strict && ! grep -q make \$R/appels && grep -q 'pas d.en-têtes pour le noyau $nouveau' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : le plus récent sans en-têtes, signalé, l ancien pas compilé à sa place, code 0"
+deux_noyaux 7.0.0-essai
+rm -r "$R/lib/modules/$nouveau/kernel"
+nouveau_commit
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $noyau) = 4 ] && [ \$(compiles_pour $nouveau) = 0 ]" \
+  "nabz-pilotes --aligner : en-têtes d un noyau sans modules (image pas encore déballée) : l autre compilé"
+# sort -V (6.18.9 avant 6.18.10), et une autre variante : le plus récent de chacune.
+lapin_aligner
+rm -r "$R/lib/modules/$noyau"
+for v in 6.18.9+rpt-rpi-v6 6.18.10+rpt-rpi-v6 6.18.5+rpt-rpi-v7; do
+  mkdir -p "$R/lib/modules/$v/kernel" "$R/lib/modules/$v/build" && touch "$R/lib/modules/$v/build/Makefile"
+done
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour 6.18.10+rpt-rpi-v6) = 4 ] && [ \$(compiles_pour 6.18.5+rpt-rpi-v7) = 4 ] && [ \$(compiles_pour 6.18.9+rpt-rpi-v6) = 0 ]" \
+  "nabz-pilotes --aligner : le plus récent de chaque variante (6.18.10 après 6.18.9)"
 # Un pilote ajouté à pilotes.txt après l'installation : cloné, puis compilé avec les autres.
 lapin_aligner
 echo "nouveau https://exemple.invalid/nouveau 89abcdef0123456789abcdef0123456789abcdef" >> "$R/opt/nabz/share/nabz-pilotes/pilotes.txt"
@@ -1922,6 +2038,404 @@ cp "$P/nabz-pilotes" /etc/kernel/header_postinst.d/nabz-pilotes-essai
 verifie "NABZ_ESSAI_RACINE=$R NABZ_ESSAI_PATH=$t/pil/outils sh /etc/kernel/header_postinst.d/nabz-pilotes-essai $noyau && [ ! -e \$R/appels ]" \
   "nabz-pilotes : essai sans effet dans la copie installée (/etc/kernel)"
 rm /etc/kernel/header_postinst.d/nabz-pilotes-essai
+
+# nabz-systeme à blanc (la mise à jour du système du lapin : RACINE, faux apt-get, apt-cache,
+# apt-mark, dpkg, dpkg-query et nabz-pilotes). La base dpkg : RACINE/dpkg/<paquet>, ligne 1
+# « ii » ou « hi » (bloqué), ligne 2 son Depends ; le candidat d'apt : RACINE/apt/candidate et
+# RACINE/apt/depends. verifier : rien, correctif de la série, autre série, noyau déjà plus récent,
+# Zero 2 W, métapaquet absent, Raspbian 11, à redémarrer ; bloquer ; installer : réussie (ordre,
+# blocage levé puis reposé), rien à faire, pilotes en échec (en-têtes retirés, blocage en place),
+# réseau, apt occupé, verrou tenu (une autre mise à jour, deux clics) ; coupures aux étapes 3, 4
+# et 5, reprises au démarrage ou au lancement suivant ; reprise impossible ; témoin piégé.
+o=$t/sys/outils
+S=$t/sys/racine
+mkdir -p "$o"
+cat > "$o/dpkg-query" <<'FIN'
+#!/bin/sh
+# dpkg-query -W -f FORMAT MOTIF…
+format=$3
+shift 3
+for motif; do
+  for f in "$RACINE"/dpkg/$motif; do
+    [ -f "$f" ] || continue
+    etat=$(sed -n 1p "$f")
+    case $format in
+      '${db:Status-Abbrev}') printf '%s ' "$etat" ;;
+      '${Depends}') sed -n 2p "$f" | tr -d '\n' ;;
+      *) printf '%s  %s\n' "$etat" "${f##*/}" ;;
+    esac
+  done
+done
+FIN
+cat > "$o/apt-cache" <<'FIN'
+#!/bin/sh
+echo "apt-cache $*" >> "$RACINE/appels"
+case $1 in
+  policy) printf '%s:\n  Installed: 1:6.18.60-1+rpt1\n  Candidate: %s\n' "$2" "$(cat "$RACINE/apt/candidate" 2>/dev/null || echo '(none)')" ;;
+  show) printf 'Package: %s\nDepends: %s\n' "${2%%=*}" "$(cat "$RACINE/apt/depends")" ;;
+esac
+FIN
+cat > "$o/apt-mark" <<'FIN'
+#!/bin/sh
+echo "apt-mark $*" >> "$RACINE/appels"
+action=$1
+shift
+for p; do
+  case $action in
+    hold) sed -i '1s/^ii$/hi/' "$RACINE/dpkg/$p" ;;
+    unhold) sed -i '1s/^hi$/ii/' "$RACINE/dpkg/$p" ;;
+  esac
+done
+FIN
+cat > "$o/dpkg" <<'FIN'
+#!/bin/sh
+echo "dpkg $*" >> "$RACINE/appels"
+FIN
+# apt-get : refuse un paquet bloqué sans --allow-change-held-packages (comme le vrai) ;
+# « apt-occupe » : le verrou ; « reseau-coupe » : le téléchargement ; « apt-en-panne » :
+# l'installation ; « couper-entetes », « couper-metas » : coupure de courant au milieu.
+cat > "$o/apt-get" <<'FIN'
+#!/bin/sh
+mots="" telechargement="" bloques=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) shift ;;
+    --download-only) telechargement=" --download-only" ;;
+    --allow-change-held-packages) bloques=1 ;;
+    -*) ;;
+    *) mots="$mots $1" ;;
+  esac
+  shift
+done
+# shellcheck disable=SC2086
+set -- $mots
+commande=$1
+shift
+echo "apt-get $commande$telechargement $*" >> "$RACINE/appels"
+couper() { exec 9>&-; pkill -KILL -f 'nabz-systeme installer'; exit 1; }
+if [ -e "$RACINE/apt-occupe" ]; then
+  echo "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4321 (apt-get)"
+  exit 100
+fi
+case $commande in
+  install)
+    for p; do
+      if [ "$(sed -n 1p "$RACINE/dpkg/$p" 2>/dev/null)" = hi ] && [ $bloques = 0 ]; then
+        echo "E: Held packages were changed and -y was used without --allow-change-held-packages."
+        exit 100
+      fi
+    done
+    if [ -n "$telechargement" ]; then
+      [ ! -e "$RACINE/reseau-coupe" ] || { echo "E: Failed to fetch http://archive.invalid/x.deb"; exit 100; }
+      exit 0
+    fi
+    [ ! -e "$RACINE/apt-en-panne" ] || exit 100
+    cible=$(sed -n 's/^linux-image-\([^ ]*\).*/\1/p' "$RACINE/apt/depends")
+    for p; do
+      case $p in
+        linux-image-rpi-* | linux-headers-rpi-*)
+          [ ! -e "$RACINE/couper-metas" ] || couper
+          printf 'ii\n%s (= 1)\n' "${p%%-rpi-*}-$cible" > "$RACINE/dpkg/$p"
+          case $p in linux-image-*) printf 'ii\n\n' > "$RACINE/dpkg/linux-image-$cible"; mkdir -p "$RACINE/lib/modules/$cible/kernel" ;; esac
+          ;;
+        linux-headers-*)
+          v=${p#linux-headers-}
+          printf 'ii\n\n' > "$RACINE/dpkg/$p"
+          printf 'ii\n\n' > "$RACINE/dpkg/linux-kbuild-${v%%-rpi*}"
+          mkdir -p "$RACINE/usr/src/$p" && touch "$RACINE/usr/src/$p/Makefile"
+          [ ! -e "$RACINE/couper-entetes" ] || couper
+          ;;
+      esac
+    done
+    ;;
+  purge) for p; do rm -f "$RACINE/dpkg/$p"; done ;;
+esac
+FIN
+cat > "$o/nabz-pilotes" <<'FIN'
+#!/bin/sh
+echo "nabz-pilotes $*" >> "$RACINE/appels"
+mkdir -p "$RACINE/lib/modules/$2/kernel/input/misc" "$RACINE/var/lib/nabz/pilotes"
+if [ -e "$RACINE/couper-pilotes" ]; then exec 9>&-; pkill -KILL -f 'nabz-systeme installer'; exit 1; fi
+if [ -e "$RACINE/pilotes-en-panne" ]; then echo "nabz : échec de la compilation de cr14"; exit 1; fi
+touch "$RACINE/var/lib/nabz/pilotes/$2"
+FIN
+chmod 755 "$o"/*
+systeme() { # COMMANDE (EN : le noyau en service, 6.18.60+rpt-rpi-v6 par défaut)
+  RACINE=$S APT_GET=$o/apt-get APT_CACHE=$o/apt-cache APT_MARK=$o/apt-mark DPKG=$o/dpkg \
+    DPKG_QUERY=$o/dpkg-query PILOTES=$o/nabz-pilotes EN_SERVICE=${EN:-6.18.60+rpt-rpi-v6} \
+    ATTENTE_APT=0 sh "$P/nabz-systeme" "$@" > "$t/sys/sortie" 2>&1
+}
+# Un Pi Zero W (ou VARIANTE rpi-v7) en 6.18.60, ses métapaquets bloqués ; candidat d'apt $1
+# (vide : aucun).
+lapin_sys() { # CANDIDAT [VARIANTE]
+  v=${2:-rpi-v6}
+  rm -rf "${S:?}"
+  mkdir -p "$S/dpkg" "$S/apt" "$S/opt/nabz/share/nabz-pilotes" "$S/run" "$S/lib/modules/6.18.60+rpt-$v/kernel"
+  cp "$P/noyaux.txt" "$S/opt/nabz/share/nabz-pilotes/"
+  printf 'hi\nlinux-image-6.18.60+rpt-%s (= 1:6.18.60-1+rpt1)\n' "$v" > "$S/dpkg/linux-image-$v"
+  printf 'hi\nlinux-headers-6.18.60+rpt-%s (= 1:6.18.60-1+rpt1)\n' "$v" > "$S/dpkg/linux-headers-$v"
+  for p in "linux-image-6.18.60+rpt-$v" "linux-headers-6.18.60+rpt-$v" linux-kbuild-6.18.60+rpt; do
+    printf 'ii\n\n' > "$S/dpkg/$p"
+  done
+  if [ -n "$1" ]; then
+    echo "1:${1%%+*}-1+rpt1" > "$S/apt/candidate"
+    echo "linux-image-$1 (= 1:${1%%+*}-1+rpt1)" > "$S/apt/depends"
+  fi
+}
+etat_sys() { systeme noter && systeme verifier && grep -qx "etat=$1" "$t/sys/sortie"; }
+lapin_sys ""
+verifie "etat_sys a-jour && ! grep -q '^cible=.' \$t/sys/sortie" "nabz-systeme : pas de candidat, à jour"
+lapin_sys 6.18.65+rpt-rpi-v6
+verifie "etat_sys disponible && grep -qx cible=6.18.65+rpt-rpi-v6 \$t/sys/sortie && grep -qx serie=6.18 \$t/sys/sortie && grep -qx candidat=6.18.65+rpt-rpi-v6 \$S/var/lib/nabz/systeme-candidat" \
+  "nabz-systeme : correctif de la série validée (6.18.65), disponible"
+verifie "grep -q 'apt-cache policy linux-image-rpi-v6' \$S/appels && grep -q 'apt-cache show linux-image-rpi-v6=1:6.18.65-1+rpt1' \$S/appels" \
+  "nabz-systeme noter : candidat lu par apt-cache (policy, puis le noyau qu il tire)"
+lapin_sys 7.1.2+rpt-rpi-v6
+verifie "etat_sys attente && grep -qx serie=7.1 \$t/sys/sortie" "nabz-systeme : autre série (7.1), en attente d une version de nabz"
+lapin_sys 6.18.65+rpt-rpi-v6
+verifie "EN=6.18.70+rpt-rpi-v6 etat_sys a-jour" "nabz-systeme : noyau en service déjà plus récent que le candidat, à jour (pas de retour en arrière)"
+lapin_sys 6.18.65+rpt-rpi-v7 rpi-v7
+verifie "EN=6.18.60+rpt-rpi-v7 etat_sys disponible && grep -qx cible=6.18.65+rpt-rpi-v7 \$t/sys/sortie && grep -q 'policy linux-image-rpi-v7' \$S/appels" \
+  "nabz-systeme : Zero 2 W (rpi-v7), ses métapaquets"
+lapin_sys 6.18.65+rpt-rpi-v6
+rm "$S/dpkg/linux-image-rpi-v6"
+verifie "etat_sys absent && ! grep -qs apt-cache \$S/appels" "nabz-systeme : métapaquet absent (installation à la main), rien"
+lapin_sys 6.18.65+rpt-rpi-v6
+verifie "EN=5.15.84+ etat_sys absent" "nabz-systeme : Raspbian 11 (noyau 5.15.84+), rien"
+lapin_sys ""
+printf 'hi\nlinux-image-6.18.65+rpt-rpi-v6 (= 1:6.18.65-1+rpt1)\n' > "$S/dpkg/linux-image-rpi-v6"
+verifie "etat_sys redemarrer && grep -qx cible=6.18.65+rpt-rpi-v6 \$t/sys/sortie" "nabz-systeme : noyau installé plus récent que celui en service, à redémarrer"
+lapin_sys 6.18.65+rpt-rpi-v6
+echo '(none)' > "$S/apt/candidate"
+verifie "etat_sys a-jour" "nabz-systeme : candidat « (none) », à jour"
+# bloquer : seulement les métapaquets installés pas encore bloqués.
+lapin_sys ""
+sed -i '1s/^hi$/ii/' "$S/dpkg/linux-image-rpi-v6"
+verifie "systeme bloquer && grep -qx 'apt-mark hold linux-image-rpi-v6' \$S/appels && [ \"\$(sed -n 1p \$S/dpkg/linux-image-rpi-v6)\" = hi ]" \
+  "nabz-systeme bloquer : métapaquet de l image bloqué, celui des en-têtes déjà bloqué laissé"
+rm "$S/appels"
+verifie "systeme bloquer && [ ! -e \$S/appels ]" "nabz-systeme bloquer : tout bloqué, apt-mark pas lancé"
+# installer : réussie.
+bloques() { [ "$(sed -n 1p "$S/dpkg/linux-image-rpi-v6")" = hi ] && [ "$(sed -n 1p "$S/dpkg/linux-headers-rpi-v6")" = hi ]; }
+journal_sys() { cat "$S/var/lib/nabz/nabz-systeme.log"; }
+lapin_sys 6.18.65+rpt-rpi-v6
+verifie "systeme installer && bloques && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && [ ! -e \$S/var/lib/nabz/nabz-systeme-echec ] && journal_sys | tail -n 1 | grep -q '^\[6/6 fini\]'" \
+  "nabz-systeme installer : réussie, blocage reposé, pas de témoin ni d échec, dernière étape « fini »"
+verifie "[ \"\$(grep -E '^(apt-get install|nabz-pilotes|apt-mark)' \$S/appels | tr '\n' '|')\" = 'apt-get install --download-only linux-headers-6.18.65+rpt-rpi-v6 linux-image-rpi-v6 linux-headers-rpi-v6|apt-get install linux-headers-6.18.65+rpt-rpi-v6|nabz-pilotes --strict 6.18.65+rpt-rpi-v6|apt-mark unhold linux-image-rpi-v6 linux-headers-rpi-v6|apt-get install linux-image-rpi-v6 linux-headers-rpi-v6|apt-mark hold linux-image-rpi-v6 linux-headers-rpi-v6|' ]" \
+  "nabz-systeme installer : tout téléchargé, en-têtes, pilotes compilés, puis l image (blocage levé et reposé)"
+verifie "systeme verifier && grep -qx etat=redemarrer \$t/sys/sortie" "nabz-systeme : après l installation, à redémarrer"
+verifie "EN=6.18.65+rpt-rpi-v6 systeme verifier && grep -qx etat=a-jour \$t/sys/sortie" "nabz-systeme : redémarré sur le nouveau noyau, à jour"
+lapin_sys 7.1.2+rpt-rpi-v6
+verifie "systeme installer && ! grep -q 'apt-get install' \$S/appels && bloques && journal_sys | grep -q 'Rien à installer'" \
+  "nabz-systeme installer : autre série, rien d installé"
+mkdir -p "$S/var/lib/nabz" && printf 'version=6.18.62+rpt-rpi-v6\netat=reseau\n' > "$S/var/lib/nabz/nabz-systeme-echec"
+verifie "systeme installer && [ ! -e \$S/var/lib/nabz/nabz-systeme-echec ]" \
+  "nabz-systeme installer : l échec du lancement d avant oublié (la page lit celui du dernier)"
+# Les pilotes ne compilent pas : en-têtes retirés (ceux d'avant gardés), rien d'autre n'a bougé.
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/pilotes-en-panne"
+refuse "systeme installer" "nabz-systeme installer : pilotes en échec, code non nul"
+verifie "[ ! -e \$S/dpkg/linux-headers-6.18.65+rpt-rpi-v6 ] && [ ! -e \$S/dpkg/linux-kbuild-6.18.65+rpt ] && [ -e \$S/dpkg/linux-kbuild-6.18.60+rpt ] && [ -e \$S/dpkg/linux-headers-6.18.60+rpt-rpi-v6 ] && [ ! -e \$S/lib/modules/6.18.65+rpt-rpi-v6 ] && [ -d \$S/lib/modules/6.18.60+rpt-rpi-v6 ]" \
+  "nabz-systeme : pilotes en échec, les en-têtes installés retirés et leurs modules aussi, le reste gardé"
+verifie "bloques && ! grep -q 'apt-get install linux-image-rpi' \$S/appels && ! grep -q unhold \$S/appels && grep -qx etat=pilotes \$S/var/lib/nabz/nabz-systeme-echec && grep -qx version=6.18.65+rpt-rpi-v6 \$S/var/lib/nabz/nabz-systeme-echec && journal_sys | grep -q '^\[4/6 retour\]' && journal_sys | tail -n 1 | grep -q '^Échec à l.étape 4'" \
+  "nabz-systeme : pilotes en échec, l image jamais installée, blocage en place, échec noté (pilotes)"
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/reseau-coupe"
+refuse "systeme installer" "nabz-systeme installer : téléchargement coupé, code non nul"
+verifie "grep -qx etat=reseau \$S/var/lib/nabz/nabz-systeme-echec && [ ! -e \$S/dpkg/linux-headers-6.18.65+rpt-rpi-v6 ] && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && bloques" \
+  "nabz-systeme : téléchargement coupé, rien d installé, échec noté (reseau)"
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/apt-occupe"
+refuse "systeme installer" "nabz-systeme installer : apt occupé, code non nul"
+verifie "grep -qx etat=occupe \$S/var/lib/nabz/nabz-systeme-echec && bloques" "nabz-systeme : apt occupé par un autre, échec noté (occupe)"
+# Le verrou des mises à jour tenu (une mise à jour de nabz, une restauration, ou un deuxième
+# clic) : code 75, rien d'écrit.
+lapin_sys 6.18.65+rpt-rpi-v6
+mkdir -p "$S/var/lib/nabz" && echo "précédent" > "$S/var/lib/nabz/nabz-systeme.log"
+flock "$S/run/nabz-upgrade.lock" sleep 31 &
+sleep 1
+code=0
+systeme installer || code=$?
+pkill -f 'sleep 31' || true
+wait
+verifie "[ \$code = 75 ] && [ \"\$(journal_sys)\" = précédent ] && [ ! -e \$S/appels ]" \
+  "nabz-systeme installer : verrou des mises à jour tenu (nabz-upgrade, deux clics), code 75, rien de fait"
+# Coupures : à l'étape 3 (en-têtes), reprise au démarrage ; à l'étape 4 (pilotes), reprise au
+# lancement suivant, qui reprend ensuite la mise à jour ; à l'étape 5 (l'image), reprise qui la
+# finit ; reprise impossible (apt en panne).
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/couper-entetes"
+refuse "systeme installer" "nabz-systeme : coupure pendant l installation des en-têtes"
+rm "$S/couper-entetes"
+verifie "[ -e \$S/var/lib/nabz/systeme-en-cours ] && systeme reprendre && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && [ ! -e \$S/dpkg/linux-headers-6.18.65+rpt-rpi-v6 ] && [ ! -e \$S/dpkg/linux-kbuild-6.18.65+rpt ] && grep -q 'dpkg --configure -a' \$S/appels && bloques && grep -qx etat=interrompue \$S/var/lib/nabz/nabz-systeme-echec" \
+  "nabz-systeme reprendre : coupure à l étape 3 défaite au démarrage, échec noté (interrompue)"
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/couper-pilotes"
+refuse "systeme installer" "nabz-systeme : coupure pendant la compilation des pilotes"
+rm "$S/couper-pilotes" "$S/appels"
+verifie "systeme installer && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && grep -q 'apt-get purge linux-headers-6.18.65+rpt-rpi-v6 linux-kbuild-6.18.65+rpt' \$S/appels && grep -q 'apt-get install linux-image-rpi-v6' \$S/appels && bloques && [ ! -e \$S/var/lib/nabz/nabz-systeme-echec ]" \
+  "nabz-systeme : coupure à l étape 4, défaite au lancement suivant, qui fait ensuite la mise à jour"
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/couper-metas"
+refuse "systeme installer" "nabz-systeme : coupure pendant l installation de l image"
+rm "$S/couper-metas"
+verifie "[ \"\$(sed -n 1p \$S/dpkg/linux-image-rpi-v6)\" = ii ] && systeme reprendre && bloques && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && [ -e \$S/dpkg/linux-headers-6.18.65+rpt-rpi-v6 ] && [ ! -e \$S/var/lib/nabz/nabz-systeme-echec ] && systeme verifier && grep -qx etat=redemarrer \$t/sys/sortie" \
+  "nabz-systeme reprendre : coupure à l étape 5 (blocage levé), installation finie au démarrage, blocage reposé"
+lapin_sys 6.18.65+rpt-rpi-v6
+touch "$S/couper-metas"
+refuse "systeme installer" "nabz-systeme : coupure à l étape 5, encore"
+rm "$S/couper-metas"
+touch "$S/apt-en-panne"
+refuse "systeme reprendre" "nabz-systeme reprendre : apt en panne, code non nul"
+verifie "[ -e \$S/var/lib/nabz/systeme-en-cours ] && bloques && grep -qx etat=en-attente \$S/var/lib/nabz/nabz-systeme-echec" \
+  "nabz-systeme reprendre : pas finie, témoin gardé pour le démarrage suivant, blocage reposé, échec noté (en-attente)"
+rm "$S/apt-en-panne"
+verifie "systeme reprendre && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && [ ! -e \$S/var/lib/nabz/nabz-systeme-echec ]" \
+  "nabz-systeme reprendre : relancée, finie"
+# Un témoin piégé : rien n'est retiré hors du noyau, le témoin part, le blocage reste.
+lapin_sys ""
+mkdir -p "$S/var/lib/nabz" "$S/etc" && touch "$S/etc/garde"
+printf 'noyau=../../etc\nphase=entetes\nmetas=linux-image-rpi-v6\n' > "$S/var/lib/nabz/systeme-en-cours"
+: > "$S/var/lib/nabz/systeme-en-cours-avant"
+verifie "systeme reprendre && [ -e \$S/etc/garde ] && [ ! -e \$S/var/lib/nabz/systeme-en-cours ] && ! grep -qs 'apt-get' \$S/appels && bloques" \
+  "nabz-systeme reprendre : témoin piégé (« .. ») retiré sans rien toucher"
+lapin_sys ""
+verifie "systeme reprendre && [ ! -e \$S/appels ]" "nabz-systeme reprendre : sans témoin, rien"
+refuse "systeme >/dev/null 2>&1" "nabz-systeme : sans commande, refus"
+
+# nabz-netplan à blanc (NABZ_ESSAI_RACINE ; un faux vrai netplan, netplan.debian, qui note ses
+# arguments et rend le code de RACINE/code) : « generate » sans aucun .yaml rend 0 sans le
+# lancer ; avec un .yaml dans l'un des quatre dossiers (un lien cassé compte, un autre fichier
+# non), avec --root-dir, une option avant la commande ou toute autre commande : le vrai, mêmes
+# arguments, même code.
+n=$t/netplan
+R=$n/racine
+rm -rf "${n:?}" && mkdir -p "$R/usr/sbin"
+printf '#!/bin/sh\necho "vrai $*" >> "$NABZ_ESSAI_RACINE/appels"\nexit $(cat "$NABZ_ESSAI_RACINE/code" 2>/dev/null || echo 0)\n' \
+  > "$R/usr/sbin/netplan.debian"
+chmod 755 "$R/usr/sbin/netplan.debian"
+np() { : > "$R/appels"; NABZ_ESSAI_RACINE=$R sh "$P/nabz-netplan" "$@"; }
+verifie "np generate && [ ! -s \$R/appels ]" "nabz-netplan : generate sans aucun .yaml, 0 sans le vrai"
+mkdir -p "$R/etc/netplan" && touch "$R/etc/netplan/LISEZMOI" "$R/etc/netplan/50.yml"
+verifie "np generate && [ ! -s \$R/appels ]" "nabz-netplan : un fichier qui n est pas un .yaml ne compte pas"
+for dossier in etc/netplan run/netplan lib/netplan usr/lib/netplan; do
+  mkdir -p "$R/$dossier" && touch "$R/$dossier/50-essai.yaml"
+  verifie "np generate && grep -qx 'vrai generate' \$R/appels" "nabz-netplan : un .yaml dans /$dossier, le vrai"
+  rm "${R:?}/${dossier:?}/50-essai.yaml"
+done
+ln -s absent "$R/etc/netplan/90-casse.yaml"
+verifie "np generate && grep -qx 'vrai generate' \$R/appels" "nabz-netplan : un .yaml en lien cassé, le vrai"
+rm "${R:?}/etc/netplan/90-casse.yaml"
+verifie "np generate --root-dir /ailleurs && grep -qx 'vrai generate --root-dir /ailleurs' \$R/appels && np generate --root-dir=/ailleurs && grep -qx 'vrai generate --root-dir=/ailleurs' \$R/appels" \
+  "nabz-netplan : generate --root-dir (deux écritures), le vrai, mêmes arguments"
+verifie "np get ethernets && grep -qx 'vrai get ethernets' \$R/appels && np --debug generate && grep -qx 'vrai --debug generate' \$R/appels && np && grep -qx 'vrai ' \$R/appels" \
+  "nabz-netplan : autre commande, option avant generate, sans argument : le vrai"
+echo 3 > "$R/code"
+code=0
+np apply || code=$?
+verifie "[ $code = 3 ]" "nabz-netplan : le code du vrai rendu"
+rm "${R:?}/code"
+
+# La pose par installer-paquet.sh (netplan_rapide), avec le vrai dpkg et le vrai dpkg-divert
+# sous RACINE (--root), et un faux paquet netplan.io (version 1 puis 2) : détournement et
+# netplan de nabz posés ; relancé, rien ne change ; netplan.io mis à jour : le vrai va dans
+# netplan.debian, le nôtre reste ; l'essai fait à la main sur un lapin (même détournement,
+# script d'essai) repris ; coupures (vrai renommé sans détournement noté, nôtre pas encore
+# renommé) finies ; retrait à la main (deux commandes de l'en-tête) ; netplan.io désinstallé :
+# tout retiré, et un retrait coupé fini ; jamais touchés : détournement d'un autre, netplan qui
+# n'est pas le nôtre, vrai sans détournement ; sans netplan, rien ; dpkg-divert refusé :
+# signalé, installation faite.
+rm -rf "${n:?}" && mkdir -p "$n/deb"
+tar -C "$n/deb" -xzf "$t/forge.ref/nabz-0.2.0-armv6.tar.gz"
+verifie "cmp -s $n/deb/nabz-0.2.0/share/nabz-netplan $P/nabz-netplan" "nabz-netplan dans l archive (share)"
+netplan_io() { # VERSION : le faux paquet netplan.io, dans $n/netplan.io-VERSION.deb
+  rm -rf "${n:?}/paquet-np" && mkdir -p "$n/paquet-np/DEBIAN" "$n/paquet-np/usr/sbin"
+  printf 'Package: netplan.io\nVersion: %s\nArchitecture: all\nMaintainer: essai <essai@exemple.invalid>\nDescription: essai\n' "$1" \
+    > "$n/paquet-np/DEBIAN/control"
+  printf '#!/bin/sh\necho "vrai %s $*" >> "$NABZ_ESSAI_RACINE/appels"\n' "$1" > "$n/paquet-np/usr/sbin/netplan"
+  chmod 755 "$n/paquet-np/usr/sbin/netplan"
+  dpkg-deb -b "$n/paquet-np" "$n/netplan.io-$1.deb" > /dev/null
+}
+netplan_io 1
+netplan_io 2
+dpkg_r() { dpkg --root="$R" "$@" > "$n/dpkg.log" 2>&1; }
+lapin_np() { # un système avec netplan.io 1 installé
+  rm -rf "${R:?}" && mkdir -p "$R/var/lib/dpkg/info" "$R/var/lib/dpkg/updates"
+  touch "$R/var/lib/dpkg/status"
+  dpkg_r -i "$n/netplan.io-1.deb"
+}
+installer_np() {
+  env RACINE="$R" SYSTEMCTL="$t/outils/systemctl" VISUDO="$t/outils/visudo" DF="$t/outils/df" \
+    SYSTEMD_RUN="$t/outils/systemd-run" "$n/deb/nabz-0.2.0/installer-paquet.sh" "$n/deb/nabz-0.2.0" > "$n/sortie" 2>&1
+}
+qui() { dpkg-divert --root "$R" --listpackage /usr/sbin/netplan; }
+netplan_nabz() { cmp -s "$R/usr/sbin/netplan" "$P/nabz-netplan" && [ "$(stat -c %a "$R/usr/sbin/netplan")" = 755 ]; }
+vrai_est() { grep -q "vrai $1" "$R/usr/sbin/netplan.debian"; }
+pas_de_reste() { [ ! -e "$R/usr/sbin/netplan.nouveau" ]; }
+lapin_np
+verifie "installer_np && [ \"\$(qui)\" = LOCAL ] && [ \"\$(dpkg-divert --root $R --truename /usr/sbin/netplan)\" = /usr/sbin/netplan.debian ] && netplan_nabz && vrai_est 1 && pas_de_reste && grep -q 'détourné vers /usr/sbin/netplan.debian' $n/sortie" \
+  "netplan : détourné vers netplan.debian, celui de nabz posé (755)"
+verifie "NABZ_ESSAI_RACINE=$R sh $R/usr/sbin/netplan get && grep -qx 'vrai 1 get' $R/appels" \
+  "netplan : celui de nabz passe une autre commande au vrai détourné"
+cp "$R/var/lib/dpkg/diversions" "$n/diversions-avant"
+verifie "installer_np && ! grep -q '^netplan' $n/sortie && cmp -s $R/var/lib/dpkg/diversions $n/diversions-avant && netplan_nabz && vrai_est 1" \
+  "netplan : posé deux fois, rien ne change"
+verifie "dpkg_r -i $n/netplan.io-2.deb && vrai_est 2 && netplan_nabz && [ \"\$(qui)\" = LOCAL ]" \
+  "netplan : netplan.io mis à jour, le vrai dans netplan.debian, celui de nabz gardé"
+verifie "installer_np && netplan_nabz && vrai_est 2 && ! grep -q '^netplan' $n/sortie" \
+  "netplan : réinstallé après la mise à jour de netplan.io, rien ne change"
+# L'essai fait à la main sur un lapin : même détournement, script d'essai à la place.
+lapin_np
+dpkg-divert --root "$R" --local --rename --divert /usr/sbin/netplan.debian --add /usr/sbin/netplan > /dev/null
+printf '#!/bin/sh\n# nabz : remplace /usr/sbin/netplan (dpkg-divert ; le vrai : /usr/sbin/netplan.debian).\nexec /usr/sbin/netplan.debian "$@"\n' \
+  > "$R/usr/sbin/netplan"
+cp "$R/var/lib/dpkg/diversions" "$n/diversions-avant"
+verifie "installer_np && netplan_nabz && vrai_est 1 && cmp -s $R/var/lib/dpkg/diversions $n/diversions-avant && grep -q 'détournement déjà là' $n/sortie && pas_de_reste" \
+  "netplan : l essai fait à la main repris sans erreur (script remplacé, détournement gardé)"
+# Coupures : dans dpkg-divert (vrai renommé, détournement pas noté), puis avant le renommage du
+# nôtre (détournement noté, rien à la place du vrai, le nôtre encore à côté).
+lapin_np
+mv "$R/usr/sbin/netplan" "$R/usr/sbin/netplan.debian"
+verifie "installer_np && [ \"\$(qui)\" = LOCAL ] && netplan_nabz && vrai_est 1 && pas_de_reste" \
+  "netplan : coupure dans dpkg-divert (vrai renommé, rien de noté), finie par l installation suivante"
+lapin_np
+dpkg-divert --root "$R" --local --rename --divert /usr/sbin/netplan.debian --add /usr/sbin/netplan > /dev/null
+cp "$P/nabz-netplan" "$R/usr/sbin/netplan.nouveau"
+verifie "installer_np && [ \"\$(qui)\" = LOCAL ] && netplan_nabz && vrai_est 1 && pas_de_reste" \
+  "netplan : coupure avant le renommage du nôtre, finie par l installation suivante"
+# Le retrait à la main (en-tête de nabz-netplan) : le vrai revient, plus de détournement.
+installer_np
+verifie "rm $R/usr/sbin/netplan && dpkg-divert --root $R --rename --remove /usr/sbin/netplan > /dev/null && [ -z \"\$(qui)\" ] && grep -q 'vrai 1' $R/usr/sbin/netplan && [ ! -e $R/usr/sbin/netplan.debian ] && dpkg_r -V netplan.io" \
+  "netplan : retrait à la main, le vrai à sa place (dpkg -V sans écart)"
+# netplan.io désinstallé (dpkg retire le vrai, détourné) : détournement puis nôtre retirés.
+installer_np
+verifie "dpkg_r -r netplan.io && [ ! -e $R/usr/sbin/netplan.debian ] && installer_np && [ -z \"\$(qui)\" ] && [ ! -e $R/usr/sbin/netplan ] && grep -q 'netplan.io désinstallé' $n/sortie" \
+  "netplan : netplan.io désinstallé, détournement et netplan de nabz retirés"
+verifie "installer_np && [ -z \"\$(qui)\" ] && [ ! -e $R/usr/sbin/netplan ] && ! grep -q '^netplan' $n/sortie" \
+  "netplan : sans netplan, rien"
+cp "$P/nabz-netplan" "$R/usr/sbin/netplan"
+verifie "installer_np && [ -z \"\$(qui)\" ] && [ ! -e $R/usr/sbin/netplan ] && grep -q 'sans détournement, retiré' $n/sortie" \
+  "netplan : retrait coupé (le nôtre sans détournement ni vrai), retiré, jamais détourné"
+# Jamais touchés : un détournement d'un autre, un netplan qui n'est pas le nôtre, un vrai sans
+# détournement à côté d'un netplan.
+lapin_np
+dpkg-divert --root "$R" --local --rename --divert /usr/sbin/netplan.autre --add /usr/sbin/netplan > /dev/null
+verifie "installer_np && [ \"\$(dpkg-divert --root $R --truename /usr/sbin/netplan)\" = /usr/sbin/netplan.autre ] && [ ! -e $R/usr/sbin/netplan ] && grep -q 'par un autre que nabz' $n/sortie" \
+  "netplan : détourné par un autre, laissé tel quel"
+lapin_np
+dpkg-divert --root "$R" --local --rename --divert /usr/sbin/netplan.debian --add /usr/sbin/netplan > /dev/null
+echo "réglage de l'administrateur" > "$R/usr/sbin/netplan"
+verifie "installer_np && grep -qx \"réglage de l'administrateur\" $R/usr/sbin/netplan && [ \"\$(qui)\" = LOCAL ] && grep -q 'pas celui de nabz' $n/sortie" \
+  "netplan : à la place du vrai détourné, un netplan qui n est pas le nôtre, laissé tel quel"
+lapin_np
+echo autre > "$R/usr/sbin/netplan.debian"
+verifie "installer_np && [ -z \"\$(qui)\" ] && grep -q 'vrai 1' $R/usr/sbin/netplan && grep -qx autre $R/usr/sbin/netplan.debian && grep -q 'sans détournement, rien' $n/sortie" \
+  "netplan : netplan.debian sans détournement à côté du vrai, rien n est touché"
+# dpkg-divert refusé (base dpkg prise…) : signalé, l'installation va au bout.
+lapin_np
+mkdir -p "$n/panne" && printf '#!/bin/sh\nexit 2\n' > "$n/panne/dpkg-divert" && chmod 755 "$n/panne/dpkg-divert"
+verifie "(PATH=$n/panne:\$PATH; installer_np) && grep -q 'dpkg-divert refusé' $n/sortie && [ -z \"\$(qui)\" ] && grep -q 'vrai 1' $R/usr/sbin/netplan && [ -f $R/opt/nabz/VERSION ]" \
+  "netplan : dpkg-divert refusé, signalé, installation faite, netplan intact"
 
 # entetes_des_noyaux d'install.sh, avec un faux dpkg-query : Raspbian 11 (raspberrypi-kernel,
 # bloqué ou non), Trixie (paquets linux-image-* installés ou bloqués ; « rc » : retiré, ignoré).
@@ -2084,6 +2598,7 @@ d=$t/exporte
 mkdir -p "$d/outils" "$d/nabz-rs/paquet" "$d/donnees/nabd/choreographies"
 cp /depot/outils/export-public.sh "$d/outils/"
 echo "name: Release" > "$d/nabz-rs/paquet/github-release.yml"
+echo "name: Pilotes" > "$d/nabz-rs/paquet/github-pilotes-noyaux.yml"
 echo "version 10.2.3" > "$d/README.md"
 printf '\001\002\377\000chorégraphie propre\000' > "$d/donnees/nabd/choreographies/a.chor"
 deposer() { git -C "$d" add -A && git -C "$d" -c user.name=essai -c user.email=essai@exemple.invalid commit -q -m essai; }

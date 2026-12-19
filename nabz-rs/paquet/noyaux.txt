@@ -1,0 +1,10 @@
+# Les séries de noyaux Raspberry Pi (Debian 13 Trixie) que cette version de nabz laisse
+# installer, une par ligne : « 6.18 » laisse passer tous ses correctifs (6.18.65, 6.18.70…), une
+# autre série attend une version de nabz qui l'ajoute ici. Lue par nabz-systeme (la mise à jour
+# du système du lapin, page Système : sans série validée, pas de bouton) et par
+# test-pilotes-noyaux.sh (la CI compile les pilotes de pilotes.txt pour la branche rpi-<série>.y
+# de chaque ligne).
+# Ajouter une série seulement après que la CI l'a compilée (les quatre pilotes, Zero W et
+# Zero 2 W) et qu'un lapin l'a essayée (son, oreilles, lecteur de tags) : docs/dev/publier.md,
+# « Valider une série de noyaux ».
+6.18

@@ -26,7 +26,10 @@ nécessaires (son, oreilles, lecteur NFC) :
   [Wulfaz](https://github.com/Wulfaz) portés au noyau 6, épinglés par commit ; le crochet
   `nabz-pilotes` les recompile à chaque noyau installé par apt : rien à bloquer. Une mise à
   jour de nabz (ou son retour arrière) qui change de commit les y remet et les recompile
-  (sauf un dossier modifié à la main, signalé) ; ils servent au redémarrage suivant.
+  (sauf un dossier modifié à la main, signalé) ; ils servent au redémarrage suivant. Elle ne
+  les recompile que pour le noyau en service et le plus récent installé, celui qui démarrera :
+  pas pour l'ancien noyau qu'apt garde après une mise à jour du noyau (9 min de gagnées sur
+  un Pi Zero W).
 
 Non essayés : la carte de 2019 avec un lecteur RFID CR14, et la carte Maker Faire 2018 (sans
 micro ni lecteur NFC).

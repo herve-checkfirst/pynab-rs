@@ -491,8 +491,10 @@ mod tests {
         assert!(page.contains("<html lang=\"fr\">"), "{page}");
         let (_, token) = test.login()?;
         assert!(page.contains(&format!("<meta name=\"csrf-token\" content=\"{token}\">")));
-        // No nabd here: the state is unknown, the sleep button hidden.
+        // No nabd here: the state is unknown, the sleep button hidden, and
+        // the Stop button (nothing plays).
         assert!(page.contains("Le lapin ne répond pas."), "{page}");
+        assert!(page.contains("data-stop hidden>Arrêter</button>"), "{page}");
 
         let response = test.post_form("/", &[("locale", "en_GB")]).await?;
         assert_eq!(response.headers()[CONTENT_LANGUAGE], "en-gb");
@@ -695,7 +697,8 @@ mod tests {
                 "{}: {summary}",
                 service.name
             );
-            let switch = ["nab8balld", "nabpresenced", "nabwarrend"].contains(&service.name);
+            let switch =
+                ["nab8balld", "nabpresenced", "nabwarrend", "nabsongd"].contains(&service.name);
             assert_eq!(
                 card.trim_start().starts_with("<div class=\"service-row\"")
                     && card.contains("<label class=\"switch row-switch\">"),

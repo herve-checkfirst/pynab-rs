@@ -985,6 +985,8 @@
     light.classList.toggle('asleep', state.asleep);
     light.classList.toggle('unknown', !state.known);
     panel.querySelector('[data-state-label]').textContent = state.label;
+    var stop = panel.querySelector('[data-stop]');
+    if (stop) stop.hidden = !state.playing;
     var sleep = panel.querySelector('[data-sleep]');
     if (sleep) {
       sleep.hidden = !state.known;
@@ -1009,6 +1011,23 @@
       } catch (error) { /* no drawing: the texts of the server stay */ }
     }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    // Stop: as a click on the head while the rabbit plays. The button then hides: the focus
+    // goes to the state, which says what the rabbit does now.
+    var stop = panel.querySelector('[data-stop]');
+    if (stop) {
+      stop.addEventListener('click', function () {
+        busy(stop, true);
+        request('POST', '/nabz/stop')
+          .then(checkedAnswer).then(function (state) { showRabbitState(panel, state); })
+          .catch(function (failure) { notify(failure.message, true); })
+          .then(function () {
+            busy(stop, false);
+            if (stop.hidden && (!document.activeElement || document.activeElement === document.body)) {
+              panel.querySelector('[data-state-title]').focus();
+            }
+          });
+      });
+    }
     var sleep = panel.querySelector('[data-sleep]');
     if (sleep) {
       sleep.addEventListener('click', function () {
@@ -1335,31 +1354,38 @@
     });
   }
 
-  // ---------- System page: the upgrade ----------
+  // ---------- System page: the upgrade, the update of the rabbit's system ----------
 
-  function setUpUpgrade() {
-    var start = document.getElementById('upgrade-start');
-    var dialog = document.getElementById('upgrade-dialog');
+  // The button `startId` confirms, then POSTs to `url` and shows `dialogId` while GET `url`
+  // tells the step ("Step - 2/7": the step, and the bar at 2/7), until done (data-done, then
+  // the page reloaded) or failed (said; the button data-progress-close, if any, reloads).
+  function setUpProgress(startId, dialogId, url) {
+    var start = document.getElementById(startId);
+    var dialog = document.getElementById(dialogId);
     if (!start || !dialog) return;
     var status = dialog.querySelector('[data-upgrade-status]');
     var bar = dialog.querySelector('.progress');
-    // "Step - 2/7": the step, and the bar at 2/7.
+    var close = dialog.querySelector('[data-progress-close]');
     function report(message) {
       var step = /(.+) - ([0-9]+)\/([0-9]+)$/.exec(message);
       status.textContent = step ? step[1] : message;
       bar.classList.toggle('indeterminate', !step);
       bar.firstElementChild.style.width = step ? (100 * step[2] / step[3]) + '%' : '';
     }
-    // The interface restarts during the upgrade: failed requests are expected.
+    // The interface restarts during an upgrade of nabz: failed requests are expected.
     function follow() {
-      request('GET', '/upgrade/now').then(acceptedAnswer).then(function (answer) {
+      request('GET', url).then(acceptedAnswer).then(function (answer) {
         if (answer.status === 'done') {
           report(dialog.getAttribute('data-done'));
           setTimeout(function () { location.reload(); }, 2000);
         } else if (answer.status === 'error') {
-          // nabz-upgrade went back to the installed version: its last line says so.
+          // Said plainly: the rabbit went back to how it was.
           report(answer.message || dialog.getAttribute('data-failed'));
           bar.classList.add('failed');
+          if (close) {
+            close.hidden = false;
+            close.querySelector('button').focus();
+          }
         } else {
           // 'starting': systemd has not run it yet, nothing new to show.
           if (answer.status === 'ok') report(answer.message);
@@ -1371,12 +1397,13 @@
       });
     }
     dialog.addEventListener('cancel', function (event) { event.preventDefault(); });
+    if (close) close.addEventListener('click', function () { location.reload(); });
     start.addEventListener('click', function () {
       confirmed(start).then(function (yes) {
         if (!yes) return;
         busy(start, true);
         dialog.showModal();
-        request('POST', '/upgrade/now').then(checkedAnswer).then(function () {
+        request('POST', url).then(checkedAnswer).then(function () {
           setTimeout(follow, 1000);
         }).catch(function (failure) {
           if (failure.network) {
@@ -1526,7 +1553,8 @@
     setUpSounds();
     setUpColourChoice();
     setUpTags();
-    setUpUpgrade();
+    setUpProgress('upgrade-start', 'upgrade-dialog', '/upgrade/now');
+    setUpProgress('system-update-start', 'system-update-dialog', '/upgrade/system');
     setUpRestore();
     setUpInstallBanner();
   }

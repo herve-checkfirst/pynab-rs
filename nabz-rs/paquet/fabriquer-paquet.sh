@@ -12,8 +12,9 @@
 #   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl et
 #                                 nabz-bt), share (dont la clé publique des versions, bascule.sh
 #                                 et la configuration par défaut de nabz-wifi, le resolv.conf des
-#                                 services tiers, et nabz-bt : activer-bluetooth.sh et sa règle
-#                                 udev), applis (les applications tierces livrées avec nabz :
+#                                 services tiers, nabz-bt : activer-bluetooth.sh et sa règle
+#                                 udev, et nabz-netplan, le netplan qui n'a rien à générer
+#                                 sans fichier netplan), applis (les applications tierces livrées avec nabz :
 #                                 manifeste et programme), systemd (dont la surcharge de
 #                                 nabblockly.service), systemd-shutdown, nginx, sbin (dont le
 #                                 lanceur de nabzctl et nabz-cle-secrete), sudoers, scripts,
@@ -68,13 +69,15 @@ trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
 mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
   "$p/share/nabz-bt" "$p/share/nabz-pilotes" \
-  "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers"
+  "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt"
 
 for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
   cp "$binaires/$binaire" "$p/bin/"
 done
-cp "$ici/nabz-upgrade" "$p/bin/"
+cp "$ici/nabz-upgrade" "$ici/nabz-systeme" "$p/bin/"
+# Le crochet d'apt qui note la mise à jour du système disponible (nabz-systeme noter).
+cp "$ici/apt-nabz-systeme.conf" "$p/apt/80nabz-systeme"
 # Chaque application tierce : son dossier (/opt/nabz/applis/<nom> : manifeste et programme) et
 # ses unités (socket et service, arrêtées par défaut).
 # Ce sont les dossiers de nabz-rs/applis qui ont un manifeste (docs/applications-tierces.md) ;
@@ -110,6 +113,7 @@ cp "$nabz_rs/nabz-wifi/bascule.sh" "$nabz_rs/nabz-wifi/nabz-wifi.conf" "$p/share
 cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/nabboot.service" \
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$nabz_rs/nabweb-rs/nabweb-restore.service" \
+  "$nabz_rs/nabweb-rs/nabweb-systeme.service" \
   "$ici/nabz-upgrade-reprise.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
   "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"
@@ -138,6 +142,7 @@ cp "$nabz_rs/nabzctl/nabzctl.sh" "$p/sbin/nabzctl"
 cp "$ici/nabz-cle-secrete" "$p/sbin/"
 # L'outil du volume, posé seulement s'il manque (installer-paquet.sh) : pas dans sbin/.
 cp "$ici/nabz-volume" "$p/share/nabz-volume"
+cp "$ici/nabz-netplan" "$p/share/nabz-netplan"
 cp "$nabz_rs/nabweb-rs/nabweb.sudoers" "$p/sudoers/nabweb"
 cp "$nabz_rs/nabweb-rs/nabweb-password.sudoers" "$p/sudoers/nabweb-password"
 cp "$nabz_rs/nabweb-rs/nabweb-volume.sudoers" "$p/sudoers/nabweb-volume"
@@ -155,8 +160,9 @@ grep -v -e '^#' -e '^$' "$sons_paquet" | while read -r son; do
   cp "$depot/$son" "$p/$son"
 done
 cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/postgresql-nabz.conf" "$p/"
-# Les pilotes de la carte sous Trixie : le crochet du noyau et la liste des dépôts épinglés.
-cp "$ici/nabz-pilotes" "$ici/pilotes.txt" "$p/share/nabz-pilotes/"
+# Les pilotes de la carte sous Trixie : le crochet du noyau, la liste des dépôts épinglés et
+# les séries de noyaux validées (nabz-systeme).
+cp "$ici/nabz-pilotes" "$ici/pilotes.txt" "$ici/noyaux.txt" "$p/share/nabz-pilotes/"
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
 chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-pilotes/nabz-pilotes" \

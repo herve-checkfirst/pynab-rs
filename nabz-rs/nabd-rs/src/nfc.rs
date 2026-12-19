@@ -1,6 +1,9 @@
 //! NFC reader of the 2022 cards (/dev/nfc0, st25r391x driver), nfcdev
 //! protocol (pynfcdev), and the reading/writing of the Nabaztag tags
-//! (pynab: nabd/rfid_nfc_dev.py).
+//! (pynab: nabd/rfid_nfc_dev.py). The RFID reader of the 2019 cards
+//! ([`RFID_DEVICE`], cr14 driver) is in [`cr14`]: [`Reader::start`] opens
+//! the one whose device exists, both report the same [`Detection`]s and
+//! take the same [`WriteRequest`]s and pauses.
 //!
 //! A message is a header (type: u8, payload length: u16, little-endian)
 //! followed by the payload. One thread reads the device; another runs the
@@ -29,6 +32,7 @@
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -38,7 +42,12 @@ use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::ndef::{self, Record, TagData};
 
+mod cr14;
+
+/// Device of the NFC reader (2022 cards, st25r391x driver).
 pub const DEVICE: &str = "/dev/nfc0";
+/// Device of the RFID reader (2019 cards, cr14 driver).
+pub const RFID_DEVICE: &str = "/dev/rfid0";
 
 const IDLE_MODE_REQUEST: u8 = 2;
 const IDLE_MODE_ACKNOWLEDGE: u8 = 3;
@@ -93,11 +102,39 @@ pub const READONLY: u8 = 4;
 pub const FOREIGN_DATA: u8 = 8;
 pub const UNKNOWN_PICC: u8 = 16;
 
+/// A tag not seen for this long is removed (NFC reader; the RFID reader
+/// has its own, [`cr14`]).
 const REMOVED_TIMEOUT: Duration = Duration::from_millis(1500);
-/// Answer of the reader to a frame or an idle request.
+/// Answer of the reader to a frame, an idle request or a block read.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
-/// How often waits look at write requests.
+/// How often waits look at write requests and pauses.
 const TICK: Duration = Duration::from_millis(200);
+/// Write requests waiting for the reader at most; the next ones are
+/// refused (answered false).
+const MAX_PENDING_WRITES: usize = 4;
+
+/// The ST25TB tags (the ztamps of the Nabaztag), as both readers read and
+/// write them.
+mod st25tb {
+    pub const BLOCK_LENGTH: usize = 4;
+    /// First block of the Nabaztag data (user blocks 7-15).
+    pub const FIRST_DATA_BLOCK: u8 = 7;
+    /// User blocks 7-15: 36 bytes of Nabaztag data at most.
+    pub const MAX_DATA_LENGTH: usize = 9 * BLOCK_LENGTH;
+    /// The system block (lock bits, one-time programmable): read, never
+    /// written.
+    pub const SYSTEM_BLOCK: u8 = 255;
+    /// Blocks read from a tag: the user blocks 7-15, then the system block.
+    pub const BLOCKS_TO_READ: [u8; READ_COUNT as usize] =
+        [7, 8, 9, 10, 11, 12, 13, 14, 15, SYSTEM_BLOCK];
+    pub const READ_COUNT: u8 = 10;
+
+    /// Can this Nabaztag data (TagData::encode) be written from the first
+    /// data block: whole blocks, at least one, within the user blocks?
+    pub fn fits(data: &[u8]) -> bool {
+        !data.is_empty() && data.len() <= MAX_DATA_LENGTH && data.len().is_multiple_of(BLOCK_LENGTH)
+    }
+}
 
 /// Discovery mask of a tag type (all protocols for a type out of the mask).
 fn protocol_mask(kind: u8) -> u64 {
@@ -220,16 +257,17 @@ pub fn st25tb_model(id: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Data and flags of a ST25TB tag: blocks 7-15 then the system block 255.
+/// Data and flags of an ST25TB tag: its [`st25tb::BLOCKS_TO_READ`], the
+/// user blocks 7-15 then the system block.
 pub fn decode_st25tb(data: &[u8]) -> (Option<TagData>, u8) {
     let mut flags = 0;
     let system = data
-        .get(36..40)
+        .get(st25tb::MAX_DATA_LENGTH..st25tb::MAX_DATA_LENGTH + st25tb::BLOCK_LENGTH)
         .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
     if system.is_some_and(|system| system & 0xFF80_0000 != 0xFF80_0000) {
         flags |= READONLY;
     }
-    let user = data.get(..36).unwrap_or(data);
+    let user = data.get(..st25tb::MAX_DATA_LENGTH).unwrap_or(data);
     if TagData::is_signed(user) {
         return (TagData::decode(user), flags | FORMATTED);
     }
@@ -325,53 +363,45 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// An NFC reader (2022 card) or an RFID reader (2019 card) is there.
     pub fn is_available() -> bool {
-        std::path::Path::new(DEVICE).exists()
+        Path::new(DEVICE).exists() || Path::new(RFID_DEVICE).exists()
     }
 
-    /// Opens the reader and starts discovering tags.
+    /// Opens the reader (NFC if both devices exist, which the drivers
+    /// prevent) and starts discovering tags.
     pub fn start(events: UnboundedSender<Detection>) -> Result<Reader> {
-        let device = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(DEVICE)
-            .with_context(|| format!("opening {DEVICE}"))?;
-        let mut input = device.try_clone()?;
         let (inputs, receiver) = mpsc::channel();
-        let messages = inputs.clone();
-        std::thread::Builder::new()
-            .name("nfc-read".to_owned())
-            .spawn(move || {
-                loop {
-                    match read_message(&mut input) {
-                        Ok((kind, payload)) => {
-                            if messages.send(Input::Message(kind, payload)).is_err() {
-                                return;
-                            }
-                        }
-                        Err(error) => {
-                            tracing::error!(%error, "NFC reader");
-                            let _ = messages.send(Input::Closed);
-                            return;
-                        }
-                    }
-                }
-            })?;
-        std::thread::Builder::new()
-            .name("nfc".to_owned())
-            .spawn(move || {
-                let mut fsm = Fsm {
+        let inbox = Inbox::new(receiver);
+        if Path::new(DEVICE).exists() {
+            let device = open(DEVICE)?;
+            spawn_input("nfc", device.try_clone()?, inputs.clone(), read_message)?;
+            spawn_fsm("nfc", move || {
+                Fsm {
                     output: device,
-                    inputs: receiver,
-                    writes: VecDeque::new(),
-                    paused: false,
+                    inbox,
                     idle: true,
                     events,
-                };
-                if let Err(error) = fsm.run() {
-                    tracing::error!(%error, "NFC reader stopped");
                 }
+                .run()
             })?;
+        } else {
+            let device = open(RFID_DEVICE)?;
+            spawn_input(
+                "rfid",
+                device.try_clone()?,
+                inputs.clone(),
+                cr14::read_message,
+            )?;
+            spawn_fsm("rfid", move || {
+                cr14::Fsm {
+                    output: device,
+                    inbox,
+                    events,
+                }
+                .run()
+            })?;
+        }
         Ok(Reader { inputs })
     }
 
@@ -392,7 +422,7 @@ impl Reader {
 }
 
 /// The discovery paused while this lives ([`Reader::pause`]).
-#[must_use = "the NFC reader resumes as soon as this is dropped"]
+#[must_use = "the tag reader resumes as soon as this is dropped"]
 pub struct Paused {
     inputs: mpsc::Sender<Input>,
 }
@@ -403,6 +433,145 @@ impl Drop for Paused {
     }
 }
 
+fn open(path: &str) -> Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .with_context(|| format!("opening {path}"))
+}
+
+/// The thread that reads the device (`reader`: "nfc" or "rfid", in its
+/// name and its logs): its messages to the reader's thread, until an error
+/// (the device closed or gone, ENODEV once the driver is unbound; it is
+/// opened blocking, so a read never fails for want of data), then it ends.
+/// `next` gives the next message.
+fn spawn_input<D: Read + Send + 'static>(
+    reader: &'static str,
+    mut input: D,
+    messages: mpsc::Sender<Input>,
+    mut next: impl FnMut(&mut D) -> Result<(u8, Vec<u8>)> + Send + 'static,
+) -> Result<std::thread::JoinHandle<()>> {
+    Ok(std::thread::Builder::new()
+        .name(format!("{reader}-read"))
+        .spawn(move || {
+            loop {
+                match next(&mut input) {
+                    Ok((kind, payload)) => {
+                        if messages.send(Input::Message(kind, payload)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, reader, "tag reader: device lost, reading stopped");
+                        let _ = messages.send(Input::Closed);
+                        return;
+                    }
+                }
+            }
+        })?)
+}
+
+/// The thread of the reader's state machine (`reader`: "nfc" or "rfid").
+fn spawn_fsm(
+    reader: &'static str,
+    run: impl FnOnce() -> Result<()> + Send + 'static,
+) -> Result<()> {
+    std::thread::Builder::new()
+        .name(reader.to_owned())
+        .spawn(move || {
+            if let Err(error) = run() {
+                tracing::error!(%error, reader, "tag reader stopped");
+            }
+        })?;
+    Ok(())
+}
+
+/// What the reader's thread receives besides the device's messages: the
+/// write requests (queued while busy) and the pauses.
+struct Inbox {
+    inputs: mpsc::Receiver<Input>,
+    /// Write requests received while busy.
+    writes: VecDeque<WriteRequest>,
+    /// The discovery is paused ([`Reader::pause`]).
+    paused: bool,
+}
+
+impl Inbox {
+    fn new(inputs: mpsc::Receiver<Input>) -> Inbox {
+        Inbox {
+            inputs,
+            writes: VecDeque::new(),
+            paused: false,
+        }
+    }
+
+    /// Next device message within `timeout` (write requests are queued,
+    /// [`MAX_PENDING_WRITES`] at most, pauses noted).
+    fn message(&mut self, timeout: Duration) -> Result<Option<(u8, Vec<u8>)>> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self
+                .inputs
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            {
+                Ok(Input::Message(kind, payload)) => return Ok(Some((kind, payload))),
+                Ok(Input::Write(request)) if self.writes.len() >= MAX_PENDING_WRITES => {
+                    tracing::warn!("tag reader: too many pending writes, one refused");
+                    let _ = request.done.send(false);
+                }
+                Ok(Input::Write(request)) => self.writes.push_back(request),
+                Ok(Input::Pause) => self.paused = true,
+                Ok(Input::Resume) => self.paused = false,
+                Ok(Input::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("device closed")
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+            }
+        }
+    }
+}
+
+/// What to report of a tag just put on the nose.
+fn detected(
+    tag: &Tag,
+    flags: u8,
+    data: Option<TagData>,
+    info: Option<Map<String, Value>>,
+) -> Detection {
+    Detection {
+        kind: tag.kind,
+        uid: uid(tag.kind, &tag.id),
+        removed: false,
+        flags,
+        data,
+        info,
+    }
+}
+
+/// What to report of a tag taken off the nose.
+fn removed(tag: &Tag) -> Detection {
+    Detection {
+        removed: true,
+        ..detected(tag, 0, None, None)
+    }
+}
+
+/// What to report of an ST25TB tag of a `model` pynab reads, from its
+/// [`st25tb::BLOCKS_TO_READ`] (None: not read).
+fn st25tb_detection(tag: &Tag, model: &str, blocks: Option<&[u8]>) -> Detection {
+    let info = Some(Map::from_iter([("model".to_owned(), json!(model))]));
+    match blocks {
+        Some(blocks) => {
+            let (data, flags) = decode_st25tb(blocks);
+            detected(tag, flags, data, info)
+        }
+        None => detected(tag, UNKNOWN_PICC, None, info),
+    }
+}
+
+/// Next message of the device: its type and its payload. Errors: the
+/// device closed or gone, or a message cut short.
 fn read_message(input: &mut impl Read) -> Result<(u8, Vec<u8>)> {
     let mut header = [0u8; 3];
     input.read_exact(&mut header)?;
@@ -419,11 +588,7 @@ struct Answer {
 
 struct Fsm {
     output: File,
-    inputs: mpsc::Receiver<Input>,
-    /// Write requests received while busy.
-    writes: VecDeque<WriteRequest>,
-    /// The discovery is paused ([`Reader::pause`]).
-    paused: bool,
+    inbox: Inbox,
     /// The reader is idle (field off), as far as we know.
     idle: bool,
     events: UnboundedSender<Detection>,
@@ -441,36 +606,19 @@ impl Fsm {
         Ok(())
     }
 
-    /// Next device message within `timeout` (write requests are queued,
-    /// pauses noted).
+    /// Next device message within `timeout` ([`Inbox::message`]).
     fn message(&mut self, timeout: Duration) -> Result<Option<(u8, Vec<u8>)>> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            match self
-                .inputs
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            {
-                Ok(Input::Message(kind, payload)) => {
-                    if kind == IDLE_MODE_ACKNOWLEDGE {
-                        self.idle = true;
-                    }
-                    return Ok(Some((kind, payload)));
-                }
-                Ok(Input::Write(request)) => self.writes.push_back(request),
-                Ok(Input::Pause) => self.paused = true,
-                Ok(Input::Resume) => self.paused = false,
-                Ok(Input::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    bail!("device closed")
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
-            }
+        let message = self.inbox.message(timeout)?;
+        if let Some((IDLE_MODE_ACKNOWLEDGE, _)) = message {
+            self.idle = true;
         }
+        Ok(message)
     }
 
     /// Waits, idle, for the end of the pause of the discovery.
     fn wait_resumed(&mut self) -> Result<()> {
         self.go_idle()?;
-        while self.paused {
+        while self.inbox.paused {
             // The device says nothing while idle: only the inputs count.
             self.message(TICK)?;
         }
@@ -533,33 +681,18 @@ impl Fsm {
         Ok(None)
     }
 
-    fn report(
-        &self,
-        tag: &Tag,
-        removed: bool,
-        flags: u8,
-        data: Option<TagData>,
-        info: Option<Map<String, Value>>,
-    ) {
-        let detection = Detection {
-            kind: tag.kind,
-            uid: uid(tag.kind, &tag.id),
-            removed,
-            flags,
-            data,
-            info,
-        };
+    fn report(&self, detection: Detection) {
         let _ = self.events.send(detection);
     }
 
     fn run(&mut self) -> Result<()> {
         loop {
             self.go_idle()?;
-            if self.paused {
+            if self.inbox.paused {
                 self.wait_resumed()?;
                 continue;
             }
-            if let Some(request) = self.writes.pop_front() {
+            if let Some(request) = self.inbox.writes.pop_front() {
                 if let Some(tag) = self.write(request)? {
                     self.wait_removal(&tag)?;
                 }
@@ -567,7 +700,7 @@ impl Fsm {
             }
             self.discover(ALL_PROTOCOLS, DISCOVER_SELECT)?;
             let tag = loop {
-                if !self.writes.is_empty() || self.paused {
+                if !self.inbox.writes.is_empty() || self.inbox.paused {
                     break None;
                 }
                 if let Some((SELECTED_TAG, payload)) = self.message(TICK)? {
@@ -581,31 +714,27 @@ impl Fsm {
                     }
                 }
             };
-            if let Some(tag) = tag {
-                self.read(&tag)?;
+            if let Some(tag) = tag
+                && self.read(&tag)?
+            {
                 self.wait_removal(&tag)?;
             }
         }
     }
 
-    /// Reads a selected tag and reports it.
-    fn read(&mut self, tag: &Tag) -> Result<()> {
+    /// Reads a selected tag and reports it; false if a pause interrupted
+    /// the read: nothing reported, the tag is discovered again after the
+    /// pause.
+    fn read(&mut self, tag: &Tag) -> Result<bool> {
         let info = Some(tag.info.clone()).filter(|info| !info.is_empty());
-        match tag.kind {
-            TYPE_ST25TB => {
-                let model = st25tb_model(&tag.id);
-                let info = model.map(|model| Map::from_iter([("model".to_owned(), json!(model))]));
-                match model {
-                    Some(_) => match self.read_st25tb()? {
-                        Some(data) => {
-                            let (data, flags) = decode_st25tb(&data);
-                            self.report(tag, false, flags, data, info);
-                        }
-                        None => self.report(tag, false, UNKNOWN_PICC, None, info),
-                    },
-                    None => self.report(tag, false, UNKNOWN_PICC, None, info),
+        let detection = match tag.kind {
+            TYPE_ST25TB => match st25tb_model(&tag.id) {
+                Some(model) => {
+                    let blocks = self.read_st25tb()?;
+                    st25tb_detection(tag, model, blocks.as_deref())
                 }
-            }
+                None => detected(tag, UNKNOWN_PICC, None, info),
+            },
             TYPE_T2T => match self.read_t2t()? {
                 Some((area, locked)) => {
                     let messages = ndef::messages(&area);
@@ -615,19 +744,27 @@ impl Fsm {
                     if !records.is_empty() {
                         info.insert("ndef".to_owned(), Value::Array(records));
                     }
-                    self.report(tag, false, flags, data, Some(info));
+                    detected(tag, flags, data, Some(info))
                 }
                 None => {
                     tracing::info!("NFC: could not read NDEF (not a formatted T2T?)");
-                    self.report(tag, false, UNKNOWN_PICC, None, info);
+                    detected(tag, UNKNOWN_PICC, None, info)
                 }
             },
             _ => {
                 tracing::info!(kind = tag.kind, "NFC: unsupported tag");
-                self.report(tag, false, UNKNOWN_PICC, None, info);
+                detected(tag, UNKNOWN_PICC, None, info)
             }
+        };
+        if self.inbox.paused {
+            tracing::info!(
+                "NFC: read interrupted by a pause, the tag is discovered again after it"
+            );
+            return Ok(false);
         }
-        self.go_idle()
+        self.report(detection);
+        self.go_idle()?;
+        Ok(true)
     }
 
     /// Reports the removal of the tag (or stops for a write request). A
@@ -638,13 +775,13 @@ impl Fsm {
         self.discover(protocol_mask(tag.kind), 0)?;
         let mut deadline = Instant::now() + REMOVED_TIMEOUT;
         loop {
-            if self.paused {
+            if self.inbox.paused {
                 self.wait_resumed()?;
                 self.discover(protocol_mask(tag.kind), 0)?;
                 deadline = Instant::now() + REMOVED_TIMEOUT;
                 continue;
             }
-            if !self.writes.is_empty() {
+            if !self.inbox.writes.is_empty() {
                 // Written, then its removal waited for again (run).
                 return Ok(());
             }
@@ -660,17 +797,22 @@ impl Fsm {
                 }
             }
         }
-        self.report(tag, true, 0, None, None);
+        self.report(removed(tag));
         Ok(())
     }
 
-    /// ST25TB: user blocks 7-15 and the system block 255 (40 bytes).
+    /// ST25TB: its [`st25tb::BLOCKS_TO_READ`] (40 bytes); None if the tag
+    /// did not answer, or a pause began (the field off before the next
+    /// frame).
     fn read_st25tb(&mut self) -> Result<Option<Vec<u8>>> {
         let mut data = Vec::new();
-        for block in (7..16).chain(std::iter::once(255u8)) {
+        for block in st25tb::BLOCKS_TO_READ {
+            if self.inbox.paused {
+                return Ok(None);
+            }
             match self.transceive(&[0x08, block], 302, 0)? {
-                Some(answer) if answer.count == 6 && answer.data.len() >= 4 => {
-                    data.extend_from_slice(&answer.data[..4])
+                Some(answer) if answer.count == 6 && answer.data.len() >= st25tb::BLOCK_LENGTH => {
+                    data.extend_from_slice(&answer.data[..st25tb::BLOCK_LENGTH])
                 }
                 _ => return Ok(None),
             }
@@ -678,12 +820,16 @@ impl Fsm {
         Ok(Some(data))
     }
 
-    /// T2T: blocks from `start` (four per READ), within sector 0.
+    /// T2T: blocks from `start` (four per READ), within sector 0; None if
+    /// the tag did not answer, or a pause began.
     fn read_t2t_blocks(&mut self, start: u8, count: usize) -> Result<Option<Vec<u8>>> {
         let mut data = Vec::new();
         let mut block = usize::from(start);
         let mut left = count;
         while left > 0 {
+            if self.inbox.paused {
+                return Ok(None);
+            }
             let Ok(number) = u8::try_from(block) else {
                 return Ok(None);
             }; // other sectors: unsupported
@@ -722,9 +868,12 @@ impl Fsm {
         Ok(Some((area, cc[3] == 0x0F)))
     }
 
-    /// Selects the tag of a write request, writes, answers. Only the
-    /// errors of the device are returned: a bad request or tag answers false.
-    /// Writes a tag; the tag if it was written (it is still on the nose).
+    /// Selects the tag of a write request, writes, answers; the tag if it
+    /// was written (it is still on the nose). A pause while the tag is
+    /// looked for: the field off until its end, then the tag looked for
+    /// again; the blocks themselves are written without a pause. Only the
+    /// errors of the device are returned: a bad request or tag answers
+    /// false.
     fn write(&mut self, request: WriteRequest) -> Result<Option<Tag>> {
         if !valid_uid_length(request.kind, request.id.len()) {
             tracing::error!(
@@ -746,6 +895,11 @@ impl Fsm {
             if request.done.is_closed() {
                 tracing::info!("NFC: write abandoned (tag not found in time)");
                 return Ok(None);
+            }
+            if self.inbox.paused {
+                self.wait_resumed()?;
+                self.send(SELECT_TAG, &payload)?;
+                continue;
             }
             match self.message(TICK)? {
                 Some((SELECTED_TAG, payload)) => match parse_tag(&payload) {
@@ -772,14 +926,15 @@ impl Fsm {
         Ok(written.then_some(selected))
     }
 
-    /// ST25TB: blocks from 7 (each write is unanswered), then a read of the
-    /// system block to check the tag is still there.
+    /// ST25TB: blocks from the first data block (each write is
+    /// unanswered), then a read of the system block to check the tag is
+    /// still there.
     fn write_st25tb(&mut self, data: &[u8]) -> Result<bool> {
-        if data.len() > 36 || !data.len().is_multiple_of(4) {
-            tracing::error!(length = data.len(), "NFC: too much data for a ST25TB tag");
+        if !st25tb::fits(data) {
+            tracing::error!(length = data.len(), "NFC: data do not fit an ST25TB tag");
             return Ok(false);
         }
-        for (block, bytes) in (7u8..).zip(data.chunks(4)) {
+        for (block, bytes) in (st25tb::FIRST_DATA_BLOCK..).zip(data.chunks(st25tb::BLOCK_LENGTH)) {
             let mut frame = vec![0x09, block];
             frame.extend_from_slice(bytes);
             match self.transceive(&frame, 7000, TX_ONLY)? {
@@ -788,7 +943,7 @@ impl Fsm {
             }
         }
         Ok(self
-            .transceive(&[0x08, 255], 302, 0)?
+            .transceive(&[0x08, st25tb::SYSTEM_BLOCK], 302, 0)?
             .is_some_and(|answer| answer.count == 6))
     }
 
@@ -895,9 +1050,7 @@ mod tests {
             let (events, reported) = tokio::sync::mpsc::unbounded_channel();
             let mut fsm = Fsm {
                 output: File::from(OwnedFd::from(ours)),
-                inputs: receiver,
-                writes: VecDeque::new(),
-                paused: false,
+                inbox: Inbox::new(receiver),
                 idle: true,
                 events,
             };
@@ -995,7 +1148,7 @@ mod tests {
     }
 
     /// pynab #389: a written tag is not reported as a new tag (the sleep
-    /// tag put the rabbit to sleep while it was written); the reader waits
+    /// tag sent the rabbit to sleep while it was written); the reader waits
     /// for its removal, as after a read.
     #[test]
     fn tag_ecrit_n_est_pas_redecouvert() -> Result<()> {
@@ -1116,6 +1269,118 @@ mod tests {
         Ok(())
     }
 
+    /// A pause while a tag is read: the read given up before the next
+    /// frame, nothing reported, the field off until the end of the pause,
+    /// then the discovery again.
+    #[test]
+    fn pause_pendant_la_lecture_n_allume_pas_le_champ() -> Result<()> {
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        device.answer(SELECTED_TAG, &[17, 1, 2, 3, 4, 5, 0x1B, 2, 0xD0])?;
+        assert_eq!(device.request()?, TRANSCEIVE_FRAME_REQUEST);
+        let paused = device.reader().pause();
+        device.answer(
+            TRANSCEIVE_FRAME_RESPONSE,
+            &[6, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF],
+        )?;
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        assert!(device.silent(TICK * 3)?, "the field off while paused");
+        assert!(device.events.try_recv().is_err(), "nothing reported");
+        drop(paused);
+        let (kind, payload) = device.request_with_payload()?;
+        assert_eq!(kind, DISCOVER_MODE_REQUEST);
+        assert_eq!(payload.get(..8), Some(&ALL_PROTOCOLS.to_le_bytes()[..]));
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// A pause while the tag to write is looked for: the field off until
+    /// its end, then the tag looked for again.
+    #[test]
+    fn pause_pendant_l_ecriture_coupe_le_champ() -> Result<()> {
+        let mut device = Device::start()?;
+        assert_eq!(device.request()?, DISCOVER_MODE_REQUEST);
+        let written = device.write(TYPE_T2T, vec![4, 1, 2, 3, 4, 5, 6])?;
+        assert_eq!(device.request()?, SELECT_TAG);
+        let paused = device.reader().pause();
+        assert_eq!(device.request()?, IDLE_MODE_REQUEST);
+        device.answer(IDLE_MODE_ACKNOWLEDGE, &[])?;
+        assert!(device.silent(TICK * 3)?, "the field off while paused");
+        drop(paused);
+        assert_eq!(device.request()?, SELECT_TAG);
+        device.answer(SELECTED_TAG, &[2, 0x44])?;
+        assert_eq!(written.blocking_recv(), Ok(false));
+        assert!(device.close());
+        Ok(())
+    }
+
+    /// Beyond MAX_PENDING_WRITES, a write request is answered false at
+    /// once.
+    #[test]
+    fn file_d_ecritures_bornee() -> Result<()> {
+        let (inputs, receiver) = mpsc::channel();
+        let mut inbox = Inbox::new(receiver);
+        let mut answers = Vec::new();
+        for _ in 0..=MAX_PENDING_WRITES {
+            let (done, written) = oneshot::channel();
+            inputs.send(Input::Write(WriteRequest {
+                kind: TYPE_ST25TB,
+                id: vec![0; 8],
+                data: TagData::encode(0, 12, None),
+                done,
+            }))?;
+            answers.push(written);
+        }
+        assert_eq!(inbox.message(Duration::ZERO)?, None);
+        assert_eq!(inbox.writes.len(), MAX_PENDING_WRITES);
+        let refused = answers.pop().map(|mut answer| answer.try_recv());
+        assert_eq!(refused, Some(Ok(false)));
+        assert!(answers.iter_mut().all(|answer| answer.try_recv().is_err()));
+        Ok(())
+    }
+
+    /// A device gone (ENODEV once the driver is unbound) or closed: the
+    /// thread that reads it says so once and ends, without reading again.
+    #[test]
+    fn appareil_perdu_arrete_la_lecture() -> Result<()> {
+        struct Gone {
+            reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+            error: Option<i32>,
+        }
+        impl Read for Gone {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                self.reads
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                match self.error {
+                    Some(code) => Err(std::io::Error::from_raw_os_error(code)),
+                    None => Ok(0),
+                }
+            }
+        }
+        const ENODEV: i32 = 19;
+        for error in [Some(ENODEV), None] {
+            for reader in ["nfc", "rfid"] {
+                let reads = std::sync::Arc::default();
+                let device = Gone {
+                    reads: std::sync::Arc::clone(&reads),
+                    error,
+                };
+                let (inputs, receiver) = mpsc::channel();
+                let thread = if reader == "nfc" {
+                    spawn_input(reader, device, inputs, read_message)?
+                } else {
+                    spawn_input(reader, device, inputs, cr14::read_message)?
+                };
+                assert!(thread.join().is_ok());
+                assert!(matches!(receiver.try_recv(), Ok(Input::Closed)));
+                assert!(receiver.try_recv().is_err(), "the thread has ended");
+                assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn tag_illisible_relance_la_decouverte() -> Result<()> {
         let mut device = Device::start()?;
@@ -1151,7 +1416,7 @@ mod tests {
     #[test]
     fn st25tb_nabaztag_data() {
         let mut data = vec![7, 3, b'b', b'N', b'1', 0xFF, 0xFF, 0xFF];
-        data.resize(36, 0xFF);
+        data.resize(st25tb::MAX_DATA_LENGTH, 0xFF);
         data.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]); // system block: unlocked
         let (decoded, flags) = decode_st25tb(&data);
         assert_eq!(flags, FORMATTED);
@@ -1159,7 +1424,7 @@ mod tests {
             decoded.map(|d| (d.app, d.picture, d.text())),
             Some((7, 3, "1".to_owned()))
         );
-        let mut blank = vec![0xFF; 36];
+        let mut blank = vec![0xFF; st25tb::MAX_DATA_LENGTH];
         blank.extend_from_slice(&[0, 0, 0, 0]); // locked
         assert_eq!(decode_st25tb(&blank), (None, CLEAR | READONLY));
         blank[5] = 0x42;

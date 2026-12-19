@@ -19,7 +19,8 @@ binaires posés un à un) sont dans [Déployer à la main](deployer-a-la-main.md
    ([compilation.md](../compilation.md)), en français et en anglais.
 2. **Les notes de version** : les écrire dans [docs/versions.md](../versions.md) et
    [docs/en/versions.md](../en/versions.md), alignées.
-3. **La batterie complète** passe : `nabz-rs/batterie.sh` (voir [La batterie](batterie.md)).
+3. **La batterie** passe, une fois, sur la version finale : `nabz-rs/batterie.sh` si la version
+   publie une image, sinon `nabz-rs/batterie.sh --sans-image` (voir [La batterie](batterie.md)).
 4. **L'étiquette** `vX.Y.Z` poussée sur le dépôt public : `github-release.yml` crée la release
    en brouillon, sans corps (voir [Signature des versions](#signature-des-versions)). Y mettre les
    notes : `gh release edit vX.Y.Z --notes-file …`, jamais un corps vide.
@@ -118,7 +119,8 @@ DietPi vide chaque heure ; ouvert en ajout), terminé par « Échec à l'étape 
 Au démarrage (sans les dépendances par défaut, qui faisaient un cycle d'ordre avec `nabweb.socket` ;
 voir `test-systemd.sh`), avant nginx, les services (nabz-wifi compris), leurs sockets et
 NabBlockly : recrée `/var/log/nginx` (RAMlog de DietPi) et remet la sauvegarde d'une mise à jour
-interrompue. Remplace `nabweb-boot.service`.
+interrompue, puis défait ou finit une mise à jour du système coupée (`nabz-systeme reprendre`).
+Remplace `nabweb-boot.service`.
 
 ### `signer-version.sh vX.Y.Z`
 
@@ -179,7 +181,43 @@ Sous Debian 13 Trixie, le crochet du noyau (`/etc/kernel/postinst.d` et `header_
 depuis `/opt/nabz/share/nabz-pilotes` par `installer-paquet.sh`) qui recompile les pilotes de la
 carte TagTagTag pour chaque noyau installé par apt, et la liste de ces pilotes, chacun épinglé par
 commit (lue aussi par `install.sh` et la fabrication de l'image). `--strict` : code ≠ 0 au moindre
-échec (`install.sh`).
+échec (`install.sh`). `--aligner` (mise à jour de nabz, `install.sh`) ne recompile que pour le noyau
+en service et le plus récent de chaque variante (`sort -V`), celui que le Pi démarrera.
+`--strict VERSION` compile aussi pour un noyau dont seuls les en-têtes sont installés (pas encore
+l'image : `nabz-systeme`), et pose alors le lien `/lib/modules/VERSION/build`. Le crochet de
+l'image ne recompile pas si la marque de ce noyau a les commits de `pilotes.txt` et est plus
+récente que ses en-têtes.
+
+### `nabz-systeme`, `noyaux.txt`, `nabweb-systeme.service`
+
+La mise à jour du système du lapin (le noyau), sous Debian 13 Trixie ; tout est dans l'en-tête de
+`paquet/nabz-systeme`, et le parcours dans [Les mises à jour](../mise-a-jour.md#la-mise-à-jour-du-système-du-lapin).
+
+- **Blocage** : `nabz-systeme bloquer` (lancé par `installer-paquet.sh`, donc à chaque
+  installation et mise à jour de nabz, et par l'image avant son premier démarrage) met en
+  `apt-mark hold` les métapaquets `linux-image-rpi-*` et `linux-headers-rpi-*` installés. Jamais
+  de retour en arrière : un noyau déjà en avance reste où il est.
+- **`noyaux.txt`** (posé dans `/opt/nabz/share/nabz-pilotes`) : les séries validées (`6.18`).
+  Un correctif d'une série de la liste est proposé ; une autre série attend une version de nabz.
+- **Disponibilité** : le crochet d'apt `/etc/apt/apt.conf.d/80nabz-systeme`
+  (`paquet/apt-nabz-systeme.conf`) lance `nabz-systeme noter` après chaque `apt-get update` ;
+  `nabz-systeme verifier` (sans root, sans apt) le compare au noyau installé et à celui en
+  service, à chaque affichage de la page Système.
+- **Installation** : `nabweb-systeme.service` (règle sudo de mots fixes, sans argument) lance
+  `nabz-systeme installer` : tout télécharger, les en-têtes seuls, `nabz-pilotes --strict`, puis
+  seulement l'image (blocage levé puis reposé). Même verrou que `nabz-upgrade`
+  (`/run/nabz-upgrade.lock`, code 75). Un témoin (`/var/lib/nabz/systeme-en-cours`) permet la
+  reprise au démarrage ; l'échec est noté dans `/var/lib/nabz/nabz-systeme-echec`, lu par la page
+  (`nabweb-rs/src/pages/system_update.rs`).
+
+### `nabz-netplan`
+
+Posé par `installer-paquet.sh` à la place de `/usr/sbin/netplan`, détourné par `dpkg-divert` vers
+`/usr/sbin/netplan.debian` (les mises à jour de netplan.io y vont) : `netplan generate` sans aucun
+fichier `.yaml` rend 0 tout de suite (le NetworkManager de Raspberry Pi le lance à chaque
+démarrage) ; tout le reste passe au vrai. Repris si le détournement est déjà là, fini après une
+coupure, retiré si netplan.io est désinstallé ; un détournement ou un fichier d'un autre n'est
+jamais touché. Voir [Démarrage](../demarrage.md).
 
 ### `nabz-cle-secrete`
 
@@ -219,6 +257,28 @@ toute étiquette qui n'est pas `X.Y.Z` ou `vX.Y.Z`.
 
 Les migrations du schéma ne reviennent pas en arrière : une version doit garder un schéma
 lisible par la précédente (voir `nabweb-rs/README.md`, « Schéma de la base »).
+
+## Valider une série de noyaux
+
+Une nouvelle série de noyaux (7.1 après 6.18, par exemple) n'arrive sur les lapins que par une
+version de nabz. **On n'ajoute une série à `paquet/noyaux.txt` qu'après que la CI l'a compilée et
+qu'un lapin l'a essayée.**
+
+1. **La CI** : `paquet/test-pilotes-noyaux.sh` (et `github-pilotes-noyaux.yml`, chaque semaine)
+   compile les quatre pilotes de `pilotes.txt` pour la branche `rpi-<série>.y` de chaque série de
+   `noyaux.txt`, et pour les deux branches les plus récentes de Raspberry Pi : une nouvelle série
+   y est donc déjà essayée avant d'être ajoutée. Pour en essayer une à la main :
+   `paquet/test-pilotes-noyaux.sh rpi-7.1.y`.
+2. **Un lapin** : sur un lapin d'essai, lever le blocage à la main (`apt-mark unhold
+   linux-image-rpi-v6 linux-headers-rpi-v6`), installer le noyau de la nouvelle série, vérifier
+   que `nabz-pilotes` a compilé (`/var/lib/nabz/pilotes/<noyau>`), redémarrer, puis essayer le
+   son, les oreilles et un tag. Remettre le blocage : `/opt/nabz/bin/nabz-systeme bloquer`.
+3. **La version** : ajouter la série à `noyaux.txt` (une ligne), la noter dans
+   [versions.md](../versions.md) et [en/versions.md](../en/versions.md), et publier. Les lapins de
+   cette version proposent alors la nouvelle série.
+
+Une série n'est retirée de la liste que si ses pilotes ne compilent plus ; les lapins déjà passés
+n'en reviennent pas.
 
 ## nabz-bt et la mise à jour
 

@@ -72,8 +72,12 @@
 # clair, et ne réannonce pas cette version comme nouvelle (« Réessayer ») tant que le lapin ne
 # l'a pas. Une mise à jour réussie retire le fichier. Un échec aux étapes 1 et 2 (pas
 # d'Internet, téléchargement coupé) n'est pas noté : la version reste annoncée.
-# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Système (section Mise à jour) : sa dernière ligne
-# est l'étape en cours (« texte - n/7 »), ou, après un échec, « Échec à l'étape n : texte ». Pas
+# Le journal (/var/lib/nabz/nabz-upgrade.log) est lu par la page Système (section Mise à jour) :
+# sa dernière ligne d'étape, « [n/7 code] texte », est l'étape en cours ; après un échec, la
+# dernière ligne est « Échec à l'étape n : texte ». La page traduit l'étape d'après son code
+# (recherche, telechargement, verification, sauvegarde, installation, redemarrage, pilotes,
+# fini, retour : liste de STEPS dans nabweb-rs/src/pages/upgrade.rs), jamais d'après le texte,
+# qui n'est là que pour qui lit le journal : un code ajouté ici est à ajouter là-bas. Pas
 # dans /var/log : le RAMlog de DietPi le vide chaque heure et à l'arrêt, alors qu'il sert après
 # une coupure. Ouvert en ajout : un fichier vidé pendant l'écriture ne se remplit pas d'octets
 # nuls.
@@ -130,7 +134,7 @@ WIFI=nabz-wifi.service
 # ajoutés par l'archive (voir retirer()).
 PREFIXES="/opt/nabz/ /etc/systemd/system/ /lib/systemd/system-shutdown/ /etc/nginx/
 /etc/sudoers.d/ /etc/tmpfiles.d/ /usr/local/sbin/"
-FICHIERS="/etc/nabz-wifi.conf"
+FICHIERS="/etc/nabz-wifi.conf /etc/apt/apt.conf.d/80nabz-systeme"
 ETAPE=0
 ETAPE_TEXTE="Début"
 travail=""
@@ -246,9 +250,16 @@ verifier() {
   fi
 }
 
+# La ligne d'une étape dans le journal : annoncer NUMÉRO CODE TEXTE (voir l'en-tête : le code
+# est ce que la page lit).
+annoncer() {
+  echo "[$1/$ETAPES $2] $3"
+}
+
+# Passe à une étape (etape NUMÉRO CODE TEXTE) : celle que dit un échec.
 etape() {
-  ETAPE=$1 ETAPE_TEXTE=$2
-  echo "$ETAPE_TEXTE - $ETAPE/$ETAPES"
+  ETAPE=$1 ETAPE_TEXTE=$3
+  annoncer "$@"
 }
 
 # Une seule mise à jour (ou reprise) à la fois : verrou tenu jusqu'à la fin du script. Tenu par
@@ -698,7 +709,7 @@ installer() {
   echo "Mise à jour de nabz, $(date '+%Y-%m-%d %H:%M:%S')"
   reprendre redemarrer
 
-  etape 1 "Recherche de la dernière version"
+  etape 1 recherche "Recherche de la dernière version"
   installee=$(version_installee)
   derniere_version
   echo "installée : $installee, publiée : $DISPONIBLE"
@@ -719,7 +730,7 @@ installer() {
     return 1
   }
 
-  etape 2 "Téléchargement de la version $DISPONIBLE"
+  etape 2 telechargement "Téléchargement de la version $DISPONIBLE"
   mkdir -p "$RACINE/var/tmp"
   travail=$(mktemp -d "$RACINE/var/tmp/nabz-upgrade.XXXXXX")
   archive=nabz-$DISPONIBLE-armv6.tar.gz
@@ -727,7 +738,7 @@ installer() {
   curl_https --max-time 60 -o "$travail/SHA256SUMS.sig" "$URL_SIGNATURE"
   curl_https --max-time 900 -o "$travail/$archive" "$URL_ARCHIVE"
 
-  etape 3 "Vérification de la signature et des sommes"
+  etape 3 verification "Vérification de la signature et des sommes"
   DEMANDEE=$DISPONIBLE
   # Code 1 : signature fausse ; autre code (sous-commande inconnue de clap : 2 ; binaire
   # absent : 127) : le nabweb-rs installé ne sait pas vérifier. Jamais d'installation sans.
@@ -787,12 +798,12 @@ installer() {
     return 1
   fi
 
-  etape 4 "Sauvegarde de la version $installee"
+  etape 4 sauvegarde "Sauvegarde de la version $installee"
   sauvegarde=$SAUVEGARDES/nabz-$installee
   sauvegarder "$paquet" "$sauvegarde"
   echo "sauvegarde dans $sauvegarde"
 
-  etape 5 "Installation de la version $DISPONIBLE"
+  etape 5 installation "Installation de la version $DISPONIBLE"
   verrouiller_applis
   # Témoin écrit (et sur disque) avant la première copie : une coupure ensuite sera défaite.
   mkdir -p "$(dirname "$TEMOIN")"
@@ -801,7 +812,7 @@ installer() {
   mv -f "$TEMOIN.nouveau" "$TEMOIN"
   sync
   if "$paquet/installer-paquet.sh" "$paquet" && "$RACINE/opt/nabz/bin/nabweb-rs" migrate; then
-    etape 6 "Redémarrage des services"
+    etape 6 redemarrage "Redémarrage des services"
     wifi_active || echo "nabz-wifi non activé (comitup en place) : fichiers posés, pas de" \
       "bascule (à la main : /opt/nabz/share/nabz-wifi/bascule.sh activer)"
     if redemarrer && services_sains; then
@@ -814,13 +825,14 @@ installer() {
       ls -1dt "$SAUVEGARDES"/nabz-* 2>/dev/null | tail -n +3 | while read -r vieille; do
         rm -rf "$vieille"
       done
-      etape 7 "Mise à jour presque finie : préparation du son (jusqu'à 30 minutes), ne débranchez pas"
+      etape 7 pilotes "Presque fini : le lapin reconstruit ses pilotes (son, oreilles, lecteur de tags), jusqu'à 30 minutes, ne le débranchez pas"
       pilotes_aligner
-      etape 7 "Version $DISPONIBLE installée"
+      etape 7 fini "Version $DISPONIBLE installée"
       return 0
     fi
   fi
-  echo "retour à la version $installee"
+  # Annoncé sans changer d'étape : l'échec dira celle qui a échoué.
+  annoncer "$ETAPE" retour "Retour à la version $installee"
   restaurer "$sauvegarde"
   retirer_temoin
   pilotes_aligner

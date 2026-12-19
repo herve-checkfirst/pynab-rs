@@ -672,6 +672,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn song_asked_for_the_chat() {
+        let mut bot = paired();
+        bot.handle(&text(42, "/morceau")).await;
+        bot.handle(&button(42, "cmd:morceau")).await;
+        assert_eq!(bot.world.songs, ["telegram:42", "telegram:42"]);
+        assert!(bot.telegram.replies[0].starts_with("J'écoute pendant 10 secondes"));
+    }
+
+    #[tokio::test]
     async fn dance_and_taichi_with_saved_choreographies() -> anyhow::Result<()> {
         let mut bot = paired();
         // Nothing saved.

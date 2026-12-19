@@ -21,6 +21,10 @@
 //! Microphone check (micro.rs, for the "Micro" page of nabweb-rs): a
 //! mic_test packet records a take while idle (state "recording"), measures
 //! it and answers the levels; mic_apply and mic_restore keep a setting.
+//!
+//! Song recognition (signature.rs, for nabz): a song_signature packet
+//! records 10 s while idle (state "recording") and answers the signature
+//! of the sound in Shazam's format, never the sound.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -49,6 +53,9 @@ const INIT_EAR_POSITION: u8 = 0;
 /// Wait after an ear moved by hand, in case it keeps moving.
 const EAR_MOVEMENT_TIMEOUT: Duration = Duration::from_millis(500);
 const DEFAULT_RFID_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest wait for the tag of a rfid_write packet (a longer timeout slot
+/// is shortened to it): the nose stays red, and the writes queue meanwhile.
+const MAX_RFID_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest packet line (the services send a few kilobytes at most).
 const MAX_LINE: usize = 1 << 20;
 /// Lines waiting to be written to a service, at most.
@@ -338,7 +345,9 @@ impl RfidWrite {
             .get("timeout")
             .and_then(Value::as_f64)
             .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
-            .unwrap_or(DEFAULT_RFID_TIMEOUT);
+            .map_or(DEFAULT_RFID_TIMEOUT, |timeout| {
+                timeout.min(MAX_RFID_TIMEOUT)
+            });
         Ok(RfidWrite {
             kind,
             uid_text,
@@ -357,6 +366,15 @@ struct Playing {
     request_id: Option<Value>,
     cancelable: bool,
     cancel: CancellationToken,
+}
+
+/// Whether a click on the head would stop what the rabbit plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClickStops {
+    Yes,
+    NothingPlaying,
+    /// Not cancelable, or the button goes to an interactive service.
+    No,
 }
 
 /// The service in interactive mode.
@@ -411,7 +429,7 @@ impl Model {
         if cards.contains("tagtagtagsound") {
             let name = if nfc {
                 "2022_NFC"
-            } else if std::path::Path::new("/dev/rfid0").exists() {
+            } else if std::path::Path::new(nfc::RFID_DEVICE).exists() {
                 "2019_TAGTAG"
             } else {
                 "2019_TAG"
@@ -953,6 +971,7 @@ impl Nabd {
             "command" => self.process_perform("sequence", packet, connection).await,
             "message" => self.process_perform("body", packet, connection).await,
             "cancel" => self.process_cancel(&packet, connection),
+            "stop" => self.process_stop(&packet, connection),
             "wakeup" => {
                 self.respond(Some(&packet), status("ok"), connection);
                 if self.state() == State::Asleep {
@@ -1007,6 +1026,11 @@ impl Nabd {
                     tokio::spawn(async move { nabd.do_mic_test(&packet, &test, connection).await });
                 }
             },
+            "song_signature" => {
+                // In a task: the connection keeps being read.
+                let nabd = Arc::clone(self);
+                tokio::spawn(async move { nabd.do_song_signature(&packet, connection).await });
+            }
             "mic_apply" => match MicApply::parse(&packet) {
                 Err(message) => self.respond(Some(&packet), malformed(&message), connection),
                 Ok(_) if self.microphone_in_use() => {
@@ -1370,28 +1394,45 @@ impl Nabd {
 
     // ---- Hardware events.
 
+    /// What a click on the head does to the command playing: stops it if
+    /// it is cancelable and no interactive service takes the button.
+    fn click_stops(&self) -> ClickStops {
+        let shared = self.shared();
+        let interactive_button = shared
+            .interactive
+            .as_ref()
+            .is_some_and(|interactive| interactive.events.iter().any(|e| e == "button"));
+        match &shared.playing {
+            None => ClickStops::NothingPlaying,
+            Some(playing) if playing.cancelable && !interactive_button => ClickStops::Yes,
+            Some(_) => ClickStops::No,
+        }
+    }
+
+    /// nabz: `stop`, the Stop button of the Rabbit page. Does what a click
+    /// on the head does while the rabbit plays (see [`Nabd::button_event`]),
+    /// abort sound included, but nothing else: no button event for the
+    /// services when nothing is stopped.
+    fn process_stop(&self, packet: &Packet, connection: ConnectionId) {
+        let response = match self.click_stops() {
+            ClickStops::Yes => {
+                self.cancel_playing(true);
+                status("ok")
+            }
+            ClickStops::NothingPlaying => error("NotPlaying", "Nothing is playing"),
+            ClickStops::No => error("NotCancelable", "Playing command is not cancelable"),
+        };
+        self.respond(Some(packet), response, connection);
+    }
+
     pub fn button_event(self: &Arc<Self>, event: &str) {
         if self.voice_button(event) {
             return;
         }
-        let (no_interactive_button, cancelable) = {
-            let shared = self.shared();
-            let interactive_button = shared
-                .interactive
-                .as_ref()
-                .is_some_and(|interactive| interactive.events.iter().any(|e| e == "button"));
-            (
-                !interactive_button,
-                shared
-                    .playing
-                    .as_ref()
-                    .is_some_and(|playing| playing.cancelable),
-            )
-        };
         if event == "triple_click" {
             let nabd = Arc::clone(self);
             tokio::spawn(async move { nabd.shutdown(false).await });
-        } else if event == "click" && no_interactive_button && cancelable {
+        } else if event == "click" && self.click_stops() == ClickStops::Yes {
             self.cancel_playing(true);
         } else {
             self.broadcast(
@@ -1569,7 +1610,7 @@ impl Nabd {
         shared.state == State::Recording || shared.listening.is_some()
     }
 
-    /// The field of the NFC reader off until the guard is dropped (an
+    /// The field of the tag reader off until the guard is dropped (an
     /// error included; a panic aborts nabd-rs in release, and its reader
     /// with it): it disturbs the left microphone (pynab #413). None without
     /// a reader.
@@ -1579,7 +1620,7 @@ impl Nabd {
 
     /// A take of the microphone check, only while idle (state "recording"
     /// meanwhile, as for a voice command): purple nose, listen.mp3, the
-    /// take (the NFC reader paused), its levels in the answer. Back to idle before the answer, so
+    /// take (the tag reader paused), its levels in the answer. Back to idle before the answer, so
     /// that the next take finds the rabbit idle.
     async fn do_mic_test(
         self: &Arc<Self>,
@@ -1640,6 +1681,90 @@ impl Nabd {
             }
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "microphone take failed");
+                mic_error(&error)
+            }
+        };
+        self.respond(Some(packet), answer, connection);
+    }
+
+    /// The signature of the sound around the rabbit, for the song
+    /// recognition of nabz: only while idle and nothing waits (state
+    /// "recording" meanwhile, as for a voice command): purple nose,
+    /// listen.mp3, `SONG_SECONDS` recorded (the NFC reader paused), then
+    /// acquired.mp3 while the signature is computed, off the runtime. Back
+    /// to idle before the answer. The sound itself never leaves nabd-rs.
+    async fn do_song_signature(self: &Arc<Self>, packet: &Packet, connection: ConnectionId) {
+        let refuse = |state: State, reason: Option<&str>| {
+            self.respond(Some(packet), busy(state, reason), connection);
+        };
+        // At once while the worker plays (it holds the idle lock).
+        let state = self.state();
+        if state != State::Idle {
+            return refuse(state, None);
+        }
+        {
+            // Under the idle lock: the worker may have started a packet.
+            let _idle = self.idle_lock.lock().await;
+            let mut shared = self.shared();
+            if shared.state != State::Idle || shared.listening.is_some() {
+                let state = shared.state;
+                drop(shared);
+                return refuse(state, None);
+            }
+            if !shared.queue.is_empty() {
+                drop(shared);
+                return refuse(State::Idle, Some("packets waiting"));
+            }
+            shared.state = State::Recording;
+            drop(shared);
+            self.broadcast_state();
+        }
+        // Ends the info animations (the worker waits while recording).
+        self.wake.notify_one();
+        let nfc_paused = self.pause_nfc();
+        self.hw
+            .leds
+            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        let signal = self.hw.play_resources(&["asr/listen.mp3"], None);
+        if tokio::time::timeout(micro::SIGNAL_LIMIT, signal)
+            .await
+            .is_err()
+        {
+            tracing::warn!("start sound of the song take cut");
+            self.hw.sound.stop();
+        }
+        let wait = std::time::Duration::from_secs(micro::SONG_SECONDS.into()) + micro::SIGNAL_LIMIT;
+        let recorded = tokio::time::timeout(wait, self.micro.record_mono(micro::SONG_SECONDS))
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the recording does not end")));
+        drop(nfc_paused);
+        let started = std::time::Instant::now();
+        let computed = async {
+            let samples = recorded?;
+            let signature =
+                tokio::task::spawn_blocking(move || crate::signature::generate(&samples)).await?;
+            anyhow::Ok(signature)
+        };
+        let (computed, ()) = tokio::join!(
+            computed,
+            self.hw.play_resources(&["asr/acquired.mp3"], None)
+        );
+        self.transition_to(State::Idle).await;
+        let answer = match computed {
+            Ok(signature) => {
+                tracing::info!(
+                    peaks = signature.peak_count(),
+                    computed_ms = started.elapsed().as_millis(),
+                    "song signature"
+                );
+                let mut answer = status("ok");
+                answer.insert("signature".to_owned(), json!(signature.uri()));
+                answer.insert("samplems".to_owned(), json!(signature.milliseconds()));
+                answer.insert("peaks".to_owned(), json!(signature.peak_count()));
+                answer
+            }
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "song take failed");
                 mic_error(&error)
             }
         };
@@ -2287,6 +2412,68 @@ mod tests {
         Ok(())
     }
 
+    /// nabz: `stop` (the Stop button of the Rabbit page) stops the command
+    /// playing as a click on the head does; nothing playing, or a command
+    /// that a click does not stop, it says so and changes nothing.
+    #[tokio::test]
+    async fn stop_comme_un_clic() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "stop", "request_id": "s"}))
+            .await?;
+        let answer = service.response("s").await?;
+        assert_eq!(answer["status"], "error", "{answer}");
+        assert_eq!(answer["class"], "NotPlaying", "{answer}");
+        service.play_long("radio").await?;
+        assert_eq!(service.state().await?, "playing");
+        service
+            .send(json!({"type": "stop", "request_id": "s"}))
+            .await?;
+        assert_eq!(service.response("s").await?["status"], "ok");
+        assert_eq!(service.response("radio").await?["status"], "canceled");
+        // Not cancelable: left playing, as by a click. (The state packets,
+        // idle then playing, come in any order with the answers.)
+        service
+            .send(json!({
+                "type": "command",
+                "request_id": "carillon",
+                "cancelable": false,
+                "sequence": [{"choreography": LONG_CHOREOGRAPHY}],
+            }))
+            .await?;
+        service
+            .wait_for(|packet| packet["type"] == "state" && packet["state"] == "playing")
+            .await?;
+        service
+            .send(json!({"type": "stop", "request_id": "s"}))
+            .await?;
+        let answer = service.response("s").await?;
+        assert_eq!(answer["class"], "NotCancelable", "{answer}");
+        assert_eq!(daemon.nabd.state(), State::Playing);
+        Ok(())
+    }
+
+    /// An interactive service that takes the button gets the click, so
+    /// `stop` leaves its command alone.
+    #[tokio::test]
+    async fn stop_laisse_le_bouton_au_service_interactif() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "mode", "mode": "interactive", "events": ["button"], "request_id": "m"}))
+            .await?;
+        assert_eq!(service.response("m").await?["status"], "ok");
+        service.play_long("livre").await?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        service
+            .send(json!({"type": "stop", "request_id": "s"}))
+            .await?;
+        let answer = service.response("s").await?;
+        assert_eq!(answer["class"], "NotCancelable", "{answer}");
+        Ok(())
+    }
+
     #[tokio::test]
     async fn annulation_interactive_repond_canceled() -> Result<()> {
         let daemon = Daemon::start().await?;
@@ -2708,6 +2895,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn signature_du_morceau_au_repos() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "song_signature", "request_id": "s"}))
+            .await?;
+        assert_eq!(service.state().await?, "recording");
+        let packets = packets_until(&mut service, |packet| packet["request_id"] == "s").await?;
+        let answer = packets.last().context("no answer")?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        // The fake microphone: 64 000 bytes of silence, 16 000 frames, 1 s.
+        assert_eq!(answer["samplems"], 1000);
+        assert_eq!(answer["peaks"], 0);
+        let uri = answer["signature"].as_str().context("no signature")?;
+        assert!(uri.starts_with(crate::signature::URI_PREFIX), "{uri}");
+        assert!(
+            packets
+                .iter()
+                .any(|packet| packet["type"] == "state" && packet["state"] == "idle")
+        );
+        assert_eq!(daemon.nabd.state(), State::Idle);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn signature_du_morceau_refusee_hors_repos() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service.play_long("long").await?;
+        assert_eq!(service.state().await?, "playing");
+        service
+            .send(json!({"type": "song_signature", "request_id": "s"}))
+            .await?;
+        let answer = service.response("s").await?;
+        assert_eq!(answer["class"], "StateError");
+        assert_eq!(answer["state"], "playing");
+        assert_eq!(daemon.nabd.state(), State::Playing);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn reglage_du_micro() -> Result<()> {
         let daemon = Daemon::start().await?;
         let mut page = Service::connect(&daemon).await?;
@@ -3044,6 +3272,12 @@ mod tests {
         assert_eq!(
             rfid_write(t2t.clone()).map(|write| write.timeout),
             Ok(DEFAULT_RFID_TIMEOUT)
+        );
+        let mut patient = t2t.clone();
+        patient["timeout"] = json!(3600);
+        assert_eq!(
+            rfid_write(patient).map(|write| write.timeout),
+            Ok(MAX_RFID_TIMEOUT)
         );
         let mut long = t2t.clone();
         long["data"] = json!("x".repeat(33));

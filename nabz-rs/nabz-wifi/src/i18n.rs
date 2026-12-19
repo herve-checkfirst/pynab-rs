@@ -1,5 +1,6 @@
 //! The texts of the portal, in French and English, chosen by
-//! `Accept-Language` (French without it: the rabbit's language).
+//! `Accept-Language` (English when the browser asks for neither, or sends no
+//! header).
 
 use crate::network::{Failure, PskError};
 
@@ -11,7 +12,8 @@ pub enum Lang {
 
 impl Lang {
     /// The preferred of French and English in an `Accept-Language` header
-    /// (`fr-FR,fr;q=0.9,en;q=0.8`): highest quality, then first listed.
+    /// (`fr-FR,fr;q=0.9,en;q=0.8`): highest quality, then first listed;
+    /// English if the header names neither (`de-DE`) or is missing.
     pub fn choose(header: Option<&str>) -> Lang {
         let mut best: Option<(Lang, f32)> = None;
         for item in header.unwrap_or_default().split(',') {
@@ -31,7 +33,7 @@ impl Lang {
                 best = Some((lang, quality));
             }
         }
-        best.map_or(Lang::French, |(lang, _)| lang)
+        best.map_or(Lang::English, |(lang, _)| lang)
     }
 
     /// For `<html lang>`.
@@ -249,9 +251,17 @@ mod tests {
 
     #[test]
     fn languages() {
-        assert_eq!(Lang::choose(None), Lang::French);
-        assert_eq!(Lang::choose(Some("")), Lang::French);
-        assert_eq!(Lang::choose(Some("de-DE")), Lang::French);
+        // Neither French nor English: English.
+        assert_eq!(Lang::choose(None), Lang::English);
+        assert_eq!(Lang::choose(Some("")), Lang::English);
+        assert_eq!(Lang::choose(Some("de-DE")), Lang::English);
+        assert_eq!(Lang::choose(Some("de-DE,de;q=0.9,es;q=0.8")), Lang::English);
+        assert_eq!(Lang::choose(Some("*")), Lang::English);
+        assert_eq!(Lang::choose(Some("fr;q=0")), Lang::English);
+        // "fr" only as the primary subtag, not inside another one.
+        assert_eq!(Lang::choose(Some("frr,fy-NL")), Lang::English);
+        // French as soon as it is named, even after another language.
+        assert_eq!(Lang::choose(Some("de-DE,fr;q=0.5")), Lang::French);
         assert_eq!(Lang::choose(Some("en-US,en;q=0.9")), Lang::English);
         assert_eq!(Lang::choose(Some("fr-FR,fr;q=0.9,en;q=0.8")), Lang::French);
         assert_eq!(Lang::choose(Some("de,en;q=0.5,fr;q=0.7")), Lang::French);

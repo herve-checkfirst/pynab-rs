@@ -30,7 +30,7 @@ to 25 s: a frozen NetworkManager yields an error, not a hang.
    it dies, stopped when leaving the access point and with the service. No NetworkManager
    shared mode: version 1.30 needs `iptables` for it, and the rabbit only has `nft`. nginx is
    stopped and the **portal** takes port 80 on 10.41.0.1.
-4. **Portal** (French or English depending on the browser): the networks seen before the
+4. **Portal** (French or English depending on the browser; English for any other language): the networks seen before the
    access point opened, with their strength, a password, "Connect", and an entry for a hidden
    network. Phone detection URLs (Android `generate_204`, Apple `hotspot-detect.html`, Windows
    `connecttest.txt`...) and any other URL are redirected to the portal: the phone opens it on

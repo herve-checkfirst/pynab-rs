@@ -1,0 +1,17 @@
+# Mise à jour du système du lapin (le noyau), lancée par la page Système de nabweb-rs (section
+# Mise à jour), par sudo : règle « systemctl start --no-block nabweb-systeme.service » de
+# nabweb.sudoers. Hors de l'interface, sans aucun argument venu du navigateur : nabz-systeme
+# relit lui-même dans apt la version à installer (un correctif d'une série de noyaux.txt), fait
+# compiler les pilotes pour elle avant de rien installer, et ne laisse passer qu'une mise à jour
+# à la fois (le verrou de nabz-upgrade, /run/nabz-upgrade.lock). Journal :
+# /var/lib/nabz/nabz-systeme.log. En root : apt et dpkg. Posée par installer-paquet.sh.
+[Unit]
+Description=Nabaztag rabbit system update (nabz-systeme, from the web interface)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/bin/nabz-systeme installer
+TimeoutStartSec=2h

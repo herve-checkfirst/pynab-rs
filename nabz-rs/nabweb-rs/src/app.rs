@@ -29,7 +29,7 @@ use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
     home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, restore,
-    rfid, ssh, ssh_access, system, tags, telegram, upgrade, warren, weather,
+    rfid, songs, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -83,6 +83,9 @@ pub struct App {
     pub restores: tokio::sync::Mutex<()>,
     /// When the page last started a restoration (`/system-info/restore`).
     pub restore_start: upgrade::StartMark,
+    /// When the page last started an update of the system
+    /// (`/upgrade/system`).
+    pub system_start: upgrade::StartMark,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
@@ -106,6 +109,7 @@ impl App {
             backups: Arc::new(tokio::sync::Semaphore::new(1)),
             restores: tokio::sync::Mutex::new(()),
             restore_start: upgrade::StartMark::default(),
+            system_start: upgrade::StartMark::default(),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             settings,
@@ -253,6 +257,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/install/status", get(install_status))
         .route("/upgrade/checknow", post(upgrade::check_now))
         .route("/upgrade/now", get(upgrade::progress).post(upgrade::start))
+        .route(
+            "/upgrade/system",
+            get(system_update::progress).post(system_update::start),
+        )
         .route("/system-info/restore", post(restore::upload))
         .route("/system-info/restore/now", get(restore::progress))
         .route(
@@ -293,6 +301,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/logout", post(login::logout))
         .route("/nabz/state", get(nabz::state))
         .route("/nabz/sleep", post(nabz::sleep))
+        .route("/nabz/stop", post(nabz::stop))
         .route("/nabz/volume", get(nabz::volume).post(nabz::set_volume))
         .route("/nabz/tone", get(nabz::tone).post(nabz::set_tone))
         .route("/nabz/sounds", get(nabz::sounds))
@@ -314,6 +323,8 @@ pub fn router(app: Arc<App>) -> Router {
             "/nab8balld/rfid-data",
             get(eightball::rfid_data).post(eightball::rfid_serialize),
         )
+        // New in nabz: « What's this song? » (experimental).
+        .route("/nabsongd/settings", get(songs::settings).post(songs::save))
         .route(
             "/nabsurprised/settings",
             get(frequency::surprise_settings)
@@ -943,7 +954,8 @@ pub mod tests {
         DELETE FROM nabbirthdayd_config; DELETE FROM nabbirthdayd_birthday; \
         DELETE FROM nabmessagesd_config; DELETE FROM nabmessagesd_received; \
         DELETE FROM nabtelegramd_config; DELETE FROM nabtelegramd_account; \
-        DELETE FROM nabmastodond_config;";
+        DELETE FROM nabmastodond_config; \
+        DELETE FROM nabsongd_config; DELETE FROM nabsongd_song;";
 
     pub struct TestApp {
         pub app: Arc<App>,
@@ -969,6 +981,9 @@ pub mod tests {
                 upgrade_log: directory.path().join("nabz-upgrade.log"),
                 old_upgrade_log: directory.path().join("old-nabz-upgrade.log"),
                 upgrade_failure: directory.path().join("nabz-upgrade-echec"),
+                system_tool: directory.path().join("nabz-systeme"),
+                system_log: directory.path().join("nabz-systeme.log"),
+                system_failure: directory.path().join("nabz-systeme-echec"),
                 restore_upload: directory.path().join("restauration/envoi.tar.gz"),
                 restore_log: directory.path().join("nabz-restore.log"),
                 install_stage: directory.path().join(".install_stage"),

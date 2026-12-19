@@ -26,8 +26,8 @@ chmod 755 /usr/sbin/policy-rc.d
 # (linux-headers-rpi-v6 pour le Zero W, linux-headers-rpi-v7 pour le Zero 2 W, déduit des
 # linux-image-* installés), qui suit les noyaux à venir : il tire le dernier noyau du dépôt de
 # Raspberry Pi (linux-image-rpi-v6 ou -v7 mis à jour), que le Pi démarrera (kernel.img ou
-# kernel7.img). Les pilotes sont compilés pour chaque noyau installé : celui de DietPi et le
-# nouveau.
+# kernel7.img). Les pilotes sont compilés pour ce nouveau noyau seulement (nabz-pilotes
+# --aligner), pas pour celui de DietPi, qui ne démarrera plus.
 echo "== nabz $version (install.sh --image)"
 cd "$ici"
 tar -xzf "nabz-$version-armv6.tar.gz"
