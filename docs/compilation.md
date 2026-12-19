@@ -114,12 +114,12 @@ version non signée, ou signée par une autre clé que celle qu'il a.
 ### Fabriquer l'image de carte SD
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.1          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.2          # la version publiée
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
 ```
 
 Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
-`nabz-1.9.1-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
+`nabz-1.9.2-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
 pour Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
 compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker, dans
 un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
@@ -142,11 +142,16 @@ est ensuite signée hors de la CI (`signer-version.sh --image`).
 
 ## ARMv7 : Raspberry Pi Zero 2 W, Pi 3 et Pi 4 en 32 bits
 
-Rien n'est configuré ni essayé pour ces cartes.
+Pas de compilation propre à ces cartes : le paquet ARMv6 sert aussi. Pour le Raspberry Pi
+Zero 2 W, l'image de carte SD existe (`nabz-rs/image/fabriquer-image.sh --carte zero2`, voir
+[nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)), essayée sous qemu
+seulement.
 
-- **Les binaires ARMv6 devraient y tourner tels quels** sous un système 32 bits : le jeu
-  d'instructions ARMv7 comprend celui d'ARMv6, et les binaires sont statiques. Ce n'est pas
-  vérifié sur ces cartes.
+- **Les binaires ARMv6 tournent tels quels** sous un système 32 bits : le jeu d'instructions
+  ARMv7 comprend celui d'ARMv6, et les binaires sont statiques. Vu sous émulation : à la
+  fabrication de l'image du Zero 2 W (`nabzctl`, `nabd-rs`), puis à son premier démarrage sous
+  `qemu-system-arm -M raspi2b` (Cortex-A7, noyau `rpi-v7` de l'image : `nabz-wifi`). Pas encore
+  sur une vraie carte.
 - **Une compilation native ARMv7** viserait `armv7-unknown-linux-musleabihf`. Elle n'est pas en
   place : il faudrait une image ou une chaîne de compilation pour cette cible (le projet
   rust-musl-cross en publie pour d'autres cibles, à vérifier et à épingler soi-même), passer la

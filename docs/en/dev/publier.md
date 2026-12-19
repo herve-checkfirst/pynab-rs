@@ -25,8 +25,8 @@ one) are in [Deploying by hand](deployer-a-la-main.md).
    it: `gh release edit vX.Y.Z --notes-file …`, never an empty body.
 5. **The signature**: `paquet/signer-version.sh vX.Y.Z`, on the publisher's PC; the release is
    then published, and the rabbits see it.
-6. **The SD card image**, if it is built: `paquet/signer-version.sh --image vX.Y.Z` once the
-   image is attached (see [Building and testing the image](image.md)). Then change the single link
+6. **The SD card image**, if it is built: `paquet/signer-version.sh --image vX.Y.Z` (`--image
+   vX.Y.Z armv7` for the Zero 2 W one) once the image is attached (see [Building and testing the image](image.md)). Then change the single link
    to the image and the name of its file: [docs/en/installation.md](../installation.md), "Download
    the image", and [README.en.md](../../../README.en.md) (and their French versions).
 
@@ -300,7 +300,7 @@ Then, for each release:
    checks the checksums, signs, verifies the signature with `signature-versions.pub`, attaches
    `SHA256SUMS.sig` and publishes the draft. The rabbits then see it;
 3. if the SD card image is built (`github-image.yml`, once enabled): when it is attached to the
-   release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` downloads the image, checks its
+   release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` (or `… armv7`) downloads the image, checks its
    checksum, signs its `.sha256` and attaches `.sha256.sig` (docs/en/installation.md,
    "Checking the image").
 

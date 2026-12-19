@@ -4,11 +4,16 @@
 # de travail, et l'image déjà présente dans SORTIE (s'il y en a une) reste intacte.
 #
 #   nabz-rs/image/test-image.sh --syntaxe
-#   nabz-rs/image/test-image.sh --paquet DOSSIER --sortie DOSSIER [--cache DOSSIER] [--emulation]
+#   nabz-rs/image/test-image.sh [--carte zero|zero2] --paquet DOSSIER --sortie DOSSIER
+#                               [--cache DOSSIER] [--emulation]
 #
 # --syntaxe : seulement ce qui se passe de Docker (quelques secondes) : sh -n ou bash -n de
-# chaque script de nabz-rs/image, et boucles.sh sur un faux /sys. C'est aussi le début des
-# essais complets.
+# chaque script de nabz-rs/image, boucles.sh sur un faux /sys, et cartes.sh (les deux cartes,
+# une carte inconnue refusée, aussi par fabriquer-image.sh). C'est aussi le début des essais
+# complets.
+#
+# --carte : la carte des fabrications essayées (zero par défaut, comme fabriquer-image.sh) ;
+# chaque carte a son image de DietPi, dans le même cache.
 #
 # Chaque essai complet décompresse l'image de DietPi (gardée dans le cache, SORTIE/cache par
 # défaut, comme pour fabriquer-image.sh) : quelques minutes chacun, dans un conteneur
@@ -28,10 +33,11 @@
 set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd)
 
-paquet="" sortie="" cache="" syntaxe=0 options=()
+paquet="" sortie="" cache="" syntaxe=0 options=() nom_carte=zero
 while [ $# -gt 0 ]; do
   case $1 in
     --syntaxe) syntaxe=1 ;;
+    --carte) nom_carte=${2:?}; shift ;;
     --paquet) paquet=${2:?}; shift ;;
     --sortie) sortie=${2:?}; shift ;;
     --cache) cache=${2:?}; shift ;;
@@ -48,6 +54,8 @@ fi
 . "$ici/boucles.sh"
 # shellcheck source=SCRIPTDIR/verifie.sh
 . "$ici/verifie.sh"
+# shellcheck source=SCRIPTDIR/cartes.sh
+. "$ici/cartes.sh"
 
 echo "== Syntaxe des scripts de nabz-rs/image"
 for script in "$ici"/*.sh; do
@@ -76,12 +84,49 @@ verifie "boucles : deux chemins" \
   test "$(boucles "/s1/x.img.travail" "/s[1]/x.img.travail-10")" = "loop4 loop6 "
 rm -rf "$faux_sys"
 
+echo "== cartes.sh : les deux cartes, une carte inconnue refusée"
+# Chaque essai dans un sous-shell : les variables d'une carte ne restent pas pour la suivante.
+# carte_attendue CARTE ARCH KERNEL : ses variables, et son image de DietPi de la même
+# architecture (DietPi_RPi1-ARMv6…), avec une somme de 64 chiffres hexadécimaux.
+carte_attendue() {
+  (
+    carte "$1" && [ "$CARTE_ARCH" = "$2" ] && [ "$CARTE_KERNEL" = "$3" ] &&
+      [[ ${DIETPI_IMAGE,,} == *-"$2"-trixie.img.xz ]] &&
+      [[ $DIETPI_SHA256_EPINGLEE =~ ^[0-9a-f]{64}$ ]] && [ -n "$CARTE_MODELE" ] &&
+      [ -n "$CARTE_NOYAU" ] && [ -n "$CARTE_DTB" ] && [ -n "$CARTE_MICROCODES" ]
+  ) 2>/dev/null
+}
+verifie "carte zero : armv6, kernel.img" carte_attendue zero armv6 kernel.img
+verifie "carte zero2 : armv7, kernel7.img" carte_attendue zero2 armv7 kernel7.img
+carte_refusee() { # CARTE : code 2, et rien de posé
+  (
+    unset CARTE_ARCH
+    code=0
+    carte "$1" 2>/dev/null || code=$?
+    [ "$code" -eq 2 ] && [ -z "${CARTE_ARCH:-}" ]
+  )
+}
+verifie "carte zero3 refusée" carte_refusee zero3
+verifie "carte vide refusée" carte_refusee ""
+verifie "carte « zero zero2 » refusée" carte_refusee "zero zero2"
+# Refusée avant tout (ni Docker ni téléchargement) : code 2 et le message de cartes.sh.
+fabrication_refusee() {
+  local sortie_essai journal code=0
+  sortie_essai=$(mktemp -d)
+  journal=$("$ici/fabriquer-image.sh" --carte zero3 --sortie "$sortie_essai" 2>&1) || code=$?
+  rm -rf "$sortie_essai"
+  [ "$code" -eq 2 ] && [[ $journal == *"carte : zero"* ]] && [[ $journal != *Docker* ]]
+}
+verifie "fabriquer-image.sh --carte zero3 : refusée, code 2, sans Docker" fabrication_refusee
+
 if [ $syntaxe -eq 1 ]; then
   echo "== $reussis vérification(s) réussie(s), $echecs en échec"
   [ "$echecs" -eq 0 ]
   exit
 fi
 
+carte "$nom_carte" || exit 2
+options+=(--carte "$nom_carte")
 sortie=$(cd "$sortie" && pwd)
 # Un seul cache pour tous les essais, celui de SORTIE par défaut (comme fabriquer-image.sh).
 cache=${cache:-$sortie/cache}
@@ -96,9 +141,9 @@ archives=$(find "$paquet" -maxdepth 1 -name 'nabz-*-armv6.tar.gz' -printf '%f\n'
 }
 version=${archives#nabz-}
 version=${version%-armv6.tar.gz}
-# Le fichier de travail : nabz-X.Y.Z-dietpi-trixie-armv6.img.travail ; l'image rendue :
-# nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz.
-fichier_image=nabz-$version-dietpi-trixie-armv6
+# Le fichier de travail : nabz-X.Y.Z-dietpi-trixie-ARCH.img.travail ; l'image rendue :
+# nabz-X.Y.Z-dietpi-trixie-ARCH-AAAAMMJJ-COMMIT.img.xz (ARCH de la carte : armv6, armv7).
+fichier_image=nabz-$version-dietpi-trixie-$CARTE_ARCH
 
 # L'image déjà fabriquée dans SORTIE (ou son absence) : rien ne doit y toucher.
 # Les images de cette version (une par date et commit), toutes ensemble.

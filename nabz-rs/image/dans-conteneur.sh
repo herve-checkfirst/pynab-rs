@@ -1,9 +1,9 @@
 #!/bin/bash
 # Fabrication de l'image, dans le conteneur privilégié lancé par fabriquer-image.sh (Debian 13,
-# root). Ne se lance pas à la main. Variables : VERSION, COMMIT, HOTE (uid:gid du propriétaire
-# des fichiers écrits), PAQUET_LOCAL (1 : le paquet est dans /paquet), DIETPI_SHA256 (une
-# autre somme de l'image de DietPi, pour en essayer une plus récente ; sa signature reste
-# vérifiée), PANNE (essais de test-image.sh, voir panne()).
+# root). Ne se lance pas à la main. Variables : CARTE (zero ou zero2, voir cartes.sh), VERSION,
+# COMMIT, HOTE (uid:gid du propriétaire des fichiers écrits), PAQUET_LOCAL (1 : le paquet est
+# dans /paquet), DIETPI_SHA256 (une autre somme de l'image de DietPi, pour en essayer une plus
+# récente ; sa signature reste vérifiée), PANNE (essais de test-image.sh, voir panne()).
 # Montages : /depot (le dépôt, en lecture seule), /sortie, /cache, /paquet.
 #
 # Étapes :
@@ -13,7 +13,7 @@
 #     de AGRANDIR_MIO, partitions montées par deux périphériques loop (décalage et taille de
 #     chaque partition dans le fichier : aucun autre périphérique n'est touché) : / sur RACINE,
 #     la partition FAT sur RACINE/boot/firmware ;
-#  3. dans_chroot (bubblewrap) : l'image devient la racine d'un espace confiné, ARMv6 émulé
+#  3. dans_chroot (bubblewrap) : l'image devient la racine d'un espace confiné, ARM émulé
 #     (voir dans_chroot) ; dans-image.sh y installe nabz ; finir-image.sh y règle dietpi.txt et
 #     y nettoie tout ce qui est unique ou propre à la fabrication. Le conteneur n'écrit plus
 #     rien dans l'image ensuite : un lien symbolique laissé par un paquet ne le mène nulle part ;
@@ -34,14 +34,7 @@ shopt -s inherit_errexit
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
 # --- Épingles ---------------------------------------------------------------------------------
-# Image officielle de DietPi pour Raspberry Pi 1 et Zero (ARMv6), Debian 13 Trixie.
-DIETPI_IMAGE=DietPi_RPi1-ARMv6-Trixie.img.xz
-DIETPI_URL=https://dietpi.com/downloads/images/$DIETPI_IMAGE
-# Somme de l'image publiée le 2026-11-23 (noyau 6.18.60+rpt-rpi-v6), vérifiée le 2026-12-09.
-# DietPi remplace l'image sous le même nom : la nouvelle sera refusée tant que cette somme n'est
-# pas mise à jour (voir README.md, « Mettre à jour l'image de DietPi »). DIETPI_SHA256 dans
-# l'environnement en essaie une autre sans changer le script.
-DIETPI_SHA256_EPINGLEE=9cc2b7bb651a06cd6bcf60c9d76c1952fc25d8e562131b5a366f91a469e98f08
+# L'image de DietPi de chaque carte et sa somme : cartes.sh (carte, plus bas).
 # Clé principale de MichaIng (DietPi), qui signe les images par une de ses sous-clés, gardée
 # dans le dépôt (dietpi-michaing.asc : rien n'est téléchargé pour la vérifier). Source : notes
 # de version de DietPi v8.22 (dépôt MichaIng/DietPi-Docs, docs/releases/v8_22.md : « Our public
@@ -80,12 +73,17 @@ CAPACITES_CHROOT=(CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_
 variable_conforme() {
   [[ ${!1:-} =~ $2 ]] || { echo "$1 refusée : « ${!1:-} »" >&2; exit 2; }
 }
+variable_conforme CARTE '^(zero|zero2)$'
 variable_conforme VERSION '^[0-9]+\.[0-9]+\.[0-9]+$'
 variable_conforme HOTE '^[0-9]+:[0-9]+$'
 variable_conforme COMMIT '^([0-9a-f]{12}( \+ modifié)?|inconnu)$'
 variable_conforme DIETPI_SHA256 '^([0-9a-f]{64})?$'
+# shellcheck source=SCRIPTDIR/cartes.sh
+. /depot/nabz-rs/image/cartes.sh
+carte "$CARTE"
+DIETPI_URL=https://dietpi.com/downloads/images/$DIETPI_IMAGE
 DIETPI_SHA256=${DIETPI_SHA256:-$DIETPI_SHA256_EPINGLEE}
-NOM=nabz-$VERSION-dietpi-trixie-armv6
+NOM=nabz-$VERSION-dietpi-trixie-$CARTE_ARCH
 # Le nom de l'image rendue : NOM, puis la date de fabrication (UTC) et le commit court du dépôt
 # (« -modifie » s'il y avait des changements pas enregistrés). Deux images différentes n'ont
 # jamais le même nom : on ne grave pas l'ancienne par erreur. Noté aussi dans nabz-image.txt.
@@ -359,7 +357,12 @@ noyau=$(ls "$RACINE/lib/modules")
   echo "un seul noyau attendu dans l'image : $noyau" >&2
   exit 1
 }
-echo "noyau de l'image : $noyau"
+# Celui de la carte : une autre image de DietPi (DIETPI_SHA256) ne passe pas pour la bonne.
+[[ $noyau == *-"$CARTE_NOYAU" ]] || {
+  echo "noyau de l'image : $noyau, pas un noyau $CARTE_NOYAU ($CARTE_MODELE)" >&2
+  exit 1
+}
+echo "noyau de l'image : $noyau ($CARTE_MODELE)"
 # dans_chroot pose le resolv.conf du conteneur par-dessus celui de l'image : il faut un fichier.
 [ -f "$RACINE/etc/resolv.conf" ] && [ ! -L "$RACINE/etc/resolv.conf" ] || {
   echo "/etc/resolv.conf de l'image : un fichier ordinaire attendu" >&2
@@ -433,7 +436,7 @@ if [ "${PANNE:-}" = confinement ]; then
 fi
 panne confinement
 panne montage
-etape "Installation dans l'image (chroot ARMv6 émulé)"
+etape "Installation dans l'image (chroot ARM émulé)"
 dans=$RACINE/root/nabz-image
 mkdir -m 700 "$dans"
 cp "$paquet"/* /depot/nabz-rs/image/* "$dans/"
@@ -443,7 +446,8 @@ if [ "${PANNE:-}" = chroot ]; then
 fi
 dans_chroot /bin/sh /root/nabz-image/dans-image.sh "$VERSION"
 # Les noyaux installés après coup : celui de DietPi et, d'ordinaire, un plus récent, tiré par le
-# méta-paquet des en-têtes (voir dans-image.sh). Le Pi démarre celui de kernel.img.
+# méta-paquet des en-têtes (voir dans-image.sh). Le Pi démarre celui de CARTE_KERNEL
+# (kernel.img pour le Zero W, kernel7.img pour le Zero 2 W).
 noyaux=()
 for n in "$RACINE"/lib/modules/*/kernel; do
   n=${n%/kernel}
@@ -451,15 +455,16 @@ for n in "$RACINE"/lib/modules/*/kernel; do
 done
 noyau_demarre=""
 for n in "${noyaux[@]}"; do
-  if cmp -s "$(sur_l_image "/boot/vmlinuz-$n")" "$(sur_l_image /boot/firmware/kernel.img)"; then
+  if cmp -s "$(sur_l_image "/boot/vmlinuz-$n")" "$(sur_l_image "/boot/firmware/$CARTE_KERNEL")"; then
     noyau_demarre=$n
   fi
 done
-echo "noyaux installés : ${noyaux[*]} ; démarré (kernel.img) : ${noyau_demarre:-inconnu}"
+echo "noyaux installés : ${noyaux[*]} ; démarré ($CARTE_KERNEL) : ${noyau_demarre:-inconnu}"
 
 etape "Réglages de DietPi et nettoyage (finir-image.sh, dans le chroot)"
 dans_chroot /bin/sh /root/nabz-image/finir-image.sh "$VERSION" "$source_paquet" "$DIETPI_IMAGE" \
-  "$DIETPI_SHA256" "${noyau_demarre:-inconnu}" "${noyaux[*]}" "$RENDU.img.xz" "$COMMIT"
+  "$DIETPI_SHA256" "${noyau_demarre:-inconnu}" "${noyaux[*]}" "$RENDU.img.xz" "$COMMIT" \
+  "ARMv${CARTE_ARCH#armv} pour $CARTE_MODELE"
 
 etape "Vérifications"
 # Ce que dans-image.sh et install.sh ont installé, lu depuis le conteneur : ce qui dépend des
@@ -470,7 +475,13 @@ verifie "pas de clé secrète de l'interface" absent /etc/pynab/secret_key
 verifie "pas de mot de passe de l'interface" absent /etc/pynab/nabweb-password
 verifie "pas de policy-rc.d" absent /usr/sbin/policy-rc.d
 # Les modules des quatre pilotes, pour chaque noyau installé (vermagic).
-verifie "kernel.img : un des noyaux installés" test -n "$noyau_demarre"
+verifie "$CARTE_KERNEL : un des noyaux installés" test -n "$noyau_demarre"
+# Ceux de la carte seulement (le méta-paquet des en-têtes n'en tire pas d'une autre variante).
+noyaux_de_la_carte() {
+  local n
+  for n in "${noyaux[@]}"; do [[ $n == *-"$CARTE_NOYAU" ]] || return 1; done
+}
+verifie "noyaux installés : tous $CARTE_NOYAU" noyaux_de_la_carte
 module() { # NOYAU CHEMIN dans /lib/modules/<noyau>/kernel
   local f
   f=$(sur_l_image "/lib/modules/$1/kernel/$2") &&
@@ -501,6 +512,24 @@ config=$(sur_l_image /boot/firmware/config.txt)
 for ligne in dtparam=i2c_arm=on dtparam=i2s=on dtoverlay=i2s-mmap dtoverlay=tagtagtag-sound \
   dtoverlay=tagtagtag-ears dtoverlay=cr14 '#dtoverlay=st25r391x'; do
   verifie "config.txt : $ligne" grep -qx -- "$ligne" "$config"
+done
+# Un système 32 bits : arm_64bit=1 ferait chercher au Zero 2 W un noyau 64 bits (kernel8.img).
+verifie "config.txt sans arm_64bit=1" bash -c "! grep -q '^[[:blank:]]*arm_64bit=1' '$config'"
+# Le Bluetooth : activer-bluetooth.sh --image pose la règle udev de /dev/serial1 d'après l'arbre
+# du Pi Zero W ; celui de la carte doit dire la même chose (puce sur l'UART PL011, ttyAMA0).
+serial1_de_la_carte() {
+  [ "$(fdtget -t s "$(sur_l_image "/boot/firmware/$CARTE_DTB")" /aliases serial1)" = \
+    /soc/serial@7e201000 ]
+}
+verifie "$CARTE_DTB : Bluetooth sur l'UART PL011 (serial1)" serial1_de_la_carte
+verifie "règle udev 99-nabz-serial1.rules posée" \
+  test -f "$(sur_l_image /etc/udev/rules.d/99-nabz-serial1.rules)"
+microcode() { # CHEMIN dans l'image (lien résolu)
+  local f
+  f=$(sur_l_image "$1") && [ -s "$f" ]
+}
+for m in $CARTE_MICROCODES; do
+  verifie "microcode $(basename "$m")" microcode "$m"
 done
 for c in postinst.d header_postinst.d; do
   verifie "crochet du noyau $c/nabz-pilotes : lien vers /opt/nabz/share/nabz-pilotes" test \

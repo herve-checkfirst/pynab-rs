@@ -11,7 +11,7 @@ This is what must pass before a pull request and before each release.
 ## Running it
 
 You need Docker and `shellcheck` on the machine; the rest runs in containers (images pinned by
-digest). The `image` step needs a privileged container (loop devices), like building the image.
+digest). The `image` and `image-zero2` steps need a privileged container (loop devices), like building the image.
 
 ```sh
 cd nabz-rs
@@ -29,7 +29,7 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # fewer parallel compilations (memory)
 **Replaying a step**: `./batterie.sh <step>`. The steps after `arm` read the binaries of
 `target/arm-unknown-linux-musleabihf/release/`, and `image` reads the package of `fabrication`:
 after a code change, replay `arm` (and `fabrication`) first. Run without `arm` before them,
-`fabrication` and `image` refuse to start if the binaries are older than the Rust sources or
+`fabrication`, `image` and `image-zero2` refuse to start if the binaries are older than the Rust sources or
 the templates: `./batterie.sh arm fabrication image`.
 
 ## The steps
@@ -55,6 +55,7 @@ longer.
 | `sauvegarde` | `nabzctl/test-sauvegarde.sh`: backup and restoration end to end, PostgreSQL 17, 15 and 13. | 2 min |
 | `fabrication` | `paquet/fabriquer-paquet.sh`: the archive of the repository's version, in `target/batterie/paquet`. | a few s |
 | `image` | `image/test-image.sh`: building the image, interrupted at each stage (failure, Ctrl-C, terminal closed), leaves nothing behind. The DietPi image is kept in `target/batterie/cache`. | several minutes per test, six tests |
+| `image-zero2` | `image/test-image.sh --carte zero2`: the same tests on the DietPi image of the Raspberry Pi Zero 2 W (ARMv7), kept in the same cache. | several minutes per test, six tests |
 
 ## What the battery does not do
 

@@ -7,13 +7,26 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.9.2
+
+**Une image pour le Raspberry Pi Zero 2 W.**
+
+- **Image Zero 2 W** : les lapins équipés d'un Raspberry Pi Zero 2 W ont leur image de carte SD
+  (`nabz-1.9.2-dietpi-trixie-armv7-….img.xz`), à côté de celle du Zero W. Une fois installé, c'est
+  le même nabz, avec les mêmes mises à jour. **Elle n'a pas encore été essayée sur un lapin**,
+  seulement dans un émulateur (qemu). Voir
+  [Quelle image pour quelle carte](installation.md#quelle-image-pour-quelle-carte).
+- **Correction** : c'est le fork f-laurens de pynab, d'où vient nabz, qui faisait pulser la LED du
+  bas en cyan ; pynab, comme le premier Nabaztag, la faisait pulser en violet. Le choix « Cyan
+  (comme pynab) » de la rubrique **Lumière** s'appelle maintenant « Cyan ». Merci à f-laurens.
+
 ## 1.9.1
 
 **Le battement de cœur violet, et une adresse facile à retenir.**
 
 - **Battement de cœur** : au repos, la LED du bas du lapin pulse en **violet**, comme le premier
-  Nabaztag de la marque Violet (pynab la faisait pulser en cyan). La couleur se choisit sur la
-  page Lapin, rubrique **Lumière** : violet, cyan comme pynab, bleu, vert, rose, blanc, ou une
+  Nabaztag de la marque Violet et pynab (le fork f-laurens, d'où vient nabz, la faisait pulser en
+  cyan). La couleur se choisit sur la page Lapin, rubrique **Lumière** : violet, cyan, bleu, vert, rose, blanc, ou une
   autre couleur. L'orange et le rouge restent les signaux d'un problème de connexion. Voir
   [Interface web](interface-web.md).
 - **`http://nabaztag.local/`** : en plus de son nom à lui (`nabaztag-123.local`), le lapin répond

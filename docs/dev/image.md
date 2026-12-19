@@ -17,15 +17,17 @@ cd nabz-rs
 image/fabriquer-image.sh --emulation --paquet target/paquet --sortie /un/dossier
 image/essai-qemu.sh /un/dossier/nabz-1.6.0-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz 20
 image/test-image.sh --paquet target/paquet --sortie /un/dossier   # les interruptions
+image/fabriquer-image.sh --carte zero2 --paquet target/paquet --sortie /un/dossier  # Zero 2 W
 ```
 
 - **Ce qu'il faut** : Docker, environ 8 Gio libres, trois quarts d'heure sur un PC à 8 cœurs.
 - **Ce qui se passe** : l'image officielle de DietPi (vérifiée par sa somme et sa signature),
   agrandie, montée par des périphériques loop dans un conteneur **privilégié**, puis
-  `install.sh --image` dans un chroot ARMv6 confiné (bubblewrap) sous l'émulation `qemu-arm` de
+  `install.sh --image` dans un chroot ARM confiné (bubblewrap) sous l'émulation `qemu-arm` de
   la machine (`--emulation`, une fois par démarrage du PC), puis les vérifications, la
   réduction et la compression.
-- **Le résultat** : `nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme.
+- **Le résultat** : `nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme
+  (`armv7` avec `--carte zero2`, pour le Raspberry Pi Zero 2 W).
 - **La version** : celle du dépôt (`nabz-rs/Cargo.toml`) ou celle du paquet local donné par
   `--paquet`.
 
@@ -71,22 +73,17 @@ image/test-image.sh --paquet target/paquet --sortie /un/dossier   # les interrup
 | `essai-qemu.sh` | Le noyau, systemd, le premier démarrage de DietPi et de nabz, sans matériel. | Wi-Fi, Bluetooth, son, oreilles, LED, NFC. |
 | Un vrai lapin | Tout : [la recette](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin). | |
 
-## Vers ARMv7
+## Le Raspberry Pi Zero 2 W (ARMv7)
 
-Rien n'est en place ; le Pi Zero W est ARMv6. Pour des cartes ARMv7 en 32 bits (Pi Zero 2 W,
-Pi 3, Pi 4), il faudrait, au moins :
+`fabriquer-image.sh --carte zero2` fabrique l'image du Zero 2 W, en 32 bits : l'image de DietPi
+ARMv7 (Debian armhf), son noyau `rpi-v7` (`kernel7.img`), les pilotes compilés pour lui. Ce qui
+dépend de la carte n'est que dans `image/cartes.sh` ; tout le reste est commun avec l'image du
+Zero W. Il n'y a **qu'un paquet** : les binaires ARMv6 (`arm-unknown-linux-musleabihf`)
+tournent sur l'ARMv7, donc ni cible Rust `armv7`, ni archive `-armv7`, et `nabz-upgrade` ne
+change pas. `essai-qemu.sh` démarre l'image sous `-M raspi2b` (Cortex-A7), avec l'arbre du Pi 2
+B : qemu n'émule pas le Zero 2 W.
 
-1. **Compiler** pour `armv7-unknown-linux-musleabihf` : une image de compilation de cette cible,
-   épinglée par empreinte, son éditeur de liens donné à cargo (comme
-   `CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER` dans `build.sh`), et un service
-   `cargo-armv7` dans `nabz-rs/dev/compose.yaml`.
-2. **Essayer sous qemu** avec un processeur ARMv7 (`test-armv6.sh` n'essaie que l'arm1176).
-3. **Le paquet** : une archive `nabz-X.Y.Z-armv7.tar.gz` (`fabriquer-paquet.sh` n'en fait
-   qu'une, ARMv6), et `nabz-upgrade`, qui ne télécharge que `-armv6`, devra choisir la sienne.
-4. **L'image** : l'image de DietPi de ces cartes (ARMv7, sa somme et sa signature épinglées),
-   le noyau et les en-têtes de ces cartes pour compiler les pilotes.
-5. **Le matériel** : les pilotes de la carte TagTagTag, le pilote des LED (`ws281x-sys`, qui
-   dépend du modèle de Pi) et le Wi-Fi n'ont jamais été essayés sur une autre carte.
-
-Les binaires ARMv6 devraient déjà tourner sur ces cartes en 32 bits (l'ARMv7 comprend l'ARMv6) :
-pas vérifié. Voir aussi [Compiler nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).
+Pas encore essayé sur un vrai Zero 2 W : la carte TagTagTag, le pilote des LED (`ws281x-sys`,
+qui dépend du modèle de Pi), le Wi-Fi et le Bluetooth (voir la recette de
+[nabz-rs/image/README.md](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin)). Voir
+aussi [Compiler nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).

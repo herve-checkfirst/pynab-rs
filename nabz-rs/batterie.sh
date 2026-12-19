@@ -17,7 +17,7 @@ set -eu
 cd "$(dirname "$0")"
 
 ETAPES="epingles fmt clippy-x86 tests clippy-arm arm armv6 shellcheck web nginx paquet
-attente-reseau systemd sauvegarde fabrication image"
+attente-reseau systemd sauvegarde fabrication image image-zero2"
 CIBLE_ARM=arm-unknown-linux-musleabihf
 BINAIRES=target/$CIBLE_ARM/release
 TRAVAIL=$PWD/target/batterie
@@ -152,11 +152,14 @@ lancer() {
     fabrication)
       rm -rf "$TRAVAIL/paquet" &&
         paquet/fabriquer-paquet.sh "$(version)" "$BINAIRES" "$TRAVAIL/paquet" ;;
-    image)
-      # test-image.sh veut un dossier de sortie qui existe.
-      mkdir -p "$TRAVAIL/essais-image" &&
-        image/test-image.sh --paquet "$TRAVAIL/paquet" --sortie "$TRAVAIL/essais-image" \
-          --cache "$TRAVAIL/cache" ;;
+    image | image-zero2)
+      # test-image.sh veut un dossier de sortie qui existe ; un cache pour les deux cartes
+      # (chacune son image de DietPi).
+      carte=zero
+      [ "$1" = image ] || carte=zero2
+      mkdir -p "$TRAVAIL/essais-$1" &&
+        image/test-image.sh --carte "$carte" --paquet "$TRAVAIL/paquet" \
+          --sortie "$TRAVAIL/essais-$1" --cache "$TRAVAIL/cache" ;;
   esac
 }
 
@@ -189,7 +192,7 @@ for etape; do
   # Sans l'étape arm avant elles dans ce lancement, fabrication et image veulent des binaires à
   # jour.
   case $etape in
-    fabrication | image)
+    fabrication | image | image-zero2)
       if [ "$arm_lance" -eq 0 ] && perimes=$(binaires_perimes); then
         echo "REFUSÉE : $perimes ; lancer « batterie.sh arm $etape »"
         exit 1

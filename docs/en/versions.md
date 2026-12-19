@@ -7,13 +7,25 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.9.2
+
+**An image for the Raspberry Pi Zero 2 W.**
+
+- **Zero 2 W image**: rabbits fitted with a Raspberry Pi Zero 2 W have their SD card image
+  (`nabz-1.9.2-dietpi-trixie-armv7-….img.xz`), next to the Zero W one. Once installed, it is the
+  same nabz, with the same updates. **It has not been tried on a rabbit yet**, only in an emulator
+  (qemu). See [Which image for which board](installation.md#which-image-for-which-board).
+- **Correction**: it was the f-laurens fork of pynab, that nabz comes from, that made the bottom
+  LED pulse cyan; pynab, as the first Nabaztag, made it pulse violet. The "Cyan (as pynab)" choice
+  of the **Lights** section is now called "Cyan". Thanks to f-laurens.
+
 ## 1.9.1
 
 **A violet heartbeat, and an address easy to remember.**
 
 - **Heartbeat**: at rest, the bottom LED of the rabbit pulses **violet**, as the first Nabaztag
-  from the company Violet (pynab pulsed cyan). The colour is chosen on the Rabbit page, **Lights**
-  section: violet, cyan as pynab, blue, green, pink, white, or another colour. Orange and red stay
+  from the company Violet, and as pynab (the f-laurens fork, that nabz comes from, pulsed cyan). The
+  colour is chosen on the Rabbit page, **Lights** section: violet, cyan, blue, green, pink, white, or another colour. Orange and red stay
   the signals of a problem with the connection. See [Web interface](interface-web.md).
 - **`http://nabaztag.local/`**: besides its own name (`nabaztag-123.local`), the rabbit answers
   at `nabaztag.local`. With several rabbits at home, the first one switched on keeps it, the

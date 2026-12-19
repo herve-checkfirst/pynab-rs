@@ -4,13 +4,16 @@
 # fabrication. Ne se lance pas à la main.
 #
 #   finir-image.sh VERSION SOURCE_PAQUET IMAGE_DIETPI SHA256_DIETPI NOYAU_DÉMARRÉ NOYAUX
-#                  FICHIER_IMAGE COMMIT
+#                  FICHIER_IMAGE COMMIT CARTE
+#
+#   CARTE  l'architecture et le modèle visés, pour nabz-image.txt (« ARMv7 pour Raspberry Pi
+#          Zero 2 W ») : voir cartes.sh.
 #
 # Tout se fait dans le chroot : un lien symbolique laissé par un paquet mène dans l'image, jamais
 # dans le conteneur (privilégié) qui fabrique.
 set -eu
 version=$1 source_paquet=$2 image_dietpi=$3 sha256_dietpi=$4 noyau_demarre=$5 noyaux=$6
-fichier_image=$7 commit=$8
+fichier_image=$7 commit=$8 carte=$9
 
 # Réglages de dietpi.txt posés dans l'image (voir README.md, « Ce que l'image règle dans
 # dietpi.txt »), dans /boot/dietpi.txt. La copie de la partition FAT est retirée : au premier
@@ -127,7 +130,7 @@ awk '$1 !~ /^#/ && $2 == "/boot/firmware" && $3 == "vfat" {
 mv /etc/fstab.nouveau /etc/fstab
 # Ce qu'il y a dans l'image, pour s'y retrouver (rien d'unique).
 cat > /boot/firmware/nabz-image.txt <<FIN
-nabz $version, image DietPi Trixie ARMv6 pour Raspberry Pi Zero W
+nabz $version, image DietPi Trixie $carte
 Paquet : $source_paquet
 Base : $image_dietpi (sha256 $sha256_dietpi)
 Noyau : $noyau_demarre (installés : $noyaux)

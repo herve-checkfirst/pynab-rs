@@ -4,7 +4,7 @@
 
 Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 [f-laurens](https://github.com/f-laurens/pynab)) pour les lapins Nabaztag et Nabaztag:tag
-équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W.
+équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W (ou Zero 2 W).
 
 > **Pour commencer.** Téléchargez l'image de carte SD, sur la
 > [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (le fichier
@@ -12,6 +12,12 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 > puis suivez [Installer depuis l'image](docs/installation.md#installer-depuis-limage) : le lapin
 > passe ensuite à la dernière version par la page Système. La suite de cette page parle de ce qu'il
 > y a dans le lapin et dans le dépôt.
+>
+> **Raspberry Pi Zero 2 W :** son image à lui est sur la
+> [page de la 1.9.2](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (le fichier
+> `nabz-1.9.2-…-armv7-….img.xz`). **Elle n'a pas encore été essayée sur un lapin**, seulement dans
+> un émulateur (qemu) : dites-nous ce qu'il en est dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> [Quelle image pour quelle carte](docs/installation.md#quelle-image-pour-quelle-carte).
 
 Tout ce qui tourne sur le lapin est réécrit en Rust : les démons, l'interface web de réglage,
 le Wi-Fi, le démarrage, la mise à jour. Plus de Python ni de Django sur le lapin. Il fait la

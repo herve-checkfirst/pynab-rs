@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installation de nabz dans l'image, dans le chroot ARMv6 préparé par dans-conteneur.sh (root,
+# Installation de nabz dans l'image, dans le chroot ARM préparé par dans-conteneur.sh (root,
 # sans systemd). Ne se lance pas à la main.
 #
 #   dans-image.sh VERSION
@@ -22,10 +22,12 @@ ici=/root/nabz-image
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
 
-# install.sh installe les en-têtes de chaque noyau de l'image et le méta-paquet
-# linux-headers-rpi-v6, qui suit les noyaux à venir : il tire le dernier noyau du dépôt de
-# Raspberry Pi (linux-image-rpi-v6 mis à jour), que le Pi démarrera (kernel.img). Les pilotes
-# sont compilés pour chaque noyau installé : celui de DietPi et le nouveau.
+# install.sh installe les en-têtes de chaque noyau de l'image et le méta-paquet de la carte
+# (linux-headers-rpi-v6 pour le Zero W, linux-headers-rpi-v7 pour le Zero 2 W, déduit des
+# linux-image-* installés), qui suit les noyaux à venir : il tire le dernier noyau du dépôt de
+# Raspberry Pi (linux-image-rpi-v6 ou -v7 mis à jour), que le Pi démarrera (kernel.img ou
+# kernel7.img). Les pilotes sont compilés pour chaque noyau installé : celui de DietPi et le
+# nouveau.
 echo "== nabz $version (install.sh --image)"
 cd "$ici"
 tar -xzf "nabz-$version-armv6.tar.gz"

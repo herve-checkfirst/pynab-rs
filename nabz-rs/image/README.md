@@ -2,9 +2,10 @@
 
 # L'image de carte SD de nabz
 
-`fabriquer-image.sh` fabrique une image prête à flasher pour le lapin (Raspberry Pi Zero W) :
-`nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme `.sha256`. C'est l'image officielle de
-[DietPi](https://dietpi.com/) pour Raspberry Pi 1 et Zero (ARMv6, Debian 13 Trixie), avec :
+`fabriquer-image.sh` fabrique une image prête à flasher pour le lapin :
+`nabz-X.Y.Z-dietpi-trixie-ARCH-AAAAMMJJ-COMMIT.img.xz` et sa somme `.sha256`. C'est l'image
+officielle de [DietPi](https://dietpi.com/) (Debian 13 Trixie) du Raspberry Pi du lapin, une par
+carte (`--carte`, voir [Quelle carte](#quelle-carte)), avec :
 
 - nabz installé (`install.sh --image` du paquet : programmes, sons, PostgreSQL et sa base,
   nginx, services activés) ;
@@ -29,6 +30,23 @@
 Pour installer un lapin depuis l'image (graver, point d'accès, premier démarrage), voir
 [docs/installation.md](../../docs/installation.md#installer-depuis-limage).
 
+## Quelle carte
+
+| `--carte` | Raspberry Pi | Image de DietPi | Noyau démarré | Nom de l'image |
+|---|---|---|---|---|
+| `zero` (défaut) | Zero W (ARMv6) | `DietPi_RPi1-ARMv6-Trixie` (Raspbian) | `kernel.img`, `rpi-v6` | `…-trixie-armv6-…` |
+| `zero2` | Zero 2 W, en 32 bits (ARMv7) | `DietPi_RPi2-ARMv7-Trixie` (Debian armhf) | `kernel7.img`, `rpi-v7` | `…-trixie-armv7-…` |
+
+Une carte SD préparée pour l'un ne démarre pas l'autre : le noyau et l'image de DietPi
+diffèrent. Le paquet de nabz, lui, est le même (`nabz-X.Y.Z-armv6.tar.gz` : l'ARMv7 exécute les
+binaires ARMv6), comme ses mises à jour (page Système, `nabz-upgrade`). Ce qui dépend de la
+carte n'est qu'à un endroit, [cartes.sh](cartes.sh) : image de DietPi et sa somme, variante du
+noyau, fichier du noyau démarré, arbre des périphériques, microcodes du Wi-Fi et du Bluetooth.
+Tout le reste (pilotes, nabz-wifi, Bluetooth, réglages de DietPi, nettoyage) est commun.
+
+L'image `zero2` n'a pas encore été essayée sur un vrai Zero 2 W (voir
+[Limites](#limites)).
+
 ## Les pilotes : merci à Wulfaz
 
 Les pilotes de pguyot s'arrêtent au noyau 5.15 (Raspbian 11). Ceux de l'image sont les forks
@@ -47,7 +65,7 @@ de l'image, où le crochet les retrouve ; leurs sources et leur licence sont don
 Il faut Docker et environ 8 Gio libres. Tout se passe dans un conteneur Debian 13 épinglé par
 empreinte, **privilégié** : il lui faut des périphériques loop pour monter les partitions de
 l'image. Il ne se sert que de ceux qu'il crée sur son propre fichier, et les libère toujours.
-L'installation se fait dans un chroot ARMv6, par l'émulation `qemu-arm` du noyau de la
+L'installation se fait dans un chroot ARM, par l'émulation `qemu-arm` du noyau de la
 machine (`binfmt_misc`), que `--emulation` enregistre (image `tonistiigi/binfmt` épinglée,
 jusqu'au prochain redémarrage de la machine).
 
@@ -58,6 +76,9 @@ nabz-rs/image/fabriquer-image.sh --emulation
 
 # Un paquet local (./build.sh puis paquet/fabriquer-paquet.sh) :
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet --sortie /un/dossier
+
+# L'image du Raspberry Pi Zero 2 W (même paquet) :
+nabz-rs/image/fabriquer-image.sh --carte zero2 --paquet nabz-rs/target/paquet --sortie /un/dossier
 ```
 
 Sans `--sortie`, l'image va dans `nabz-rs/target/image` ; les téléchargements (image de
@@ -70,8 +91,9 @@ n'existe pas), comme la CI.
 L'image est toujours celle de la version du dépôt (ou du paquet local) : pour celle d'une autre
 version, prendre le dépôt à son étiquette (à partir de la 1.5). Durée sur un ordinateur à 8 cœurs : trois quarts d'heure environ, surtout la compilation
 émulée des pilotes (pour deux noyaux) et l'installation des paquets. Taille : environ 670 Mo
-compressée, 3 Go décompressée (4 Go suffisent pour la flasher, 8 Go sont conseillés ; DietPi
-agrandit ensuite la partition à toute la carte). La limite d'un fichier de release GitHub est
+compressée, 3 Go décompressée. Pour `zero2` (essai du 2026-12-13) : une heure environ, 810 Mo
+compressée, 3,3 Go décompressée. Dans les deux cas, 4 Go suffisent pour la flasher, 8 Go
+sont conseillés (DietPi agrandit ensuite la partition à toute la carte). La limite d'un fichier de release GitHub est
 de 2 Gio.
 
 Une seule fabrication à la fois sur la machine : le conteneur porte un nom fixe,
@@ -86,8 +108,8 @@ main (`losetup -d /dev/loopN`, dans un conteneur privilégié).
 
 Pour une version publiée, la CI ([github-image.yml](github-image.yml), une proposition pas
 encore activée) fabrique l'image à partir des archives publiées et signées, puis joint
-`nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et son `.sha256` à la release (une
-seule image par version : si la release en a déjà une, rien n'est joint). Ensuite, sur l'ordinateur de
+`nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et son `.sha256` à la release (l'image
+`zero` seulement ; une seule image par version : si la release en a déjà une, rien n'est joint). Ensuite, sur l'ordinateur de
 celui qui publie, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` télécharge l'image,
 vérifie sa somme (une seule ligne, au bon format), signe le fichier `.sha256` et joint la
 signature, `.sha256.sig`. Celui qui flashe vérifie la somme puis la signature avec la clé
@@ -132,7 +154,13 @@ s'il sort de l'image (un lien laissé par un paquet ne fait rien lire du contene
 
 - rien d'unique laissé par l'installation : ni clé secrète ni mot de passe de l'interface ;
   pas de `policy-rc.d` ;
-- les pilotes : `kernel.img` est l'un des noyaux installés ; les six modules des quatre
+- la carte : le noyau de l'image de DietPi et tous les noyaux installés sont de la variante
+  de la carte (`rpi-v6`, `rpi-v7`) ; `config.txt` sans `arm_64bit=1` ; l'arbre des
+  périphériques de la carte met le Bluetooth sur l'UART PL011 (`serial1`), comme celui du Zero
+  W que lit `activer-bluetooth.sh --image`, et la règle udev `99-nabz-serial1.rules` est
+  posée ; les microcodes du Wi-Fi et du Bluetooth de la carte sont là (`CARTE_MICROCODES`) ;
+- les pilotes : le noyau démarré (`kernel.img`, ou `kernel7.img` pour `zero2`) est l'un des
+  noyaux installés ; les six modules des quatre
   pilotes, pour chacun de ces noyaux exactement (`vermagic`), dans `modules.dep` ; pour
   chaque noyau, la marque de `nabz-pilotes` (`/var/lib/nabz/pilotes/<noyau>`) porte les
   commits de `pilotes.txt` ; les quatre overlays dans `/boot/firmware/overlays` (gardés après
@@ -168,7 +196,7 @@ s'il sort de l'image (un lien laissé par un paquet ne fait rien lire du contene
 |---|---|---|
 | `AUTO_SETUP_AUTOMATED` | `1` | Premier démarrage sans question (pas d'écran sur le lapin). |
 | `AUTO_SETUP_NET_HOSTNAME` | `nabaztag` | Remplacé au premier démarrage par `nabaztag-<nnn>` (`http://nabaztag-<nnn>.local/`), le numéro du point d'accès. |
-| `AUTO_SETUP_NET_ETHERNET_ENABLED` | `0` | Le Pi Zero W n'a pas d'Ethernet ; DietPi ne touche pas au réseau. |
+| `AUTO_SETUP_NET_ETHERNET_ENABLED` | `0` | Les Pi Zero W et Zero 2 W n'ont pas d'Ethernet ; DietPi ne touche pas au réseau. |
 | `AUTO_SETUP_NET_WIFI_ENABLED` | `0` | Le Wi-Fi est à nabz-wifi (NetworkManager), pas à DietPi. |
 | `AUTO_SETUP_BOOT_WAIT_FOR_NETWORK` | `0` | Le démarrage n'attend pas le réseau (le point d'accès peut attendre longtemps). |
 | `AUTO_SETUP_NET_WIFI_COUNTRY_CODE` | `FR` | Rien à éditer sur la carte. |
@@ -246,15 +274,16 @@ apt-get, nabzctl).
 
 ## Mettre à jour l'image de DietPi
 
-DietPi republie son image sous le même nom. La fabrication refuse alors l'image téléchargée
-(somme différente de `DIETPI_SHA256_EPINGLEE`, dans [dans-conteneur.sh](dans-conteneur.sh)).
-Pour passer à la nouvelle :
+DietPi republie ses images sous le même nom. La fabrication refuse alors l'image téléchargée
+(somme différente de `DIETPI_SHA256_EPINGLEE` de la carte, dans [cartes.sh](cartes.sh)). Pour
+passer à la nouvelle, carte par carte :
 
-1. l'essayer sans rien changer : `DIETPI_SHA256=<nouvelle somme> fabriquer-image.sh …` (la
-   somme est dans `https://dietpi.com/downloads/images/DietPi_RPi1-ARMv6-Trixie.img.xz.sha256` ;
-   la signature GPG reste vérifiée par la clé épinglée) ;
+1. l'essayer sans rien changer : `DIETPI_SHA256=<nouvelle somme> fabriquer-image.sh --carte …`
+   (la somme est dans `https://dietpi.com/downloads/images/<image>.sha256`, par exemple
+   `DietPi_RPi1-ARMv6-Trixie.img.xz.sha256` ou `DietPi_RPi2-ARMv7-Trixie.img.xz.sha256` ; la
+   signature GPG reste vérifiée par la clé épinglée) ;
 2. si l'image est bonne (vérifications, puis un vrai lapin), reporter la somme et la date dans
-   `DIETPI_SHA256_EPINGLEE`, et le noyau dans le commentaire ;
+   `DIETPI_SHA256_EPINGLEE` de la carte, et le noyau dans le commentaire ;
 3. si le noyau change de branche (6.18 vers 6.19…), vérifier que les pilotes compilent
    encore (les vérifications de la fabrication le disent), sinon prendre les commits d'une
    branche plus récente des forks de Wulfaz ([pilotes.txt](../paquet/pilotes.txt)).
@@ -269,7 +298,7 @@ keyserver.ubuntu.com) et dans la documentation de DietPi avant de remplacer le f
 
 | Quoi | Où |
 |---|---|
-| Image de DietPi (2026-11-23, noyau 6.18.60) | `DIETPI_SHA256_EPINGLEE`, dans-conteneur.sh |
+| Images de DietPi, une par carte (2026-11-23, noyau 6.18.60) | `DIETPI_SHA256_EPINGLEE`, [cartes.sh](cartes.sh) |
 | Clé de DietPi (MichaIng) | [dietpi-michaing.asc](dietpi-michaing.asc), vérifiée par `DIETPI_CLE_EMPREINTE` (dans-conteneur.sh) |
 | Image Docker de fabrication | `IMAGE_DOCKER`, [../epingles.sh](../epingles.sh) |
 | Émulation ARM | `IMAGE_BINFMT`, [../epingles.sh](../epingles.sh) |
@@ -282,8 +311,9 @@ la machine jusqu'à son prochain redémarrage : tout programme ARM y passe par q
 drapeau `C` fait qu'un programme ARM setuid s'exécute avec ses droits (setuid). Sur une machine
 partagée, à savoir ; `--emulation` n'est utile qu'une fois par démarrage.
 
-Les paquets Debian, eux, sont ceux du jour de la fabrication (dépôts de Raspbian et de
-Raspberry Pi) : deux fabrications ne donnent pas la même image à l'octet près.
+Les paquets Debian, eux, sont ceux du jour de la fabrication (dépôts de Raspbian pour `zero`,
+de Debian pour `zero2`, et de Raspberry Pi) : deux fabrications ne donnent pas la même image à
+l'octet près.
 
 ## Les essais
 
@@ -301,16 +331,19 @@ littérale), puis :
 
 Après chacun : ni périphérique loop, ni conteneur, ni fichier de travail ou `.nouveau` ne
 doivent rester, et l'image déjà présente reste intacte. Quelques minutes par essai (l'image de
-DietPi est décompressée à chaque fois). `--syntaxe` ne fait que la partie sans Docker
-(quelques secondes).
+DietPi est décompressée à chaque fois). `--carte zero2` fait les mêmes essais sur l'image de
+DietPi du Zero 2 W. `--syntaxe` ne fait que la partie sans Docker (quelques secondes), dont
+[cartes.sh](cartes.sh) : les deux cartes, une carte inconnue refusée (aussi par
+`fabriquer-image.sh`, avant Docker).
 
 ```sh
 nabz-rs/image/test-image.sh --syntaxe
 nabz-rs/image/test-image.sh --paquet nabz-rs/target/paquet --sortie /un/dossier
+nabz-rs/image/test-image.sh --carte zero2 --paquet nabz-rs/target/paquet --sortie /un/dossier
 ```
 
 [essai-qemu.sh](essai-qemu.sh) démarre une **copie** d'une image fabriquée sous
-`qemu-system-arm -M raspi0`, dans un conteneur ordinaire (pas privilégié), puis contrôle ce
+`qemu-system-arm`, dans un conteneur ordinaire (pas privilégié), puis contrôle ce
 que les démarrages ont laissé (tous les contrôles, quoi qu'il arrive) : pas de « System cannot
 boot » ni de « preset » sur la console (machine-id vide, pas absent), `/etc/machine-id` écrit
 par systemd (33 octets), clés du premier démarrage de nabz (clé de l'interface, clé SSH), sa
@@ -320,10 +353,20 @@ du lapin (`wifi.json`) et le nom `nabaztag-<nnn>` dans `dietpi.txt`. Sans Wi-Fi 
 TagTagTag dans qemu, la suite du premier démarrage de DietPi attend le réseau
 (`nabz-attente-reseau`) : c'est attendu.
 
+La machine émulée suit le noyau de la partition de démarrage : `kernel.img` (`zero`), `-M
+raspi0` et l'arbre du Zero W ; `kernel7.img` (`zero2`), `-M raspi2b` (Cortex-A7, 1 Go) et
+l'arbre du Pi 2 B (`bcm2709-rpi-2-b.dtb`). qemu n'émule pas le Zero 2 W (son BCM2837 n'existe
+qu'en 64 bits dans qemu, `raspi3b`) : sous `raspi2b`, le noyau, le système et nabz sont ceux de
+l'image, seul l'arbre des périphériques est celui d'une autre carte.
+
 Limite connue de qemu : systemd n'y monte pas la partition de démarrage sur `/boot/firmware`
 (le `fstab` désigne pourtant le bon volume, et `dietpi-fs_partition_resize` arrive à la monter
 lui-même), et DietPi garde son journal en mémoire, perdu à l'arrêt de qemu : la cause n'est
-pas connue. Sur un vrai lapin, vérifier que systemd la monte (recette ci-dessous, point 1).
+pas connue. Sous `raspi2b` (essai du 2026-12-13, journal de systemd lu sur la copie), le
+périphérique de la partition de démarrage n'apparaît pas (`dev-disk-by-uuid-….device`,
+délai dépassé) : `local-fs.target` échoue et systemd passe en mode de secours, juste après
+`nabz-premier-demarrage`. Les services de nabz n'y démarrent donc pas ; les contrôles
+d'`essai-qemu.sh` portent sur ce qui se fait avant. Sur un vrai lapin, vérifier que systemd la monte (recette ci-dessous, point 1).
 
 ```sh
 nabz-rs/image/essai-qemu.sh /un/dossier/nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz 20
@@ -352,10 +395,18 @@ une image :
    et le pilote du lecteur ;
 5. son, oreilles, LED, lecteur NFC, accueil au retour à la maison (Bluetooth sous le noyau 6.18).
 
+Pour l'image `zero2`, sur un Zero 2 W, la même recette, plus : `uname -m` donne `armv7l` et
+`uname -r` un noyau `-rpi-v7` ; le Wi-Fi (puce 43436, 43436s ou 43430b0 selon le lot :
+`dmesg | grep brcmfmac`), son point d'accès et le pays FR ; le Bluetooth (`hciuart`, puis
+`hciconfig hci0`) ; les LED (le pilote `ws281x` dépend du modèle de Pi) ; la LED verte de la
+carte (ACT, sur le GPIO 29 du Zero 2 W) qui bat pendant l'installation puis s'éteint.
+
 ## Limites
 
 - Essayée sur un vrai lapin ; restent à vérifier : le lecteur NFC, le Bluetooth sous le noyau 6.18 (puce attachée par `hciuart` ou par le noyau)
   et le micro.
+- L'image `zero2` n'a été essayée que sous qemu (`raspi2b`) : rien encore sur un vrai Zero 2 W
+  (recette ci-dessus).
 - Raspberry Pi Imager propose de « personnaliser » l'image (nom, Wi-Fi, SSH) : répondre
   **Non**. Ses réglages passent par un script de premier démarrage que l'image ne connaît pas
   (pas encore essayé avec l'image).

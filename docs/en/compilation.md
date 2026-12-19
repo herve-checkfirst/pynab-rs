@@ -113,12 +113,12 @@ unsigned release, or one signed with a key other than the one it has.
 ### Making the SD card image
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.1          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.9.2          # the published version
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
 ```
 
 The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
-`nabz-1.9.1-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
+`nabz-1.9.2-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
 for Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
 for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
 **privileged** container (loop devices to mount the image's partitions); `--emulation` registers ARM
@@ -140,11 +140,15 @@ then signed outside the CI (`signer-version.sh --image`).
 
 ## ARMv7: Raspberry Pi Zero 2 W, Pi 3 and Pi 4 in 32 bits
 
-Nothing is configured or tried for these boards.
+No build of its own for these boards: the ARMv6 package serves them too. For the Raspberry Pi
+Zero 2 W, the SD card image exists (`nabz-rs/image/fabriquer-image.sh --carte zero2`, see
+[nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md#which-board)), tried under qemu
+only.
 
-- **The ARMv6 binaries should run there as they are** under a 32-bit system: the ARMv7
-  instruction set includes the ARMv6 one, and the binaries are static. This has not been
-  checked on these boards.
+- **The ARMv6 binaries run there as they are** under a 32-bit system: the ARMv7 instruction set
+  includes the ARMv6 one, and the binaries are static. Seen under emulation: when building the
+  Zero 2 W image (`nabzctl`, `nabd-rs`), then at its first boot under `qemu-system-arm -M
+  raspi2b` (Cortex-A7, the image's `rpi-v7` kernel: `nabz-wifi`). Not yet on a real board.
 - **A native ARMv7 build** would target `armv7-unknown-linux-musleabihf`. It is not set up: it
   would need an image or a toolchain for that target (the rust-musl-cross project publishes
   some for other targets, to be checked and pinned yourself), passing the target to

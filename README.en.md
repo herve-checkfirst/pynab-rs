@@ -4,7 +4,7 @@
 
 Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 [f-laurens](https://github.com/f-laurens/pynab) fork) for Nabaztag and Nabaztag:tag rabbits
-fitted with a TagTagTag board and a Raspberry Pi Zero W.
+fitted with a TagTagTag board and a Raspberry Pi Zero W (or Zero 2 W).
 
 > **Getting started.** Download the SD card image from the
 > [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (the
@@ -12,6 +12,12 @@ fitted with a TagTagTag board and a Raspberry Pi Zero W.
 > then follow [Installing from the image](docs/en/installation.md#installing-from-the-image): the
 > rabbit then moves to the latest version from the System page. The rest of this page is about what
 > is inside the rabbit and the repository.
+>
+> **Raspberry Pi Zero 2 W:** its own image is on the
+> [1.9.2 page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (the
+> `nabz-1.9.2-…-armv7-….img.xz` file). **It has not been tried on a rabbit yet**, only in an
+> emulator (qemu): tell us how it goes in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> [Which image for which board](docs/en/installation.md#which-image-for-which-board).
 
 Everything that runs on the rabbit is rewritten in Rust: the daemons, the web settings interface,
 Wi-Fi, boot, upgrades. No more Python or Django on the rabbit. It does the same things as pynab,

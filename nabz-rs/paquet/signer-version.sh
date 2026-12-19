@@ -3,7 +3,7 @@
 # Sur le PC de celui qui publie, jamais en CI : la clé privée ne quitte pas ce PC.
 #
 #   nabz-rs/paquet/signer-version.sh vX.Y.Z
-#   nabz-rs/paquet/signer-version.sh --image vX.Y.Z
+#   nabz-rs/paquet/signer-version.sh --image vX.Y.Z [armv6|armv7]
 #
 # 1. télécharge SHA256SUMS et les archives du brouillon de l'étiquette (gh) ;
 # 2. vérifie les sommes des archives ;
@@ -14,11 +14,12 @@
 #    nabz-upgrade trouve.
 #
 # Avec --image, une fois l'image de carte SD jointe à la version publiée (github-image.yml) :
-# télécharge l'image et sa somme (nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz et
-# .sha256 : une seule image par version), vérifie
-# la somme, signe le fichier .sha256 et joint sa signature (.sha256.sig), vérifiée de même.
+# télécharge l'image et sa somme (nabz-X.Y.Z-dietpi-trixie-ARCH-AAAAMMJJ-COMMIT.img.xz et
+# .sha256 : une seule image par version et par architecture), vérifie la somme, signe le fichier .sha256 et joint sa signature (.sha256.sig), vérifiée de même.
 # Elle atteste que celui qui publie a vérifié l'image produite par la CI (à partir des archives
-# signées) et l'a prise pour la sienne ; pas que la CI elle-même était saine. Elle se vérifie
+# signées) et l'a prise pour la sienne ; pas que la CI elle-même était saine. L'architecture
+# désigne la carte : armv6 (Pi Zero W, par défaut) ou armv7 (Pi Zero 2 W) ; on signe chaque
+# image par un appel. Elle se vérifie
 # avec la clé publique du dépôt (docs/installation.md, « Vérifier l'image »).
 #
 # Réglages : NABZ_CLE_SIGNATURE (clé privée, défaut ~/.config/nabz/signature-versions.pem),
@@ -32,13 +33,22 @@ CLE_PUBLIQUE=$ici/signature-versions.pub
 
 usage() {
   echo "usage : signer-version.sh vX.Y.Z           (l'étiquette d'une version en brouillon)" >&2
-  echo "        signer-version.sh --image vX.Y.Z   (son image de carte SD, une fois jointe)" >&2
+  echo "        signer-version.sh --image vX.Y.Z [armv6|armv7]" >&2
+  echo "                                   (son image de carte SD, une fois jointe ; armv6 par défaut)" >&2
 }
 
 image=0
+arch=armv6
 if [ "${1:-}" = --image ]; then
   image=1
   shift
+  case ${2:-armv6} in
+    armv6 | armv7) arch=${2:-armv6} ;;
+    *) usage; exit 2 ;;
+  esac
+  [ $# -le 2 ] || { usage; exit 2; }
+else
+  [ $# -le 1 ] || { usage; exit 2; }
 fi
 etiquette=${1:-}
 version=${etiquette#v}
@@ -79,14 +89,14 @@ trap 'rm -rf "$travail"' EXIT HUP INT TERM
 
 if [ $image -eq 1 ]; then
   # Le nom porte la date de fabrication et le commit (fabriquer-image.sh) : lu dans la release.
-  motif="nabz-$version-dietpi-trixie-armv6-*.img.xz"
+  motif="nabz-$version-dietpi-trixie-$arch-*.img.xz"
   echo "== Téléchargement de l'image de $etiquette"
   gh release download "$etiquette" --repo "$DEPOT" --dir "$travail" \
     --pattern "$motif" --pattern "$motif.sha256" --pattern "$motif.sha256.sig" || {
     echo "image absente de $etiquette (github-image.yml a-t-il fini ?)" >&2
     exit 1
   }
-  set -- "$travail"/nabz-"$version"-dietpi-trixie-armv6-*.img.xz
+  set -- "$travail"/nabz-"$version"-dietpi-trixie-"$arch"-*.img.xz
   [ $# -eq 1 ] && [ -f "$1" ] || {
     echo "$etiquette : une et une seule image $motif attendue" >&2
     exit 1
@@ -94,7 +104,7 @@ if [ $image -eq 1 ]; then
   image=$(basename "$1")
   somme=$image.sha256
   [ -f "$travail/$somme" ] || { echo "$somme absente de $etiquette" >&2; exit 1; }
-  [ ! -e "$travail/$somme.sig" ] || { echo "l'image de $etiquette est déjà signée" >&2; exit 1; }
+  [ ! -e "$travail/$somme.sig" ] || { echo "l'image $arch de $etiquette est déjà signée" >&2; exit 1; }
   echo "== Somme"
   # Exactement une ligne, au bon format, pour l'image elle-même : la signature ne couvre rien
   # d'autre (une seconde ligne ferait « vérifier » un autre fichier sous la même signature).
@@ -108,7 +118,7 @@ if [ $image -eq 1 ]; then
   signer "$travail/$somme"
   echo "== Publication"
   gh release upload "$etiquette" --repo "$DEPOT" "$travail/$somme.sig"
-  echo "image de $etiquette signée sur $DEPOT"
+  echo "image $arch de $etiquette signée sur $DEPOT"
   exit 0
 fi
 

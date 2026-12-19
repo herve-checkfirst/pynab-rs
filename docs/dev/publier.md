@@ -26,7 +26,7 @@ binaires posés un à un) sont dans [Déployer à la main](deployer-a-la-main.md
 5. **La signature** : `paquet/signer-version.sh vX.Y.Z`, sur le PC de celui qui publie ; la
    release est alors publiée, et les lapins la voient.
 6. **L'image de carte SD**, si elle est fabriquée : `paquet/signer-version.sh --image vX.Y.Z`
-   une fois l'image jointe (voir [Fabriquer et tester l'image](image.md)). Puis changer le lien
+   (`--image vX.Y.Z armv7` pour celle du Zero 2 W) une fois l'image jointe (voir [Fabriquer et tester l'image](image.md)). Puis changer le lien
    unique vers l'image et le nom de son fichier : [docs/installation.md](../installation.md),
    « Télécharger l'image », et [README.md](../../README.md) (et leurs versions anglaises).
 
@@ -304,7 +304,7 @@ Puis, pour chaque version :
    vérifie les sommes, signe, vérifie la signature avec `signature-versions.pub`, joint
    `SHA256SUMS.sig` et publie le brouillon. Les lapins la voient alors ;
 3. si l'image de carte SD est fabriquée (`github-image.yml`, une fois activé) : quand elle est
-   jointe à la release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` télécharge l'image,
+   jointe à la release, `nabz-rs/paquet/signer-version.sh --image vX.Y.Z` (ou `… armv7`) télécharge l'image,
    vérifie sa somme, signe son `.sha256` et joint `.sha256.sig` (docs/installation.md,
    « Vérifier l'image »).
 

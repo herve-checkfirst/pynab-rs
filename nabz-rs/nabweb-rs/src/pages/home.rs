@@ -48,7 +48,7 @@ pub struct LocaleChoice {
 /// connection (Help page).
 const HEARTBEATS: [(&str, &str); 6] = [
     ("#8000ff", "Violet (as the first Nabaztag)"),
-    ("#00ffff", "Cyan (as pynab)"),
+    ("#00ffff", "Cyan"),
     ("#0000ff", "Blue"),
     ("#00ff00", "Green"),
     ("#ff00ff", "Pink"),

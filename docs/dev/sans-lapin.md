@@ -17,7 +17,7 @@ qui demande un vrai lapin.
 | Le protocole de nabd-rs | nabd-rs sans matériel et `nabd-rs/tests/protocole.py` (ci-dessous) | [PROTOCOL.md](../../PROTOCOL.md) |
 | Les binaires du Pi Zero | `./test-armv6.sh` : sous `qemu-arm -cpu arm1176` | [La batterie](batterie.md) |
 | L'installation, la mise à jour | `paquet/test-paquet.sh` (à blanc), `paquet/test-systemd.sh` (vrai systemd) | [La batterie](batterie.md) |
-| L'image de carte SD | `image/essai-qemu.sh`, sous `qemu-system-arm -M raspi0` (ci-dessous) | [L'image](image.md) |
+| L'image de carte SD | `image/essai-qemu.sh`, sous `qemu-system-arm -M raspi0` (`raspi2b` pour l'image du Zero 2 W) (ci-dessous) | [L'image](image.md) |
 | La Garenne | `./test-garenne.sh` : trois lapins sur un relais Nostr local | [La Garenne](../garenne.md) |
 
 ## nabd-rs sans matériel
@@ -50,7 +50,7 @@ l'image. Voir [nabz-rs/image/README.md](../../nabz-rs/image/README.md#les-essais
 
 ## Les limites
 
-- **qemu** (`raspi0`) n'a **ni Wi-Fi, ni Bluetooth, ni carte TagTagTag** (son, oreilles, NFC,
+- **qemu** (`raspi0`, `raspi2b`) n'a **ni Wi-Fi, ni Bluetooth, ni carte TagTagTag** (son, oreilles, NFC,
   LED) : le premier démarrage de DietPi y attend le réseau, c'est attendu. systemd n'y monte pas
   la partition de démarrage sur `/boot/firmware` (cause inconnue) : à vérifier sur un lapin.
 - **qemu-arm** (`test-armv6.sh`) ne vérifie que le jeu d'instructions et le démarrage, pas le

@@ -1,7 +1,17 @@
 #!/bin/sh
-# Essai de démarrage d'une image fabriquée par fabriquer-image.sh, sous qemu-system-arm -M raspi0
-# (Raspberry Pi Zero), dans Docker (conteneur ordinaire, pas privilégié : aucun périphérique
-# loop, le noyau et l'arbre des périphériques sont lus dans la partition FAT par mtools).
+# Essai de démarrage d'une image fabriquée par fabriquer-image.sh, sous qemu-system-arm, dans
+# Docker (conteneur ordinaire, pas privilégié : aucun périphérique loop, le noyau et l'arbre des
+# périphériques sont lus dans la partition FAT par mtools).
+#
+# La machine émulée suit le noyau de la partition FAT (celui que la carte démarre) :
+#  - kernel.img (image zero, ARMv6) : -M raspi0 (Raspberry Pi Zero), 512 Mo, arbre du Zero W
+#    (bcm2708-rpi-zero-w.dtb) ;
+#  - kernel7.img (image zero2, ARMv7) : -M raspi2b (Raspberry Pi 2 B, Cortex-A7), 1 Go (la
+#    seule taille de raspi2b), arbre du Pi 2 B (bcm2709-rpi-2-b.dtb). qemu n'émule ni le Zero
+#    2 W ni le BCM2837 en 32 bits (raspi3b n'existe qu'en 64 bits) : l'arbre du Zero 2 W
+#    (bcm2710-rpi-zero-2-w.dtb, Cortex-A53) n'y démarre pas. Le noyau, le système et les
+#    programmes sont ceux de l'image ; seul l'arbre des périphériques est celui d'une autre
+#    carte.
 #
 #   nabz-rs/image/essai-qemu.sh IMAGE.img.xz [MINUTES]
 #
@@ -16,7 +26,7 @@
 # gestionnaire d'alimentation (watchdog@7e100000), que qemu n'émule pas ; le noyau 6.18 y plante
 # (bcm2835_power_probe) et le démarrage s'arrête là.
 #
-# Limites de l'émulation raspi0 : ni Wi-Fi, ni Bluetooth, ni la carte TagTagTag (son, oreilles,
+# Limites de l'émulation (raspi0 comme raspi2b) : ni Wi-Fi, ni Bluetooth, ni la carte TagTagTag (son, oreilles,
 # NFC, LED). Ce qui s'y voit : le noyau, systemd, le premier démarrage de DietPi et de nabz, les
 # services qui n'ont pas besoin du matériel. Le premier démarrage de DietPi attend le réseau :
 # il reste bloqué là. À la fin, la liste de ce que les démarrages ont laissé sur la partition
@@ -57,16 +67,28 @@ p=1; while [ $p -lt "$taille" ]; do p=$((p * 2)); done
 truncate -s $p "$t/sd.img"
 debut=$(sfdisk -d "$t/sd.img" | sed -n "s|^$t/sd.img1 : start= *\([0-9]*\),.*|\1|p")
 fat="$t/sd.img@@$((debut * 512))"
-mcopy -i "$fat" ::kernel.img ::bcm2708-rpi-zero-w.dtb ::cmdline.txt "$t/"
-fdtput -t x "$t/bcm2708-rpi-zero-w.dtb" /soc/watchdog@7e100000 reg 7e100000 114
-fdtput -t s "$t/bcm2708-rpi-zero-w.dtb" /soc/watchdog@7e100000 reg-names pm
+# La machine, d'\''après le noyau que la carte démarre (voir l'\''en-tête) ; uart : l'\''adresse de
+# l'\''UART PL011 (périphériques à 0x20000000 sur le BCM2835, 0x3f000000 sur le BCM2836).
+sur_la_fat() { mdir -b -i "$fat" "::$1" >/dev/null 2>&1; }
+if sur_la_fat kernel7.img && ! sur_la_fat kernel.img; then
+  noyau=kernel7.img machine=raspi2b memoire=1G dtb=bcm2709-rpi-2-b.dtb uart=0x3f201000
+elif sur_la_fat kernel.img && ! sur_la_fat kernel7.img; then
+  noyau=kernel.img machine=raspi0 memoire=512 dtb=bcm2708-rpi-zero-w.dtb uart=0x20201000
+else
+  echo "partition FAT : kernel.img (zero) ou kernel7.img (zero2) attendu, un seul" >&2
+  exit 2
+fi
+echo "== $noyau : qemu -M $machine -m $memoire, arbre $dtb"
+mcopy -i "$fat" "::$noyau" "::$dtb" ::cmdline.txt "$t/"
+fdtput -t x "$t/$dtb" /soc/watchdog@7e100000 reg 7e100000 114
+fdtput -t s "$t/$dtb" /soc/watchdog@7e100000 reg-names pm
 # La console série de qemu, avec la progression de systemd dessus.
-ligne="$(cat "$t/cmdline.txt") console=ttyAMA0,115200 earlycon=pl011,0x20201000"
+ligne="$(cat "$t/cmdline.txt") console=ttyAMA0,115200 earlycon=pl011,$uart"
 ligne="$ligne systemd.show_status=1"
 for essai in 1 2 3; do
   echo "== démarrage $essai (au plus $MINUTES min)"
-  timeout --foreground "${MINUTES}m" qemu-system-arm -M raspi0 -m 512 -no-reboot -display none \
-    -kernel "$t/kernel.img" -dtb "$t/bcm2708-rpi-zero-w.dtb" -append "$ligne" \
+  timeout --foreground "${MINUTES}m" qemu-system-arm -M "$machine" -m "$memoire" -no-reboot \
+    -display none -kernel "$t/$noyau" -dtb "$t/$dtb" -append "$ligne" \
     -drive file="$t/sd.img",if=sd,format=raw \
     -serial "file:/images/$NOM.qemu-uart0-$essai.log" \
     -serial "file:/images/$NOM.qemu-uart1-$essai.log" \
@@ -115,7 +137,6 @@ echo "-- partition racine : $((taille2 / 2048)) Mio"
 chown "$HOTE" /images/"$NOM".qemu-*.log
 echo "== contrôles"
 absent_des_consoles() { ! grep -aqi -- "$1" /images/"$NOM".qemu-uart*.log; }
-sur_la_fat() { mdir -b -i "$fat" "::$1" >/dev/null; }
 existe_racine() { debugfs -R "stat $1" "$t/racine.img" 2>/dev/null | grep -q "Size:"; }
 # Le dossier /boot/firmware de la racine (sous le montage) : vide, rien n'\''y est écrit.
 firmware_racine_vide() {

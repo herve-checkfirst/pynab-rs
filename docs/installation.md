@@ -39,10 +39,29 @@ micro ni lecteur NFC).
 L'image `nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` (voir
 [Télécharger l'image](#télécharger-limage), avec son `.sha256` ; le nom porte la date de
 fabrication et le commit, pour ne jamais confondre deux images) est DietPi pour Raspberry Pi Zero W
-(Debian 13 Trixie) avec nabz déjà installé, les pilotes de la carte compilés et le Bluetooth
+(Debian 13 Trixie ; pour un Zero 2 W, voir [Quelle image pour quelle carte](#quelle-image-pour-quelle-carte))
+avec nabz déjà installé, les pilotes de la carte compilés et le Bluetooth
 préparé. Elle ne contient rien d'unique : les clés (SSH, interface) sont générées au premier
 démarrage de chaque lapin. Comment elle est faite :
 [nabz-rs/image/README.md](../nabz-rs/image/README.md).
+
+### Quelle image pour quelle carte
+
+Il y a une image par modèle de Raspberry Pi, et **une carte SD préparée pour l'un ne démarre
+pas l'autre** :
+
+| Raspberry Pi du lapin | Image | Dans Raspberry Pi Imager |
+|---|---|---|
+| Raspberry Pi Zero W (le cas ordinaire) | `nabz-X.Y.Z-dietpi-trixie-armv6-….img.xz` | Raspberry Pi Zero |
+| Raspberry Pi Zero 2 W | `nabz-X.Y.Z-dietpi-trixie-armv7-….img.xz` | Raspberry Pi Zero 2 W |
+
+Le modèle est écrit sur la carte du Raspberry Pi, à l'intérieur du lapin : « Raspberry Pi Zero
+W » ou « Raspberry Pi Zero 2 W » (sur le Zero 2 W, la puce est sous un capot métallique
+carré). Une fois installé, c'est le même nabz, avec les mêmes mises à jour.
+
+> **L'image du Zero 2 W n'a pas encore été essayée sur un lapin**, seulement dans un émulateur
+> (qemu). Elle est publiée depuis la 1.9.2 et se fabrique avec `fabriquer-image.sh --carte zero2`
+> ([nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)).
 
 ### Ce qu'il faut
 
@@ -57,9 +76,19 @@ Rien n'est à modifier sur la carte.
 
 ### Télécharger l'image
 
-L'image est sur cette page : **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0>**
-(le fichier `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`). Le fichier `.sha256` à côté
-sert à vérifier l'image (facultatif) : voir [Vérifier l'image](#vérifier-limage-facultatif).
+L'image dépend du Raspberry Pi du lapin (voir [Quelle image pour quelle carte](#quelle-image-pour-quelle-carte)) :
+
+- **Raspberry Pi Zero W** (le cas ordinaire) : sur cette page,
+  **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0>** (le fichier
+  `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`) ;
+- **Raspberry Pi Zero 2 W** : sur cette page,
+  **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2>** (le fichier
+  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). **Cette image n'a pas encore été essayée sur un
+  lapin**, seulement dans un émulateur (qemu) : vos retours sont les bienvenus dans les
+  [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+
+Le fichier `.sha256` à côté sert à vérifier l'image (facultatif) : voir
+[Vérifier l'image](#vérifier-limage-facultatif).
 
 L'image sert de base : une nouvelle version n'en a pas toujours une. Après l'installation, le
 lapin passe à la dernière version par la page Système (dernière étape du pas à pas).
@@ -72,8 +101,9 @@ s'en charge.
 
 1. Mettez la carte microSD dans le lecteur de cartes de l'ordinateur, puis ouvrez Raspberry Pi
    Imager.
-2. S'il demande le modèle de Raspberry Pi, choisissez **Raspberry Pi Zero** (le lapin a un
-   Raspberry Pi Zero W).
+2. S'il demande le modèle de Raspberry Pi, choisissez celui du lapin : **Raspberry Pi Zero**
+   pour un Raspberry Pi Zero W, **Raspberry Pi Zero 2 W** pour un Zero 2 W (voir
+   [Quelle image pour quelle carte](#quelle-image-pour-quelle-carte)).
 3. Pour le système d'exploitation, descendez tout en bas de la liste et choisissez **Utiliser
    une image personnalisée**. Choisissez ensuite le fichier `.img.xz` que vous venez de
    télécharger.
@@ -159,6 +189,8 @@ Les mises à jour suivantes passent par la section Mise à jour de la page Syst�
 tout lapin.
 
 ### Vérifier l'image (facultatif)
+
+Pour l'image du Zero 2 W, `armv7` au lieu de `armv6` dans les noms de fichiers ci-dessous.
 
 Dans le dossier du téléchargement, la somme de contrôle (le fichier n'a pas été abîmé) :
 

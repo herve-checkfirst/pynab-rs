@@ -12,7 +12,8 @@ pub const OFF: Rgb = (0, 0, 0);
 
 /// The heartbeat of the rabbit: the bottom LED that pulses while it is idle
 /// (the state of the connection otherwise: orange, red). Violet by default,
-/// as the first Nabaztag, from the company Violet (pynab pulsed cyan).
+/// as the first Nabaztag, from the company Violet, and as pynab (the
+/// f-laurens fork, that nabz comes from, pulsed cyan).
 /// Chosen on the Rabbit page of nabweb-rs, kept in `nabd_heartbeat.colour`
 /// (`#rrggbb`, lowercase), whose default (migration 0010) is this one.
 pub const DEFAULT_HEARTBEAT: &str = "#8000ff";

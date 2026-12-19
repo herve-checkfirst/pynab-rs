@@ -12,7 +12,7 @@ version.
 ## Lancer
 
 Il faut Docker et `shellcheck` sur la machine ; le reste tourne dans des conteneurs (images
-épinglées par empreinte). L'étape `image` demande un conteneur privilégié (périphériques loop),
+épinglées par empreinte). Les étapes `image` et `image-zero2` demandent un conteneur privilégié (périphériques loop),
 comme la fabrication de l'image.
 
 ```sh
@@ -31,7 +31,7 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # moins de compilations en parallèle (mémoire
 **Rejouer une étape** : `./batterie.sh <étape>`. Les étapes qui suivent `arm` lisent les
 binaires de `target/arm-unknown-linux-musleabihf/release/`, et `image` le paquet de
 `fabrication` : après un changement du code, rejouer d'abord `arm` (et `fabrication`).
-Lancées sans `arm` avant elles, `fabrication` et `image` refusent de partir si les binaires sont
+Lancées sans `arm` avant elles, `fabrication`, `image` et `image-zero2` refusent de partir si les binaires sont
 plus anciens que les sources Rust ou les gabarits : `./batterie.sh arm fabrication image`.
 
 ## Les étapes
@@ -57,6 +57,7 @@ prend bien plus longtemps.
 | `sauvegarde` | `nabzctl/test-sauvegarde.sh` : sauvegarde et restauration de bout en bout, PostgreSQL 17, 15 et 13. | 2 min |
 | `fabrication` | `paquet/fabriquer-paquet.sh` : l'archive de la version du dépôt, dans `target/batterie/paquet`. | quelques s |
 | `image` | `image/test-image.sh` : la fabrication de l'image interrompue à chaque étape (panne, Ctrl-C, terminal fermé) ne laisse rien derrière elle. L'image de DietPi est gardée dans `target/batterie/cache`. | plusieurs minutes par essai, six essais |
+| `image-zero2` | `image/test-image.sh --carte zero2` : les mêmes essais sur l'image de DietPi du Raspberry Pi Zero 2 W (ARMv7), gardée dans le même cache. | plusieurs minutes par essai, six essais |
 
 ## Ce que la batterie ne fait pas
 

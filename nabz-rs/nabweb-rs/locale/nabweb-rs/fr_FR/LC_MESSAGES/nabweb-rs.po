@@ -1963,8 +1963,8 @@ msgstr "Au repos, la LED du bas du lapin pulse doucement : c'est son battement d
 msgid "Violet (as the first Nabaztag)"
 msgstr "Violet (comme le premier Nabaztag)"
 
-msgid "Cyan (as pynab)"
-msgstr "Cyan (comme pynab)"
+msgid "Cyan"
+msgstr "Cyan"
 
 msgid "Blue"
 msgstr "Bleu"
