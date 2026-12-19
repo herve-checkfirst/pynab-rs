@@ -408,6 +408,10 @@ destinations() {
     if [ -f "$f" ]; then echo "systemd/${f##*/} /etc/systemd/system/${f##*/} 644"; fi
   done
   echo "systemd/nabblockly.service.d/nabz.conf /etc/systemd/system/nabblockly.service.d/nabz.conf 644"
+  echo "systemd/ifupdown-pre.service.d/zz-nabz.conf /etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf 644"
+  for minuteur in dpkg-db-backup.timer logrotate.timer; do
+    echo "systemd/$minuteur.d/nabz.conf /etc/systemd/system/$minuteur.d/nabz.conf 644"
+  done
   echo "systemd-shutdown/nabboot /lib/systemd/system-shutdown/nabboot 755"
   # Même nom que le site de pynab, qu'il remplace (un seul default_server).
   echo "nginx/nabz /etc/nginx/sites-enabled/pynab 644"
@@ -435,11 +439,90 @@ outil_de_volume_sur() {
   [ -f "$outil" ] && [ ! -L "$outil" ] && a_root_seul "$outil" && a_root_seul "${outil%/*}"
 }
 
+# Deux services de Debian attendent le réseau sans en avoir besoin chez nous :
+#  - PostgreSQL (postgresql@.service, After=network.target) n'écoute que localhost et sa
+#    socket : sur un Pi Zero W, nabd prêt 12 s plus tôt sans cette attente ;
+#  - nginx (nginx.service, After= et Wants=network-online.target) écoute toutes les adresses
+#    (listen 80 et [::]:80, sans adresse : nginx-site.conf) et passe tout à des sockets unix ;
+#    sans attendre le Wi-Fi, l'interface répond dès le démarrage.
+# Un drop-in ne peut pas retirer un After= ni un Wants= : on pose dans /etc/systemd/system une
+# copie de l'unité de Debian sans cette attente, refaite à chaque installation (elle suit
+# l'unité de Debian ; ses drop-ins, ceux de l'image compris, restent lus). Si l'unité de Debian
+# n'a plus la ligne qui attend, ou n'existe pas, notre copie est retirée ; une copie qui n'est
+# pas la nôtre (sans l'en-tête) n'est jamais touchée. Dans --liste : le retour arrière de
+# nabz-upgrade les sauvegarde et les remet.
+COPIES_SANS_RESEAU="/etc/systemd/system/postgresql@.service /etc/systemd/system/nginx.service"
+ENTETE_SANS_RESEAU="# nabz (installer-paquet.sh) : copie de l'unité de Debian, sans attendre le réseau"
+# copie_sans_reseau UNITÉ LIGNE SED… : la copie de UNITÉ passée par sed SED…, si l'unité de
+# Debian a LIGNE (la ligne exacte qui attend le réseau).
+copie_sans_reseau() {
+  unite=$1 ligne=$2
+  shift 2
+  copie=$RACINE/etc/systemd/system/$unite
+  debian=$RACINE/usr/lib/systemd/system/$unite
+  [ -f "$debian" ] || debian=$RACINE/lib/systemd/system/$unite
+  if [ -e "$copie" ] && ! head -n 1 "$copie" | grep -qxF "$ENTETE_SANS_RESEAU"; then
+    echo "/etc/systemd/system/$unite n'est pas celle de nabz : gardée telle quelle"
+    return 0
+  fi
+  if [ -f "$debian" ] && grep -qxF "$ligne" "$debian"; then
+    {
+      echo "$ENTETE_SANS_RESEAU"
+      echo "# (ce service n'a pas besoin du réseau pour démarrer). Refaite à chaque installation de"
+      echo "# nabz. Pour revenir : supprimer ce fichier, puis systemctl daemon-reload."
+      sed "$@" "$debian"
+    } > "$copie.nouveau"
+    chmod 644 "$copie.nouveau"
+    mv -f "$copie.nouveau" "$copie"
+  else
+    rm -f "$copie"
+  fi
+}
+services_sans_reseau() {
+  copie_sans_reseau postgresql@.service After=network.target -e '/^After=network\.target$/d'
+  copie_sans_reseau nginx.service Wants=network-online.target \
+    -e '/^Wants=network-online\.target$/d' -e 's/^After=\(.*\)network-online\.target */After=\1/'
+}
+
+# Le bus I2C de la carte TagTagTag (lecteur NFC st25r391x, puce du son wm8960) à 400 kHz au
+# lieu des 100 kHz par défaut : le lecteur NFC, qui interroge sans cesse, y passe quatre fois
+# moins de temps (essayé sur un Pi Zero W le 2026-12-19 : NFC et son bons, le pilote NFC en état
+# D 5,5 % du temps au lieu de 46 %). La ligne est posée dans config.txt juste après la première
+# ligne dtparam=i2c_arm=on (écrite par « make install » des pilotes), fin de ligne Windows
+# gardée ; rien si cette ligne manque, ou si une vitesse est déjà choisie (une ligne
+# dtparam=i2c_arm_baudrate= non commentée : celle du propriétaire du lapin reste). Une copie de
+# config.txt est gardée une fois, avant le premier changement ($I2C_COPIE à côté). Lu au
+# démarrage suivant. Pour revenir à 100 kHz : retirer la ligne (une ligne commentée,
+# #dtparam=i2c_arm_baudrate=…, ne compte pas : elle est ajoutée de nouveau ; mettre plutôt
+# dtparam=i2c_arm_baudrate=100000).
+I2C_LIGNE=dtparam=i2c_arm_baudrate=400000
+I2C_COPIE=config.txt.avant-i2c-400k
+i2c_rapide() {
+  config=$RACINE/boot/config.txt
+  [ -f "$RACINE/boot/firmware/config.txt" ] && config=$RACINE/boot/firmware/config.txt
+  [ -f "$config" ] || return 0
+  cr=$(printf '\r')
+  grep -q "^[[:blank:]]*dtparam=i2c_arm_baudrate=" "$config" && return 0
+  grep -q "^dtparam=i2c_arm=on$cr\{0,1\}\$" "$config" || return 0
+  [ -e "${config%/*}/$I2C_COPIE" ] || cp "$config" "${config%/*}/$I2C_COPIE"
+  awk -v ligne="$I2C_LIGNE" '
+    { print }
+    !fait && /^dtparam=i2c_arm=on\r?$/ { print ligne (/\r$/ ? "\r" : ""); fait = 1 }
+  ' "$config" > "$config.nouveau"
+  # FAT (la partition de démarrage) : le contenu sur la carte avant le renommage, sinon une
+  # coupure juste après peut laisser un config.txt vide, et un lapin qui ne démarre plus.
+  sync
+  mv -f "$config.nouveau" "$config"
+  sync
+  echo "config.txt : $I2C_LIGNE (bus I2C à 400 kHz, au prochain démarrage)"
+}
+
 case ${1:-} in
   --liste)
     [ $# -eq 2 ] || { usage; exit 2; }
     verifier_place
     destinations "$2" | while read -r _source destination _droits; do echo "$destination"; done
+    for copie in $COPIES_SANS_RESEAU; do echo "$copie"; done
     a_demenager | sed "s|^|$DONNEES_PYNAB/|"
     echo /opt/nabz/VERSION
     exit 0
@@ -564,6 +647,16 @@ for dossier in nabmessagesd:root nabmessagesd/sounds:root nabmessagesd/sounds/na
 done
 # La clé Nostr du lapin (Garenne) : son dossier à nabz seul.
 chmod 700 "$RACINE$DONNEES/nabwarrend/etat"
+# L'archive envoyée par la page Système pour être restaurée (src/pages/restore.rs) : écrite par
+# nabweb seul, prise par nabweb-restore.service (en root), qui l'efface.
+install -d -m 755 "$RACINE/var/lib/nabz"
+if [ -z "$RACINE" ]; then
+  install -d -m 700 -o nabweb -g nabweb /var/lib/nabz/restauration
+else
+  install -d -m 700 "$RACINE/var/lib/nabz/restauration"
+fi
+services_sans_reseau
+i2c_rapide
 sync
 install -m 644 "$paquet/VERSION" "$RACINE/opt/nabz/VERSION.nouveau"
 mv -f "$RACINE/opt/nabz/VERSION.nouveau" "$RACINE/opt/nabz/VERSION"

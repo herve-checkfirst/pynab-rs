@@ -271,10 +271,12 @@ fn recover_locked(
     out: &mut dyn Write,
 ) -> Result<Option<Vec<Service>>> {
     let witness = database::Witness::read(system)?;
+    // Read once: until the roll back below, nothing here changes them.
+    let databases = database::databases(system)?;
     let back = match &witness {
-        Some(witness) => witness.on_database(system)?,
+        Some(witness) => witness.carried_by(&databases.comment),
         None => {
-            if database::has_comment_of_a_restoration(system)? {
+            if databases.comment.starts_with(database::WITNESS) {
                 writeln!(
                     out,
                     "the database {} carries the comment of a restoration, but none is in progress (no {}): nothing done",
@@ -320,7 +322,7 @@ fn recover_locked(
         "not put back: {}; the database and the witness of the restoration stay, nabzctl recover once root alone can change their folders",
         skipped.join(", ")
     );
-    let restored = database::exists(system, database::RESTORED)?;
+    let restored = databases.restored;
     if let Some(witness) = witness {
         if back {
             database::roll_back(system, &witness)?;
@@ -336,13 +338,15 @@ fn recover_locked(
         // The dump may have been loaded, whole or not.
         database::reset_settings(system)?;
     }
-    if database::exists(system, database::RESTORED)? {
+    // Going back, the roll back has dropped it (it took the name of the
+    // database of nabz, then went: it could not be there before).
+    if restored && !back {
         database::drop_restored(system)?;
         done.push(format!("dropped {}", database::RESTORED));
     }
     // Not going back (it was taken back as the previous one otherwise):
     // the restoration that left it was done.
-    if !back && database::exists(system, database::DISCARDED)? {
+    if !back && databases.discarded {
         database::drop_discarded(system)?;
         done.push(format!("dropped {}", database::DISCARDED));
     }

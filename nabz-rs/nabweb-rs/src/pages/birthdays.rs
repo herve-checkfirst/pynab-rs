@@ -13,7 +13,7 @@ use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
 use jiff::civil::Date;
-use nabvoices::{DEFAULT_WISH, MAX_TEXT, PLACEHOLDER, Tone, wish_text};
+use nabvoices::{MAX_TEXT, PLACEHOLDER, Tone, default_wish, wish_text};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
@@ -208,6 +208,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     let enrolled = voice_enrolled(&db).await?;
     let card = app.card(session).await?;
     let lang = card.lang;
+    let default = default_wish(&card.locale);
     let zone = dates::rabbit_zone(&app.settings.timezone_file);
     let now = Timestamp::now();
     let today = now.to_zoned(zone.clone()).date();
@@ -222,7 +223,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         ) else {
             continue;
         };
-        let text = wish_text(&row.name, &row.wish);
+        let text = wish_text(&row.name, &row.wish, default);
         let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
         let ready = nabvoices::path(&voices, &text, Tone::Normal).exists();
         let age = age_at_next(month, day, row.year, today)
@@ -290,7 +291,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         birthdays: items,
         name_max_length: NAME_MAX_LENGTH,
         wish_max_length: WISH_MAX_LENGTH,
-        default_wish: lang.blocktrans("Default: <em>%(wish)s</em>", [("wish", DEFAULT_WISH)]),
+        default_wish: lang.blocktrans("Default: <em>%(wish)s</em>", [("wish", default)]),
         wish_placeholder: lang.blocktrans("Happy birthday %(placeholder)s, …", placeholder),
         wish_help: lang.blocktrans("%(placeholder)s is replaced by the name.", placeholder),
         // As Django: the times as saved, once checked.
@@ -363,7 +364,11 @@ async fn save_birthday(
             ));
         }
     }
-    if wish_text(name, wish).chars().count() > MAX_TEXT {
+    if wish_text(name, wish, default_wish(&app.locale().await?))
+        .chars()
+        .count()
+        > MAX_TEXT
+    {
         let max = MAX_TEXT.to_string();
         let msgid = "The wish is too long once the name is put in (%(max)s characters at most).";
         return Ok(refuse(lang, msgid, &[("max", &max)]));

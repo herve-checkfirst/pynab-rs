@@ -36,6 +36,7 @@ jouer() {
   ligne=$1
   case $ligne in
     "SELECT 1 FROM pg_database WHERE"*) [ ! -d "$b/$(nom "$ligne")" ] || echo 1 ;;
+    "SELECT count(*) FROM pg_database WHERE"*) if [ -d "$b/$(nom "$ligne")" ]; then echo 1; else echo 0; fi ;;
     "SELECT usename"*) cat "$r/connexions" 2>/dev/null || true ;;
     "SELECT shobj_description"*) cat "$b/$(nom "$ligne")/commentaire" 2>/dev/null || true ;;
     "SELECT pg_encoding_to_char"*) echo 'UTF8|C|C' ;;

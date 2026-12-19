@@ -109,7 +109,8 @@ cp "$cle_publique" "$p/share/nabz-upgrade/signature-versions.pub"
 cp "$nabz_rs/nabz-wifi/bascule.sh" "$nabz_rs/nabz-wifi/nabz-wifi.conf" "$p/share/nabz-wifi/"
 cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/nabboot.service" \
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
-  "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$ici/nabz-upgrade-reprise.service" \
+  "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$nabz_rs/nabweb-rs/nabweb-restore.service" \
+  "$ici/nabz-upgrade-reprise.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
   "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"
 # Présence Bluetooth (accueil au retour à la maison) : le script lancé à la main, une fois, pour
@@ -118,10 +119,19 @@ cp "$nabz_rs/nabz-bt/activer-bluetooth.sh" "$nabz_rs/nabz-bt/99-nabz-serial1.rul
 # NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).
 mkdir -p "$p/systemd/nabblockly.service.d"
 cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
+# ifupdown-pre sans le « udevadm settle » forcé par DietPi (voir le fichier).
+mkdir -p "$p/systemd/ifupdown-pre.service.d"
+cp "$ici/ifupdown-pre-nabz.conf" "$p/systemd/ifupdown-pre.service.d/zz-nabz.conf"
+# dpkg-db-backup et logrotate : pas de rattrapage pendant le démarrage (voir le fichier).
+for minuteur in dpkg-db-backup.timer logrotate.timer; do
+  mkdir -p "$p/systemd/$minuteur.d"
+  cp "$ici/minuteur-nabz.conf" "$p/systemd/$minuteur.d/nabz.conf"
+done
 cp "$nabz_rs/nabd-rs/nabboot.shutdown" "$p/systemd-shutdown/nabboot"
 cp "$nabz_rs/nabweb-rs/nginx-site.conf" "$p/nginx/nabz"
 cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" \
-  "$nabz_rs/nabweb-rs/nabweb-appli" "$nabz_rs/nabweb-rs/nabweb-ssh" "$p/sbin/"
+  "$nabz_rs/nabweb-rs/nabweb-appli" "$nabz_rs/nabweb-rs/nabweb-ssh" \
+  "$nabz_rs/nabweb-rs/nabweb-restore" "$p/sbin/"
 # nabzctl dans le PATH de root et de sudo : un script qui lance /opt/nabz/bin/nabzctl.
 cp "$nabz_rs/nabzctl/nabzctl.sh" "$p/sbin/nabzctl"
 # La clé secrète de l'interface, générée par install.sh et au premier démarrage de l'image.

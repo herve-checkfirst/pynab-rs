@@ -19,12 +19,15 @@ pub struct Wish {
     pub name: String,
     /// Custom wish ("" : the default one).
     pub wish: String,
+    /// The default wish in the language of the rabbit
+    /// (`nabvoices::default_wish`).
+    pub default_wish: &'static str,
 }
 
 impl Wish {
     /// The text said: the custom wish (or the default one), with the name.
     pub fn text(&self) -> String {
-        nabvoices::wish_text(&self.name, &self.wish)
+        nabvoices::wish_text(&self.name, &self.wish, self.default_wish)
     }
 }
 
@@ -65,6 +68,7 @@ mod tests {
             day,
             name: name.to_owned(),
             wish: custom.to_owned(),
+            default_wish: nabvoices::DEFAULT_WISH,
         }
     }
 

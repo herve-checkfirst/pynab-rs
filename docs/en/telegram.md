@@ -33,12 +33,18 @@ bots:
 4. BotFather answers with a **token**, of the form `123456789:AA...`. Keep it to yourself:
    anyone who knows it can pretend to be your bot.
 
+![The conversation with @BotFather after /start: the list of its commands, among them /newbot to create a bot.](../images/telegram-1-botfather.png)
+
+![Creating the bot: /newbot, the name "nabzleonie1", the username "nabzleonie1_bot", then the answer of BotFather with the link of the bot and the token (hidden here).](../images/telegram-2-newbot.png)
+
 ### 2. Give the token to the rabbit
 
 In the web interface, **Services** page, **Messages** category, **Telegram** row:
 
 1. paste the token into the "Token" field;
 2. click **Save**.
+
+![The Telegram row of the Services page (in French), "No bot yet": the two steps recalled, and the Token field, framed, where the token is pasted, above the Save button.](../images/telegram-3-jeton.png)
 
 The rabbit checks the token with Telegram before saving it. If it is refused, the row says
 so: "This does not look like a token given by @BotFather.", or "Telegram refused this
@@ -48,6 +54,8 @@ Once the token is accepted, the row shows "Bot: @LapinDuSalonBot" and the list o
 accounts", empty at first: as long as no account is paired, the summary of the row says "No
 account paired", and the top of the row "Last step: pair your Telegram account", with the **Pair
 an account** button. The bot's command menu is installed in Telegram automatically.
+
+![The Telegram row once the token is accepted (in French): "No account paired", the last step with the Pair an account button, framed, and "Bot: @nabzleonie1_bot", framed.](../images/telegram-4-associer.png)
 
 ### 3. Pair an account
 
@@ -59,6 +67,8 @@ For each person who will drive the rabbit:
    bot the text `/start K7PM-Q3XD`;
 3. the bot answers "C'est noté, je t'obéis maintenant !" (Got it, I obey you now!), followed
    by the help and the buttons.
+
+![In Telegram, the conversation with the bot after /start (in French): "Got it, I obey you now!", the list of commands, then the buttons Status, Message, Schedule, Sleep, Wake up, Tai chi, Mood, Dance, Weather, Podcast, Radio, Restart and Shut down.](../images/telegram-5-bot.png)
 
 The code accepts lowercase letters, spaces and a missing dash. It contains no 0, O, 1, I or L,
 to avoid confusion. A new code replaces the previous one.

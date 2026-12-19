@@ -52,8 +52,9 @@ L'image `zero2` n'a pas encore été essayée sur un vrai Zero 2 W (voir
 Les pilotes de pguyot s'arrêtent au noyau 5.15 (Raspbian 11). Ceux de l'image sont les forks
 de [Wulfaz](https://github.com/Wulfaz), portés au noyau 6 (branche `kernel-6.18`) :
 [wm8960](https://github.com/Wulfaz/wm8960),
-[tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
-[st25r391x](https://github.com/Wulfaz/st25r391x) et [cr14](https://github.com/Wulfaz/cr14).
+[tagtagtag-ears](https://github.com/herve-checkfirst/tagtagtag-ears) et
+[st25r391x](https://github.com/herve-checkfirst/st25r391x) (nos forks des siens, branche `nabz`),
+et [cr14](https://github.com/Wulfaz/cr14).
 Le crochet `nabz-pilotes` reprend son `pynab-drivers`
 ([Wulfaz/pynab](https://github.com/Wulfaz/pynab), branche `trixie`). Ces pilotes sont sous
 licence GPL 2 : ils ne sont pas copiés dans ce dépôt, mais clonés à la fabrication, chacun à

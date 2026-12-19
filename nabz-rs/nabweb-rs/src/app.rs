@@ -28,8 +28,8 @@ use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
-    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, rfid, ssh,
-    ssh_access, system, tags, telegram, upgrade, warren, weather,
+    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, restore,
+    rfid, ssh, ssh_access, system, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -79,6 +79,10 @@ pub struct App {
     pub verifying: tokio::sync::Semaphore,
     /// One backup at a time (System page), held until its download ends.
     pub backups: Arc<tokio::sync::Semaphore>,
+    /// One archive to restore received at a time (System page).
+    pub restores: tokio::sync::Mutex<()>,
+    /// When the page last started a restoration (`/system-info/restore`).
+    pub restore_start: upgrade::StartMark,
     /// One change of the saved choreographies at a time (files and usages).
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
@@ -100,6 +104,8 @@ impl App {
             pending_install: std::sync::Mutex::new(None),
             verifying: tokio::sync::Semaphore::new(1),
             backups: Arc::new(tokio::sync::Semaphore::new(1)),
+            restores: tokio::sync::Mutex::new(()),
+            restore_start: upgrade::StartMark::default(),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             settings,
@@ -247,6 +253,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/install/status", get(install_status))
         .route("/upgrade/checknow", post(upgrade::check_now))
         .route("/upgrade/now", get(upgrade::progress).post(upgrade::start))
+        .route("/system-info/restore", post(restore::upload))
+        .route("/system-info/restore/now", get(restore::progress))
         .route(
             "/choreographies",
             get(|| async { moved_permanently("/choreographies/") }),
@@ -961,6 +969,8 @@ pub mod tests {
                 upgrade_log: directory.path().join("nabz-upgrade.log"),
                 old_upgrade_log: directory.path().join("old-nabz-upgrade.log"),
                 upgrade_failure: directory.path().join("nabz-upgrade-echec"),
+                restore_upload: directory.path().join("restauration/envoi.tar.gz"),
+                restore_log: directory.path().join("nabz-restore.log"),
                 install_stage: directory.path().join(".install_stage"),
                 nabd: "127.0.0.1:9".into(),
                 sudo: vec!["/nonexistent/sudo".into()],

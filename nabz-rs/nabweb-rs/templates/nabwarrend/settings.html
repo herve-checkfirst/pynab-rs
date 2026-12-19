@@ -77,6 +77,7 @@
       </div>
     </form>
     {% else %}
+    <p class="note">{{ lang.t("This rabbit already has a family: to accept another one, leave it first.") }}{% if !family_full %} {{ lang.t("To bring another rabbit into this family, click Propose to a rabbit above, then type the code on the other rabbit.") }}{% endif %}</p>
     <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="leave" data-confirm="{{ lang.t("Leave the family? The other rabbits are told.") }}" data-confirm-label="{{ lang.t("Leave") }}" class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <div><span class="label">{{ lang.t("Leave the family") }}</span>{% if leave_pending %}<p class="note"{% if answer.leave() %} data-card-message{% endif %}>{{ lang.t("Asked: done as soon as the rabbit is connected.") }}</p>{% endif %}</div>

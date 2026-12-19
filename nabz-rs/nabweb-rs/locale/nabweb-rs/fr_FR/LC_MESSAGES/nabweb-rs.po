@@ -1707,12 +1707,60 @@ msgstr "Les réglages du lapin et de ses services, ses chorégraphies enregistr�
 msgid "Restore a backup"
 msgstr "Restaurer une sauvegarde"
 
-msgid "Copy the archive onto the rabbit, then type over SSH (FILE: the name of the archive). nabzctl checks it and asks for confirmation; the services stop for a moment."
-msgstr "Copiez l'archive sur le lapin, puis tapez en SSH (FICHIER : le nom de l'archive). nabzctl la vérifie et demande confirmation ; les services s'arrêtent un moment."
+msgid "Puts back a backup downloaded above, from this rabbit or from another card: its settings and those of its services, the interface password, its choreographies, tags, messages and podcast episodes replace those of now. The archive is checked whole first; if anything goes wrong, the rabbit stays as it was."
+msgstr "Remet une sauvegarde téléchargée ci-dessus, de ce lapin ou d'une autre carte : ses réglages et ceux de ses services, le mot de passe de l'interface, ses chorégraphies, tags, messages et épisodes de podcast remplacent ceux d'aujourd'hui. L'archive est d'abord vérifiée en entier ; au moindre problème, le lapin reste comme il était."
 
-msgctxt "command"
-msgid "FILE"
-msgstr "FICHIER"
+msgid "Restore a backup…"
+msgstr "Restaurer une sauvegarde…"
+
+msgid "Restored: the rabbit restarts."
+msgstr "Restauré : le lapin redémarre."
+
+msgid "The restore failed: nothing was changed."
+msgstr "La restauration a échoué : rien n'a changé."
+
+msgid "The restore is in progress: the interface stops for a moment."
+msgstr "Restauration en cours : l'interface s'arrête un moment."
+
+msgid "Sending the backup to the rabbit…"
+msgstr "Envoi de la sauvegarde au lapin…"
+
+msgid "What is on this rabbit now is replaced by the backup, the interface password included: you will log in with the password of the backup. The services stop for a few minutes, then the rabbit restarts."
+msgstr "Ce qui est aujourd'hui sur ce lapin est remplacé par la sauvegarde, mot de passe de l'interface compris : vous vous connecterez avec celui de la sauvegarde. Les services s'arrêtent quelques minutes, puis le lapin redémarre."
+
+msgid "Backup file (nabz-sauvegarde-….tar.gz)"
+msgstr "Fichier de la sauvegarde (nabz-sauvegarde-….tar.gz)"
+
+msgid "I understand that what is on this rabbit now will be replaced."
+msgstr "J'ai compris que ce qui est aujourd'hui sur ce lapin sera remplacé."
+
+msgid "Restore"
+msgstr "Restaurer"
+
+msgid "This file is too large to be a backup of the rabbit (200 MB at most)."
+msgstr "Ce fichier est trop gros pour être une sauvegarde du lapin (200 Mo au plus)."
+
+msgid "The browser did not give the size of the file: try another browser."
+msgstr "Le navigateur n'a pas donné la taille du fichier : essayez avec un autre navigateur."
+
+msgid "Not enough room on the memory card of the rabbit for this backup."
+msgstr "Pas assez de place sur la carte mémoire du lapin pour cette sauvegarde."
+
+msgid "The sending of the file was cut: try again."
+msgstr "L'envoi du fichier a été coupé : réessayez."
+
+msgid "A restore is already in progress."
+msgstr "Une restauration est déjà en cours."
+
+msgid "A backup is being downloaded: try again once it is over."
+msgstr "Une sauvegarde est en cours de téléchargement : réessayez une fois qu'elle est finie."
+
+msgid "A restore is possible once the rabbit has finished its installation."
+msgstr "La restauration est possible une fois que le lapin a fini son installation."
+
+msgid "An upgrade is in progress: try again in a few minutes."
+msgstr "Une mise à jour est en cours : réessayez dans quelques minutes."
+
 
 msgid "Give the interface password again."
 msgstr "Redonnez le mot de passe de l'interface."
@@ -2162,6 +2210,12 @@ msgstr "Activez d'abord la Garenne."
 
 msgid "This rabbit is already in a family: leave it before accepting a code."
 msgstr "Ce lapin est déjà dans une famille : quittez-la avant d'accepter un code."
+
+msgid "This rabbit already has a family: to accept another one, leave it first."
+msgstr "Ce lapin a déjà une famille : pour en accepter une autre, quittez-la d'abord."
+
+msgid "To bring another rabbit into this family, click Propose to a rabbit above, then type the code on the other rabbit."
+msgstr "Pour faire entrer un autre lapin dans cette famille, cliquez sur « Demander en mariage » ci-dessus, puis saisissez le code sur l'autre lapin."
 
 msgid "A relay address starts with wss:// (ws://, unencrypted, only for a relay of the house: a name without a dot, .local, .lan or a private address)."
 msgstr "Une adresse de relais commence par wss:// (ws://, non chiffré, seulement pour un relais de la maison : un nom sans point, en .local, en .lan ou une adresse privée)."

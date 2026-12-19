@@ -41,6 +41,13 @@ jamais laisser un fichier à moitié écrit, même en cas de coupure.
 Différence avec pynab : quand la ligne du bon pilote manque, l'autre est aussi mise en
 commentaire. pynab les laissait toutes deux actives jusqu'à un second redémarrage.
 
+Depuis la 1.9.3, l'installation et chaque mise à jour mettent aussi le bus de la carte (I2C : le
+lecteur NFC et le son) à 400 kHz au lieu de 100 kHz : la ligne `dtparam=i2c_arm_baudrate=400000`
+est ajoutée juste après `dtparam=i2c_arm=on`, au démarrage suivant. Le lecteur NFC, qui interroge
+sans cesse, y passe quatre fois moins de temps. Une copie de l'ancien fichier est gardée une
+fois, dans `config.txt.avant-i2c-400k`. Une vitesse déjà écrite dans `config.txt` est gardée :
+pour revenir à 100 kHz, remplacer la ligne par `dtparam=i2c_arm_baudrate=100000`.
+
 ## Vérifier le matériel à la main
 
 Pour vérifier une pièce du lapin, en root, le programme du matériel arrêté :

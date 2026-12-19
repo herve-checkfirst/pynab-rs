@@ -1394,6 +1394,79 @@
     });
   }
 
+  // ---------- System page: the restore of a backup ----------
+  // The archive is sent as the body (its CSRF token in the header, as request() does), then
+  // /system-info/restore/now is asked until the end. nabzctl stops the interface during the
+  // restore: failed requests are expected. The end of the session (401) also means it is
+  // over and done: a restore that fails changes nothing, the key of the sessions included,
+  // while a backup of another card brings its own. Once restored, the rabbit restarts: the
+  // page asks for the login page until it answers, then goes to it.
+
+  function setUpRestore() {
+    var dialog = document.getElementById('restore-dialog');
+    if (!dialog) return;
+    var form = dialog.querySelector('form[data-restore]');
+    var status = dialog.querySelector('[data-restore-status]');
+    var bar = dialog.querySelector('.progress');
+    var buttons = form.querySelectorAll('button');
+    var running = false;
+    function report(message, failed) {
+      status.textContent = message;
+      bar.hidden = !running;
+      bar.classList.toggle('failed', !!failed);
+    }
+    function stop(message) {
+      running = false;
+      report(message, true);
+      buttons.forEach(function (button) { button.disabled = false; });
+    }
+    function backAfterRestart() {
+      fetch('/login', { credentials: 'same-origin' }).then(function (response) {
+        if (response.ok) location.assign('/');
+        else setTimeout(backAfterRestart, 5000);
+      }, function () { setTimeout(backAfterRestart, 5000); });
+    }
+    function restored() {
+      running = false;
+      report(dialog.getAttribute('data-done'));
+      setTimeout(backAfterRestart, 20000);
+    }
+    function follow() {
+      fetch('/system-info/restore/now', {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin'
+      }).then(function (response) {
+        if (response.status === 401) return { status: 'done' };
+        return acceptedAnswer(response);
+      }).then(function (answer) {
+        if (answer.status === 'done') restored();
+        else if (answer.status === 'error') stop(answer.message || dialog.getAttribute('data-failed'));
+        else setTimeout(follow, 2000);
+      }).catch(function () {
+        report(dialog.getAttribute('data-restarting'));
+        setTimeout(follow, 5000);
+      });
+    }
+    dialog.addEventListener('cancel', function (event) { if (running) event.preventDefault(); });
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var file = form.querySelector('input[type="file"]').files[0];
+      if (!file || running) return;
+      running = true;
+      buttons.forEach(function (button) { button.disabled = true; });
+      report(dialog.getAttribute('data-sending'));
+      fetch('/system-info/restore', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken(), 'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/gzip' },
+        body: file,
+        credentials: 'same-origin'
+      }).then(checkedAnswer, function () { throw unreachable(); }).then(function () {
+        report(dialog.getAttribute('data-restarting'));
+        setTimeout(follow, 2000);
+      }).catch(function (failure) { stop(failure.message); });
+    });
+  }
+
   // ---------- The banner « Installation in progress » ----------
 
   // While DietPi installs itself, the state is asked every 30 s: once over, the banner says the
@@ -1454,6 +1527,7 @@
     setUpColourChoice();
     setUpTags();
     setUpUpgrade();
+    setUpRestore();
     setUpInstallBanner();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

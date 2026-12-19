@@ -141,9 +141,9 @@ Pi Zero W:
 - **on Debian 13 Trixie** (the [image](nabz-rs/image/README.en.md), kernel 6), with the forks of
   [Wulfaz](https://github.com/Wulfaz) ported to kernel 6 (branch `kernel-6.18`):
   [wm8960](https://github.com/Wulfaz/wm8960),
-  [tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
-  [st25r391x](https://github.com/Wulfaz/st25r391x) and [cr14](https://github.com/Wulfaz/cr14),
-  pinned in [pilotes.txt](nabz-rs/paquet/pilotes.txt) and rebuilt for each kernel.
+  [tagtagtag-ears](https://github.com/herve-checkfirst/tagtagtag-ears) and
+  [st25r391x](https://github.com/herve-checkfirst/st25r391x) (our forks of his, branch `nabz`,
+  fixed after a review), and [cr14](https://github.com/Wulfaz/cr14), pinned in [pilotes.txt](nabz-rs/paquet/pilotes.txt) and rebuilt for each kernel.
 
 The Maker Faire 2018 board (no microphone, no NFC) has not been tested.
 

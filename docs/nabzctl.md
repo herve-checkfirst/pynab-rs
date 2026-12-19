@@ -201,16 +201,17 @@ envoie l'archive au navigateur à mesure qu'elle s'écrit, sous le nom
   avec nabz ;
 - **les réglages** hors de la base : la clé des sessions et le mot de passe de l'interface
   (`/etc/pynab/secret_key`, `/etc/pynab/nabweb-password`), le point d'accès de nabz-wifi
-  (`/etc/nabz-wifi.conf`) et l'identifiant du lapin qui le nomme (`/var/lib/nabz/wifi.json`), la
-  source des mises à jour (`/etc/nabz/upgrade.conf`, s'il existe).
+  (`/etc/nabz-wifi.conf`) et l'identifiant du lapin qui le nomme (`/var/lib/nabz/wifi.json`), le
+  canal du micro (`/var/lib/nabz/micro.json`) et les basses et aigus (`/var/lib/nabz/tone.json`),
+  la source des mises à jour (`/etc/nabz/upgrade.conf`, s'il existe). Une sauvegarde faite avant
+  la 1.9.3 n'a pas le micro ni les basses et aigus : sa restauration garde ceux du lapin.
 
 **Sautés et signalés** (`not saved: …`) : un lien symbolique, un lien dur, un tube, une socket
 ou un périphérique trouvé dans un dossier écrit par les services (jamais suivi : nabz ou nabweb
 pourraient sinon faire lire à root un autre fichier), un nom qui n'est pas en UTF-8, un dossier
 à plus de 16 niveaux. Un réglage qui serait un lien fait échouer la sauvegarde.
 
-**Pas sauvegardés** : le volume (gardé par le démon du mixer), le réglage du micro (propre au
-micro de chaque lapin, refait en deux minutes par la page [Micro](micro.md)), les réseaux Wi-Fi
+**Pas sauvegardés** : le volume (gardé par le démon du mixer), les réseaux Wi-Fi
 connus (enregistrés par NetworkManager), le fuseau horaire du système, NabBlockly (une
 application à part, avec ses propres données), le programme lui-même (la mise à jour le remet),
 les voix préparées à l'avance (`nabbirthdayd/sounds/nabbirthdayd/voices` : vœux, messages
@@ -219,6 +220,9 @@ restauration d'une sauvegarde faite par une version plus ancienne, qui les conti
 sinon elle laisse celles du lapin.
 
 ### Restaurer
+
+Sans SSH, la page Système le fait aussi (section Sauvegarde, **Restaurer une sauvegarde…**,
+depuis la 1.9.3 : voir [Interface web](interface-web.md)). En SSH :
 
 ```
 sudo nabzctl restore /root/lapin-2026-12-07.tar.gz

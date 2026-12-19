@@ -509,8 +509,8 @@ for o in tagtagtag-sound tagtagtag-ears st25r391x cr14; do
     dtc -q -I dtb -O dts -o /dev/null "$(sur_l_image "/boot/firmware/overlays/$o.dtbo")"
 done
 config=$(sur_l_image /boot/firmware/config.txt)
-for ligne in dtparam=i2c_arm=on dtparam=i2s=on dtoverlay=i2s-mmap dtoverlay=tagtagtag-sound \
-  dtoverlay=tagtagtag-ears dtoverlay=cr14 '#dtoverlay=st25r391x'; do
+for ligne in dtparam=i2c_arm=on dtparam=i2c_arm_baudrate=400000 dtparam=i2s=on dtoverlay=i2s-mmap \
+  dtoverlay=tagtagtag-sound dtoverlay=tagtagtag-ears dtoverlay=cr14 '#dtoverlay=st25r391x'; do
   verifie "config.txt : $ligne" grep -qx -- "$ligne" "$config"
 done
 # Un système 32 bits : arm_64bit=1 ferait chercher au Zero 2 W un noyau 64 bits (kernel8.img).

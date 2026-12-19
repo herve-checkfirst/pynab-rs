@@ -1,6 +1,6 @@
 [package]
 name = "hci-sys"
-version = "1.9.2"
+version = "1.9.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "Socket HCI brute de Linux (Bluetooth) pour nabz-bt : les quatre appels système qui demandent unsafe"

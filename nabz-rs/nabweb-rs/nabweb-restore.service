@@ -1,0 +1,15 @@
+# Restauration d'une sauvegarde envoyée par la page Système de nabweb-rs (section Sauvegarde),
+# par sudo : règle « systemctl start --no-block nabweb-restore.service » de nabweb.sudoers.
+# Hors de l'interface : elle survit à l'arrêt des services par nabzctl. nabweb-restore copie
+# l'archive reçue dans un fichier de root, lance nabzctl restore --yes, efface les deux
+# fichiers, et redémarre le lapin si la restauration a réussi ; journal :
+# /var/lib/nabz/nabz-restore.log. Code 75 : le verrou des mises à jour était pris. En root.
+# Posée par installer-paquet.sh.
+[Unit]
+Description=Nabaztag restore of a backup (nabzctl restore, from the web interface)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/nabweb-restore
+TimeoutStartSec=1h

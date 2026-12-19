@@ -13,7 +13,8 @@
 # refusés (vers nabweb-rs), /applis-session interne ; l'installation depuis une adresse va à nabweb-rs, attendue
 # plus longtemps que le délai par défaut (60 s) ; la sauvegarde (/system-info/backup) va à
 # nabweb-rs sans tampon, attendue 20 min, et une archive coupée (un faux nabweb-rs en Perl, derrière
-# le faux nabweb-rs de nginx, ferme sa réponse par morceaux avant la fin) arrive coupée au client.
+# le faux nabweb-rs de nginx, ferme sa réponse par morceaux avant la fin) arrive coupée au client ;
+# la restauration (/system-info/restore) prend 200 Mio, sans tampon, les autres chemins 2 Mio.
 #
 #   nabz-rs/nabweb-rs/test-nginx.sh
 set -eu
@@ -38,6 +39,8 @@ http {
   include /etc/nginx/sites/*.conf;
   server {
     listen unix:/run/nabweb.sock;
+    # Le faux nabweb-rs prend tout corps : la limite essayée est celle du site.
+    client_max_body_size 0;
     location = /session {
       if ($request_method != GET) { return 405; }
       if ($cookie_nabweb_session != "bon") { return 401; }
@@ -167,6 +170,27 @@ for reglage in 'proxy_read_timeout 20m;' 'proxy_buffering off;' 'proxy_http_vers
   case $sauvegarde in
     *"$reglage"*) reussis=$((reussis + 1)); echo "ok   sauvegarde : $reglage" ;;
     *) echo "ÉCHEC sauvegarde : $reglage absent"; exit 1 ;;
+  esac
+done
+# La restauration : une archive de plus de 2 Mio passe sur sa location seulement, sans tampon.
+head -c 3145728 /dev/zero > /tmp/archive
+code=$(curl -s -o /dev/null -w '%{http_code}' -b nabweb_session=bon -X POST --data-binary @/tmp/archive "$a/system-info/restore")
+if [ "$code" = 200 ]; then
+  reussis=$((reussis + 1)); echo "ok   restauration : une archive de 3 Mio passe"
+else
+  echo "ÉCHEC restauration : code $code pour 3 Mio (200 attendu)"; exit 1
+fi
+code=$(curl -s -o /dev/null -w '%{http_code}' -b nabweb_session=bon -X POST --data-binary @/tmp/archive "$a/system-info/password")
+if [ "$code" = 413 ]; then
+  reussis=$((reussis + 1)); echo "ok   ailleurs, 3 Mio refusés (2 Mio au plus)"
+else
+  echo "ÉCHEC ailleurs : code $code pour 3 Mio (413 attendu)"; exit 1
+fi
+restauration=$(nginx -T 2>/dev/null | sed -n '/location = \/system-info\/restore {/,/}/p' | head -n 20)
+for reglage in 'client_max_body_size 200m;' 'proxy_request_buffering off;' 'proxy_pass http://nabweb;'; do
+  case $restauration in
+    *"$reglage"*) reussis=$((reussis + 1)); echo "ok   restauration : $reglage" ;;
+    *) echo "ÉCHEC restauration : $reglage absent"; exit 1 ;;
   esac
 done
 echo "$reussis vérifications réussies"

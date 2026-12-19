@@ -40,6 +40,13 @@ pub struct Settings {
     /// version asked, the one the rabbit is back to), removed by the next
     /// that succeeds (no variable: tests only).
     pub upgrade_failure: PathBuf,
+    /// The archive sent by the System page to be restored, written by
+    /// nabweb-rs, taken by `nabweb-restore.service` (no variable: tests
+    /// only).
+    pub restore_upload: PathBuf,
+    /// Log of the last restoration of the System page, written by
+    /// `nabweb-restore` (no variable: tests only).
+    pub restore_log: PathBuf,
     /// DietPi's install stage: 0 or 1 during its first run (the image of
     /// nabz), 2 once done; absent outside DietPi (no variable: tests only).
     pub install_stage: PathBuf,
@@ -91,6 +98,8 @@ impl Default for Settings {
             upgrade_log: PathBuf::from("/var/lib/nabz/nabz-upgrade.log"),
             old_upgrade_log: PathBuf::from("/var/log/nabz-upgrade.log"),
             upgrade_failure: PathBuf::from("/var/lib/nabz/nabz-upgrade-echec"),
+            restore_upload: PathBuf::from("/var/lib/nabz/restauration/envoi.tar.gz"),
+            restore_log: PathBuf::from("/var/lib/nabz/nabz-restore.log"),
             install_stage: PathBuf::from("/boot/dietpi/.install_stage"),
             systemctl: PathBuf::from("/bin/systemctl"),
             applis_dir: PathBuf::from(crate::NABZ_APPLIS_DIR),

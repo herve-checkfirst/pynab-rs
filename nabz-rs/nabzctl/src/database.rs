@@ -314,6 +314,50 @@ pub fn exists(system: &System, name: &str) -> Result<bool> {
     Ok(query(system, "postgres", &sql)? == "1")
 }
 
+/// What `nabzctl recover` looks at first, at each boot: the comment of the
+/// database of nabz, and whether [`RESTORED`] and [`DISCARDED`] are there.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Databases {
+    pub comment: String,
+    pub restored: bool,
+    pub discarded: bool,
+}
+
+/// [`Databases`] in one psql, not three: psql of Debian is a wrapper in
+/// Perl, seconds on a Pi Zero W, and nabd-rs waits for `nabzctl recover`.
+/// One row per statement; the comment last (it may have several lines).
+pub fn databases(system: &System) -> Result<Databases> {
+    let count = |name: &str| {
+        format!(
+            "SELECT count(*) FROM pg_database WHERE datname = {};\n",
+            literal(name)
+        )
+    };
+    let sql = format!(
+        "{}{}SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = {};\n",
+        count(RESTORED),
+        count(DISCARDED),
+        literal(DATABASE)
+    );
+    parse_databases(&query(system, "postgres", &sql)?)
+}
+
+fn parse_databases(text: &str) -> Result<Databases> {
+    let mut lines = text.splitn(3, '\n');
+    let mut flag = |name: &str| match lines.next() {
+        Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        other => anyhow::bail!("psql: {name} counted {other:?}"),
+    };
+    let restored = flag(RESTORED)?;
+    let discarded = flag(DISCARDED)?;
+    Ok(Databases {
+        comment: lines.next().unwrap_or_default().trim().to_owned(),
+        restored,
+        discarded,
+    })
+}
+
 /// The connections to the database of nabz, as `user (program)`.
 pub fn connections(system: &System) -> Result<Vec<String>> {
     let sql = format!(
@@ -334,13 +378,6 @@ fn comment(system: &System) -> Result<String> {
         literal(DATABASE)
     );
     query(system, "postgres", &sql)
-}
-
-/// Does the database of nabz carry a comment of a restoration of nabzctl,
-/// whatever its token? Alone, it means nothing: the dump of a restoration
-/// could have written it.
-pub fn has_comment_of_a_restoration(system: &System) -> Result<bool> {
-    Ok(comment(system)?.starts_with(WITNESS))
 }
 
 /// The witness of a restoration in progress: its token, in [`WITNESS_FILE`]
@@ -421,7 +458,12 @@ impl Witness {
     /// Does the database of nabz carry this witness: was it swapped in by
     /// this restoration, not finished?
     pub fn on_database(&self, system: &System) -> Result<bool> {
-        Ok(comment(system)? == self.comment())
+        Ok(self.carried_by(&comment(system)?))
+    }
+
+    /// Is `comment`, that of the database of nabz, this witness?
+    pub fn carried_by(&self, comment: &str) -> bool {
+        comment == self.comment()
     }
 
     /// Its file removed, the folder synced.
@@ -1022,6 +1064,33 @@ fn copy_data(input: &mut impl BufRead, output: &mut impl Write, number: &mut usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The answer of psql to [`databases`]: two counts, then the comment
+    /// (none, of several lines); anything else is refused.
+    #[test]
+    fn etat_des_bases_en_une_fois() -> Result<()> {
+        assert_eq!(
+            parse_databases("0\n1\n")?,
+            Databases {
+                comment: String::new(),
+                restored: false,
+                discarded: true
+            }
+        );
+        assert_eq!(
+            parse_databases(&format!("1\n0\n{WITNESS} abc\nsuite"))?,
+            Databases {
+                comment: format!("{WITNESS} abc\nsuite"),
+                restored: true,
+                discarded: false
+            }
+        );
+        assert_eq!(parse_databases("0\n0")?.comment, "");
+        for wrong in ["", "1", "2\n0\n", "ERROR\n0\n", "0\n\n"] {
+            assert!(parse_databases(wrong).is_err(), "{wrong:?}");
+        }
+        Ok(())
+    }
 
     fn filtered(dump: &str) -> Result<String> {
         let mut output = Vec::new();

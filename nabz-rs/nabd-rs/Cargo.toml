@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "1.9.2"
+version = "1.9.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"

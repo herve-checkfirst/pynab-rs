@@ -145,9 +145,9 @@ Pi Zero W :
 - **sous Debian 13 Trixie** (l'[image](nabz-rs/image/README.md), noyau 6), avec les forks de
   [Wulfaz](https://github.com/Wulfaz) portés au noyau 6 (branche `kernel-6.18`) :
   [wm8960](https://github.com/Wulfaz/wm8960),
-  [tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
-  [st25r391x](https://github.com/Wulfaz/st25r391x) et [cr14](https://github.com/Wulfaz/cr14),
-  épinglés dans [pilotes.txt](nabz-rs/paquet/pilotes.txt) et recompilés à chaque noyau.
+  [tagtagtag-ears](https://github.com/herve-checkfirst/tagtagtag-ears) et
+  [st25r391x](https://github.com/herve-checkfirst/st25r391x) (nos forks des siens, branche
+  `nabz`, corrigés après une revue), et [cr14](https://github.com/Wulfaz/cr14), épinglés dans [pilotes.txt](nabz-rs/paquet/pilotes.txt) et recompilés à chaque noyau.
 
 La carte Maker Faire 2018 (sans micro ni NFC) n'a pas été testée.
 

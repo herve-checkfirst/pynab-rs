@@ -29,8 +29,16 @@ const CHOREOGRAPHY: &str = "urn:x-chor:streaming";
 
 /// The birthdays and their wishes. The columns `voice_*` of the table are
 /// those of 1.7, which prepared the wishes here: kept for a return to it,
-/// no longer read nor written.
+/// no longer read nor written. The default wish is in the language of the
+/// rabbit (French if its locale is unknown, as pynab).
 pub(crate) async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
+    let locale: String = db
+        .query_opt("SELECT locale::text FROM nabd_config WHERE id = 1", &[])
+        .await?
+        .map(|row| row.try_get(0))
+        .transpose()?
+        .unwrap_or_else(|| "fr_FR".to_owned());
+    let default_wish = nabvoices::default_wish(&locale);
     let rows = db
         .query(
             "SELECT month, day, name, wish FROM nabbirthdayd_birthday",
@@ -44,6 +52,7 @@ pub(crate) async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
                 day: i8::try_from(row.try_get::<_, i32>(1)?).unwrap_or(0),
                 name: row.try_get(2)?,
                 wish: row.try_get(3)?,
+                default_wish,
             })
         })
         .collect()

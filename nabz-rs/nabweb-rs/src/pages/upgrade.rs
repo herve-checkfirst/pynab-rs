@@ -387,7 +387,7 @@ fn failed_before_checks(last_log_line: &str) -> bool {
 }
 
 /// The value of `key` in the output of `systemctl show`, empty if absent.
-fn show_value<'a>(show: &'a str, key: &str) -> &'a str {
+pub(crate) fn show_value<'a>(show: &'a str, key: &str) -> &'a str {
     show.lines()
         .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
         .map(str::trim)
@@ -396,7 +396,7 @@ fn show_value<'a>(show: &'a str, key: &str) -> &'a str {
 
 /// The property that tells a new run from the previous one: when the unit
 /// last left the inactive or failed state.
-const LAST_START: &str = "InactiveExitTimestampMonotonic";
+pub(crate) const LAST_START: &str = "InactiveExitTimestampMonotonic";
 
 /// `queued`: the [`LAST_START`] read when the page started the upgrade
 /// ([`StartMark`]), while it is recent.
@@ -449,7 +449,7 @@ const QUEUED_AT_MOST: Duration = Duration::from_secs(30);
 pub struct StartMark(std::sync::Mutex<Option<(String, Instant)>>);
 
 impl StartMark {
-    fn set(&self, show: &str) {
+    pub(crate) fn set(&self, show: &str) {
         let last_start = show_value(show, LAST_START);
         let mark = (!last_start.is_empty()).then(|| (last_start.to_owned(), Instant::now()));
         *self
@@ -458,7 +458,7 @@ impl StartMark {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = mark;
     }
 
-    fn queued(&self) -> Option<String> {
+    pub(crate) fn queued(&self) -> Option<String> {
         let mark = self
             .0
             .lock()
@@ -480,7 +480,7 @@ const LOG_BYTES: u64 = 32 * 1024;
 
 /// The end of the log at `path`, without the NUL bytes of a log emptied
 /// while written (RAMlog of DietPi); empty if absent or blank.
-async fn read_log(path: &Path) -> String {
+pub(crate) async fn read_log(path: &Path) -> String {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let read = async {
         let mut file = tokio::fs::File::open(path).await?;

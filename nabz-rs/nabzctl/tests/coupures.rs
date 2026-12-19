@@ -238,6 +238,25 @@ fn coupures_avant_la_fin_puis_reprise() -> Result<()> {
     Ok(())
 }
 
+/// At boot, nothing interrupted (nabzctl-reprise.service, before nabd-rs):
+/// recover runs psql once, not four times, and says so.
+#[test]
+fn reprise_sans_restauration_coupee_un_seul_psql() -> Result<()> {
+    let rabbit = Rabbit::new()?;
+    let log = rabbit.root().join("psql.log");
+    std::fs::remove_file(&log)?;
+    let said = rabbit.recover()?;
+    assert!(said.contains("no interrupted restoration"), "{said}");
+    let runs = std::fs::read_to_string(&log)?;
+    // Each run of the fake psql ends its input with a line "--".
+    assert_eq!(
+        runs.lines().filter(|line| *line == "--").count(),
+        1,
+        "{runs}"
+    );
+    Ok(())
+}
+
 /// Cut once the file of the witness is written, before the swap: the
 /// database in place is the good one; recover drops the one loaded beside
 /// and removes the file, nothing goes back.

@@ -1,6 +1,6 @@
 [package]
 name = "meteofrance"
-version = "1.9.2"
+version = "1.9.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "Météo-France partagé par nabz et nabweb-rs : client, jeton, recherche des lieux, nom d'un lieu, réponses JSON lues avec une limite de taille"

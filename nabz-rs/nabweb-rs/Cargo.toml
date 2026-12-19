@@ -1,6 +1,6 @@
 [package]
 name = "nabweb-rs"
-version = "1.9.2"
+version = "1.9.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "Interface web du Nabaztag en Rust (remplace nabweb, Django)"

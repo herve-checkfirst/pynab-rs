@@ -16,6 +16,9 @@ Defaults:nabweb env_reset, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
 nabweb ALL=(root) NOPASSWD: /bin/systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service
 # Mise à jour (nabweb-upgrade.service : nabz-upgrade).
 nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-upgrade.service
+# Restauration d'une sauvegarde envoyée par la page Système (nabweb-restore.service :
+# nabweb-restore, qui lance nabzctl restore).
+nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-restore.service
 # nabblockly (ligne de la page Connexions, src/pages/nabblockly.rs) : démarrer (et à chaque
 # démarrage du lapin), arrêter (et plus au démarrage), redémarrer. Commandes exactes, sans joker.
 nabweb ALL=(root) NOPASSWD: /bin/systemctl enable --now nabblockly.service

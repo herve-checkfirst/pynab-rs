@@ -173,11 +173,17 @@ New or redone pages and settings, each described separately:
   failure while sending makes the download fail: never a truncated archive that looks fine.
   **The archive holds your tokens and passwords, and what it takes to open a session on the
   interface (the session key and the hash of the password): keep it in a safe place.** If it is
-  lost or shared, change the interface password: that ends every session. To restore it, copy
-  it onto the rabbit (it has neither scp nor sftp: for example
-  `ssh nabaztag.local 'cat > FILE' < FILE`), then, over SSH:
-  `sudo install -m 600 FILE /root/` and `sudo nabzctl restore /root/FILE` (see
-  [Restoring](nabzctl.md#restoring)).
+  lost or shared, change the interface password: that ends every session.
+- **Restore a backup** (since 1.9.3): System page, Backup section, **Restore a backup…** button.
+  Choose the file (`nabz-sauvegarde-….tar.gz`, from this rabbit or from another card), tick the
+  box that says everything is replaced, then **Restore**. Replaced: the settings of the rabbit
+  and of its services, the interface password (you then log in with the one of the backup), the
+  choreographies, tags, messages and podcast episodes. The archive (200 MB at most) is sent to
+  the rabbit, checked whole, then restored by `nabzctl restore`; if anything goes wrong, nothing
+  changes and the page says why. The services stop for a few minutes; at the end the page says
+  "Restored: the rabbit restarts.", and goes back to the login page by itself. During an
+  upgrade: "An upgrade is in progress: try again in a few minutes." Log:
+  `/var/lib/nabz/nabz-restore.log`. Over SSH it is still possible: [Restoring](nabzctl.md#restoring).
 - **Microphone**: from the System page, Hardware section, **Microphone…** button (shown only if
   the sound card has an input). See [Microphone](micro.md).
 - **Upgrade**: see [Upgrades](mise-a-jour.md). A badge in the menu flags a new version.

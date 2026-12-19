@@ -7,6 +7,38 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.9.3
+
+**Restoring a backup from the System page, and a shorter boot.**
+
+- **Restoring without SSH**: System page, Backup section, **Restore a backup…**. You choose the
+  file, tick the box that says what is replaced, and the rabbit checks the archive, restores it,
+  then restarts; if anything goes wrong, nothing changes. See [Web interface](interface-web.md).
+- **Moving to a new card**: a step by step, from the backup of the old rabbit to the restore on
+  the new one. See [Installation](installation.md#moving-to-a-new-card).
+- **Backup**: it also keeps the channel of the microphone and the bass and treble. See
+  [nabzctl](nabzctl.md).
+- **Shorter boot**: PostgreSQL and nginx no longer wait for the network, ifupdown-pre no longer
+  waits for udev for nothing, `nabzctl recover` runs one psql instead of four, and the
+  maintenance tasks (dpkg, logrotate) no longer catch up at boot but a quarter of an hour later.
+  On a Pi Zero W, nabd was ready in 59.9 s instead of 68.1 s with the first two settings; the
+  rest is to be measured on the rabbit.
+- **No false alarm at boot**: nabd gives the Wi-Fi a minute to get its address before lighting
+  the LED of the connection problem.
+- **Board bus at 400 kHz**: the NFC reader and the sound run on a bus four times faster
+  (`dtparam=i2c_arm_baudrate=400000` in `config.txt`, from the next restart), and the NFC reader
+  takes much less of the processor. See [Startup](demarrage.md).
+- **Drivers fixed** (image, Debian 13 Trixie): the NFC reader (st25r391x) and the ears
+  (tagtagtag-ears) come from our forks of Wulfaz's drivers, fixed after a review: a rigged tag can
+  no longer write outside the buffers of the kernel, no more deadlock, a load average that no
+  longer counts the wait for the reader; ears that keep their position after an overshoot and
+  whose counters no longer overflow. The fixes are offered to Wulfaz.
+- **Texts in the language of the rabbit**: the phrases of the welcome and the default birthday
+  wish are in English on a rabbit set to English (those you changed stay).
+- **Warren**: a rabbit already married says why it cannot accept another code, and how to bring
+  another rabbit into its family.
+- **Telegram**: the step by step has its screenshots. See [Telegram](telegram.md).
+
 ## 1.9.2
 
 **An image for the Raspberry Pi Zero 2 W.**

@@ -192,6 +192,8 @@ verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'Defaults:nabwe
 # Le vrai visudo de l'image, sur les règles de l'archive (l'installation les vérifie aussi).
 verifie "mkdir regles && tar -C regles -xzf $archive nabz-0.2.0/sudoers && refusees=0 && for r in regles/nabz-0.2.0/sudoers/*; do /usr/sbin/visudo -c -q -f \$r || refusees=1; done && [ \$refusees = 0 ]" \
   "règles sudo de l archive acceptées par visudo"
+verifie "contenu systemd/nabweb-restore.service && tar -tzvf $archive nabz-0.2.0/sbin/nabweb-restore | grep -q '^-rwxr-xr-x'" \
+  "restauration de la page Système dans l archive (unité, script exécutable)"
 verifie "contenu bin/nabzctl && contenu sbin/nabzctl && contenu systemd/nabzctl-reprise.service" \
   "nabzctl dans l archive : programme, son lanceur pour sbin, son unité de reprise"
 verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des commandes vocales dans l archive"
@@ -230,6 +232,10 @@ verifie "grep -qx /opt/nabz/donnees/nabweatherd/sounds/de_DE/nabweatherd/no-data
   "installer-paquet.sh --liste : les sons ajoutés (sauvegardés, retirés au retour)"
 verifie "contenu systemd/nabblockly.service.d/nabz.conf && grep -qx /etc/systemd/system/nabblockly.service.d/nabz.conf liste && ! grep -q '^/opt/pynab' liste" \
   "surcharge de nabblockly.service dans l archive et la liste ; rien à déménager sans /opt/pynab"
+verifie "contenu systemd/ifupdown-pre.service.d/zz-nabz.conf && grep -qx /etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf liste && grep -qx '/etc/systemd/system/postgresql@.service' liste && grep -qx /etc/systemd/system/nginx.service liste" \
+  "surcharge de ifupdown-pre, copies de postgresql@.service et nginx.service dans la liste (sauvegardées, retirées au retour)"
+verifie "contenu systemd/logrotate.timer.d/nabz.conf && contenu systemd/dpkg-db-backup.timer.d/nabz.conf && grep -qx /etc/systemd/system/logrotate.timer.d/nabz.conf liste && grep -qx /etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf liste" \
+  "surcharges de logrotate.timer et dpkg-db-backup.timer dans l archive et la liste"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
 verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete" "syntaxe de nabz-pilotes et nabz-cle-secrete"
@@ -1400,6 +1406,19 @@ verifie "donnees_demenagees && [ -f \$RACINE/opt/nabz/donnees/nabweatherd/sounds
 blanc=$t/blanc
 rm -rf "$blanc" && mkdir -p "$blanc/racine/opt/pynab/nabclockd/sounds" "$blanc/racine/opt/nabz"
 echo son > "$blanc/racine/opt/pynab/nabclockd/sounds/a.mp3"
+# L'unité de PostgreSQL de Debian (abrégée) : installer-paquet.sh en pose une copie sans
+# After=network.target.
+mkdir -p "$blanc/racine/usr/lib/systemd/system"
+printf '[Unit]\nDescription=PostgreSQL Cluster %%i\nAfter=network.target\nPartOf=postgresql.service\n' \
+  > "$blanc/racine/usr/lib/systemd/system/postgresql@.service"
+# Celle de nginx sous Trixie (abrégée) : copie sans network-online.target.
+printf '[Unit]\nDescription=nginx\nAfter=network-online.target remote-fs.target nss-lookup.target\nWants=network-online.target\n\n[Service]\nType=forking\n' \
+  > "$blanc/racine/usr/lib/systemd/system/nginx.service"
+# Le config.txt de Trixie, en fin de ligne Windows (écrit sous Windows avant le premier
+# démarrage) : installer-paquet.sh y met le bus I2C à 400 kHz.
+mkdir -p "$blanc/racine/boot/firmware"
+printf '[all]\r\ndtparam=i2c_arm=on\r\ndtparam=i2s=on\r\ndtparam=i2c_arm=on\r\n' \
+  > "$blanc/racine/boot/firmware/config.txt"
 cp -R "$t/deb" "$t/outils" "$blanc/"
 chown -R 65534:65534 "$blanc"
 chmod 755 "$t"
@@ -1407,6 +1426,79 @@ verifie "setpriv --reuid=65534 --regid=65534 --clear-groups env RACINE=$blanc/ra
   "à blanc en utilisateur normal : installation faite"
 verifie "[ -f $blanc/racine/opt/nabz/donnees/nabclockd/sounds/a.mp3 ] && [ -f $blanc/racine/opt/nabz/VERSION ] && [ \"\$(stat -c %u $blanc/racine/opt/nabz/donnees/nabclockd/sounds/a.mp3)\" = 65534 ]" \
   "à blanc en utilisateur normal : données déménagées, propriétaires laissés"
+pg_copie=$blanc/racine/etc/systemd/system/postgresql@.service
+pg_debian=$blanc/racine/usr/lib/systemd/system/postgresql@.service
+installer_a_blanc() {
+  setpriv --reuid=65534 --regid=65534 --clear-groups env RACINE=$blanc/racine SYSTEMCTL=$blanc/outils/systemctl VISUDO=$blanc/outils/visudo DF=$blanc/outils/df SYSTEMD_RUN=$blanc/outils/systemd-run $blanc/deb/nabz-0.2.0/installer-paquet.sh $blanc/deb/nabz-0.2.0 > sortie 2>&1
+}
+verifie "head -n 1 $pg_copie | grep -q '^# nabz (installer-paquet.sh)' && ! grep -qx After=network.target $pg_copie && grep -qx PartOf=postgresql.service $pg_copie && [ \"\$(stat -c %a $pg_copie)\" = 644 ]" \
+  "postgresql@.service : copie de l unité de Debian sans After=network.target, 644"
+ng_copie=$blanc/racine/etc/systemd/system/nginx.service
+verifie "head -n 1 $ng_copie | grep -q '^# nabz (installer-paquet.sh)' && ! grep -q network-online $ng_copie && grep -qx 'After=remote-fs.target nss-lookup.target' $ng_copie && grep -qx Type=forking $ng_copie && [ \"\$(stat -c %a $ng_copie)\" = 644 ]" \
+  "nginx.service : copie de l unité de Debian sans network-online.target (After et Wants), 644"
+verifie "[ -f $blanc/racine/etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf ] && grep -q 'ifquery --read-environment' $blanc/racine/etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf" \
+  "surcharge de ifupdown-pre posée (règle de Debian, sans udevadm settle forcé)"
+verifie "grep -qx Persistent=false $blanc/racine/etc/systemd/system/logrotate.timer.d/nabz.conf && grep -qx OnBootSec=15min $blanc/racine/etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf" \
+  "minuteurs posés : pas de rattrapage au démarrage, un quart d heure après"
+sed -i 's/^PartOf=.*/PartOf=postgresql.service\nCondition=nouvelle/' "$pg_debian"
+verifie "installer_a_blanc && grep -qx Condition=nouvelle $pg_copie" \
+  "postgresql@.service : refaite à chaque installation (suit l unité de Debian)"
+sed -i '/^After=network.target$/d' "$pg_debian"
+verifie "installer_a_blanc && [ ! -e $pg_copie ]" \
+  "postgresql@.service : copie retirée quand l unité de Debian n attend plus le réseau"
+echo "réglage de l'administrateur" > "$pg_copie"
+echo After=network.target >> "$pg_debian"
+verifie "installer_a_blanc && grep -qx \"réglage de l'administrateur\" $pg_copie && grep -q 'pas celle de nabz' sortie" \
+  "postgresql@.service d un autre (sans l en-tête) : jamais touchée"
+printf '[Unit]\nAfter=network.target nss-lookup.target\n' > "$blanc/racine/usr/lib/systemd/system/nginx.service"
+verifie "installer_a_blanc && [ ! -e $ng_copie ]" \
+  "nginx.service de Raspbian 11 (sans network-online.target) : pas de copie, l ancienne retirée"
+cfg=$blanc/racine/boot/firmware/config.txt
+cr=$(printf '\r')
+verifie "[ \"\$(sed -n 3p $cfg)\" = 'dtparam=i2c_arm_baudrate=400000$cr' ] && [ \"\$(grep -c i2c_arm_baudrate $cfg)\" = 1 ] && [ \"\$(wc -l < $cfg)\" = 5 ] && printf '[all]\\r\\ndtparam=i2c_arm=on\\r\\ndtparam=i2s=on\\r\\ndtparam=i2c_arm=on\\r\\n' | cmp -s - $blanc/racine/boot/firmware/config.txt.avant-i2c-400k" \
+  "config.txt : bus I2C à 400 kHz juste après la première ligne i2c_arm=on, fin de ligne gardée, copie faite"
+cp "$cfg" "$t/cfg-avant"
+verifie "installer_a_blanc && cmp -s $cfg $t/cfg-avant && ! grep -q 'bus I2C' sortie" \
+  "config.txt : relancé, rien ne change (une seule ligne)"
+printf 'dtparam=i2c_arm=on\n  dtparam=i2c_arm_baudrate=100000\n' > "$cfg"
+verifie "installer_a_blanc && [ \"\$(grep -c i2c_arm_baudrate $cfg)\" = 1 ] && grep -qx '  dtparam=i2c_arm_baudrate=100000' $cfg" \
+  "config.txt : une vitesse déjà choisie est gardée"
+printf 'dtparam=i2c_arm=on\n#dtparam=i2c_arm_baudrate=100000\n' > "$cfg"
+verifie "installer_a_blanc && [ \"\$(sed -n 2p $cfg)\" = dtparam=i2c_arm_baudrate=400000 ] && [ \"\$(wc -l < $cfg)\" = 3 ]" \
+  "config.txt : une vitesse en commentaire ne compte pas"
+printf 'dtparam=i2s=on\n#dtparam=i2c_arm=on\n' > "$cfg"
+verifie "installer_a_blanc && ! grep -q i2c_arm_baudrate $cfg" \
+  "config.txt sans dtparam=i2c_arm=on : rien d ajouté"
+rm -f "$cfg" "$blanc/racine/boot/firmware/config.txt.avant-i2c-400k"
+printf 'dtparam=i2c_arm=on\n' > "$blanc/racine/boot/config.txt"
+verifie "installer_a_blanc && [ \"\$(sed -n 2p $blanc/racine/boot/config.txt)\" = dtparam=i2c_arm_baudrate=400000 ] && [ -f $blanc/racine/boot/config.txt.avant-i2c-400k ]" \
+  "config.txt de Raspbian 11 (/boot) : bus I2C à 400 kHz"
+verifie "[ \"\$(stat -c %a $blanc/racine/var/lib/nabz/restauration)\" = 700 ]" \
+  "dossier de l archive à restaurer posé, 700"
+# nabweb-restore, à blanc : un faux nabzctl (son code : $blanc/code) et un faux systemctl.
+r=$blanc/racine
+mkdir -p "$r/root" "$t/faux-restore"
+printf '#!/bin/sh\necho "nabzctl $*"\n[ -f "$3" ] || exit 9\nexit $(cat %s/code)\n' "$blanc" > "$t/faux-restore/nabzctl"
+printf '#!/bin/sh\necho "$*" > %s/systemctl-appele\n' "$blanc" > "$t/faux-restore/systemctl"
+chmod 755 "$t/faux-restore/nabzctl" "$t/faux-restore/systemctl"
+restaurer() {
+  RACINE=$r NABZCTL=$t/faux-restore/nabzctl SYSTEMCTL=$t/faux-restore/systemctl \
+    $blanc/deb/nabz-0.2.0/sbin/nabweb-restore
+}
+echo archive > "$r/var/lib/nabz/restauration/envoi.tar.gz"
+echo 0 > "$blanc/code"
+verifie "restaurer && [ ! -e $r/var/lib/nabz/restauration/envoi.tar.gz ] && [ ! -e $r/root/nabz-restauration.tar.gz ] && grep -q 'restore --yes $r/root/nabz-restauration.tar.gz' $r/var/lib/nabz/nabz-restore.log && tail -n 1 $r/var/lib/nabz/nabz-restore.log | grep -qx 'Restauré : le lapin redémarre.' && grep -qx -- '--no-block reboot' $blanc/systemctl-appele" \
+  "nabweb-restore : copie de root restaurée, les deux fichiers effacés, le lapin redémarre"
+rm -f "$blanc/systemctl-appele"
+echo archive > "$r/var/lib/nabz/restauration/envoi.tar.gz"
+echo 75 > "$blanc/code"
+code=0; restaurer || code=$?
+verifie "[ $code = 75 ] && [ ! -e $r/var/lib/nabz/restauration/envoi.tar.gz ] && [ ! -e $r/root/nabz-restauration.tar.gz ] && [ ! -e $blanc/systemctl-appele ]" \
+  "nabweb-restore : verrou pris, code 75 de nabzctl rendu, fichiers effacés, pas de redémarrage"
+ln -s /etc/hostname "$r/var/lib/nabz/restauration/envoi.tar.gz"
+code=0; restaurer || code=$?
+verifie "[ $code = 1 ] && [ ! -e $r/root/nabz-restauration.tar.gz ] && grep -q '^Échec' $r/var/lib/nabz/nabz-restore.log" \
+  "nabweb-restore : un lien à la place de l archive refusé"
 chmod 700 "$t"
 
 # retrait-python.sh, à blanc : un lapin passé à nabz, données déménagées dans

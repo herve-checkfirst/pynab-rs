@@ -130,7 +130,7 @@ pub struct Setting {
 
 /// The settings needed by a complete restoration, besides the database
 /// (where the services keep theirs, Telegram, Mastodon and MQTT included).
-pub const SETTINGS: [Setting; 5] = [
+pub const SETTINGS: [Setting; 7] = [
     // Key of the sessions of the interface, and its password, where
     // nabweb-rs reads them.
     Setting {
@@ -162,6 +162,25 @@ pub const SETTINGS: [Setting; 5] = [
     Setting {
         name: "wifi.json",
         path: |_| PathBuf::from("/var/lib/nabz/wifi.json"),
+        user: "root",
+        group: "root",
+        mode: 0o644,
+        check: check_json,
+    },
+    // Channel of the microphone, bass and treble, written by nabd-rs
+    // (absent from the archives before 1.9.3: a restore then keeps the
+    // files of the rabbit; nabd-rs is restarted after any restore).
+    Setting {
+        name: "micro.json",
+        path: |_| PathBuf::from("/var/lib/nabz/micro.json"),
+        user: "root",
+        group: "root",
+        mode: 0o644,
+        check: check_json,
+    },
+    Setting {
+        name: "tone.json",
+        path: |_| PathBuf::from("/var/lib/nabz/tone.json"),
         user: "root",
         group: "root",
         mode: 0o644,
@@ -811,6 +830,8 @@ mod tests {
                 "/r/etc/pynab/nabweb-password",
                 "/r/etc/nabz-wifi.conf",
                 "/r/var/lib/nabz/wifi.json",
+                "/r/var/lib/nabz/micro.json",
+                "/r/var/lib/nabz/tone.json",
                 "/r/etc/nabz/upgrade.conf"
             ]
             .map(PathBuf::from)
@@ -847,6 +868,13 @@ mod tests {
         assert_eq!(check("nabz-wifi.conf", "ap\u{1b}: x\n"), Some(false));
         assert_eq!(check("wifi.json", "{\"id\": \"1234\"}"), Some(true));
         assert_eq!(check("wifi.json", "{"), Some(false));
+        assert_eq!(check("micro.json", "{\"channel\": 0}"), Some(true));
+        assert_eq!(check("micro.json", ""), Some(false));
+        assert_eq!(
+            check("tone.json", "{\"bass\": 2, \"treble\": -1}"),
+            Some(true)
+        );
+        assert_eq!(check("tone.json", "pas du JSON"), Some(false));
         assert_eq!(
             check("upgrade.conf", "releases_url = https://exemple.org/r\n"),
             Some(true)

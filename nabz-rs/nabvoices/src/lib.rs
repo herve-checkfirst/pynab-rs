@@ -41,9 +41,49 @@ pub const SCHEDULED_AHEAD: SignedDuration = SignedDuration::from_hours(366 * 24)
 
 /// Replaced by the name in a wish or a phrase of the welcome.
 pub const PLACEHOLDER: &str = "{prénom}";
-/// The wish said when the card leaves it empty. The voice speaks French,
-/// hence a French default.
+/// The wish said when the card leaves it empty, on a French rabbit.
 pub const DEFAULT_WISH: &str = "Joyeux anniversaire {prénom} !";
+/// … on a rabbit in another language (English, as the pages of nabweb-rs).
+pub const DEFAULT_WISH_EN: &str = "Happy birthday {prénom}!";
+
+/// The three phrases of Welcome home for everyone that migration 0009 of
+/// nabweb-rs seeds, in French.
+pub const DEFAULT_PHRASES: [&str; 3] = [
+    "Bonjour {prénom} !",
+    "Te revoilà, {prénom} !",
+    "Contente de te revoir, {prénom}.",
+];
+/// The same, for a rabbit in another language.
+pub const DEFAULT_PHRASES_EN: [&str; 3] = [
+    "Hello {prénom}!",
+    "Welcome back, {prénom}!",
+    "Glad to see you again, {prénom}.",
+];
+
+/// Is the rabbit French (its locale, `fr_FR`…)? Every other language gets
+/// the English texts, as the pages of nabweb-rs.
+pub fn is_french(locale: &str) -> bool {
+    locale
+        .get(..2)
+        .is_some_and(|language| language.eq_ignore_ascii_case("fr"))
+}
+
+/// The default wish in the language of the rabbit.
+pub fn default_wish(locale: &str) -> &'static str {
+    if is_french(locale) {
+        DEFAULT_WISH
+    } else {
+        DEFAULT_WISH_EN
+    }
+}
+
+/// The phrases for everyone to put in place of `current` on a rabbit in
+/// `locale`: the English ones when `current` are exactly the French ones
+/// seeded (same texts, same order) and the rabbit is not French; None
+/// otherwise (a phrase changed, added or removed by the user is kept).
+pub fn localized_phrases(current: &[&str], locale: &str) -> Option<[&'static str; 3]> {
+    (!is_french(locale) && current == DEFAULT_PHRASES).then_some(DEFAULT_PHRASES_EN)
+}
 
 /// How the message server says a text (field `ton`). A server that cannot
 /// vary its voice says every text in the normal tone.
@@ -135,10 +175,10 @@ pub fn fill(template: &str, name: &str) -> String {
 }
 
 /// The text said before the birthday song: the wish of the card (trimmed),
-/// or [`DEFAULT_WISH`] if it is empty, with the name.
-pub fn wish_text(name: &str, wish: &str) -> String {
+/// or `default` ([`default_wish`]) if it is empty, with the name.
+pub fn wish_text(name: &str, wish: &str, default: &str) -> String {
     let wish = wish.trim();
-    fill(if wish.is_empty() { DEFAULT_WISH } else { wish }, name)
+    fill(if wish.is_empty() { default } else { wish }, name)
 }
 
 /// From when the person who scheduled a message at `at` is warned that its
@@ -291,15 +331,63 @@ mod tests {
 
     #[test]
     fn default_and_custom_wishes() {
-        assert_eq!(wish_text("Léa", ""), "Joyeux anniversaire Léa !");
-        assert_eq!(wish_text("Léa", "  "), "Joyeux anniversaire Léa !");
-        assert_eq!(wish_text("Léa", " Bravo {prénom} "), "Bravo Léa");
         assert_eq!(
-            wish_text("Tom", "Bravo {prénom}, {prénom} !"),
+            wish_text("Léa", "", DEFAULT_WISH),
+            "Joyeux anniversaire Léa !"
+        );
+        assert_eq!(
+            wish_text("Léa", "  ", DEFAULT_WISH),
+            "Joyeux anniversaire Léa !"
+        );
+        assert_eq!(
+            wish_text("Léa", "", default_wish("en_US")),
+            "Happy birthday Léa!"
+        );
+        assert_eq!(
+            wish_text("Léa", " Bravo {prénom} ", DEFAULT_WISH_EN),
+            "Bravo Léa"
+        );
+        assert_eq!(
+            wish_text("Tom", "Bravo {prénom}, {prénom} !", DEFAULT_WISH),
             "Bravo Tom, Tom !"
         );
-        assert_eq!(wish_text("Tom", "Hourra !"), "Hourra !");
+        assert_eq!(wish_text("Tom", "Hourra !", DEFAULT_WISH), "Hourra !");
         assert_eq!(fill("Te revoilà, {prénom} !", "Léa"), "Te revoilà, Léa !");
+    }
+
+    /// French for fr_*, English for every other locale (an empty or short
+    /// one too); the phrases replaced only when exactly the seeded ones.
+    #[test]
+    fn texts_in_the_language_of_the_rabbit() {
+        for french in ["fr_FR", "fr_CA", "FR_fr"] {
+            assert_eq!(default_wish(french), DEFAULT_WISH, "{french}");
+            assert_eq!(
+                localized_phrases(&DEFAULT_PHRASES, french),
+                None,
+                "{french}"
+            );
+        }
+        for other in ["en_US", "de_DE", "ja_JP", "", "f"] {
+            assert_eq!(default_wish(other), DEFAULT_WISH_EN, "{other}");
+            assert_eq!(
+                localized_phrases(&DEFAULT_PHRASES, other),
+                Some(DEFAULT_PHRASES_EN),
+                "{other}"
+            );
+        }
+        let [first, second, third] = DEFAULT_PHRASES;
+        for changed in [
+            &[first, second][..],
+            &[first, second, third, "Salut {prénom}"][..],
+            &[second, first, third][..],
+            &[first, second, "Contente de te revoir {prénom}."][..],
+            &[][..],
+        ] {
+            assert_eq!(localized_phrases(changed, "en_US"), None, "{changed:?}");
+        }
+        for phrase in DEFAULT_PHRASES_EN.iter().chain([&DEFAULT_WISH_EN]) {
+            assert!(phrase.contains(PLACEHOLDER), "{phrase}");
+        }
     }
 
     #[test]

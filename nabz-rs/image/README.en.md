@@ -51,8 +51,9 @@ The `zero2` image has not been tried on a real Zero 2 W yet (see [Limits](#limit
 pguyot's drivers stop at kernel 5.15 (Raspbian 11). The image uses the forks by
 [Wulfaz](https://github.com/Wulfaz), ported to kernel 6 (branch `kernel-6.18`):
 [wm8960](https://github.com/Wulfaz/wm8960),
-[tagtagtag-ears](https://github.com/Wulfaz/tagtagtag-ears),
-[st25r391x](https://github.com/Wulfaz/st25r391x) and [cr14](https://github.com/Wulfaz/cr14).
+[tagtagtag-ears](https://github.com/herve-checkfirst/tagtagtag-ears) and
+[st25r391x](https://github.com/herve-checkfirst/st25r391x) (our forks of his, branch `nabz`),
+and [cr14](https://github.com/Wulfaz/cr14).
 The `nabz-pilotes` hook follows his `pynab-drivers`
 ([Wulfaz/pynab](https://github.com/Wulfaz/pynab), branch `trixie`). These drivers are under
 the GPL 2: they are not copied into this repository but cloned at build time, each at its

@@ -41,6 +41,13 @@ is never left behind, even in case of a power cut.
 Difference with pynab: when the line for the right driver is missing, the other one is commented
 out as well. pynab left both active until a second restart.
 
+Since 1.9.3, the installation and every upgrade also set the bus of the board (I2C: the NFC
+reader and the sound) to 400 kHz instead of 100 kHz: the line `dtparam=i2c_arm_baudrate=400000`
+is added right after `dtparam=i2c_arm=on`, from the next restart. The NFC reader, which polls all
+the time, spends four times less time on it. A copy of the old file is kept once, in
+`config.txt.avant-i2c-400k`. A speed already written in `config.txt` is kept: to go back to
+100 kHz, replace the line with `dtparam=i2c_arm_baudrate=100000`.
+
 ## Checking the hardware by hand
 
 To check a part of the rabbit, as root, with the hardware program stopped:

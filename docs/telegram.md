@@ -28,11 +28,16 @@ comptes Telegram que vous avez associés, un par un, depuis l'interface web.
 Dans Telegram, ouvrez une conversation avec **@BotFather**, le bot officiel de Telegram qui crée
 les bots :
 
+![La conversation avec @BotFather après /start : la liste de ses commandes, dont /newbot pour créer un bot.](images/telegram-1-botfather.png)
+
+
 1. envoyez `/newbot` ;
 2. choisissez un nom affiché, par exemple « Lapin du salon » ;
 3. choisissez un identifiant, qui doit finir par « bot », par exemple `LapinDuSalonBot` ;
 4. BotFather répond avec un **jeton** (token), de la forme `123456789:AA…`. Gardez-le pour
    vous : quiconque le connaît peut se faire passer pour votre bot.
+
+![La création du bot : /newbot, le nom « nabzleonie1 », l'identifiant « nabzleonie1_bot », puis la réponse de BotFather avec le lien du bot et le jeton (masqué ici).](images/telegram-2-newbot.png)
 
 ### 2. Donner le jeton au lapin
 
@@ -40,6 +45,8 @@ Dans l'interface web, page **Services**, rubrique **Messages**, ligne **Telegram
 
 1. collez le jeton dans le champ « Jeton » ;
 2. cliquez sur **Enregistrer**.
+
+![La ligne Telegram de la page Services, « Pas encore de bot » : les deux étapes rappelées, et le champ Jeton, encadré, où le jeton est collé, au-dessus du bouton Enregistrer.](images/telegram-3-jeton.png)
 
 Le lapin vérifie le jeton auprès de Telegram avant de l'enregistrer. S'il est refusé, la ligne
 le dit : « Ceci ne ressemble pas à un jeton donné par @BotFather. », ou « Telegram refuse ce
@@ -51,6 +58,8 @@ dit « Aucun compte associé », et le haut de la ligne « Dernière étape : as
 Telegram », avec le bouton **Associer un compte**. Le menu des commandes du bot est installé
 tout seul dans Telegram.
 
+![La ligne Telegram une fois le jeton accepté : « Aucun compte associé », la dernière étape avec le bouton Associer un compte, encadré, et « Bot : @nabzleonie1_bot », encadré.](images/telegram-4-associer.png)
+
 ### 3. Associer un compte
 
 Pour chaque personne qui pilotera le lapin :
@@ -60,6 +69,8 @@ Pour chaque personne qui pilotera le lapin :
 2. sur le téléphone de cette personne, touchez **Ouvrir le bot dans Telegram** et appuyez sur
    **Démarrer** ; ou envoyez au bot le texte `/start K7PM-Q3XD` ;
 3. le bot répond « C'est noté, je t'obéis maintenant ! », suivi de l'aide et des boutons.
+
+![Dans Telegram, la conversation avec le bot après /start : « C'est noté, je t'obéis maintenant ! », la liste des commandes, puis les boutons État, Message, Programmer, Dormir, Réveiller, Tai chi, Humeur, Danse, Météo, Podcast, Radio, Redémarrer et Éteindre.](images/telegram-5-bot.png)
 
 Le code accepte les minuscules, les espaces et l'absence de tiret. Il ne contient ni 0, ni O,
 ni 1, ni I, ni L, pour éviter les confusions. Un nouveau code remplace le précédent.

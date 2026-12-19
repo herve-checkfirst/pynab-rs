@@ -750,12 +750,17 @@ mod tests {
     /// A row rendered without the database: `role` of the pairing, the
     /// news of the last one, a leave asked or not, and the answer.
     fn row(role: &str, news: &str, leave_pending: bool, answer: Answer) -> anyhow::Result<String> {
+        Ok(card(role, news, leave_pending, answer).render()?)
+    }
+
+    /// The card of `row`.
+    fn card(role: &str, news: &str, leave_pending: bool, answer: Answer) -> Card {
         let member = Member {
             name: "Lapin de Léa".to_owned(),
             npub: "npub1example".to_owned(),
             print: "carotte lune".to_owned(),
         };
-        Ok(Card {
+        Card {
             lang: Lang::of_locale("en_US"),
             csrf_token: "token".to_owned(),
             error: None,
@@ -785,7 +790,28 @@ mod tests {
             humans_full: false,
             relays_full: false,
         }
-        .render()?)
+    }
+
+    /// A rabbit already married sees why it cannot accept a code, and how
+    /// to bring another rabbit in (not when the family is full: no code).
+    #[test]
+    fn married_rabbit_told_how_to_change_family() -> anyhow::Result<()> {
+        let leave_first =
+            "This rabbit already has a family: to accept another one, leave it first.";
+        let bring = "To bring another rabbit into this family";
+        let married = row("none", "", false, Answer::Other)?;
+        assert!(married.contains(leave_first) && married.contains(bring));
+        let mut full = card("none", "", false, Answer::Other);
+        full.family_full = true;
+        let full = full.render()?;
+        assert!(full.contains(leave_first) && !full.contains(bring));
+        let single = row("accept", "", false, Answer::Other)?;
+        assert!(!single.contains(leave_first));
+        assert!(crate::i18n::has_french(leave_first));
+        assert!(crate::i18n::has_french(
+            "To bring another rabbit into this family, click Propose to a rabbit above, then type the code on the other rabbit."
+        ));
+        Ok(())
     }
 
     /// A lasting state (the code shown, the news of a pairing, the leave

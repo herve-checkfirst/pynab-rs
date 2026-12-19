@@ -61,6 +61,11 @@ const MAGENTA: leds::Rgb = (255, 0, 255);
 const WHITE: leds::Rgb = (255, 255, 255);
 const ORANGE: leds::Rgb = (255, 165, 0);
 const NETWORK_INTERFACE: &str = "wlan0";
+/// At start, the Wi-Fi may not have its address yet (about 20 s on a Pi
+/// Zero W after nabd is ready): no address is not an error until then.
+const NETWORK_GRACE: Duration = Duration::from_secs(60);
+/// During the grace period, the address is checked again this often.
+const NETWORK_RETRY: Duration = Duration::from_secs(5);
 const DNS_SERVERS: [&str; 6] = [
     "1.1.1.1",
     "208.67.222.222",
@@ -593,6 +598,8 @@ impl Nabd {
 
     /// Checks the network in the background (up to 18 s without Internet);
     /// a problem makes the bottom LED pulse red or orange if still idle.
+    /// In the first minute after start, a missing address is awaited
+    /// (`NETWORK_GRACE`) before it counts as a problem.
     fn check_network(self: &Arc<Self>) {
         let Some(interface) = self.network_interface else {
             return;
@@ -602,7 +609,14 @@ impl Nabd {
         }
         let nabd = Arc::clone(self);
         tokio::spawn(async move {
-            let problem = if !has_address(interface).await {
+            let started = nabd.started;
+            let addressed = address_within(
+                NETWORK_GRACE.saturating_sub(started.elapsed()),
+                NETWORK_RETRY,
+                || has_address(interface),
+            )
+            .await;
+            let problem = if !addressed {
                 tracing::error!("no network connection");
                 Some(perform::RED)
             } else if !internet_connection().await {
@@ -1945,6 +1959,31 @@ async fn has_address(interface: &str) -> bool {
     })
 }
 
+/// Probes for an address until it has one or `grace` is over (probed at
+/// least once, then every `retry`).
+async fn address_within<F, Fut>(grace: Duration, retry: Duration, mut probe: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let deadline = tokio::time::Instant::now() + grace;
+    let mut told = false;
+    loop {
+        if probe().await {
+            return true;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        if !told {
+            tracing::info!("no network address yet: checked again for up to a minute after start");
+            told = true;
+        }
+        tokio::time::sleep(retry.min(deadline - now)).await;
+    }
+}
+
 /// Can we reach a public DNS server?
 async fn internet_connection() -> bool {
     for server in DNS_SERVERS {
@@ -2023,6 +2062,37 @@ mod tests {
     use anyhow::Context;
     use tokio::io::Lines;
     use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+
+    /// The address awaited in the first minute: found on a later probe;
+    /// never found, given up at the end of the grace period; no grace
+    /// (after the first minute), a single probe.
+    #[tokio::test(start_paused = true)]
+    async fn network_address_awaited_at_start_only() {
+        let probes = std::cell::Cell::new(0);
+        let third = || {
+            probes.set(probes.get() + 1);
+            std::future::ready(probes.get() >= 3)
+        };
+        let start = tokio::time::Instant::now();
+        assert!(address_within(NETWORK_GRACE, NETWORK_RETRY, third).await);
+        assert_eq!(probes.get(), 3);
+        assert_eq!(start.elapsed(), 2 * NETWORK_RETRY);
+
+        probes.set(0);
+        let never = || {
+            probes.set(probes.get() + 1);
+            std::future::ready(false)
+        };
+        let start = tokio::time::Instant::now();
+        assert!(!address_within(Duration::from_secs(12), NETWORK_RETRY, never).await);
+        assert_eq!(start.elapsed(), Duration::from_secs(12));
+        assert_eq!(probes.get(), 4, "at 0, 5, 10 and 12 s");
+
+        probes.set(0);
+        let start = tokio::time::Instant::now();
+        assert!(!address_within(Duration::ZERO, NETWORK_RETRY, never).await);
+        assert_eq!((probes.get(), start.elapsed()), (1, Duration::ZERO));
+    }
 
     /// A choreography of 255 s (timescale 1 s, then a wait of 255 steps):
     /// a command that plays until canceled.

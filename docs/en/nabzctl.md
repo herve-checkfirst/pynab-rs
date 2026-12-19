@@ -195,17 +195,17 @@ to the browser as it is written, named `nabz-sauvegarde-YYYYMMDD-HHMM.tar.gz`. S
 - **the settings** outside the database: the key of the sessions and the password of the
   interface (`/etc/pynab/secret_key`, `/etc/pynab/nabweb-password`), the access point of nabz-wifi
   (`/etc/nabz-wifi.conf`) and the identifier of the rabbit that names it
-  (`/var/lib/nabz/wifi.json`), the source of the upgrades (`/etc/nabz/upgrade.conf`, if it
-  exists).
+  (`/var/lib/nabz/wifi.json`), the channel of the microphone (`/var/lib/nabz/micro.json`) and the
+  bass and treble (`/var/lib/nabz/tone.json`), the source of the upgrades
+  (`/etc/nabz/upgrade.conf`, if it exists). A backup made before 1.9.3 has neither the microphone
+  nor the bass and treble: restoring it keeps those of the rabbit.
 
 **Skipped and reported** (`not saved: …`): a symbolic link, a hard link, a pipe, a socket or a
 device found in a folder written by the services (never followed: nabz or nabweb could otherwise
 make root read another file), a name not in UTF-8, a folder more than 16 levels deep. A setting
 that is a link makes the backup fail.
 
-**Not saved**: the volume (kept by the daemon of the mixer), the setting of the microphone
-(specific to the microphone of each rabbit, done again in two minutes on the [Micro](micro.md)
-page), the known Wi-Fi networks (kept by NetworkManager), the time zone of the system, NabBlockly
+**Not saved**: the volume (kept by the daemon of the mixer), the known Wi-Fi networks (kept by NetworkManager), the time zone of the system, NabBlockly
 (an application apart, with its own data), the program itself (the upgrade puts it back), the
 voices prepared in advance (`nabbirthdayd/sounds/nabbirthdayd/voices`: wishes, scheduled
 messages, phrases of the welcome), which nabz makes again from their texts, kept in the
@@ -213,6 +213,9 @@ database. Restoring a backup made by an older version, which has them, puts them
 otherwise the restoration leaves those of the rabbit.
 
 ### Restoring
+
+Without SSH, the System page does it too (Backup section, **Restore a backup…**, since 1.9.3:
+see [Web interface](interface-web.md)). Over SSH:
 
 ```
 sudo nabzctl restore /root/rabbit-2026-12-07.tar.gz

@@ -7,6 +7,39 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.9.3
+
+**Restaurer une sauvegarde depuis la page Système, et un démarrage plus court.**
+
+- **Restaurer sans SSH** : page Système, section Sauvegarde, **Restaurer une sauvegarde…**. On
+  choisit le fichier, on coche la case qui dit ce qui est remplacé, et le lapin vérifie l'archive,
+  la restaure, puis redémarre ; au moindre problème, rien ne change. Voir
+  [Interface web](interface-web.md).
+- **Passer à une nouvelle carte** : un pas à pas, de la sauvegarde de l'ancien lapin à la
+  restauration sur le neuf. Voir [Installation](installation.md#passer-à-une-nouvelle-carte).
+- **Sauvegarde** : elle garde aussi le canal du micro et les basses et aigus. Voir
+  [nabzctl](nabzctl.md).
+- **Démarrage plus court** : PostgreSQL et nginx n'attendent plus le réseau, ifupdown-pre ne fait
+  plus attendre udev pour rien, `nabzctl recover` ne lance plus qu'un psql au lieu de quatre, et
+  les tâches de maintenance (dpkg, logrotate) ne se rattrapent plus au démarrage mais un quart
+  d'heure après. Sur un Pi Zero W, nabd était prêt en 59,9 s au lieu de 68,1 s avec les deux
+  premiers réglages ; le reste se mesure sur le lapin.
+- **Pas de fausse alerte au démarrage** : nabd laisse une minute au Wi-Fi pour avoir son adresse
+  avant d'allumer la LED du problème de connexion.
+- **Bus de la carte à 400 kHz** : le lecteur NFC et le son passent sur un bus quatre fois plus
+  rapide (`dtparam=i2c_arm_baudrate=400000` dans `config.txt`, au démarrage suivant), et le lecteur
+  NFC occupe beaucoup moins le processeur. Voir [Démarrage](demarrage.md).
+- **Pilotes corrigés** (image, Debian 13 Trixie) : le lecteur NFC (st25r391x) et les oreilles
+  (tagtagtag-ears) viennent de nos forks des pilotes de Wulfaz, corrigés après une revue : un tag
+  piégé ne peut plus écrire hors des tampons du noyau, plus d'interblocage, une charge moyenne qui
+  ne compte plus l'attente du lecteur ; des oreilles qui gardent leur position après un dépassement
+  et dont les compteurs ne débordent plus. Les corrections sont proposées à Wulfaz.
+- **Textes dans la langue du lapin** : les phrases de l'accueil et le vœu d'anniversaire par
+  défaut sont en anglais sur un lapin réglé en anglais (celles que vous avez changées restent).
+- **Garenne** : un lapin déjà marié dit pourquoi il ne peut pas accepter un autre code, et comment
+  faire entrer un autre lapin dans sa famille.
+- **Telegram** : le pas à pas a ses captures d'écran. Voir [Telegram](telegram.md).
+
 ## 1.9.2
 
 **Une image pour le Raspberry Pi Zero 2 W.**

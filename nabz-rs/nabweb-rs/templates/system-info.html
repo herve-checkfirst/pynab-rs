@@ -1,5 +1,5 @@
 {#- The System page: the upgrade, the state of the computer and of nabd, the hardware and its
-    tests, the access (SSH, password of the interface), the backup (download, and how to restore it),
+    tests, the access (SSH, password of the interface), the backup (download, restore),
     reboot and shutdown. #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("System") }}{% endblock %}
@@ -210,11 +210,29 @@
     <div class="setting">
       <div>
         <span class="label">{{ page.lang.t("Restore a backup") }}</span>
-        <p class="note">{{ page.lang.t("Copy the archive onto the rabbit, then type over SSH (FILE: the name of the archive). nabzctl checks it and asks for confirmation; the services stop for a moment.") }}</p>
+        <p class="note">{{ page.lang.t("Puts back a backup downloaded above, from this rabbit or from another card: its settings and those of its services, the interface password, its choreographies, tags, messages and podcast episodes replace those of now. The archive is checked whole first; if anything goes wrong, the rabbit stays as it was.") }}</p>
       </div>
-      <pre>sudo install -m 600 {{ page.lang.pt("command", "FILE") }} /root/
-sudo nabzctl restore /root/{{ page.lang.pt("command", "FILE") }}</pre>
+      <div class="field stack">
+        <button type="button" class="btn" data-dialog="restore-dialog">{{ page.lang.t("Restore a backup…") }}</button>
+      </div>
     </div>
+    <dialog id="restore-dialog" data-done="{{ page.lang.t("Restored: the rabbit restarts.") }}" data-failed="{{ page.lang.t("The restore failed: nothing was changed.") }}" data-restarting="{{ page.lang.t("The restore is in progress: the interface stops for a moment.") }}" data-sending="{{ page.lang.t("Sending the backup to the rabbit…") }}">
+      <form data-restore>
+        <h2>{{ page.lang.t("Restore a backup") }}</h2>
+        <p class="note warn">{{ page.lang.t("What is on this rabbit now is replaced by the backup, the interface password included: you will log in with the password of the backup. The services stop for a few minutes, then the rabbit restarts.") }}</p>
+        <div class="field stack">
+          <label for="restoreFile" class="note">{{ page.lang.t("Backup file (nabz-sauvegarde-….tar.gz)") }}</label>
+          <input type="file" id="restoreFile" name="archive" accept=".gz,.tar.gz,application/gzip" required>
+          <label class="note"><input type="checkbox" name="confirm" required> {{ page.lang.t("I understand that what is on this rabbit now will be replaced.") }}</label>
+        </div>
+        <div class="progress indeterminate" hidden><div></div></div>
+        <p data-restore-status role="status"></p>
+        <div class="form-actions">
+          <button type="button" class="btn" data-close>{{ page.lang.t("Cancel") }}</button>
+          <button type="submit" class="btn danger">{{ page.lang.t("Restore") }}</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="backup-dialog">
       <form method="post" action="/system-info/backup#backup" data-download>
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">

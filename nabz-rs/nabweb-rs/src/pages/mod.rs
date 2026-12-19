@@ -21,6 +21,7 @@ pub mod nabblockly;
 pub mod nabz;
 pub mod podcasts;
 pub mod presence;
+pub mod restore;
 pub mod rfid;
 pub mod scheduled;
 pub mod ssh;

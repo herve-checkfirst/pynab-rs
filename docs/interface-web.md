@@ -179,11 +179,19 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
   téléchargement : jamais d'archive tronquée qui aurait l'air bonne. **L'archive contient vos
   jetons et mots de passe, et de quoi ouvrir une session sur l'interface (la clé des sessions et
   l'empreinte du mot de passe) : gardez-la en lieu sûr.** Si elle est perdue ou partagée,
-  changez le mot de passe de l'interface : cela ferme toutes les sessions. Pour la restaurer,
-  copiez-la sur le lapin (il n'a ni scp ni sftp : par exemple
-  `ssh nabaztag.local 'cat > FICHIER' < FICHIER`) puis, en SSH :
-  `sudo install -m 600 FICHIER /root/` et `sudo nabzctl restore /root/FICHIER` (voir
-  [Restaurer](nabzctl.md#restaurer)).
+  changez le mot de passe de l'interface : cela ferme toutes les sessions.
+- **Restaurer une sauvegarde** (depuis la 1.9.3) : page Système, section Sauvegarde, bouton
+  **Restaurer une sauvegarde…**. Choisissez le fichier (`nabz-sauvegarde-….tar.gz`, de ce lapin
+  ou d'une autre carte), cochez la case qui dit que tout est remplacé, puis **Restaurer**. Sont
+  remplacés : les réglages du lapin et de ses services, le mot de passe de l'interface (vous vous
+  connecterez ensuite avec celui de la sauvegarde), les chorégraphies, tags, messages et épisodes
+  de podcast. L'archive (200 Mo au plus) est envoyée au lapin, vérifiée en entier, puis
+  restaurée par `nabzctl restore` ; au moindre problème, rien ne change et la page dit pourquoi.
+  Les services s'arrêtent quelques minutes ; à la fin, la page dit « Restauré : le lapin
+  redémarre », et revient d'elle-même à la page de connexion. Pendant une mise à jour : « Une
+  mise à jour est en cours : réessayez dans quelques minutes. » Journal :
+  `/var/lib/nabz/nabz-restore.log`. En SSH, c'est toujours possible :
+  [Restaurer](nabzctl.md#restaurer).
 - **Micro** : depuis la page Système, section Matériel, bouton **Micro…** (affiché seulement si
   la carte son a une entrée). Voir [Micro](micro.md).
 - **Mise à jour** : voir [Mises à jour](mise-a-jour.md). Une pastille dans le menu signale une

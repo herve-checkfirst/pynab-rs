@@ -222,6 +222,31 @@ La réponse attendue : `Signature Verified Successfully`. La signature porte sur
 somme, que l'image est bien celle-là, entière. Il faut les deux. Sans `.sha256.sig`, la somme
 seule dit que le téléchargement n'est pas abîmé, pas d'où vient l'image.
 
+### Passer à une nouvelle carte
+
+Pour changer de carte mémoire (une carte qui fatigue, une image neuve) sans rien perdre, ni
+SSH ni ligne de commande (depuis la 1.9.3) :
+
+1. Sur l'ancien lapin, mettez nabz à la dernière version (page Système, section Mise à jour) :
+   une sauvegarde d'un nabz plus récent que celui de la nouvelle carte est refusée.
+2. Page Système, section Sauvegarde : **Télécharger une sauvegarde…**. Gardez le fichier
+   (`nabz-sauvegarde-….tar.gz`) en lieu sûr : il contient vos jetons et mots de passe.
+3. Éteignez le lapin et **mettez l'ancienne carte de côté, intacte**. Gravez l'image sur la
+   nouvelle carte et suivez le [pas à pas](#pas-à-pas).
+4. Sur le lapin neuf, page Système, section Sauvegarde : **Restaurer une sauvegarde…**, choisissez
+   le fichier, cochez la case, puis **Restaurer**. Le lapin vérifie l'archive, la restaure, puis
+   redémarre. Connectez-vous ensuite avec le mot de passe de l'interface de l'ancien lapin.
+
+Reviennent avec la sauvegarde : les réglages du lapin et de ses services (Telegram, Mastodon,
+météo…), l'accueil et les anniversaires (leurs voix sont refaites par nabz à partir des textes),
+les chorégraphies, les tags NFC retenus, les messages, les épisodes de podcast, le canal du micro,
+les basses et aigus, et la clé de la [Garenne](garenne.md) : le lapin reste dans sa famille. Si
+vous avez ajouté sa clé publique à un relais privé, rien à changer : elle est la même. Ne
+reviennent pas : les réseaux Wi-Fi connus (le pas à pas les redemande), le volume, l'accès SSH.
+
+Si l'ancienne carte est encore sous **pynab** (sans nabz), la sauvegarde se fait avec
+`backup_pynab_db` : voir [La base de données](#la-base-de-données).
+
 ### Passer un lapin de Raspbian 11 à l'image
 
 Un lapin qui tourne déjà avec nabz sous Raspbian 11 (Debian 11, PostgreSQL 13, pilotes de

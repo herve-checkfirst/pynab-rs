@@ -1035,7 +1035,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hci-sys"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "libc",
 ]
@@ -1452,7 +1452,7 @@ dependencies = [
 
 [[package]]
 name = "kws"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1660,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "meteofrance"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "reqwest",
@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "nabchor"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "nabclient"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "nabd-rs"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1751,14 +1751,14 @@ dependencies = [
 
 [[package]]
 name = "nabpresence"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "nabchor",
 ]
 
 [[package]]
 name = "nabtags"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "nabvoices"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "jiff",
  "sha2",
@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-rs"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "nabweb-settings"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "jiff",
@@ -1828,7 +1828,7 @@ dependencies = [
 
 [[package]]
 name = "nabz"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1868,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-bt"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "hci-sys",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-sudoku"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -1918,7 +1918,7 @@ dependencies = [
 
 [[package]]
 name = "nabz-wifi"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "askama",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "nabzctl"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -4215,7 +4215,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws281x-sys"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "cc",
 ]

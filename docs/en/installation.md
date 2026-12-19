@@ -213,6 +213,32 @@ file, not the image: it says this checksum comes from the nabz publisher, and th
 that the image is that very one, whole. Both are needed. Without `.sha256.sig`, the checksum
 alone says the download is not damaged, not where the image comes from.
 
+### Moving to a new card
+
+To change the memory card (a card that wears out, a new image) without losing anything, with
+neither SSH nor the command line (since 1.9.3):
+
+1. On the old rabbit, bring nabz to the last version (System page, Upgrade section): a backup
+   made by a nabz newer than the one of the new card is refused.
+2. System page, Backup section: **Download a backup…**. Keep the file
+   (`nabz-sauvegarde-….tar.gz`) in a safe place: it holds your tokens and passwords.
+3. Turn the rabbit off and **put the old card aside, untouched**. Write the image on the new
+   card and follow the [step by step](#step-by-step).
+4. On the new rabbit, System page, Backup section: **Restore a backup…**, choose the file, tick
+   the box, then **Restore**. The rabbit checks the archive, restores it, then restarts. Then log
+   in with the interface password of the old rabbit.
+
+What comes back with the backup: the settings of the rabbit and of its services (Telegram,
+Mastodon, weather…), the welcome and the birthdays (their voices are made again by nabz from the
+texts), the choreographies, the remembered NFC tags, the messages, the podcast episodes, the
+channel of the microphone, the bass and treble, and the key of the [Warren](garenne.md): the
+rabbit stays in its family. If you added its public key to a private relay, nothing to change:
+it is the same. What does not come back: the known Wi-Fi networks (the step by step asks for
+them again), the volume, the SSH access.
+
+If the old card still runs **pynab** (without nabz), the backup is made with `backup_pynab_db`:
+see [The database](#the-database).
+
 ### Moving a rabbit from Raspbian 11 to the image
 
 A rabbit already running nabz on Raspbian 11 (Debian 11, PostgreSQL 13, pguyot's drivers)

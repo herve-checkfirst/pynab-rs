@@ -1,0 +1,47 @@
+#!/bin/sh
+# Restaure la sauvegarde envoyée par la page Système (src/pages/restore.rs), lancé en root par
+# nabweb-restore.service :
+#  1. l'archive reçue par nabweb-rs (/var/lib/nabz/restauration/envoi.tar.gz, à nabweb) est
+#     copiée dans un fichier de root seul (nabzctl n'en restaure pas d'autre : le contenu
+#     pourrait changer entre sa vérification et la restauration) ; un lien est refusé ;
+#  2. nabzctl restore --yes vérifie toute l'archive avant de rien changer, et remet tout comme
+#     avant s'il échoue ensuite ;
+#  3. les deux fichiers sont effacés, quoi qu'il arrive ;
+#  4. réussie, le lapin redémarre : tous les services repartent sur les réglages restaurés.
+# Journal : /var/lib/nabz/nabz-restore.log (la page lit sa dernière ligne en cas d'échec).
+# Code de sortie : celui de nabzctl (75 : une mise à jour, une restauration ou une sauvegarde
+# tenait le verrou).
+#
+# Essai à blanc (test-paquet.sh) : RACINE préfixe les chemins, NABZCTL et SYSTEMCTL remplacent
+# les commandes.
+set -u
+RACINE=${RACINE:-}
+ENVOI=$RACINE/var/lib/nabz/restauration/envoi.tar.gz
+COPIE=$RACINE/root/nabz-restauration.tar.gz
+JOURNAL=$RACINE/var/lib/nabz/nabz-restore.log
+NABZCTL=${NABZCTL:-/opt/nabz/bin/nabzctl}
+SYSTEMCTL=${SYSTEMCTL:-systemctl}
+
+effacer() { rm -f "$ENVOI" "$COPIE"; }
+trap effacer EXIT
+exec > "$JOURNAL" 2>&1
+echo "nabz : restauration de la sauvegarde envoyée par la page Système ($(date))"
+if [ -L "$ENVOI" ] || [ ! -f "$ENVOI" ]; then
+  echo "Échec : pas d'archive reçue (ou pas un fichier)"
+  exit 1
+fi
+umask 077
+rm -f "$COPIE"
+if ! cat < "$ENVOI" > "$COPIE"; then
+  echo "Échec : copie de l'archive impossible (place sur la carte ?)"
+  exit 1
+fi
+rm -f "$ENVOI"
+$NABZCTL restore --yes "$COPIE"
+code=$?
+if [ $code -ne 0 ]; then
+  exit $code
+fi
+effacer
+echo "Restauré : le lapin redémarre."
+$SYSTEMCTL --no-block reboot

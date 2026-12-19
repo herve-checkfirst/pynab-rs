@@ -463,7 +463,49 @@ async fn phrases(db: &Client) -> Result<Phrases, AppError> {
     Ok(phrases)
 }
 
+/// The phrases for everyone that migration 0009 seeds are in French: on a
+/// rabbit in another language, they become English the first time the
+/// card is shown (the welcome is turned on from it), as long as they are
+/// exactly those (nabvoices::localized_phrases). The table locked meanwhile
+/// against a phrase added or removed in another tab.
+async fn localize_phrases(app: &App, locale: &str) -> Result<(), AppError> {
+    if nabvoices::is_french(locale) {
+        return Ok(());
+    }
+    let mut db = app.db.dedicated().await?;
+    let transaction = db.transaction().await?;
+    transaction
+        .batch_execute("LOCK TABLE nabpresenced_phrase IN SHARE ROW EXCLUSIVE MODE")
+        .await?;
+    let rows = transaction
+        .query(
+            "SELECT id, text::text FROM nabpresenced_phrase WHERE phone_id IS NULL ORDER BY id",
+            &[],
+        )
+        .await?;
+    let texts = rows
+        .iter()
+        .map(|row| row.try_get::<_, String>(1))
+        .collect::<Result<Vec<_>, _>>()?;
+    let current: Vec<&str> = texts.iter().map(String::as_str).collect();
+    if let Some(english) = nabvoices::localized_phrases(&current, locale) {
+        for (row, text) in rows.iter().zip(english) {
+            let id: i32 = row.try_get(0)?;
+            transaction
+                .execute(
+                    "UPDATE nabpresenced_phrase SET text = $2 WHERE id = $1",
+                    &[&id, &text],
+                )
+                .await?;
+        }
+    }
+    transaction.commit().await?;
+    Ok(())
+}
+
 async fn render(app: &App, session: &Session, notices: Notices) -> Result<Response, AppError> {
+    let card = app.card(session).await?;
+    localize_phrases(app, &card.locale).await?;
     let db = app.db.client().await?;
     let row = db
         .query_one(
@@ -472,7 +514,6 @@ async fn render(app: &App, session: &Session, notices: Notices) -> Result<Respon
             &[],
         )
         .await?;
-    let card = app.card(session).await?;
     let mut phrases = phrases(&db).await?;
     let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
     let phones = phones(&db, card.lang, &mut phrases, &voices).await?;
@@ -1932,6 +1973,61 @@ mod tests {
                 "data-card-message>{MAX_PHONES} téléphones au plus.</p>"
             )) && !card.contains("data-action=\"add\""),
             "{card}"
+        );
+        Ok(())
+    }
+
+    /// On a rabbit in English, the three phrases seeded in French become
+    /// English when the card is shown; changed by the user, or on a French
+    /// rabbit, they stay as they are.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn phrases_in_the_language_of_the_rabbit_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::TestApp;
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_carte_phrases_langue").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_carte_phrases_langue");
+        })?;
+        const CARD: &str = "/nabpresenced/settings";
+        let general = || async {
+            let texts: Vec<String> = db
+                .query(
+                    "SELECT text::text FROM nabpresenced_phrase WHERE phone_id IS NULL ORDER BY id",
+                    &[],
+                )
+                .await?
+                .iter()
+                .map(|row| row.try_get(0))
+                .collect::<Result<_, _>>()?;
+            anyhow::Ok(texts)
+        };
+        crate::db::set_locale(&db, "fr_FR").await?;
+        test.get(CARD).await?;
+        assert_eq!(general().await?, nabvoices::DEFAULT_PHRASES);
+        crate::db::set_locale(&db, "en_US").await?;
+        test.get(CARD).await?;
+        assert_eq!(general().await?, nabvoices::DEFAULT_PHRASES_EN);
+        // Once English, back to French: kept (no longer the seeded ones).
+        crate::db::set_locale(&db, "fr_FR").await?;
+        test.get(CARD).await?;
+        assert_eq!(general().await?, nabvoices::DEFAULT_PHRASES_EN);
+        // A seeded phrase changed by the user: none translated.
+        db.batch_execute(
+            "DELETE FROM nabpresenced_phrase; INSERT INTO nabpresenced_phrase (text) VALUES \
+             ('Bonjour {prénom} !'), ('Te revoilà, {prénom} !'), ('Salut {prénom}');",
+        )
+        .await?;
+        crate::db::set_locale(&db, "de_DE").await?;
+        test.get(CARD).await?;
+        assert_eq!(
+            general().await?,
+            [
+                "Bonjour {prénom} !",
+                "Te revoilà, {prénom} !",
+                "Salut {prénom}"
+            ]
         );
         Ok(())
     }
