@@ -2,6 +2,13 @@
 
 # Nabz: the Nabaztag in Rust
 
+[![Version](https://img.shields.io/github/v/release/herve-checkfirst/pynab-rs?label=version)](https://github.com/herve-checkfirst/pynab-rs/releases)
+[![Release](https://github.com/herve-checkfirst/pynab-rs/actions/workflows/release.yml/badge.svg)](https://github.com/herve-checkfirst/pynab-rs/actions/workflows/release.yml)
+[![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Rust 1.88 or later](https://img.shields.io/badge/Rust-1.88%2B-orange?logo=rust)](nabz-rs)
+[![Raspberry Pi Zero W and Zero 2 W](https://img.shields.io/badge/Raspberry%20Pi-Zero%20W%20%C2%B7%20Zero%202%20W-c51a4a?logo=raspberrypi)](docs/en/installation.md#which-image-for-which-board)
+[![Signed versions (Ed25519)](https://img.shields.io/badge/versions-signed%20Ed25519-2ea44f)](docs/en/mise-a-jour.md#signed-versions)
+
 Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 [f-laurens](https://github.com/f-laurens/pynab) fork) for Nabaztag and Nabaztag:tag rabbits
 fitted with a TagTagTag board and a Raspberry Pi Zero W (or Zero 2 W).
