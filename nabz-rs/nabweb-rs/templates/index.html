@@ -8,7 +8,7 @@
     <p class="note">{{ page.lang.t("What it does right now, its hours and its voice.") }}</p>
   </div>
 
-  <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}">
+  <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}" style="--heartbeat: {{ heartbeat }}">
     {% let rabbit_label = state.description.as_str() %}
     {% include "rabbit.html" %}
     <div class="status-lines">

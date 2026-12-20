@@ -540,19 +540,13 @@
 
       // ---- The rabbit of the page (rabbit.html).
       var timers = [];
-      // An unlit LED has the colour of nabz.css, a lit one glows in its colour.
       function setLed(led, value) {
         var shape = document.querySelector('#chor-rabbit [data-led="' + led + '"]');
-        var lit = value && value !== "off";
-        shape.style.fill = lit ? value : "";
-        shape.style.filter = lit ? "drop-shadow(0 0 6px " + value + ")" : "";
+        shape.style.fill = value === "off" ? "" : value;
       }
-      function setEar(ear, value) {
-        // 17 positions per turn. Approximation: the direction of the move
-        // (backward) is not drawn, only the position reached.
-        var angle = value.position * 360 / 17;
-        var element = document.querySelector('#chor-rabbit [data-ear="' + ear + '"]');
-        element.style.transform = "rotate(" + (ear === "left" ? -angle : angle) + "deg)";
+      function setEar(ear, value, duration) {
+        var image = document.querySelector('#chor-rabbit [data-ear="' + ear + '"]');
+        nabz.drawEar(image, value.position, value.backward, duration);
       }
       function highlight(index) {
         grid.querySelectorAll("th.chor-step").forEach(function (th) {
@@ -576,7 +570,9 @@
           timers.push(setTimeout(function () {
             highlight(index);
             LEDS.forEach(function (led) { if (step.leds[led]) { setLed(led, step.leds[led]); } });
-            EARS.forEach(function (ear) { if (step.ears[ear]) { setEar(ear, step.ears[ear]); } });
+            EARS.forEach(function (ear) {
+              if (step.ears[ear]) setEar(ear, step.ears[ear], step.ticks * model.tempo_ms);
+            });
           }, at));
           at += step.ticks * model.tempo_ms;
         });

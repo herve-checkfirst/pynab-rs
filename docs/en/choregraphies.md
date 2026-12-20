@@ -51,9 +51,12 @@ choreographies").
 ## Watch, then play
 
 - **Preview here** plays the choreography on the drawn rabbit; the current column is
-  highlighted. The ear movement there is approximate: the drawing shows the position reached,
-  not the direction of movement, and the real motor has its own speed. The drawing starts with
-  the LEDs off and the ears raised, whereas the real rabbit starts from its current state.
+  highlighted. The ears turn in the chosen direction through 17 positions. Timing is approximate
+  because the motors have their own speed. With reduced motion enabled, the ears go straight
+  to each position. The preview starts with the LEDs off and the ears raised. The real rabbit
+  starts from its current state.
+  To preview a full turn from upright, set the ear to **10**, then **0** in the same
+  direction. At 100 ms per tick, give each step 20 ticks (two seconds).
 - **Play on the rabbit** sends it to the rabbit, which plays it at once; the drawing follows
   it at the same time. The rabbit must be idle: if it is asleep, or busy (an announcement, the
   radio...), the page says so, and you just need to try again later.

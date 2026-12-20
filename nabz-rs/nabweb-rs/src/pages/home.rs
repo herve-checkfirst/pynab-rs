@@ -587,6 +587,7 @@ mod tests {
         assert_eq!(db::heartbeat(&db).await?, "#3366cc");
         assert!(page.contains("<option value=\"other\" selected>"), "{page}");
         assert!(page.contains("value=\"#3366cc\""), "{page}");
+        assert!(page.contains("--heartbeat: #3366cc"), "{page}");
 
         let refused = test
             .post_form(

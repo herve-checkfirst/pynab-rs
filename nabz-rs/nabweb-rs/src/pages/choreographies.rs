@@ -787,6 +787,12 @@ mod tests {
         assert!(page.contains("\"max_steps\":500"), "{page}");
         assert!(page.contains("id=\"chor-grid\""), "{page}");
         assert!(page.contains("Faites danser"), "French page: {page}");
+        for led in ["nose", "left", "center", "right", "bottom"] {
+            assert_eq!(page.matches(&format!(r#"data-led="{led}""#)).count(), 1);
+        }
+        for ear in ["left", "right"] {
+            assert_eq!(page.matches(&format!(r#"data-ear="{ear}""#)).count(), 1);
+        }
         for usage in Usage::ALL {
             assert!(
                 page.contains(&format!("data-usage=\"{}\"", usage.key())),

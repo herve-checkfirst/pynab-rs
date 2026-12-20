@@ -389,7 +389,7 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
 
 /// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state
 /// and the positions of its ears (nabd does not tell the colours of the
-/// LEDs: the drawing lights them while the rabbit is awake).
+/// LEDs: the drawing shows the configured heartbeat while awake).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RabbitState {
     /// nabd answered.
