@@ -51,8 +51,10 @@ choreographies").
 ## Watch, then play
 
 - **Preview here** plays the choreography on the drawn rabbit; the current column is
-  highlighted. The ears turn in the chosen direction through 17 positions. Timing is approximate
-  because the motors have their own speed. With reduced motion enabled, the ears go straight
+  highlighted. Each ear takes about four seconds to make a full turn. From upright, the tip
+  moves towards you when you select **forward**. An ear keeps moving across steps until it
+  reaches its target or gets a new command. A new move starts from the current position.
+  At the end, the ears turn back to upright. With reduced motion enabled, the ears go straight
   to each position. The preview starts with the LEDs off and the ears raised. The real rabbit
   starts from its current state.
   To preview a full turn from upright, set the ear to **10**, then **0** in the same

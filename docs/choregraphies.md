@@ -51,11 +51,14 @@ chorégraphies »).
 ## Regarder, puis jouer
 
 - **Aperçu ici** joue la chorégraphie sur le lapin dessiné ; la colonne en cours est surlignée.
-  Les oreilles tournent dans le sens choisi en passant par les 17 positions. La durée est
-  approximative, car les moteurs ont leur propre vitesse. Si la réduction des animations est
+  Chaque oreille fait un tour complet en quatre secondes environ. Si elle est dressée,
+  sa pointe vient vers vous quand vous choisissez « en avant ». Le mouvement se poursuit
+  d'une étape à l'autre jusqu'à la position demandée ou jusqu'à un nouvel ordre.
+  Le mouvement suivant part de la position en cours. À la fin, les oreilles reviennent
+  en position dressée. Si la réduction des animations est
   activée, les oreilles passent directement à chaque position. L'aperçu commence avec les LED
   éteintes et les oreilles dressées. Le vrai lapin part de son état du moment.
-  Pour voir un tour complet dans l’aperçu, partez de la position dressée et choisissez
+  Pour voir un tour complet dans l'aperçu, partez de la position dressée et choisissez
   **10**, puis **0** dans le même sens. À 100 ms par temps, prévoyez 20 temps par étape
   (deux secondes).
 - **Jouer sur le lapin** l'envoie au lapin, qui la joue aussitôt ; le dessin la suit en même

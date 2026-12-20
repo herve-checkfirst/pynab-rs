@@ -963,14 +963,15 @@
   // 20 equal sectors: the gap between 13 and 14 spans four sectors.
   // The sprite has six views per sector, laid out in 12 columns.
   var earTurns = new WeakMap();
-  function drawEar(ear, position, backward, duration) {
+  function drawEar(ear, position, backward, animate) {
+    if (!ear) return;
     var target = (position + (position >= 14 ? 3 : 0)) * 6;
     var previous = earTurns.get(ear);
     if (previous) cancelAnimationFrame(previous.animation);
-    var turn = { target: target };
-    earTurns.set(ear, turn);
     var shown;
-    function show(frame) {
+    function show(angle) {
+      // The sheet was rendered backwards. Forward brings the tip towards the viewer.
+      var frame = (120 - Math.round(angle) % 120) % 120;
       if (frame === shown) return;
       shown = frame;
       var x = (frame % 12) * 480;
@@ -978,26 +979,28 @@
       ear.setAttribute('transform', 'translate(' + -x + ' ' + -y + ')');
     }
 
-    // A step can start just before the last paint of the preceding move.
-    // Continue from its destination so a repeated command cannot add a lap.
-    var start = previous ? previous.target : 0;
-    if (!duration || duration <= 16 || start === target ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      show(target);
-      return;
-    }
+    var began = performance.now();
+    // A new command can arrive between paints, before the ear reaches its target.
+    var start = previous ? previous.at(began) : 0;
     var direction = backward ? -1 : 1;
     var distance = (120 + direction * (target - start)) % 120;
-    var time = Math.min(duration, distance * 4000 / 120);
-    var began = performance.now();
-    function advance(now) {
-      var progress = Math.min(1, Math.max(0, now - began) / time);
-      var offset = Math.round(distance * progress);
-      show((start + direction * offset + 120) % 120);
-      if (progress < 1) turn.animation = requestAnimationFrame(advance);
+    if (!animate || Math.round(start) % 120 === target ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      distance = 0;
     }
-    show(start);
-    turn.animation = requestAnimationFrame(advance);
+    function at(now) {
+      var offset = Math.max(0, now - began) * 120 / 4000;
+      if (offset >= distance) return target;
+      return (start + direction * offset + 120) % 120;
+    }
+    var turn = { at: at };
+    earTurns.set(ear, turn);
+    function advance(now) {
+      var angle = at(now);
+      show(angle);
+      if (angle !== target) turn.animation = requestAnimationFrame(advance);
+    }
+    advance(began);
   }
 
   // A snapshot from nabd. When either encoder is unavailable, use the

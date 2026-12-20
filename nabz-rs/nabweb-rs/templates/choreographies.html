@@ -544,18 +544,18 @@
         var shape = document.querySelector('#chor-rabbit [data-led="' + led + '"]');
         shape.style.fill = value === "off" ? "" : value;
       }
-      function setEar(ear, value, duration) {
+      function setEar(ear, value, animate) {
         var image = document.querySelector('#chor-rabbit [data-ear="' + ear + '"]');
-        nabz.drawEar(image, value.position, value.backward, duration);
+        nabz.drawEar(image, value.position, value.backward, animate);
       }
       function highlight(index) {
         grid.querySelectorAll("th.chor-step").forEach(function (th) {
           th.classList.toggle("chor-now", Number(th.dataset.step) === index);
         });
       }
-      function rest() {
+      function rest(animate) {
         LEDS.forEach(function (led) { setLed(led, "off"); });
-        EARS.forEach(function (ear) { setEar(ear, {position: 0}); });
+        EARS.forEach(function (ear) { setEar(ear, {position: 0}, animate); });
         highlight(-1);
       }
       function stopSimulation() {
@@ -571,13 +571,13 @@
             highlight(index);
             LEDS.forEach(function (led) { if (step.leds[led]) { setLed(led, step.leds[led]); } });
             EARS.forEach(function (ear) {
-              if (step.ears[ear]) setEar(ear, step.ears[ear], step.ticks * model.tempo_ms);
+              if (step.ears[ear]) setEar(ear, step.ears[ear], true);
             });
           }, at));
           at += step.ticks * model.tempo_ms;
         });
         // Back to the usual state, as the rabbit.
-        timers.push(setTimeout(rest, at));
+        timers.push(setTimeout(function () { rest(true); }, at));
       }
       document.getElementById("chor-simulate").addEventListener("click", simulate);
 
