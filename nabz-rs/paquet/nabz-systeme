@@ -13,8 +13,8 @@
 #
 # La disponibilité, sans réseau ni minuteur en plus : DietPi rafraîchit les listes d'apt chaque
 # jour ; après chaque « apt-get update », le crochet /etc/apt/apt.conf.d/80nabz-systeme lance
-# « noter », qui lit la version candidate du métapaquet de l'image (apt-cache policy, puis le
-# noyau qu'elle tire : apt-cache show) et l'écrit dans /var/lib/nabz/systeme-candidat.
+# « noter », qui lit la version candidate du métapaquet de l'image et le noyau qu'elle tire
+# (apt-cache show --no-all-versions) et l'écrit dans /var/lib/nabz/systeme-candidat.
 # « verifier » (sans root, sans apt : la page Système le lance à chaque affichage) compare ce
 # candidat, le noyau du métapaquet installé et celui en service (uname -r) :
 #   etat=absent      pas de métapaquet du noyau en service : rien à faire, la page le dit ;
@@ -151,13 +151,11 @@ noyau_installe() {
 }
 
 # Le noyau que tire la version candidate du métapaquet de l'image (variante $1), d'après apt ;
-# rien sans candidat.
+# rien sans candidat. Une seule lecture des listes d'apt : DietPi coupe le cache d'apt
+# (Dir::Cache::pkgcache ""), et chaque apt-cache les relit toutes (une minute sur un Pi Zero W) ;
+# --no-all-versions n'affiche que la version candidate.
 noyau_candidat() {
-  meta=linux-image-$1
-  candidate=$(LC_ALL=C $APT_CACHE policy "$meta" 2>/dev/null |
-    sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p' | head -n 1)
-  case $candidate in '' | '(none)') return 0 ;; esac
-  noyau_des_dependances "$(LC_ALL=C $APT_CACHE show "$meta=$candidate" 2>/dev/null |
+  noyau_des_dependances "$(LC_ALL=C $APT_CACHE show --no-all-versions "linux-image-$1" 2>/dev/null |
     sed -n 's/^Depends:[[:space:]]*//p' | head -n 1)"
 }
 

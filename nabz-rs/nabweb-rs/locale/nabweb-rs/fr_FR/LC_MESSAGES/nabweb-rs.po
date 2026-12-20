@@ -755,6 +755,54 @@ msgstr "Quand le lapin voit ce tag NFC, il joue le dernier épisode du podcast c
 msgid "New episode"
 msgstr "Nouvel épisode"
 
+# Ligne Radio et tags radio (pages/radios.rs, pages/tags.rs, templates/nabradio/; 1.10.1).
+# Le résumé de la ligne, quand elle est fermée.
+msgid "No radio yet"
+msgstr "Aucune radio pour l'instant"
+
+# La liste vide, dans la ligne ouverte.
+msgid "No radio yet."
+msgstr "Aucune radio pour l'instant."
+
+msgid "The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”; by voice, it plays the first of the list. A press on its head stops the radio."
+msgstr "Le lapin joue les radios ci-dessous. Lancez-en une avec Écouter, par Telegram (/radio), par un tag NFC, ou à la voix : gardez le doigt sur sa tête et dites « radio » ; à la voix, il joue la première de la liste. Un appui sur sa tête arrête la radio."
+
+msgid "Listen"
+msgstr "Écouter"
+
+msgid "Here we go: the radio starts in a few seconds. If the rabbit stays silent, the address is probably not the one of the live radio."
+msgstr "C'est parti : la radio démarre dans quelques secondes. Si le lapin reste muet, l'adresse n'est sans doute pas celle du direct."
+
+msgid "The radio is stopped."
+msgstr "La radio est arrêtée."
+
+msgid "Remove this radio?"
+msgstr "Retirer cette radio ?"
+
+msgid "Its NFC tags will then play the failure sound."
+msgstr "Ses tags NFC joueront alors le son d'échec."
+
+msgid "Radio name"
+msgstr "Nom de la radio"
+
+msgid "Address of the live radio"
+msgstr "Adresse de la radio en direct"
+
+msgid "Not the address of the radio's website, but the one of its live stream, which often ends with .mp3 or .aac. For example, France Inter: https://icecast.radiofrance.fr/franceinter-midfi.mp3; FIP: https://icecast.radiofrance.fr/fip-midfi.mp3. See <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/radios.md#finding-the-address-of-a-radio' rel='noopener noreferrer'>how to find the address of a radio<span class='visually-hidden'> (opens in a new tab)</span></a>."
+msgstr "Pas l'adresse du site de la radio, mais celle de son direct, qui finit souvent par .mp3 ou .aac. Par exemple, France Inter : https://icecast.radiofrance.fr/franceinter-midfi.mp3 ; FIP : https://icecast.radiofrance.fr/fip-midfi.mp3. Voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/radios.md#trouver-ladresse-dune-radio' rel='noopener noreferrer'>comment trouver l'adresse d'une radio<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
+
+msgid "A radio name has 1 to %(count)s characters, on one line."
+msgstr "Donnez un nom à la radio, par exemple France Inter (%(count)s caractères au plus, sur une ligne)."
+
+msgid "A radio address starts with https:// (or http://), has no spaces and %(count)s characters at most."
+msgstr "Collez l'adresse de la radio en direct : elle commence par https:// (ou http://), sans espace, et compte %(count)s caractères au plus."
+
+msgid "%(count)s radios at most."
+msgstr "%(count)s radios au plus."
+
+msgid "This radio is no longer in the list: reload the page."
+msgstr "Cette radio n'est plus dans la liste : rechargez la page."
+
 # Problèmes de la dernière consultation d'un podcast (codes écrits par nabz).
 msgid "The feed could not be downloaded."
 msgstr "Le flux n'a pas pu être téléchargé."
@@ -1594,8 +1642,8 @@ msgstr "Jeux et surprises"
 msgid "The links of the rabbit with other systems, and the services written by others."
 msgstr "Les liens du lapin avec d'autres systèmes, et les services écrits par d'autres."
 
-msgid "The radio and the webhook are set tag by tag, in the <a href='/rfid/'>NFC tags</a> page."
-msgstr "La radio et le webhook se règlent tag par tag, dans la page <a href='/rfid/'>Tags NFC</a>."
+msgid "The webhook is set tag by tag, in the <a href='/rfid/'>NFC tags</a> page; the radios have their row in the <a href='/services/#nabradio'>Services</a> page."
+msgstr "Le webhook se règle tag par tag, dans la page <a href='/rfid/'>Tags NFC</a> ; les radios ont leur ligne dans la page <a href='/services/#nabradio'>Services</a>."
 
 msgid "Answers a question asked aloud"
 msgstr "Répond à une question posée à voix haute"
@@ -1924,8 +1972,14 @@ msgstr "Ce tag contient des données inconnues. Les remplacer ?"
 msgid "No NFC or RFID reader detected: tags cannot be read."
 msgstr "Aucun lecteur NFC ou RFID détecté : les tags ne peuvent pas être lus."
 
-msgid "When the rabbit sees this NFC tag, it plays the radio given below (it can take a few seconds to start)."
-msgstr "Quand le lapin voit ce tag NFC, il joue la radio indiquée ci-dessous (elle peut mettre quelques secondes à démarrer)."
+msgid "When the rabbit sees this NFC tag, it plays the radio chosen below; it can take a few seconds to start. Radios are added in the Radio row of the Services page."
+msgstr "Quand le lapin voit ce tag NFC, il joue la radio choisie ci-dessous ; elle peut mettre quelques secondes à démarrer. Les radios s'ajoutent dans la ligne Radio de la page Services."
+
+msgid "No radio yet. <a href='/services/#nabradio'>Add a radio</a> in the Services page, then come back here and put the tag down again."
+msgstr "Aucune radio pour l'instant. <a href='/services/#nabradio'>Ajoutez une radio</a> dans la page Services, puis revenez ici et reposez le tag."
+
+msgid "Current address:"
+msgstr "Adresse actuelle :"
 
 msgid "When the rabbit sees this NFC tag, it calls the address given below, to trigger whatever you need."
 msgstr "Quand le lapin voit ce tag NFC, il appelle l'adresse indiquée ci-dessous, pour déclencher ce que vous voulez."
@@ -1935,9 +1989,6 @@ msgstr "Quand le lapin voit ce tag NFC, il donne la qualité de l'air."
 
 msgid "When the rabbit sees this NFC tag, it triggers an event on If This Then That (set the service up first, on the <a href='/connections/#nabiftttd'>Connections</a> page)."
 msgstr "Quand le lapin voit ce tag NFC, il déclenche un événement sur If This Then That (réglez d'abord le service, page <a href='/connections/#nabiftttd'>Connexions</a>)."
-
-msgid "Address of the MP3 stream"
-msgstr "Adresse du flux MP3"
 
 msgid "Address to call"
 msgstr "Adresse à appeler"

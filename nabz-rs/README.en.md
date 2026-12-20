@@ -53,7 +53,8 @@ mode.
   actions through `src/actions.rs` (sleep, tai chi, mood, dance, weather, podcast, shutdown).
 - pynab's: **nabclockd** (bedtime, wake-up, chime), **nabweatherd** (weather),
   **nabairqualityd** (air quality), **nabtaichid** (tai chi), **nabsurprised** (Surprise: moods),
-  **nabradio**, **nabwebhook** and **nabiftttd** (NFC tags), **nab8balld** (Magic 8 Ball),
+  **nabradio** (Radio row and NFC tags), **nabwebhook** and **nabiftttd** (NFC tags),
+  **nab8balld** (Magic 8 Ball),
   **nabbookd** (interactive books, with bookmarks: a book left unfinished resumes at the start
   of its chapter, table `nabbookd_bookmark` per book and voice of 64 characters at most, pynab
   #121; no bookmark at chapter 1, a bookmark beyond the last chapter is forgotten),
@@ -97,8 +98,8 @@ today's); tai chi and Surprise are scheduled at startup even with no stored date
 queried over HTTPS; the Magic 8 Ball gives control back after 10 s if the button is not
 released; the bot's `/dormir` and `/reveiller` override the clock's schedule, like the sleep
 tag; the radio responds to the voice command "radio" (`nabradio/play`, absent from pynab) by
-playing the stream of the first radio tag (identifier order), and does nothing without a
-stream. Weather (pynab #371, #442, #292): an unknown sky description falls back to the
+playing the first radio of the list (Radio row of the Services page), and plays the failure
+sound when there is none. Weather (pynab #371, #442, #292): an unknown sky description falls back to the
 Météo-France pictogram (`p14bisj`…), otherwise the day and temperature are spoken without the
 sky; rain within the hour is only requested if `position.rain_product_available` is 1; a
 forecast that could not be downloaded is announced (`no-data-error.mp3`).
@@ -157,7 +158,7 @@ NTAG tags (T2T, NDEF).
   GPL-3.0); the sound never leaves nabd-rs. See [docs/en/morceau.md](../docs/en/morceau.md).
 
 Intended differences: keywords instead of free phrases (Kaldi, Snips); the new intent
-`nabradio/play` (the radio of the first radio tag); the failure sound before returning to
+`nabradio/play` (the first radio of the list); the failure sound before returning to
 idle; choreography palette 7 (outside the list, a crash in Python) is picked at random; a
 sleep request queued behind others no longer loops; a triple click shuts the rabbit down even
 during a radio; a malformed tag write request gets an error instead of stopping the queue;

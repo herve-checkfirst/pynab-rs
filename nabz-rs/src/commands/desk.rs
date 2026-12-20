@@ -320,7 +320,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Action::Confirm(answer) => self.confirm_power(world, person, admin, *answer).await,
             Action::Dance(name) => dance(world, name).await,
             Action::Podcast(feed) => podcast(world, *feed).await,
-            Action::Radio(uid) => radio(world, uid).await,
+            Action::Radio(id) => radio(world, *id).await,
             Action::Unschedule(id) => self.unschedule(world, person, *id).await,
         })
     }
@@ -407,13 +407,13 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             },
             Command::Radio => match world.radios().await {
                 Ok(radios) if radios.is_empty() => Reply::text(
-                    "Aucune radio : donne l'adresse d'une radio à un tag NFC dans la page \
-                     Tags NFC de l'interface du lapin.",
+                    "Aucune radio : ajoute-en une dans la ligne Radio de la page Services du \
+                     lapin.",
                 ),
                 Ok(radios) => {
                     let choices = super::radio_choices(&radios);
                     match pick(&choices, argument) {
-                        Some(Action::Radio(uid)) => radio(world, &uid).await,
+                        Some(Action::Radio(id)) => radio(world, id).await,
                         _ => list(argument, "Quelle radio ?", choices),
                     }
                 }
@@ -790,13 +790,13 @@ async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
     }
 }
 
-/// Plays the radio of a tag.
-async fn radio<W: World>(world: &mut W, uid: &str) -> Reply {
+/// Plays a radio of the list.
+async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
     let radios = match world.radios().await {
         Ok(radios) => radios,
         Err(why) => return Reply::text(why),
     };
-    let Some(radio) = radios.iter().find(|radio| radio.uid == uid) else {
+    let Some(radio) = radios.iter().find(|radio| radio.id == id) else {
         return Reply::text("Cette radio n'existe plus.");
     };
     let packet = actions::radio(&radio.stream, &expiration(world));

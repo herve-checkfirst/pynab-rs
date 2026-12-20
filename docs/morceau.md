@@ -42,8 +42,8 @@ Le lapin n'écoute jamais en continu : seulement le temps d'une demande. Pendant
 pour une [commande vocale](commandes-vocales.md), son nez est violet, il fait le son du début
 d'écoute, puis celui de la fin ; le lecteur NFC fait une pause pendant l'enregistrement.
 
-Le lapin n'écoute que s'il est au repos : endormi, ou en train de jouer quelque chose (la radio
-d'un tag, un podcast…), il refuse. Pour reconnaître une musique, il faut donc qu'elle vienne d'un
+Le lapin n'écoute que s'il est au repos : endormi, ou en train de jouer quelque chose (une
+radio, un podcast…), il refuse. Pour reconnaître une musique, il faut donc qu'elle vienne d'un
 autre appareil.
 
 ## La réponse

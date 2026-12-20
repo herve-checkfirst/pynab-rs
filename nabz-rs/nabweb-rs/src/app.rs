@@ -28,8 +28,9 @@ use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
-    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, restore,
-    rfid, songs, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren, weather,
+    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, radios,
+    restore, rfid, songs, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren,
+    weather,
 };
 use nabweb_settings::Settings;
 
@@ -373,6 +374,12 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabiftttd/rfid-data",
             get(tags::ifttt_rfid_data).post(tags::ifttt_rfid_serialize),
         )
+        // New in 1.10.1: the radios, a list of their own, and their tags.
+        .route(
+            "/nabradio/settings",
+            get(radios::settings).post(radios::save),
+        )
+        .route("/nabradio/play", post(radios::play))
         .route(
             "/nabradio/rfid-data",
             get(tags::radio_rfid_data).post(tags::radio_rfid_serialize),
@@ -955,7 +962,8 @@ pub mod tests {
         DELETE FROM nabmessagesd_config; DELETE FROM nabmessagesd_received; \
         DELETE FROM nabtelegramd_config; DELETE FROM nabtelegramd_account; \
         DELETE FROM nabmastodond_config; \
-        DELETE FROM nabsongd_config; DELETE FROM nabsongd_song;";
+        DELETE FROM nabsongd_config; DELETE FROM nabsongd_song; \
+        DELETE FROM nabradio_station;";
 
     pub struct TestApp {
         pub app: Arc<App>,

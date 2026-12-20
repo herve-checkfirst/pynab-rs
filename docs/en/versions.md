@@ -7,6 +7,31 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.10.1
+
+**Radios, a list of their own** (nabz #5)
+
+- **Radio row** (Services page, News category): add a radio (its name, the address of its live
+  stream), remove it, **Listen** to it and **Stop** it; a help to find the address of a radio,
+  with those of Radio France. Before, a radio only existed on an NFC tag: no NFC reader, no
+  radio. See [Radios](radios.md).
+- **Telegram**: `/radio` offers the radios of the list, by their name.
+- **"radio" voice command**: the first radio of the list; without a radio, the failure sound (it
+  did nothing).
+- **NFC tags**: a Radio tag chooses its radio in the list; a removed radio leaves its tags
+  without a radio (they play the failure sound), after a confirmation.
+- **Upgrade**: the radios of the existing tags join the list, with the name `/radio` gave them;
+  the tags keep playing their radio. Going back to 1.10.0 keeps the tags and their radios.
+
+**Fixes**
+
+- **nabd-rs**: while the ears move (going to sleep, waking up), the rabbit's state is given at
+  once, with their last known position; it waited for the end of the move, up to 6 s.
+- **System update**: the daily check of the kernel version reads apt's package lists once instead of twice
+  (DietPi turns apt's cache off): one minute of processor less per day on a Pi Zero W.
+- **Board drivers**: after the reboot on a new kernel, the old one is no longer logged as
+  "replaced at the next boot".
+
 ## 1.10.0
 
 **What's this song? (experimental)**

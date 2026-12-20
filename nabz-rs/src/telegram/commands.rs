@@ -65,11 +65,13 @@ pub fn menu_buttons() -> Buttons {
 /// Data of a pressed button: an action of the commands.
 pub type Callback = Action;
 
-/// A uid of an NFC tag as the tags page keeps them (`d0:02:1a`).
-fn tag_uid(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 40
-        && value.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+/// The id of a radio of the list: digits only (no sign), as many as an
+/// `i32` holds.
+fn radio_id(value: &str) -> Option<i32> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
 }
 
 impl Callback {
@@ -90,7 +92,7 @@ impl Callback {
             "confirm" if value == "cancel" => Some(Callback::Confirm(None)),
             "chor" if nabchor::valid_name(value) => Some(Callback::Dance(value.to_owned())),
             "pod" => value.parse().ok().map(Callback::Podcast),
-            "radio" if tag_uid(value) => Some(Callback::Radio(value.to_owned())),
+            "radio" => radio_id(value).map(Callback::Radio),
             "unsched" => value.parse().ok().map(Callback::Unschedule),
             "confirm" => Command::from_name(value)
                 .and_then(Power::of)
@@ -112,7 +114,7 @@ impl Callback {
             Callback::Confirm(Some(power)) => format!("confirm:{}", power.command().name()),
             Callback::Dance(name) => format!("chor:{name}"),
             Callback::Podcast(id) => format!("pod:{id}"),
-            Callback::Radio(uid) => format!("radio:{uid}"),
+            Callback::Radio(id) => format!("radio:{id}"),
             Callback::Unschedule(id) => format!("unsched:{id}"),
         }
     }
@@ -246,13 +248,19 @@ mod tests {
         assert_eq!(Callback::parse("confirm:taichi"), None);
         assert_eq!(Callback::parse("to:x"), None);
         assert_eq!(Callback::parse("nimporte"), None);
-        // 1.7: the radios, by the uid of their tag.
-        assert_eq!(
-            Callback::parse("radio:d0:02:1a"),
-            Some(Callback::Radio("d0:02:1a".to_owned()))
-        );
-        assert_eq!(Callback::parse("radio:../x"), None);
-        assert_eq!(Callback::parse("radio:"), None);
+        // 1.10.1: the radios, by their id in the list.
+        assert_eq!(Callback::parse("radio:12"), Some(Callback::Radio(12)));
+        for refused in [
+            "radio:",
+            "radio:d0:02",
+            "radio:+3",
+            "radio:-3",
+            "radio:../x",
+            "radio:99999999999",
+            "radio:2147483648",
+        ] {
+            assert_eq!(Callback::parse(refused), None, "{refused}");
+        }
     }
 
     /// The data of every button is read back as the same action.
@@ -269,7 +277,7 @@ mod tests {
             Callback::Confirm(Some(Power::Reboot)),
             Callback::Dance("fete".to_owned()),
             Callback::Podcast(3),
-            Callback::Radio("d0:02".to_owned()),
+            Callback::Radio(2),
             Callback::Unschedule(12),
         ] {
             assert_eq!(Callback::parse(&action.data()), Some(action.clone()));

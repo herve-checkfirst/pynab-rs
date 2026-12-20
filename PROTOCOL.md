@@ -303,7 +303,7 @@ rien n'est compris. Pendant l'écoute, `hold` et `up` ne sont pas envoyés comme
 | « météo » | `{"intent": "nabweatherd/forecast", "date": "2026-11-29T00:00:00+01:00"}` (aujourd'hui) |
 | « météo demain » | `{"intent": "nabweatherd/forecast", "date": …}` (demain, à minuit) |
 | « pollution » | `{"intent": "nabairqualityd/forecast"}` |
-| « radio » | `{"intent": "nabradio/play"}` (propre à nabz : la radio du premier tag radio) |
+| « radio » | `{"intent": "nabradio/play"}` (propre à nabz : la première radio de la liste ; sans radio, le son d'échec) |
 | « surprise » | `{"intent": "nabsurprised/surprise"}` |
 | « tai chi » | `{"intent": "nabtaichid/taichi"}` |
 
@@ -382,7 +382,7 @@ Aux tags de l'application `nabshutdown` (numéro 15, propre à nabz), nabz répo
 `shutdown` (mode `reboot` si leur donnée vaut `"reboot"`, `shutdown` sinon), sauf dans la minute
 qui suit son démarrage. Aux tags de l'application `nabpodcastd` (numéro 16, propre à nabz), nabz
 répond par un paquet `command` qui joue le dernier épisode du podcast dont leur donnée est le
-numéro du podcast (son numéro dans la ligne). À un tag dont la cible manque (radio sans flux,
+numéro du podcast (son numéro dans la ligne). À un tag dont la cible manque (radio retirée de la liste,
 webhook sans URL, chorégraphie non enregistrée, podcast retiré ou sans épisode), nabz répond,
 quelle que soit l'application, par un paquet `command` qui joue le son d'échec `nabd/abort.wav`.
 

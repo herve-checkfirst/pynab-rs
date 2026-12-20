@@ -1,0 +1,46 @@
+{#- The card of the radios (new in 1.10.1, pages/radios.rs): the radios of the rabbit, played from
+    here, Telegram, the voice or an NFC tag. #}
+<details class="service" id="nabradio" data-card="/nabradio/settings">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Radio") }}</span><span class="summary-text">{% if radios.is_empty() %}{{ lang.t("No radio yet") }}{% else %}{% for radio in radios %}{% if !loop.first %}, {% endif %}{{ radio.name }}{% endfor %}{% endif %}</span></span>
+    {% if radios.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
+  </summary>
+  <div class="service-body">
+    <p class="note intro">{{ lang.t("The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”; by voice, it plays the first of the list. A press on its head stops the radio.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <ul class="lines">
+      {% for radio in radios %}
+      <li>
+        <span class="grow">
+          <strong>{{ radio.name }}</strong>
+          <span class="note data">{{ radio.url }}</span>
+        </span>
+        <button type="button" class="btn small" data-post="/nabradio/play" data-body="id={{ radio.id }}" data-done="{{ lang.t("Here we go: the radio starts in a few seconds. If the rabbit stays silent, the address is probably not the one of the live radio.") }}">{{ lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+        <button type="button" class="btn small danger" data-action="remove" data-id="{{ radio.id }}" data-confirm="{{ lang.t("Remove this radio?") }}" data-confirm-note="{{ lang.t("Its NFC tags will then play the failure sound.") }}">{{ lang.t("Remove") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+      </li>
+      {% else %}
+      <li class="empty">{{ lang.t("No radio yet.") }}</li>
+      {% endfor %}
+    </ul>
+    {% if !radios.is_empty() %}<p class="form-actions"><button type="button" class="btn small" data-post="/nabz/stop" data-done="{{ lang.t("The radio is stopped.") }}">{{ lang.t("Stop") }}</button></p>{% endif %}
+    {% if !full %}
+    <form action="/nabradio/settings" data-card-form data-action="add">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><label for="radioName">{{ lang.t("Radio name") }}</label></div>
+        <div class="field"><input type="text" id="radioName" name="name" maxlength="{{ max_name }}" placeholder="FIP" class="grow"></div>
+      </div>
+      <div class="setting">
+        <div><label for="radioUrl">{{ lang.t("Address of the live radio") }}</label></div>
+        <div class="field stack">
+          <input type="url" id="radioUrl" name="url" maxlength="{{ max_url }}" placeholder="https://…" class="data grow" aria-describedby="radioUrlHint">
+          <p class="note" id="radioUrlHint">{{ lang.t_html("Not the address of the radio's website, but the one of its live stream, which often ends with .mp3 or .aac. For example, France Inter: https://icecast.radiofrance.fr/franceinter-midfi.mp3; FIP: https://icecast.radiofrance.fr/fip-midfi.mp3. See <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/radios.md#finding-the-address-of-a-radio' rel='noopener noreferrer'>how to find the address of a radio<span class='visually-hidden'> (opens in a new tab)</span></a>.") }}</p>
+        </div>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Add") }}</button></div>
+    </form>
+    {% endif %}
+  </div>
+</details>

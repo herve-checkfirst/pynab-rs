@@ -54,6 +54,7 @@ mémoire totale moins mémoire disponible).
 | Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
 | Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
+| Radios | Des radios sur Internet, en liste, jouées depuis la page Services, Telegram, la voix ou un tag NFC. | [Radios](radios.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | Quel est ce morceau ? | Expérimental : à la demande, le lapin écoute 10 secondes et dit le titre et l'artiste du morceau qui passe (reconnu par Shazam, qui ne reçoit qu'une empreinte du son) ; un historique dans l'interface. | [Quel est ce morceau ?](morceau.md) |
 | Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |

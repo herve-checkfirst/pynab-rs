@@ -1,10 +1,23 @@
-{#- The data of a tag of the radio (NFC tags page): the address of its stream, kept by the
-    rabbit by the UID of the tag (pages/tags.rs; pynab: nabradio/templates/nabradio/rfid-data.html). #}
-<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it plays the radio given below (it can take a few seconds to start).") }}</p>
+{#- The data of a tag of the radio (NFC tags page): one radio of the Radio card (pages/radios.rs);
+    the rabbit keeps its address by the UID of the tag (pages/tags.rs). A tag of an address that
+    is not in the list (an address from before 1.10.1, or edited outside the Radio card) keeps it,
+    untouched, until another radio is chosen. #}
+<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it plays the radio chosen below; it can take a few seconds to start. Radios are added in the Radio row of the Services page.") }}</p>
+<input id="radio_uid" name="radio_uid" type="hidden" value="{{ radio_uid }}">
+{% if radios.is_empty() && current.is_none() %}
+<p class="alert warn">{{ lang.t_html("No radio yet. <a href='/services/#nabradio'>Add a radio</a> in the Services page, then come back here and put the tag down again.") }}</p>
+{% else %}
 <div class="setting">
-  <div><label for="streaming_url">{{ lang.t("Address of the MP3 stream") }}</label></div>
+  <div><label for="nabradio_station">{{ lang.t("Radio") }}</label></div>
   <div class="field">
-    <input id="streaming_url" name="streaming_url" type="url" class="data grow" value="{{ streaming_url }}" placeholder="{{ lang.t("Example for FIP:    http://icecast.radiofrance.fr/fip-midfi.mp3") }}">
-    <input id="radio_uid" name="radio_uid" type="hidden" value="{{ radio_uid }}">
+    <select id="nabradio_station" name="nabradio_station">
+      {% if let Some(current) = current %}
+      <option value="" selected>{{ lang.t("Current address:") }} {{ current }}</option>
+      {% endif %}
+      {% for (id, name, chosen) in radios %}
+      <option value="{{ id }}"{% if *chosen %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
   </div>
 </div>
+{% endif %}

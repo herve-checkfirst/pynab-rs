@@ -10,8 +10,8 @@
 //! chosen on the card's tag page and kept as JSON in `json_data_base`
 //! ({uid: value}).
 //!
-//! The voice command `nabradio/play` plays the stream of the first radio
-//! tag (see `first_stream`).
+//! The voice command `nabradio/play` plays the first radio of the list
+//! (the Radio card of the Services page: `actions::radios`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,16 +32,7 @@ pub fn tag_value(json_data_base: &str, uid: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Stream played by the voice: the first radio of `json_data_base`, in the
-/// order of the uids (see `actions::radios_of`).
-pub fn first_stream(json_data_base: &str) -> Option<String> {
-    crate::actions::radios_of(json_data_base)
-        .into_iter()
-        .next()
-        .map(|radio| radio.stream)
-}
-
-/// Host of a webhook URL, the only part logged: the path or the query
+/// Host of a URL (a webhook, a radio stream), the only part logged: the path or the query
 /// often holds a secret.
 pub fn url_host(url: &str) -> String {
     reqwest::Url::parse(url)
@@ -72,7 +63,7 @@ async fn value_of(db: &Client, table: &str, uid: &str) -> Result<Option<String>>
 
 /// Plays a radio stream, after the jingle of nabradio (`actions::radio`).
 async fn play_radio(nabd: &Nabd, stream: &str) -> Result<()> {
-    tracing::info!(stream, "radio");
+    tracing::info!(host = url_host(stream), "radio");
     nabd.send(&crate::actions::radio(
         stream,
         &super::expires_in(TAG_EXPIRATION_MINUTES),
@@ -119,13 +110,11 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
         let (app, uid, data) = match event {
             Event::Rfid { app, uid, data } => (app, uid, data),
             Event::Asr { intent, .. } if intent == "nabradio/play" => {
-                let stream = data_base(&db, "nabradio_config")
-                    .await?
-                    .and_then(|base| first_stream(&base));
-                match stream {
-                    Some(stream) => play_radio(&nabd, &stream).await?,
+                match crate::actions::radios(&db).await?.into_iter().next() {
+                    Some(radio) => play_radio(&nabd, &radio.stream).await?,
                     None => {
-                        tracing::warn!("radio asked by the voice, but no radio tag has a stream")
+                        tracing::warn!("radio asked by the voice, but the list has no radio");
+                        without_target(&nabd).await?;
                     }
                 }
                 continue;
@@ -251,14 +240,44 @@ mod tests {
         assert_eq!(tag_value("[]", "d0:02:1a"), None);
     }
 
-    #[test]
-    fn radio_of_the_voice() {
-        let base = r#"{"d0:09": "http://b.example/b", "d0:02": "  ", "d0:05": "http://a.example/a", "d0:01": 3}"#;
-        assert_eq!(first_stream(base).as_deref(), Some("http://a.example/a"));
-        assert_eq!(first_stream(r#"{"d0:02": ""}"#), None);
-        assert_eq!(first_stream("{}"), None);
-        assert_eq!(first_stream(""), None);
-        assert_eq!(first_stream("[]"), None);
+    /// The voice command "radio": the failure sound without a radio, then
+    /// the first radio of the list.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radio_of_the_voice_postgres() -> anyhow::Result<()> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let db = Arc::new(crate::testdb::scratch_database("nabz_radio_voix").await?);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?.to_string();
+        let (connected, accepted) = tokio::join!(Nabd::connect(&address, &[]), listener.accept());
+        let (nabd, _state, reader) = connected?;
+        tokio::spawn(reader.run());
+        let service = tokio::spawn(run(Arc::clone(&db), Arc::new(nabd)));
+        let (read, mut write) = accepted?.0.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let mut ask = async || -> anyhow::Result<serde_json::Value> {
+            write
+                .write_all(b"{\"type\":\"asr_event\",\"nlu\":{\"intent\":\"nabradio/play\"}}\n")
+                .await?;
+            let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+                .await??
+                .ok_or_else(|| anyhow::anyhow!("no packet: the connection closed"))?;
+            Ok(serde_json::from_str(&line)?)
+        };
+        assert_eq!(ask().await?["sequence"][0]["audio"][0], "nabd/abort.wav");
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES \
+             ('Jazz', 'https://radio.example/jazz.mp3'), ('FIP', 'https://radio.example/fip.mp3')",
+        )
+        .await?;
+        let packet = ask().await?;
+        assert_eq!(packet["type"], "message");
+        assert_eq!(
+            packet["body"][0]["audio"][0],
+            "https://radio.example/jazz.mp3"
+        );
+        service.abort();
+        Ok(())
     }
 
     #[test]

@@ -632,7 +632,7 @@ mod tests {
         assert!(help().contains("/podcast"));
     }
 
-    /// 1.7: /radio offers the radios of the tags, a button plays one; an
+    /// /radio offers the radios of the list, a button plays one; an
     /// argument plays one at once.
     #[tokio::test]
     async fn radios() {
@@ -644,9 +644,9 @@ mod tests {
         assert_eq!(bot.telegram.replies[1], "Quelle radio ?");
         assert_eq!(
             bot.telegram.buttons[1],
-            vec![vec![("fip-midfi".to_owned(), "radio:d0:02".to_owned())]]
+            vec![vec![("fip-midfi".to_owned(), "radio:2".to_owned())]]
         );
-        bot.handle(&button(42, "radio:d0:02")).await;
+        bot.handle(&button(42, "radio:2")).await;
         assert_eq!(bot.telegram.replies[2], "En direct ! 📻");
         assert_eq!(
             bot.world.nabd[0]["body"][0]["audio"][0],
@@ -654,7 +654,7 @@ mod tests {
         );
         bot.handle(&text(42, "/radio 1")).await;
         assert_eq!(bot.world.nabd.len(), 2);
-        bot.handle(&button(42, "radio:d0:09")).await;
+        bot.handle(&button(42, "radio:9")).await;
         assert_eq!(bot.telegram.replies[4], "Cette radio n'existe plus.");
         assert!(help().contains("/radio"));
     }

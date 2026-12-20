@@ -54,7 +54,8 @@ mode point d'accès.
   (sommeil, tai chi, humeur, danse, météo, podcast, extinction).
 - Ceux de pynab : **nabclockd** (coucher, réveil, carillon), **nabweatherd** (météo),
   **nabairqualityd** (qualité de l'air), **nabtaichid** (tai chi), **nabsurprised** (humeurs),
-  **nabradio**, **nabwebhook** et **nabiftttd** (tags NFC), **nab8balld** (Gourou),
+  **nabradio** (ligne Radio et tags NFC), **nabwebhook** et **nabiftttd** (tags NFC),
+  **nab8balld** (Gourou),
   **nabbookd** (livres interactifs, avec signets : un livre laissé reprend au début de son
   chapitre, table `nabbookd_bookmark` par livre et par voix de 64 caractères au plus, pynab
   #121 ; aucun signet au chapitre 1, un signet au-delà du dernier chapitre est oublié),
@@ -98,7 +99,8 @@ celle d'aujourd'hui) ; tai chi et humeurs sont planifiés au démarrage même sa
 aqicn.org est interrogé en HTTPS ; le Gourou rend la main après 10 s si le bouton n'est
 pas relâché ; `/dormir` et `/reveiller` du bot passent outre l'horaire de l'horloge, comme le tag
 dodo ; la radio répond à la commande vocale « radio » (`nabradio/play`, absente de pynab) en
-jouant le flux du premier tag radio (ordre des identifiants), et ne fait rien sans flux. Météo
+jouant la première radio de la liste (ligne Radio de la page Services), et le son d'échec
+sans radio. Météo
 (pynab #371, #442, #292) : une description du ciel inconnue se rabat sur le pictogramme de
 Météo-France (`p14bisj`…), sinon le jour et la température sont dits sans le ciel ; la pluie
 dans l'heure n'est demandée que si `position.rain_product_available` vaut 1 ; une prévision
@@ -157,7 +159,7 @@ ST25TB et NTAG (T2T, NDEF).
   le son ne sort jamais de nabd-rs. Voir [docs/morceau.md](../docs/morceau.md).
 
 Différences voulues : des mots-clés au lieu de phrases libres (Kaldi, Snips) ; la nouvelle
-intention `nabradio/play` (la radio du premier tag radio) ; le son d'échec avant le retour au
+intention `nabradio/play` (la première radio de la liste) ; le son d'échec avant le retour au
 repos ; la palette 7 des chorégraphies (hors de la liste, plantage en Python) est
 tirée au hasard ; une demande de sommeil en attente derrière d'autres ne boucle plus ; un triple
 clic éteint le lapin même pendant une radio ; une demande d'écriture de tag mal formée reçoit une

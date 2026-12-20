@@ -1,6 +1,6 @@
 [package]
 name = "nabvoices"
-version = "1.10.0"
+version = "1.10.1"
 edition.workspace = true
 rust-version.workspace = true
 description = "Voix préparées à l'avance : le contrat commun à nabz et nabweb-rs (dossier, noms des fichiers, textes, tons, bornes), sans entrées-sorties"

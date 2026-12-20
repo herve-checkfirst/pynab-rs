@@ -41,7 +41,7 @@ The rabbit never listens all the time: only for a request. While it listens, as 
 [voice command](commandes-vocales.md), its nose is purple, it plays the start-of-listening sound,
 then the end one; the NFC reader pauses during the recording.
 
-The rabbit only listens when idle: asleep, or playing something (the radio of a tag, a podcast…),
+The rabbit only listens when idle: asleep, or playing something (a radio, a podcast…),
 it refuses. To recognise a piece of music, it must come from another device.
 
 ## The answer

@@ -65,95 +65,33 @@ pub fn radio(stream: &str, expiration: &str) -> Value {
     })
 }
 
-/// A radio of the NFC tags (page Tags NFC): the uid of its tag, its
-/// stream, and its name in a list (the stream has no other).
+/// A radio of the list (the Radio card of the Services page, table
+/// nabradio_station): its id, its name and its stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Radio {
-    pub uid: String,
-    pub label: String,
+    pub id: i32,
+    pub name: String,
     pub stream: String,
 }
 
-/// The radios of `json_data_base` of nabradio (`{uid: stream}`), in the
-/// order of the uids, empty streams left out.
-pub fn radios_of(json_data_base: &str) -> Vec<Radio> {
-    let Ok(base) = serde_json::from_str::<serde_json::Map<String, Value>>(json_data_base) else {
-        return Vec::new();
-    };
-    // Sorted here: the order of a Map depends on a feature of serde_json.
-    let mut radios: Vec<Radio> = base
-        .iter()
-        .filter_map(|(uid, value)| {
-            let stream = value.as_str()?.trim();
-            (!stream.is_empty()).then(|| Radio {
-                uid: uid.clone(),
-                label: radio_label(stream),
-                stream: stream.to_owned(),
-            })
-        })
-        .collect();
-    radios.sort_unstable_by(|a, b| a.uid.cmp(&b.uid));
-    // Two radios of the same name (`live`, `stream`…): the site of each.
-    let names: Vec<String> = radios
-        .iter()
-        .map(|radio| radio.label.to_lowercase())
-        .collect();
-    for radio in &mut radios {
-        let name = radio.label.to_lowercase();
-        let shared = names.iter().filter(|other| **other == name).count() > 1;
-        if (shared || GENERIC_NAMES.contains(&name.as_str()))
-            && let Some(site) = site(&radio.stream).filter(|site| *site != radio.label)
-        {
-            radio.label = format!("{site} / {}", radio.label);
-        }
-    }
-    radios
-}
-
-/// Names of files that say nothing of their radio.
-const GENERIC_NAMES: [&str; 8] = [
-    "live", "stream", "listen", "radio", "play", "index", "direct", "audio",
-];
-
-/// The site of a stream, without `www.`.
-fn site(stream: &str) -> Option<String> {
-    let url = reqwest::Url::parse(stream).ok()?;
-    let host = url.host_str()?;
-    Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
-}
-
-/// The name of a stream in a list: its file without the extension
-/// (`fip-midfi`), else its site; never its query (it may hold a key).
-fn radio_label(stream: &str) -> String {
-    let Ok(url) = reqwest::Url::parse(stream) else {
-        return "Radio".to_owned();
-    };
-    let file = url
-        .path_segments()
-        .and_then(|mut segments| segments.next_back())
-        .map(|file| file.rsplit_once('.').map_or(file, |(stem, _)| stem))
-        .filter(|stem| !stem.is_empty());
-    match (file, site(stream)) {
-        (Some(file), _) => file.to_owned(),
-        (None, Some(site)) => site,
-        (None, None) => "Radio".to_owned(),
-    }
-}
-
-/// The radios of the NFC tags.
+/// The radios of the list, in the order they were added.
 pub async fn radios(db: &Client) -> Result<Vec<Radio>, tokio_postgres::Error> {
-    let row = db
-        .query_opt(
-            "SELECT json_data_base FROM nabradio_config WHERE id = 1",
+    let rows = db
+        .query(
+            "SELECT id, name, url FROM nabradio_station ORDER BY id",
             &[],
         )
         .await
         .inspect_err(|error| tracing::warn!(%error, "reading the radios"))?;
-    let base: Option<String> = match row {
-        Some(row) => row.try_get(0)?,
-        None => None,
-    };
-    Ok(base.as_deref().map(radios_of).unwrap_or_default())
+    rows.iter()
+        .map(|row| {
+            Ok(Radio {
+                id: row.try_get(0)?,
+                name: row.try_get(1)?,
+                stream: row.try_get(2)?,
+            })
+        })
+        .collect()
 }
 
 /// The sound of a request that cannot be done (a tag without its target…).
@@ -287,46 +225,23 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn radios_of_the_tags() {
-        let base = r#"{"d0:09": "http://b.example/live/fip-midfi.mp3?key=s3cret",
-            "d0:02": "  ", "d0:05": "https://a.example/", "d0:01": 3}"#;
-        let radios = radios_of(base);
-        let labels: Vec<(&str, &str)> = radios
-            .iter()
-            .map(|radio| (radio.uid.as_str(), radio.label.as_str()))
-            .collect();
-        assert_eq!(labels, [("d0:05", "a.example"), ("d0:09", "fip-midfi")]);
-        assert_eq!(
-            radios[1].stream,
-            "http://b.example/live/fip-midfi.mp3?key=s3cret"
-        );
-        assert!(radios_of("").is_empty());
-        assert!(radios_of("[]").is_empty());
-        assert_eq!(radio_label("pas une adresse"), "Radio");
-    }
-
-    /// Streams named `live` or `stream`, or two of the same name: told
-    /// apart by their sites.
-    #[test]
-    fn radios_of_the_same_name() {
-        let base = r#"{"d0:01": "https://www.radio-a.example/live",
-            "d0:02": "https://radio-b.example/stream.mp3",
-            "d0:03": "https://c.example/jazz.mp3", "d0:04": "https://d.example/jazz.mp3",
-            "d0:05": "https://e.example/fip-midfi.mp3"}"#;
-        let labels: Vec<String> = radios_of(base)
+    /// The radios of the list, in the order they were added.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radios_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_test_radios").await?;
+        assert_eq!(radios(&db).await?, []);
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES \
+             ('Jazz', 'https://jazz.example/live.mp3'), ('FIP', 'https://fip.example/fip.mp3')",
+        )
+        .await?;
+        let names: Vec<String> = radios(&db)
+            .await?
             .into_iter()
-            .map(|radio| radio.label)
+            .map(|radio| radio.name)
             .collect();
-        assert_eq!(
-            labels,
-            [
-                "radio-a.example / live",
-                "radio-b.example / stream",
-                "c.example / jazz",
-                "d.example / jazz",
-                "fip-midfi",
-            ]
-        );
+        assert_eq!(names, ["Jazz", "FIP"]);
+        Ok(())
     }
 }

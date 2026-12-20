@@ -123,6 +123,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "songs",
         sql: include_str!("../migrations/0011_songs.sql"),
     },
+    // The radios, a list of their own, from the radios of the NFC tags (new
+    // in 1.10.1).
+    Migration {
+        version: 12,
+        name: "radios",
+        sql: include_str!("../migrations/0012_radios.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -908,7 +915,8 @@ pub(crate) mod tests {
                 "people",
                 "voices",
                 "heartbeat",
-                "songs"
+                "songs",
+                "radios"
             ])
         );
         let created = tables(&db).await?;
@@ -919,6 +927,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabpresenced_phone"));
         assert!(created.contains("nabd_heartbeat"));
         assert!(created.contains("nabwarrend_member"));
+        assert!(created.contains("nabradio_station"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -945,6 +954,142 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// 0012: the radios of the tags, one per stream, in the order of the
+    /// tags, named as /radio named them.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radios_des_tags() -> Result<()> {
+        let mut db = scratch_database("nabz_migrate_radios").await?;
+        migrate(&mut db).await?;
+        let radios = MIGRATIONS
+            .iter()
+            .find(|migration| migration.name == "radios")
+            .context("the migration of the radios")?;
+        let start = radios
+            .sql
+            .find("INSERT INTO nabradio_station")
+            .context("the import of 0012")?;
+        let import = &radios.sql[start..];
+        let base = serde_json::json!({
+            "d0:05": "https://www.exemple.fr/live.mp3",
+            "d0:01": " http://icecast.radiofrance.fr/fip-midfi.mp3 ",
+            "d0:03": "http://icecast.radiofrance.fr/fip-midfi.mp3",
+            "d0:02": "https://flux.exemple.org/",
+            "d0:04": "https://autre.exemple.net/live?cle=secret",
+            "d0:06": "",
+            "d0:07": 12,
+        });
+        for (json, expected) in [
+            (
+                base.to_string(),
+                vec![
+                    ("fip-midfi", "http://icecast.radiofrance.fr/fip-midfi.mp3"),
+                    ("flux.exemple.org", "https://flux.exemple.org/"),
+                    (
+                        "autre.exemple.net / live",
+                        "https://autre.exemple.net/live?cle=secret",
+                    ),
+                    ("exemple.fr / live", "https://www.exemple.fr/live.mp3"),
+                ],
+            ),
+            (String::new(), vec![]),
+            ("{}".to_owned(), vec![]),
+            // Too long, not on the web, without a scheme: left on their tag.
+            (
+                serde_json::json!({
+                    "d0:01": format!("https://a.example/{}", "x".repeat(600)),
+                    "d0:02": "https://a.example/fip.mp3",
+                    "d0:03": "fip.mp3",
+                    "d0:04": "file:///etc/passwd",
+                })
+                .to_string(),
+                vec![("fip", "https://a.example/fip.mp3")],
+            ),
+            // Blanks around the object and the address; uppercase scheme.
+            (
+                "\n{\"d0:01\": \"\\tHTTPS://a.example/x.mp3\\n\"}\t".to_owned(),
+                vec![("x", "HTTPS://a.example/x.mp3")],
+            ),
+            ("[\"https://a.example/x.mp3\"]".to_owned(), vec![]),
+            ("null".to_owned(), vec![]),
+            // In the order of the tags byte by byte, as nabz sorted them.
+            (
+                serde_json::json!({
+                    "d0:09": "https://a.example/b.mp3",
+                    "D0:02": "https://a.example/a.mp3",
+                })
+                .to_string(),
+                vec![
+                    ("a", "https://a.example/a.mp3"),
+                    ("b", "https://a.example/b.mp3"),
+                ],
+            ),
+            // The same name in two cases: numbered.
+            (
+                serde_json::json!({
+                    "d0:01": "https://a.example/fm.mp3",
+                    "d0:02": "https://a.example/FM.aac",
+                })
+                .to_string(),
+                vec![
+                    ("a.example / fm", "https://a.example/fm.mp3"),
+                    ("a.example / FM 2", "https://a.example/FM.aac"),
+                ],
+            ),
+        ] {
+            db.batch_execute("DELETE FROM nabradio_station").await?;
+            db.execute(
+                "UPDATE nabradio_config SET json_data_base = $1 WHERE id = 1",
+                &[&json],
+            )
+            .await?;
+            db.batch_execute(import).await?;
+            // Run again: the radios already in the list are left, no failure.
+            db.batch_execute(import).await?;
+            let rows = db
+                .query("SELECT name, url FROM nabradio_station ORDER BY id", &[])
+                .await?;
+            let radios: Vec<(String, String)> = rows
+                .iter()
+                .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+                .collect::<Result<_>>()?;
+            let expected: Vec<(String, String)> = expected
+                .into_iter()
+                .map(|(name, url)| (name.to_owned(), url.to_owned()))
+                .collect();
+            assert_eq!(radios, expected, "{json}");
+        }
+        // NULL, and more radios than the card takes: all of them.
+        db.batch_execute(
+            "DELETE FROM nabradio_station; UPDATE nabradio_config SET json_data_base = NULL",
+        )
+        .await?;
+        db.batch_execute(import).await?;
+        async fn count(db: &Client) -> Result<i64> {
+            Ok(db
+                .query_one("SELECT count(*) FROM nabradio_station", &[])
+                .await?
+                .try_get(0)?)
+        }
+        assert_eq!(count(&db).await?, 0);
+        let many: serde_json::Map<String, serde_json::Value> = (0..35)
+            .map(|n| {
+                (
+                    format!("d0:{n:02}"),
+                    serde_json::json!(format!("https://a.example/{n}.mp3")),
+                )
+            })
+            .collect();
+        db.execute(
+            "UPDATE nabradio_config SET json_data_base = $1 WHERE id = 1",
+            &[&serde_json::Value::Object(many).to_string()],
+        )
+        .await?;
+        db.batch_execute(import).await?;
+        assert_eq!(count(&db).await?, 35);
+        Ok(())
+    }
+
     /// A database made by Django: our schema, and django_migrations full.
     async fn django_database(name: &str, skip: usize) -> Result<Client> {
         let mut db = scratch_database(name).await?;
@@ -957,7 +1102,8 @@ pub(crate) mod tests {
              DROP TABLE nabpresenced_phone; DROP TABLE nabmessagesd_scheduled; \
              DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
              DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay; \
-             DROP TABLE nabd_heartbeat; DROP TABLE nabsongd_config; DROP TABLE nabsongd_song",
+             DROP TABLE nabd_heartbeat; DROP TABLE nabsongd_config; DROP TABLE nabsongd_song; \
+             DROP TABLE nabradio_station",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -996,7 +1142,8 @@ pub(crate) mod tests {
                     "people",
                     "voices",
                     "heartbeat",
-                    "songs"
+                    "songs",
+                    "radios"
                 ]
             }
         );
@@ -1023,6 +1170,7 @@ pub(crate) mod tests {
         assert!(after.remove("nabd_heartbeat"));
         assert!(after.remove("nabsongd_config"));
         assert!(after.remove("nabsongd_song"));
+        assert!(after.remove("nabradio_station"));
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1056,7 +1204,7 @@ pub(crate) mod tests {
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["people", "voices", "heartbeat", "songs"])
+            applied(&["people", "voices", "heartbeat", "songs", "radios"])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
@@ -1101,7 +1249,7 @@ pub(crate) mod tests {
             .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["voices", "heartbeat", "songs"])
+            applied(&["voices", "heartbeat", "songs", "radios"])
         );
         let tom: i32 = db
             .query_one(
@@ -1319,7 +1467,10 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_battement", 9).await?;
         db.execute("UPDATE nabd_config SET locale = 'en_GB' WHERE id = 1", &[])
             .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["heartbeat", "songs"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["heartbeat", "songs", "radios"])
+        );
         let row = db
             .query_one(
                 "SELECT locale, colour::text FROM nabd_config, nabd_heartbeat",
@@ -1345,7 +1496,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn morceaux_de_la_1_10_0_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["songs"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["songs", "radios"]));
         let row = db
             .query_one(
                 "SELECT enabled, outcome::text, asked_at IS NULL FROM nabsongd_config WHERE id = 1",
@@ -1384,7 +1535,14 @@ pub(crate) mod tests {
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
         assert_eq!(
             migrate(&mut release_1_4).await?,
-            applied(&["settings", "people", "voices", "heartbeat", "songs"])
+            applied(&[
+                "settings",
+                "people",
+                "voices",
+                "heartbeat",
+                "songs",
+                "radios"
+            ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;

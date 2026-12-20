@@ -43,8 +43,8 @@ In exchange, you have to say one of the words in the list below, not just any se
 | "taï-chi", "le taï-chi" (tai chi) | does its tai chi. |
 
 The services concerned must be set up in the web interface: a location for the weather (air
-quality uses the station closest to it)... The "radio" command plays the stream of the first
-saved radio NFC tag (in the order of their identifiers); with no radio tag, it does nothing.
+quality uses the station closest to it)... The "radio" command plays the first radio
+of the list (see [Radios](radios.md)); with no radio, the rabbit plays the failure sound.
 
 ## When the rabbit does not understand
 

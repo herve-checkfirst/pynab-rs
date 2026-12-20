@@ -108,7 +108,7 @@ vérifie la règle.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | La section « Accès avancé (SSH) » de la page Système, repliée : mot de passe de root et de dietpi, clés publiques. L'outil root `nabweb-ssh` (installé dans `/usr/local/sbin`, quatre actions permises par sa règle sudo) lit tout sur son entrée standard et revérifie la forme ; rien n'est journalisé. Avec un mot de passe sur l'interface, il est redemandé. |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, tags radio, webhook), `radios` (ligne Radio), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
@@ -373,7 +373,8 @@ les appelle :
 | nabweatherd | `settings` GET (et `?q=` : recherche Météo-France), POST, PUT ; `rfid-data` GET, POST |
 | nabairqualityd | `settings` GET, POST, PUT ; `rfid-data` GET, POST |
 | nabiftttd | `settings` GET, POST ; `rfid-data` GET, POST |
-| nabradio, nabwebhook | `rfid-data` GET, POST (pas de ligne, comme avec Django) |
+| nabradio | `settings` GET, POST ; `play` POST ; `rfid-data` GET, POST (la ligne Radio, nouvelle en 1.10.1 : voir « Radios » ci-dessous) |
+| nabwebhook | `rfid-data` GET, POST (pas de ligne, comme avec Django) |
 | nabbookd | `settings` GET, POST ; `rfid-data` GET, POST |
 | nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT |
 | nabtelegramd | `settings` GET, POST |
@@ -504,6 +505,26 @@ nabz (SIGUSR1), qui consulte aussitôt les flux.
 - Les épisodes (`<id>.mp3`, `.m4a`, `.aac`, `.ogg` ou `.flac`) sont dans
   `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, écrit par nabz seul (créé par
   `installer-paquet.sh`) ; nabweb-rs n'y touche pas.
+
+### Radios
+
+La ligne Radio (`src/pages/radios.rs`, `templates/nabradio/settings.html`, nouvelle en 1.10.1,
+nabz #5) : table `nabradio_station` (`id`, `name`, `url`), migration `0012_radios`, qui y range les
+radios des tags d'avant. Formulaire POST `action=add` (`name`, `url`) ou `remove` (`id`) ;
+POST `/nabradio/play` (`id`) : nabweb-rs envoie à nabd le paquet `message` d'un tag radio
+(jingle, puis le flux ; refusé, 409, pendant le sommeil). Lue par nabz pour `/radio` et la
+commande vocale « radio » (la première de la liste).
+
+- Vérifiés : 30 radios au plus (`MAX_RADIOS`) ; un nom de 1 à 60 caractères sans caractère de
+  contrôle ni caractère invisible (largeur nulle, sens d'écriture) ; une adresse comme celle d'un
+  podcast ; ni le nom ni l'adresse déjà dans la liste.
+- Tags de l'application `nabradio` (12) : comme avec Django, le tag porte `DATA_IN_LOCAL_DB` et
+  le lapin garde l'adresse du flux sous son UID (`nabradio_config.json_data_base`) ; comme cette
+  adresse reste sous l'UID, un retour à la 1.10.0 joue toujours les tags. Le formulaire du tag
+  (`nabradio_station`) n'y écrit que l'adresse d'une radio de la ligne, dans la même requête
+  qui vérifie qu'elle existe encore (vide : le tag garde la sienne, rien n'est écrit) ; chaque
+  écriture est fusionnée dans l'objet par PostgreSQL (`jsonb ||`), sans le relire. Retirer une
+  radio efface son adresse des tags qui la jouaient, dans la même requête.
 
 ### Accueil au retour à la maison
 

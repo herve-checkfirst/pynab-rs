@@ -1338,7 +1338,7 @@ impl Nabd {
     }
 
     async fn process_gestalt(&self, packet: &Packet, connection: ConnectionId) {
-        let (left, right) = self.hw.ears.positions().await;
+        let (left, right) = self.hw.ears.positions_now().await;
         let hardware = json!({
             "model": self.model.name,
             "sound_card": self.model.sound_card,

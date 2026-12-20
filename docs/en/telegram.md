@@ -101,7 +101,7 @@ press the buttons the bot shows below the help.
 | `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's; followed by a city or a day, writes it for that day (1.7). |
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
-| `/radio` | Radio | Offers the radios of the NFC tags, one per button; the rabbit plays the chosen one. |
+| `/radio` | Radio | Offers the radios of the list (Radio row), one per button; the rabbit plays the chosen one. |
 | `/morceau` | Quel est ce morceau ? | Listens for 10 seconds, then writes the song playing (1.10.0, experimental, see below). |
 | `/redemarrer` | Redémarrer (Restart) | Restarts, after confirmation; it comes back in 2 to 3 minutes. |
 | `/eteindre` | Éteindre (Shut down) | Shuts down, after confirmation. |
@@ -248,12 +248,10 @@ an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any mo
 ### The radio
 
 `/radio` (or the Radio button) answers "Quelle radio ?" (Which radio?) with one button per radio
-given to a tag in the [NFC tags](tags-nfc.md) page, by the file name of its address (or, failing
-that, the name of the site); two radios of the same name, or a name that says nothing (`live`,
-`stream`…), come after their site: "radio.example / live". The rabbit plays it as the tag does,
-and the bot answers "En direct ! 📻" (Live!). With no radio, the bot says to give one to a tag; a
-radio removed since the buttons were shown gives "Cette radio n'existe plus." (This radio no
-longer exists.)
+of the list, by its name (see [Radios](radios.md)). The rabbit plays it as a tag does, and the bot
+answers "En direct ! 📻" (Live!). With no radio, the bot says to add one in the Radio row of the
+Services page; a radio removed since the buttons were shown gives "Cette radio n'existe plus."
+(This radio no longer exists.)
 
 ### What's this song?
 

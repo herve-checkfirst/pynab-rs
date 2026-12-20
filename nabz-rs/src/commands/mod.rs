@@ -164,8 +164,8 @@ impl Command {
         entry(
             Command::Radio,
             "radio",
-            "Une radio de mes tags NFC",
-            "/radio : une des radios de mes tags NFC (/radio fip)",
+            "Une radio de ma liste",
+            "/radio : une radio de ma liste (/radio puis son nom, /radio fip)",
         ),
         entry(
             Command::Song,
@@ -379,8 +379,8 @@ pub enum Action {
     Dance(String),
     /// The episode of a podcast to play (its feed id).
     Podcast(i32),
-    /// A radio to play (the uid of its tag).
-    Radio(String),
+    /// A radio to play (its id in the list).
+    Radio(i32),
     /// A scheduled message to cancel (its id).
     Unschedule(i32),
 }
@@ -497,10 +497,10 @@ pub fn podcast_choices(feeds: &[(i32, String)]) -> Vec<Vec<Choice>> {
     rows(feeds, |(id, name)| (name.as_str(), Action::Podcast(*id)))
 }
 
-/// The radios of the tags, one per row.
+/// The radios of the list, one per row.
 pub fn radio_choices(radios: &[crate::actions::Radio]) -> Vec<Vec<Choice>> {
     rows(radios, |radio| {
-        (radio.label.as_str(), Action::Radio(radio.uid.clone()))
+        (radio.name.as_str(), Action::Radio(radio.id))
     })
 }
 

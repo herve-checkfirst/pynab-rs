@@ -1986,8 +1986,8 @@ verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4
   "nabz-pilotes --aligner : deux noyaux, le nouveau en service, seul compilé ; l ancien (déjà compilé) passé sans un mot"
 deux_noyaux "$nouveau"
 nouveau_commit
-verifie "crochet header_postinst.d --aligner --strict && [ \$(compiles_pour $nouveau) = 4 ] && ! grep -q 'KERNELRELEASE=$noyau' \$R/appels && grep -q 'noyau $noyau remplacé par $nouveau' \$t/pil/sortie && grep -q 'recompilés pour 1 noyau' \$t/pil/sortie" \
-  "nabz-pilotes --aligner : pilotes.txt changé, l ancien noyau pas recompilé (signalé), le nouveau oui"
+verifie "crochet header_postinst.d --aligner --strict && [ \$(compiles_pour $nouveau) = 4 ] && ! grep -q 'KERNELRELEASE=$noyau' \$R/appels && grep -q 'ancien noyau $noyau (le lapin tourne déjà sur $nouveau)' \$t/pil/sortie && ! grep -q 'prochain démarrage' \$t/pil/sortie && grep -q 'recompilés pour 1 noyau' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : pilotes.txt changé, l ancien noyau pas recompilé (signalé comme ancien), le nouveau oui"
 rm "$R/appels"
 verifie "crochet header_postinst.d --aligner && [ ! -s \$R/appels ]" \
   "nabz-pilotes --aligner : relancé, rien de refait (l ancien noyau reste sans la marque)"
@@ -1997,8 +1997,8 @@ verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4
   "nabz-pilotes --aligner : pas encore redémarré (l ancien en service), les deux compilés"
 deux_noyaux 7.0.0-essai
 nouveau_commit
-verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4 ] && [ \$(compiles_pour $noyau) = 0 ]" \
-  "nabz-pilotes --aligner : noyau en service pas installé (chroot de l image), le plus récent seul"
+verifie "crochet header_postinst.d --aligner && [ \$(compiles_pour $nouveau) = 4 ] && [ \$(compiles_pour $noyau) = 0 ] && grep -q 'noyau $noyau remplacé par $nouveau au prochain démarrage' \$t/pil/sortie" \
+  "nabz-pilotes --aligner : noyau en service pas installé (chroot de l image), le plus récent seul ; l autre, remplacé au prochain démarrage"
 deux_noyaux 7.0.0-essai
 nouveau_commit
 rm -r "$R/lib/modules/$nouveau/build"
@@ -2070,9 +2070,10 @@ FIN
 cat > "$o/apt-cache" <<'FIN'
 #!/bin/sh
 echo "apt-cache $*" >> "$RACINE/appels"
+# show --no-all-versions PAQUET : la version candidate seule, rien sans candidat.
+candidate=$(cat "$RACINE/apt/candidate" 2>/dev/null || echo '(none)')
 case $1 in
-  policy) printf '%s:\n  Installed: 1:6.18.60-1+rpt1\n  Candidate: %s\n' "$2" "$(cat "$RACINE/apt/candidate" 2>/dev/null || echo '(none)')" ;;
-  show) printf 'Package: %s\nDepends: %s\n' "${2%%=*}" "$(cat "$RACINE/apt/depends")" ;;
+  show) [ "$candidate" = '(none)' ] || printf 'Package: %s\nVersion: %s\nDepends: %s\n' "$3" "$candidate" "$(cat "$RACINE/apt/depends")" ;;
 esac
 FIN
 cat > "$o/apt-mark" <<'FIN'
@@ -2188,14 +2189,14 @@ verifie "etat_sys a-jour && ! grep -q '^cible=.' \$t/sys/sortie" "nabz-systeme :
 lapin_sys 6.18.65+rpt-rpi-v6
 verifie "etat_sys disponible && grep -qx cible=6.18.65+rpt-rpi-v6 \$t/sys/sortie && grep -qx serie=6.18 \$t/sys/sortie && grep -qx candidat=6.18.65+rpt-rpi-v6 \$S/var/lib/nabz/systeme-candidat" \
   "nabz-systeme : correctif de la série validée (6.18.65), disponible"
-verifie "grep -q 'apt-cache policy linux-image-rpi-v6' \$S/appels && grep -q 'apt-cache show linux-image-rpi-v6=1:6.18.65-1+rpt1' \$S/appels" \
-  "nabz-systeme noter : candidat lu par apt-cache (policy, puis le noyau qu il tire)"
+verifie "[ \$(grep -c '^apt-cache' \$S/appels) = 1 ] && grep -qx 'apt-cache show --no-all-versions linux-image-rpi-v6' \$S/appels" \
+  "nabz-systeme noter : candidat et noyau qu il tire en une seule lecture d apt-cache"
 lapin_sys 7.1.2+rpt-rpi-v6
 verifie "etat_sys attente && grep -qx serie=7.1 \$t/sys/sortie" "nabz-systeme : autre série (7.1), en attente d une version de nabz"
 lapin_sys 6.18.65+rpt-rpi-v6
 verifie "EN=6.18.70+rpt-rpi-v6 etat_sys a-jour" "nabz-systeme : noyau en service déjà plus récent que le candidat, à jour (pas de retour en arrière)"
 lapin_sys 6.18.65+rpt-rpi-v7 rpi-v7
-verifie "EN=6.18.60+rpt-rpi-v7 etat_sys disponible && grep -qx cible=6.18.65+rpt-rpi-v7 \$t/sys/sortie && grep -q 'policy linux-image-rpi-v7' \$S/appels" \
+verifie "EN=6.18.60+rpt-rpi-v7 etat_sys disponible && grep -qx cible=6.18.65+rpt-rpi-v7 \$t/sys/sortie && grep -q 'show --no-all-versions linux-image-rpi-v7' \$S/appels" \
   "nabz-systeme : Zero 2 W (rpi-v7), ses métapaquets"
 lapin_sys 6.18.65+rpt-rpi-v6
 rm "$S/dpkg/linux-image-rpi-v6"

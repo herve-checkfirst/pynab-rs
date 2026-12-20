@@ -282,6 +282,7 @@ ul.lines > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12
 ul.lines > li > .grow { min-width: 0; }
 ul.lines > li.empty { color: var(--ink-2); font-style: italic; }
 ul.lines .note { display: block; }
+ul.lines .note.data { overflow-wrap: anywhere; }
 .scroll { overflow-x: auto; }
 table.table { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 table.table th { text-align: left; font-weight: 600; font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }

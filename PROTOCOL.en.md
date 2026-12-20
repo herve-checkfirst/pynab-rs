@@ -302,7 +302,7 @@ the button is released (5 s at most), `asr/acquired.mp3` sound, then the event, 
 | "météo" (weather) | `{"intent": "nabweatherd/forecast", "date": "2026-11-29T00:00:00+01:00"}` (today) |
 | "météo demain" (weather tomorrow) | `{"intent": "nabweatherd/forecast", "date": …}` (tomorrow, at midnight) |
 | "pollution" | `{"intent": "nabairqualityd/forecast"}` |
-| "radio" | `{"intent": "nabradio/play"}` (specific to nabz: the radio of the first radio tag) |
+| "radio" | `{"intent": "nabradio/play"}` (specific to nabz: the first radio of the list; without a radio, the failure sound) |
 | "surprise" | `{"intent": "nabsurprised/surprise"}` |
 | "tai chi" | `{"intent": "nabtaichid/taichi"}` |
 
@@ -382,7 +382,7 @@ to nabz) with a `shutdown` packet (`reboot` mode if their data is `"reboot"`, `s
 otherwise), except in the minute following its startup. It answers tags of the `nabpodcastd`
 application (number 16, specific to nabz) with a `command` packet that plays the latest episode
 of the podcast whose number is their data (the podcast's number, its number on the row). nabz
-answers a tag whose target is missing (radio without a stream, webhook without a URL,
+answers a tag whose target is missing (radio removed from the list, webhook without a URL,
 choreography not saved, podcast removed or without an episode), whatever the application, with a
 `command` packet that plays the failure sound `nabd/abort.wav`.
 

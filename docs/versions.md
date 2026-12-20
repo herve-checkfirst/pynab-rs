@@ -7,6 +7,33 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.10.1
+
+**Les radios, une liste à elles** (nabz #5)
+
+- **Ligne Radio** (page Services, rubrique Infos) : ajouter une radio (son nom, l'adresse de son
+  direct), la retirer, l'**Écouter** et l'**Arrêter** ; une aide pour trouver l'adresse d'une
+  radio, avec celles de Radio France. Avant, une radio n'existait que sur un tag NFC : sans lecteur
+  NFC, pas de radio. Voir [Radios](radios.md).
+- **Telegram** : `/radio` propose les radios de la liste, par leur nom.
+- **Commande vocale « radio »** : la première radio de la liste ; sans radio, le son d'échec (elle
+  ne faisait rien).
+- **Tags NFC** : un tag Radio choisit sa radio dans la liste ; une radio retirée laisse ses tags
+  sans radio (ils jouent le son d'échec), après confirmation.
+- **Mise à jour** : les radios des tags existants rejoignent la liste, avec le nom que leur donnait
+  `/radio` ; les tags continuent de jouer leur radio. Un retour à la 1.10.0 garde les tags et leurs
+  radios.
+
+**Corrections**
+
+- **nabd-rs** : pendant que les oreilles bougent (coucher, réveil), l'état du lapin est donné tout
+  de suite, avec leur dernière position connue ; il attendait la fin du mouvement, jusqu'à 6 s.
+- **Mise à jour du système** : le contrôle quotidien de la version du noyau ne relit les listes
+  d'apt qu'une fois au lieu de deux (DietPi coupe le cache d'apt) : une minute de processeur de
+  moins par jour sur un Pi Zero W.
+- **Pilotes de la carte** : après le redémarrage sur un nouveau noyau, l'ancien n'est plus annoncé
+  « remplacé au prochain démarrage » dans le journal.
+
 ## 1.10.0
 
 **Quel est ce morceau ? (expérimental)**

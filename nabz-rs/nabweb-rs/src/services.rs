@@ -7,14 +7,14 @@
 //! - Connections (`/connections/`): its links with other systems (MQTT and
 //!   Home Assistant, IFTTT, nabblockly, the applications installed from an
 //!   address);
-//! - no row: the radio and the webhook, set tag by tag in the NFC tags page.
+//! - no row: the webhook, set tag by tag in the NFC tags page.
 
 /// Category of the Services page (« rubrique »), in the order of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     /// The people of the house: Welcome home, the birthdays.
     Home,
-    /// What the rabbit tells: weather, air quality, podcasts, books.
+    /// What the rabbit tells: weather, air quality, podcasts, radios, books.
     News,
     /// Tai chi, surprises, the magic 8 ball, « What's this song? », the
     /// applications delivered with nabz (the Sudoku).
@@ -49,7 +49,7 @@ pub enum Place {
     Rabbit,
     Services(Category),
     Connections,
-    /// No row: set tag by tag in the NFC tags page (radio, webhook).
+    /// No row: set tag by tag in the NFC tags page (the webhook).
     Tags,
 }
 
@@ -110,6 +110,12 @@ pub const SERVICES: [Service; 20] = [
         "Podcasts",
         Place::Services(Category::News),
         Some("Podcast"),
+    ),
+    service(
+        "nabradio",
+        "Radio",
+        Place::Services(Category::News),
+        Some("Radio"),
     ),
     service(
         "nabbookd",
@@ -178,7 +184,6 @@ pub const SERVICES: [Service; 20] = [
         Some("If This Then That"),
     ),
     service("nabblockly", "nabblockly", Place::Connections, None),
-    service("nabradio", "Radio", Place::Tags, Some("Radio")),
     service("nabwebhook", "Webhook", Place::Tags, Some("Webhook")),
 ];
 
@@ -216,7 +221,13 @@ mod tests {
         );
         assert_eq!(
             names(Place::Services(Category::News)),
-            ["nabweatherd", "nabairqualityd", "nabpodcastd", "nabbookd"]
+            [
+                "nabweatherd",
+                "nabairqualityd",
+                "nabpodcastd",
+                "nabradio",
+                "nabbookd"
+            ]
         );
         assert_eq!(
             names(Place::Services(Category::Fun)),
@@ -230,7 +241,7 @@ mod tests {
             names(Place::Connections),
             ["nabmqttd", "nabiftttd", "nabblockly"]
         );
-        assert_eq!(names(Place::Tags), ["nabradio", "nabwebhook"]);
+        assert_eq!(names(Place::Tags), ["nabwebhook"]);
     }
 
     /// Every service has one place, and no category is empty.

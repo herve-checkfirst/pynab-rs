@@ -21,8 +21,11 @@ l'interface web.
 Un tag qui vient d'être écrit n'est pas vu comme un nouveau tag : son action ne se déclenche pas
 pendant qu'on le configure. Retirez-le, puis reposez-le pour l'essayer.
 
-Un tag dont la cible manque (radio sans flux, webhook sans URL, chorégraphie non enregistrée,
-podcast retiré ou sans épisode) joue le son d'échec, quelle que soit son application.
+Un tag **Radio** joue une radio de la liste de la page Services, choisie dans ses réglages (voir
+[Radios](radios.md)).
+
+Un tag dont la cible manque (radio retirée de la liste, webhook sans URL, chorégraphie non
+enregistrée, podcast retiré ou sans épisode) joue le son d'échec, quelle que soit son application.
 
 ## Les applications ajoutées par nabz
 

@@ -176,8 +176,13 @@ if [ $aligner -eq 1 ]; then
   for noyau in $noyaux; do
     [ "$(cat "$etat/$noyau" 2>/dev/null)" != "$attendus" ] || continue
     if [ "$noyau" != "$en_service" ] && suivant=$(remplacant "$noyau"); then
-      echo "nabz : noyau $noyau remplacé par $suivant au prochain démarrage, pilotes pas" \
-        "recompilés pour lui"
+      if [ "$suivant" = "$en_service" ]; then
+        echo "nabz : ancien noyau $noyau (le lapin tourne déjà sur $suivant), pilotes pas" \
+          "recompilés pour lui"
+      else
+        echo "nabz : noyau $noyau remplacé par $suivant au prochain démarrage, pilotes pas" \
+          "recompilés pour lui"
+      fi
       continue
     fi
     if [ ! -e "$RACINE/lib/modules/$noyau/build" ]; then

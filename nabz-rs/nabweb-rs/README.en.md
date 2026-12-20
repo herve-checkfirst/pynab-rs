@@ -105,7 +105,7 @@ checks the rule.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | The "Advanced access (SSH)" section of the System page, folded: the password of root and dietpi, public keys. The root tool `nabweb-ssh` (installed in `/usr/local/sbin`, four actions allowed by its sudo rule) reads everything on its standard input and checks the form again; nothing is logged. With a password on the interface, it is asked again. |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio, webhook), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio tags, webhook), `radios` (Radio row), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
@@ -368,7 +368,8 @@ calls them:
 | nabweatherd | `settings` GET (and `?q=`: Météo-France search), POST, PUT; `rfid-data` GET, POST |
 | nabairqualityd | `settings` GET, POST, PUT; `rfid-data` GET, POST |
 | nabiftttd | `settings` GET, POST; `rfid-data` GET, POST |
-| nabradio, nabwebhook | `rfid-data` GET, POST (no row, as with Django) |
+| nabradio | `settings` GET, POST; `play` POST; `rfid-data` GET, POST (the Radio row, new in 1.10.1: see "Radios" below) |
+| nabwebhook | `rfid-data` GET, POST (no row, as with Django) |
 | nabbookd | `settings` GET, POST; `rfid-data` GET, POST |
 | nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT |
 | nabtelegramd | `settings` GET, POST |
@@ -498,6 +499,26 @@ feeds at once.
 - The episodes (`<id>.mp3`, `.m4a`, `.aac`, `.ogg` or `.flac`) are in
   `/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes`, written by nabz alone (created by
   `installer-paquet.sh`); nabweb-rs does not touch it.
+
+### Radios
+
+The Radio row (`src/pages/radios.rs`, `templates/nabradio/settings.html`, new in 1.10.1, nabz
+#5): table `nabradio_station` (`id`, `name`, `url`), migration `0012_radios`, which puts the
+radios of the former tags in it. Form POST `action=add` (`name`, `url`) or `remove` (`id`);
+POST `/nabradio/play` (`id`): nabweb-rs sends nabd the `message` packet of a radio tag (jingle,
+then the stream; refused, 409, while asleep). Read by nabz for `/radio` and the voice command
+"radio" (the first of the list).
+
+- Checked: 30 radios at most (`MAX_RADIOS`); a name of 1 to 60 characters without control
+  characters nor invisible ones (zero widths, writing direction); an address as a podcast's;
+  neither the name nor the address already in the list.
+- Tags of the `nabradio` application (12): as with Django, the tag holds `DATA_IN_LOCAL_DB` and
+  the rabbit keeps the stream's address under its UID (`nabradio_config.json_data_base`); as
+  this address stays under the UID, going back to 1.10.0 still plays the tags. The tag form
+  (`nabradio_station`) only writes there the address of a radio of the row, in the same
+  statement that checks it still exists (empty: the tag keeps its own, nothing is written);
+  each write is merged in the object by PostgreSQL (`jsonb ||`), without reading it back.
+  Removing a radio empties its address from the tags that played it, in the same statement.
 
 ### Welcome home
 

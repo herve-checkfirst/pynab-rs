@@ -21,8 +21,11 @@ image and sometimes a piece of data (for example the shutdown mode). You configu
 A tag that has just been written is not seen as a new tag: its action is not triggered while
 you are configuring it. Take it away, then put it back to try it.
 
-A tag whose target is missing (radio without a stream, webhook without a URL, choreography not
-saved, podcast removed or without an episode) plays the failure sound, whatever its
+A **Radio** tag plays a radio of the list of the Services page, chosen in its settings (see
+[Radios](radios.md)).
+
+A tag whose target is missing (radio removed from the list, webhook without a URL, choreography
+not saved, podcast removed or without an episode) plays the failure sound, whatever its
 application.
 
 ## The applications added by nabz

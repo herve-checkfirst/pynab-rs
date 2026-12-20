@@ -10,7 +10,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
 use tokio::sync::Notify;
@@ -152,6 +152,26 @@ impl Ears {
         self.query(b'?').await
     }
 
+    /// Positions for a status, without waiting for a move to end (up to
+    /// about 6 s for a sleep or a wakeup): the last known positions while a
+    /// command holds the ears (a "." blocks until the motors stop), or when
+    /// the query does not answer at once (its own "." waits for a move
+    /// started by `go`, which holds nothing).
+    pub async fn positions_now(&self) -> (Option<u8>, Option<u8>) {
+        if matches!(self.inner.files.try_lock(), Err(TryLockError::WouldBlock)) {
+            return self.last_positions();
+        }
+        tokio::time::timeout(2 * ANSWER_TIMEOUT, self.positions())
+            .await
+            .unwrap_or_else(|_| self.last_positions())
+    }
+
+    /// The positions last answered by the driver.
+    fn last_positions(&self) -> (Option<u8>, Option<u8>) {
+        let positions = lock(&self.inner.positions);
+        (positions[LEFT], positions[RIGHT])
+    }
+
     /// Positions, running a detection if needed (after a move by hand).
     pub async fn detect_positions(&self) -> (Option<u8>, Option<u8>) {
         self.query(b'!').await
@@ -172,8 +192,7 @@ impl Ears {
         for ear in [LEFT, RIGHT] {
             self.wait_answer(ear, before[ear], deadline).await;
         }
-        let positions = lock(&self.inner.positions);
-        (positions[LEFT], positions[RIGHT])
+        self.last_positions()
     }
 
     /// Waits for an answer of the ear after the `before`-th, until the
@@ -206,5 +225,54 @@ impl Ears {
             (false, None) => "ok (position unknown)".to_owned(),
             (false, Some(position)) => format!("ok (position={position})"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ears without devices, with known positions.
+    fn ears(left: u8, right: u8) -> Ears {
+        Ears {
+            inner: Arc::new(Inner {
+                files: Mutex::new([None, None]),
+                positions: Mutex::new([Some(left), Some(right)]),
+                answers: [AtomicU64::new(0), AtomicU64::new(0)],
+                answered: [Notify::new(), Notify::new()],
+                broken: [AtomicBool::new(false), AtomicBool::new(false)],
+            }),
+        }
+    }
+
+    /// While a command holds the ears, the status does not wait for it.
+    #[tokio::test]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "the lock held stands for a move in progress"
+    )]
+    async fn positions_now_during_a_move() {
+        let ears = ears(3, 12);
+        let held = lock(&ears.inner.files);
+        let answer = tokio::time::timeout(Duration::from_millis(50), ears.positions_now()).await;
+        drop(held);
+        assert_eq!(answer.ok(), Some((Some(3), Some(12))));
+    }
+
+    /// Without a move, and with a poisoned lock: the positions, at once.
+    #[tokio::test]
+    #[expect(clippy::panic, reason = "a panic poisons the lock")]
+    async fn positions_now_without_a_move() {
+        let ears = ears(3, 12);
+        let answer = tokio::time::timeout(4 * ANSWER_TIMEOUT, ears.positions_now()).await;
+        assert_eq!(answer.ok(), Some((Some(3), Some(12))));
+        let poisoner = ears.clone();
+        let _ = std::thread::spawn(move || {
+            let _held = poisoner.inner.files.lock();
+            panic!("poisons the lock");
+        })
+        .join();
+        let answer = tokio::time::timeout(4 * ANSWER_TIMEOUT, ears.positions_now()).await;
+        assert_eq!(answer.ok(), Some((Some(3), Some(12))));
     }
 }

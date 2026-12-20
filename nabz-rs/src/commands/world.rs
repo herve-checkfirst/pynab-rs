@@ -56,7 +56,7 @@ pub trait World {
     async fn podcasts(&mut self) -> Result<Vec<(i32, String)>, String>;
     /// The packet that plays the episode of a podcast.
     async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String>;
-    /// The radios of the NFC tags.
+    /// The radios of the list.
     async fn radios(&mut self) -> Result<Vec<Radio>, String>;
     async fn send_nabd(&mut self, packet: Value);
     /// Overrides the sleep schedule of the clock (true: stay asleep) until

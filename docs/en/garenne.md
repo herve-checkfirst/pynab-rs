@@ -103,7 +103,7 @@ What the rabbit does with a message:
 | `/taichi`, `/humeur` | Its tai chi; a mood at random. |
 | `/danse` | A choreography: the rabbit sends the numbered list; `/danse 2` or `/danse valse` picks it at once. |
 | `/podcast` | The last episode of a podcast (Podcasts row), likewise. |
-| `/radio` | One of the radios of the [NFC tags](tags-nfc.md), likewise (`/radio fip`). |
+| `/radio` | A radio (Radio row, see [Radios](radios.md)), likewise (`/radio fip`). |
 | `/message texte` | A voice message for a rabbit (Messages row): the rabbit asks which rabbit will say it, then in which tone; `/message` alone first asks for the text. |
 | `/programmer demain 9h texte` | A message this rabbit will say later, on the day and at the time given; it asks for the tone (1.8, as on [Telegram](telegram.md#having-a-message-said-later-18)). |
 | `/programmes` | The messages the person scheduled and not said yet, numbered: "Réponds par son numéro pour l'annuler." (Answer with its number to cancel it.) (1.8). |

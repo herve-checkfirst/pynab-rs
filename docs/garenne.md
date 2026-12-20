@@ -105,7 +105,7 @@ Ce que le lapin fait d'un message :
 | `/taichi`, `/humeur` | Son tai chi ; une humeur au hasard. |
 | `/danse` | Une chorégraphie : le lapin envoie la liste numérotée ; `/danse 2` ou `/danse valse` la choisit tout de suite. |
 | `/podcast` | Le dernier épisode d'un podcast (ligne Podcasts), de même au choix. |
-| `/radio` | Une des radios des [tags NFC](tags-nfc.md), de même au choix (`/radio fip`). |
+| `/radio` | Une radio (ligne Radio, voir [Radios](radios.md)), de même au choix (`/radio fip`). |
 | `/message texte` | Un message vocal pour un lapin (ligne Messages) : le lapin demande quel lapin le dira, puis sur quel ton ; `/message` seul demande d'abord le texte. |
 | `/programmer demain 9h texte` | Un message que ce lapin dira plus tard, au jour et à l'heure dits ; il demande le ton (1.8, comme sur [Telegram](telegram.md#faire-dire-un-message-plus-tard-18)). |
 | `/programmes` | Les messages que la personne a programmés et pas encore dits, numérotés : « Réponds par son numéro pour l'annuler. » (1.8). |

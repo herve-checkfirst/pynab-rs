@@ -1,7 +1,8 @@
 //! Applications whose tags keep their data on the rabbit, indexed by the
 //! UID of the tag (`json_data_base`, a JSON object `{uid: value}`), the tag
 //! itself holding `DATA_IN_LOCAL_DB`: IFTTT (event name, with a settings
-//! card for the key), radio (stream URL) and webhook (URL to call)
+//! card for the key), radio (stream URL of a radio of the Radio card,
+//! pages/radios.rs) and webhook (URL to call)
 //! (pynab: views.py and rfid_data.py of nabiftttd, nabradio, nabwebhook).
 
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error};
+use crate::app::{App, AppError, html, json_error, page_lang};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
@@ -94,18 +95,23 @@ async fn value_of(db: &Client, tags: &LocalTags, uid: Option<&String>) -> Result
     })
 }
 
-/// Saves the value of a tag. Concurrent writes of two tags lose one: the
-/// object is read and written back whole, as with Django.
+/// `json_data_base` as a JSON object in SQL: `{}` when it is empty, or not
+/// an object (blanks trimmed as by the migration 0012 of the radios).
+pub const TAGS_OBJECT: &str = r"(CASE WHEN btrim(json_data_base, E' \t\n\r') LIKE '{%' THEN json_data_base::jsonb ELSE '{}'::jsonb END)";
+
+/// Saves the value of a tag (IFTTT, webhook), merged in the object by the
+/// database itself: two tags written together lose nothing (Django read
+/// the object and wrote it back whole). The radio tag has its own statement
+/// (`radio_rfid_serialize`).
 async fn set_value(app: &App, tags: &LocalTags, uid: &str, value: &str) -> Result<(), AppError> {
     let db = app.db.client().await?;
-    let mut values = values(&db, tags).await?;
-    values.insert(uid.to_owned(), Value::String(value.to_owned()));
+    ensure(&db, tags).await?;
     let update = format!(
-        "UPDATE {}_config SET json_data_base = $1 WHERE id = 1",
+        "UPDATE {}_config SET json_data_base = \
+         ({TAGS_OBJECT} || jsonb_build_object($1::text, $2::text))::text WHERE id = 1",
         tags.service
     );
-    db.execute(&update, &[&Value::Object(values).to_string()])
-        .await?;
+    db.execute(&update, &[&uid, &value]).await?;
     Ok(())
 }
 
@@ -217,30 +223,101 @@ pub async fn ifttt_rfid_serialize(
 #[template(path = "nabradio/rfid-data.html")]
 struct RadioRfidData {
     lang: Lang,
-    streaming_url: String,
+    /// (id, name, chosen for this tag): the radios of the Radio card.
+    radios: Vec<(i32, String, bool)>,
+    /// The address of the tag when it is not one of the list.
+    current: Option<String>,
     radio_uid: String,
 }
 
+/// GET `/nabradio/rfid-data?uid=`: the radio of a tag, one of the Radio
+/// card (pages/radios.rs), found by its address.
 pub async fn radio_rfid_data(
     State(app): State<Arc<App>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
     let uid = query.get("uid");
+    let db = app.db.client().await?;
+    let url = value_of(&db, &RADIO, uid).await?;
+    let url = url.trim();
+    let radios: Vec<(i32, String, bool)> = crate::pages::radios::radios(&db)
+        .await?
+        .into_iter()
+        .map(|radio| {
+            let chosen = radio.url == url;
+            (radio.id, radio.name, chosen)
+        })
+        .collect();
+    let known = url.is_empty() || radios.iter().any(|(_, _, chosen)| *chosen);
     let form = RadioRfidData {
         lang: Lang::of_locale(&locale),
-        streaming_url: value_of(&*app.db.client().await?, &RADIO, uid).await?,
+        radios,
+        current: (!known).then(|| url.to_owned()),
         radio_uid: uid_text(uid),
     };
     html(&form, &locale)
 }
 
-/// POST `radio_uid`, `streaming_url` (http or https): see [`save_url`].
+/// POST `radio_uid`, `nabradio_station` (the id of a radio of the card;
+/// empty: the tag keeps the address it has, not in the list, untouched):
+/// the address of the radio saved under the UID; a radio removed meanwhile
+/// is said in words; a missing or wrong field gives 400.
 pub async fn radio_rfid_serialize(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    save_url(&app, &RADIO, &form, "radio_uid", "streaming_url").await
+    let refused = || {
+        json_error(
+            StatusCode::BAD_REQUEST,
+            "radio_uid and nabradio_station (a radio of the card): missing or wrong",
+        )
+    };
+    // Checked before the database is asked.
+    let uid = form.get("radio_uid").filter(|uid| !uid.is_empty());
+    let station = form.get("nabradio_station").map(|id| id.trim());
+    let (Some(uid), Some(station)) = (uid, station) else {
+        return Ok(refused());
+    };
+    let station = match station {
+        "" => None,
+        id => match id.parse::<i32>() {
+            Ok(id) => Some(id),
+            Err(_) => return Ok(refused()),
+        },
+    };
+    let done = || axum::Json(json!({ "data": IN_LOCAL_DB })).into_response();
+    let db = app.db.client().await?;
+    let Some(id) = station else {
+        // The tag keeps the address it has, if it has one: nothing written.
+        return Ok(if value_of(&db, &RADIO, Some(uid)).await?.is_empty() {
+            refused()
+        } else {
+            done()
+        });
+    };
+    ensure(&db, &RADIO).await?;
+    // The address of the radio and the tag in one statement, the radio
+    // locked (FOR SHARE): a radio removed meanwhile is never written on a
+    // tag, and a removal that comes after waits, then removes this tag too.
+    let written = db
+        .execute(
+            &format!(
+                "UPDATE nabradio_config SET json_data_base = \
+                 ({TAGS_OBJECT} || jsonb_build_object($1::text, station.url))::text \
+                 FROM (SELECT url FROM nabradio_station WHERE id = $2 FOR SHARE) station \
+                 WHERE nabradio_config.id = 1"
+            ),
+            &[uid, &id],
+        )
+        .await?;
+    if written == 0 {
+        let message = page_lang(&app)
+            .await
+            .t("This radio is no longer in the list: reload the page.");
+        return Ok(json_error(StatusCode::NOT_FOUND, message));
+    }
+    Ok(done())
 }
 
 #[derive(Template)]
@@ -309,9 +386,23 @@ mod tests {
             form.contains("name=\"radio_uid\" type=\"hidden\" value=\"None\""),
             "{form}"
         );
+        let db = test.app.db.client().await?;
+        let mut ids = Vec::new();
+        for (name, url) in [
+            ("FIP", "http://radio.example/fip.mp3"),
+            ("Flux", "https://radio.example/flux"),
+        ] {
+            let row = db
+                .query_one(
+                    "INSERT INTO nabradio_station (name, url) VALUES ($1, $2) RETURNING id",
+                    &[&name, &url],
+                )
+                .await?;
+            ids.push(row.try_get::<_, i32>(0)?.to_string());
+        }
         let fields = [
             ("radio_uid", "d0:02"),
-            ("streaming_url", "http://radio.example/fip.mp3"),
+            ("nabradio_station", ids[0].as_str()),
         ];
         let answer = test.post_form("/nabradio/rfid-data", &fields).await?;
         assert_eq!(
@@ -320,15 +411,17 @@ mod tests {
         );
         let fields = [
             ("radio_uid", "d0:03"),
-            ("streaming_url", "https://radio.example/flux"),
+            ("nabradio_station", ids[1].as_str()),
         ];
         test.post_form("/nabradio/rfid-data", &fields).await?;
         let form = body_text(test.get("/nabradio/rfid-data?uid=d0:02").await?).await?;
         assert!(
-            form.contains("value=\"http://radio.example/fip.mp3\""),
+            form.contains(&format!(
+                "<option value=\"{}\" selected>FIP</option>",
+                ids[0]
+            )),
             "{form}"
         );
-        let db = test.app.db.client().await?;
         let row = db
             .query_one("SELECT json_data_base FROM nabradio_config", &[])
             .await?;
@@ -368,29 +461,20 @@ mod tests {
         let test = TestApp::new(|_| {})?;
         for (url, fields) in [
             ("/nabradio/rfid-data", &[("radio_uid", "d0:02")][..]),
+            ("/nabradio/rfid-data", &[("nabradio_station", "1")][..]),
             (
                 "/nabradio/rfid-data",
-                &[("streaming_url", "https://radio.example/flux")][..],
+                &[("radio_uid", ""), ("nabradio_station", "1")][..],
+            ),
+            (
+                "/nabradio/rfid-data",
+                &[("radio_uid", "d0:02"), ("nabradio_station", "fip")][..],
             ),
             (
                 "/nabradio/rfid-data",
                 &[
-                    ("radio_uid", ""),
+                    ("radio_uid", "d0:02"),
                     ("streaming_url", "https://radio.example/flux"),
-                ][..],
-            ),
-            (
-                "/nabradio/rfid-data",
-                &[
-                    ("radio_uid", "d0:02"),
-                    ("streaming_url", "javascript:alert(1)"),
-                ][..],
-            ),
-            (
-                "/nabradio/rfid-data",
-                &[
-                    ("radio_uid", "d0:02"),
-                    ("streaming_url", "file:///etc/passwd"),
                 ][..],
             ),
             ("/nabwebhook/rfid-data", &[("webhook_uid", "d0:02")][..]),

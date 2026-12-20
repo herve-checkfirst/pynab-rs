@@ -22,8 +22,9 @@ use crate::i18n::{Lang, interpolate};
 
 /// Most podcasts (each keeps one episode on the SD card).
 pub const MAX_FEEDS: usize = 10;
-/// Longest address of a feed (column `url`).
-const MAX_URL: usize = 500;
+/// Longest address of a feed or a radio (column `url` of nabpodcastd_feed
+/// and nabradio_station).
+pub const MAX_URL: usize = 500;
 
 /// A feed, as the card shows it.
 pub struct Feed {
@@ -125,8 +126,8 @@ pub async fn settings(
     render(&app, &session, None).await
 }
 
-/// An address on the web (a feed; the stream of a radio tag, the address
-/// of a webhook tag): http(s), at most MAX_URL characters, no spaces nor
+/// An address on the web (a feed; the stream of a radio, the address of a
+/// webhook tag): http(s), at most MAX_URL characters, no spaces nor
 /// control characters.
 pub fn valid_url(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://"))

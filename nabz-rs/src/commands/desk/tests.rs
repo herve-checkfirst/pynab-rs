@@ -57,11 +57,11 @@ pub(crate) fn paris() -> TimeZone {
     TimeZone::get("Europe/Paris").unwrap_or(TimeZone::UTC)
 }
 
-/// A radio of a tag.
+/// A radio of the list.
 pub(crate) fn fip() -> Radio {
     Radio {
-        uid: "d0:02".to_owned(),
-        label: "fip-midfi".to_owned(),
+        id: 2,
+        name: "fip-midfi".to_owned(),
         stream: "http://radio.example/fip-midfi.mp3".to_owned(),
     }
 }
