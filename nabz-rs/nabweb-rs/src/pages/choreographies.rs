@@ -793,6 +793,17 @@ mod tests {
         for ear in ["left", "right"] {
             assert_eq!(page.matches(&format!(r#"data-ear="{ear}""#)).count(), 1);
         }
+        // The images are versioned like the CSS and the JS (nabz_static).
+        assert_eq!(
+            page.matches("/static/nabweb/nabz/ears.webp?v=").count(),
+            2,
+            "{page}"
+        );
+        assert_eq!(
+            page.matches("/static/nabweb/nabz/rabbit.webp?v=").count(),
+            1,
+            "{page}"
+        );
         for usage in Usage::ALL {
             assert!(
                 page.contains(&format!("data-usage=\"{}\"", usage.key())),

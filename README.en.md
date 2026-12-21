@@ -231,6 +231,9 @@ tests (`test-web.sh`) use a frozen snapshot of the database Django created on a 
   contributions to pynab (PR #434, #441, #443, #444, #445…); and
   [pynab_cli](https://github.com/f-laurens/pynab_cli), whose scripts and test packets `nabzctl`
   takes up ([nabz-rs/nabzctl/tests/pynab_cli/](nabz-rs/nabzctl/tests/pynab_cli/README.md)).
+- **[sgillott](https://github.com/sgillott)**: the rendered Nabaztag of the Rabbit and
+  Choreographies pages, modelled in Blender from photos of a real Nabaztag:tag, with ears that turn
+  about their sloping shaft like those of the real rabbit (PR #6; images under GPL 3 or later).
 - **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)): the system of the
   image.
 - And, credited where they serve: the LED driver

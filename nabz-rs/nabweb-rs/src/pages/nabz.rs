@@ -450,7 +450,7 @@ impl RabbitState {
         let description = if asleep {
             "The rabbit: asleep, LEDs off."
         } else {
-            "The rabbit: awake, LEDs on."
+            "The rabbit: awake, heartbeat on."
         };
         RabbitState {
             known: true,
