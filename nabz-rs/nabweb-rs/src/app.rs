@@ -505,6 +505,9 @@ pub struct Statics {
     pub css: String,
     pub psyche_css: String,
     pub js: String,
+    /// The images of the rabbit (rabbit.html): its body and its sheet of ear views.
+    pub rabbit: String,
+    pub ears: String,
 }
 
 impl Statics {
@@ -513,6 +516,8 @@ impl Statics {
             css: nabz_static(static_dir, "nabweb/nabz/nabz.css"),
             psyche_css: nabz_static(static_dir, "nabweb/nabz/nabz-psyche.css"),
             js: nabz_static(static_dir, "nabweb/nabz/nabz.js"),
+            rabbit: nabz_static(static_dir, "nabweb/nabz/rabbit.webp"),
+            ears: nabz_static(static_dir, "nabweb/nabz/ears.webp"),
         }
     }
 }

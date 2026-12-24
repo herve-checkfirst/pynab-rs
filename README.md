@@ -236,6 +236,10 @@ garde.
   ses contributions à pynab (PR #434, #441, #443, #444, #445…) ; et
   [pynab_cli](https://github.com/f-laurens/pynab_cli), dont `nabzctl` reprend les scripts et les
   paquets de test ([nabz-rs/nabzctl/tests/pynab_cli/](nabz-rs/nabzctl/tests/pynab_cli/README.md)).
+- **[sgillott](https://github.com/sgillott)** : le rendu du Nabaztag des pages Lapin et
+  Chorégraphies, modélisé dans Blender d'après des photos d'un vrai Nabaztag:tag, avec des
+  oreilles qui tournent autour de leur axe incliné comme celles du vrai lapin (PR #6 ; images
+  sous GPL 3 ou plus).
 - **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)) : le système de
   l'image.
 - Et, crédités là où ils servent : le pilote des LED

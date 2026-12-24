@@ -18,14 +18,14 @@
     </radialGradient>
   </defs>
   <ellipse cy="1020" rx="310" ry="50" fill="url(#rabbit-shadow)"/>
-  <image href="/static/nabweb/nabz/rabbit.webp" x="-280" y="330" width="560" height="720"/>
+  <image href="{{ page.statics.rabbit }}" x="-280" y="330" width="560" height="720"/>
   <g transform="scale(-1 1)">
     <svg x="40" y="-10" width="480" height="500" overflow="hidden">
-      <image data-ear="left" href="/static/nabweb/nabz/ears.webp" width="5760" height="5000"/>
+      <image data-ear="left" href="{{ page.statics.ears }}" width="5760" height="5000"/>
     </svg>
   </g>
   <svg x="40" y="-10" width="480" height="500" overflow="hidden">
-    <image data-ear="right" href="/static/nabweb/nabz/ears.webp" width="5760" height="5000"/>
+    <image data-ear="right" href="{{ page.statics.ears }}" width="5760" height="5000"/>
   </svg>
   <g class="rabbit-led" data-led="bottom">
     <ellipse cy="1026" rx="285" ry="55" opacity=".42" mask="url(#rabbit-glow)"/>
