@@ -345,6 +345,17 @@ mounted), the rabbit's identifier (`wifi.json`) and the name `nabaztag-<nnn>` in
 Without Wi-Fi or a TagTagTag board in qemu, the rest of DietPi's first boot waits for the
 network (`nabz-attente-reseau`): this is expected.
 
+With `--reseau`, a qemu USB Ethernet card (`usb-net`) gives the image the network: the
+board's `dwc2` overlay is applied to the device tree (Linux's USB driver, which qemu
+emulates; with `dwc_otg`, the Raspberry Pi one, the boot stays stuck at the detection of the
+network card), NetworkManager takes it by itself (`usb0`, qemu's DHCP), and DietPi's first
+boot goes to the end. The interface and SSH are forwarded to `127.0.0.1:8081` and
+`127.0.0.1:2222` during the test; at the end, the rabbit's journal is read on the copy
+(`IMAGE.journal.txt`), and one more check verifies that the network wait was lifted. The
+preparation (machine, device tree, kernel command line, network) is in
+[qemu-lapin.sh](qemu-lapin.sh), shared with the emulated rabbit of `dev/compose.yaml`
+([environment](../../docs/en/dev/environnement.md#an-emulated-rabbit)).
+
 The emulated machine follows the kernel of the boot partition: `kernel.img` (`zero`), `-M
 raspi0` and the Zero W device tree; `kernel7.img` (`zero2`), `-M raspi2b` (Cortex-A7, 1 GB) and
 the Pi 2 B device tree (`bcm2709-rpi-2-b.dtb`). qemu does not emulate the Zero 2 W (its BCM2837
@@ -353,8 +364,9 @@ are the image's, only the device tree is another board's.
 
 Known qemu limit: systemd does not mount the boot partition on `/boot/firmware` there (yet
 `fstab` names the right volume, and `dietpi-fs_partition_resize` manages to mount it itself),
-and DietPi keeps its journal in memory, lost when qemu stops: the cause is unknown. Under
-`raspi2b` (test of 2026-12-13, systemd journal read on the copy), the boot partition's device
+the cause is unknown. Under `raspi0` (test of 2026-12-24, image 1.5.0, `--reseau`), the
+rabbit's journal can be read on the copy after qemu stops, and nabz's services start: the
+interface answers. Under `raspi2b` (test of 2026-12-13, systemd journal read on the copy), the boot partition's device
 does not show up (`dev-disk-by-uuid-….device`, timed out): `local-fs.target` fails and systemd
 goes to emergency mode, right after `nabz-premier-demarrage`. nabz's services therefore do not
 start there; the checks of `essai-qemu.sh` cover what happens before. On a real
@@ -362,6 +374,7 @@ rabbit, check that systemd mounts it (acceptance below, item 1).
 
 ```sh
 nabz-rs/image/essai-qemu.sh /some/folder/nabz-X.Y.Z-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz 20
+nabz-rs/image/essai-qemu.sh --reseau /some/folder/nabz-X.Y.Z-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz 60
 ```
 
 ## Acceptance on a real rabbit

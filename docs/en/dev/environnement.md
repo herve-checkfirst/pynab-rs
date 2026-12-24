@@ -88,6 +88,38 @@ RUST_LOG=debug docker compose up                  # more detail in the logs
 docker compose exec base psql -U pynab pynab      # the database
 ```
 
+## An emulated rabbit
+
+An SD card image of the rabbit (a `nabz-….img.xz` published with a release, or built: see
+[The image](image.md)) under `qemu-system-arm`, with the network. It is not an imitation:
+the kernel, DietPi, nabz and its services are the image's. The `lapin` service only starts
+with its profile:
+
+```sh
+NABZ_IMAGE=/some/folder/nabz-X.Y.Z-….img.xz docker compose --profile lapin up lapin
+# then http://localhost:8081/ ; SSH: ssh -p 2222 root@127.0.0.1
+docker compose --profile lapin stop lapin        # turn it off (its SD card is kept)
+docker volume rm nabz-dev_lapin                  # erase its card, to start again from the image
+```
+
+- **The first start** decompresses the image into the `lapin` volume, then the rabbit makes
+  its first boot, like a new card: nabz, then DietPi's installation, which downloads its
+  packages (count 25 to 40 minutes). The System page says so while it installs. Later
+  starts go on from the same card.
+- **Its serial console** is the service's log: `docker compose logs -f lapin`. After a few
+  seconds, DietPi only lets the kernel's serious errors through there: the rest is in the
+  rabbit's journal (`journalctl`, over SSH).
+- **What it lacks**: no Wi-Fi, no Bluetooth, no TagTagTag board (sound, ears, LEDs, NFC
+  reader): nabd-rs says so in its log, `tagtagtag-mixerd` and `nabz-wifi` restart in a
+  loop. A single emulated ARMv6 processor: an update that rebuilds the drivers takes long
+  there. For now, this is the case of an update to 1.10.1 from an older image (1.5.0, the
+  last published ARMv6 image): its last step rebuilds the board's drivers, and the rabbit
+  hardly answers meanwhile. A coming image will have all the drivers already installed.
+- **The container** is built once (`../image/qemu-lapin.Dockerfile`, image
+  `nabz-dev-lapin`): the same Debian image as `image/essai-qemu.sh`, with qemu installed.
+  The preparation of the card (device tree, USB network) is that of
+  `image/qemu-lapin.sh`, shared with `essai-qemu.sh --reseau`.
+
 ## The images
 
 Every image is pinned by digest in `nabz-rs/epingles.sh`, the file the test scripts read too:
