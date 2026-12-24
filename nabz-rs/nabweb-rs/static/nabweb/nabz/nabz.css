@@ -61,7 +61,6 @@
   --warn: #936119;
   --bad: #c0392b;
   --led-off: #c9cdc8;
-  --rabbit-body: #ffffff;
   --backdrop: rgb(0 0 0 / .4);
 
   --font-title: "Overpass", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -77,7 +76,7 @@
     --bg: #141617; --surface: #1c1f21; --ink: #e9ece8; --ink-2: #a2a9a4;
     --line: #2f3437; --line-strong: #e9ece8; --control-line: #616b70; --action: #ff6a3a; --action-ink: #141617;
     --action-soft: #3a2219; --ok: #5cc37c; --warn: #e2a64a; --bad: #ff7b6b; --led-off: #3b4144;
-    --rabbit-body: #d9ddd8; --backdrop: rgb(0 0 0 / .6);
+    --backdrop: rgb(0 0 0 / .6);
     color-scheme: dark;
   }
 }
@@ -85,7 +84,7 @@
   --bg: #141617; --surface: #1c1f21; --ink: #e9ece8; --ink-2: #a2a9a4;
   --line: #2f3437; --line-strong: #e9ece8; --control-line: #616b70; --action: #ff6a3a; --action-ink: #141617;
   --action-soft: #3a2219; --ok: #5cc37c; --warn: #e2a64a; --bad: #ff7b6b; --led-off: #3b4144;
-  --rabbit-body: #d9ddd8; --backdrop: rgb(0 0 0 / .6);
+  --backdrop: rgb(0 0 0 / .6);
   color-scheme: dark;
 }
 
@@ -155,16 +154,13 @@ main { padding-top: 28px; min-width: 0; }
 .measures dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: .9em; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-/* The drawing of the rabbit (rabbit.html): Lapin and Choreographies pages. */
 svg.rabbit { width: 100%; height: auto; display: block; overflow: visible; }
-.rabbit-shape { fill: var(--rabbit-body); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
-.rabbit-eye { fill: var(--ink); }
-.rabbit-led { fill: var(--led-off); }
-.rabbit-led[data-led="nose"] { stroke: var(--ink); stroke-width: 2; }
-.rabbit-ear { transition: transform .5s ease-in-out; }
-/* Awake: the LEDs lit, in white (nabd does not tell their colours: none is made up), ringed so
-   that they show on the white body; asleep, the grey of LEDs off. */
-svg.rabbit.awake .rabbit-led { fill: #ffffff; stroke: var(--ink-2); stroke-width: 2; }
+.rabbit-led { fill: transparent; }
+/* Show the saved heartbeat locally. The state response carries no LED colours. */
+svg.rabbit.awake [data-led="bottom"] {
+  fill: var(--heartbeat);
+  animation: pulse 2s ease-in-out infinite alternate;
+}
 
 /* ---------- Buttons ---------- */
 .btn { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-s)/1 var(--font-text); padding: 9px 14px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); cursor: pointer; text-decoration: none; }
@@ -348,7 +344,8 @@ dialog .field { margin-top: 14px; }
 .chor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 24px; padding-top: 14px; align-items: start; }
 .chor-editor { display: grid; gap: 12px; min-width: 0; }
 .chor-preview { display: grid; gap: 12px; justify-items: center; }
-#chor-rabbit { width: 100%; max-width: 220px; }
+/* Allow room for the tips when the ears extend beyond the viewBox. */
+#chor-rabbit { width: 100%; max-width: 192px; }
 .chor-palette .chor-brush { width: 2.2rem; height: 2.2rem; padding: 0; border: 2px solid var(--line); border-radius: var(--radius); cursor: pointer; vertical-align: middle; }
 .chor-palette .chor-brush.chor-off { width: auto; min-width: 2.2rem; padding: 0 .4rem; white-space: nowrap; line-height: 1; }
 .chor-palette .chor-brush.active { border-color: var(--ink); box-shadow: 0 0 0 2px var(--action); }
@@ -369,7 +366,7 @@ dialog .field { margin-top: 14px; }
 .chor-tool { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: inherit; font-size: .7rem; line-height: 1; cursor: pointer; }
 .chor-tool:hover { background: var(--surface); }
 .chor-tool.chor-direction { display: block; width: auto; margin: 2px auto 0; padding: 0 .3rem; white-space: nowrap; }
-#chor-rabbit .rabbit-led { transition: fill .08s linear, filter .08s linear; }
+#chor-rabbit .rabbit-led { transition: fill .08s linear; }
 .chor-actions { white-space: nowrap; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 
 /* ---------- Touch screens and narrow screens ---------- */

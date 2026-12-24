@@ -959,23 +959,61 @@
 
   // ---------- Rabbit page: state, sleep, volume, sounds ----------
 
-  // The ears of the drawing at their positions (17 per turn, as the Choreographies page).
-  function drawEars(drawing, ears, asleep) {
-    ['left', 'right'].forEach(function (side, index) {
-      var ear = drawing.querySelector('[data-ear="' + side + '"]');
-      if (!ear) return;
-      var position = ears ? ears[index] : null;
-      var angle = position === null || position === undefined ? (asleep ? 70 : 0) : position * 360 / 17;
-      ear.style.transform = 'rotate(' + (side === 'left' ? -angle : angle) + 'deg)';
-    });
+  // One revolution takes about four seconds. The 17 encoder stops occupy
+  // 20 equal sectors: the gap between 13 and 14 spans four sectors.
+  // The sprite has six views per sector, laid out in 12 columns.
+  var earTurns = new WeakMap();
+  function drawEar(ear, position, backward, animate) {
+    if (!ear) return;
+    var target = (position + (position >= 14 ? 3 : 0)) * 6;
+    var previous = earTurns.get(ear);
+    if (previous) cancelAnimationFrame(previous.animation);
+    var shown;
+    function show(angle) {
+      // The sheet was rendered backwards. Forward brings the tip towards the viewer.
+      var frame = (120 - Math.round(angle) % 120) % 120;
+      if (frame === shown) return;
+      shown = frame;
+      var x = (frame % 12) * 480;
+      var y = Math.floor(frame / 12) * 500;
+      ear.setAttribute('transform', 'translate(' + -x + ' ' + -y + ')');
+    }
+
+    var began = performance.now();
+    // A new command can arrive between paints, before the ear reaches its target.
+    var start = previous ? previous.at(began) : 0;
+    var direction = backward ? -1 : 1;
+    var distance = (120 + direction * (target - start)) % 120;
+    if (!animate || Math.round(start) % 120 === target ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      distance = 0;
+    }
+    function at(now) {
+      var offset = Math.max(0, now - began) * 120 / 4000;
+      if (offset >= distance) return target;
+      return (start + direction * offset + 120) % 120;
+    }
+    var turn = { at: at };
+    earTurns.set(ear, turn);
+    function advance(now) {
+      var angle = at(now);
+      show(angle);
+      if (angle !== target) turn.animation = requestAnimationFrame(advance);
+    }
+    advance(began);
   }
 
-  // The drawing: awake or not, its ears.
+  // A snapshot from nabd. When either encoder is unavailable, use the
+  // normal rest pose or nabd's sleep position.
   function drawRabbit(panel, state) {
     var drawing = panel.querySelector('svg.rabbit');
     drawing.classList.toggle('awake', state.known && !state.asleep);
     drawing.setAttribute('aria-label', state.description);
-    drawEars(drawing, state.ears, state.asleep);
+    ['left', 'right'].forEach(function (side, index) {
+      var ear = drawing.querySelector('[data-ear="' + side + '"]');
+      var position = state.ears ? state.ears[index] : (state.asleep ? 10 : 0);
+      drawEar(ear, position % 17);
+    });
   }
 
   // The state, as the server renders it at first (index.html), and the drawing.
@@ -1562,6 +1600,6 @@
   else start();
 
   // For the scripts of the pages (Micro, Choreographies).
-  window.nabz = { request: request, checkedAnswer: checkedAnswer, pageText: pageText, confirmAction: confirmAction };
+  window.nabz = { request: request, checkedAnswer: checkedAnswer, pageText: pageText, confirmAction: confirmAction, drawEar: drawEar };
 
 })();
