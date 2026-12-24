@@ -2655,3 +2655,20 @@ msgstr "Le lapin n'a pas pu écouter : son micro n'a rien enregistré. Redémarr
 
 msgid "The rabbit did not answer in time. Try again in a moment."
 msgstr "Le lapin n'a pas répondu à temps. Réessayez dans un moment."
+
+# Supply voltage (System page, pages/system.rs, from the gestalt of nabd-rs; "la dernière":
+# la baisse).
+msgid "Supply voltage"
+msgstr "Tension d'alimentation"
+
+msgid "Voltage too low: power supply too weak, cable too long or bad contact"
+msgstr "Tension trop basse : bloc secteur trop faible, câble trop long ou mauvais contact"
+
+msgid "OK now, but %(count)s voltage drop in %(span)s, %(ago)s ago. Likely cause: power supply too weak, cable too long or bad contact"
+msgid_plural "OK now, but %(count)s voltage drops in %(span)s (the last one %(ago)s ago). Likely cause: power supply too weak, cable too long or bad contact"
+msgstr[0] "OK maintenant, mais %(count)s baisse de tension en %(span)s, il y a %(ago)s. Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+msgstr[1] "OK maintenant, mais %(count)s baisses de tension en %(span)s (la dernière il y a %(ago)s). Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+
+msgctxt "supply"
+msgid "OK"
+msgstr "OK"

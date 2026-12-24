@@ -412,6 +412,7 @@ destinations() {
   done
   echo "systemd/nabblockly.service.d/nabz.conf /etc/systemd/system/nabblockly.service.d/nabz.conf 644"
   echo "systemd/ifupdown-pre.service.d/zz-nabz.conf /etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf 644"
+  echo "systemd/system.conf.d/nabz-chien-de-garde.conf /etc/systemd/system.conf.d/nabz-chien-de-garde.conf 644"
   for minuteur in dpkg-db-backup.timer logrotate.timer; do
     echo "systemd/$minuteur.d/nabz.conf /etc/systemd/system/$minuteur.d/nabz.conf 644"
   done

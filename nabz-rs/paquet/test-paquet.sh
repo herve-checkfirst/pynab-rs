@@ -252,6 +252,8 @@ verifie "contenu systemd/ifupdown-pre.service.d/zz-nabz.conf && grep -qx /etc/sy
   "surcharge de ifupdown-pre, copies de postgresql@.service et nginx.service dans la liste (sauvegardées, retirées au retour)"
 verifie "contenu systemd/logrotate.timer.d/nabz.conf && contenu systemd/dpkg-db-backup.timer.d/nabz.conf && grep -qx /etc/systemd/system/logrotate.timer.d/nabz.conf liste && grep -qx /etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf liste" \
   "surcharges de logrotate.timer et dpkg-db-backup.timer dans l archive et la liste"
+verifie "contenu systemd/system.conf.d/nabz-chien-de-garde.conf && grep -qx /etc/systemd/system.conf.d/nabz-chien-de-garde.conf liste" \
+  "chien de garde de systemd dans l archive et la liste (sauvegardé, retiré au retour)"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
 verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete && sh -n $P/nabz-systeme" "syntaxe de nabz-pilotes, nabz-cle-secrete et nabz-systeme"
@@ -1458,6 +1460,8 @@ verifie "[ -f $blanc/racine/etc/systemd/system/ifupdown-pre.service.d/zz-nabz.co
   "surcharge de ifupdown-pre posée (règle de Debian, sans udevadm settle forcé)"
 verifie "grep -qx Persistent=false $blanc/racine/etc/systemd/system/logrotate.timer.d/nabz.conf && grep -qx OnBootSec=15min $blanc/racine/etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf" \
   "minuteurs posés : pas de rattrapage au démarrage, un quart d heure après"
+verifie "grep -qx RuntimeWatchdogSec=1min $blanc/racine/etc/systemd/system.conf.d/nabz-chien-de-garde.conf && [ \"\$(stat -c %a $blanc/racine/etc/systemd/system.conf.d/nabz-chien-de-garde.conf)\" = 644 ]" \
+  "chien de garde posé : 1 min, 644"
 # Le noyau bloqué par l'installation (nabz-systeme bloquer) : les métapaquets installés pas encore
 # bloqués ; un échec noté de la mise à jour du système oublié (les pilotes ont pu changer).
 printf '#!/bin/sh\nprintf "ii  linux-image-rpi-v6\\nhi  linux-headers-rpi-v6\\n"\n' > "$blanc/outils/dpkg-query"

@@ -1339,7 +1339,7 @@ impl Nabd {
 
     async fn process_gestalt(&self, packet: &Packet, connection: ConnectionId) {
         let (left, right) = self.hw.ears.positions_now().await;
-        let hardware = json!({
+        let mut hardware = json!({
             "model": self.model.name,
             "sound_card": self.model.sound_card,
             "sound_input": !matches!(self.model.name, "" | "2018"),
@@ -1347,6 +1347,9 @@ impl Nabd {
             "left_ear_status": self.hw.ears.status(ears::LEFT, left),
             "right_ear_status": self.hw.ears.status(ears::RIGHT, right),
         });
+        if let Some(supply) = self.hw.supply.now() {
+            hardware["supply"] = supply.to_json();
+        }
         let (state, connections) = {
             let shared = self.shared();
             (shared.state.name(), shared.connections.len())
@@ -2253,18 +2256,22 @@ mod tests {
             base: tempfile::TempDir,
             data_dir: Option<&std::path::Path>,
         ) -> Result<Daemon> {
+            let hardware = Hardware::for_tests(data_dir.unwrap_or(base.path()));
+            Daemon::start_on(hardware, kws, micro, base).await
+        }
+
+        /// Starts a daemon on the given `hardware` (a watched supply…).
+        async fn start_on(
+            hardware: Hardware,
+            kws: Option<Kws>,
+            micro: Micro,
+            base: tempfile::TempDir,
+        ) -> Result<Daemon> {
             let model = Model {
                 name: "",
                 sound_card: String::new(),
             };
-            let nabd = Nabd::build(
-                Hardware::for_tests(data_dir.unwrap_or(base.path())),
-                None,
-                model,
-                None,
-                kws,
-                micro,
-            );
+            let nabd = Nabd::build(hardware, None, model, None, kws, micro);
             let listener = TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;
             tokio::spawn(Arc::clone(&nabd).idle_worker());
@@ -3023,6 +3030,42 @@ mod tests {
         assert_eq!(
             (answer["bass"].clone(), answer["treble"].clone()),
             (json!(4), json!(-6))
+        );
+        Ok(())
+    }
+
+    /// `gestalt` tells of the supply when it is watched, in the shape
+    /// nabclient reads (System page, /etat), and nothing otherwise.
+    #[tokio::test]
+    async fn gestalt_tells_of_the_supply() -> Result<()> {
+        use nabclient::supply::Supply;
+        let gestalt = json!({"type": "gestalt", "request_id": "etat"});
+        let daemon = Daemon::start().await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        assert!(answer["hardware"].is_object(), "{answer}");
+        assert_eq!(Supply::of_gestalt(&answer), None);
+        // Small ages: an Instant cannot go back before the machine started.
+        let supply = Supply {
+            low_now: false,
+            drops: 2,
+            last_drop_ago_s: Some(20),
+            watched_for_s: 30,
+        };
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let hardware = Hardware {
+            supply: crate::hw::supply::SupplyWatch::knowing(supply),
+            ..Hardware::for_tests(base.path())
+        };
+        let daemon = Daemon::start_on(hardware, None, micro, base).await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        let told = Supply::of_gestalt(&answer).context("no supply in gestalt")?;
+        assert_eq!((told.low_now, told.drops), (false, 2));
+        // The ages go on while the test runs.
+        let near = |ago: u64, start: u64| (start..start + 5).contains(&ago);
+        assert!(
+            told.last_drop_ago_s.is_some_and(|ago| near(ago, 20)) && near(told.watched_for_s, 30),
+            "{told:?}"
         );
         Ok(())
     }
