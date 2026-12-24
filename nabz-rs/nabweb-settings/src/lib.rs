@@ -5,8 +5,10 @@
 //! [`ExternalPaths`]) and the tool of the speaker volume ([`volume`]). One
 //! reading of files, shared with nabz: the time zone of the rabbit
 //! ([`rabbit_zone`]). Also shared with nabz, the rule of the sleep of the
-//! rabbit ([`sleep`]).
+//! rabbit ([`sleep`]), and which addresses can be reached on the Internet
+//! ([`address`]).
 
+pub mod address;
 mod external;
 mod settings;
 pub mod sleep;

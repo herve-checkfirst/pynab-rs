@@ -5,6 +5,9 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
+// The same rule as nabweb-rs, for the addresses given by a third party.
+use nabweb_settings::address::is_public;
+
 use serde::de::DeserializeOwned;
 
 /// Largest JSON answer accepted.
@@ -75,36 +78,6 @@ pub fn is_local_address(error: &(dyn std::error::Error + 'static)) -> bool {
         cause = error.source();
     }
     false
-}
-
-/// An address of the Internet: not loopback, private, link-local, CGNAT
-/// (100.64.0.0/10), unique local (fc00::/7), multicast nor unspecified.
-pub fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [first, second, ..] = v4.octets();
-            !(v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || v4.is_documentation()
-                || first == 0
-                || (first == 100 && second & 0xC0 == 64))
-        }
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => is_public(IpAddr::V4(v4)),
-            None => {
-                let first = v6.segments()[0];
-                !(v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || first & 0xFE00 == 0xFC00
-                    || first & 0xFFC0 == 0xFE80)
-            }
-        },
-    }
 }
 
 /// Whether the host of a URL is an IP address that is not public (a name
@@ -245,50 +218,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn public_addresses() {
-        for public in [
-            "93.184.215.14",
-            "2a00:1450:4007:80e::200e",
-            "::ffff:93.184.215.14",
-        ] {
-            assert!(public.parse().is_ok_and(is_public), "{public}");
-        }
-        for local in [
-            "127.0.0.1",
-            "10.41.0.2",
-            "169.254.10.20",
-            "100.64.0.1",
-            "0.0.0.0",
-            "255.255.255.255",
-            "224.0.0.1",
-            "::1",
-            "::",
-            "fd00::1",
-            "fe80::1",
-            "::ffff:10.41.0.2",
-        ] {
-            assert!(local.parse().is_ok_and(|ip| !is_public(ip)), "{local}");
-        }
-        // The other private ranges, built from their bytes: the public export
-        // refuses a private address written out in full.
-        let home = std::net::Ipv4Addr::from([192, 168, 1, 1]);
-        for local in [
-            IpAddr::from([172, 16, 0, 1]),
-            IpAddr::from([172, 31, 255, 255]),
-            IpAddr::V4(home),
-            IpAddr::V6(home.to_ipv6_mapped()),
-        ] {
-            assert!(!is_public(local), "{local}");
-        }
-    }
-
-    #[test]
     fn local_literals() -> anyhow::Result<()> {
         for (url, local) in [
             ("http://10.41.0.1/reboot", true),
             ("http://[::1]:8080/", true),
             ("https://podcasts.example.org/1.mp3", false),
             ("https://93.184.215.14/1.mp3", false),
+            // A local address behind NAT64 or 6to4, benchmarking, reserved.
+            ("http://[64:ff9b::c0a8:114]/1.mp3", true),
+            ("http://[2002:c0a8:114::1]/1.mp3", true),
+            ("http://198.18.0.1/1.mp3", true),
+            ("http://240.0.0.1/1.mp3", true),
         ] {
             assert_eq!(is_local_literal(&reqwest::Url::parse(url)?), local, "{url}");
         }
