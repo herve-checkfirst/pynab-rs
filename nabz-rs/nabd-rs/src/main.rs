@@ -171,6 +171,7 @@ async fn run(pidfile: &Path) -> Result<()> {
         heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
         data_dir: PathBuf::from(resources::DATA_DIR),
         power: hw::Power::SYSTEM,
+        supply: hw::supply::SupplyWatch::start(Path::new("/")),
     };
     // Without it nabd still runs, but plays no sound nor choreography of
     // the services: say why at once.

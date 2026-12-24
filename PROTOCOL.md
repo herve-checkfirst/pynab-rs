@@ -421,6 +421,22 @@ après une lecture, puis envoie `"removed"`.
 
 Utilisés en interne pour la communication entre le site web et nabd.
 
+Propre à nabd-rs : sur un Raspberry Pi qui a le capteur `rpi_volt` du noyau, la réponse à
+`gestalt` donne aussi
+`"hardware":{…,"supply":{"low_now":low_now,"drops":drops,"last_drop_ago":last_drop_ago,"watched_for":watched_for}}` :
+si la tension est trop basse en ce moment (`low_now`, `true` ou `false`) ; le nombre de baisses
+de tension vues (`drops` ; une baisse compte une fois, quelle que soit sa durée, et des baisses à
+moins de 2 s environ l'une de l'autre comptent pour une) ; depuis combien de secondes la dernière
+a commencé (`last_drop_ago`, `null` s'il n'y en a pas eu : une durée et non une date, le Pi
+n'ayant pas d'horloge à lui avant que le réseau la règle) ; et depuis combien de secondes la
+tension est surveillée (`watched_for` : depuis le démarrage de nabd-rs, ou depuis qu'il a trouvé
+le capteur). Le noyau remet l'alarme à zéro toutes les 2 s environ ; nabd-rs la lit chaque
+seconde, dans un fil à lui, et n'en manque donc presque aucune (seule une lecture en retard de
+plus d'une seconde le peut). Sans capteur, ou tant qu'il ne se lit pas, il n'y a pas de
+`"supply"`. Le compte repart avec nabd-rs (une mise à jour, un redémarrage) ; le journal du noyau
+(`journalctl -k`, « Undervoltage detected! ») garde les baisses précédentes quand le journal est
+gardé d'un démarrage à l'autre, comme sur l'image de nabz.
+
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 
 Propres à nabd-rs : la vérification et le réglage du micro, pour la page « Micro » de nabweb-rs

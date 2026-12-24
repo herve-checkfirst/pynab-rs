@@ -4,6 +4,7 @@ pub mod button;
 pub mod ears;
 pub mod leds;
 pub mod sound;
+pub mod supply;
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -11,6 +12,7 @@ use std::sync::{Arc, RwLock};
 use ears::Ears;
 use leds::Leds;
 use sound::Sound;
+use supply::SupplyWatch;
 
 /// Everything the performances use; cheap to clone.
 #[derive(Clone)]
@@ -27,6 +29,8 @@ pub struct Hardware {
     pub data_dir: PathBuf,
     /// What a `shutdown` packet runs.
     pub power: Power,
+    /// The supply voltage, watched (`gestalt`).
+    pub supply: SupplyWatch,
 }
 
 /// The programs that halt and reboot the system (`shutdown` packet).
@@ -63,6 +67,7 @@ impl Hardware {
                 halt: "true",
                 reboot: "true",
             },
+            supply: SupplyWatch::none(),
         }
     }
 

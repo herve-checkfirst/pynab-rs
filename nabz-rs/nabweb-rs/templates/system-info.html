@@ -126,6 +126,7 @@
       <dt>{{ page.lang.t("Left ear") }}</dt><dd>{{ nabd.left_ear_status }}</dd>
       <dt>{{ page.lang.t("Right ear") }}</dt><dd>{{ nabd.right_ear_status }}</dd>
       <dt>{{ page.lang.t("RFID or NFC") }}</dt><dd class="text">{% if nabd.rfid %}<span class="ok">{{ page.lang.t("Yes") }}</span>{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+      {% if let Some(supply) = nabd.supply %}<dt>{{ page.lang.t("Supply voltage") }}</dt><dd class="text"><span class="{{ supply.class }}">{{ supply.text }}</span></dd>{% endif %}
     </dl>
     {% endif %}
     <div class="setting">

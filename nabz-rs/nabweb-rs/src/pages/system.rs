@@ -160,6 +160,55 @@ pub struct Nabd {
     left_ear_status: String,
     right_ear_status: String,
     rfid: bool,
+    /// The supply voltage, if nabd watches it (a Raspberry Pi with the
+    /// `rpi_volt` sensor).
+    supply: Option<SupplyLine>,
+}
+
+/// The supply voltage as the page shows it.
+#[derive(Debug, PartialEq)]
+pub struct SupplyLine {
+    /// Its style: `ok`, `warn` (drops in the past), `bad` (too low now).
+    class: &'static str,
+    /// What the page says, translated.
+    text: String,
+}
+
+/// The line of the supply, from what nabd-rs knows of it (`None`: it does not
+/// watch it, the page says nothing).
+fn supply_view(lang: Lang, supply: Option<nabclient::supply::Supply>) -> Option<SupplyLine> {
+    let supply = supply?;
+    let seconds = |seconds: u64| duration(lang, i64::try_from(seconds).unwrap_or(i64::MAX));
+    let line = match (supply.low_now, supply.drops, supply.last_drop_ago_s) {
+        (true, _, _) => SupplyLine {
+            class: "bad",
+            text: lang
+                .t("Voltage too low: power supply too weak, cable too long or bad contact")
+                .to_owned(),
+        },
+        (false, 1.., Some(ago)) => SupplyLine {
+            class: "warn",
+            text: crate::i18n::interpolate(
+                lang.ngettext(
+                    "OK now, but %(count)s voltage drop in %(span)s, %(ago)s ago. Likely cause: power supply too weak, cable too long or bad contact",
+                    "OK now, but %(count)s voltage drops in %(span)s (the last one %(ago)s ago). Likely cause: power supply too weak, cable too long or bad contact",
+                    supply.drops,
+                ),
+                &[
+                    ("count", &supply.drops.to_string()),
+                    ("span", &seconds(supply.watched_for_s)),
+                    ("ago", &seconds(ago)),
+                ],
+            ),
+        },
+        // No drop (nabclient keeps no count of drops without the age of the
+        // last one).
+        (false, _, _) => SupplyLine {
+            class: "ok",
+            text: lang.pt("supply", "OK").to_owned(),
+        },
+    };
+    Some(line)
 }
 
 /// A JSON value of gestalt as the page shows it (as Django's `{{ value }}`,
@@ -205,6 +254,7 @@ fn nabd_view(lang: Lang, gestalt: &Value) -> Nabd {
         left_ear_status: shown(&hardware["left_ear_status"]),
         right_ear_status: shown(&hardware["right_ear_status"]),
         rfid: truthy(&hardware["rfid"]),
+        supply: supply_view(lang, nabclient::supply::Supply::of_gestalt(result)),
     }
 }
 
@@ -553,6 +603,49 @@ mod tests {
     use crate::auth::tests::PASSWORD;
     use crate::nabd::tests::fake_nabd;
     use axum::body::Body;
+
+    #[test]
+    fn the_supply_as_the_page_says_it() {
+        use nabclient::supply::Supply;
+        let view = |low_now, drops, last_drop_ago_s| {
+            supply_view(
+                Lang::French,
+                Some(Supply {
+                    low_now,
+                    drops,
+                    last_drop_ago_s,
+                    watched_for_s: 5 * 3600,
+                }),
+            )
+            .map(|line| (line.class, line.text))
+        };
+        assert_eq!(supply_view(Lang::French, None), None);
+        assert_eq!(view(false, 0, None), Some(("ok", "OK".to_owned())));
+        assert_eq!(
+            view(true, 1, Some(10)),
+            Some((
+                "bad",
+                "Tension trop basse : bloc secteur trop faible, câble trop long ou mauvais contact"
+                    .to_owned()
+            ))
+        );
+        assert_eq!(
+            view(false, 3, Some(2 * 3600)),
+            Some((
+                "warn",
+                "OK maintenant, mais 3 baisses de tension en 5 heures (la dernière il y a 2 heures). Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+                    .to_owned()
+            ))
+        );
+        assert_eq!(
+            view(false, 1, Some(0)),
+            Some((
+                "warn",
+                "OK maintenant, mais 1 baisse de tension en 5 heures, il y a moins d'une minute. Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+                    .to_owned()
+            ))
+        );
+    }
 
     const NEW: &str = "radis-roses-789";
 

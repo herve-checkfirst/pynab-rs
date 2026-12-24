@@ -14,9 +14,12 @@
 //! - [`Packets`]: the packets themselves, over any byte stream (a TCP
 //!   connection, or the standard input and output of `ssh -W`), for the
 //!   tools that show what nabd answers (nabzctl), and [`script`]: a file of
-//!   packets played to nabd.
+//!   packets played to nabd;
+//! - [`request`]: one question on a connection of its own (`gestalt`), and
+//!   [`supply::Supply`]: the supply voltage in its answer.
 
 pub mod colours;
+pub mod supply;
 
 use std::time::Duration;
 
@@ -337,6 +340,67 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Packets<R, W> {
     pub async fn receive(&mut self) -> Result<Option<Value>> {
         receive_on(&mut self.reader, &mut self.line).await
     }
+
+    /// Sends `packet` and returns nabd's `response` to it: the packet that
+    /// carries the same `request_id`. What comes before is skipped: the
+    /// greeting (`state`), events, other answers, and lines that are not
+    /// JSON. An error if `packet` has no `request_id`, if the connection fails
+    /// or closes first, or after `timeout`. A `response` may say
+    /// `"status": "error"`: the caller looks.
+    ///
+    /// A timeout does not take the packet back: nabd may still carry it out.
+    /// Send it again only if doing it twice does no harm (`gestalt`, yes; a
+    /// `command`, no).
+    pub async fn exchange(&mut self, packet: &Value, timeout: Duration) -> Result<Value> {
+        let Some(request_id) = packet["request_id"].as_str() else {
+            bail!("a request to nabd needs a request_id");
+        };
+        let answer = async {
+            self.send(packet).await?;
+            loop {
+                match self.receive().await {
+                    Ok(Some(answer)) => {
+                        if answer["type"] == "response" && answer["request_id"] == request_id {
+                            return Ok(answer);
+                        }
+                    }
+                    Ok(None) => bail!("nabd closed the connection before answering"),
+                    // A line that is not JSON is skipped, as a packet for
+                    // someone else: the line is read whole, the next one is
+                    // whole too.
+                    Err(error) if error.downcast_ref::<serde_json::Error>().is_some() => {
+                        tracing::debug!("skipped from nabd: {error:#}");
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        };
+        tokio::time::timeout(timeout, answer)
+            .await
+            .with_context(|| format!("nabd did not answer within {} ms", timeout.as_millis()))?
+    }
+}
+
+/// One question to nabd at `address` (a Unix socket if it starts with `/`,
+/// else TCP), on a connection of its own: [`Packets::exchange`], `timeout`
+/// counting the connection too. The connection closes once answered.
+///
+/// The error is an [`anyhow::Error`] for now: the error kinds nabweb-rs tells
+/// apart (nabd not running, busy, too slow) come when its own connection
+/// moves here. A timeout can already be told apart:
+/// `error.downcast_ref::<tokio::time::error::Elapsed>()`.
+pub async fn request(address: &str, packet: &Value, timeout: Duration) -> Result<Value> {
+    if packet["request_id"].as_str().is_none() {
+        bail!("a request to nabd needs a request_id");
+    }
+    let started = tokio::time::Instant::now();
+    let connect = Packets::connect(address);
+    let mut packets = tokio::time::timeout(timeout, connect)
+        .await
+        .with_context(|| format!("nabd did not answer within {} ms", timeout.as_millis()))??;
+    packets
+        .exchange(packet, timeout.saturating_sub(started.elapsed()))
+        .await
 }
 
 /// Next event for a service; `None` when the reader is gone. A service too
@@ -540,6 +604,121 @@ mod tests {
             .context("no packet")??
             .context("connection closed")?;
         Ok(serde_json::from_str(&line)?)
+    }
+
+    /// A fake nabd for one connection: greets, reads one request, then sends
+    /// `answers` (raw lines; `"ID"` becomes the request's id), then keeps
+    /// the connection open (`hold`) or closes it.
+    async fn answering(answers: Vec<String>, hold: bool) -> Result<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?.to_string();
+        tokio::spawn(async move {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let (reader, mut writer) = stream.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            let greeting = json!({"type": "state", "state": "idle"});
+            if send_on(&mut writer, &greeting).await.is_err() {
+                return;
+            }
+            let Ok(Some(line)) = lines.next_line().await else {
+                return;
+            };
+            let request: Value = serde_json::from_str(&line).unwrap_or_default();
+            let id = request["request_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            for answer in answers {
+                let line = format!("{}\r\n", answer.replace("\"ID\"", &format!("\"{id}\"")));
+                if writer.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+            if hold {
+                // The timeout must end the request.
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+        });
+        Ok(address)
+    }
+
+    fn gestalt() -> Value {
+        json!({"type": "gestalt", "request_id": "etat"})
+    }
+
+    /// The answer is the response with the request's id: not the greeting,
+    /// not an event, not another client's response, and a line that is not
+    /// JSON does not end it.
+    #[tokio::test]
+    async fn a_request_waits_for_its_response() -> Result<()> {
+        let address = answering(
+            vec![
+                r#"{"type": "ears_event", "left": 3, "right": 4}"#.to_owned(),
+                "pas du JSON".to_owned(),
+                r#"{"type": "response", "request_id": "other", "status": "ok"}"#.to_owned(),
+                r#"{"type": "response", "request_id": "ID", "status": "ok", "hardware": {}}"#
+                    .to_owned(),
+            ],
+            true,
+        )
+        .await?;
+        let answer = request(&address, &gestalt(), Duration::from_secs(5)).await?;
+        assert_eq!(answer["request_id"], "etat");
+        assert_eq!(answer["hardware"], json!({}));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_request_ends_on_a_timeout() -> Result<()> {
+        let address = answering(vec![], true).await?;
+        let error = request(&address, &gestalt(), Duration::from_millis(200))
+            .await
+            .err()
+            .context("request succeeded although nabd never answered")?;
+        assert!(
+            error
+                .downcast_ref::<tokio::time::error::Elapsed>()
+                .is_some(),
+            "{error:#}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_request_ends_when_nabd_closes() -> Result<()> {
+        let address = answering(vec![], false).await?;
+        let error = request(&address, &gestalt(), Duration::from_secs(5))
+            .await
+            .err()
+            .context("request succeeded although nabd closed")?;
+        assert!(error.to_string().contains("closed"), "{error:#}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_request_needs_nabd_and_an_id() -> Result<()> {
+        // A port nobody listens on (bound, then freed).
+        let free = TcpListener::bind("127.0.0.1:0")
+            .await?
+            .local_addr()?
+            .to_string();
+        let error = request(&free, &gestalt(), Duration::from_secs(5))
+            .await
+            .err()
+            .context("request succeeded without nabd")?;
+        assert!(
+            error.to_string().contains("connection to nabd"),
+            "{error:#}"
+        );
+        // Without an id, no answer could be told apart: refused at once.
+        let error = request(&free, &json!({"type": "gestalt"}), Duration::from_secs(5))
+            .await
+            .err()
+            .context("request without request_id succeeded")?;
+        assert!(error.to_string().contains("request_id"), "{error:#}");
+        Ok(())
     }
 
     async fn until(connected: &mut watch::Receiver<bool>, wanted: bool) -> Result<()> {

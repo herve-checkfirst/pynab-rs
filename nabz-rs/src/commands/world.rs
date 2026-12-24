@@ -255,15 +255,17 @@ impl World for RealRabbit {
     }
 
     async fn health_text(&mut self) -> String {
-        let mut figures = tokio::task::spawn_blocking(|| health::Health {
+        let read = tokio::task::spawn_blocking(|| health::Health {
             address: health::local_address(),
             failed_services: health::failed_services(),
             newer_release: health::newer_release(),
             ..health::read_health(std::path::Path::new("/"))
-        })
-        .await
-        .unwrap_or_default();
+        });
+        // nabd-rs asked in parallel (2 s at most if it does not answer).
+        let (figures, supply) = tokio::join!(read, health::ask_supply(crate::nabd::ADDRESS));
+        let mut figures = figures.unwrap_or_default();
         figures.clock_synchronized = Some(crate::services::clock::synchronized_since_boot());
+        figures.supply = supply;
         let state = self.nabd_state.borrow().clone();
         health::format_health(&figures, &self.rabbit_name().await, state.as_deref())
     }

@@ -411,7 +411,7 @@ nabz : 1.8.1 (1.9.0 disponible)
 | Mémoire (Memory) | The memory used (total memory minus available memory) out of the total memory. |
 | Carte SD (SD card) | The space used on the SD card out of its size, in GiB as DietPi shows it, and the share used. |
 | Température (Temperature) | The processor temperature. |
-| Alimentation (Power) | "OK", or "tension trop basse" (voltage too low) when the Pi reports it: power supply too weak, cable too long or bad contact. The first cause of unexplained crashes. |
+| Alimentation (Power) | "OK", or "tension trop basse" (voltage too low) when the Pi reports it: power supply too weak, cable too long or bad contact. The first cause of unexplained crashes. A single reading of the sensor would miss a short drop, so the rabbit watches the voltage all the time, and the line says how many drops it has seen, over how long, and how long ago the last one was ("OK maintenant, mais 3 baisses de tension en 5 h 00 (la dernière il y a 2 h 05). Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact": OK now, but 3 voltage drops in 5 h 00, the last one 2 h 05 ago; likely cause…). The count starts again at each reboot of the rabbit or upgrade: `journalctl -k` keeps the earlier drops (the journal is kept from one boot to the next on the nabz image). If the rabbit does not give its count in time, the line says so ("OK pour l'instant (baisses passées inconnues)": OK for now, earlier drops unknown). |
 | Wi-Fi | The quality of the Wi-Fi link. |
 | Heure (Time) | "synchronisée" (synchronized) once the rabbit got the time from the network since it started. Until then, scheduled messages, birthdays and bedtime wait. |
 | Services | "tous actifs" (all running), or the list of the system services that failed. |

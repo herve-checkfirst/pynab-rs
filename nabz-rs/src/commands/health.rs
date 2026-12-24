@@ -9,6 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use nabclient::supply::Supply;
+
 /// Figures of the rabbit; a figure that cannot be read is `None`.
 #[derive(Debug, Default, PartialEq)]
 pub struct Health {
@@ -23,6 +25,9 @@ pub struct Health {
     pub wifi_quality: Option<u32>,
     /// The Pi signals a supply voltage too low (`rpi_volt` sensor of the kernel).
     pub under_voltage: Option<bool>,
+    /// What nabd-rs knows of the supply (filled by the caller, [`ask_supply`]): the drops
+    /// it counted; the sensor alone only covers the last 2 s.
+    pub supply: NabdSupply,
     pub hostname: Option<String>,
     /// The local address the rabbit reaches the network with.
     pub address: Option<IpAddr>,
@@ -43,6 +48,33 @@ pub struct Health {
     pub nabz_version: Option<String>,
     /// A newer version of nabz published (`nabz-upgrade verifier`).
     pub newer_release: Option<String>,
+}
+
+/// What nabd-rs said of the supply.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub enum NabdSupply {
+    /// It does not watch it (pynab's nabd, no sensor), or was not asked.
+    #[default]
+    NotWatched,
+    /// It did not answer: the drops it counted are not known.
+    NoAnswer,
+    /// What it knows.
+    Watched(Supply),
+}
+
+/// Asks nabd-rs (`gestalt`, on a connection of its own, 2 s at most) what it knows of
+/// the supply.
+pub async fn ask_supply(address: &str) -> NabdSupply {
+    let gestalt = serde_json::json!({"type": "gestalt", "request_id": "etat-alimentation"});
+    match nabclient::request(address, &gestalt, Duration::from_secs(2)).await {
+        Ok(answer) => {
+            Supply::of_gestalt(&answer).map_or(NabdSupply::NotWatched, NabdSupply::Watched)
+        }
+        Err(error) => {
+            tracing::debug!("supply asked of nabd-rs: {error:#}");
+            NabdSupply::NoAnswer
+        }
+    }
 }
 
 /// The space of a file system, in bytes, counted as DietPi counts it.
@@ -116,7 +148,8 @@ fn os_name(text: &str) -> Option<String> {
 }
 
 /// Whether the `rpi_volt` sensor of the kernel (raspberrypi-hwmon) signals a supply
-/// voltage too low; `None` off a Raspberry Pi.
+/// voltage too low; `None` off a Raspberry Pi, or for a reading that is neither 0 nor 1
+/// (as nabd-rs reads it).
 fn under_voltage(root: &Path) -> Option<bool> {
     fs::read_dir(root.join("sys/class/hwmon"))
         .ok()?
@@ -126,7 +159,11 @@ fn under_voltage(root: &Path) -> Option<bool> {
             fs::read_to_string(sensor.join("name")).is_ok_and(|name| name.trim() == "rpi_volt")
         })
         .and_then(|sensor| fs::read_to_string(sensor.join("in0_lcrit_alarm")).ok())
-        .map(|alarm| alarm.trim() == "1")
+        .and_then(|alarm| match alarm.trim() {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        })
 }
 
 /// The local address the rabbit reaches the network with. Connecting a UDP socket sends
@@ -273,6 +310,18 @@ pub fn read_health(root: &Path) -> Health {
     }
 }
 
+/// The causes of a supply voltage too low, as the System page gives them.
+const CAUSES: &str = "bloc secteur trop faible, câble trop long ou mauvais contact";
+
+/// A short span (« il y a … », « en … »): minutes under an hour.
+fn span_text(seconds: u64) -> String {
+    match seconds {
+        0..60 => "moins d'une minute".to_owned(),
+        60..3600 => format!("{} min", seconds / 60),
+        _ => duration(seconds),
+    }
+}
+
 fn duration(seconds: u64) -> String {
     let (days, hours, minutes) = (
         seconds / 86_400,
@@ -339,13 +388,38 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
     if let Some(temperature) = health.temperature_c {
         lines.push(format!("Température : {temperature:.0} °C"));
     }
-    match health.under_voltage {
-        Some(false) => lines.push("Alimentation : OK".to_owned()),
-        Some(true) => lines.push(
-            "Alimentation : tension trop basse (bloc secteur trop faible ou mauvais contact)"
-                .to_owned(),
-        ),
-        None => {}
+    // Too low if either reading says so (read a moment apart); ours alone with pynab's
+    // nabd.
+    let low_now = match (health.supply, health.under_voltage) {
+        (NabdSupply::Watched(supply), ours) => Some(supply.low_now || ours == Some(true)),
+        (_, ours) => ours,
+    };
+    match (low_now, health.supply) {
+        (Some(true), _) => lines.push(format!("Alimentation : tension trop basse ({CAUSES})")),
+        (
+            Some(false),
+            NabdSupply::Watched(Supply {
+                drops: drops @ 1..,
+                last_drop_ago_s: Some(ago),
+                watched_for_s,
+                ..
+            }),
+        ) => {
+            let (span, ago) = (span_text(watched_for_s), span_text(ago));
+            let drops = if drops == 1 {
+                format!("1 baisse de tension en {span}, il y a {ago}")
+            } else {
+                format!("{drops} baisses de tension en {span} (la dernière il y a {ago})")
+            };
+            lines.push(format!(
+                "Alimentation : OK maintenant, mais {drops}. Cause probable : {CAUSES}"
+            ));
+        }
+        (Some(false), NabdSupply::NoAnswer) => {
+            lines.push("Alimentation : OK pour l'instant (baisses passées inconnues)".to_owned());
+        }
+        (Some(false), _) => lines.push("Alimentation : OK".to_owned()),
+        (None, _) => {}
     }
     if let Some(quality) = health.wifi_quality {
         lines.push(format!("Wi-Fi : {quality} %"));
@@ -546,6 +620,9 @@ mod tests {
         assert_eq!(under_voltage(root), Some(false));
         write(root, "sys/class/hwmon/hwmon1/in0_lcrit_alarm", "1\n");
         assert_eq!(under_voltage(root), Some(true));
+        // Neither 0 nor 1: not known, as for nabd-rs (never « OK »).
+        write(root, "sys/class/hwmon/hwmon1/in0_lcrit_alarm", "?\n");
+        assert_eq!(under_voltage(root), None);
     }
 
     #[test]
@@ -574,6 +651,122 @@ mod tests {
         assert_eq!(check("installee=1.8.0\n"), None);
         assert_eq!(check("disponible=\netat=nouvelle"), None);
         assert_eq!(check("disponible=1.9.0\netat=autre"), None);
+    }
+
+    #[test]
+    fn drops_of_the_supply() {
+        let line = |under_voltage, supply| {
+            let health = Health {
+                under_voltage,
+                supply,
+                ..Health::default()
+            };
+            format_health(&health, "Nabz", None)
+                .lines()
+                .find(|line| line.starts_with("Alimentation"))
+                .map(str::to_owned)
+        };
+        let watched = |low_now, drops, last_drop_ago_s| {
+            NabdSupply::Watched(Supply {
+                low_now,
+                drops,
+                last_drop_ago_s,
+                watched_for_s: 5 * 3600,
+            })
+        };
+        assert_eq!(
+            line(Some(false), watched(false, 0, None)).as_deref(),
+            Some("Alimentation : OK")
+        );
+        assert_eq!(
+            line(Some(false), watched(false, 3, Some(2 * 3600 + 5 * 60))).as_deref(),
+            Some(
+                "Alimentation : OK maintenant, mais 3 baisses de tension en 5 h 00 (la dernière il y a 2 h 05). Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+            )
+        );
+        assert_eq!(
+            line(Some(false), watched(false, 1, Some(12))).as_deref(),
+            Some(
+                "Alimentation : OK maintenant, mais 1 baisse de tension en 5 h 00, il y a moins d'une minute. Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact"
+            )
+        );
+        let minutes = line(Some(false), watched(false, 2, Some(125))).unwrap_or_default();
+        assert!(minutes.contains("(la dernière il y a 2 min)."), "{minutes}");
+        // Too low if either reading says so, and nabd-rs's tells without ours.
+        let too_low = Some(
+            "Alimentation : tension trop basse (bloc secteur trop faible, câble trop long ou mauvais contact)",
+        );
+        assert_eq!(
+            line(Some(false), watched(true, 1, Some(0))).as_deref(),
+            too_low
+        );
+        assert_eq!(
+            line(Some(true), watched(false, 0, None)).as_deref(),
+            too_low
+        );
+        assert_eq!(
+            line(None, watched(false, 0, None)).as_deref(),
+            Some("Alimentation : OK")
+        );
+        // nabd-rs silent: its drops are not known, which is said.
+        assert_eq!(
+            line(Some(false), NabdSupply::NoAnswer).as_deref(),
+            Some("Alimentation : OK pour l'instant (baisses passées inconnues)")
+        );
+        // Pynab's nabd: our reading alone.
+        assert_eq!(
+            line(Some(false), NabdSupply::NotWatched).as_deref(),
+            Some("Alimentation : OK")
+        );
+        assert_eq!(line(None, NabdSupply::NoAnswer), None);
+    }
+
+    /// What nabd-rs answers decides the line: its supply, no supply (pynab's nabd), no
+    /// answer at all.
+    #[tokio::test]
+    async fn the_supply_asked_of_nabd() -> anyhow::Result<()> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        /// A fake nabd answering one gestalt with `hardware`.
+        async fn nabd(hardware: serde_json::Value) -> anyhow::Result<String> {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let address = listener.local_addr()?.to_string();
+            tokio::spawn(async move {
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let (reader, mut writer) = stream.into_split();
+                let mut lines = BufReader::new(reader).lines();
+                let Ok(Some(line)) = lines.next_line().await else {
+                    return;
+                };
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+                let answer = serde_json::json!({
+                    "type": "response",
+                    "request_id": request["request_id"],
+                    "state": "idle",
+                    "hardware": hardware,
+                });
+                let _ = writer.write_all(format!("{answer}\r\n").as_bytes()).await;
+            });
+            Ok(address)
+        }
+        let supply = Supply {
+            low_now: false,
+            drops: 2,
+            last_drop_ago_s: Some(60),
+            watched_for_s: 600,
+        };
+        let address = nabd(serde_json::json!({"supply": supply.to_json()})).await?;
+        assert_eq!(ask_supply(&address).await, NabdSupply::Watched(supply));
+        let address = nabd(serde_json::json!({"model": "2019"})).await?;
+        assert_eq!(ask_supply(&address).await, NabdSupply::NotWatched);
+        // A port nobody listens on (bound, then freed).
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await?
+            .local_addr()?
+            .to_string();
+        assert_eq!(ask_supply(&free).await, NabdSupply::NoAnswer);
+        Ok(())
     }
 
     #[test]

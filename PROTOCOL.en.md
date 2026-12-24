@@ -420,6 +420,21 @@ after a read, then sends `"removed"`.
 
 Used internally for communication between the website and nabd.
 
+Specific to nabd-rs: on a Raspberry Pi with the kernel's `rpi_volt` sensor, the answer to
+`gestalt` also gives
+`"hardware":{…,"supply":{"low_now":low_now,"drops":drops,"last_drop_ago":last_drop_ago,"watched_for":watched_for}}`:
+whether the voltage is too low right now (`low_now`, `true` or `false`); the number of voltage
+drops seen (`drops`; a drop counts once, however long it lasts, and drops less than about 2 s
+apart count as one); how long ago the last one started, in seconds (`last_drop_ago`, `null` if
+there was none: a duration, not a date, since the Pi has no clock of its own before the network
+sets it); and for how long the supply has been watched, in seconds (`watched_for`: since
+nabd-rs started, or found the sensor). The kernel clears the alarm about every 2 s; nabd-rs
+reads it every second, on a thread of its own, and so misses almost none (only a reading more
+than a second late can). Without a sensor, or while it cannot be read, there is no `"supply"`.
+The count starts again with nabd-rs (an upgrade, a reboot); the kernel journal
+(`journalctl -k`, "Undervoltage detected!") keeps the earlier drops when the journal is kept
+from one boot to the next, as on the nabz image.
+
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 
 Specific to nabd-rs: checking and tuning the microphone, for the "Microphone" page of nabweb-rs

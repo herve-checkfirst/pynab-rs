@@ -386,7 +386,7 @@ nabz : 1.8.1 (1.9.0 disponible)
 | Mémoire | La mémoire utilisée (mémoire totale moins mémoire disponible) sur la mémoire totale. |
 | Carte SD | L'espace utilisé sur la carte SD, sur sa taille, en Go de 1024 Mo comme DietPi, et la part utilisée. |
 | Température | La température du processeur. |
-| Alimentation | « OK », ou « tension trop basse » quand le Pi la signale : bloc secteur trop faible, câble trop long ou mauvais contact. Première cause des plantages inexpliqués. |
+| Alimentation | « OK », ou « tension trop basse » quand le Pi la signale : bloc secteur trop faible, câble trop long ou mauvais contact. Première cause des plantages inexpliqués. Une baisse brève échapperait à une lecture ponctuelle du capteur : le lapin surveille donc la tension en continu, et la ligne dit combien de baisses il a vues, en combien de temps, et depuis combien de temps date la dernière (« OK maintenant, mais 3 baisses de tension en 5 h 00 (la dernière il y a 2 h 05). Cause probable : bloc secteur trop faible, câble trop long ou mauvais contact »). Le compte repart à chaque redémarrage du lapin ou mise à jour : `journalctl -k` garde les baisses précédentes (le journal est gardé d'un démarrage à l'autre sur l'image de nabz). Si le lapin ne donne pas son compte à temps, la ligne le dit (« OK pour l'instant (baisses passées inconnues) »). |
 | Wi-Fi | La qualité de la liaison Wi-Fi. |
 | Heure | « synchronisée » quand le lapin a reçu l'heure du réseau depuis son démarrage. Sinon, les messages programmés, les anniversaires et le coucher attendent. |
 | Services | « tous actifs », ou la liste des services du système en panne. |
