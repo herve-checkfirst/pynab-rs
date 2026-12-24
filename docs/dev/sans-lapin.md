@@ -18,6 +18,7 @@ qui demande un vrai lapin.
 | Les binaires du Pi Zero | `./test-armv6.sh` : sous `qemu-arm -cpu arm1176` | [La batterie](batterie.md) |
 | L'installation, la mise à jour | `paquet/test-paquet.sh` (à blanc), `paquet/test-systemd.sh` (vrai systemd) | [La batterie](batterie.md) |
 | L'image de carte SD | `image/essai-qemu.sh`, sous `qemu-system-arm -M raspi0` (`raspi2b` pour l'image du Zero 2 W) (ci-dessous) | [L'image](image.md) |
+| Un lapin complet, son interface, ses mises à jour | Le lapin émulé : une image sous qemu, avec le réseau (ci-dessous) | [Environnement](environnement.md#un-lapin-émulé) |
 | La Garenne | `./test-garenne.sh` : trois lapins sur un relais Nostr local | [La Garenne](../garenne.md) |
 
 ## nabd-rs sans matériel
@@ -48,11 +49,30 @@ pendant 20 minutes, puis contrôle ce que les démarrages ont laissé (machine-i
 démarrage, identifiant du lapin, nom). Les consoles série vont dans des fichiers à côté de
 l'image. Voir [nabz-rs/image/README.md](../../nabz-rs/image/README.md#les-essais).
 
+Avec `--reseau`, l'image a le réseau (une carte Ethernet USB de qemu) : le premier démarrage
+de DietPi passe l'attente du réseau et va jusqu'au bout (compter 40 minutes ou plus),
+l'interface du lapin est sur `http://127.0.0.1:8081/` et SSH sur le port 2222 pendant
+l'essai, et le journal du lapin est écrit à côté de l'image à la fin :
+
+```sh
+nabz-rs/image/essai-qemu.sh --reseau /un/dossier/nabz-X.Y.Z-….img.xz 60
+```
+
+## Un lapin émulé
+
+La même image, sous qemu avec le réseau, comme un service de l'environnement Docker, qui
+garde sa carte SD d'un lancement à l'autre : son interface, ses réglages, ses chorégraphies,
+ses mises à jour depuis la page Système, comme sur un lapin. Voir
+[Environnement](environnement.md#un-lapin-émulé).
+
 ## Les limites
 
 - **qemu** (`raspi0`, `raspi2b`) n'a **ni Wi-Fi, ni Bluetooth, ni carte TagTagTag** (son, oreilles, NFC,
-  LED) : le premier démarrage de DietPi y attend le réseau, c'est attendu. systemd n'y monte pas
-  la partition de démarrage sur `/boot/firmware` (cause inconnue) : à vérifier sur un lapin.
+  LED) : sans `--reseau`, le premier démarrage de DietPi y attend le réseau, c'est attendu.
+  Sans la carte, `tagtagtag-mixerd` et `nabz-wifi` y redémarrent en boucle. systemd n'y monte
+  pas la partition de démarrage sur `/boot/firmware` (cause inconnue) : à vérifier sur un
+  lapin. Le lapin émulé n'a qu'un processeur ARMv6 : une mise à jour qui recompile les
+  pilotes y prend longtemps, et il répond à peine pendant ce temps.
 - **qemu-arm** (`test-armv6.sh`) ne vérifie que le jeu d'instructions et le démarrage, pas le
   matériel.
 - **L'environnement Docker** n'a ni sudo ni nabz : les actions privilégiées échouent, et une carte

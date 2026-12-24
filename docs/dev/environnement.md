@@ -89,6 +89,39 @@ RUST_LOG=debug docker compose up                  # plus de détails dans les jo
 docker compose exec base psql -U pynab pynab      # la base
 ```
 
+## Un lapin émulé
+
+Une image de carte SD du lapin (une `nabz-….img.xz` publiée avec une version, ou fabriquée :
+voir [L'image](image.md)) sous `qemu-system-arm`, avec le réseau. Ce n'est pas une
+imitation : le noyau, DietPi, nabz et ses services sont ceux de l'image. Le service `lapin`
+n'est lancé qu'avec son profil :
+
+```sh
+NABZ_IMAGE=/un/dossier/nabz-X.Y.Z-….img.xz docker compose --profile lapin up lapin
+# puis http://localhost:8081/ ; SSH : ssh -p 2222 root@127.0.0.1
+docker compose --profile lapin stop lapin        # l'éteindre (sa carte SD est gardée)
+docker volume rm nabz-dev_lapin                  # effacer sa carte, pour repartir de l'image
+```
+
+- **Le premier lancement** décompresse l'image dans le volume `lapin`, puis le lapin fait
+  son premier démarrage, comme une carte neuve : nabz, puis l'installation de DietPi, qui
+  télécharge ses paquets (compter 25 à 40 minutes). La page Système le dit tant qu'il
+  s'installe. Les lancements suivants repartent de la même carte.
+- **Sa console série** est le journal du service : `docker compose logs -f lapin`. Après
+  quelques secondes, DietPi n'y laisse plus passer que les erreurs graves du noyau : le
+  reste est dans le journal du lapin (`journalctl`, en SSH).
+- **Ce qu'il n'a pas** : ni Wi-Fi, ni Bluetooth, ni carte TagTagTag (son, oreilles, LED,
+  lecteur NFC) : nabd-rs le dit dans son journal, `tagtagtag-mixerd` et `nabz-wifi`
+  redémarrent en boucle. Un seul processeur ARMv6 émulé : une mise à jour qui recompile les
+  pilotes y prend longtemps. C'est le cas, pour l'instant, d'une mise à jour vers la 1.10.1
+  depuis une image plus ancienne (la 1.5.0, dernière image ARMv6 publiée) : sa dernière étape
+  recompile les pilotes de la carte, et le lapin ne répond presque plus pendant ce temps. Une
+  prochaine image contiendra tous les pilotes déjà installés.
+- **Le conteneur** est construit une fois (`../image/qemu-lapin.Dockerfile`, image
+  `nabz-dev-lapin`) : la même image Debian que `image/essai-qemu.sh`, avec qemu installé.
+  La préparation de la carte (arbre des périphériques, réseau USB) est celle de
+  `image/qemu-lapin.sh`, commune avec `essai-qemu.sh --reseau`.
+
 ## Les images
 
 Toutes les images sont épinglées par empreinte dans `nabz-rs/epingles.sh`, le fichier que lisent

@@ -7,6 +7,8 @@
 #   docker compose run --rm cargo          les binaires ARMv6, comme ../build.sh
 #   docker compose run --rm cargo test --workspace --locked --target x86_64-unknown-linux-gnu
 #   docker compose run --rm tests          les tests qui demandent PostgreSQL
+#   NABZ_IMAGE=/chemin/nabz-….img.xz docker compose --profile lapin up lapin
+#                                          un lapin émulé (qemu), sur http://localhost:8081/
 #   docker compose down -v                 tout arrêter, et effacer la base et les données
 #
 # Les conteneurs tournent sous NABZ_UID:NABZ_GID (défaut 1000:1000), le propriétaire attendu
@@ -203,6 +205,39 @@ services:
       - ../nabweb-rs/nginx-site.conf:/site.conf:ro
       - ../nabweb-rs/static:/opt/nabz/share/nabweb/static:ro
 
+  # ---- Le lapin émulé : seulement avec --profile lapin.
+
+  # Une image de carte SD du lapin (NABZ_IMAGE, une nabz-….img.xz) sous qemu-system-arm, avec le
+  # réseau : la même préparation que ../image/essai-qemu.sh --reseau (../image/qemu-lapin.sh).
+  # Sa carte SD est gardée dans le volume lapin : le premier démarrage, long (40 minutes ou
+  # plus), n'est fait qu'une fois ; down -v l'efface, et le lapin repart de l'image. Sa console
+  # série est le journal du service (docker compose logs -f lapin). Ni Wi-Fi, ni Bluetooth, ni
+  # carte TagTagTag : voir docs/dev/sans-lapin.md.
+  lapin:
+    profiles: [lapin]
+    # L'image d'essai-qemu.sh, avec qemu déjà installé (../image/qemu-lapin.Dockerfile).
+    build:
+      context: ../image
+      dockerfile: qemu-lapin.Dockerfile
+      args:
+        IMAGE_DOCKER: ${IMAGE_DOCKER:?lancer docker compose dans nabz-rs/dev, où .env est un lien vers ../epingles.sh}
+    entrypoint: [bash, -euc]
+    command:
+      - >-
+        [ -s /lapin.img.xz ] || { echo "NABZ_IMAGE : le chemin d'une image nabz-….img.xz" >&2; exit 2; };
+        . /image/qemu-lapin.sh;
+        qemu_preparer /lapin.img.xz /lapin/sd.img /lapin 1;
+        exec qemu-system-arm "$${qemu_args[@]}" -serial stdio -serial null
+    volumes:
+      # /dev/null sans NABZ_IMAGE : le service le dit, et s'arrête.
+      - ${NABZ_IMAGE:-/dev/null}:/lapin.img.xz:ro
+      - ../image:/image:ro
+      - lapin:/lapin
+    ports:
+      # L'interface et SSH du lapin, sur la machine seulement.
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:2222:2222"
+
 volumes:
   # Le même volume que build.sh.
   nabz-cargo:
@@ -211,4 +246,5 @@ volumes:
   base:
   donnees:
   etat:
+  lapin:
   postgresql:

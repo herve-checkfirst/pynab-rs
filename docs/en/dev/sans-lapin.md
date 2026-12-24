@@ -18,6 +18,7 @@ and what needs a real rabbit.
 | The Pi Zero binaries | `./test-armv6.sh`: under `qemu-arm -cpu arm1176` | [The battery](batterie.md) |
 | Installation, upgrade | `paquet/test-paquet.sh` (dry run), `paquet/test-systemd.sh` (real systemd) | [The battery](batterie.md) |
 | The SD card image | `image/essai-qemu.sh`, under `qemu-system-arm -M raspi0` (`raspi2b` for the Zero 2 W image) (below) | [The image](image.md) |
+| A whole rabbit, its interface, its updates | The emulated rabbit: an image under qemu, with the network (below) | [Environment](environnement.md#an-emulated-rabbit) |
 | The Warren | `./test-garenne.sh`: three rabbits on a local Nostr relay | [The Warren](../garenne.md) |
 
 ## nabd-rs without hardware
@@ -48,11 +49,30 @@ container, for 20 minutes, then checks what the boots left (machine-id, first bo
 identifier, name). The serial consoles go into files next to the image. See
 [nabz-rs/image/README.en.md](../../../nabz-rs/image/README.en.md#the-tests).
 
+With `--reseau`, the image has the network (a qemu USB Ethernet card): DietPi's first boot
+gets past the network wait and goes to the end (count 40 minutes or more), the rabbit's
+interface is on `http://127.0.0.1:8081/` and SSH on port 2222 during the test, and the
+rabbit's journal is written next to the image at the end:
+
+```sh
+nabz-rs/image/essai-qemu.sh --reseau /a/folder/nabz-X.Y.Z-….img.xz 60
+```
+
+## An emulated rabbit
+
+The same image, under qemu with the network, as a service of the Docker environment, which
+keeps its SD card from one start to the next: its interface, its settings, its
+choreographies, its updates from the System page, as on a rabbit. See
+[Environment](environnement.md#an-emulated-rabbit).
+
 ## The limits
 
 - **qemu** (`raspi0`, `raspi2b`) has **no Wi-Fi, no Bluetooth, no TagTagTag board** (sound, ears, NFC,
-  LEDs): DietPi's first boot waits for the network there, as expected. systemd does not mount the
-  boot partition on `/boot/firmware` there (cause unknown): to check on a rabbit.
+  LEDs): without `--reseau`, DietPi's first boot waits for the network there, as expected.
+  Without the board, `tagtagtag-mixerd` and `nabz-wifi` restart in a loop there. systemd does
+  not mount the boot partition on `/boot/firmware` there (cause unknown): to check on a
+  rabbit. The emulated rabbit has a single ARMv6 processor: an update that rebuilds the
+  drivers takes long there, and it barely answers meanwhile.
 - **qemu-arm** (`test-armv6.sh`) only checks the instruction set and the startup, not the
   hardware.
 - **The Docker environment** has neither sudo nor nabz: privileged actions fail, and a saved

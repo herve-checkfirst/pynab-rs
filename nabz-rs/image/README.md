@@ -356,6 +356,17 @@ du lapin (`wifi.json`) et le nom `nabaztag-<nnn>` dans `dietpi.txt`. Sans Wi-Fi 
 TagTagTag dans qemu, la suite du premier démarrage de DietPi attend le réseau
 (`nabz-attente-reseau`) : c'est attendu.
 
+Avec `--reseau`, une carte Ethernet USB de qemu (`usb-net`) donne le réseau à l'image : la
+surcouche `dwc2` de la carte est appliquée à l'arbre des périphériques (le pilote USB de
+Linux, que qemu émule ; avec `dwc_otg`, celui des Raspberry Pi, le démarrage reste bloqué à
+la détection de la carte réseau), NetworkManager la prend seul (`usb0`, DHCP de qemu), et le
+premier démarrage de DietPi va jusqu'au bout. L'interface et SSH sont redirigés vers
+`127.0.0.1:8081` et `127.0.0.1:2222` pendant l'essai ; à la fin, le journal du lapin est lu
+sur la copie (`IMAGE.journal.txt`), et un contrôle de plus vérifie que l'attente du réseau a
+été levée. La préparation (machine, arbre des périphériques, ligne de commande du noyau, réseau)
+est dans [qemu-lapin.sh](qemu-lapin.sh), commune avec le lapin émulé de `dev/compose.yaml`
+([environnement](../../docs/dev/environnement.md#un-lapin-émulé)).
+
 La machine émulée suit le noyau de la partition de démarrage : `kernel.img` (`zero`), `-M
 raspi0` et l'arbre du Zero W ; `kernel7.img` (`zero2`), `-M raspi2b` (Cortex-A7, 1 Go) et
 l'arbre du Pi 2 B (`bcm2709-rpi-2-b.dtb`). qemu n'émule pas le Zero 2 W (son BCM2837 n'existe
@@ -364,8 +375,9 @@ l'image, seul l'arbre des périphériques est celui d'une autre carte.
 
 Limite connue de qemu : systemd n'y monte pas la partition de démarrage sur `/boot/firmware`
 (le `fstab` désigne pourtant le bon volume, et `dietpi-fs_partition_resize` arrive à la monter
-lui-même), et DietPi garde son journal en mémoire, perdu à l'arrêt de qemu : la cause n'est
-pas connue. Sous `raspi2b` (essai du 2026-12-13, journal de systemd lu sur la copie), le
+lui-même) : la cause n'est pas connue. Sous `raspi0` (essai du 2026-12-24, image 1.5.0,
+`--reseau`), le journal du lapin se lit sur la copie après l'arrêt de qemu, et les services
+de nabz démarrent : l'interface répond. Sous `raspi2b` (essai du 2026-12-13, journal de systemd lu sur la copie), le
 périphérique de la partition de démarrage n'apparaît pas (`dev-disk-by-uuid-….device`,
 délai dépassé) : `local-fs.target` échoue et systemd passe en mode de secours, juste après
 `nabz-premier-demarrage`. Les services de nabz n'y démarrent donc pas ; les contrôles
@@ -373,6 +385,7 @@ d'`essai-qemu.sh` portent sur ce qui se fait avant. Sur un vrai lapin, vérifier
 
 ```sh
 nabz-rs/image/essai-qemu.sh /un/dossier/nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz 20
+nabz-rs/image/essai-qemu.sh --reseau /un/dossier/nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz 60
 ```
 
 ## La recette sur un vrai lapin
