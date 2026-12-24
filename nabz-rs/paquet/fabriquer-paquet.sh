@@ -126,6 +126,9 @@ cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
 # ifupdown-pre sans le « udevadm settle » forcé par DietPi (voir le fichier).
 mkdir -p "$p/systemd/ifupdown-pre.service.d"
 cp "$ici/ifupdown-pre-nabz.conf" "$p/systemd/ifupdown-pre.service.d/zz-nabz.conf"
+# Le chien de garde matériel, réarmé régulièrement par systemd (voir le fichier).
+mkdir -p "$p/systemd/system.conf.d"
+cp "$ici/chien-de-garde-nabz.conf" "$p/systemd/system.conf.d/nabz-chien-de-garde.conf"
 # dpkg-db-backup et logrotate : pas de rattrapage pendant le démarrage (voir le fichier).
 for minuteur in dpkg-db-backup.timer logrotate.timer; do
   mkdir -p "$p/systemd/$minuteur.d"

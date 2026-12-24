@@ -360,6 +360,16 @@ The interface's volume goes through `/usr/local/sbin/nabz-volume`, installed if 
 `speaker-base` of `/var/lib/tagtagtag-sound/mixer.conf`, kept after a reboot). A rabbit that
 already has its own keeps it.
 
+The installation also hands the Raspberry Pi's watchdog to systemd
+(`/etc/systemd/system.conf.d/nabz-chien-de-garde.conf`). The watchdog is a hardware timer that
+reboots the Pi when the system stops answering: if the system freezes so badly that systemd
+itself no longer answers, the rabbit reboots on its own after one minute, instead of staying
+silent until someone unplugs it. It does not cover a service that hangs while the system runs
+(nabd-rs, nabz): systemd only restarts a service that stops. The watchdog takes effect as soon
+as it is installed. A nabz upgrade puts this file back: to turn the watchdog off for good,
+create `/etc/systemd/system.conf.d/zz-sans-chien-de-garde.conf` (read after the nabz one) with
+the two lines `[Manager]` and `RuntimeWatchdogSec=0`, then run `sudo systemctl daemon-reload`.
+
 Later updates go through the Upgrade section of the System page: see [Upgrades](mise-a-jour.md).
 
 ## Moving a rabbit from pynab to nabz

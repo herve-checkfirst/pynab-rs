@@ -27,7 +27,8 @@
 # (bcm2835_power_probe) et le démarrage s'arrête là.
 #
 # Limites de l'émulation (raspi0 comme raspi2b) : ni Wi-Fi, ni Bluetooth, ni la carte TagTagTag (son, oreilles,
-# NFC, LED). Ce qui s'y voit : le noyau, systemd, le premier démarrage de DietPi et de nabz, les
+# NFC, LED), ni le chien de garde (coupé sur la ligne de commande du noyau, voir plus bas).
+# Ce qui s'y voit : le noyau, systemd, le premier démarrage de DietPi et de nabz, les
 # services qui n'ont pas besoin du matériel. Le premier démarrage de DietPi attend le réseau :
 # il reste bloqué là. À la fin, la liste de ce que les démarrages ont laissé sur la partition
 # racine (marque du premier démarrage de nabz, clés générées, étape de DietPi), puis les
@@ -85,6 +86,10 @@ fdtput -t s "$t/$dtb" /soc/watchdog@7e100000 reg-names pm
 # La console série de qemu, avec la progression de systemd dessus.
 ligne="$(cat "$t/cmdline.txt") console=ttyAMA0,115200 earlycon=pl011,$uart"
 ligne="$ligne systemd.show_status=1"
+# Le chien de garde de nabz (paquet/chien-de-garde-nabz.conf) est coupé en émulation :
+# qemu émule le minuteur du BCM2835, et cette émulation, bien plus lente que le Pi, pourrait
+# laisser passer la minute sans que systemd le réarme, soit un faux redémarrage (un essai de moins).
+ligne="$ligne systemd.watchdog_sec=0"
 for essai in 1 2 3; do
   echo "== démarrage $essai (au plus $MINUTES min)"
   timeout --foreground "${MINUTES}m" qemu-system-arm -M "$machine" -m "$memoire" -no-reboot \

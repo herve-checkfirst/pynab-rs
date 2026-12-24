@@ -368,6 +368,17 @@ manque (`nabz-rs/paquet/nabz-volume`) : il règle le haut-parleur par tagtagtag-
 `speaker-base` de `/var/lib/tagtagtag-sound/mixer.conf`, gardée après un redémarrage). Un lapin
 qui a déjà le sien le garde.
 
+L'installation confie aussi le chien de garde du Raspberry Pi à systemd
+(`/etc/systemd/system.conf.d/nabz-chien-de-garde.conf`). Le chien de garde est un minuteur
+matériel qui redémarre le Pi si le système ne répond plus : si le système se fige au point que
+systemd lui-même ne répond plus, le lapin redémarre de lui-même au bout d'une minute, au lieu de
+rester muet jusqu'à ce qu'on le débranche. Il ne couvre pas un service bloqué alors que le
+système tourne (nabd-rs, nabz) : systemd ne relance qu'un service qui s'arrête. Le chien de garde
+entre en service dès l'installation. Une mise à jour de nabz repose ce fichier : pour le couper
+durablement, créer `/etc/systemd/system.conf.d/zz-sans-chien-de-garde.conf` (lu après celui de
+nabz) avec les deux lignes `[Manager]` et `RuntimeWatchdogSec=0`, puis lancer
+`sudo systemctl daemon-reload`.
+
 Les mises à jour suivantes passent par la section Mise à jour de la page Système : voir
 [Mises à jour](mise-a-jour.md).
 
