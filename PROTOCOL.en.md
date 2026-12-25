@@ -27,6 +27,7 @@
 - [`mic_test`, `mic_apply` and `mic_restore` packets](#mic_test-mic_apply-and-mic_restore-packets)
 - [`song_signature` packets](#song_signature-packets)
 - [`tone` packets](#tone-packets)
+- [`sim` packets](#sim-packets)
 
 ## Introduction
 
@@ -438,10 +439,11 @@ from one boot to the next, as on the nabz image.
 Also specific to nabd-rs: `"hardware":{…,"simulated":simulated}`, `true` if nabd-rs runs on the
 simulated hardware of a machine without the rabbit's board (Docker, qemu), requested with
 `nabd-rs run --simulated` or `NABD_SIMULATED=1`, and `false` otherwise. The simulated rabbit is a
-`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, no button or tag reader
-(`"rfid":false`), whose ears are a model that takes the commands and moves like the real ones
-(`"ok (position=0)"` at first; no hand moves them yet), and which `shutdown` neither halts nor
-reboots. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
+`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, no tag reader
+(`"rfid":false`), whose button and ears are models: the button is read like the real one, the ears
+take the commands and move like the real ones (`"ok (position=0)"` at first), and the
+[`sim`](#sim-packets) packets are the hand that touches them. `shutdown` neither halts nor reboots
+it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
 overlay in the device tree, applied by the firmware even when a driver is missing), the
 simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
 `"simulated":false`.
@@ -573,3 +575,55 @@ Answers:
 
 The error class is `"MalformedPacket"` (a value missing, not whole or outside −6 to 6) or
 `"ToneError"` (the file could not be written: nothing is changed).
+
+## `sim` packets
+
+Specific to nabd-rs: a hand on the simulated rabbit (`nabd-rs run --simulated`, see the `gestalt`
+packet), to try it without a rabbit. What the hand does takes the same path as on a real rabbit:
+the services get the same `button_event`, `ears_event` and `ear_event`.
+
+Senders: services, tools (`nabzctl sim`)
+
+- `{"type":"sim","request_id":request_id,"button":button}`
+
+`button` is `"down"` (the button pressed, until `"up"`), `"up"` (released) or `"click"` (pressed
+then released). The simulated button is read every 5 ms, like the real one, and its gestures
+(`"click"`, `"double_click"`, `"hold"`, `"click_and_hold"`, the triple click) come from the same
+state machine, with the same delays. The answer comes once each change has lasted, at least
+100 ms pressed and 20 ms released, so that two `"click"` in a row on a
+connection make a double click, three a triple click, and `"down"` followed by `"up"` more than
+2 s later a `"hold"`, sent once the 2 s have passed. The button is the same for all connections:
+the last change wins.
+
+The triple click shuts the rabbit down, as on a real one: the simulated rabbit, which `shutdown`
+does not halt, then runs no more commands but nabd-rs still answers packets; restart nabd-rs.
+
+- `{"type":"sim","request_id":request_id,"ear":ear,"position":position}`
+
+The ear `ear` (`"left"` or `"right"`) turned by hand to `position` (0 to 16). As with the real
+driver, its position becomes unknown (`"ok (position unknown)"` in `gestalt`). In interactive
+mode, the service gets `ear_event` and nabd-rs does not look for the position. Otherwise nabd-rs,
+0.5 s later, looks for it: the ear turns forward until it passes the gap of the encoder (the space
+between holes 13 and 14, as wide as 4 holes), where the position is known again, then back to its
+position, a turn at most (about 4 s). nabd-rs keeps the positions found and sends them to the
+services in an `ears_event`, unless the rabbit is asleep: it then looks for them and keeps them
+without sending anything.
+
+A move of the ear to a position (the driver's `go`: `ears` packet, choreographies that go to a
+position) from an unknown position also starts with this search, in its direction: forward, as
+above; backward, the ear turns backward until it passes the gap, from 14 to 13. It then goes to
+the position asked the same way if that is 9 holes away at most, the other way otherwise. A move
+by a number of holes (the driver's `move`) keeps the position unknown. The driver sees no hand
+while the ear turns: the hand waits for the end of the move under way, and the answer comes
+after.
+
+Answers:
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+The error class is `"NotSimulated"` on a rabbit that is not simulated (it refuses every `sim`
+packet), `"ButtonUnavailable"` for a `button` packet if the simulated button could not start
+(nabd-rs logged it as an error; the ears can still be used), or `"MalformedPacket"`: neither
+`"button"` nor `"ear"`, or both, a button other than `"down"`, `"up"` or `"click"`, an ear other
+than `"left"` or `"right"`, a position missing, not whole or outside 0 to 16.

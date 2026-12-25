@@ -27,6 +27,7 @@
 - [Paquets `mic_test`, `mic_apply` et `mic_restore`](#paquets-mic_test-mic_apply-et-mic_restore)
 - [Paquets `song_signature`](#paquets-song_signature)
 - [Paquets `tone`](#paquets-tone)
+- [Paquets `sim`](#paquets-sim)
 
 ## Introduction
 
@@ -440,9 +441,10 @@ gardé d'un démarrage à l'autre, comme sur l'image de nabz.
 Propre à nabd-rs aussi : `"hardware":{…,"simulated":simulated}`, `true` si nabd-rs tourne sur
 le matériel simulé d'une machine sans la carte (Docker, qemu), demandé par `nabd-rs run
 --simulated` ou `NABD_SIMULATED=1`, et `false` sinon. Le lapin simulé est un `"2022_NFC"` sans
-micro (`"sound_input":false`) ni `"supply"`, sans bouton ni lecteur de tags (`"rfid":false`), dont
-les oreilles sont un modèle qui prend les commandes et bouge comme les vraies (`"ok (position=0)"`
-au départ ; aucune main ne les bouge encore), et que `shutdown` n'éteint ni ne redémarre. Sur un
+micro (`"sound_input":false`) ni `"supply"`, sans lecteur de tags (`"rfid":false`), dont le
+bouton et les oreilles sont des modèles : le bouton est lu comme le vrai, les oreilles prennent les
+commandes et bougent comme les vraies (`"ok (position=0)"` au départ), et les paquets
+[`sim`](#paquets-sim) font la main qui les touche. `shutdown` ne l'éteint ni ne le redémarre. Sur un
 vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou overlay du lapin dans
 le device tree, posé par le firmware même si un pilote manque), la simulation est refusée :
 nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
@@ -577,3 +579,57 @@ Réponses :
 
 La classe d'erreur est `"MalformedPacket"` (une valeur absente, pas entière ou hors de −6 à 6) ou
 `"ToneError"` (le fichier n'a pas pu être écrit : rien n'est changé).
+
+## Paquets `sim`
+
+Propres à nabd-rs : une main sur le lapin simulé (`nabd-rs run --simulated`, voir le paquet
+`gestalt`), pour l'essayer sans lapin. Ce que la main fait passe par le même chemin que sur un
+vrai lapin : les services reçoivent les mêmes `button_event`, `ears_event` et `ear_event`.
+
+Émetteurs: services, outils (`nabzctl sim`)
+
+- `{"type":"sim","request_id":request_id,"button":button}`
+
+`button` vaut `"down"` (le bouton appuyé, jusqu'à `"up"`), `"up"` (relâché) ou `"click"` (appuyé
+puis relâché). Le bouton simulé est lu toutes les 5 ms, comme le vrai, et ses gestes (`"click"`,
+`"double_click"`, `"hold"`, `"click_and_hold"`, le triple clic) viennent du même automate, aux
+mêmes délais. La réponse vient une fois chaque changement tenu, au moins 100 ms appuyé et
+20 ms relâché, si bien que deux `"click"` de suite sur une connexion font un
+double clic, trois un triple clic, et `"down"` suivi de `"up"` plus de 2 s après un `"hold"`,
+envoyé dès les 2 s passées. Le bouton est le même pour toutes les connexions : le dernier
+changement l'emporte.
+
+Le triple clic éteint le lapin, comme sur un vrai : le lapin simulé, que `shutdown` n'éteint pas,
+n'exécute alors plus aucune commande mais nabd-rs répond encore aux paquets ; il faut relancer
+nabd-rs.
+
+- `{"type":"sim","request_id":request_id,"ear":ear,"position":position}`
+
+L'oreille `ear` (`"left"` ou `"right"`) tournée à la main jusqu'à `position` (0 à 16). Comme
+avec le vrai pilote, sa position devient inconnue (`"ok (position unknown)"` dans `gestalt`). En
+mode interactif, le service reçoit `ear_event` et nabd-rs ne cherche pas la position. Sinon
+nabd-rs, 0,5 s plus tard, la cherche : l'oreille tourne en avant jusqu'à passer le grand trou du
+codeur (l'espace entre les trous 13 et 14, large comme 4 trous), où la position redevient
+connue, puis revient à sa position, d'un tour au plus (4 s environ). nabd-rs garde les positions
+trouvées et les envoie aux services dans un `ears_event`, sauf si le lapin dort : il les cherche
+et les garde alors sans rien envoyer.
+
+Un déplacement de l'oreille vers une position (`go` du pilote : paquet `ears`, chorégraphies qui
+vont à une position) depuis une position inconnue commence lui aussi par cette recherche, dans
+son sens : en avant, comme ci-dessus ; en arrière, l'oreille tourne en arrière jusqu'à passer le
+grand trou, de 14 à 13. Elle va ensuite à la position demandée dans le même sens si celle-ci est
+à 9 trous au plus, dans l'autre sinon. Un déplacement d'un nombre de trous (`move` du pilote)
+laisse la position inconnue. Le pilote ne voit pas de main pendant que l'oreille tourne : la main
+attend la fin du mouvement en cours, et la réponse vient après.
+
+Réponses :
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":class,"message":message}`
+
+La classe d'erreur est `"NotSimulated"` sur un lapin qui n'est pas simulé (il refuse tout paquet
+`sim`), `"ButtonUnavailable"` pour un paquet `button` si le bouton simulé n'a pas pu démarrer
+(nabd-rs l'a noté en erreur dans son journal ; les oreilles restent utilisables), ou
+`"MalformedPacket"` : ni `"button"` ni `"ear"`, ou les deux, un bouton autre que `"down"`,
+`"up"` ou `"click"`, une oreille autre que `"left"` ou `"right"`, une position absente, pas
+entière ou hors de 0 à 16.

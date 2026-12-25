@@ -51,6 +51,13 @@ Through SSH straight to the rabbit (`ssh root@rabbit nabzctl …`), Dropbear doe
 
 New: `nabzctl volume [LEVEL]` reads or sets the volume of the speaker, as the Rabbit page does.
 
+New too, for a simulated rabbit (`nabd-rs run --simulated`, refused by a real rabbit):
+`nabzctl sim button ACTION…` presses the button (`down`), releases it (`up`) or clicks it
+(`click`), one action after the other (`click click` is a double click); `nabzctl sim ear
+left|right POSITION` turns an ear by hand (0 to 16), the rabbit then looking for its position.
+What the services get shows in `nabzctl monitor` (`sim` packets of
+[PROTOCOL.en.md](../../PROTOCOL.en.md#sim-packets)).
+
 Deliberately without equivalent:
 
 - `pynab -public` (opening port 10543 to the network): the protocol of nabd has no

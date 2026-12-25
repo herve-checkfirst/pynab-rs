@@ -39,7 +39,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::hw::{Hardware, Model, ears, leds};
+use crate::hw::{Hardware, Model, button, ears, leds};
 use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
 use crate::nfc;
@@ -355,6 +355,46 @@ impl RfidWrite {
             data,
             timeout,
         })
+    }
+}
+
+/// What a `sim` packet does: a hand on the simulated rabbit.
+#[derive(Debug, PartialEq)]
+enum Hand {
+    /// The button pressed ("down", true) or released ("up").
+    Button(bool),
+    /// The button pressed, then released.
+    Click,
+    /// An ear moved by hand to a position.
+    Ear(usize, u8),
+}
+
+impl Hand {
+    /// Err: the message of the MalformedPacket answer.
+    fn parse(packet: &Packet) -> Result<Hand, &'static str> {
+        match (packet.get("button"), packet.get("ear")) {
+            (Some(button), None) => match button.as_str() {
+                Some("down") => Ok(Hand::Button(true)),
+                Some("up") => Ok(Hand::Button(false)),
+                Some("click") => Ok(Hand::Click),
+                _ => Err("Invalid button slot, expected down, up or click"),
+            },
+            (None, Some(ear)) => {
+                let ear = match ear.as_str() {
+                    Some("left") => ears::LEFT,
+                    Some("right") => ears::RIGHT,
+                    _ => return Err("Invalid ear slot, expected left or right"),
+                };
+                let position = packet
+                    .get("position")
+                    .and_then(Value::as_u64)
+                    .and_then(|position| u8::try_from(position).ok())
+                    .filter(|position| *position <= ears::MAX_POSITION)
+                    .ok_or("Invalid position slot, expected an int from 0 to 16")?;
+                Ok(Hand::Ear(ear, position))
+            }
+            _ => Err("sim packet with exactly one of the button and ear slots expected"),
+        }
     }
 }
 
@@ -952,6 +992,7 @@ impl Nabd {
             }
             "mode" => self.process_mode(packet, connection).await,
             "gestalt" => self.process_gestalt(&packet, connection).await,
+            "sim" => self.process_sim(&packet, connection).await,
             "config-update" => self.process_config_update(&packet, connection).await,
             "test" => {
                 if !packet.contains_key("test") {
@@ -1328,6 +1369,53 @@ impl Nabd {
             ("uptime".to_owned(), json!(self.started.elapsed().as_secs())),
         ]);
         self.respond(Some(packet), response, connection);
+    }
+
+    /// A hand on the simulated rabbit, answered once it is done: clicks in
+    /// a row on a connection make a double or triple click. Refused on a
+    /// real rabbit.
+    async fn process_sim(&self, packet: &Packet, connection: ConnectionId) {
+        let answer = if self.model.simulated {
+            self.sim(packet).await
+        } else {
+            error(
+                "NotSimulated",
+                "sim packet on a rabbit that is not simulated",
+            )
+        };
+        self.respond(Some(packet), answer, connection);
+    }
+
+    /// The answer to a `sim` packet on the simulated rabbit.
+    async fn sim(&self, packet: &Packet) -> Packet {
+        match Hand::parse(packet) {
+            Ok(Hand::Button(pressed)) => self.press(&[pressed]).await,
+            Ok(Hand::Click) => self.press(&[true, false]).await,
+            Ok(Hand::Ear(ear, position)) => {
+                self.hw.ears.move_by_hand(ear, position).await;
+                status("ok")
+            }
+            Err(message) => malformed(message),
+        }
+    }
+
+    /// Presses (true) or releases the simulated button, one change after
+    /// the other, each for [`button::SIM_PRESS`] or [`button::SIM_RELEASE`]:
+    /// its gestures come from its reading, as on a real rabbit.
+    async fn press(&self, changes: &[bool]) -> Packet {
+        let Some(button) = &self.hw.button else {
+            return error("ButtonUnavailable", "the simulated button did not start");
+        };
+        for &pressed in changes {
+            button.store(pressed, Ordering::SeqCst);
+            let lasts = if pressed {
+                button::SIM_PRESS
+            } else {
+                button::SIM_RELEASE
+            };
+            tokio::time::sleep(lasts).await;
+        }
+        status("ok")
     }
 
     async fn process_config_update(self: &Arc<Self>, packet: &Packet, connection: ConnectionId) {
@@ -3041,6 +3129,168 @@ mod tests {
         let nabd = Nabd::new(Hardware::for_tests(base.path()), None, model, None, micro);
         assert_eq!(nabd.network_interface, None);
         Ok(())
+    }
+
+    /// A daemon on the simulated hardware, its button and ears wired to it
+    /// as in main.rs.
+    async fn simulated_daemon() -> Result<Daemon> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let crate::hw::Opened {
+            hw,
+            model,
+            mut button_events,
+            mut ears_moved,
+            ..
+        } = Hardware::simulated();
+        let daemon = Daemon::start_on(hw, model, None, micro, base).await?;
+        let nabd = Arc::clone(&daemon.nabd);
+        tokio::spawn(async move {
+            while let Some(event) = button_events.recv().await {
+                nabd.button_event(event);
+            }
+        });
+        let nabd = Arc::clone(&daemon.nabd);
+        tokio::spawn(async move {
+            while let Some(ear) = ears_moved.recv().await {
+                nabd.ear_moved(ear);
+            }
+        });
+        Ok(daemon)
+    }
+
+    /// The `sim` packet: refused on a rabbit, checked, then the button's
+    /// gestures come from its reading (two clicks in a row: a double
+    /// click), and an ear moved by hand is detected again.
+    #[tokio::test]
+    async fn hands_on_the_simulated_rabbit() -> Result<()> {
+        let click = json!({"type": "sim", "request_id": "c", "button": "click"});
+        let daemon = Daemon::start().await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &click, PATIENCE).await?;
+        assert_eq!(answer["class"], "NotSimulated", "{answer}");
+
+        let daemon = simulated_daemon().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "mode", "mode": "idle", "events": ["button", "ears"], "request_id": "idle"}))
+            .await?;
+        service.response("idle").await?;
+        service
+            .send(json!({"type": "sim", "request_id": "bad", "ear": "left", "position": 17}))
+            .await?;
+        assert_eq!(service.response("bad").await?["class"], "MalformedPacket");
+        service.send(click.clone()).await?;
+        service.send(click).await?;
+        assert_eq!(
+            button_until(&mut service, "double_click", 2).await?,
+            ["down", "up", "down", "up", "double_click"]
+        );
+        // Down, then up once the hold came, 2 s later.
+        service
+            .send(json!({"type": "sim", "request_id": "d", "button": "down"}))
+            .await?;
+        assert_eq!(
+            button_until(&mut service, "hold", 1).await?,
+            ["down", "hold"]
+        );
+        service
+            .send(json!({"type": "sim", "request_id": "u", "button": "up"}))
+            .await?;
+        assert_eq!(button_until(&mut service, "up", 1).await?, ["up"]);
+
+        // From 13, a detection is quick: the gap, and back.
+        service
+            .send(json!({"type": "sim", "request_id": "e", "ear": "left", "position": 13}))
+            .await?;
+        assert_eq!(service.response("e").await?["status"], "ok");
+        service
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        let answer = service.response("g").await?;
+        assert_eq!(
+            answer["hardware"]["left_ear_status"], "ok (position unknown)",
+            "{answer}"
+        );
+        let event = service
+            .wait_for(|packet| packet["type"] == "ears_event")
+            .await?;
+        assert_eq!((&event["left"], &event["right"]), (&json!(13), &json!(0)));
+        Ok(())
+    }
+
+    /// The button events a service gets, in order, until `last` and
+    /// `answers` answers, all "ok" (the answers and the events, which
+    /// come from the reading thread, are not ordered between them).
+    async fn button_until(service: &mut Service, last: &str, answers: usize) -> Result<Vec<Value>> {
+        let mut events = Vec::new();
+        let mut statuses = Vec::new();
+        while events.last() != Some(&json!(last)) || statuses.len() < answers {
+            let packet = service
+                .wait_for(|packet| packet["type"] == "button_event" || packet["type"] == "response")
+                .await?;
+            if packet["type"] == "response" {
+                statuses.push(packet["status"].clone());
+            } else {
+                events.push(packet["event"].clone());
+            }
+        }
+        assert_eq!(statuses, vec![json!("ok"); answers]);
+        Ok(events)
+    }
+
+    /// Without its button (its thread did not start), the simulated rabbit
+    /// answers `sim button` packets with an error, and still takes hands on
+    /// its ears.
+    #[tokio::test]
+    async fn sim_without_the_button() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let crate::hw::Opened { mut hw, model, .. } = Hardware::simulated();
+        hw.button = None;
+        let daemon = Daemon::start_on(hw, model, None, micro, base).await?;
+        let address = daemon.address.to_string();
+        let click = json!({"type": "sim", "request_id": "c", "button": "click"});
+        let answer = nabclient::request(&address, &click, PATIENCE).await?;
+        assert_eq!(answer["class"], "ButtonUnavailable", "{answer}");
+        let ear = json!({"type": "sim", "request_id": "e", "ear": "right", "position": 3});
+        let answer = nabclient::request(&address, &ear, PATIENCE).await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        Ok(())
+    }
+
+    #[test]
+    fn sim_packets_are_checked() {
+        let parse = |packet: Value| match packet {
+            Value::Object(packet) => Hand::parse(&packet),
+            _ => Err("not an object"),
+        };
+        assert_eq!(parse(json!({"button": "down"})), Ok(Hand::Button(true)));
+        assert_eq!(parse(json!({"button": "up"})), Ok(Hand::Button(false)));
+        assert_eq!(parse(json!({"button": "click"})), Ok(Hand::Click));
+        assert_eq!(
+            parse(json!({"ear": "right", "position": 16})),
+            Ok(Hand::Ear(ears::RIGHT, 16))
+        );
+        assert_eq!(
+            parse(json!({"ear": "left", "position": 0})),
+            Ok(Hand::Ear(ears::LEFT, 0))
+        );
+        for refused in [
+            json!({}),
+            json!({"button": "double_click"}),
+            json!({"button": true}),
+            json!({"button": "click", "ear": "left", "position": 1}),
+            json!({"ear": 0, "position": 1}),
+            json!({"ear": "middle", "position": 1}),
+            json!({"ear": "left"}),
+            json!({"ear": "left", "position": 17}),
+            json!({"ear": "left", "position": -1}),
+            json!({"ear": "left", "position": 300}),
+            json!({"ear": "left", "position": 2.5}),
+            json!({"ear": "left", "position": "5"}),
+        ] {
+            assert!(parse(refused.clone()).is_err(), "{refused}");
+        }
     }
 
     /// `gestalt` tells what the five LEDs are asked to show, in their order.
