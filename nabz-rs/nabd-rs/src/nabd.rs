@@ -2662,6 +2662,40 @@ mod tests {
         Ok(())
     }
 
+    /// With the sink of the simulated hardware, a command lasts at least as
+    /// long as its sound (a quarter of a second) and answers "ok".
+    #[tokio::test]
+    async fn commande_simulee_au_rythme_du_son() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let sounds = base.path().join("donnees/nabtest/sounds");
+        std::fs::create_dir_all(&sounds)?;
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        std::fs::copy(
+            format!("{manifest}/testdata/son.ogg"),
+            sounds.join("son.ogg"),
+        )?;
+        let mut hardware = Hardware::for_tests(&base.path().join("donnees"));
+        hardware.sound = hardware
+            .sound
+            .simulated_at(&crate::hw::sound::tests::nabd_rs()?);
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let mut service = Service::connect(&daemon).await?;
+        let started = std::time::Instant::now();
+        service
+            .send(json!({
+                "type": "command",
+                "request_id": "son",
+                "sequence": [{"audio": ["son.ogg"]}],
+            }))
+            .await?;
+        let response = service.response("son").await?;
+        let elapsed = started.elapsed();
+        assert_eq!(response["status"], "ok", "{response}");
+        assert!(elapsed >= Duration::from_millis(180), "{elapsed:?}");
+        Ok(())
+    }
+
     #[tokio::test]
     async fn info_repond_pendant_une_lecture_en_file() -> Result<()> {
         let daemon = Daemon::start().await?;

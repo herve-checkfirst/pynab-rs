@@ -443,9 +443,12 @@ simulated hardware of a machine without the rabbit's board (Docker, qemu), reque
 tag reader (`"rfid":true` if it started) are models: the button is read like the real one, the
 ears take the commands and move like the real ones (`"ok (position=0)"` at first), the reader
 reads and writes tags like the real one, and the [`sim`](#sim-packets) packets are the hand that
-touches them and puts the tags. `shutdown` neither halts nor reboots it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
-overlay in the device tree, applied by the firmware even when a driver is missing), the
-simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
+touches them and puts the tags. Its sounds are decoded as on the real one, then played without a
+sound card, silently, at their pace: a command lasts as long as its sounds, and `SoundError` only
+comes from a sound that is missing or cannot be decoded; nabd-rs's log names each sound it starts.
+`shutdown` neither halts nor reboots it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry
+sound card, or a rabbit overlay in the device tree, applied by the firmware even when a driver is
+missing), the simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
 `"simulated":false`.
 
 Also specific to nabd-rs, on every rabbit, real or simulated:

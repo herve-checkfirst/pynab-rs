@@ -445,9 +445,12 @@ micro (`"sound_input":false`) ni `"supply"`, dont le bouton, les oreilles et le 
 (`"rfid":true` s'il a démarré) sont des modèles : le bouton est lu comme le vrai, les oreilles
 prennent les commandes et bougent comme les vraies (`"ok (position=0)"` au départ), le lecteur lit
 et écrit les tags comme le vrai, et les paquets [`sim`](#paquets-sim) font la main qui les touche
-et pose les tags. `shutdown` ne l'éteint ni ne le redémarre. Sur un vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou overlay du lapin dans
-le device tree, posé par le firmware même si un pilote manque), la simulation est refusée :
-nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
+et pose les tags. Ses sons sont décodés comme sur le vrai, puis joués sans carte son, en silence, à
+leur rythme : une commande dure ce que durent ses sons, et `SoundError` ne vient que d'un son
+introuvable ou indécodable ; le journal de nabd-rs dit chaque son lancé. `shutdown` ne l'éteint ni
+ne le redémarre. Sur un vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou
+overlay du lapin dans le device tree, posé par le firmware même si un pilote manque), la simulation
+est refusée : nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
 `"simulated":false`.
 
 Propre à nabd-rs aussi, sur tout lapin, vrai ou simulé :

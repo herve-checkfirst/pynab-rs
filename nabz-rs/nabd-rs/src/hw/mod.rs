@@ -292,8 +292,9 @@ impl Hardware {
     /// when [`should_simulate`] allows it: a 2022 rabbit without a
     /// microphone whose devices do nothing yet (no LED strip), except the
     /// ears, which are a model, the button, which the `sim` packet presses,
-    /// and the tag reader, on whose nose the `sim` packet puts tags; it
-    /// never halts or reboots the machine and watches no supply.
+    /// the tag reader, on whose nose the `sim` packet puts tags, and the
+    /// sound, decoded and played silently at its pace; it never halts or
+    /// reboots the machine and watches no supply.
     pub fn simulated() -> Opened {
         let mut opened = Opened::new(
             Leds::start(leds::NoDriver),
@@ -302,6 +303,7 @@ impl Hardware {
             Power::NONE,
             SupplyWatch::none(),
         );
+        opened.hw.sound = opened.hw.sound.simulated();
         let (presses, button_events) = unbounded_channel();
         match button::simulated(presses) {
             Ok(button) => {
