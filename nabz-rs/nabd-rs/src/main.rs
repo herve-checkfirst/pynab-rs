@@ -1,6 +1,9 @@
 //! nabd in Rust (pynab's nabd; voice commands by nabz-kws, see voice.rs).
 //!
-//!   nabd-rs run [--pidfile F]  the daemon
+//!   nabd-rs run [--pidfile F] [--simulated]
+//!                              the daemon; --simulated (or NABD_SIMULATED=1):
+//!                              on the simulated hardware of a machine
+//!                              without the card, see hw::should_simulate
 //!   nabd-rs boot start|stop    LEDs at boot and at shutdown (nabboot.service)
 //!   nabd-rs decode             (hidden) the decoder of the sounds, started by
 //!                              the daemon: see hw/sound.rs
@@ -53,6 +56,10 @@ enum Top {
     Run {
         #[arg(long, default_value = "/run/nabd.pid")]
         pidfile: PathBuf,
+        /// Run on simulated hardware (also NABD_SIMULATED=1); refused on a
+        /// real rabbit.
+        #[arg(long)]
+        simulated: bool,
     },
     /// LEDs at boot and at shutdown, and the driver of the tag reader, NFC
     /// or RFID (as pynab's nabboot).
@@ -106,7 +113,16 @@ fn main() -> Result<()> {
         .without_time()
         .init();
     match Cli::parse().command {
-        Top::Run { pidfile } => runtime()?.block_on(run(&pidfile)),
+        Top::Run { pidfile, simulated } => {
+            let simulated = simulated
+                || std::env::var_os("NABD_SIMULATED").is_some_and(|value| {
+                    value == "1" || {
+                        tracing::warn!(?value, "NABD_SIMULATED ignored: only 1 asks for it");
+                        false
+                    }
+                });
+            runtime()?.block_on(run(&pidfile, simulated))
+        }
         Top::Boot {
             action: BootAction::Start,
         } => boot::start(),
@@ -129,7 +145,7 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
-async fn run(pidfile: &Path) -> Result<()> {
+async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
     let hw::Opened {
         hw,
         release_leds: _release_leds,
@@ -138,7 +154,11 @@ async fn run(pidfile: &Path) -> Result<()> {
         mut ears_moved,
         mut button_events,
         mut tags,
-    } = hw::Hardware::open();
+    } = if hw::should_simulate(simulated, Path::new("/")) {
+        hw::Hardware::simulated()
+    } else {
+        hw::Hardware::open()
+    };
     let model_name = model.name;
     // Without it nabd still runs, but plays no sound nor choreography of
     // the services: say why at once.
@@ -176,7 +196,13 @@ async fn run(pidfile: &Path) -> Result<()> {
     let micro = micro::Micro::from_env();
     // mixerd may still be paused if nabd-rs stopped during a take.
     micro.resume_mixerd();
-    let daemon = nabd::Nabd::new(hw, reader, model, voice::Kws::from_env(), micro);
+    // No voice commands without a microphone (simulated hardware).
+    let kws = if model.simulated {
+        None
+    } else {
+        voice::Kws::from_env()
+    };
+    let daemon = nabd::Nabd::new(hw, reader, model, kws, micro);
     tokio::spawn(Arc::clone(&daemon).idle_worker());
     // The heartbeat chosen on the Rabbit page, as the locale above: for a
     // minute, PostgreSQL may start after nabd. Violet until then.

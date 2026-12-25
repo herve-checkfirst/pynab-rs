@@ -1,5 +1,6 @@
 //! The rabbit's hardware: LEDs, ears, button, sound (and the tag reader,
-//! in crate::nfc), opened together by [`Hardware::open`].
+//! in crate::nfc), opened together by [`Hardware::open`], or simulated by
+//! [`Hardware::simulated`] on a machine without the card (Docker, qemu).
 
 pub mod button;
 pub mod ears;
@@ -50,20 +51,51 @@ impl Power {
         halt: "/sbin/halt",
         reboot: "/sbin/reboot",
     };
+    /// Commands that never halt or reboot the machine (simulated hardware,
+    /// tests).
+    pub const NONE: Power = Power {
+        halt: "true",
+        reboot: "true",
+    };
 }
 
-/// Hardware description of the gestalt packet.
+/// Hardware description of the gestalt packet; by default, no card.
+#[derive(Default)]
 pub struct Model {
     pub name: &'static str,
     pub sound_card: String,
+    /// The rabbit has a microphone (the TagTagTag cards).
+    pub sound_input: bool,
+    /// The hardware is simulated ([`Hardware::simulated`]).
+    pub simulated: bool,
 }
 
+/// Sound card of the TagTagTag boards (2019, 2022).
+const TAGTAGTAG_CARD: &str = "tagtagtagsound";
+/// Sound card of the 2018 rabbits.
+const HIFIBERRY_CARD: &str = "sndrpihifiberry";
+/// Devices of a real rabbit, made by its drivers.
+const REAL_DEVICES: [&str; 4] = ["/dev/ear0", "/dev/ear1", nfc::DEVICE, nfc::RFID_DEVICE];
+/// Words of the `compatible` properties of a rabbit's overlays
+/// (`dtoverlay=` in config.txt): tagtagtag-ears, tagtagtag-sound, cr14,
+/// st25r391x, the HiFiBerry of 2018.
+const RABBIT_OVERLAYS: [&str; 4] = ["tagtagtag", "stm,cr14", "stm,st25r391x", "hifiberry"];
+
 impl Model {
+    /// The most complete model, minus its microphone (there is no recording
+    /// to simulate), under a name pynab's clients know.
+    const SIMULATED: Model = Model {
+        name: "2022_NFC",
+        sound_card: String::new(),
+        sound_input: false,
+        simulated: true,
+    };
+
     /// The 2022 card has the NFC reader; the 2019 cards are told apart by
     /// /dev/rfid0.
     pub fn detect() -> Model {
         let cards = std::fs::read_to_string("/proc/asound/cards").unwrap_or_default();
-        if cards.contains("tagtagtagsound") {
+        if cards.contains(TAGTAGTAG_CARD) {
             let name = if Path::new(nfc::DEVICE).exists() {
                 "2022_NFC"
             } else if Path::new(nfc::RFID_DEVICE).exists() {
@@ -73,24 +105,91 @@ impl Model {
             };
             Model {
                 name,
-                sound_card: "tagtagtagsound".to_owned(),
+                sound_card: TAGTAGTAG_CARD.to_owned(),
+                sound_input: true,
+                simulated: false,
             }
-        } else if cards.contains("sndrpihifiberry") {
+        } else if cards.contains(HIFIBERRY_CARD) {
             Model {
                 name: "2018",
-                sound_card: "sndrpihifiberry".to_owned(),
+                sound_card: HIFIBERRY_CARD.to_owned(),
+                sound_input: false,
+                simulated: false,
             }
         } else {
-            Model {
-                name: "",
-                sound_card: String::new(),
-            }
+            Model::default()
         }
     }
 }
 
-/// What [`Hardware::open`] returns: the hardware, and what the daemon
-/// holds apart from it (tag reader, model, device event receivers).
+/// Whether the daemon should run on simulated hardware: only if asked
+/// (`--simulated`, `NABD_SIMULATED=1`) and nothing of a real rabbit is found
+/// under `root` (normally `/`). A real rabbit asked by mistake keeps its
+/// hardware and logs an error.
+pub fn should_simulate(asked: bool, root: &Path) -> bool {
+    if !asked {
+        return false;
+    }
+    match real_rabbit(root) {
+        Some(found) => {
+            tracing::error!(%found, "simulated hardware refused on a real rabbit: running on the real hardware");
+            false
+        }
+        None => {
+            tracing::warn!("simulated hardware: no real device is driven");
+            true
+        }
+    }
+}
+
+/// What shows a real rabbit under `root`: one of its devices, its sound
+/// card, or one of its overlays in the device tree. The firmware applies
+/// the overlays at boot, even when a driver fails to load or starts after
+/// nabd; the device tree of qemu has none.
+fn real_rabbit(root: &Path) -> Option<String> {
+    if let Some(device) = REAL_DEVICES
+        .into_iter()
+        .map(|device| root.join(device.trim_start_matches('/')))
+        .find(|device| device.exists())
+    {
+        return Some(device.display().to_string());
+    }
+    let cards = std::fs::read_to_string(root.join("proc/asound/cards")).unwrap_or_default();
+    if let Some(card) = [TAGTAGTAG_CARD, HIFIBERRY_CARD]
+        .into_iter()
+        .find(|card| cards.contains(card))
+    {
+        return Some(format!("sound card {card}"));
+    }
+    rabbit_overlay(&root.join("proc/device-tree")).map(|path| path.display().to_string())
+}
+
+/// A `compatible` property of a rabbit's overlay, under `dir`.
+fn rabbit_overlay(dir: &Path) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            if let Some(found) = rabbit_overlay(&path) {
+                return Some(found);
+            }
+        } else if entry.file_name() == "compatible"
+            && std::fs::read(&path).is_ok_and(|value| {
+                let value = String::from_utf8_lossy(&value);
+                RABBIT_OVERLAYS.iter().any(|word| value.contains(word))
+            })
+        {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// What [`Hardware::open`] and [`Hardware::simulated`] return: the
+/// hardware, and what the daemon holds apart from it (tag reader, model,
+/// device event receivers).
 pub struct Opened {
     pub hw: Hardware,
     /// Releases the DMA and the VideoCore memory of the LEDs on every exit
@@ -104,6 +203,38 @@ pub struct Opened {
     pub tags: UnboundedReceiver<nfc::Detection>,
 }
 
+impl Opened {
+    /// The hardware around these LEDs, with no button or tag reader yet
+    /// (their senders are dropped, so nothing ever arrives);
+    /// [`Hardware::open`] adds them. Also shows the starting colours and
+    /// opens the ears.
+    fn new(leds: Leds, model: Model, power: Power, supply: SupplyWatch) -> Opened {
+        let release_leds = leds.close_on_drop();
+        leds.starting();
+        let (moved, ears_moved) = unbounded_channel();
+        let ears = Ears::open(moved);
+        let hw = Hardware {
+            leds,
+            ears,
+            sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
+            locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
+            heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
+            data_dir: PathBuf::from(resources::DATA_DIR),
+            power,
+            supply,
+        };
+        Opened {
+            hw,
+            release_leds,
+            reader: None,
+            model,
+            ears_moved,
+            button_events: unbounded_channel().1,
+            tags: unbounded_channel().1,
+        }
+    }
+}
+
 impl Hardware {
     /// Opens the rabbit's hardware. A missing device is logged, and the
     /// daemon runs without it.
@@ -115,10 +246,12 @@ impl Hardware {
                 Leds::start(leds::NoDriver)
             }
         };
-        let release_leds = leds.close_on_drop();
-        leds.starting();
-        let (moved, ears_moved) = unbounded_channel();
-        let ears = Ears::open(moved);
+        let opened = Opened::new(
+            leds,
+            Model::detect(),
+            Power::SYSTEM,
+            SupplyWatch::start(Path::new("/")),
+        );
         let (presses, button_events) = unbounded_channel();
         if let Err(error) = button::start(presses) {
             tracing::error!(%error, "button unavailable, running without it");
@@ -133,26 +266,26 @@ impl Hardware {
         } else {
             None
         };
-        let model = Model::detect();
-        let hw = Hardware {
-            leds,
-            ears,
-            sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
-            locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
-            heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
-            data_dir: PathBuf::from(resources::DATA_DIR),
-            power: Power::SYSTEM,
-            supply: SupplyWatch::start(Path::new("/")),
-        };
         Opened {
-            hw,
-            release_leds,
             reader,
-            model,
-            ears_moved,
             button_events,
             tags,
+            ..opened
         }
+    }
+
+    /// Simulated hardware for a machine without the rabbit's card, used
+    /// when [`should_simulate`] allows it: a 2022 rabbit without a
+    /// microphone whose devices do nothing yet (no LED strip, broken ears,
+    /// no button or tag reader); it never halts or reboots the machine and
+    /// watches no supply.
+    pub fn simulated() -> Opened {
+        Opened::new(
+            Leds::start(leds::NoDriver),
+            Model::SIMULATED,
+            Power::NONE,
+            SupplyWatch::none(),
+        )
     }
 
     /// Hardware of the tests: no LED strip, no ear device, resources in
@@ -168,11 +301,7 @@ impl Hardware {
             locale: Arc::new(RwLock::new(crate::config::DEFAULT_LOCALE.to_owned())),
             heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
             data_dir: data_dir.to_path_buf(),
-            // Never the machine of the tests.
-            power: Power {
-                halt: "true",
-                reboot: "true",
-            },
+            power: Power::NONE,
             supply: SupplyWatch::none(),
         }
     }
@@ -237,5 +366,53 @@ impl Hardware {
             self.ears.move_both(left, right).await;
         }
         self.leds.off();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Simulated only when asked, and never over a device, a sound card or
+    /// an overlay of a real rabbit.
+    #[test]
+    fn a_real_rabbit_is_never_simulated() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let write = |path: &str, text: &str| -> anyhow::Result<PathBuf> {
+            let path = root.path().join(path.trim_start_matches('/'));
+            std::fs::create_dir_all(path.parent().unwrap_or(root.path()))?;
+            std::fs::write(&path, text)?;
+            Ok(path)
+        };
+        let simulated = || should_simulate(true, root.path());
+        assert!(!should_simulate(false, root.path()));
+        assert!(simulated());
+        // qemu: a Raspberry Pi, no overlay of the rabbit.
+        write(
+            "proc/device-tree/compatible",
+            "raspberrypi,model-zero-w\0brcm,bcm2835\0",
+        )?;
+        write("proc/asound/cards", " 0 [vc4hdmi        ]: vc4-hdmi\n")?;
+        assert!(simulated());
+        for card in [TAGTAGTAG_CARD, HIFIBERRY_CARD] {
+            write(
+                "proc/asound/cards",
+                &format!(" 0 [{card}  ]: simple-card\n"),
+            )?;
+            assert!(!simulated(), "{card}");
+        }
+        write("proc/asound/cards", "")?;
+        for device in REAL_DEVICES {
+            let device = write(device, "")?;
+            assert!(!simulated(), "{}", device.display());
+            std::fs::remove_file(device)?;
+        }
+        for compatible in ["linux,tagtagtag-ears", "stm,cr14", "stm,st25r391x"] {
+            let node = write("proc/device-tree/soc/ears/compatible", compatible)?;
+            assert!(!simulated(), "{compatible}");
+            std::fs::remove_file(node)?;
+        }
+        assert!(simulated());
+        Ok(())
     }
 }

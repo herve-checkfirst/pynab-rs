@@ -445,7 +445,9 @@ impl Nabd {
         kws: Option<Kws>,
         micro: Micro,
     ) -> Arc<Nabd> {
-        Nabd::build(hw, nfc, model, Some(NETWORK_INTERFACE), kws, micro)
+        // A simulated rabbit has no wlan0 (Docker: eth0, qemu: usb0).
+        let network_interface = (!model.simulated).then_some(NETWORK_INTERFACE);
+        Nabd::build(hw, nfc, model, network_interface, kws, micro)
     }
 
     fn build(
@@ -1305,10 +1307,11 @@ impl Nabd {
         let mut hardware = json!({
             "model": self.model.name,
             "sound_card": self.model.sound_card,
-            "sound_input": !matches!(self.model.name, "" | "2018"),
+            "sound_input": self.model.sound_input,
             "rfid": self.nfc.is_some(),
             "left_ear_status": self.hw.ears.status(ears::LEFT, left),
             "right_ear_status": self.hw.ears.status(ears::RIGHT, right),
+            "simulated": self.model.simulated,
         });
         if let Some(supply) = self.hw.supply.now() {
             hardware["supply"] = supply.to_json();
@@ -2226,20 +2229,17 @@ mod tests {
             data_dir: Option<&std::path::Path>,
         ) -> Result<Daemon> {
             let hardware = Hardware::for_tests(data_dir.unwrap_or(base.path()));
-            Daemon::start_on(hardware, kws, micro, base).await
+            Daemon::start_on(hardware, Model::default(), kws, micro, base).await
         }
 
         /// Starts a daemon on the given `hardware` (a watched supply…).
         async fn start_on(
             hardware: Hardware,
+            model: Model,
             kws: Option<Kws>,
             micro: Micro,
             base: tempfile::TempDir,
         ) -> Result<Daemon> {
-            let model = Model {
-                name: "",
-                sound_card: String::new(),
-            };
             let nabd = Nabd::build(hardware, None, model, None, kws, micro);
             let listener = TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;
@@ -3003,6 +3003,40 @@ mod tests {
         Ok(())
     }
 
+    /// `gestalt` tells whether the hardware is simulated: then a 2022 rabbit
+    /// with no microphone or supply, that never halts or reboots the
+    /// machine, and no network check.
+    #[tokio::test]
+    async fn gestalt_tells_of_the_simulation() -> Result<()> {
+        let gestalt = json!({"type": "gestalt", "request_id": "g"});
+        let daemon = Daemon::start().await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        assert_eq!(answer["hardware"]["simulated"], json!(false), "{answer}");
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let crate::hw::Opened { hw, model, .. } = Hardware::simulated();
+        assert_eq!((hw.power.halt, hw.power.reboot), ("true", "true"));
+        let daemon = Daemon::start_on(hw, model, None, micro, base).await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        let hardware = &answer["hardware"];
+        assert_eq!(
+            [
+                &hardware["simulated"],
+                &hardware["model"],
+                &hardware["sound_input"]
+            ],
+            [&json!(true), &json!("2022_NFC"), &json!(false)],
+            "{answer}"
+        );
+        assert!(hardware.get("supply").is_none(), "{answer}");
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let crate::hw::Opened { model, .. } = Hardware::simulated();
+        let nabd = Nabd::new(Hardware::for_tests(base.path()), None, model, None, micro);
+        assert_eq!(nabd.network_interface, None);
+        Ok(())
+    }
+
     /// `gestalt` tells of the supply when it is watched, in the shape
     /// nabclient reads (System page, /etat), and nothing otherwise.
     #[tokio::test]
@@ -3026,7 +3060,7 @@ mod tests {
             supply: crate::hw::supply::SupplyWatch::knowing(supply),
             ..Hardware::for_tests(base.path())
         };
-        let daemon = Daemon::start_on(hardware, None, micro, base).await?;
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
         let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
         let told = Supply::of_gestalt(&answer).context("no supply in gestalt")?;
         assert_eq!((told.low_now, told.drops), (false, 2));
