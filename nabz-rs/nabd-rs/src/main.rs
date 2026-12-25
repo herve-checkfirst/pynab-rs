@@ -7,6 +7,8 @@
 //!   nabd-rs boot start|stop    LEDs at boot and at shutdown (nabboot.service)
 //!   nabd-rs decode             (hidden) the decoder of the sounds, started by
 //!                              the daemon: see hw/sound.rs
+//!   nabd-rs sink               (hidden) the player of the simulated
+//!                              hardware, instead of aplay: see hw/sound.rs
 //!
 //! Hardware tests, run by hand on the rabbit with nabd stopped (it holds
 //! the devices):
@@ -78,6 +80,24 @@ enum Top {
         #[arg(long)]
         extension: Option<String>,
     },
+    /// Reads raw S16_LE samples from standard input at the pace they would
+    /// play, and discards them: stands in for aplay on the simulated
+    /// hardware and takes its format arguments (see hw/sound.rs).
+    #[command(hide = true)]
+    Sink {
+        /// Type of the input: raw only.
+        #[arg(short = 't', value_parser = ["raw"])]
+        kind: String,
+        /// Format of the samples: S16_LE only.
+        #[arg(short = 'f', value_parser = ["S16_LE"])]
+        format: String,
+        /// Sample rate (Hz).
+        #[arg(short = 'r')]
+        rate: u32,
+        /// Number of channels.
+        #[arg(short = 'c')]
+        channels: u32,
+    },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -135,6 +155,7 @@ fn main() -> Result<()> {
         Top::Test(Test::Button) => runtime()?.block_on(test_button()),
         Top::Test(Test::Nfc) => runtime()?.block_on(nfc::test()),
         Top::Decode { extension } => hw::sound::decode(extension.as_deref()),
+        Top::Sink { rate, channels, .. } => hw::sound::sink(rate, channels),
     }
 }
 
