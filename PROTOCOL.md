@@ -447,6 +447,16 @@ le device tree, posé par le firmware même si un pilote manque), la simulation 
 nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
 `"simulated":false`.
 
+Propre à nabd-rs aussi, sur tout lapin, vrai ou simulé :
+`"hardware":{…,"leds":[{"color":color,"pulse":pulse},…]}`, ce que nabd-rs fait montrer aux cinq
+leds, dans l'ordre nez, gauche, centre, droite, bas (sans bande de leds, comme sur le lapin
+simulé, rien ne s'allume). `color` est la couleur en `rrggbb`, toujours six chiffres
+hexadécimaux en minuscules (une forme que les paquets `info` acceptent), `"000000"` pour
+éteinte ; `pulse` vaut `true` si la led pulse vers cette couleur (elle passe alors du noir à la
+couleur et revient au noir, en 4 s), `false` si elle la garde fixe. C'est la couleur demandée,
+et non celle qu'affiche la led à un instant de la pulsation ; une animation `info`, elle, change
+les couleurs à chacun de ses pas.
+
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 
 Propres à nabd-rs : la vérification et le réglage du micro, pour la page « Micro » de nabweb-rs

@@ -1,8 +1,9 @@
 //! LEDs: a thread applies the colours and makes some LEDs pulse (fade in
-//! and out), like LedsSoft of pynab (nabd/leds.py), along a cosine.
+//! and out), like LedsSoft of pynab (nabd/leds.py), along a cosine. It
+//! keeps what each LED shows, for the `gestalt` packet.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 pub type Rgb = (u8, u8, u8);
@@ -49,10 +50,30 @@ impl Driver for NoDriver {
 }
 
 enum Command {
-    Set(usize, Rgb),
-    Pulse(usize, Rgb),
+    /// An LED (its index) to show a colour, steady or pulsing.
+    Show(usize, Shown),
     /// Releases the strip (DMA and PWM must not stay armed), then answers.
     Close(mpsc::Sender<()>),
+}
+
+/// What an LED is asked to show: a colour, steady or pulsing (not the
+/// colour of the moment, which changes every 50 ms while it pulses).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Steady(Rgb),
+    Pulsing(Rgb),
+}
+
+impl Shown {
+    /// For `gestalt`: `{"color":"rrggbb","pulse":true|false}`, the colour
+    /// as six lowercase hexadecimal digits.
+    pub fn to_json(self) -> serde_json::Value {
+        let ((r, g, b), pulse) = match self {
+            Shown::Steady(colour) => (colour, false),
+            Shown::Pulsing(colour) => (colour, true),
+        };
+        serde_json::json!({"color": format!("{r:02x}{g:02x}{b:02x}"), "pulse": pulse})
+    }
 }
 
 /// One LED fading in and out to a colour, along a cosine: slow near black
@@ -87,11 +108,16 @@ impl Pulse {
 #[derive(Clone)]
 pub struct Leds {
     commands: mpsc::Sender<Command>,
+    /// What each LED is asked to show, written by the thread on each
+    /// command (in their order), not on each pulse step.
+    state: Arc<Mutex<[Shown; COUNT]>>,
 }
 
 impl Leds {
     pub fn start(mut driver: impl Driver) -> Leds {
         let (commands, receiver) = mpsc::channel::<Command>();
+        let state = Arc::new(Mutex::new([Shown::Steady(BLACK); COUNT]));
+        let recorded = Arc::clone(&state);
         std::thread::Builder::new()
             .name("leds".to_owned())
             .spawn(move || {
@@ -108,18 +134,28 @@ impl Leds {
                         Ok(command) => {
                             for command in std::iter::once(command).chain(receiver.try_iter()) {
                                 match command {
-                                    Command::Set(led, colour) => {
-                                        pulsing.remove(&led);
-                                        driver.set(led, colour);
-                                    }
-                                    Command::Pulse(led, colour) => {
-                                        if pulsing.is_empty() {
-                                            next_pulse = Instant::now() + PULSING_RATE;
+                                    Command::Show(led, shown) => {
+                                        match shown {
+                                            Shown::Steady(colour) => {
+                                                pulsing.remove(&led);
+                                                driver.set(led, colour);
+                                            }
+                                            Shown::Pulsing(colour) => {
+                                                if pulsing.is_empty() {
+                                                    next_pulse = Instant::now() + PULSING_RATE;
+                                                }
+                                                pulsing.insert(led, Pulse::new(colour));
+                                                driver.set(led, (0, 0, 0));
+                                            }
                                         }
-                                        pulsing.insert(led, Pulse::new(colour));
-                                        driver.set(led, (0, 0, 0));
+                                        record(&recorded, led, shown);
                                     }
                                     Command::Close(done) => {
+                                        // The colours set just before (the
+                                        // stopping magenta) are shown first.
+                                        if show {
+                                            driver.show();
+                                        }
                                         drop(driver);
                                         let _ = done.send(());
                                         return;
@@ -143,8 +179,14 @@ impl Leds {
                     }
                 }
             })
+            .inspect_err(|error| tracing::error!(%error, "LED thread not started"))
             .ok();
-        Leds { commands }
+        Leds { commands, state }
+    }
+
+    /// What the LEDs are asked to show: nose, left, center, right, bottom.
+    pub fn state(&self) -> [Shown; COUNT] {
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Releases the strip (at exit); the LEDs keep their colours.
@@ -161,11 +203,15 @@ impl Leds {
     }
 
     pub fn set(&self, led: usize, colour: Rgb) {
-        let _ = self.commands.send(Command::Set(led, colour));
+        let _ = self
+            .commands
+            .send(Command::Show(led, Shown::Steady(colour)));
     }
 
     pub fn pulse(&self, led: usize, colour: Rgb) {
-        let _ = self.commands.send(Command::Pulse(led, colour));
+        let _ = self
+            .commands
+            .send(Command::Show(led, Shown::Pulsing(colour)));
     }
 
     pub fn set_all(&self, colour: Rgb) {
@@ -194,6 +240,18 @@ impl Leds {
     /// Every LED off.
     pub fn off(&self) {
         self.set_all(BLACK);
+    }
+}
+
+/// Notes what `led` is now asked to show; an index out of range is
+/// ignored, as by the driver.
+fn record(state: &Mutex<[Shown; COUNT]>, led: usize, shown: Shown) {
+    if let Some(slot) = state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(led)
+    {
+        *slot = shown;
     }
 }
 
@@ -233,6 +291,45 @@ mod tests {
         // Released although handles remain.
         assert!(released.load(std::sync::atomic::Ordering::SeqCst));
         other.off();
+    }
+
+    /// The state follows the commands, in order (the thread has read them
+    /// all once `close` answers).
+    #[test]
+    fn the_state_follows_set_pulse_and_off() {
+        let leds = Leds::start(NoDriver);
+        assert_eq!(leds.state(), [Shown::Steady(BLACK); COUNT]);
+        leds.starting();
+        leds.pulse(BOTTOM, (0, 255, 128));
+        leds.set(NOSE, (1, 2, 3));
+        leds.close();
+        assert_eq!(
+            leds.state(),
+            [
+                Shown::Steady((1, 2, 3)),
+                Shown::Steady(WHITE),
+                Shown::Steady(MAGENTA),
+                Shown::Steady(MAGENTA),
+                Shown::Pulsing((0, 255, 128)),
+            ]
+        );
+        let leds = Leds::start(NoDriver);
+        leds.pulse(LEFT, MAGENTA);
+        leds.off();
+        leds.close();
+        assert_eq!(leds.state(), [Shown::Steady(BLACK); COUNT]);
+    }
+
+    #[test]
+    fn an_led_in_json() {
+        assert_eq!(
+            Shown::Steady((255, 8, 0)).to_json(),
+            serde_json::json!({"color": "ff0800", "pulse": false})
+        );
+        assert_eq!(
+            Shown::Pulsing((0x80, 0, 0xff)).to_json(),
+            serde_json::json!({"color": "8000ff", "pulse": true})
+        );
     }
 
     #[test]
