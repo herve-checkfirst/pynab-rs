@@ -6,6 +6,10 @@
 //! "." (blocks until the motor stops). The driver answers asynchronously:
 //! a position byte, 0xFF (unknown) or "m" (moved by hand). A reader thread
 //! per ear takes these answers. An ear whose device fails is broken.
+//!
+//! The simulated hardware has a model of the ears instead, which takes the
+//! commands and moves as the driver does, without a device; no hand moves
+//! it yet.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -35,7 +39,7 @@ struct Inner {
 }
 
 #[derive(Clone)]
-pub struct Ears {
+struct Driver {
     inner: Arc<Inner>,
 }
 
@@ -45,9 +49,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-impl Ears {
+impl Driver {
     /// Opens the ears; `moved` receives the ear moved by hand.
-    pub fn open(moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Ears {
+    pub fn open(moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Driver {
         let inner = Arc::new(Inner {
             files: Mutex::new([None, None]),
             positions: Mutex::new([None, None]),
@@ -105,7 +109,7 @@ impl Ears {
                 Err(error) => tracing::error!(ear, %error, "ear apparently broken"),
             }
         }
-        Ears { inner }
+        Driver { inner }
     }
 
     pub fn is_broken(&self, ear: usize) -> bool {
@@ -129,7 +133,8 @@ impl Ears {
         let _ = tokio::task::spawn_blocking(move || Self::write(&inner, &commands)).await;
     }
 
-    /// Goes to a position (0-16; more: extra turns). Returns before the end.
+    /// Goes to a position (0-16; beyond, by the difference with the current
+    /// one, give or take a turn). Returns before the end.
     pub async fn go(&self, ear: usize, position: u8, direction: u8) {
         let command = if direction == BACKWARD { b'<' } else { b'>' };
         self.run(vec![(ear, vec![command, position])]).await;
@@ -211,6 +216,97 @@ impl Ears {
             }
         }
     }
+}
+
+/// The ears: the driver's, or a model of them (simulated hardware).
+#[derive(Clone)]
+pub struct Ears {
+    motors: Motors,
+}
+
+#[derive(Clone)]
+enum Motors {
+    Driver(Driver),
+    Simulated(Arc<Simulated>),
+}
+
+impl Ears {
+    /// Opens the ears; `moved` receives the ear moved by hand.
+    pub fn open(moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Ears {
+        Ears {
+            motors: Motors::Driver(Driver::open(moved)),
+        }
+    }
+
+    /// A model of the ears, both at 0, for the simulated hardware. No hand
+    /// moves them yet, so `moved` is dropped: nothing ever arrives.
+    pub fn simulated(_moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Ears {
+        Ears {
+            motors: Motors::Simulated(Arc::new(Simulated {
+                moves: Mutex::new([Move::rest(0); 2]),
+            })),
+        }
+    }
+
+    /// Whether an ear's device failed; a simulated ear never breaks.
+    pub fn is_broken(&self, ear: usize) -> bool {
+        match &self.motors {
+            Motors::Driver(driver) => driver.is_broken(ear),
+            Motors::Simulated(_) => false,
+        }
+    }
+
+    /// Goes to a position (0-16; beyond, by the difference with the current
+    /// one, give or take a turn, as the driver counts). Waits for the move
+    /// under way, returns before the end of its own.
+    pub async fn go(&self, ear: usize, position: u8, direction: u8) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.go(ear, position, direction).await,
+            Motors::Simulated(model) => model.go(ear, position, direction).await,
+        }
+    }
+
+    /// Moves by a number of notches. Waits for the move under way, returns
+    /// before the end of its own.
+    pub async fn move_by(&self, ear: usize, delta: u8, direction: u8) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.move_by(ear, delta, direction).await,
+            Motors::Simulated(model) => model.move_by(ear, delta, direction).await,
+        }
+    }
+
+    /// Waits until both motors stopped.
+    pub async fn wait(&self) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.wait().await,
+            Motors::Simulated(model) => model.wait().await,
+        }
+    }
+
+    /// Positions, without detection, once the motors stopped.
+    pub async fn positions(&self) -> (Option<u8>, Option<u8>) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.positions().await,
+            Motors::Simulated(model) => model.positions().await,
+        }
+    }
+
+    /// Positions for a status, without waiting for a move to end.
+    pub async fn positions_now(&self) -> (Option<u8>, Option<u8>) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.positions_now().await,
+            Motors::Simulated(model) => model.positions_now(),
+        }
+    }
+
+    /// Positions, running a detection if needed (after a move by hand).
+    pub async fn detect_positions(&self) -> (Option<u8>, Option<u8>) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.detect_positions().await,
+            // The model always knows them.
+            Motors::Simulated(model) => model.positions().await,
+        }
+    }
 
     /// Both ears to a position, returning when they are there.
     pub async fn move_both(&self, left: u8, right: u8) {
@@ -228,13 +324,171 @@ impl Ears {
     }
 }
 
+// The model's ear, after the driver's measurements (tagtagtag-ears.c: a
+// turn takes 4 s, the gap between 13 and 14 is as wide as 4 holes) and as
+// the web preview draws it (nabweb-rs/static/nabweb/nabz/nabz.js,
+// drawEar): a turn of 20 sectors, 17 notches (the driver's holes,
+// positions 0-16) one sector apart, except the gap, 4 sectors wide.
+/// Sectors of a turn.
+const SECTORS: u64 = 20;
+/// One sector: a turn of 4 s over its sectors (200 ms).
+const SECTOR: Duration = Duration::from_millis(4000 / SECTORS);
+const NOTCHES: u8 = 17;
+/// The notch before the gap, going forward.
+const BEFORE_THE_GAP: u8 = 13;
+/// Sectors of the gap, from 13 to 14.
+const GAP: u32 = 4;
+
+/// Sectors from a notch to the next one in a direction.
+fn sectors(notch: u8, direction: u8) -> u32 {
+    let into_the_gap = if direction == BACKWARD {
+        BEFORE_THE_GAP + 1
+    } else {
+        BEFORE_THE_GAP
+    };
+    if notch == into_the_gap { GAP } else { 1 }
+}
+
+/// The next notch in a direction.
+fn next(notch: u8, direction: u8) -> u8 {
+    if direction == BACKWARD {
+        (notch + NOTCHES - 1) % NOTCHES
+    } else {
+        (notch + 1) % NOTCHES
+    }
+}
+
+/// A move of a simulated ear: `notches` notches from `from` in
+/// `direction`, begun at `began`. At rest, `notches` is 0.
+#[derive(Clone, Copy)]
+struct Move {
+    from: u8,
+    notches: u16,
+    direction: u8,
+    began: Instant,
+}
+
+impl Move {
+    fn rest(position: u8) -> Move {
+        Move {
+            from: position,
+            notches: 0,
+            direction: FORWARD,
+            began: Instant::now(),
+        }
+    }
+
+    /// The notches of the move, from the first, with when each is reached.
+    fn notches(self) -> impl Iterator<Item = (u8, Instant)> {
+        std::iter::successors(Some((self.from, self.began)), move |&(notch, at)| {
+            Some((
+                next(notch, self.direction),
+                at + SECTOR * sectors(notch, self.direction),
+            ))
+        })
+        .take(usize::from(self.notches) + 1)
+    }
+
+    /// The last notch passed at `now`.
+    fn position(self, now: Instant) -> u8 {
+        self.notches()
+            .take_while(|&(_, at)| at <= now)
+            .last()
+            .map_or(self.from, |(notch, _)| notch)
+    }
+
+    /// Where and when the ear arrives.
+    fn arrival(self) -> (u8, Instant) {
+        self.notches().last().unwrap_or((self.from, self.began))
+    }
+}
+
+/// The model of the ears: the last move of each, their positions computed
+/// when asked (no thread, no timer).
+struct Simulated {
+    moves: Mutex<[Move; 2]>,
+}
+
+impl Simulated {
+    /// Moves an ear by `delta(from)` notches from where it arrives, forward
+    /// if positive, once its move under way has ended: the driver takes no
+    /// command before.
+    async fn start(&self, ear: usize, delta: impl FnOnce(u8) -> i16) {
+        loop {
+            let end = {
+                let mut moves = lock(&self.moves);
+                let (from, end) = moves[ear].arrival();
+                let now = Instant::now();
+                if end <= now {
+                    let delta = delta(from);
+                    moves[ear] = Move {
+                        from,
+                        notches: delta.unsigned_abs(),
+                        direction: if delta < 0 { BACKWARD } else { FORWARD },
+                        began: now,
+                    };
+                    return;
+                }
+                end
+            };
+            tokio::time::sleep_until(end).await;
+        }
+    }
+
+    /// As the driver counts (goto_forward, goto_backward): the difference,
+    /// give or take a turn to go the way asked, but only once, so that
+    /// backward beyond 16 may go forward.
+    async fn go(&self, ear: usize, position: u8, direction: u8) {
+        self.start(ear, |from| {
+            let delta = i16::from(position) - i16::from(from);
+            let turn = i16::from(NOTCHES);
+            match direction {
+                BACKWARD if delta > 0 => delta - turn,
+                BACKWARD => delta,
+                _ if delta < 0 => delta + turn,
+                _ => delta,
+            }
+        })
+        .await;
+    }
+
+    async fn move_by(&self, ear: usize, delta: u8, direction: u8) {
+        let delta = i16::from(delta);
+        self.start(ear, |_| if direction == BACKWARD { -delta } else { delta })
+            .await;
+    }
+
+    async fn wait(&self) {
+        let end = {
+            let moves = lock(&self.moves);
+            moves[LEFT].arrival().1.max(moves[RIGHT].arrival().1)
+        };
+        tokio::time::sleep_until(end).await;
+    }
+
+    /// As the driver's: once the motors stopped.
+    async fn positions(&self) -> (Option<u8>, Option<u8>) {
+        self.wait().await;
+        self.positions_now()
+    }
+
+    /// The notch each ear is passing, where the driver would give its last
+    /// answer, from before the move: the model knows better.
+    fn positions_now(&self) -> (Option<u8>, Option<u8>) {
+        let now = Instant::now();
+        let moves = lock(&self.moves);
+        let position = |ear: usize| Some(moves[ear].position(now));
+        (position(LEFT), position(RIGHT))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Ears without devices, with known positions.
-    fn ears(left: u8, right: u8) -> Ears {
-        Ears {
+    fn ears(left: u8, right: u8) -> Driver {
+        Driver {
             inner: Arc::new(Inner {
                 files: Mutex::new([None, None]),
                 positions: Mutex::new([Some(left), Some(right)]),
@@ -274,5 +528,128 @@ mod tests {
         .join();
         let answer = tokio::time::timeout(4 * ANSWER_TIMEOUT, ears.positions_now()).await;
         assert_eq!(answer.ok(), Some((Some(3), Some(12))));
+    }
+
+    /// The model, both ears at 0.
+    fn model() -> Ears {
+        let (moved, _) = tokio::sync::mpsc::unbounded_channel();
+        Ears::simulated(moved)
+    }
+
+    /// Waits for the ears, returning the time taken.
+    async fn waited(ears: &Ears) -> Duration {
+        let began = Instant::now();
+        ears.wait().await;
+        began.elapsed()
+    }
+
+    /// A move takes a sector per notch, and is under way meanwhile; the
+    /// model is never broken.
+    #[tokio::test(start_paused = true)]
+    async fn a_move_takes_a_sector_per_notch() {
+        let ears = model();
+        ears.go(LEFT, 5, FORWARD).await;
+        tokio::time::advance(SECTOR * 5 / 2).await;
+        assert_eq!(ears.positions_now().await, (Some(2), Some(0)));
+        tokio::time::advance(SECTOR * 5 / 2).await;
+        let (left, _) = ears.positions_now().await;
+        assert_eq!(ears.status(LEFT, left), "ok (position=5)");
+        assert_eq!(waited(&ears).await, Duration::ZERO);
+    }
+
+    /// Waiting ends when both ears are there.
+    #[tokio::test(start_paused = true)]
+    async fn wait_ends_when_both_are_there() {
+        let ears = model();
+        ears.go(LEFT, 3, FORWARD).await;
+        ears.go(RIGHT, 8, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 8);
+        assert_eq!(ears.positions_now().await, (Some(3), Some(8)));
+    }
+
+    /// The positions wait for the end of the move, as the driver's.
+    #[tokio::test(start_paused = true)]
+    async fn positions_wait_for_the_end_of_the_move() {
+        let ears = model();
+        ears.go(RIGHT, 4, BACKWARD).await;
+        let began = Instant::now();
+        assert_eq!(ears.positions().await, (Some(0), Some(4)));
+        // 13 notches back, one of them across the gap.
+        assert_eq!(began.elapsed(), SECTOR * (13 + 3));
+        ears.move_both(2, 1).await;
+        assert_eq!(ears.detect_positions().await, (Some(2), Some(1)));
+    }
+
+    /// A command waits for the move under way, as the driver takes none
+    /// before, and starts where it arrives.
+    #[tokio::test(start_paused = true)]
+    async fn a_command_waits_for_the_move_under_way() {
+        let ears = model();
+        ears.move_by(LEFT, 5, FORWARD).await;
+        tokio::time::advance(SECTOR * 2).await;
+        let began = Instant::now();
+        ears.move_by(LEFT, 5, FORWARD).await;
+        assert_eq!(began.elapsed(), SECTOR * 3);
+        assert_eq!(waited(&ears).await, SECTOR * 5);
+        assert_eq!(ears.positions_now().await, (Some(10), Some(0)));
+        ears.go(LEFT, 12, FORWARD).await;
+        let began = Instant::now();
+        ears.go(LEFT, 3, FORWARD).await;
+        assert_eq!(began.elapsed(), SECTOR * 2);
+        // 12 to 3: 8 notches, one of them across the gap.
+        assert_eq!(waited(&ears).await, SECTOR * (8 + 3));
+        assert_eq!(ears.positions_now().await, (Some(3), Some(0)));
+    }
+
+    /// Between 13 and 14, the gap: 4 sectors, a turn being 20 of them.
+    #[tokio::test(start_paused = true)]
+    async fn the_gap_between_13_and_14() {
+        let ears = model();
+        ears.go(LEFT, 13, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 13);
+        ears.go(LEFT, 14, FORWARD).await;
+        tokio::time::advance(SECTOR * 3).await;
+        assert_eq!(ears.positions_now().await, (Some(13), Some(0)));
+        assert_eq!(waited(&ears).await, SECTOR);
+        ears.go(LEFT, 13, BACKWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 4);
+        ears.go(LEFT, 13, FORWARD).await;
+        assert_eq!(waited(&ears).await, Duration::ZERO);
+    }
+
+    /// Beyond 16, as the driver counts: the difference with the current
+    /// position, give or take a turn, only once.
+    #[tokio::test(start_paused = true)]
+    async fn beyond_16_as_the_driver_counts() {
+        let ears = model();
+        // From 0, 17 forward: a turn.
+        ears.go(LEFT, 17, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 20);
+        // From 0, 36 backward: 36 less a turn, 19 notches forward.
+        ears.go(LEFT, 36, BACKWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * (20 + 2));
+        assert_eq!(ears.positions_now().await, (Some(2), Some(0)));
+        // From 5, 20 forward: 15 notches, not a turn more.
+        ears.go(RIGHT, 5, FORWARD).await;
+        ears.wait().await;
+        ears.go(RIGHT, 20, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * (15 + 3));
+        assert_eq!(ears.positions_now().await, (Some(2), Some(3)));
+        // From 2, 17 backward: 2 notches back, to 0.
+        ears.go(LEFT, 17, BACKWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 2);
+        assert_eq!(ears.positions_now().await, (Some(0), Some(3)));
+    }
+
+    /// A move by notches, through 0 both ways.
+    #[tokio::test(start_paused = true)]
+    async fn move_by_notches() {
+        let ears = model();
+        ears.move_by(RIGHT, 2, BACKWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 2);
+        assert_eq!(ears.positions_now().await, (Some(0), Some(15)));
+        ears.move_by(RIGHT, 3, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 3);
+        assert_eq!(ears.positions_now().await, (Some(0), Some(1)));
     }
 }
