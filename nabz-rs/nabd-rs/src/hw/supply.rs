@@ -103,8 +103,7 @@ impl Watched {
 pub struct SupplyWatch(Arc<Mutex<Watched>>);
 
 impl SupplyWatch {
-    /// No sensor: nothing to say (the tests' hardware).
-    #[cfg(test)]
+    /// No sensor: nothing to say (simulated hardware, tests).
     pub fn none() -> SupplyWatch {
         SupplyWatch::default()
     }

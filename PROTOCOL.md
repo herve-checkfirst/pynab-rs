@@ -437,6 +437,16 @@ plus d'une seconde le peut). Sans capteur, ou tant qu'il ne se lit pas, il n'y a
 (`journalctl -k`, « Undervoltage detected! ») garde les baisses précédentes quand le journal est
 gardé d'un démarrage à l'autre, comme sur l'image de nabz.
 
+Propre à nabd-rs aussi : `"hardware":{…,"simulated":simulated}`, `true` si nabd-rs tourne sur
+le matériel simulé d'une machine sans la carte (Docker, qemu), demandé par `nabd-rs run
+--simulated` ou `NABD_SIMULATED=1`, et `false` sinon. Le lapin simulé est un `"2022_NFC"` sans
+micro (`"sound_input":false`) ni `"supply"`, dont rien ne bouge encore (oreilles `"broken"`, ni
+bouton ni lecteur de tags, `"rfid":false`), et que `shutdown` n'éteint ni ne redémarre. Sur un
+vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou overlay du lapin dans
+le device tree, posé par le firmware même si un pilote manque), la simulation est refusée :
+nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
+`"simulated":false`.
+
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 
 Propres à nabd-rs : la vérification et le réglage du micro, pour la page « Micro » de nabweb-rs

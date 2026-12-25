@@ -435,6 +435,16 @@ The count starts again with nabd-rs (an upgrade, a reboot); the kernel journal
 (`journalctl -k`, "Undervoltage detected!") keeps the earlier drops when the journal is kept
 from one boot to the next, as on the nabz image.
 
+Also specific to nabd-rs: `"hardware":{…,"simulated":simulated}`, `true` if nabd-rs runs on the
+simulated hardware of a machine without the rabbit's board (Docker, qemu), requested with
+`nabd-rs run --simulated` or `NABD_SIMULATED=1`, and `false` otherwise. The simulated rabbit is a
+`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, where nothing moves yet
+(`"broken"` ears, no button or tag reader, `"rfid":false`), and which `shutdown` neither halts
+nor reboots. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
+overlay in the device tree, applied by the firmware even when a driver is missing), the
+simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
+`"simulated":false`.
+
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 
 Specific to nabd-rs: checking and tuning the microphone, for the "Microphone" page of nabweb-rs
