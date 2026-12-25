@@ -57,7 +57,9 @@ Nouveau aussi, pour un lapin simulé (`nabd-rs run --simulated`, refusé par un 
 `nabzctl sim button ACTION…` appuie sur le bouton (`down`), le relâche (`up`) ou clique dessus
 (`click`), une action après l'autre (`click click` est un double clic) ; `nabzctl sim ear
 left|right POSITION` tourne une oreille à la main (0 à 16), le lapin cherchant ensuite sa
-position. Ce que reçoivent les services se voit dans `nabzctl monitor` (paquets `sim` de
+position ; `nabzctl sim tag UID [--tech st25tb|iso14443a_t2t]` pose un tag sur le nez (un ST25TB
+par défaut, `--tech t2t` pour une étiquette NFC), tel qu'il a été retiré la dernière fois (écrit
+entre-temps par `rfid_write`), vierge la première fois, et `nabzctl sim tag --remove` le retire. Ce que reçoivent les services se voit dans `nabzctl monitor` (paquets `sim` de
 [PROTOCOL.md](../PROTOCOL.md#paquets-sim)).
 
 Sans équivalent, volontairement :

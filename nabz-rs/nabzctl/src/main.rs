@@ -15,7 +15,7 @@ use nabzctl::rabbit::{self, EAR_MAX, Rabbit};
 use nabzctl::restore::Options;
 use nabzctl::services;
 use nabzctl::system::System;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// How long an answer of nabd is awaited by default, but for `send`.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -84,7 +84,7 @@ enum RabbitCommand {
         random: bool,
     },
     /// Act as a hand on a simulated rabbit (nabd-rs run --simulated):
-    /// press its button, move its ears.
+    /// press its button, move its ears, put a tag on its nose.
     ///
     /// Refused by a rabbit that is not simulated. What the services get
     /// shows in `nabzctl monitor`.
@@ -198,6 +198,37 @@ enum Hand {
         #[arg(value_parser = clap::value_parser!(u8).range(0..=i64::from(EAR_MAX)))]
         position: u8,
     },
+    /// Put the tag UID on the nose, in place of the one there: as it was
+    /// last taken off (written meanwhile by rfid_write), blank the first
+    /// time; or take it off (--remove).
+    Tag {
+        /// UID of the tag, as the services show it (d0:02:1b:05:04:03:02:01).
+        #[arg(required_unless_present = "remove", conflicts_with = "remove")]
+        uid: Option<String>,
+        /// Type of the tag.
+        #[arg(long, value_enum, default_value = "st25tb", conflicts_with = "remove")]
+        tech: Tech,
+        /// Take the tag off the nose.
+        #[arg(long)]
+        remove: bool,
+    },
+}
+
+/// The tag types of the simulated reader.
+#[derive(Clone, Copy, ValueEnum)]
+enum Tech {
+    /// A ztamp of the Nabaztag.
+    St25tb,
+    /// An NFC sticker (NTAG).
+    #[value(name = "iso14443a_t2t", alias = "t2t")]
+    Iso14443aT2t,
+}
+
+/// The `sim` packet that puts the tag `uid` on the nose (None: takes it
+/// off).
+fn tag_packet(uid: Option<&str>, tech: Tech) -> Value {
+    let tag = uid.map(|uid| json!({"tech": word(tech), "uid": uid}));
+    json!({"type": "sim", "tag": tag})
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -460,6 +491,15 @@ async fn talk(
                 .await?;
             show!("{side} ear: {position}");
         }
+        RabbitCommand::Sim {
+            hand: Hand::Tag { uid, tech, .. },
+        } => {
+            rabbit.order(tag_packet(uid.as_deref(), tech)).await?;
+            match uid {
+                Some(uid) => show!("tag: {uid}"),
+                None => show!("tag: removed"),
+            }
+        }
         RabbitCommand::Send { .. } => {
             let outcome = rabbit
                 .play(&packets, timeout, |packet| {
@@ -680,6 +720,29 @@ mod tests {
         assert!(parse(&["nabzctl", "sim", "ear", "left", "16"]));
         assert!(!parse(&["nabzctl", "sim", "ear", "left", "17"]));
         assert!(!parse(&["nabzctl", "sim", "ear", "middle", "5"]));
+        assert!(parse(&["nabzctl", "sim", "tag", "d0:02:1b:05:04:03:02:01"]));
+        assert!(parse(&[
+            "nabzctl",
+            "sim",
+            "tag",
+            "04:01:02:03:04:05:06",
+            "--tech",
+            "t2t",
+        ]));
+        assert!(parse(&["nabzctl", "sim", "tag", "--remove"]));
+        assert!(!parse(&["nabzctl", "sim", "tag"]));
+        assert!(!parse(&["nabzctl", "sim", "tag", "d0:02", "--remove"]));
+        assert!(!parse(&[
+            "nabzctl", "sim", "tag", "--remove", "--tech", "t2t"
+        ]));
+        assert!(!parse(&[
+            "nabzctl",
+            "sim",
+            "tag",
+            "d0:02",
+            "--tech",
+            "iso14443b"
+        ]));
     }
 
     /// The `sim` packets take the words of the command line.
@@ -690,6 +753,18 @@ mod tests {
         assert_eq!(word(ButtonAction::Click), "click");
         assert_eq!(word(Side::Left), "left");
         assert_eq!(word(Side::Right), "right");
+        assert_eq!(
+            tag_packet(Some("d0:02"), Tech::St25tb),
+            json!({"type": "sim", "tag": {"tech": "st25tb", "uid": "d0:02"}})
+        );
+        assert_eq!(
+            tag_packet(Some("04:01"), Tech::Iso14443aT2t),
+            json!({"type": "sim", "tag": {"tech": "iso14443a_t2t", "uid": "04:01"}})
+        );
+        assert_eq!(
+            tag_packet(None, Tech::St25tb),
+            json!({"type": "sim", "tag": null})
+        );
     }
 
     /// The administration commands refuse --host, before anything.
