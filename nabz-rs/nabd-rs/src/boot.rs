@@ -22,11 +22,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::hw::leds::{BLACK, Rgb};
+use crate::hw::leds::{BLACK, MAGENTA, Rgb};
 use crate::nfc;
 
 /// Colour of the five LEDs at boot: magenta, as pynab.
-pub const BOOT: Rgb = (255, 0, 255);
+pub const BOOT: Rgb = MAGENTA;
 /// Colour of the five LEDs at shutdown: off.
 pub const SHUTDOWN: Rgb = BLACK;
 /// Colour of the five LEDs before the reboot that switches the reader's

@@ -1,4 +1,5 @@
-//! The rabbit's hardware: LEDs, ears, button, sound (and NFC, in nfc.rs).
+//! The rabbit's hardware: LEDs, ears, button, sound (and the tag reader,
+//! in crate::nfc), opened together by [`Hardware::open`].
 
 pub mod button;
 pub mod ears;
@@ -6,9 +7,12 @@ pub mod leds;
 pub mod sound;
 pub mod supply;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use crate::{config, nfc, resources, tone};
 use ears::Ears;
 use leds::Leds;
 use sound::Sound;
@@ -48,7 +52,109 @@ impl Power {
     };
 }
 
+/// Hardware description of the gestalt packet.
+pub struct Model {
+    pub name: &'static str,
+    pub sound_card: String,
+}
+
+impl Model {
+    /// The 2022 card has the NFC reader; the 2019 cards are told apart by
+    /// /dev/rfid0.
+    pub fn detect() -> Model {
+        let cards = std::fs::read_to_string("/proc/asound/cards").unwrap_or_default();
+        if cards.contains("tagtagtagsound") {
+            let name = if Path::new(nfc::DEVICE).exists() {
+                "2022_NFC"
+            } else if Path::new(nfc::RFID_DEVICE).exists() {
+                "2019_TAGTAG"
+            } else {
+                "2019_TAG"
+            };
+            Model {
+                name,
+                sound_card: "tagtagtagsound".to_owned(),
+            }
+        } else if cards.contains("sndrpihifiberry") {
+            Model {
+                name: "2018",
+                sound_card: "sndrpihifiberry".to_owned(),
+            }
+        } else {
+            Model {
+                name: "",
+                sound_card: String::new(),
+            }
+        }
+    }
+}
+
+/// What [`Hardware::open`] returns: the hardware, and what the daemon
+/// holds apart from it (tag reader, model, device event receivers).
+pub struct Opened {
+    pub hw: Hardware,
+    /// Releases the DMA and the VideoCore memory of the LEDs on every exit
+    /// of the daemon (a failed bind too), not only after listen: bind it to
+    /// a named variable, `_` would drop it at once.
+    pub release_leds: leds::CloseOnDrop,
+    pub reader: Option<nfc::Reader>,
+    pub model: Model,
+    pub ears_moved: UnboundedReceiver<usize>,
+    pub button_events: UnboundedReceiver<&'static str>,
+    pub tags: UnboundedReceiver<nfc::Detection>,
+}
+
 impl Hardware {
+    /// Opens the rabbit's hardware. A missing device is logged, and the
+    /// daemon runs without it.
+    pub fn open() -> Opened {
+        let leds = match ws281x_sys::Leds::open() {
+            Ok(strip) => Leds::start(strip),
+            Err(error) => {
+                tracing::error!(%error, "LEDs unavailable, running without them");
+                Leds::start(leds::NoDriver)
+            }
+        };
+        let release_leds = leds.close_on_drop();
+        leds.starting();
+        let (moved, ears_moved) = unbounded_channel();
+        let ears = Ears::open(moved);
+        let (presses, button_events) = unbounded_channel();
+        if let Err(error) = button::start(presses) {
+            tracing::error!(%error, "button unavailable, running without it");
+        }
+        let (detections, tags) = unbounded_channel();
+        let reader = if nfc::Reader::is_available() {
+            nfc::Reader::start(detections)
+                .inspect_err(
+                    |error| tracing::error!(%error, "tag reader unavailable, running without it"),
+                )
+                .ok()
+        } else {
+            None
+        };
+        let model = Model::detect();
+        let hw = Hardware {
+            leds,
+            ears,
+            sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
+            locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
+            heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
+            data_dir: PathBuf::from(resources::DATA_DIR),
+            power: Power::SYSTEM,
+            supply: SupplyWatch::start(Path::new("/")),
+        };
+        Opened {
+            hw,
+            release_leds,
+            reader,
+            model,
+            ears_moved,
+            button_events,
+            tags,
+        }
+    }
+
     /// Hardware of the tests: no LED strip, no ear device, resources in
     /// `data_dir`.
     #[cfg(test)]

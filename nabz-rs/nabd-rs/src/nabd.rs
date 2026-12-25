@@ -39,7 +39,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::hw::{Hardware, ears, leds};
+use crate::hw::{Hardware, Model, ears, leds};
 use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
 use crate::nfc;
@@ -64,8 +64,6 @@ const OUTGOING_CAPACITY: usize = 256;
 /// `info_id`s cannot fill the memory of nabd (refused: `MalformedPacket`).
 const MAX_INFOS_PER_CONNECTION: usize = 64;
 const CYAN: leds::Rgb = (0, 255, 255);
-const MAGENTA: leds::Rgb = (255, 0, 255);
-const WHITE: leds::Rgb = (255, 255, 255);
 const ORANGE: leds::Rgb = (255, 165, 0);
 const NETWORK_INTERFACE: &str = "wlan0";
 /// At start, the Wi-Fi may not have its address yet (about 20 s on a Pi
@@ -415,41 +413,6 @@ struct Shared {
     /// A voice command is being listened to: cancelled when the button is
     /// released (even before the recording starts).
     listening: Option<CancellationToken>,
-}
-
-/// Hardware description of the gestalt packet.
-pub struct Model {
-    pub name: &'static str,
-    pub sound_card: String,
-}
-
-impl Model {
-    pub fn detect(nfc: bool) -> Model {
-        let cards = std::fs::read_to_string("/proc/asound/cards").unwrap_or_default();
-        if cards.contains("tagtagtagsound") {
-            let name = if nfc {
-                "2022_NFC"
-            } else if std::path::Path::new(nfc::RFID_DEVICE).exists() {
-                "2019_TAGTAG"
-            } else {
-                "2019_TAG"
-            };
-            Model {
-                name,
-                sound_card: "tagtagtagsound".to_owned(),
-            }
-        } else if cards.contains("sndrpihifiberry") {
-            Model {
-                name: "2018",
-                sound_card: "sndrpihifiberry".to_owned(),
-            }
-        } else {
-            Model {
-                name: "",
-                sound_card: String::new(),
-            }
-        }
-    }
 }
 
 pub struct Nabd {
@@ -1494,9 +1457,13 @@ impl Nabd {
         // Ends the info animations (the worker waits while recording).
         self.wake.notify_one();
         let nfc_paused = self.pause_nfc();
-        self.hw
-            .leds
-            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        self.hw.leds.set_five([
+            leds::MAGENTA,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+        ]);
         self.hw.play_resources(&["asr/listen.mp3"], None).await;
         let started = std::time::Instant::now();
         let recognising = kws.record(stop).await;
@@ -1661,9 +1628,13 @@ impl Nabd {
         // Ends the info animations (the worker waits while recording).
         self.wake.notify_one();
         let nfc_paused = self.pause_nfc();
-        self.hw
-            .leds
-            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        self.hw.leds.set_five([
+            leds::MAGENTA,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+        ]);
         let signal = self.hw.play_resources(&["asr/listen.mp3"], None);
         if tokio::time::timeout(micro::SIGNAL_LIMIT, signal)
             .await
@@ -1725,9 +1696,13 @@ impl Nabd {
         // Ends the info animations (the worker waits while recording).
         self.wake.notify_one();
         let nfc_paused = self.pause_nfc();
-        self.hw
-            .leds
-            .set_five([MAGENTA, leds::BLACK, leds::BLACK, leds::BLACK, leds::BLACK]);
+        self.hw.leds.set_five([
+            leds::MAGENTA,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+        ]);
         let signal = self.hw.play_resources(&["asr/listen.mp3"], None);
         if tokio::time::timeout(micro::SIGNAL_LIMIT, signal)
             .await
@@ -1889,7 +1864,7 @@ impl Nabd {
         }
         self.wake.notify_one();
         self.hw.sound.stop();
-        leds_boot(&self.hw.leds, 0);
+        self.hw.leds.stopping();
         self.hw
             .ears
             .move_both(SLEEP_EAR_POSITION, SLEEP_EAR_POSITION)
@@ -2064,12 +2039,6 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
                 .and_then(|pair| u8::from_str_radix(pair, 16).ok())
         })
         .collect()
-}
-
-/// Boot (1-2) and shutdown (0) colours, as nabboot.
-pub fn leds_boot(leds: &leds::Leds, step: u8) {
-    let left = if step == 0 { MAGENTA } else { WHITE };
-    leds.set_five([MAGENTA, left, MAGENTA, MAGENTA, MAGENTA]);
 }
 
 /// Has the interface an address (link-local ones aside)?
