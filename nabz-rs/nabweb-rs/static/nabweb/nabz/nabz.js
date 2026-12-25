@@ -16,7 +16,8 @@
    - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
      a form again.
    - The badges of the menu, the Rabbit page (state, sleep, volume, sounds, the colour of the
-     heartbeat), the NFC tags page and the upgrade of the System page.
+     heartbeat; a simulated rabbit followed every second), the NFC tags page and the upgrade
+     of the System page.
    Every text shown is rendered and translated by the server: in the page, or in data-text-*
    attributes read here (pageText). Data from JSON is inserted with textContent; only HTML
    fragments rendered (and escaped) by the server are parsed. */
@@ -1004,10 +1005,24 @@
   }
 
   // A snapshot from nabd. When either encoder is unavailable, use the
-  // normal rest pose or nabd's sleep position.
+  // normal rest pose or nabd's sleep position. The LEDs of a simulated rabbit (followed every
+  // second): the colours given by nabd-rs (black: off), pulsing as on the rabbit. A real one
+  // is not followed, and a snapshot could freeze a frame of an animation: the configured
+  // heartbeat (CSS), as without nabd-rs.
+  var LEDS = ['nose', 'left', 'center', 'right', 'bottom'];
   function drawRabbit(panel, state) {
     var drawing = panel.querySelector('svg.rabbit');
+    var leds = state.simulated === true && state.leds;
     drawing.classList.toggle('awake', state.known && !state.asleep);
+    drawing.classList.toggle('leds-known', !!leds);
+    LEDS.forEach(function (name) {
+      var led = drawing.querySelector('[data-led="' + name + '"]');
+      if (!led) return;
+      var shown = leds && leds[name];
+      var lit = shown && shown.color !== '#000000';
+      led.style.fill = lit ? shown.color : '';
+      led.classList.toggle('pulsing', !!(lit && shown.pulse));
+    });
     drawing.setAttribute('aria-label', state.description);
     ['left', 'right'].forEach(function (side, index) {
       var ear = drawing.querySelector('[data-ear="' + side + '"]');
@@ -1033,22 +1048,67 @@
     }
   }
 
+  // While the page is visible, a simulated rabbit is followed every FOLLOW_TIME. A real one is
+  // not: each state costs nabd a connection and a reading of the ears. Until nabd has answered
+  // once (it may still be starting, under Docker or qemu), it is asked every WAIT_TIME; its
+  // first answer decides.
+  var FOLLOW_TIME = 1000;
+  var WAIT_TIME = 5000;
   function setUpRabbitPanel() {
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
+    var answered = false;
+    var simulated = false;
+    var asking = false;
+    // Counts the states shown: an answer to a state asked before another was shown is old.
+    var shownStates = 0;
+    var timer;
+    var follow = function () {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      var delay = !answered ? WAIT_TIME : (simulated ? FOLLOW_TIME : 0);
+      if (delay) timer = setTimeout(refresh, delay);
+    };
+    // Only a known state says whether the rabbit is simulated (nabd unknown, restarting: the
+    // last known answer still holds).
+    var track = function (state) {
+      if (state && state.known) {
+        answered = true;
+        simulated = state.simulated === true;
+      }
+      follow();
+    };
+    var show = function (state) {
+      shownStates += 1;
+      showRabbitState(panel, state);
+      track(state);
+    };
     var refresh = function () {
+      if (asking) return;
+      asking = true;
+      var since = shownStates;
       request('GET', '/nabz/state').then(checkedAnswer)
-        .then(function (state) { showRabbitState(panel, state); })
-        .catch(function () { /* keeps the state shown */ });
+        .then(function (state) {
+          asking = false;
+          if (shownStates === since) show(state);
+          else follow();
+        })
+        .catch(function () { asking = false; follow(); /* keeps the state shown */ });
     };
     // The server rendered the texts; the drawing is drawn here.
     var initial = panel.getAttribute('data-state');
+    var state = null;
     if (initial) {
       try {
-        drawRabbit(panel, JSON.parse(initial));
+        state = JSON.parse(initial);
+        drawRabbit(panel, state);
       } catch (error) { /* no drawing: the texts of the server stay */ }
     }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    track(state);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) follow();
+      else refresh();
+    });
     // Stop: as a click on the head while the rabbit plays. The button then hides: the focus
     // goes to the state, which says what the rabbit does now.
     var stop = panel.querySelector('[data-stop]');
@@ -1056,7 +1116,7 @@
       stop.addEventListener('click', function () {
         busy(stop, true);
         request('POST', '/nabz/stop')
-          .then(checkedAnswer).then(function (state) { showRabbitState(panel, state); })
+          .then(checkedAnswer).then(show)
           .catch(function (failure) { notify(failure.message, true); })
           .then(function () {
             busy(stop, false);
@@ -1073,7 +1133,7 @@
         var asleep = sleep.getAttribute('data-sleep') === 'true';
         request('POST', '/nabz/sleep', { asleep: asleep })
           .then(checkedAnswer).then(function (state) {
-            showRabbitState(panel, state);
+            show(state);
             // Its lights off: said, so that a sleeping rabbit does not look broken.
             if (asleep && state.asleep) notify(sleep.getAttribute('data-asleep-done'));
           })

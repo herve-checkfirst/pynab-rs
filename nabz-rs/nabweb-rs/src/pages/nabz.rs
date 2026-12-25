@@ -387,9 +387,11 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
     Ok(json_ok(json!({ "sound": sound })))
 }
 
-/// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state
-/// and the positions of its ears (nabd does not tell the colours of the
-/// LEDs: the drawing shows the configured heartbeat while awake).
+/// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state,
+/// the positions of its ears and, from nabd-rs, the colours of its LEDs
+/// (`hardware.leds`). The drawing shows them only for a simulated rabbit;
+/// otherwise (a real rabbit, pynab's nabd, or a list nabweb cannot read) it
+/// shows the configured heartbeat while awake.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RabbitState {
     /// nabd answered.
@@ -404,6 +406,58 @@ pub struct RabbitState {
     /// Positions of the left and right ears (0 upright, 17 per turn), if
     /// nabd knows them.
     pub ears: Option<[u8; 2]>,
+    /// What the LEDs are asked to show, if nabd-rs tells it.
+    pub leds: Option<Leds>,
+    /// nabd-rs runs on simulated hardware (`hardware.simulated`): the page
+    /// then follows the rabbit every second.
+    pub simulated: bool,
+}
+
+/// What an LED is asked to show, from nabd-rs's gestalt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Led {
+    /// `#rrggbb` in lowercase, `#000000` when off.
+    pub color: String,
+    /// nabd-rs makes the LED pulse toward this colour: from black to the
+    /// colour and back to black, 4 s per cycle (`false`: steady).
+    pub pulse: bool,
+}
+
+/// The five LEDs by name; nabd-rs lists them in this order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Leds {
+    pub nose: Led,
+    pub left: Led,
+    pub center: Led,
+    pub right: Led,
+    pub bottom: Led,
+}
+
+/// An LED in nabd-rs's gestalt: `{"color": "rrggbb", "pulse": false}`.
+fn led(shown: &Value) -> Option<Led> {
+    let color = shown["color"].as_str()?;
+    if color.len() != 6 || !color.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(Led {
+        color: format!("#{}", color.to_ascii_lowercase()),
+        pulse: shown["pulse"].as_bool()?,
+    })
+}
+
+/// The LEDs in nabd-rs's gestalt: nose, left, center, right, bottom. One
+/// of them unreadable: none (the drawing keeps the heartbeat).
+fn leds(shown: &Value) -> Option<Leds> {
+    let [nose, left, center, right, bottom] = shown.as_array()?.as_slice() else {
+        return None;
+    };
+    Some(Leds {
+        nose: led(nose)?,
+        left: led(left)?,
+        center: led(center)?,
+        right: led(right)?,
+        bottom: led(bottom)?,
+    })
 }
 
 /// The position of an ear in nabd's status: `ok (position=6)`.
@@ -430,6 +484,8 @@ impl RabbitState {
                     label: lang.t(label).to_owned(),
                     description: lang.t("The rabbit: its state is unknown.").to_owned(),
                     ears: None,
+                    leds: None,
+                    simulated: false,
                 };
             }
         };
@@ -459,6 +515,8 @@ impl RabbitState {
             label: lang.t(label).to_owned(),
             description: lang.t(description).to_owned(),
             ears,
+            leds: leds(&hardware["leds"]),
+            simulated: hardware["simulated"] == true,
         }
     }
 }
@@ -652,6 +710,85 @@ mod tests {
         );
     }
 
+    /// The LEDs and the simulation, from the `hardware` of nabd-rs.
+    #[test]
+    fn leds_of_the_rabbit() -> anyhow::Result<()> {
+        let of = |hardware: Value| {
+            RabbitState::of(
+                Lang::English,
+                Ok(json!({"state": "idle", "hardware": hardware})),
+            )
+        };
+        let steady = |color: &str| json!({"color": color, "pulse": false});
+        let five = json!([
+            steady("000000"),
+            steady("FF0000"),
+            steady("00ff00"),
+            steady("0000ff"),
+            {"color": "ff00ff", "pulse": true},
+        ]);
+        let shown = of(json!({"leds": five, "simulated": true}));
+        assert!(shown.simulated);
+        // As the page reads it: by name.
+        let page = serde_json::to_value(&shown)?;
+        assert_eq!(
+            page["leds"]["bottom"],
+            json!({"color": "#ff00ff", "pulse": true})
+        );
+        assert_eq!(page["simulated"], true);
+        let leds = shown
+            .leds
+            .ok_or_else(|| anyhow::anyhow!("five LEDs not read"))?;
+        let led = |color: &str, pulse| Led {
+            color: color.to_owned(),
+            pulse,
+        };
+        assert_eq!(
+            leds,
+            Leds {
+                nose: led("#000000", false),
+                left: led("#ff0000", false),
+                center: led("#00ff00", false),
+                right: led("#0000ff", false),
+                bottom: led("#ff00ff", true),
+            }
+        );
+        // A real rabbit of nabd-rs: the LEDs, no simulation.
+        let real = of(json!({"leds": five, "simulated": false}));
+        assert!(real.leds.is_some() && !real.simulated);
+        // pynab's nabd: neither; the drawing keeps the heartbeat.
+        let pynab = of(json!({"left_ear_status": "ok (position=0)"}));
+        assert_eq!((pynab.leds, pynab.simulated), (None, false));
+        let null = of(json!({"leds": null, "simulated": "yes"}));
+        assert_eq!((null.leds, null.simulated), (None, false));
+        // Four good LEDs after `first`.
+        let after = |first: Value| {
+            let mut list = vec![first];
+            list.extend(std::iter::repeat_n(steady("ff00ff"), 4));
+            Value::Array(list)
+        };
+        let malformed = [
+            json!("ff00ff"),
+            json!({"nose": steady("ff00ff")}),
+            Value::Array(vec![steady("ff00ff"); 4]),
+            Value::Array(vec![steady("ff00ff"); 6]),
+            after(steady("ff00f")),
+            after(steady("#ff00ff")),
+            after(steady("gg00ff")),
+            after(steady("ff00ff0")),
+            after(json!({"color": "ff00ff"})),
+            after(json!({"color": "ff00ff", "pulse": "no"})),
+            after(json!(6)),
+        ];
+        assert!(of(json!({"leds": after(steady("ff00ff"))})).leds.is_some());
+        for leds in malformed {
+            assert_eq!(of(json!({"leds": leds})).leds, None, "{leds}");
+        }
+        let gone = RabbitState::of(Lang::English, Err(NabdError::NotRunning));
+        assert_eq!((gone.leds, gone.simulated), (None, false));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn state_view() -> anyhow::Result<()> {
         let gestalt = json!({
@@ -664,6 +801,11 @@ mod tests {
         assert_eq!(state["status"], "ok");
         assert_eq!(state["asleep"], true);
         assert_eq!(state["ears"], json!([10, 10]));
+        // pynab's gestalt: no LEDs, not simulated.
+        assert_eq!(
+            (&state["leds"], &state["simulated"]),
+            (&Value::Null, &json!(false))
+        );
         let no_nabd = TestApp::new(|_| {})?;
         let state = body_json(no_nabd.get("/nabz/state").await?).await?;
         assert_eq!(state["known"], false);
