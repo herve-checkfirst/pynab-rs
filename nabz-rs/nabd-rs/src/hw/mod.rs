@@ -11,7 +11,7 @@ pub mod supply;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::{config, nfc, resources, tone};
 use ears::Ears;
@@ -204,15 +204,21 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// The hardware around these LEDs, with no button or tag reader yet
-    /// (their senders are dropped, so nothing ever arrives);
-    /// [`Hardware::open`] adds them. Also shows the starting colours and
-    /// opens the ears.
-    fn new(leds: Leds, model: Model, power: Power, supply: SupplyWatch) -> Opened {
+    /// The hardware around these LEDs and the ears `open_ears` opens, with
+    /// no button or tag reader yet (their senders are dropped, so nothing
+    /// ever arrives); [`Hardware::open`] adds them. Also shows the starting
+    /// colours.
+    fn new(
+        leds: Leds,
+        open_ears: fn(UnboundedSender<usize>) -> Ears,
+        model: Model,
+        power: Power,
+        supply: SupplyWatch,
+    ) -> Opened {
         let release_leds = leds.close_on_drop();
         leds.starting();
         let (moved, ears_moved) = unbounded_channel();
-        let ears = Ears::open(moved);
+        let ears = open_ears(moved);
         let hw = Hardware {
             leds,
             ears,
@@ -248,6 +254,7 @@ impl Hardware {
         };
         let opened = Opened::new(
             leds,
+            Ears::open,
             Model::detect(),
             Power::SYSTEM,
             SupplyWatch::start(Path::new("/")),
@@ -276,12 +283,13 @@ impl Hardware {
 
     /// Simulated hardware for a machine without the rabbit's card, used
     /// when [`should_simulate`] allows it: a 2022 rabbit without a
-    /// microphone whose devices do nothing yet (no LED strip, broken ears,
-    /// no button or tag reader); it never halts or reboots the machine and
-    /// watches no supply.
+    /// microphone whose devices do nothing yet (no LED strip, no button or
+    /// tag reader), except the ears, which are a model; it never halts or
+    /// reboots the machine and watches no supply.
     pub fn simulated() -> Opened {
         Opened::new(
             Leds::start(leds::NoDriver),
+            Ears::simulated,
             Model::SIMULATED,
             Power::NONE,
             SupplyWatch::none(),

@@ -3005,8 +3005,8 @@ mod tests {
     }
 
     /// `gestalt` tells whether the hardware is simulated: then a 2022 rabbit
-    /// with no microphone or supply, that never halts or reboots the
-    /// machine, and no network check.
+    /// with no microphone or supply and with its ears at 0, which never
+    /// halts or reboots the machine, and no network check.
     #[tokio::test]
     async fn gestalt_tells_of_the_simulation() -> Result<()> {
         let gestalt = json!({"type": "gestalt", "request_id": "g"});
@@ -3030,6 +3030,11 @@ mod tests {
             "{answer}"
         );
         assert!(hardware.get("supply").is_none(), "{answer}");
+        assert_eq!(
+            [&hardware["left_ear_status"], &hardware["right_ear_status"]],
+            [&json!("ok (position=0)"); 2],
+            "{answer}"
+        );
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
         let crate::hw::Opened { model, .. } = Hardware::simulated();

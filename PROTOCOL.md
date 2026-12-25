@@ -440,8 +440,9 @@ gardé d'un démarrage à l'autre, comme sur l'image de nabz.
 Propre à nabd-rs aussi : `"hardware":{…,"simulated":simulated}`, `true` si nabd-rs tourne sur
 le matériel simulé d'une machine sans la carte (Docker, qemu), demandé par `nabd-rs run
 --simulated` ou `NABD_SIMULATED=1`, et `false` sinon. Le lapin simulé est un `"2022_NFC"` sans
-micro (`"sound_input":false`) ni `"supply"`, dont rien ne bouge encore (oreilles `"broken"`, ni
-bouton ni lecteur de tags, `"rfid":false`), et que `shutdown` n'éteint ni ne redémarre. Sur un
+micro (`"sound_input":false`) ni `"supply"`, sans bouton ni lecteur de tags (`"rfid":false`), dont
+les oreilles sont un modèle qui prend les commandes et bouge comme les vraies (`"ok (position=0)"`
+au départ ; aucune main ne les bouge encore), et que `shutdown` n'éteint ni ne redémarre. Sur un
 vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou overlay du lapin dans
 le device tree, posé par le firmware même si un pilote manque), la simulation est refusée :
 nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
