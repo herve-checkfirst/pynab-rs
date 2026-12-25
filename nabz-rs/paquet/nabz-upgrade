@@ -54,7 +54,9 @@
 #    (4 mesures à 5 s d'intervalle, puis la requête) est d'ordinaire fini. Une coupure longue
 #    au même moment peut faire revenir en arrière : c'est sans danger (tout est local).
 #  - un nabz-wifi qui plante en boucle fait revenir en arrière : mieux vaut l'ancien qu'un
-#    lapin qui ne saurait plus ouvrir son point d'accès.
+#    lapin qui ne saurait plus ouvrir son point d'accès. Sans périphérique Wi-Fi (lapin
+#    émulé par qemu, wlan0 apparu tard), il attend en restant actif : le contrôle passe, et
+#    une version qui ne trouverait plus le Wi-Fi est donc gardée (nabz-wifi check le dit).
 # Si l'étape 5 ou 6 échoue, retour automatique à la sauvegarde (le schéma de la base reste
 # migré : les migrations ne retirent rien, voir nabweb-rs/README.md). Les données
 # déménagées par l'installation (les lignes /opt/pynab/… de sa liste) reviennent à

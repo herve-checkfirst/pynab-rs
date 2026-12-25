@@ -14,7 +14,11 @@
 memory at all times) for what the rabbit needs, with a single Wi-Fi device (`wlan0`) that acts
 alternately as client and access point. It goes through NetworkManager, over D-Bus (zbus,
 without libdbus), with the NetworkManager 1.30 API (Raspbian 11). Every D-Bus call is bounded
-to 25 s: a frozen NetworkManager yields an error, not a hang.
+to 25 s: a frozen NetworkManager yields an error, not a hang. With no Wi-Fi device in
+NetworkManager (a rabbit emulated by qemu, a late `wlan0`), it says so in the log, again every
+10 min, and looks again every 5 s, without exiting: systemd does not restart it in a loop, and an
+update is not rolled back for that. The service is then active without managing anything:
+`nabz-wifi check` says why at once. An error of NetworkManager still stops it.
 
 1. **Connected** as a Wi-Fi client: it monitors (device state every 15 s).
 2. **Not connected** (at startup, or connection lost): it gives NetworkManager 30 s to
