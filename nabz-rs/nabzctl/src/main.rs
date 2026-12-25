@@ -83,6 +83,15 @@ enum RabbitCommand {
         #[arg(long, conflicts_with_all = ["left", "right"])]
         random: bool,
     },
+    /// Act as a hand on a simulated rabbit (nabd-rs run --simulated):
+    /// press its button, move its ears.
+    ///
+    /// Refused by a rabbit that is not simulated. What the services get
+    /// shows in `nabzctl monitor`.
+    Sim {
+        #[command(subcommand)]
+        hand: Hand,
+    },
     /// Send the packets of FILE and show what nabd sends back.
     ///
     /// One JSON packet per line, as pynab_cli's json files; FILE or
@@ -171,6 +180,42 @@ enum AdminCommand {
     Recover,
 }
 
+/// A hand on the simulated rabbit.
+#[derive(Subcommand)]
+enum Hand {
+    /// Press or release the button, or click it, one ACTION after the
+    /// other: `click click` is a double click.
+    Button {
+        #[arg(value_enum, required = true, value_name = "ACTION")]
+        actions: Vec<ButtonAction>,
+    },
+    /// Move an ear by hand to POSITION (0 to 16): the rabbit then finds
+    /// its position again, as after a real hand.
+    Ear {
+        #[arg(value_enum)]
+        side: Side,
+        /// Position of the ear, 0 to 16.
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=i64::from(EAR_MAX)))]
+        position: u8,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ButtonAction {
+    /// Press it, until `up`.
+    Down,
+    /// Release it.
+    Up,
+    /// Press it, then release it.
+    Click,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Side {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Part {
     /// The test of the ears (nabd moves them).
@@ -199,6 +244,14 @@ macro_rules! show {
             std::process::exit(0);
         }
     };
+}
+
+/// The word of a value on the command line, the one its packet takes.
+fn word(value: impl ValueEnum) -> String {
+    value
+        .to_possible_value()
+        .map(|value| value.get_name().to_owned())
+        .unwrap_or_default()
 }
 
 fn main() -> ExitCode {
@@ -386,6 +439,26 @@ async fn talk(
             };
             rabbit.order(rabbit::ears_packet(left, right)?).await?;
             show!("ears: {left} {right}");
+        }
+        RabbitCommand::Sim {
+            hand: Hand::Button { actions },
+        } => {
+            for action in actions {
+                let action = word(action);
+                rabbit
+                    .order(json!({"type": "sim", "button": action}))
+                    .await?;
+                show!("button: {action}");
+            }
+        }
+        RabbitCommand::Sim {
+            hand: Hand::Ear { side, position },
+        } => {
+            let side = word(side);
+            rabbit
+                .order(json!({"type": "sim", "ear": side, "position": position}))
+                .await?;
+            show!("{side} ear: {position}");
         }
         RabbitCommand::Send { .. } => {
             let outcome = rabbit
@@ -600,6 +673,23 @@ mod tests {
         ]));
         assert!(parse(&["nabzctl", "recover"]));
         assert!(parse(&["nabzctl", "send", "--timeout", "5", "f.json"]));
+        assert!(parse(&["nabzctl", "sim", "button", "click", "click"]));
+        assert!(parse(&["nabzctl", "sim", "button", "down"]));
+        assert!(!parse(&["nabzctl", "sim", "button"]));
+        assert!(!parse(&["nabzctl", "sim", "button", "double"]));
+        assert!(parse(&["nabzctl", "sim", "ear", "left", "16"]));
+        assert!(!parse(&["nabzctl", "sim", "ear", "left", "17"]));
+        assert!(!parse(&["nabzctl", "sim", "ear", "middle", "5"]));
+    }
+
+    /// The `sim` packets take the words of the command line.
+    #[test]
+    fn sim_words() {
+        assert_eq!(word(ButtonAction::Down), "down");
+        assert_eq!(word(ButtonAction::Up), "up");
+        assert_eq!(word(ButtonAction::Click), "click");
+        assert_eq!(word(Side::Left), "left");
+        assert_eq!(word(Side::Right), "right");
     }
 
     /// The administration commands refuse --host, before anything.

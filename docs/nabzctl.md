@@ -53,6 +53,13 @@ dans le PATH : la commande `nabzctl` n'y est pas trouvée. Utiliser `/usr/local/
 Nouveau : `nabzctl volume [NIVEAU]` lit ou règle le volume du haut-parleur, comme la page
 Lapin.
 
+Nouveau aussi, pour un lapin simulé (`nabd-rs run --simulated`, refusé par un vrai lapin) :
+`nabzctl sim button ACTION…` appuie sur le bouton (`down`), le relâche (`up`) ou clique dessus
+(`click`), une action après l'autre (`click click` est un double clic) ; `nabzctl sim ear
+left|right POSITION` tourne une oreille à la main (0 à 16), le lapin cherchant ensuite sa
+position. Ce que reçoivent les services se voit dans `nabzctl monitor` (paquets `sim` de
+[PROTOCOL.md](../PROTOCOL.md#paquets-sim)).
+
 Sans équivalent, volontairement :
 
 - `pynab -public` (ouvrir le port 10543 au réseau) : le protocole de nabd n'a aucune

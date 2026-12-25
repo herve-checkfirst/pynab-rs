@@ -16,6 +16,8 @@
 //!                                                               |
 //!                                                               -- up -> triple_click
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const CHANNEL: u32 = 17;
@@ -24,6 +26,14 @@ const HOLD: Duration = Duration::from_secs(2);
 const CLICK_AND_HOLD: Duration = Duration::from_secs(2);
 const DOUBLE_CLICK: Duration = Duration::from_millis(150);
 const TRIPLE_CLICK: Duration = Duration::from_millis(150);
+/// How long the simulated button stays pressed at least (`sim` packet): a
+/// click, pressed then released, is as quick as one by hand. Real time:
+/// the reading thread sleeps with std, out of reach of tokio's paused time.
+pub const SIM_PRESS: Duration = Duration::from_millis(100);
+/// How long it stays released at least: enough for the reading every 5 ms
+/// to see it, short enough for the next click to come within
+/// [`DOUBLE_CLICK`]. Real time, as [`SIM_PRESS`].
+pub const SIM_RELEASE: Duration = POLL.saturating_mul(4);
 
 /// Gesture recogniser (pure: fed with edges and time).
 #[derive(Debug, Default)]
@@ -94,6 +104,29 @@ pub fn start(events: tokio::sync::mpsc::UnboundedSender<&'static str>) -> anyhow
     let line = chip
         .get_line(CHANNEL)?
         .request(LineRequestFlags::INPUT, 1, "nabd")?;
+    poll(move || Ok(line.get_value()? == 0), events)?;
+    Ok(())
+}
+
+/// The button of the simulated hardware, pressed while the flag returned
+/// is true (`sim` packet): read every 5 ms as the real one, for the same
+/// gestures.
+pub fn simulated(
+    events: tokio::sync::mpsc::UnboundedSender<&'static str>,
+) -> std::io::Result<Arc<AtomicBool>> {
+    let button = Arc::new(AtomicBool::new(false));
+    let pressed = Arc::clone(&button);
+    poll(move || Ok(pressed.load(Ordering::SeqCst)), events)?;
+    Ok(button)
+}
+
+/// Reads `pressed` every 5 ms in a thread; sends the gesture events, until
+/// nobody receives them (never on a rabbit: nabd-rs receives them as long
+/// as it runs).
+fn poll(
+    mut pressed: impl FnMut() -> anyhow::Result<bool> + Send + 'static,
+    events: tokio::sync::mpsc::UnboundedSender<&'static str>,
+) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("button".to_owned())
         .spawn(move || {
@@ -101,16 +134,19 @@ pub fn start(events: tokio::sync::mpsc::UnboundedSender<&'static str>) -> anyhow
             loop {
                 std::thread::sleep(POLL);
                 let now = Instant::now();
-                match line.get_value() {
-                    Ok(value) => {
-                        for event in gestures.edge(value == 0, now) {
-                            let _ = events.send(event);
-                        }
+                let edges = match pressed() {
+                    Ok(pressed) => gestures.edge(pressed, now),
+                    Err(error) => {
+                        tracing::warn!(%error, "button");
+                        Vec::new()
                     }
-                    Err(error) => tracing::warn!(%error, "button"),
-                }
-                if let Some(event) = gestures.tick(now) {
-                    let _ = events.send(event);
+                };
+                let sent = edges
+                    .into_iter()
+                    .chain(gestures.tick(now))
+                    .try_for_each(|event| events.send(event));
+                if sent.is_err() {
+                    break;
                 }
             }
         })?;

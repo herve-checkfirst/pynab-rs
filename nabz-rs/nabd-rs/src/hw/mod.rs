@@ -9,6 +9,7 @@ pub mod sound;
 pub mod supply;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -36,6 +37,10 @@ pub struct Hardware {
     pub power: Power,
     /// The supply voltage, watched (`gestalt`).
     pub supply: SupplyWatch,
+    /// Pressed state of the simulated button ([`button::simulated`]),
+    /// which the `sim` packet sets; None on a real rabbit, or if the
+    /// simulated button could not start.
+    pub button: Option<Arc<AtomicBool>>,
 }
 
 /// The programs that halt and reboot the system (`shutdown` packet).
@@ -206,8 +211,8 @@ pub struct Opened {
 impl Opened {
     /// The hardware around these LEDs and the ears `open_ears` opens, with
     /// no button or tag reader yet (their senders are dropped, so nothing
-    /// ever arrives); [`Hardware::open`] adds them. Also shows the starting
-    /// colours.
+    /// ever arrives); [`Hardware::open`] adds them, [`Hardware::simulated`]
+    /// the button. Also shows the starting colours.
     fn new(
         leds: Leds,
         open_ears: fn(UnboundedSender<usize>) -> Ears,
@@ -228,6 +233,7 @@ impl Opened {
             data_dir: PathBuf::from(resources::DATA_DIR),
             power,
             supply,
+            button: None,
         };
         Opened {
             hw,
@@ -283,17 +289,27 @@ impl Hardware {
 
     /// Simulated hardware for a machine without the rabbit's card, used
     /// when [`should_simulate`] allows it: a 2022 rabbit without a
-    /// microphone whose devices do nothing yet (no LED strip, no button or
-    /// tag reader), except the ears, which are a model; it never halts or
-    /// reboots the machine and watches no supply.
+    /// microphone whose devices do nothing yet (no LED strip, no tag
+    /// reader), except the ears, which are a model, and the button, which
+    /// the `sim` packet presses; it never halts or reboots the machine and
+    /// watches no supply.
     pub fn simulated() -> Opened {
-        Opened::new(
+        let mut opened = Opened::new(
             Leds::start(leds::NoDriver),
             Ears::simulated,
             Model::SIMULATED,
             Power::NONE,
             SupplyWatch::none(),
-        )
+        );
+        let (presses, button_events) = unbounded_channel();
+        match button::simulated(presses) {
+            Ok(button) => {
+                opened.hw.button = Some(button);
+                opened.button_events = button_events;
+            }
+            Err(error) => tracing::error!(%error, "button unavailable, running without it"),
+        }
+        opened
     }
 
     /// Hardware of the tests: no LED strip, no ear device, resources in
@@ -311,6 +327,7 @@ impl Hardware {
             data_dir: data_dir.to_path_buf(),
             power: Power::NONE,
             supply: SupplyWatch::none(),
+            button: None,
         }
     }
 

@@ -8,8 +8,8 @@
 //! per ear takes these answers. An ear whose device fails is broken.
 //!
 //! The simulated hardware has a model of the ears instead, which takes the
-//! commands and moves as the driver does, without a device; no hand moves
-//! it yet.
+//! commands and moves as the driver does, without a device; the `sim`
+//! packet moves it by hand.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -24,6 +24,8 @@ pub const LEFT: usize = 0;
 pub const RIGHT: usize = 1;
 pub const FORWARD: u8 = 0;
 pub const BACKWARD: u8 = 1;
+/// The highest position of an ear: notches 0 to 16.
+pub const MAX_POSITION: u8 = NOTCHES - 1;
 /// Longest wait for the answer to a position query.
 const ANSWER_TIMEOUT: Duration = Duration::from_millis(200);
 
@@ -238,13 +240,25 @@ impl Ears {
         }
     }
 
-    /// A model of the ears, both at 0, for the simulated hardware. No hand
-    /// moves them yet, so `moved` is dropped: nothing ever arrives.
-    pub fn simulated(_moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Ears {
+    /// A model of the ears, both at 0, for the simulated hardware; `moved`
+    /// receives the ear moved by hand ([`Ears::move_by_hand`]).
+    pub fn simulated(moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Ears {
         Ears {
             motors: Motors::Simulated(Arc::new(Simulated {
                 moves: Mutex::new([Move::rest(0); 2]),
+                moved,
             })),
+        }
+    }
+
+    /// Moves an ear of the model by hand to a position (0-16), as the
+    /// driver sees it: the position is unknown until a detection, and
+    /// `moved` receives the ear. The driver sees no hand during a move:
+    /// the hand waits for the end of the move under way. Does nothing on
+    /// the driver's ears: only real hands move them.
+    pub async fn move_by_hand(&self, ear: usize, position: u8) {
+        if let Motors::Simulated(model) = &self.motors {
+            model.move_by_hand(ear, position).await;
         }
     }
 
@@ -303,8 +317,7 @@ impl Ears {
     pub async fn detect_positions(&self) -> (Option<u8>, Option<u8>) {
         match &self.motors {
             Motors::Driver(driver) => driver.detect_positions().await,
-            // The model always knows them.
-            Motors::Simulated(model) => model.positions().await,
+            Motors::Simulated(model) => model.detect_positions().await,
         }
     }
 
@@ -333,16 +346,23 @@ impl Ears {
 const SECTORS: u64 = 20;
 /// One sector: a turn of 4 s over its sectors (200 ms).
 const SECTOR: Duration = Duration::from_millis(4000 / SECTORS);
+/// Notches of a turn, the driver's holes (NUM_HOLES).
 const NOTCHES: u8 = 17;
-/// The notch before the gap, going forward.
+/// The notch before the gap, going forward; where a detection going
+/// backward finds the position.
 const BEFORE_THE_GAP: u8 = 13;
+/// The notch after it, where a detection going forward finds the position.
+const AFTER_THE_GAP: u8 = BEFORE_THE_GAP + 1;
 /// Sectors of the gap, from 13 to 14.
 const GAP: u32 = 4;
+/// The most notches a detection turns after the gap: beyond, the driver
+/// goes the other way round (irq_handler_detecting, "Minimize movement").
+const SHORTER_WAY: i16 = 9;
 
 /// Sectors from a notch to the next one in a direction.
 fn sectors(notch: u8, direction: u8) -> u32 {
     let into_the_gap = if direction == BACKWARD {
-        BEFORE_THE_GAP + 1
+        AFTER_THE_GAP
     } else {
         BEFORE_THE_GAP
     };
@@ -358,35 +378,96 @@ fn next(notch: u8, direction: u8) -> u8 {
     }
 }
 
-/// A move of a simulated ear: `notches` notches from `from` in
-/// `direction`, begun at `began`. At rest, `notches` is 0.
+/// The notches of a detection from `from`, as the driver's
+/// (transition_to_detecting, irq_handler_detecting): in `direction` until
+/// the gap is passed, where the position is found, then to `target` (0-16;
+/// beyond, modulo a turn) the same way, or the other way if that takes
+/// more than [`SHORTER_WAY`] notches.
+///
+/// Going backward, the ear crosses the gap from 14 to 13, but the driver
+/// takes the position as 14 either way (`transition_to_running(priv,
+/// NUM_HOLES - EARS_OFFZERO, …)`), which would leave the ear a notch away
+/// from `target`: the model counts from 13, where the ear is, and ends at
+/// `target`. The driver's backward count is to be checked on a real rabbit.
+fn detection(from: u8, target: u8, direction: u8) -> [i16; 2] {
+    let turn = i16::from(NOTCHES);
+    let (from, target) = (i16::from(from), i16::from(target));
+    let (to_the_gap, to_the_target) = if direction == BACKWARD {
+        (
+            -((from - i16::from(AFTER_THE_GAP)).rem_euclid(turn) + 1),
+            (target - i16::from(BEFORE_THE_GAP)).rem_euclid(turn) - turn,
+        )
+    } else {
+        (
+            (i16::from(BEFORE_THE_GAP) - from).rem_euclid(turn) + 1,
+            (target - i16::from(AFTER_THE_GAP)).rem_euclid(turn),
+        )
+    };
+    let to_the_target = match to_the_target {
+        delta if delta > SHORTER_WAY => delta - turn,
+        delta if delta < -SHORTER_WAY => delta + turn,
+        delta => delta,
+    };
+    [to_the_gap, to_the_target]
+}
+
+/// A move of a simulated ear from `from`, begun at `began`: the notches of
+/// each leg, forward if positive (a detection has two, other moves one; at
+/// rest, none).
 #[derive(Clone, Copy)]
 struct Move {
     from: u8,
-    notches: u16,
-    direction: u8,
+    legs: [i16; 2],
     began: Instant,
+    /// From when the driver knows the position: None from a move by hand
+    /// until a detection, then the instant it passes the gap.
+    known_from: Option<Instant>,
 }
 
 impl Move {
     fn rest(position: u8) -> Move {
         Move {
             from: position,
-            notches: 0,
-            direction: FORWARD,
+            legs: [0, 0],
             began: Instant::now(),
+            known_from: Some(Instant::now()),
+        }
+    }
+
+    /// Whether the driver knows the position at `now`.
+    fn known(self, now: Instant) -> bool {
+        self.known_from.is_some_and(|from| from <= now)
+    }
+
+    /// A detection from where the ear is to `target`, in `direction`: the
+    /// position is known at the end of the first leg, past the gap.
+    fn detecting(self, target: u8, direction: u8) -> Move {
+        let detection = Move {
+            legs: detection(self.from, target, direction),
+            ..self
+        };
+        let past_the_gap = detection
+            .notches()
+            .nth(usize::from(detection.legs[0].unsigned_abs()))
+            .map(|(_, at)| at);
+        Move {
+            known_from: past_the_gap,
+            ..detection
         }
     }
 
     /// The notches of the move, from the first, with when each is reached.
     fn notches(self) -> impl Iterator<Item = (u8, Instant)> {
-        std::iter::successors(Some((self.from, self.began)), move |&(notch, at)| {
-            Some((
-                next(notch, self.direction),
-                at + SECTOR * sectors(notch, self.direction),
-            ))
-        })
-        .take(usize::from(self.notches) + 1)
+        let steps = self.legs.into_iter().flat_map(|leg| {
+            let direction = if leg < 0 { BACKWARD } else { FORWARD };
+            std::iter::repeat_n(direction, usize::from(leg.unsigned_abs()))
+        });
+        let start = (self.from, self.began);
+        std::iter::once(start).chain(steps.scan(start, |(notch, at), direction| {
+            *at += SECTOR * sectors(*notch, direction);
+            *notch = next(*notch, direction);
+            Some((*notch, *at))
+        }))
     }
 
     /// The last notch passed at `now`.
@@ -407,26 +488,27 @@ impl Move {
 /// when asked (no thread, no timer).
 struct Simulated {
     moves: Mutex<[Move; 2]>,
+    /// Receives the ear moved by hand.
+    moved: tokio::sync::mpsc::UnboundedSender<usize>,
 }
 
 impl Simulated {
-    /// Moves an ear by `delta(from)` notches from where it arrives, forward
-    /// if positive, once its move under way has ended: the driver takes no
-    /// command before.
-    async fn start(&self, ear: usize, delta: impl FnOnce(u8) -> i16) {
+    /// Replaces the move of an ear by `then(rest)` once its move under way
+    /// has ended (the driver takes no command before): `rest` is the ear
+    /// at rest where it arrived, from now.
+    async fn start(&self, ear: usize, then: impl FnOnce(Move) -> Move) {
         loop {
             let end = {
                 let mut moves = lock(&self.moves);
                 let (from, end) = moves[ear].arrival();
                 let now = Instant::now();
                 if end <= now {
-                    let delta = delta(from);
-                    moves[ear] = Move {
+                    moves[ear] = then(Move {
                         from,
-                        notches: delta.unsigned_abs(),
-                        direction: if delta < 0 { BACKWARD } else { FORWARD },
+                        legs: [0, 0],
                         began: now,
-                    };
+                        known_from: moves[ear].known_from,
+                    });
                     return;
                 }
                 end
@@ -437,25 +519,63 @@ impl Simulated {
 
     /// As the driver counts (goto_forward, goto_backward): the difference,
     /// give or take a turn to go the way asked, but only once, so that
-    /// backward beyond 16 may go forward.
+    /// backward beyond 16 may go forward. From an unknown position, a
+    /// detection first, the way asked.
     async fn go(&self, ear: usize, position: u8, direction: u8) {
-        self.start(ear, |from| {
-            let delta = i16::from(position) - i16::from(from);
+        self.start(ear, |rest| {
+            if rest.known_from.is_none() {
+                return rest.detecting(position, direction);
+            }
+            let delta = i16::from(position) - i16::from(rest.from);
             let turn = i16::from(NOTCHES);
-            match direction {
+            let delta = match direction {
                 BACKWARD if delta > 0 => delta - turn,
                 BACKWARD => delta,
                 _ if delta < 0 => delta + turn,
                 _ => delta,
+            };
+            Move {
+                legs: [delta, 0],
+                ..rest
             }
         })
         .await;
     }
 
+    /// Notches counted from the position, known or not (it stays so).
     async fn move_by(&self, ear: usize, delta: u8, direction: u8) {
         let delta = i16::from(delta);
-        self.start(ear, |_| if direction == BACKWARD { -delta } else { delta })
+        let delta = if direction == BACKWARD { -delta } else { delta };
+        self.start(ear, |rest| Move {
+            legs: [delta, 0],
+            ..rest
+        })
+        .await;
+    }
+
+    async fn move_by_hand(&self, ear: usize, position: u8) {
+        self.start(ear, |rest| Move {
+            from: position,
+            known_from: None,
+            ..rest
+        })
+        .await;
+        let _ = self.moved.send(ear);
+    }
+
+    /// As the driver's "!": a detection forward of each ear whose position
+    /// is unknown, back to where it was, then the positions.
+    async fn detect_positions(&self) -> (Option<u8>, Option<u8>) {
+        for ear in [LEFT, RIGHT] {
+            self.start(ear, |rest| {
+                if rest.known_from.is_some() {
+                    return rest;
+                }
+                rest.detecting(rest.from, FORWARD)
+            })
             .await;
+        }
+        self.positions().await
     }
 
     async fn wait(&self) {
@@ -473,11 +593,12 @@ impl Simulated {
     }
 
     /// The notch each ear is passing, where the driver would give its last
-    /// answer, from before the move: the model knows better.
+    /// answer, from before the move: the model knows better. None while
+    /// the position is unknown, during a detection until the gap too.
     fn positions_now(&self) -> (Option<u8>, Option<u8>) {
         let now = Instant::now();
         let moves = lock(&self.moves);
-        let position = |ear: usize| Some(moves[ear].position(now));
+        let position = |ear: usize| moves[ear].known(now).then(|| moves[ear].position(now));
         (position(LEFT), position(RIGHT))
     }
 }
@@ -651,5 +772,115 @@ mod tests {
         ears.move_by(RIGHT, 3, FORWARD).await;
         assert_eq!(waited(&ears).await, SECTOR * 3);
         assert_eq!(ears.positions_now().await, (Some(0), Some(1)));
+    }
+
+    /// Moved by hand, an ear is at an unknown position, as the driver's,
+    /// and its move is told; a move by notches keeps it unknown, but moves
+    /// the ear, which the detection then finds where it is.
+    #[tokio::test(start_paused = true)]
+    async fn a_hand_makes_the_position_unknown() {
+        let (moved, mut ears_moved) = tokio::sync::mpsc::unbounded_channel();
+        let ears = Ears::simulated(moved);
+        ears.move_by_hand(LEFT, 5).await;
+        assert_eq!(ears_moved.try_recv().ok(), Some(LEFT));
+        let (left, _) = ears.positions_now().await;
+        assert_eq!(ears.status(LEFT, left), "ok (position unknown)");
+        ears.move_by(LEFT, 2, FORWARD).await;
+        assert_eq!(waited(&ears).await, SECTOR * 2);
+        assert_eq!(ears.positions().await, (None, Some(0)));
+        let began = Instant::now();
+        assert_eq!(ears.detect_positions().await, (Some(7), Some(0)));
+        // From 7: 7 notches to 14 (the gap last), 7 back to 7 (the gap
+        // first), a turn.
+        assert_eq!(began.elapsed(), SECTOR * ((6 + 4) + (4 + 6)));
+    }
+
+    /// No hand during a move, as the driver sees none: it waits for the
+    /// end of the move.
+    #[tokio::test(start_paused = true)]
+    async fn a_hand_waits_for_the_end_of_a_move() {
+        let ears = model();
+        ears.go(RIGHT, 5, FORWARD).await;
+        let began = Instant::now();
+        ears.move_by_hand(RIGHT, 9).await;
+        assert_eq!(began.elapsed(), SECTOR * 5);
+        assert_eq!(ears.positions_now().await, (Some(0), None));
+    }
+
+    /// A detection turns forward until the gap is passed, then to the
+    /// position, forward if it is 9 notches away at most, else backward.
+    #[tokio::test(start_paused = true)]
+    async fn a_detection_passes_the_gap() {
+        let ears = model();
+        // From 13: the gap, then back across it.
+        ears.move_by_hand(LEFT, 13).await;
+        // From 10: 4 notches to 14, 4 back, the gap each way.
+        ears.move_by_hand(RIGHT, 10).await;
+        let began = Instant::now();
+        assert_eq!(ears.detect_positions().await, (Some(13), Some(10)));
+        assert_eq!(began.elapsed(), SECTOR * (3 + 4 + 4 + 3));
+        // From 5: 9 notches to 14, 8 forward to 5, a turn.
+        ears.move_by_hand(LEFT, 5).await;
+        let began = Instant::now();
+        assert_eq!(ears.detect_positions().await, (Some(5), Some(10)));
+        assert_eq!(began.elapsed(), SECTOR * 20);
+        // From 14: 17 notches to 14 again, a turn, and no more.
+        ears.move_by_hand(RIGHT, 14).await;
+        let began = Instant::now();
+        assert_eq!(ears.detect_positions().await, (Some(5), Some(14)));
+        assert_eq!(began.elapsed(), SECTOR * 20);
+        // Known positions: no detection.
+        assert_eq!(waited(&ears).await, Duration::ZERO);
+        let began = Instant::now();
+        ears.detect_positions().await;
+        assert_eq!(began.elapsed(), Duration::ZERO);
+    }
+
+    /// From an unknown position, a "go" forward detects first, as "!",
+    /// then goes to the position from the gap.
+    #[tokio::test(start_paused = true)]
+    async fn go_forward_from_an_unknown_position_detects() {
+        let ears = model();
+        ears.move_by_hand(LEFT, 2).await;
+        ears.go(LEFT, 8, FORWARD).await;
+        // 2 to 14 (12 notches, the gap last), then 8 is 11 forward, more
+        // than 9: 6 back to 8 (the gap first).
+        assert_eq!(waited(&ears).await, SECTOR * ((11 + 4) + (4 + 5)));
+        assert_eq!(ears.positions_now().await, (Some(8), Some(0)));
+    }
+
+    /// From an unknown position, a "go" backward detects backward: until
+    /// the gap is crossed, from 14 to 13, then to the position, backward if
+    /// it is 9 notches away at most, else forward.
+    #[tokio::test(start_paused = true)]
+    async fn go_backward_from_an_unknown_position_detects_backward() {
+        let ears = model();
+        ears.move_by_hand(LEFT, 2).await;
+        ears.go(LEFT, 8, BACKWARD).await;
+        // 2 to 13 backward (6 notches, the gap last), then 5 back to 8.
+        assert_eq!(waited(&ears).await, SECTOR * ((5 + 4) + 5));
+        assert_eq!(ears.positions_now().await, (Some(8), Some(0)));
+        ears.move_by_hand(RIGHT, 5).await;
+        ears.go(RIGHT, 2, BACKWARD).await;
+        // 5 to 13 backward (9 notches, the gap last), then 2 is 11 back,
+        // more than 9: 6 forward to 2 (the gap first).
+        assert_eq!(waited(&ears).await, SECTOR * ((8 + 4) + (4 + 5)));
+        assert_eq!(ears.positions_now().await, (Some(8), Some(2)));
+    }
+
+    /// During a detection, the position is unknown until the gap is
+    /// passed, at the end of the first leg, then known.
+    #[tokio::test(start_paused = true)]
+    async fn the_position_is_known_past_the_gap() {
+        let ears = model();
+        ears.move_by_hand(LEFT, 2).await;
+        ears.go(LEFT, 8, FORWARD).await;
+        // 2 to 14: 11 notches, then the gap, 4 sectors.
+        tokio::time::advance(SECTOR * (11 + 3)).await;
+        let (left, _) = ears.positions_now().await;
+        assert_eq!(ears.status(LEFT, left), "ok (position unknown)");
+        tokio::time::advance(SECTOR).await;
+        assert_eq!(ears.positions_now().await, (Some(14), Some(0)));
+        assert_eq!(ears.positions().await, (Some(8), Some(0)));
     }
 }
