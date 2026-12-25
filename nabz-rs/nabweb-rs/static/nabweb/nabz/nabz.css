@@ -156,11 +156,14 @@ main { padding-top: 28px; min-width: 0; }
 
 svg.rabbit { width: 100%; height: auto; display: block; overflow: visible; }
 .rabbit-led { fill: transparent; }
-/* Show the saved heartbeat locally. The state response carries no LED colours. */
-svg.rabbit.awake [data-led="bottom"] {
+/* With .leds-known (a simulated rabbit), nabz.js sets the colours given by nabd-rs; .pulsing
+   ones are dimmed to a quarter and back, 2 s each way, like the heartbeat; steady with reduced
+   motion. Without them, the saved heartbeat while awake. */
+svg.rabbit.awake:not(.leds-known) [data-led="bottom"] {
   fill: var(--heartbeat);
   animation: pulse 2s ease-in-out infinite alternate;
 }
+svg.rabbit .rabbit-led.pulsing { animation: pulse 2s ease-in-out infinite alternate; }
 
 /* ---------- Buttons ---------- */
 .btn { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-s)/1 var(--font-text); padding: 9px 14px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); cursor: pointer; text-decoration: none; }
