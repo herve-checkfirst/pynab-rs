@@ -14,7 +14,12 @@
 de mémoire en permanence) pour ce qui sert au lapin, avec un seul périphérique Wi-Fi
 (`wlan0`) qui sert tour à tour de client et de point d'accès. Il passe par NetworkManager, sur
 D-Bus (zbus, sans libdbus), avec l'API de NetworkManager 1.30 (Raspbian 11). Chaque appel à
-D-Bus est borné à 25 s : un NetworkManager figé donne une erreur, pas un blocage.
+D-Bus est borné à 25 s : un NetworkManager figé donne une erreur, pas un blocage. Sans
+périphérique Wi-Fi dans NetworkManager (lapin émulé par qemu, `wlan0` apparu tard), il le dit
+dans le journal, de nouveau toutes les 10 min, et regarde de nouveau toutes les 5 s, sans
+s'arrêter : systemd ne le relance pas en boucle, et une mise à jour ne revient pas en arrière
+pour cela. Le service est alors actif sans rien gérer : `nabz-wifi check` dit tout de suite
+pourquoi. Une erreur de NetworkManager l'arrête toujours.
 
 1. **Connecté** comme client Wi-Fi : il surveille (état du périphérique toutes les 15 s).
 2. **Pas connecté** (au démarrage, ou connexion perdue) : il laisse 30 s à NetworkManager pour

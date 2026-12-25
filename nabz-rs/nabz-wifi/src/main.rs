@@ -128,7 +128,9 @@ fn hotspot_profile(config: &Config, id: &str) -> Result<HotspotProfile> {
 
 async fn run(setup: Setup) -> Result<ExitCode> {
     let Setup { config, hotspot } = setup;
-    let nm = nm::Nm::connect(&config.primary_wifi_device).await?;
+    // Waits for the device: exiting would only make systemd restart
+    // nabz-wifi in a loop, and nabz-upgrade roll the update back.
+    let nm = nm::Nm::connect(&config.primary_wifi_device, Some(nm::DEVICE_POLL)).await?;
     tracing::info!(
         networkmanager = %nm.version,
         interface = %nm.interface,
@@ -198,7 +200,7 @@ async fn check() -> Result<ExitCode> {
         "MISSING"
     };
     show("dnsmasq", format!("{} ({dnsmasq})", host::DNSMASQ));
-    let nm = nm::Nm::connect(&config.primary_wifi_device).await?;
+    let nm = nm::Nm::connect(&config.primary_wifi_device, None).await?;
     show(
         "NetworkManager",
         format!("{} ({})", nm.version, nm.interface),

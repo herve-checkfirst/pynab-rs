@@ -42,6 +42,12 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// Longest wait for an answer of D-Bus (zbus has no timeout of its own).
 pub const DBUS_WAIT: Duration = Duration::from_secs(25);
+/// How often `nabz-wifi run` looks again for a missing Wi-Fi device: as
+/// soon as systemd restarted it before (`RestartSec=5`).
+pub const DEVICE_POLL: Duration = Duration::from_secs(5);
+/// How often the wait for a missing Wi-Fi device is logged again: still
+/// in a short journal, without filling it.
+const DEVICE_REMINDER: Duration = Duration::from_secs(10 * 60);
 
 /// `NMDeviceType` of a Wi-Fi device.
 const DEVICE_TYPE_WIFI: u32 = 2;
@@ -87,51 +93,39 @@ pub struct Nm {
 
 impl Nm {
     /// Connects to the system bus and finds the Wi-Fi device: `interface`,
-    /// or the first one if empty.
-    pub async fn connect(interface: &str) -> Result<Nm> {
+    /// or the first one if empty. If it is missing (none on a rabbit
+    /// emulated by qemu, a late wlan0 on a real one): an error, or with
+    /// `poll`, a new look every `poll` until it appears. An error of
+    /// NetworkManager ends the wait.
+    pub async fn connect(interface: &str, poll: Option<Duration>) -> Result<Nm> {
         let connection = timeout(DBUS_WAIT, Connection::system())
             .await
             .map_err(|_| anyhow!("no answer of the system D-Bus"))?
             .context("connecting to the system D-Bus")?;
+        let missing = if interface.is_empty() {
+            "no Wi-Fi device in NetworkManager".to_owned()
+        } else {
+            format!("no Wi-Fi device {interface} in NetworkManager")
+        };
+        let find = async || wifi_device(&connection, interface).await;
+        let (device, interface) = match poll {
+            Some(poll) => wait_for(poll, &missing, find).await?,
+            None => find().await?.context(missing)?,
+        };
+        // After the wait: the version of the NetworkManager that answered.
         let version = call(&connection, NM_PATH, PROPERTIES, "Get", &(NM, "Version"))
             .await
             .ok()
             .and_then(|v: OwnedValue| as_str(&v).map(str::to_owned))
             .unwrap_or_default();
-        let devices: Vec<OwnedObjectPath> =
-            call(&connection, NM_PATH, NM, "GetDevices", &()).await?;
-        for device in devices {
-            let property = async |name: &str| -> Result<OwnedValue> {
-                call(
-                    &connection,
-                    device.as_str(),
-                    PROPERTIES,
-                    "Get",
-                    &(DEVICE, name),
-                )
-                .await
-            };
-            let kind = property("DeviceType").await?;
-            if as_u32(&kind) != Some(DEVICE_TYPE_WIFI) {
-                continue;
-            }
-            let name = property("Interface").await?;
-            let name = as_str(&name).unwrap_or_default().to_owned();
-            if interface.is_empty() || name == interface {
-                return Ok(Nm {
-                    connection,
-                    device,
-                    interface: name,
-                    version,
-                    pending: Mutex::new(None),
-                    last_active: Mutex::new(None),
-                });
-            }
-        }
-        if interface.is_empty() {
-            bail!("no Wi-Fi device in NetworkManager");
-        }
-        bail!("no Wi-Fi device {interface} in NetworkManager");
+        Ok(Nm {
+            connection,
+            device,
+            interface,
+            version,
+            pending: Mutex::new(None),
+            last_active: Mutex::new(None),
+        })
     }
 
     async fn call_raw<B>(
@@ -461,6 +455,63 @@ where
         .await
         .map_err(|_| anyhow!("{interface}.{method} on {path}: no answer"))?
         .with_context(|| format!("{interface}.{method} on {path}"))
+}
+
+/// The Wi-Fi device `interface` (the first one if empty): its object path
+/// and its interface name; None if NetworkManager has none. A device gone
+/// between `GetDevices` and its properties is skipped.
+async fn wifi_device(
+    connection: &Connection,
+    interface: &str,
+) -> Result<Option<(OwnedObjectPath, String)>> {
+    let devices: Vec<OwnedObjectPath> = call(connection, NM_PATH, NM, "GetDevices", &()).await?;
+    for device in devices {
+        let property = async |name: &str| -> Result<OwnedValue> {
+            call(
+                connection,
+                device.as_str(),
+                PROPERTIES,
+                "Get",
+                &(DEVICE, name),
+            )
+            .await
+        };
+        let Ok(kind) = property("DeviceType").await else {
+            continue;
+        };
+        if as_u32(&kind) != Some(DEVICE_TYPE_WIFI) {
+            continue;
+        }
+        let Ok(name) = property("Interface").await else {
+            continue;
+        };
+        let name = as_str(&name).unwrap_or_default().to_owned();
+        if interface.is_empty() || name == interface {
+            return Ok(Some((device, name)));
+        }
+    }
+    Ok(None)
+}
+
+/// Calls `find` every `poll` until it finds something; logs `missing` at
+/// the first miss, then every `DEVICE_REMINDER`. An error from `find` ends
+/// the wait.
+async fn wait_for<T>(
+    poll: Duration,
+    missing: &str,
+    mut find: impl AsyncFnMut() -> Result<Option<T>>,
+) -> Result<T> {
+    let mut logged: Option<Instant> = None;
+    loop {
+        if let Some(found) = find().await? {
+            return Ok(found);
+        }
+        if logged.is_none_or(|at| at.elapsed() >= DEVICE_REMINDER) {
+            tracing::warn!(every = ?poll, "{missing}, waiting for it");
+            logged = Some(Instant::now());
+        }
+        sleep(poll).await;
+    }
 }
 
 /// A method call to NetworkManager, its answer deserialized.
@@ -939,6 +990,34 @@ mod tests {
     use super::*;
     use crate::network::Psk;
     use crate::network::tests::ssid as name;
+
+    /// No device yet: looked for again every `poll`, found on the third
+    /// look, two polls later.
+    #[tokio::test(start_paused = true)]
+    async fn the_wait_for_a_late_device() -> Result<()> {
+        let start = Instant::now();
+        let mut looks = 0;
+        let found = wait_for(DEVICE_POLL, "no Wi-Fi device", async || {
+            looks += 1;
+            Ok((looks == 3).then_some("wlan0"))
+        })
+        .await?;
+        assert_eq!((found, looks), ("wlan0", 3));
+        assert_eq!(start.elapsed(), 2 * DEVICE_POLL);
+        Ok(())
+    }
+
+    /// An error from NetworkManager ends the wait, as it ends `connect`
+    /// without `poll`.
+    #[tokio::test(start_paused = true)]
+    async fn an_error_ends_the_wait() {
+        let result: Result<()> = wait_for(DEVICE_POLL, "no Wi-Fi device", async || {
+            bail!("GetDevices: no answer")
+        })
+        .await;
+        let error = result.err().map(|e| format!("{e:#}"));
+        assert_eq!(error.as_deref(), Some("GetDevices: no answer"));
+    }
 
     /// AddressData as NetworkManager gives it: a list of dictionaries,
     /// their values in variants; the first address counts.
