@@ -439,11 +439,11 @@ from one boot to the next, as on the nabz image.
 Also specific to nabd-rs: `"hardware":{â€¦,"simulated":simulated}`, `true` if nabd-rs runs on the
 simulated hardware of a machine without the rabbit's board (Docker, qemu), requested with
 `nabd-rs run --simulated` or `NABD_SIMULATED=1`, and `false` otherwise. The simulated rabbit is a
-`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, no tag reader
-(`"rfid":false`), whose button and ears are models: the button is read like the real one, the ears
-take the commands and move like the real ones (`"ok (position=0)"` at first), and the
-[`sim`](#sim-packets) packets are the hand that touches them. `shutdown` neither halts nor reboots
-it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
+`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, whose button, ears and
+tag reader (`"rfid":true` if it started) are models: the button is read like the real one, the
+ears take the commands and move like the real ones (`"ok (position=0)"` at first), the reader
+reads and writes tags like the real one, and the [`sim`](#sim-packets) packets are the hand that
+touches them and puts the tags. `shutdown` neither halts nor reboots it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry sound card, or a rabbit
 overlay in the device tree, applied by the firmware even when a driver is missing), the
 simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
 `"simulated":false`.
@@ -580,7 +580,7 @@ The error class is `"MalformedPacket"` (a value missing, not whole or outside âˆ
 
 Specific to nabd-rs: a hand on the simulated rabbit (`nabd-rs run --simulated`, see the `gestalt`
 packet), to try it without a rabbit. What the hand does takes the same path as on a real rabbit:
-the services get the same `button_event`, `ears_event` and `ear_event`.
+the services get the same `button_event`, `ears_event`, `ear_event` and `rfid_event`.
 
 Senders: services, tools (`nabzctl sim`)
 
@@ -617,6 +617,32 @@ by a number of holes (the driver's `move`) keeps the position unknown. The drive
 while the ear turns: the hand waits for the end of the move under way, and the answer comes
 after.
 
+- `{"type":"sim","request_id":request_id,"tag":{"tech":tech,"uid":uid}}`
+- `{"type":"sim","request_id":request_id,"tag":null}`
+
+A tag put on the nose, in place of the one there (taken off), or the tag taken off (`null`).
+`tech` is `"st25tb"` (a ztamp of the Nabaztag) or `"iso14443a_t2t"` (an NFC sticker, an
+NTAG213), `uid` is the UID as in `rfid_event` and `rfid_write` (8 bytes for `"st25tb"`, 4, 7 or
+10 for `"iso14443a_t2t"`, in hexadecimal, `:` optional). The tag is put as it was last taken off
+(written meanwhile: the reader keeps the last 16 tags taken off), blank the first time: an erased
+ST25TB, an NDEF-formatted T2T with no message, none locked. To program a tag, `rfid_write` writes
+it on the nose, then it is taken off and put back: it comes back written. Putting back the tag
+already on the nose lifts it: it is reported `"removed"` then `"detected"` (nothing during a pause,
+see below). An ST25TB is read only if pynab knows its model from its UID (the UID of an SRI512
+starts with `d0:02:18` to `d0:02:1b`), otherwise it is reported `"unknown"` without being read.
+
+The simulated reader follows the same procedure as the real one, without the radio. The answer
+comes at once, the `rfid_event` follows (in no guaranteed order between the two): `"detected"`,
+with the decoding of the real reader (`support`, `app`, `data`, `picture`, `tag_info`: `model`
+for an ST25TB, `sak` for a T2T, and `ndef` if it holds records), then `"removed"` when the tag is taken off. An `rfid_write` writes the tag on the nose if it
+is the one asked (same `tech`, same `uid`), with no new `"detected"`: the reader waits for its
+removal. Without that tag on the nose, it waits until the tag is put on or the delay of
+`rfid_write` has passed (`"timeout"`), and discovers nothing else meanwhile, like the real one.
+During a pause of the reader (a voice command, a take of the microphone check), nothing is read,
+reported or written; when it resumes, the reader sees what changed: the tag followed and still
+there is not reported again, a tag gone is reported `"removed"`, a tag put on meanwhile
+`"detected"`.
+
 Answers:
 
 - `{"type":"response","request_id":request_id,"status":"ok"}`
@@ -624,6 +650,10 @@ Answers:
 
 The error class is `"NotSimulated"` on a rabbit that is not simulated (it refuses every `sim`
 packet), `"ButtonUnavailable"` for a `button` packet if the simulated button could not start
-(nabd-rs logged it as an error; the ears can still be used), or `"MalformedPacket"`: neither
-`"button"` nor `"ear"`, or both, a button other than `"down"`, `"up"` or `"click"`, an ear other
-than `"left"` or `"right"`, a position missing, not whole or outside 0 to 16.
+(nabd-rs logged it as an error; the ears and the tag reader can still be used),
+`"ReaderUnavailable"` for a `tag` packet if the simulated reader could not start (nabd-rs logged
+it as an error; the button and the ears can still be used), or `"MalformedPacket"`: not exactly
+one of `"button"`, `"ear"` and `"tag"`, a button other than `"down"`, `"up"` or `"click"`, an ear
+other than `"left"` or `"right"`, a position missing, not whole or outside 0 to 16, a `tag` that
+is neither an object nor `null`, a `tech` other than `"st25tb"` or `"iso14443a_t2t"`, a `uid`
+missing, not hexadecimal or of a length the type does not have.
