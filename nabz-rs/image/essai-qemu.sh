@@ -31,6 +31,12 @@
 # démarrages ont laissé sur la partition racine (marque du premier démarrage de nabz, clés
 # générées, étape de DietPi), puis les contrôles : code 1 si l'un échoue.
 #
+# L'essai démarre l'image telle qu'elle est, sans simulation : nabd-rs y tourne sans matériel.
+# NABZ_SIMULE=1 essai-qemu.sh … le démarre en simulé (systemd.setenv=NABD_SIMULATED=1 sur la
+# ligne du noyau, voir qemu-lapin.sh) ; avec --reseau, un contrôle de plus vérifie alors que
+# nabd-rs l'a dit dans son journal. Dans les deux cas, cmdline.txt de la copie ne doit pas porter
+# NABD_SIMULATED : la ligne n'est passée qu'à qemu.
+#
 # Contrôles, tous passés quoi qu'il arrive (verifie, de verifie.sh) : pas de « System cannot
 # boot » ni de « preset » sur la console (machine-id vide, pas absent : ce n'est pas un premier
 # démarrage de systemd) ; /etc/machine-id de 33 octets (écrit par systemd) ; clés du premier
@@ -58,6 +64,7 @@ ports=
 # shellcheck disable=SC2086 # ports : rien, ou deux options -p
 exec docker run --rm $ports -v "$dossier":/images -v "$ici":/image:ro \
   -e NOM="$nom" -e MINUTES="$minutes" -e RESEAU="$reseau" -e HOTE="$(id -u):$(id -g)" \
+  -e NABZ_SIMULE="${NABZ_SIMULE:-0}" \
   "$IMAGE_DOCKER" bash -euc '
 set -o pipefail
 . /image/verifie.sh
@@ -143,6 +150,15 @@ nom_nabaztag_nnn() {
     grep -Eqx "AUTO_SETUP_NET_HOSTNAME=nabaztag-[0-9]{3}"
 }
 verifie "dietpi.txt : nom nabaztag-<nnn>" nom_nabaztag_nnn
+# La simulation ne passe que par la ligne donnée à qemu, jamais par la carte.
+cmdline_sans_simulation() {
+  mtype -i "$fat" ::cmdline.txt > "$t/cmdline.txt" && ! grep -q NABD_SIMULATED "$t/cmdline.txt"
+}
+verifie "cmdline.txt de la copie : pas de NABD_SIMULATED" cmdline_sans_simulation
+# Le message de nabd-rs au démarrage sur le matériel simulé.
+[ "$RESEAU" = 0 ] || [ "$NABZ_SIMULE" = 0 ] ||
+  verifie "nabd-rs sur le matériel simulé (journal)" \
+    grep -q "simulated hardware: no real device is driven" "/images/$NOM.journal.txt"
 # Le message de attente-reseau.sh quand le ping aboutit.
 [ "$RESEAU" = 0 ] || verifie "réseau : attente du premier démarrage levée (journal)" \
   grep -q "réseau là" "/images/$NOM.journal.txt"

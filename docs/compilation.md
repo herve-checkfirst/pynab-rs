@@ -144,23 +144,24 @@ est ensuite signée hors de la CI (`signer-version.sh --image`).
 
 Pas de compilation propre à ces cartes : le paquet ARMv6 sert aussi. Pour le Raspberry Pi
 Zero 2 W, l'image de carte SD existe (`nabz-rs/image/fabriquer-image.sh --carte zero2`, voir
-[nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)), essayée sous qemu
-seulement.
+[nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)).
 
 - **Les binaires ARMv6 tournent tels quels** sous un système 32 bits : le jeu d'instructions
-  ARMv7 comprend celui d'ARMv6, et les binaires sont statiques. Vu sous émulation : à la
-  fabrication de l'image du Zero 2 W (`nabzctl`, `nabd-rs`), puis à son premier démarrage sous
-  `qemu-system-arm -M raspi2b` (Cortex-A7, noyau `rpi-v7` de l'image : `nabz-wifi`). Pas encore
-  sur une vraie carte.
+  ARMv7 comprend celui d'ARMv6, et les binaires sont statiques. On l'a vu sous émulation, à la
+  fabrication de l'image du Zero 2 W (`nabzctl`, `nabd-rs`) puis à son premier démarrage sous
+  `qemu-system-arm -M raspi2b` (Cortex-A7, noyau `rpi-v7` de l'image : `nabz-wifi`), et on le
+  voit sur de vrais lapins (ci-dessous).
 - **Une compilation native ARMv7** viserait `armv7-unknown-linux-musleabihf`. Elle n'est pas en
   place : il faudrait une image ou une chaîne de compilation pour cette cible (le projet
   rust-musl-cross en publie pour d'autres cibles, à vérifier et à épingler soi-même), passer la
   cible à `build.sh`, et donner à cargo l'éditeur de liens de cette cible (comme le fait
   `build.sh` avec `CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER` pour ARMv6). Le gain
   attendu est faible pour le lapin.
-- **Le matériel** : nabz n'a été essayé qu'avec un Pi Zero W. Les pilotes du noyau (son,
-  oreilles, lecteur), la carte TagTagTag et le pilote des LED (qui dépend du modèle de Pi) n'ont
-  pas été essayés sur une autre carte.
+- **Le matériel** : des lapins tournent sur un Pi Zero 2 W depuis la 1.9.2 : radio, livres
+  audio, tags NFC, bouton et interface web y marchent ; les commandes vocales sont encore à
+  l'étude ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Pas encore
+  confirmés sur le Zero 2 W : les oreilles et les LED (leur pilote dépend du modèle de Pi). Sur
+  un Pi 3 ou un Pi 4, rien n'a été essayé.
 - **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la section Mise à jour de
   la page Système télécharge toujours `nabz-X.Y.Z-armv6.tar.gz`.
 

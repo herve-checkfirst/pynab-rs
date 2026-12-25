@@ -6,7 +6,7 @@
 #
 #   nabz-rs/batterie.sh              toutes les étapes
 #   nabz-rs/batterie.sh ÉTAPE…       seulement celles-là, dans l'ordre donné (pour en rejouer une)
-#   nabz-rs/batterie.sh --rapide     les étapes rapides (environ 7 min) : pendant le travail
+#   nabz-rs/batterie.sh --rapide     les étapes rapides (environ 8 min) : pendant le travail
 #                                    et après une fusion
 #   nabz-rs/batterie.sh --sans-image toutes sauf l'image : avant une version qui ne publie pas
 #                                    d'image (environ 30 min)
@@ -20,10 +20,11 @@
 set -eu
 cd "$(dirname "$0")"
 
-ETAPES="epingles fmt clippy-x86 tests clippy-arm arm armv6 shellcheck web nginx paquet
+ETAPES="epingles fmt clippy-x86 tests simule clippy-arm arm armv6 shellcheck web nginx paquet
 attente-reseau systemd sauvegarde fabrication image image-zero2"
-# Les étapes rapides (--rapide) : la compilation et les tests de x86, les épingles, shellcheck.
-ETAPES_RAPIDES="epingles fmt clippy-x86 tests shellcheck"
+# Les étapes rapides (--rapide) : la compilation et les tests de x86, le protocole de nabd-rs
+# (simule), les épingles, shellcheck.
+ETAPES_RAPIDES="epingles fmt clippy-x86 tests simule shellcheck"
 # Celles de l'image, retirées par --sans-image.
 ETAPES_IMAGE="fabrication image image-zero2"
 CIBLE_ARM=arm-unknown-linux-musleabihf
@@ -40,7 +41,7 @@ SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-sy
 paquet/nabz-cle-secrete paquet/nabz-volume paquet/signer-version.sh nabweb-rs/nabweb-ssh nabz-bt/activer-bluetooth.sh
 batterie.sh"
 SCRIPTS_AVERTISSEMENTS="paquet/nabz-upgrade nabweb-rs/test-web.sh nabzctl/test-sauvegarde.sh
-paquet/test-paquet.sh image/test-attente-reseau.sh"
+paquet/test-paquet.sh image/test-attente-reseau.sh nabd-rs/test-simule.sh"
 
 # La version du dépôt (celle du paquet fabriqué) : [workspace.package] de Cargo.toml.
 version() {
@@ -144,6 +145,7 @@ lancer() {
     fmt) ./build.sh fmt --all -- --check ;;
     clippy-x86) ./build.sh clippy --workspace --all-targets --locked --target x86_64-unknown-linux-gnu -- -D warnings ;;
     tests) ./build.sh test --workspace --locked --target x86_64-unknown-linux-gnu ;;
+    simule) nabd-rs/test-simule.sh ;;
     clippy-arm) ./build.sh clippy --workspace --all-targets --locked --target "$CIBLE_ARM" -- -D warnings ;;
     arm) ./build.sh ;;
     armv6) ./test-armv6.sh "$BINAIRES" ;;
