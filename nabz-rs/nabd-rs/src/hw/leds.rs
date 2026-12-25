@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 pub type Rgb = (u8, u8, u8);
 pub const BLACK: Rgb = (0, 0, 0);
+pub const MAGENTA: Rgb = (255, 0, 255);
+const WHITE: Rgb = (255, 255, 255);
 
 /// LEDs of the rabbit (index on the strip).
 pub const NOSE: usize = 0;
@@ -170,6 +172,16 @@ impl Leds {
         for led in 0..COUNT {
             self.set(led, colour);
         }
+    }
+
+    /// The colours of nabd starting: magenta, the left LED white.
+    pub fn starting(&self) {
+        self.set_five([MAGENTA, WHITE, MAGENTA, MAGENTA, MAGENTA]);
+    }
+
+    /// The colours of nabd stopping: magenta.
+    pub fn stopping(&self) {
+        self.set_all(MAGENTA);
     }
 
     /// Nose, left, center, right, bottom.

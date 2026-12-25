@@ -18,7 +18,7 @@
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -130,49 +130,16 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 }
 
 async fn run(pidfile: &Path) -> Result<()> {
-    use hw::{Hardware, button, ears::Ears, leds, sound::Sound};
-    use tokio::sync::mpsc::unbounded_channel;
-
-    let leds = match ws281x_sys::Leds::open() {
-        Ok(strip) => leds::Leds::start(strip),
-        Err(error) => {
-            tracing::error!(%error, "LEDs unavailable, running without them");
-            leds::Leds::start(leds::NoDriver)
-        }
-    };
-    // The DMA and the VideoCore memory are released on every exit (a
-    // failed bind too), not only after listen.
-    let _release_leds = leds.close_on_drop();
-    nabd::leds_boot(&leds, 1);
-    let (moved, mut ears_moved) = unbounded_channel();
-    let ears = Ears::open(moved);
-    let (presses, mut button_events) = unbounded_channel();
-    if let Err(error) = button::start(presses) {
-        tracing::error!(%error, "button unavailable, running without it");
-    }
-    let (detections, mut tags) = unbounded_channel();
-    let reader = if nfc::Reader::is_available() {
-        nfc::Reader::start(detections)
-            .inspect_err(
-                |error| tracing::error!(%error, "tag reader unavailable, running without it"),
-            )
-            .ok()
-    } else {
-        None
-    };
-    // The 2022 card (NFC reader); the 2019 cards are told apart by /dev/rfid0.
-    let model = nabd::Model::detect(Path::new(nfc::DEVICE).exists());
+    let hw::Opened {
+        hw,
+        release_leds: _release_leds,
+        reader,
+        model,
+        mut ears_moved,
+        mut button_events,
+        mut tags,
+    } = hw::Hardware::open();
     let model_name = model.name;
-    let hw = Hardware {
-        leds: leds.clone(),
-        ears,
-        sound: Sound::with_tone(tone::ToneSetting::load(&tone::settings_file())),
-        locale: Arc::new(RwLock::new(config::DEFAULT_LOCALE.to_owned())),
-        heartbeat: Arc::new(RwLock::new(nabclient::colours::DEFAULT_HEARTBEAT_RGB)),
-        data_dir: PathBuf::from(resources::DATA_DIR),
-        power: hw::Power::SYSTEM,
-        supply: hw::supply::SupplyWatch::start(Path::new("/")),
-    };
     // Without it nabd still runs, but plays no sound nor choreography of
     // the services: say why at once.
     if !hw.data_dir.is_dir() {
@@ -181,7 +148,7 @@ async fn run(pidfile: &Path) -> Result<()> {
             resources::DATA_DIR
         );
     }
-    nabd::leds_boot(&leds, 2);
+    hw.leds.starting();
     // PostgreSQL may start after nabd: try for a minute.
     let locale = Arc::clone(&hw.locale);
     tokio::spawn(async move {
