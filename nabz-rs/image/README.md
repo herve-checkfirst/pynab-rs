@@ -44,8 +44,9 @@ carte n'est qu'à un endroit, [cartes.sh](cartes.sh) : image de DietPi et sa som
 noyau, fichier du noyau démarré, arbre des périphériques, microcodes du Wi-Fi et du Bluetooth.
 Tout le reste (pilotes, nabz-wifi, Bluetooth, réglages de DietPi, nettoyage) est commun.
 
-L'image `zero2` n'a pas encore été essayée sur un vrai Zero 2 W (voir
-[Limites](#limites)).
+L'image `zero2` : des lapins tournent dessus depuis la 1.9.2 : radio, livres audio, tags NFC,
+bouton et interface web marchent ; les commandes vocales sont encore à l'étude
+([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)) (voir [Limites](#limites)).
 
 ## Les pilotes : merci à Wulfaz
 
@@ -421,8 +422,10 @@ carte (ACT, sur le GPIO 29 du Zero 2 W) qui bat pendant l'installation puis s'é
 
 - Essayée sur un vrai lapin ; restent à vérifier : le lecteur NFC, le Bluetooth sous le noyau 6.18 (puce attachée par `hciuart` ou par le noyau)
   et le micro.
-- L'image `zero2` n'a été essayée que sous qemu (`raspi2b`) : rien encore sur un vrai Zero 2 W
-  (recette ci-dessus).
+- L'image `zero2` tourne sur de vrais Zero 2 W depuis la 1.9.2 (radio, livres audio, tags NFC,
+  bouton, interface web) ; les commandes vocales sont encore à l'étude
+  ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)), les oreilles et les LED pas
+  encore confirmées (recette ci-dessus).
 - Raspberry Pi Imager propose de « personnaliser » l'image (nom, Wi-Fi, SSH) : répondre
   **Non**. Ses réglages passent par un script de premier démarrage que l'image ne connaît pas
   (pas encore essayé avec l'image).

@@ -142,22 +142,24 @@ then signed outside the CI (`signer-version.sh --image`).
 
 No build of its own for these boards: the ARMv6 package serves them too. For the Raspberry Pi
 Zero 2 W, the SD card image exists (`nabz-rs/image/fabriquer-image.sh --carte zero2`, see
-[nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md#which-board)), tried under qemu
-only.
+[nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md#which-board)).
 
 - **The ARMv6 binaries run there as they are** under a 32-bit system: the ARMv7 instruction set
-  includes the ARMv6 one, and the binaries are static. Seen under emulation: when building the
-  Zero 2 W image (`nabzctl`, `nabd-rs`), then at its first boot under `qemu-system-arm -M
-  raspi2b` (Cortex-A7, the image's `rpi-v7` kernel: `nabz-wifi`). Not yet on a real board.
+  includes the ARMv6 one, and the binaries are static. This was seen under emulation, when
+  building the Zero 2 W image (`nabzctl`, `nabd-rs`) then at its first boot under
+  `qemu-system-arm -M raspi2b` (Cortex-A7, the image's `rpi-v7` kernel: `nabz-wifi`), and is
+  seen on real rabbits (below).
 - **A native ARMv7 build** would target `armv7-unknown-linux-musleabihf`. It is not set up: it
   would need an image or a toolchain for that target (the rust-musl-cross project publishes
   some for other targets, to be checked and pinned yourself), passing the target to
   `build.sh`, and giving cargo the linker for that target (as `build.sh` does with
   `CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER` for ARMv6). The expected gain is small for
   the rabbit.
-- **The hardware**: nabz has only been tried with a Pi Zero W. The kernel drivers (sound, ears,
-  reader), the TagTagTag board and the LED driver (which depends on the Pi model) have not
-  been tried on another board.
+- **The hardware**: rabbits have run on a Pi Zero 2 W since 1.9.2: radio, audiobooks, NFC
+  tags, the button and the web interface work there; voice commands are still under
+  investigation ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Not
+  confirmed yet on the Zero 2 W: the ears and the LEDs (their driver depends on the Pi model).
+  On a Pi 3 or a Pi 4, nothing has been tried.
 - **The published archives and the upgrade** only know ARMv6: the Upgrade section of the System page
   always downloads `nabz-X.Y.Z-armv6.tar.gz`.
 

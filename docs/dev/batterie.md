@@ -19,7 +19,7 @@ comme la fabrication de l'image.
 cd nabz-rs
 ./batterie.sh                    # toutes les étapes
 ./batterie.sh tests web          # seulement celles-là, dans cet ordre
-./batterie.sh --rapide           # les étapes rapides (environ 7 min)
+./batterie.sh --rapide           # les étapes rapides (environ 8 min)
 ./batterie.sh --sans-image       # toutes sauf fabrication, image et image-zero2 (environ 30 min)
 ./batterie.sh --liste            # les étapes
 CARGO_BUILD_JOBS=4 ./batterie.sh # moins de compilations en parallèle (mémoire)
@@ -33,8 +33,8 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # moins de compilations en parallèle (mémoire
 **Quand lancer quoi** :
 
 - **pendant le travail et après une fusion** : `--rapide` (épingles, fmt, clippy x86, tests,
-  shellcheck) ; une étape plus lente seulement si le changement la touche (`web` pour le web,
-  `paquet` pour le paquet…) ;
+  `simule`, shellcheck) ; une étape plus lente seulement si le changement la touche (`web` pour
+  le web, `paquet` pour le paquet…) ;
 - **avant une version sans image** : `--sans-image`, une fois, sur la version finale ;
 - **avant une version qui publie une image** (l'image ou ce qu'elle installe a changé) :
   toutes les étapes, une fois.
@@ -56,6 +56,7 @@ prend bien plus longtemps.
 | `fmt` | `cargo fmt --all -- --check` : le code est formaté. | 2 s |
 | `clippy-x86` | `cargo clippy` sur tout l'espace de travail, tests compris, pour la machine, sans un seul avertissement (`-D warnings`). | 30 s à 1 min |
 | `tests` | `cargo test --workspace` sur la machine (les tests qui demandent PostgreSQL sont sautés : voir `web`). | 2 min |
+| `simule` | `nabd-rs/test-simule.sh` : le protocole de nabd-rs de bout en bout (`nabd-rs/tests/protocole.py`), nabd-rs lancé dans un conteneur sans matériel puis en simulé : un tag posé (et un tag retenu), un clic qui annule une commande, une chorégraphie qui tourne les oreilles, un son joué à son rythme. Compilé pour l'architecture du moteur Docker (aarch64 sur un Mac Apple Silicon, même avec `DOCKER_DEFAULT_PLATFORM=linux/amd64` : le décodeur des sons échoue par moments sous Rosetta). | 30 s, plus une première compilation aarch64 de quelques minutes sur un moteur arm64 |
 | `clippy-arm` | `cargo clippy` pour le lapin (`arm-unknown-linux-musleabihf`), sans avertissement. | 1 min |
 | `arm` | `./build.sh` : les binaires ARMv6 du lapin, en release. | 3 à 8 min |
 | `armv6` | `test-armv6.sh` : les binaires ARMv6 sous `qemu-arm -cpu arm1176` (le processeur du Pi Zero) : démarrage, Argon2, connexion, TLS, Sudoku, publication signée d'une application. Une instruction ARMv7 y arrête le programme. | 20 s |
@@ -77,8 +78,6 @@ prend bien plus longtemps.
 - **Les essais à blanc des bascules** (`nabweb-rs/test-bascule.sh`, `nabz-wifi/test-bascule.sh`)
   et **la Garenne** (`./test-garenne.sh`, trois lapins sur un relais Nostr local) : à lancer quand
   on touche à ces parties.
-- **Le protocole de nabd-rs contre son script de pynab** (`nabd-rs/tests/protocole.py`) : voir
-  [Travailler sans lapin](sans-lapin.md).
 - **Le vrai lapin** : son, oreilles, LED, NFC, micro, Wi-Fi, Bluetooth.
 
 Une compilation à la fois sur la machine : la batterie, `build.sh` et la fabrication de l'image

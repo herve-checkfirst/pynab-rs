@@ -62,8 +62,10 @@ Le modèle est écrit sur la carte du Raspberry Pi, à l'intérieur du lapin : �
 W » ou « Raspberry Pi Zero 2 W » (sur le Zero 2 W, la puce est sous un capot métallique
 carré). Une fois installé, c'est le même nabz, avec les mêmes mises à jour.
 
-> **L'image du Zero 2 W n'a pas encore été essayée sur un lapin**, seulement dans un émulateur
-> (qemu). Elle est publiée depuis la 1.9.2 et se fabrique avec `fabriquer-image.sh --carte zero2`
+> **L'image du Zero 2 W** : des lapins tournent dessus depuis la 1.9.2 : radio, livres audio, tags
+> NFC, bouton et interface web marchent ; les commandes vocales sont encore à l'étude
+> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Elle est publiée depuis la
+> 1.9.2 et se fabrique avec `fabriquer-image.sh --carte zero2`
 > ([nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)).
 
 ### Ce qu'il faut
@@ -86,9 +88,10 @@ L'image dépend du Raspberry Pi du lapin (voir [Quelle image pour quelle carte](
   `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`) ;
 - **Raspberry Pi Zero 2 W** : sur cette page,
   **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2>** (le fichier
-  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). **Cette image n'a pas encore été essayée sur un
-  lapin**, seulement dans un émulateur (qemu) : vos retours sont les bienvenus dans les
-  [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). Des lapins tournent dessus depuis la 1.9.2 : radio,
+  livres audio, tags NFC, bouton et interface web marchent ; les commandes vocales sont encore à
+  l'étude ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Vos retours sont
+  les bienvenus dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 
 Le fichier `.sha256` à côté sert à vérifier l'image (facultatif) : voir
 [Vérifier l'image](#vérifier-limage-facultatif).

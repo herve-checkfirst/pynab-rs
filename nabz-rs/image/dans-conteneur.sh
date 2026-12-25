@@ -640,6 +640,10 @@ sans_lien_sysv() {
 verifie "dropbear sans lien de démarrage SysV" sans_lien_sysv
 verifie "cmdline.txt : cfg80211.ieee80211_regdom=FR" \
   grep -qw cfg80211.ieee80211_regdom=FR "$(sur_l_image /boot/firmware/cmdline.txt)"
+# Le matériel simulé de nabd-rs ne se demande que sur la ligne donnée à qemu (qemu-lapin.sh),
+# jamais sur la carte : une carte gravée pour un vrai lapin n'en porte pas.
+verifie "cmdline.txt : pas de NABD_SIMULATED" \
+  bash -c "! grep -q NABD_SIMULATED '$(sur_l_image /boot/firmware/cmdline.txt)'"
 # Le journal sur la carte (pas de DietPi-RAMlog) : logrotate et son timer le bornent.
 verifie "logrotate installé" test -x "$RACINE/usr/sbin/logrotate"
 verifie "logrotate.timer activé" active logrotate.timer

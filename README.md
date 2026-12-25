@@ -22,8 +22,10 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 >
 > **Raspberry Pi Zero 2 W :** son image à lui est sur la
 > [page de la 1.9.2](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (le fichier
-> `nabz-1.9.2-…-armv7-….img.xz`). **Elle n'a pas encore été essayée sur un lapin**, seulement dans
-> un émulateur (qemu) : dites-nous ce qu'il en est dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> `nabz-1.9.2-…-armv7-….img.xz`). Des lapins tournent dessus depuis la 1.9.2 : radio, livres audio,
+> tags NFC, bouton et interface web marchent ; les commandes vocales sont encore à l'étude
+> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Dites-nous ce qu'il en est
+> chez vous dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 > [Quelle image pour quelle carte](docs/installation.md#quelle-image-pour-quelle-carte).
 
 Tout ce qui tourne sur le lapin est réécrit en Rust : les démons, l'interface web de réglage,
@@ -35,7 +37,7 @@ pour une fraction de la mémoire :
 |---|---|---|
 | nabd (matériel, protocole) | 157 Mo avec la voix, 18 Mo sans | **2,3 Mo** (`nabd-rs`) |
 | Les services (horloge, météo, radio…) | ≈ 239 Mo, 14 processus | **4 Mo**, un processus (`nabz`) |
-| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 70 Mo** |
+| RAM utilisée du Pi Zero (477 Mo) | ≈ 350 Mo, swap plein | **≈ 100 Mo** |
 
 La RAM utilisée est la valeur qu'affiche la commande `/etat` du bot [Telegram](docs/telegram.md) :
 la mémoire totale moins la mémoire disponible.

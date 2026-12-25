@@ -14,7 +14,7 @@ qui fait vivre le lapin sur son Raspberry Pi. Le lapin fait les mêmes choses qu
 (horloge, météo, qualité de l'air, tai chi, humeurs, radio, tags NFC, Gourou, livres,
 mariage par Mastodon…), avec quelques fonctions en plus, pour une fraction de la mémoire : le
 Pi Zero W n'a que 477 Mo, et pynab en occupait environ 350 Mo, swap plein ; sous nabz, le lapin
-en utilise environ 70 Mo (la valeur qu'affiche la commande `/etat` de [Telegram](telegram.md) :
+en utilise environ 100 Mo (la valeur qu'affiche la commande `/etat` de [Telegram](telegram.md) :
 mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab

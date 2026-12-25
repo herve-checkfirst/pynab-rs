@@ -1,6 +1,6 @@
 # L'environnement de travail sans lapin, dans Docker : compiler, lancer les tests qui demandent
 # PostgreSQL, et ouvrir l'interface web (nabweb-rs, derrière le site nginx du lapin) avec une
-# base et nabd-rs lancé sans matériel. Voir docs/dev/environnement.md.
+# base et nabd-rs lancé sur le matériel simulé. Voir docs/dev/environnement.md.
 #
 #   cd nabz-rs/dev
 #   docker compose up                      l'interface, sur http://localhost:8080/
@@ -87,11 +87,12 @@ services:
   # ---- L'interface : « docker compose up ».
 
   # nabd-rs et nabweb-rs compilés pour la machine (x86_64), à chaque « up » : rapide une fois
-  # la première compilation faite.
+  # la première compilation faite. Et nabzctl, la main sur le lapin simulé :
+  # docker compose exec nabd target/x86_64-unknown-linux-gnu/debug/nabzctl sim button click.
   binaires:
     <<: *rust
     entrypoint: [cargo]
-    command: [build, --locked, -p, nabd-rs, -p, nabweb-rs, --target, x86_64-unknown-linux-gnu]
+    command: [build, --locked, -p, nabd-rs, -p, nabweb-rs, -p, nabzctl, --target, x86_64-unknown-linux-gnu]
 
   # Le dossier des données du lapin (/opt/nabz/donnees) : une copie de donnees/ du dépôt, faite
   # une fois dans un volume, où nabweb-rs écrit aussi (chorégraphies, tags retenus et leurs
@@ -127,9 +128,13 @@ services:
       # La socket locale, que nabd-rs et nabweb-rs joignent comme sur le lapin.
       - postgresql:/var/run/postgresql
 
-  # nabd-rs, le vrai, sans matériel : ni LED, ni oreilles, ni bouton, ni son, ni lecteur NFC
-  # (il le dit dans son journal, et répond quand même au protocole). Il écoute sur
-  # 127.0.0.1:10543 de son conteneur, dont nabweb-rs et nginx partagent le réseau.
+  # nabd-rs, le vrai, sur le matériel simulé : oreilles, LED, bouton, lecteur NFC et son simulés,
+  # que le paquet sim fait bouger (voir docs/dev/sans-lapin.md) ; le son est lu à son rythme,
+  # sans être entendu. L'interrupteur est NABD_SIMULATED, celui de nabd-rs (NABZ_SIMULE est
+  # celui du lapin émulé, plus bas) : NABD_SIMULATED=0 docker compose up le lance sans matériel
+  # (ni LED, ni oreilles, ni bouton, ni son, ni lecteur NFC), et nabd-rs écrit alors dans son
+  # journal qu'il ignore la variable, c'est attendu. Il écoute sur 127.0.0.1:10543 de son
+  # conteneur, dont nabweb-rs et nginx partagent le réseau.
   nabd:
     <<: *rust
     depends_on:
@@ -144,6 +149,9 @@ services:
     environment:
       # Plus de détails dans le journal : RUST_LOG=debug docker compose up.
       - RUST_LOG=${RUST_LOG:-info}
+      # Seul 1 le demande (nabd-rs note toute autre valeur dans son journal, et l'ignore ; vide,
+      # le défaut 1 s'applique).
+      - NABD_SIMULATED=${NABD_SIMULATED:-1}
     volumes:
       - ../..:/src:ro
       - donnees:/opt/nabz/donnees:ro
@@ -212,7 +220,12 @@ services:
   # Sa carte SD est gardée dans le volume lapin : le premier démarrage, long (40 minutes ou
   # plus), n'est fait qu'une fois ; down -v l'efface, et le lapin repart de l'image. Sa console
   # série est le journal du service (docker compose logs -f lapin). Ni Wi-Fi, ni Bluetooth, ni
-  # carte TagTagTag : voir docs/dev/sans-lapin.md.
+  # carte TagTagTag : voir docs/dev/sans-lapin.md. L'interrupteur est NABZ_SIMULE, celui de
+  # qemu-lapin.sh (NABD_SIMULATED est celui du nabd de Docker, plus haut) : à 1, le défaut, son
+  # nabd-rs est simulé (oreilles, LED, bouton, lecteur NFC, son ; nabzctl sim), avec une image
+  # de la 1.11 ou plus récente ; NABZ_IMAGE=… NABZ_SIMULE=0 docker compose --profile lapin up
+  # lapin le relance sans matériel (la ligne du noyau est refaite à chaque lancement). Sa carte
+  # ne se grave jamais pour un vrai lapin (secrets du premier démarrage déjà faits).
   lapin:
     profiles: [lapin]
     # L'image d'essai-qemu.sh, avec qemu déjà installé (../image/qemu-lapin.Dockerfile).
@@ -228,6 +241,9 @@ services:
         . /image/qemu-lapin.sh;
         qemu_preparer /lapin.img.xz /lapin/sd.img /lapin 1;
         exec qemu-system-arm "$${qemu_args[@]}" -serial stdio -serial null
+    environment:
+      # Transmis seulement s'il est défini sur la machine (défaut de qemu-lapin.sh : 1).
+      - NABZ_SIMULE
     volumes:
       # /dev/null sans NABZ_IMAGE : le service le dit, et s'arrête.
       - ${NABZ_IMAGE:-/dev/null}:/lapin.img.xz:ro

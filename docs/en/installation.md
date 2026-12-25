@@ -60,8 +60,10 @@ The model is printed on the Raspberry Pi board, inside the rabbit: "Raspberry Pi
 "Raspberry Pi Zero 2 W" (on the Zero 2 W, the chip is under a square metal cover). Once
 installed, it is the same nabz, with the same updates.
 
-> **The Zero 2 W image has not been tried on a rabbit yet**, only in an emulator (qemu). It is
-> published since 1.9.2 and is built with `fabriquer-image.sh --carte zero2`
+> **The Zero 2 W image**: rabbits have run on it since 1.9.2: radio, audiobooks, NFC tags, the
+> button and the web interface work; voice commands are still under investigation
+> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). It is published since 1.9.2
+> and is built with `fabriquer-image.sh --carte zero2`
 > ([nabz-rs/image/README.en.md](../../nabz-rs/image/README.en.md#which-board)).
 
 ### What you need
@@ -83,9 +85,10 @@ The image depends on the Raspberry Pi of the rabbit (see [Which image for which 
   `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`);
 - **Raspberry Pi Zero 2 W**: on this page,
   **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2>** (the file
-  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). **This image has not been tried on a rabbit yet**,
-  only in an emulator (qemu): your feedback is welcome in the
-  [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). Rabbits have run on it since 1.9.2: radio,
+  audiobooks, NFC tags, the button and the web interface work; voice commands are still under
+  investigation ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Your feedback
+  is welcome in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 
 The `.sha256` file next to it is for checking the image (optional): see
 [Checking the image](#checking-the-image-optional).
