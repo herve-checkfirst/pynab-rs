@@ -1312,6 +1312,7 @@ impl Nabd {
             "left_ear_status": self.hw.ears.status(ears::LEFT, left),
             "right_ear_status": self.hw.ears.status(ears::RIGHT, right),
             "simulated": self.model.simulated,
+            "leds": self.hw.leds.state().map(leds::Shown::to_json),
         });
         if let Some(supply) = self.hw.supply.now() {
             hardware["supply"] = supply.to_json();
@@ -3034,6 +3035,42 @@ mod tests {
         let crate::hw::Opened { model, .. } = Hardware::simulated();
         let nabd = Nabd::new(Hardware::for_tests(base.path()), None, model, None, micro);
         assert_eq!(nabd.network_interface, None);
+        Ok(())
+    }
+
+    /// `gestalt` tells what the five LEDs are asked to show, in their order.
+    #[tokio::test]
+    async fn gestalt_tells_of_the_leds() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let hw = Hardware::for_tests(base.path());
+        let leds = hw.leds.clone();
+        let daemon = Daemon::start_on(hw, Model::default(), None, micro, base).await?;
+        // Known colours, then nothing more: `close` answers once the thread
+        // has read them, and later commands of nabd go nowhere.
+        leds.set_five([
+            (1, 2, 3),
+            leds::BLACK,
+            leds::BLACK,
+            leds::BLACK,
+            (0xff, 0x80, 0),
+        ]);
+        leds.pulse(leds::CENTER, (0, 0xff, 0));
+        leds.close();
+        let gestalt = json!({"type": "gestalt", "request_id": "g"});
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        let steady = |color: &str| json!({"color": color, "pulse": false});
+        assert_eq!(
+            answer["hardware"]["leds"],
+            json!([
+                steady("010203"),
+                steady("000000"),
+                {"color": "00ff00", "pulse": true},
+                steady("000000"),
+                steady("ff8000"),
+            ]),
+            "{answer}"
+        );
         Ok(())
     }
 

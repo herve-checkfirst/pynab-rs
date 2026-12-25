@@ -445,6 +445,15 @@ overlay in the device tree, applied by the firmware even when a driver is missin
 simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
 `"simulated":false`.
 
+Also specific to nabd-rs, on every rabbit, real or simulated:
+`"hardware":{…,"leds":[{"color":color,"pulse":pulse},…]}`, what nabd-rs has the five LEDs show,
+in the order nose, left, center, right, bottom (with no LED strip, as on the simulated rabbit,
+nothing lights up). `color` is the colour as `rrggbb`, always six lowercase hexadecimal digits
+(a form `info` packets accept), `"000000"` when off; `pulse` is `true` if the LED pulses to that
+colour (from black to the colour and back to black, in 4 s), `false` if it shows it steadily.
+It is the colour requested, not the one shown at a given moment of the pulse; an `info`
+animation, though, changes the colours at each of its steps.
+
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 
 Specific to nabd-rs: checking and tuning the microphone, for the "Microphone" page of nabweb-rs
