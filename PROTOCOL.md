@@ -441,13 +441,16 @@ gardé d'un démarrage à l'autre, comme sur l'image de nabz.
 Propre à nabd-rs aussi : `"hardware":{…,"simulated":simulated}`, `true` si nabd-rs tourne sur
 le matériel simulé d'une machine sans la carte (Docker, qemu), demandé par `nabd-rs run
 --simulated` ou `NABD_SIMULATED=1`, et `false` sinon. Le lapin simulé est un `"2022_NFC"` sans
-micro (`"sound_input":false`) ni `"supply"`, sans lecteur de tags (`"rfid":false`), dont le
-bouton et les oreilles sont des modèles : le bouton est lu comme le vrai, les oreilles prennent les
-commandes et bougent comme les vraies (`"ok (position=0)"` au départ), et les paquets
-[`sim`](#paquets-sim) font la main qui les touche. `shutdown` ne l'éteint ni ne le redémarre. Sur un
-vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou overlay du lapin dans
-le device tree, posé par le firmware même si un pilote manque), la simulation est refusée :
-nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
+micro (`"sound_input":false`) ni `"supply"`, dont le bouton, les oreilles et le lecteur de tags
+(`"rfid":true` s'il a démarré) sont des modèles : le bouton est lu comme le vrai, les oreilles
+prennent les commandes et bougent comme les vraies (`"ok (position=0)"` au départ), le lecteur lit
+et écrit les tags comme le vrai, et les paquets [`sim`](#paquets-sim) font la main qui les touche
+et pose les tags. Ses sons sont décodés comme sur le vrai, puis joués sans carte son, en silence, à
+leur rythme : une commande dure ce que durent ses sons, et `SoundError` ne vient que d'un son
+introuvable ou indécodable ; le journal de nabd-rs dit chaque son lancé. `shutdown` ne l'éteint ni
+ne le redémarre. Sur un vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou
+overlay du lapin dans le device tree, posé par le firmware même si un pilote manque), la simulation
+est refusée : nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
 `"simulated":false`.
 
 Propre à nabd-rs aussi, sur tout lapin, vrai ou simulé :
@@ -608,7 +611,8 @@ La classe d'erreur est `"MalformedPacket"` (une valeur absente, pas entière ou 
 
 Propres à nabd-rs : une main sur le lapin simulé (`nabd-rs run --simulated`, voir le paquet
 `gestalt`), pour l'essayer sans lapin. Ce que la main fait passe par le même chemin que sur un
-vrai lapin : les services reçoivent les mêmes `button_event`, `ears_event` et `ear_event`.
+vrai lapin : les services reçoivent les mêmes `button_event`, `ears_event`, `ear_event` et
+`rfid_event`.
 
 Émetteurs: services, outils (`nabzctl sim`)
 
@@ -646,6 +650,33 @@ grand trou, de 14 à 13. Elle va ensuite à la position demandée dans le même 
 laisse la position inconnue. Le pilote ne voit pas de main pendant que l'oreille tourne : la main
 attend la fin du mouvement en cours, et la réponse vient après.
 
+- `{"type":"sim","request_id":request_id,"tag":{"tech":tech,"uid":uid}}`
+- `{"type":"sim","request_id":request_id,"tag":null}`
+
+Un tag posé sur le nez, à la place de celui qui y était (retiré), ou le tag retiré (`null`).
+`tech` vaut `"st25tb"` (un ztamp du Nabaztag) ou `"iso14443a_t2t"` (une étiquette NFC, une
+NTAG213), `uid` est l'UID comme dans `rfid_event` et `rfid_write` (8 octets pour `"st25tb"`, 4, 7
+ou 10 pour `"iso14443a_t2t"`, en hexadécimal, `:` facultatifs). Le tag est posé tel qu'il a été
+retiré la dernière fois (écrit entre-temps : le lecteur garde les 16 derniers tags retirés), vierge
+la première fois : un ST25TB effacé, un T2T formaté NDEF sans message, aucun verrouillé. Pour
+programmer un tag, `rfid_write` l'écrit sur le nez, puis il est retiré et reposé : il revient écrit.
+Reposer le tag déjà sur le nez le soulève : il est signalé `"removed"` puis `"detected"` (rien
+pendant une pause, voir plus bas). Un ST25TB n'est lu que si pynab connaît son modèle par son UID
+(l'UID d'un SRI512 commence par `d0:02:18` à `d0:02:1b`), sinon il est signalé `"unknown"` sans
+être lu.
+
+Le lecteur simulé suit la même marche que le vrai, sans la radio. La réponse vient tout de suite,
+le `rfid_event` suit (sans ordre garanti entre les deux) : `"detected"`, avec le décodage du vrai
+lecteur (`support`, `app`, `data`, `picture`, `tag_info` : `model` pour un ST25TB, `sak` pour un
+T2T, et `ndef` s'il porte des enregistrements), puis
+`"removed"` quand le tag est retiré. Un `rfid_write` écrit le tag posé si c'est celui demandé
+(même `tech`, même `uid`), sans nouveau `"detected"` : le lecteur attend son retrait. Sans ce tag
+sur le nez, il attend que le tag soit posé ou que le délai de `rfid_write` passe (`"timeout"`), et
+ne découvre rien d'autre entre-temps, comme le vrai. Pendant une pause du lecteur (une commande
+vocale, une prise de la vérification du micro), rien n'est lu, signalé ni écrit ; à la reprise, le
+lecteur voit ce qui a changé : le tag suivi et toujours là n'est pas signalé de nouveau, un tag
+parti est signalé `"removed"`, un tag posé entre-temps `"detected"`.
+
 Réponses :
 
 - `{"type":"response","request_id":request_id,"status":"ok"}`
@@ -653,7 +684,11 @@ Réponses :
 
 La classe d'erreur est `"NotSimulated"` sur un lapin qui n'est pas simulé (il refuse tout paquet
 `sim`), `"ButtonUnavailable"` pour un paquet `button` si le bouton simulé n'a pas pu démarrer
-(nabd-rs l'a noté en erreur dans son journal ; les oreilles restent utilisables), ou
-`"MalformedPacket"` : ni `"button"` ni `"ear"`, ou les deux, un bouton autre que `"down"`,
-`"up"` ou `"click"`, une oreille autre que `"left"` ou `"right"`, une position absente, pas
-entière ou hors de 0 à 16.
+(nabd-rs l'a noté en erreur dans son journal ; les oreilles et le lecteur de tags restent
+utilisables), `"ReaderUnavailable"` pour un paquet `tag` si le lecteur simulé n'a pas pu démarrer
+(nabd-rs l'a noté en erreur dans son journal ; le bouton et les oreilles restent utilisables), ou
+`"MalformedPacket"` : pas exactement un de `"button"`, `"ear"` et `"tag"`, un bouton autre que
+`"down"`, `"up"` ou `"click"`, une oreille autre que `"left"` ou `"right"`, une position absente,
+pas entière ou hors de 0 à 16, un `tag` qui n'est ni un objet ni `null`, un `tech` autre que
+`"st25tb"` ou `"iso14443a_t2t"`, un `uid` absent, pas hexadécimal ou d'une longueur que le type
+n'a pas.

@@ -22,8 +22,10 @@ fitted with a TagTagTag board and a Raspberry Pi Zero W (or Zero 2 W).
 >
 > **Raspberry Pi Zero 2 W:** its own image is on the
 > [1.9.2 page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (the
-> `nabz-1.9.2-…-armv7-….img.xz` file). **It has not been tried on a rabbit yet**, only in an
-> emulator (qemu): tell us how it goes in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> `nabz-1.9.2-…-armv7-….img.xz` file). Rabbits have run on it since 1.9.2: radio, audiobooks, NFC
+> tags, the button and the web interface work; voice commands are still under investigation
+> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Tell us how it goes for you
+> in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 > [Which image for which board](docs/en/installation.md#which-image-for-which-board).
 
 Everything that runs on the rabbit is rewritten in Rust: the daemons, the web settings interface,
@@ -34,7 +36,7 @@ with keyword voice commands and a few extra services, for a fraction of the memo
 |---|---|---|
 | nabd (hardware, protocol) | 157 MB with voice, 18 MB without | **2.3 MB** (`nabd-rs`) |
 | The services (clock, weather, radio...) | ≈ 239 MB, 14 processes | **4 MB**, one process (`nabz`) |
-| Pi Zero RAM used (477 MB) | ≈ 350 MB, swap full | **≈ 70 MB** |
+| Pi Zero RAM used (477 MB) | ≈ 350 MB, swap full | **≈ 100 MB** |
 
 The RAM used is the figure shown by the `/etat` command of the [Telegram](docs/en/telegram.md)
 bot: total memory minus available memory.

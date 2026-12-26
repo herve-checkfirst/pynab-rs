@@ -367,19 +367,24 @@ enum Hand {
     Click,
     /// An ear moved by hand to a position.
     Ear(usize, u8),
+    /// A tag put on the nose, in place of the one there: its type, its
+    /// UID as shown to the services.
+    Tag { kind: u8, uid: Vec<u8> },
+    /// The tag taken off the nose.
+    NoTag,
 }
 
 impl Hand {
     /// Err: the message of the MalformedPacket answer.
     fn parse(packet: &Packet) -> Result<Hand, &'static str> {
-        match (packet.get("button"), packet.get("ear")) {
-            (Some(button), None) => match button.as_str() {
+        match (packet.get("button"), packet.get("ear"), packet.get("tag")) {
+            (Some(button), None, None) => match button.as_str() {
                 Some("down") => Ok(Hand::Button(true)),
                 Some("up") => Ok(Hand::Button(false)),
                 Some("click") => Ok(Hand::Click),
                 _ => Err("Invalid button slot, expected down, up or click"),
             },
-            (None, Some(ear)) => {
+            (None, Some(ear), None) => {
                 let ear = match ear.as_str() {
                     Some("left") => ears::LEFT,
                     Some("right") => ears::RIGHT,
@@ -393,8 +398,29 @@ impl Hand {
                     .ok_or("Invalid position slot, expected an int from 0 to 16")?;
                 Ok(Hand::Ear(ear, position))
             }
-            _ => Err("sim packet with exactly one of the button and ear slots expected"),
+            (None, None, Some(Value::Null)) => Ok(Hand::NoTag),
+            (None, None, Some(Value::Object(tag))) => Hand::tag(tag),
+            (None, None, Some(_)) => Err("Invalid tag slot, expected an object or null"),
+            _ => Err("sim packet with exactly one of the button, ear and tag slots expected"),
         }
+    }
+
+    /// The tag of a `sim` packet, named as in rfid_write: its tech and
+    /// UID.
+    fn tag(tag: &Packet) -> Result<Hand, &'static str> {
+        let kind = tag
+            .get("tech")
+            .and_then(Value::as_str)
+            .and_then(nfc::technology_kind)
+            .filter(|kind| matches!(*kind, nfc::TYPE_ST25TB | nfc::TYPE_T2T))
+            .ok_or("Invalid tech slot, expected st25tb or iso14443a_t2t")?;
+        let uid = tag
+            .get("uid")
+            .and_then(Value::as_str)
+            .and_then(|uid| hex_bytes(&uid.replace(':', "")))
+            .filter(|uid| nfc::valid_uid_length(kind, uid.len()))
+            .ok_or("Invalid uid slot, expected 8 bytes for st25tb, 4, 7 or 10 for iso14443a_t2t")?;
+        Ok(Hand::Tag { kind, uid })
     }
 }
 
@@ -1372,8 +1398,9 @@ impl Nabd {
     }
 
     /// A hand on the simulated rabbit, answered once it is done: clicks in
-    /// a row on a connection make a double or triple click. Refused on a
-    /// real rabbit.
+    /// a row on a connection make a double or triple click; a tag put on
+    /// or taken off is reported by the reader on its own, before or after
+    /// the answer. Refused on a real rabbit.
     async fn process_sim(&self, packet: &Packet, connection: ConnectionId) {
         let answer = if self.model.simulated {
             self.sim(packet).await
@@ -1395,8 +1422,26 @@ impl Nabd {
                 self.hw.ears.move_by_hand(ear, position).await;
                 status("ok")
             }
+            // The UID of the services into the identifier the reader gives
+            // (reversed for an ST25TB: nfc::uid is its own inverse).
+            Ok(Hand::Tag { kind, uid }) => {
+                self.on_the_nose(|reader| reader.place(kind, nfc::uid(kind, &uid)))
+            }
+            Ok(Hand::NoTag) => self.on_the_nose(nfc::Reader::remove),
             Err(message) => malformed(message),
         }
+    }
+
+    /// A tag put on the nose of the simulated reader, or taken off.
+    fn on_the_nose(&self, hand: impl FnOnce(&nfc::Reader)) -> Packet {
+        let Some(reader) = &self.nfc else {
+            return error(
+                "ReaderUnavailable",
+                "the simulated tag reader did not start",
+            );
+        };
+        hand(reader);
+        status("ok")
     }
 
     /// Presses (true) or releases the simulated button, one change after
@@ -2370,7 +2415,11 @@ mod tests {
             micro: Micro,
             base: tempfile::TempDir,
         ) -> Result<Daemon> {
-            let nabd = Nabd::build(hardware, None, model, None, kws, micro);
+            Daemon::serve(Nabd::build(hardware, None, model, None, kws, micro), base).await
+        }
+
+        /// Serves `nabd` on a port of its own.
+        async fn serve(nabd: Arc<Nabd>, base: tempfile::TempDir) -> Result<Daemon> {
             let listener = TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;
             tokio::spawn(Arc::clone(&nabd).idle_worker());
@@ -2651,6 +2700,40 @@ mod tests {
             }))
             .await?;
         assert_eq!(service.response("muet").await?["status"], "ok");
+        Ok(())
+    }
+
+    /// With the sink of the simulated hardware, a command lasts at least as
+    /// long as its sound (a quarter of a second) and answers "ok".
+    #[tokio::test]
+    async fn commande_simulee_au_rythme_du_son() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let sounds = base.path().join("donnees/nabtest/sounds");
+        std::fs::create_dir_all(&sounds)?;
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        std::fs::copy(
+            format!("{manifest}/testdata/son.ogg"),
+            sounds.join("son.ogg"),
+        )?;
+        let mut hardware = Hardware::for_tests(&base.path().join("donnees"));
+        hardware.sound = hardware
+            .sound
+            .simulated_at(&crate::hw::sound::tests::nabd_rs()?);
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let mut service = Service::connect(&daemon).await?;
+        let started = std::time::Instant::now();
+        service
+            .send(json!({
+                "type": "command",
+                "request_id": "son",
+                "sequence": [{"audio": ["son.ogg"]}],
+            }))
+            .await?;
+        let response = service.response("son").await?;
+        let elapsed = started.elapsed();
+        assert_eq!(response["status"], "ok", "{response}");
+        assert!(elapsed >= Duration::from_millis(180), "{elapsed:?}");
         Ok(())
     }
 
@@ -3172,19 +3255,28 @@ mod tests {
         Ok(())
     }
 
-    /// A daemon on the simulated hardware, its button and ears wired to it
-    /// as in main.rs.
+    /// A daemon on the simulated hardware, its button, ears and tag reader
+    /// wired to it as in main.rs.
     async fn simulated_daemon() -> Result<Daemon> {
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
         let crate::hw::Opened {
             hw,
+            reader,
             model,
             mut button_events,
             mut ears_moved,
+            mut tags,
             ..
         } = Hardware::simulated();
-        let daemon = Daemon::start_on(hw, model, None, micro, base).await?;
+        let nabd = Nabd::build(hw, reader, model, None, None, micro);
+        let daemon = Daemon::serve(nabd, base).await?;
+        let nabd = Arc::clone(&daemon.nabd);
+        tokio::spawn(async move {
+            while let Some(detection) = tags.recv().await {
+                nabd.rfid_event(detection);
+            }
+        });
         let nabd = Arc::clone(&daemon.nabd);
         tokio::spawn(async move {
             while let Some(event) = button_events.recv().await {
@@ -3299,6 +3391,118 @@ mod tests {
         Ok(())
     }
 
+    /// The answer to `request_id` and the rfid_event that follows the
+    /// packet, in either order: the reader reports from its own thread.
+    async fn answer_and_event(service: &mut Service, request_id: &str) -> Result<(Value, Value)> {
+        let wanted =
+            |packet: &Value| packet["type"] == "rfid_event" || packet["request_id"] == request_id;
+        let first = service.wait_for(wanted).await?;
+        let answered = first["type"] == "response";
+        let second = service
+            .wait_for(|packet| wanted(packet) && (packet["type"] == "response") != answered)
+            .await?;
+        Ok(if answered {
+            (first, second)
+        } else {
+            (second, first)
+        })
+    }
+
+    /// A tag on the nose of the simulated rabbit: read as by a real reader,
+    /// programmed by rfid_write without being reported again, taken off,
+    /// then put back with its new data; a T2T in its place.
+    #[tokio::test]
+    async fn a_tag_on_the_simulated_nose() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(service.response("g").await?["hardware"]["rfid"], true);
+        service
+            .send(
+                json!({"type": "mode", "mode": "idle", "events": ["rfid/*"], "request_id": "idle"}),
+            )
+            .await?;
+        service.response("idle").await?;
+        let uid = "d0:02:1b:05:04:03:02:01";
+        let tag = json!({"type": "sim", "request_id": "t", "tag": {"tech": "st25tb", "uid": uid}});
+        service.send(tag.clone()).await?;
+        let (answer, event) = answer_and_event(&mut service, "t").await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(
+            [
+                &event["event"],
+                &event["support"],
+                &event["uid"],
+                &event["tag_info"]["model"]
+            ],
+            [
+                &json!("detected"),
+                &json!("empty"),
+                &json!(uid),
+                &json!("SRI512")
+            ],
+            "{event}"
+        );
+        service
+            .send(
+                json!({"type": "rfid_write", "request_id": "w", "tech": "st25tb", "uid": uid,
+                "picture": 3, "app": "nabradio", "data": "radio", "timeout": 5}),
+            )
+            .await?;
+        assert_eq!(service.response("w").await?["status"], "ok");
+        service
+            .send(json!({"type": "sim", "request_id": "r", "tag": null}))
+            .await?;
+        // Only its removal: the written tag is not detected again.
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(event["event"], "removed", "{event}");
+        service.send(tag).await?;
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(
+            [
+                &event["support"],
+                &event["app"],
+                &event["data"],
+                &event["picture"]
+            ],
+            [
+                &json!("formatted"),
+                &json!("nabradio"),
+                &json!("radio"),
+                &json!(3)
+            ],
+            "{event}"
+        );
+        service
+            .send(
+                json!({"type": "sim", "request_id": "n", "tag": {"tech": "iso14443a_t2t",
+                "uid": "04:01:02:03:04:05:06"}}),
+            )
+            .await?;
+        let removed = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        let event = service
+            .wait_for(|packet| packet["type"] == "rfid_event")
+            .await?;
+        assert_eq!(
+            (&removed["event"], &removed["uid"]),
+            (&json!("removed"), &json!(uid))
+        );
+        assert_eq!(
+            [&event["tech"], &event["support"], &event["tag_info"]["sak"]],
+            [&json!("iso14443a_t2t"), &json!("empty"), &json!(0)],
+            "{event}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn sim_packets_are_checked() {
         let parse = |packet: Value| match packet {
@@ -3316,7 +3520,30 @@ mod tests {
             parse(json!({"ear": "left", "position": 0})),
             Ok(Hand::Ear(ears::LEFT, 0))
         );
+        assert_eq!(
+            parse(json!({"tag": {"tech": "st25tb", "uid": "d0:02:1b:05:04:03:02:01"}})),
+            Ok(Hand::Tag {
+                kind: nfc::TYPE_ST25TB,
+                uid: vec![0xD0, 2, 0x1B, 5, 4, 3, 2, 1]
+            })
+        );
+        assert_eq!(
+            parse(json!({"tag": {"tech": "iso14443a_t2t", "uid": "04010203"}})),
+            Ok(Hand::Tag {
+                kind: nfc::TYPE_T2T,
+                uid: vec![4, 1, 2, 3]
+            })
+        );
+        assert_eq!(parse(json!({"tag": null})), Ok(Hand::NoTag));
+        let uid = "d0:02:1b:05:04:03:02:01";
         for refused in [
+            json!({"tag": true}),
+            json!({"tag": {"uid": uid}}),
+            json!({"tag": {"tech": "iso14443b", "uid": "01:02:03:04"}}),
+            json!({"tag": {"tech": "st25tb"}}),
+            json!({"tag": {"tech": "st25tb", "uid": "é0:02:1b:05:04:03:02:01"}}),
+            json!({"tag": {"tech": "iso14443a_t2t", "uid": uid}}),
+            json!({"tag": null, "button": "click"}),
             json!({}),
             json!({"button": "double_click"}),
             json!({"button": true}),

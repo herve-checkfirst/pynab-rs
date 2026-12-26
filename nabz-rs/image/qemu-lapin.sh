@@ -14,6 +14,18 @@
 #   options de qemu-system-arm, sans les consoles série ni -no-reboot, que l'appelant ajoute).
 #   RESEAU à 1 : avec le réseau (voir plus bas).
 #
+# NABZ_SIMULE, le matériel simulé de nabd-rs (le défaut : 1 ; 0 l'enlève ; toute autre valeur est
+# refusée) : à 1, la ligne de commande du noyau porte systemd.setenv=NABD_SIMULATED=1, que
+# systemd donne à toutes ses unités, et nabd-rs simule les oreilles, les LED, le bouton, le
+# lecteur NFC et le son (voir le paquet sim de PROTOCOL.md, et docs/dev/sans-lapin.md) ; à 0,
+# nabd-rs tourne sans matériel (oreilles « broken », ni bouton ni lecteur). Le lapin de compose
+# garde le défaut, essai-qemu.sh passe 0 sauf demande. Il faut un nabd-rs qui connaît la
+# simulation : une image de la 1.11 ou plus récente, ou fabriquée depuis le dépôt. Rien n'est
+# écrit sur la carte : la ligne est refaite à chaque lancement. Une carte du lapin émulé (le
+# volume lapin de compose) ne se grave jamais pour un vrai lapin : son premier démarrage y a
+# déjà fait les secrets (clé de l'interface, clés SSH de dropbear, machine-id) ; graver l'image
+# publiée.
+#
 # La machine émulée suit le noyau de la partition de démarrage (celui que la carte démarre) :
 #  - kernel.img (image zero, ARMv6) : -M raspi0 (Raspberry Pi Zero), 512 Mo, arbre du Zero W
 #    (bcm2708-rpi-zero-w.dtb) ;
@@ -77,6 +89,14 @@ qemu_preparer() {
   # qemu émule le minuteur du BCM2835, et cette émulation, bien plus lente que le Pi, pourrait
   # laisser passer la minute sans que systemd le réarme, soit un faux redémarrage.
   ligne="$ligne systemd.watchdog_sec=0"
+  # Le matériel simulé de nabd-rs (voir plus haut).
+  case ${NABZ_SIMULE:-1} in
+    0) ;;
+    1) ligne="$ligne systemd.setenv=NABD_SIMULATED=1" ;;
+    *)
+      echo "NABZ_SIMULE : 1 (le matériel simulé de nabd-rs, le défaut) ou 0" >&2
+      return 2 ;;
+  esac
   qemu_args=(-M "$machine" -m "$memoire" -display none -kernel "$dossier/$noyau"
     -dtb "$dossier/$dtb" -append "$ligne" -drive "file=$sd,if=sd,format=raw")
   if [ "$reseau" = 1 ]; then

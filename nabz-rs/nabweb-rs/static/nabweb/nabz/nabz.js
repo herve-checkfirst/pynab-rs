@@ -16,7 +16,8 @@
    - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
      a form again.
    - The badges of the menu, the Rabbit page (state, sleep, volume, sounds, the colour of the
-     heartbeat), the NFC tags page and the upgrade of the System page.
+     heartbeat; a simulated rabbit followed every second), the NFC tags page and the upgrade
+     of the System page.
    Every text shown is rendered and translated by the server: in the page, or in data-text-*
    attributes read here (pageText). Data from JSON is inserted with textContent; only HTML
    fragments rendered (and escaped) by the server are parsed. */
@@ -1009,19 +1010,23 @@
     advance(began);
   }
 
-  // An unavailable encoder must not hide the other ear.
+  // Live streams include physical LEDs. Older daemons retain the simulated fallback.
+  var LEDS = ['nose', 'left', 'center', 'right', 'bottom'];
   function drawRabbit(panel, state) {
     var drawing = panel.querySelector('svg.rabbit');
-    ['nose', 'left', 'center', 'right', 'bottom'].forEach(function (name, index) {
-      var shape = drawing.querySelector('[data-led="' + name + '"]');
-      var led = state.leds && state.leds[index];
-      var fallback = !state.leds && state.known && !state.asleep && name === 'bottom';
-      var lit = led && /^[0-9a-f]{6}$/.test(led.color) && led.color !== '000000';
-      shape.style.fill = lit ? '#' + led.color : (fallback ? 'var(--heartbeat)' : '');
-      shape.classList.toggle('pulsing', Boolean(fallback || (lit && led.pulse)));
-      if (lit && led.phase_ms != null && shape.getAnimations) {
-        var pulse = shape.getAnimations()[0];
-        if (pulse) pulse.currentTime = led.phase_ms;
+    var leds = (state.live === true || state.simulated === true) && state.leds;
+    drawing.classList.toggle('awake', state.known && !state.asleep);
+    drawing.classList.toggle('leds-known', !!leds);
+    LEDS.forEach(function (name) {
+      var led = drawing.querySelector('[data-led="' + name + '"]');
+      if (!led) return;
+      var shown = leds && leds[name];
+      var lit = shown && shown.color !== '#000000';
+      led.style.fill = lit ? shown.color : '';
+      led.classList.toggle('pulsing', !!(lit && shown.pulse));
+      if (lit && shown.phase_ms != null && led.getAnimations) {
+        var pulse = led.getAnimations()[0];
+        if (pulse) pulse.currentTime = shown.phase_ms;
       }
     });
     drawing.setAttribute('aria-label', state.description);
@@ -1029,7 +1034,7 @@
       var ear = drawing.querySelector('[data-ear="' + side + '"]');
       var position = state.ears && state.ears[index];
       var ms = state.remaining_ms && state.remaining_ms[index];
-      if (position != null) drawEar(ear, position, ms < 0, Boolean(ms), ms, state.turn_ms);
+      if (position != null) drawEar(ear, position % 17, ms < 0, Boolean(ms), ms, state.turn_ms);
       else if (!earTurns.has(ear)) drawEar(ear, state.asleep ? 10 : 0);
       else cancelAnimationFrame(earTurns.get(ear).animation);
     });
@@ -1052,37 +1057,97 @@
     }
   }
 
+  // Stream while visible. Without support, retain upstream polling and startup retries.
+  var FOLLOW_TIME = 1000;
+  var WAIT_TIME = 5000;
   function setUpRabbitPanel() {
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
     var stream;
+    var streaming = false;
+    var retry;
     function disconnect() {
+      clearTimeout(retry);
       if (stream) stream.close();
       stream = null;
+      streaming = false;
     }
-    function follow() {
-      if (document.hidden) return disconnect();
-      if (stream) return;
-      stream = new EventSource('/nabz/live');
-      stream.onmessage = function (event) {
-        showRabbitState(panel, JSON.parse(event.data));
+    function connect() {
+      if (document.hidden || stream || !window.EventSource) return;
+      var current = new EventSource('/nabz/live');
+      stream = current;
+      current.onmessage = function (event) {
+        if (stream !== current || document.hidden) return;
+        try {
+          var state = JSON.parse(event.data);
+          streaming = true;
+          show(state);
+        } catch (error) { /* wait for a valid frame */ }
       };
-      stream.onerror = function () {
+      current.onerror = function () {
+        if (stream !== current) return;
+        disconnect();
         var label = panel.getAttribute('data-unavailable');
         showRabbitState(panel, { known: false, asleep: false, label: label, description: label });
+        refresh();
+        retry = setTimeout(connect, WAIT_TIME);
       };
     }
+    var answered = false;
+    var simulated = false;
+    var asking = false;
+    // Counts the states shown: an answer to a state asked before another was shown is old.
+    var shownStates = 0;
+    var timer;
+    var follow = function () {
+      clearTimeout(timer);
+      if (document.hidden || streaming) return;
+      var delay = !answered ? WAIT_TIME : (simulated ? FOLLOW_TIME : 0);
+      if (delay) timer = setTimeout(refresh, delay);
+    };
+    // Only a known state says whether the rabbit is simulated (nabd unknown, restarting: the
+    // last known answer still holds).
+    var track = function (state) {
+      if (state && state.known) {
+        answered = true;
+        simulated = state.simulated === true;
+      }
+      follow();
+    };
+    var show = function (state) {
+      shownStates += 1;
+      showRabbitState(panel, state);
+      track(state);
+    };
+    var refresh = function () {
+      if (asking || streaming || document.hidden) return;
+      asking = true;
+      var since = shownStates;
+      request('GET', '/nabz/state').then(checkedAnswer)
+        .then(function (state) {
+          asking = false;
+          if (shownStates === since) show(state);
+          else follow();
+        })
+        .catch(function () { asking = false; follow(); /* keeps the state shown */ });
+    };
     // The server rendered the texts; the drawing is drawn here.
     var initial = panel.getAttribute('data-state');
+    var state = null;
     if (initial) {
       try {
-        drawRabbit(panel, JSON.parse(initial));
+        state = JSON.parse(initial);
+        drawRabbit(panel, state);
       } catch (error) { /* no drawing: the texts of the server stay */ }
     }
-    document.addEventListener('visibilitychange', follow);
-    window.addEventListener('pagehide', disconnect);
-    window.addEventListener('pageshow', follow);
-    follow();
+    track(state);
+    connect();
+    window.addEventListener('pagehide', function () { disconnect(); clearTimeout(timer); });
+    window.addEventListener('pageshow', connect);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { disconnect(); follow(); }
+      else { connect(); refresh(); }
+    });
     // Stop: as a click on the head while the rabbit plays. The button then hides: the focus
     // goes to the state, which says what the rabbit does now.
     var stop = panel.querySelector('[data-stop]');
@@ -1090,7 +1155,7 @@
       stop.addEventListener('click', function () {
         busy(stop, true);
         request('POST', '/nabz/stop')
-          .then(checkedAnswer).then(function (state) { showRabbitState(panel, state); })
+          .then(checkedAnswer).then(show)
           .catch(function (failure) { notify(failure.message, true); })
           .then(function () {
             busy(stop, false);
@@ -1107,7 +1172,7 @@
         var asleep = sleep.getAttribute('data-sleep') === 'true';
         request('POST', '/nabz/sleep', { asleep: asleep })
           .then(checkedAnswer).then(function (state) {
-            showRabbitState(panel, state);
+            show(state);
             // Its lights off: said, so that a sleeping rabbit does not look broken.
             if (asleep && state.asleep) notify(sleep.getAttribute('data-asleep-done'));
           })

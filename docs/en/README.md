@@ -13,7 +13,7 @@ brings the rabbit to life on its Raspberry Pi. The rabbit does the same things a
 (clock, weather, air quality, tai chi, Surprise (moods), radio, NFC tags, Magic 8 Ball, books, Mastodon
 marriage…), with a few extra features, for a fraction of the memory: the Pi Zero W has only
 477 MB, and pynab took about 350 MB of it, with the swap full; with nabz, the rabbit uses about
-70 MB (the figure shown by the `/etat` command of [Telegram](telegram.md): total memory minus
+100 MB (the figure shown by the `/etat` command of [Telegram](telegram.md): total memory minus
 available memory).
 
 ## What changes compared with pynab

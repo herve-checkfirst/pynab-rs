@@ -28,6 +28,9 @@
 //! as between two discoveries, and starts again once the pause ends; a tag
 //! on the nose meanwhile is still followed (its removal reported, never a
 //! new detection), a write request waits.
+//!
+//! The simulated rabbit has a reader without a device, [`simulated`]: the
+//! `sim` packet puts its tags on the nose ([`Reader::place`]).
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -43,6 +46,7 @@ use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use crate::ndef::{self, Record, TagData};
 
 mod cr14;
+mod simulated;
 
 /// Device of the NFC reader (2022 cards, st25r391x driver).
 pub const DEVICE: &str = "/dev/nfc0";
@@ -298,6 +302,18 @@ pub fn decode_t2t(messages: &[Option<Vec<Record>>], locked: bool) -> (Option<Tag
     }
 }
 
+/// What to report of a T2T tag from its NDEF data area and lock state.
+fn t2t_detection(tag: &Tag, area: &[u8], locked: bool) -> Detection {
+    let messages = ndef::messages(area);
+    let (data, flags) = decode_t2t(&messages, locked);
+    let mut info = tag.info.clone();
+    let records = exported_records(&messages);
+    if !records.is_empty() {
+        info.insert("ndef".to_owned(), Value::Array(records));
+    }
+    detected(tag, flags, data, Some(info))
+}
+
 /// NDEF records as pynab exports them in tag_info.
 fn exported_records(messages: &[Option<Vec<Record>>]) -> Vec<Value> {
     messages
@@ -353,6 +369,13 @@ enum Input {
     Pause,
     /// … or ends.
     Resume,
+    /// A tag put on the nose of the simulated reader ([`Reader::place`])…
+    Place {
+        kind: u8,
+        id: Vec<u8>,
+    },
+    /// … or taken off.
+    Remove,
     Closed,
 }
 
@@ -403,6 +426,32 @@ impl Reader {
             })?;
         }
         Ok(Reader { inputs })
+    }
+
+    /// A reader without a device, for the simulated rabbit: its tags are
+    /// put on the nose by [`Reader::place`] ([`simulated`]).
+    pub fn simulated(events: UnboundedSender<Detection>) -> Result<Reader> {
+        let (inputs, receiver) = mpsc::channel();
+        let fsm = simulated::Fsm::new(events, Inbox::new(receiver));
+        spawn_fsm("sim", move || {
+            fsm.run();
+            Ok(())
+        })?;
+        Ok(Reader { inputs })
+    }
+
+    /// Puts a tag on the nose of the simulated reader, in place of the one
+    /// there: an ST25TB or a T2T, its identifier as the reader gives it, as
+    /// it was last taken off (blank the first time). A real reader ignores
+    /// it.
+    pub fn place(&self, kind: u8, id: Vec<u8>) {
+        let _ = self.inputs.send(Input::Place { kind, id });
+    }
+
+    /// Takes the tag off the nose of the simulated reader; a real reader
+    /// ignores it.
+    pub fn remove(&self) {
+        let _ = self.inputs.send(Input::Remove);
     }
 
     pub fn write(&self, request: WriteRequest) {
@@ -472,7 +521,8 @@ fn spawn_input<D: Read + Send + 'static>(
         })?)
 }
 
-/// The thread of the reader's state machine (`reader`: "nfc" or "rfid").
+/// The thread of the reader's state machine (`reader`: "nfc", "rfid" or
+/// "sim").
 fn spawn_fsm(
     reader: &'static str,
     run: impl FnOnce() -> Result<()> + Send + 'static,
@@ -506,27 +556,39 @@ impl Inbox {
         }
     }
 
-    /// Next device message within `timeout` (write requests are queued,
-    /// [`MAX_PENDING_WRITES`] at most, pauses noted).
+    /// Queues a write request ([`MAX_PENDING_WRITES`] at most, the others
+    /// refused) or notes a pause; gives back any other input.
+    fn take(&mut self, input: Input) -> Option<Input> {
+        match input {
+            Input::Write(request) if self.writes.len() >= MAX_PENDING_WRITES => {
+                tracing::warn!("tag reader: too many pending writes, one refused");
+                let _ = request.done.send(false);
+            }
+            Input::Write(request) => self.writes.push_back(request),
+            Input::Pause => self.paused = true,
+            Input::Resume => self.paused = false,
+            input => return Some(input),
+        }
+        None
+    }
+
+    /// Next device message within `timeout` (the other inputs taken,
+    /// [`Inbox::take`]).
     fn message(&mut self, timeout: Duration) -> Result<Option<(u8, Vec<u8>)>> {
         let deadline = Instant::now() + timeout;
         loop {
             match self
                 .inputs
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map(|input| self.take(input))
             {
-                Ok(Input::Message(kind, payload)) => return Ok(Some((kind, payload))),
-                Ok(Input::Write(request)) if self.writes.len() >= MAX_PENDING_WRITES => {
-                    tracing::warn!("tag reader: too many pending writes, one refused");
-                    let _ = request.done.send(false);
-                }
-                Ok(Input::Write(request)) => self.writes.push_back(request),
-                Ok(Input::Pause) => self.paused = true,
-                Ok(Input::Resume) => self.paused = false,
-                Ok(Input::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Ok(Some(Input::Message(kind, payload))) => return Ok(Some((kind, payload))),
+                Ok(Some(Input::Closed)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                     bail!("device closed")
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+                // Taken; only the simulated reader has tags put on its nose.
+                Ok(_) => {}
             }
         }
     }
@@ -736,16 +798,7 @@ impl Fsm {
                 None => detected(tag, UNKNOWN_PICC, None, info),
             },
             TYPE_T2T => match self.read_t2t()? {
-                Some((area, locked)) => {
-                    let messages = ndef::messages(&area);
-                    let (data, flags) = decode_t2t(&messages, locked);
-                    let mut info = tag.info.clone();
-                    let records = exported_records(&messages);
-                    if !records.is_empty() {
-                        info.insert("ndef".to_owned(), Value::Array(records));
-                    }
-                    detected(tag, flags, data, Some(info))
-                }
+                Some((area, locked)) => t2t_detection(tag, &area, locked),
                 None => {
                     tracing::info!("NFC: could not read NDEF (not a formatted T2T?)");
                     detected(tag, UNKNOWN_PICC, None, info)

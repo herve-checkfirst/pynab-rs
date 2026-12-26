@@ -68,7 +68,7 @@ image/fabriquer-image.sh --carte zero2 --paquet target/paquet --sortie /a/folder
 | `test-image.sh --syntaxe` | The syntax of the scripts, in a few seconds. | Everything else. |
 | `test-image.sh` | An interrupted build (failure, Ctrl-C, terminal closed) leaves no loop device, container or work file. | A complete image. |
 | The build | Its checks: what the installation installed, the confinement. | The first boot. |
-| `essai-qemu.sh` | The kernel, systemd, the first boot of DietPi and of nabz, without hardware. | Wi-Fi, Bluetooth, sound, ears, LEDs, NFC. |
+| `essai-qemu.sh` | The kernel, systemd, the first boot of DietPi and of nabz, without hardware (`NABZ_SIMULE=1`: on the simulated hardware of nabd-rs, see [Working without a rabbit](sans-lapin.md#a-simulated-rabbit)). | Wi-Fi, Bluetooth, sound, ears, LEDs, NFC. |
 | A real rabbit | Everything: [the acceptance](../../../nabz-rs/image/README.en.md#acceptance-on-a-real-rabbit). | |
 
 ## The Raspberry Pi Zero 2 W (ARMv7)
@@ -81,7 +81,9 @@ on ARMv7, so no `armv7` Rust target, no `-armv7` archive, and `nabz-upgrade` doe
 `essai-qemu.sh` boots the image under `-M raspi2b` (Cortex-A7), with the Pi 2 B device tree:
 qemu does not emulate the Zero 2 W.
 
-Not tried on a real Zero 2 W yet: the TagTagTag board, the LED driver (`ws281x-sys`, which
-depends on the Pi model), Wi-Fi and Bluetooth (see the acceptance in
+Rabbits have run on a real Zero 2 W since 1.9.2: radio, audiobooks, NFC tags, the button and the
+web interface work; voice commands are still under investigation
+([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Not confirmed yet: the ears,
+the LED driver (`ws281x-sys`, which depends on the Pi model) and Bluetooth (see the acceptance in
 [nabz-rs/image/README.en.md](../../../nabz-rs/image/README.en.md#acceptance-on-a-real-rabbit)).
 See also [Building nabz](../compilation.md#armv7-raspberry-pi-zero-2-w-pi-3-and-pi-4-in-32-bits).

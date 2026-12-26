@@ -70,7 +70,7 @@ image/fabriquer-image.sh --carte zero2 --paquet target/paquet --sortie /un/dossi
 | `test-image.sh --syntaxe` | La syntaxe des scripts, en quelques secondes. | Tout le reste. |
 | `test-image.sh` | Une fabrication interrompue (panne, Ctrl-C, terminal fermé) ne laisse ni périphérique loop, ni conteneur, ni fichier de travail. | Une image complète. |
 | La fabrication | Ses vérifications : ce que l'installation a posé, le confinement. | Le premier démarrage. |
-| `essai-qemu.sh` | Le noyau, systemd, le premier démarrage de DietPi et de nabz, sans matériel. | Wi-Fi, Bluetooth, son, oreilles, LED, NFC. |
+| `essai-qemu.sh` | Le noyau, systemd, le premier démarrage de DietPi et de nabz, sans matériel (`NABZ_SIMULE=1` : sur le matériel simulé de nabd-rs, voir [Travailler sans lapin](sans-lapin.md#un-lapin-simulé)). | Wi-Fi, Bluetooth, son, oreilles, LED, NFC. |
 | Un vrai lapin | Tout : [la recette](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin). | |
 
 ## Le Raspberry Pi Zero 2 W (ARMv7)
@@ -83,7 +83,10 @@ tournent sur l'ARMv7, donc ni cible Rust `armv7`, ni archive `-armv7`, et `nabz-
 change pas. `essai-qemu.sh` démarre l'image sous `-M raspi2b` (Cortex-A7), avec l'arbre du Pi 2
 B : qemu n'émule pas le Zero 2 W.
 
-Pas encore essayé sur un vrai Zero 2 W : la carte TagTagTag, le pilote des LED (`ws281x-sys`,
-qui dépend du modèle de Pi), le Wi-Fi et le Bluetooth (voir la recette de
-[nabz-rs/image/README.md](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin)). Voir
-aussi [Compiler nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).
+Des lapins tournent sur un vrai Zero 2 W depuis la 1.9.2 : radio, livres audio, tags NFC, bouton
+et interface web marchent ; les commandes vocales sont encore à l'étude
+([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Pas encore confirmés : les
+oreilles, le pilote des LED (`ws281x-sys`, qui dépend du modèle de Pi) et le Bluetooth (voir la
+recette de [nabz-rs/image/README.md](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin)).
+Voir aussi [Compiler
+nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).

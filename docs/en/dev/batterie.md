@@ -17,7 +17,7 @@ digest). The `image` and `image-zero2` steps need a privileged container (loop d
 cd nabz-rs
 ./batterie.sh                    # every step
 ./batterie.sh tests web          # only those, in that order
-./batterie.sh --rapide           # the quick steps (about 7 min)
+./batterie.sh --rapide           # the quick steps (about 8 min)
 ./batterie.sh --sans-image       # all but fabrication, image and image-zero2 (about 30 min)
 ./batterie.sh --liste            # the steps
 CARGO_BUILD_JOBS=4 ./batterie.sh # fewer parallel compilations (memory)
@@ -30,8 +30,9 @@ CARGO_BUILD_JOBS=4 ./batterie.sh # fewer parallel compilations (memory)
 
 **When to run what**:
 
-- **while working and after a merge**: `--rapide` (pins, fmt, x86 clippy, tests, shellcheck);
-  a slower step only if the change touches it (`web` for the web, `paquet` for the package…);
+- **while working and after a merge**: `--rapide` (pins, fmt, x86 clippy, tests, `simule`,
+  shellcheck); a slower step only if the change touches it (`web` for the web, `paquet` for
+  the package…);
 - **before a release without an image**: `--sans-image`, once, on the final version;
 - **before a release that publishes an image** (the image or what it installs changed): every
   step, once.
@@ -53,6 +54,7 @@ longer.
 | `fmt` | `cargo fmt --all -- --check`: the code is formatted. | 2 s |
 | `clippy-x86` | `cargo clippy` on the whole workspace, tests included, for the machine, without a single warning (`-D warnings`). | 30 s to 1 min |
 | `tests` | `cargo test --workspace` on the machine (the tests that need PostgreSQL are skipped: see `web`). | 2 min |
+| `simule` | `nabd-rs/test-simule.sh`: the nabd-rs protocol end to end (`nabd-rs/tests/protocole.py`), nabd-rs started in a container without hardware, then simulated: a tag put on the nose (and a remembered tag), a click that cancels a command, a choreography that turns the ears, a sound played at its pace. Built for the architecture of the Docker engine (aarch64 on an Apple Silicon Mac, even with `DOCKER_DEFAULT_PLATFORM=linux/amd64`: the sound decoder fails now and then under Rosetta). | 30 s, plus a first aarch64 build of a few minutes on an arm64 engine |
 | `clippy-arm` | `cargo clippy` for the rabbit (`arm-unknown-linux-musleabihf`), without warnings. | 1 min |
 | `arm` | `./build.sh`: the rabbit's ARMv6 binaries, in release. | 3 to 8 min |
 | `armv6` | `test-armv6.sh`: the ARMv6 binaries under `qemu-arm -cpu arm1176` (the Pi Zero's processor): startup, Argon2, login, TLS, Sudoku, signed publication of an application. An ARMv7 instruction stops the program there. | 20 s |
@@ -74,8 +76,6 @@ longer.
 - **The dry runs of the switchovers** (`nabweb-rs/test-bascule.sh`, `nabz-wifi/test-bascule.sh`)
   and **the Warren** (`./test-garenne.sh`, three rabbits on a local Nostr relay): to run when
   touching those parts.
-- **The nabd-rs protocol against pynab's script** (`nabd-rs/tests/protocole.py`): see
-  [Working without a rabbit](sans-lapin.md).
 - **The real rabbit**: sound, ears, LEDs, NFC, microphone, Wi-Fi, Bluetooth.
 
 One build at a time on the machine: the battery, `build.sh` and the image build compile into the

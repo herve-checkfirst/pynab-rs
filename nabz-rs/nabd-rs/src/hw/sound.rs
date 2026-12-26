@@ -15,6 +15,10 @@
 //! chained Ogg streams of the radios: new headers at each song). Between
 //! the two, the bass and treble of the rabbit ([`crate::tone`]): the one
 //! place where every sound passes.
+//!
+//! On the simulated hardware, the real decoder, and instead of aplay a sink
+//! (`nabd-rs sink`, hidden) that reads the PCM at the pace of the sound and
+//! throws it away: commands last as long as their sounds.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -23,7 +27,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
@@ -76,18 +80,45 @@ pub enum Outcome {
     Failed,
 }
 
-/// Command lines of the decoder and of the player (the tests use fakes).
+/// Command lines of the decoder and of the player, its device included
+/// (the tests use fakes).
 struct Programs {
     decoder: Vec<String>,
     player: Vec<String>,
+    /// Log each sound, since the sink plays it without a sound.
+    simulated: bool,
+}
+
+/// The running binary, even replaced on disk by an update.
+const SELF: &str = "/proc/self/exe";
+
+fn command_line(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
 }
 
 impl Default for Programs {
     fn default() -> Programs {
         Programs {
-            // The running binary, even replaced on disk by an update.
-            decoder: vec!["/proc/self/exe".to_owned()],
-            player: vec!["aplay".to_owned()],
+            decoder: command_line(&[SELF]),
+            player: command_line(&["aplay", "-q", "-D", DEVICE]),
+            simulated: false,
+        }
+    }
+}
+
+impl Programs {
+    /// The real decoder, and the sink instead of aplay.
+    #[cfg(test)]
+    fn simulated() -> Programs {
+        Programs::simulated_at(SELF)
+    }
+
+    /// The same, with nabd-rs at `exe`.
+    fn simulated_at(exe: &str) -> Programs {
+        Programs {
+            decoder: command_line(&[exe]),
+            player: command_line(&[exe, "sink"]),
+            simulated: true,
         }
     }
 }
@@ -318,17 +349,27 @@ fn spawn_decoder(programs: &Programs, location: &str, input: Stdio) -> Result<Ch
         .context("decoder")
 }
 
-fn spawn_player(programs: &Programs, format: Format) -> Result<Child> {
+/// The player (aplay on its device, or the sink) at a format.
+fn player_command(programs: &Programs, format: Format) -> Result<Command> {
     let (program, arguments) = programs.player.split_first().context("no player")?;
-    Command::new(program)
+    let mut command = Command::new(program);
+    if programs.simulated {
+        command.arg0("nabd-rs");
+    }
+    command
         .args(arguments)
-        .args(["-q", "-D", DEVICE, "-t", "raw", "-f", "S16_LE"])
+        .args(["-t", "raw", "-f", "S16_LE"])
         .args([
             "-r",
             &format.rate.to_string(),
             "-c",
             &format.channels.to_string(),
-        ])
+        ]);
+    Ok(command)
+}
+
+fn spawn_player(programs: &Programs, format: Format) -> Result<Child> {
+    player_command(programs, format)?
         .stdin(Stdio::piped())
         .spawn()
         .context("aplay")
@@ -436,12 +477,12 @@ impl Sound {
     /// A player with other programs (fakes of the tests).
     #[cfg(test)]
     pub fn with_programs(decoder: &[&str], player: &[&str]) -> Sound {
-        let line = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
         Sound {
             current: Arc::default(),
             programs: Arc::new(Programs {
-                decoder: line(decoder),
-                player: line(player),
+                decoder: command_line(decoder),
+                player: command_line(player),
+                simulated: false,
             }),
             tone: ToneSetting::default(),
         }
@@ -452,6 +493,20 @@ impl Sound {
         Sound {
             tone,
             ..Sound::default()
+        }
+    }
+
+    /// The same player on the simulated hardware: sounds decoded, then
+    /// thrown away at their pace by the sink.
+    pub fn simulated(self) -> Sound {
+        self.simulated_at(SELF)
+    }
+
+    /// The same, with nabd-rs at `exe` (the tests use their build).
+    pub(crate) fn simulated_at(self, exe: &str) -> Sound {
+        Sound {
+            programs: Arc::new(Programs::simulated_at(exe)),
+            ..self
         }
     }
 
@@ -467,6 +522,9 @@ impl Sound {
 
     fn launch(&self, location: &str) -> Arc<Playback> {
         self.stop();
+        if self.programs.simulated {
+            tracing::info!(location, "sound (simulated)");
+        }
         let (done_sender, done) = watch::channel(None);
         let playback = Arc::new(Playback {
             stop: AtomicBool::new(false),
@@ -777,8 +835,52 @@ pub fn decode(extension: Option<&str>) -> Result<()> {
     decode_to(&mut decoding, &mut output)
 }
 
+/// How long `bytes` of S16_LE samples take to play at `format`.
+fn playing_time(bytes: u64, format: Format) -> Duration {
+    let per_second = 2 * u64::from(format.rate) * u64::from(format.channels);
+    let nanos = bytes % per_second * 1_000_000_000 / per_second;
+    Duration::from_secs(bytes / per_second) + Duration::from_nanos(nanos)
+}
+
+/// `nabd-rs sink`: reads S16_LE samples on its standard input at the pace
+/// they would play, as aplay would, and throws them away. After each read,
+/// it sleeps until the start plus the playing time of all the bytes read so
+/// far, so delays do not add up; after a stall it starts again from now, as
+/// aplay would.
+pub fn sink(rate: u32, channels: u32) -> Result<()> {
+    ensure!(
+        (1..=MAX_RATE).contains(&rate) && (1..=MAX_CHANNELS).contains(&channels),
+        "unsupported format: {rate} Hz, {channels} channels"
+    );
+    pace(&mut io::stdin().lock(), Format { rate, channels })
+}
+
+/// The pace of [`sink`], on any input.
+fn pace(input: &mut impl Read, format: Format) -> Result<()> {
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut total = 0u64;
+    let mut started = Instant::now();
+    loop {
+        let read = match input.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error).context("reading the sound"),
+        };
+        // The input stalled past the end of what was read: no catching up
+        // faster than real time, what was read now plays from now.
+        let now = Instant::now();
+        if started + playing_time(total, format) < now {
+            started = now - playing_time(total, format);
+        }
+        total += read as u64;
+        let deadline = started + playing_time(total, format);
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -1104,6 +1206,158 @@ mod tests {
                 .play_list(&[missing.to_string_lossy().into_owned()], None)
                 .await
         );
+        Ok(())
+    }
+
+    /// The command line of aplay on the rabbit, and that of the sink on
+    /// the simulated hardware.
+    #[test]
+    fn lignes_du_lecteur() -> Result<()> {
+        let arguments = |programs: &Programs| -> Result<Vec<String>> {
+            let command = player_command(programs, MONO_16K)?;
+            Ok(std::iter::once(command.get_program())
+                .chain(command.get_args())
+                .map(|word| word.to_string_lossy().into_owned())
+                .collect())
+        };
+        assert_eq!(
+            arguments(&Programs::default())?.join(" "),
+            "aplay -q -D plughw:CARD=tagtagtagsound -t raw -f S16_LE -r 16000 -c 1"
+        );
+        assert_eq!(
+            arguments(&Programs::simulated())?.join(" "),
+            "/proc/self/exe sink -t raw -f S16_LE -r 16000 -c 1"
+        );
+        Ok(())
+    }
+
+    /// An input that stalls (a radio buffering): the sink starts again from
+    /// now, it does not hurry to catch up.
+    #[test]
+    fn puits_apres_une_attente() -> Result<()> {
+        struct Stalling(Vec<Duration>);
+        impl Read for Stalling {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let Some(stall) = self.0.pop() else {
+                    return Ok(0);
+                };
+                std::thread::sleep(stall);
+                buffer[..1600].fill(0);
+                Ok(1600)
+            }
+        }
+        // 0.1 s of 8 kHz mono, a stall of 0.2 s, then 0.1 s more.
+        let format = Format {
+            rate: 8000,
+            channels: 1,
+        };
+        let started = Instant::now();
+        pace(
+            &mut Stalling(vec![Duration::from_millis(200), Duration::ZERO]),
+            format,
+        )?;
+        let elapsed = started.elapsed();
+        assert!(
+            (Duration::from_millis(390)..Duration::from_millis(800)).contains(&elapsed),
+            "{elapsed:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn temps_de_jeu() {
+        let stereo = Format {
+            rate: 48_000,
+            channels: 2,
+        };
+        assert_eq!(playing_time(0, MONO_16K), Duration::ZERO);
+        assert_eq!(playing_time(32_000, MONO_16K), Duration::from_secs(1));
+        assert_eq!(playing_time(16_000, MONO_16K), Duration::from_millis(500));
+        assert_eq!(playing_time(2, MONO_16K), Duration::from_nanos(62_500));
+        // Ten hours, to the frame.
+        let ten_hours = 10 * 3600 * 192_000;
+        assert_eq!(playing_time(ten_hours, stereo), Duration::from_secs(36_000));
+        assert_eq!(
+            playing_time(ten_hours + 4, stereo),
+            Duration::from_secs(36_000) + Duration::from_nanos(20_833)
+        );
+    }
+
+    /// nabd-rs itself, the real decoder and the sink: cargo builds it
+    /// beside the unit tests because the package has integration tests
+    /// (tests/); `CARGO_BIN_EXE_nabd-rs` only exists for those.
+    pub(crate) fn nabd_rs() -> Result<String> {
+        let exe = std::env::current_exe()?;
+        let binary = exe
+            .parent()
+            .and_then(std::path::Path::parent)
+            .context("target dir")?
+            .join("nabd-rs");
+        ensure!(
+            binary.is_file(),
+            "{}: nabd-rs not built: run `cargo test` on the package, its tests/ build it",
+            binary.display()
+        );
+        Ok(binary.to_string_lossy().into_owned())
+    }
+
+    /// On the simulated hardware: a real sound (a quarter of a second)
+    /// through the real decoder and the sink, played in about its own
+    /// duration.
+    #[tokio::test]
+    async fn son_simule_au_rythme_du_son() -> Result<()> {
+        let sound = Sound::default().simulated_at(&nabd_rs()?);
+        let started = std::time::Instant::now();
+        assert!(sound.play_list(&[testdata("son.ogg")], None).await);
+        let elapsed = started.elapsed();
+        assert!(
+            (Duration::from_millis(180)..Duration::from_millis(1500)).contains(&elapsed),
+            "{elapsed:?}"
+        );
+        // An unreadable sound still fails.
+        assert!(!sound.play_list(&[testdata("son.opus")], None).await);
+        Ok(())
+    }
+
+    /// The sink: at the pace of its input (0.2 s of 8 kHz mono, in pieces),
+    /// exits 0 at the end of its input; refuses a rate or channel count that
+    /// is 0, missing or out of bounds.
+    #[test]
+    fn puits() -> Result<()> {
+        let binary = nabd_rs()?;
+        let sink = |arguments: &[&str]| {
+            let mut command = Command::new(&binary);
+            command
+                .args(["sink", "-t", "raw", "-f", "S16_LE"])
+                .args(arguments)
+                .stdin(Stdio::piped());
+            command
+        };
+        let started = std::time::Instant::now();
+        let mut child = sink(&["-r", "8000", "-c", "1"]).spawn()?;
+        let mut input = child.stdin.take().context("stdin")?;
+        for _ in 0..4 {
+            input.write_all(&[0u8; 800])?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(input);
+        assert!(child.wait()?.success());
+        let elapsed = started.elapsed();
+        assert!(
+            (Duration::from_millis(190)..Duration::from_millis(1000)).contains(&elapsed),
+            "{elapsed:?}"
+        );
+        for arguments in [
+            &["-r", "0", "-c", "1"][..],
+            &["-r", "8000", "-c", "0"],
+            &["-c", "1"],
+            &["-r", "8000"],
+            &["-r", "384001", "-c", "1"],
+            &["-r", "8000", "-c", "9"],
+        ] {
+            let status = sink(arguments).stdin(Stdio::null()).status()?;
+            assert!(!status.success(), "{arguments:?}");
+        }
         Ok(())
     }
 

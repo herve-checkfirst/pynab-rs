@@ -211,8 +211,9 @@ pub struct Opened {
 impl Opened {
     /// The hardware around these LEDs and the ears `open_ears` opens, with
     /// no button or tag reader yet (their senders are dropped, so nothing
-    /// ever arrives); [`Hardware::open`] adds them, [`Hardware::simulated`]
-    /// the button. Also shows the starting colours.
+    /// ever arrives); [`Hardware::open`] adds the real ones,
+    /// [`Hardware::simulated`] simulated ones. Also shows the starting
+    /// colours.
     fn new(
         leds: Leds,
         open_ears: fn(UnboundedSender<usize>) -> Ears,
@@ -289,10 +290,11 @@ impl Hardware {
 
     /// Simulated hardware for a machine without the rabbit's card, used
     /// when [`should_simulate`] allows it: a 2022 rabbit without a
-    /// microphone whose devices do nothing yet (no LED strip, no tag
-    /// reader), except the ears, which are a model, and the button, which
-    /// the `sim` packet presses; it never halts or reboots the machine and
-    /// watches no supply.
+    /// microphone whose devices do nothing yet (no LED strip), except the
+    /// ears, which are a model, the button, which the `sim` packet presses,
+    /// the tag reader, on whose nose the `sim` packet puts tags, and the
+    /// sound, decoded and played silently at its pace; it never halts or
+    /// reboots the machine and watches no supply.
     pub fn simulated() -> Opened {
         let mut opened = Opened::new(
             Leds::start(leds::NoDriver),
@@ -301,6 +303,7 @@ impl Hardware {
             Power::NONE,
             SupplyWatch::none(),
         );
+        opened.hw.sound = opened.hw.sound.simulated();
         let (presses, button_events) = unbounded_channel();
         match button::simulated(presses) {
             Ok(button) => {
@@ -308,6 +311,14 @@ impl Hardware {
                 opened.button_events = button_events;
             }
             Err(error) => tracing::error!(%error, "button unavailable, running without it"),
+        }
+        let (detections, tags) = unbounded_channel();
+        match nfc::Reader::simulated(detections) {
+            Ok(reader) => {
+                opened.reader = Some(reader);
+                opened.tags = tags;
+            }
+            Err(error) => tracing::error!(%error, "tag reader unavailable, running without it"),
         }
         opened
     }
