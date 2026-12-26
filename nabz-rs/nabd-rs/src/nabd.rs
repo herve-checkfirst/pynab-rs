@@ -27,15 +27,16 @@
 //! of the sound in Shazam's format, never the sound.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UnixListener};
-use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -60,6 +61,15 @@ const MAX_RFID_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LINE: usize = 1 << 20;
 /// Lines waiting to be written to a service, at most.
 const OUTGOING_CAPACITY: usize = 256;
+/// The `visual` frame of the observers is computed this often (and sent
+/// when it changed).
+const WATCH_SAMPLE: Duration = Duration::from_millis(50);
+/// An unchanged frame is sent again this often: the observers know that
+/// nabd is still there.
+const WATCH_LIVENESS: Duration = Duration::from_secs(10);
+/// Most connections watching at once (`watch` packet): beyond, refused
+/// (`TooManyWatchers`). nabweb-rs keeps 4 streams at most.
+const MAX_WATCHERS: usize = 8;
 /// Most infos one connection may hold: a service that sends ever new
 /// `info_id`s cannot fill the memory of nabd (refused: `MalformedPacket`).
 const MAX_INFOS_PER_CONNECTION: usize = 64;
@@ -242,6 +252,9 @@ struct Connection {
     events: Vec<String>,
     /// Closes the connection (its outgoing lines are not read).
     closing: CancellationToken,
+    /// It watches the rabbit (`watch` packet): not a service of the
+    /// `connections` count of `gestalt`.
+    watching: bool,
 }
 
 impl Connection {
@@ -250,6 +263,7 @@ impl Connection {
             sender,
             events: Vec::new(),
             closing: CancellationToken::new(),
+            watching: false,
         }
     }
 
@@ -424,6 +438,58 @@ impl Hand {
     }
 }
 
+/// The frames of the observers (`watch` packet): computed by one task for
+/// all of them, which runs only while some connection watches.
+struct Visual {
+    /// The last `visual` line, ready to send; each watching connection has
+    /// a receiver.
+    frames: watch::Sender<Arc<str>>,
+    /// A connection started to watch: a frame at once.
+    joined: Notify,
+    /// The task is started (on the first watch).
+    started: AtomicBool,
+}
+
+/// What a `visual` frame shows; the same again is not sent.
+type Frame = (
+    State,
+    [leds::Display; leds::COUNT],
+    [Option<ears::Motion>; 2],
+);
+
+/// The task of the frames: every [`WATCH_SAMPLE`] while a connection
+/// watches, the frame when it changed, or every [`WATCH_LIVENESS`]; at
+/// once when a connection starts watching. Asleep, without a timer, while
+/// no connection watches; ends with the daemon.
+async fn produce_visual(nabd: Weak<Nabd>, visual: Arc<Visual>) {
+    let mut tick = tokio::time::interval(WATCH_SAMPLE);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last: Option<(Frame, tokio::time::Instant)> = None;
+    loop {
+        let joined = tokio::select! {
+            _ = tick.tick(), if visual.frames.receiver_count() > 0 => false,
+            () = visual.joined.notified() => true,
+        };
+        let Some(nabd) = nabd.upgrade() else {
+            return;
+        };
+        if visual.frames.receiver_count() == 0 {
+            last = None;
+            continue;
+        }
+        let frame = nabd.visual_frame();
+        let now = tokio::time::Instant::now();
+        let fresh =
+            last.is_some_and(|(sent, at)| sent == frame && now.duration_since(at) < WATCH_LIVENESS);
+        if joined || !fresh {
+            last = Some((frame, now));
+            visual
+                .frames
+                .send_replace(Arc::from(format!("{}\r\n", nabd.visual_packet(frame))));
+        }
+    }
+}
+
 /// The command or message being played.
 struct Playing {
     id: u64,
@@ -501,6 +567,8 @@ pub struct Nabd {
     kws: Option<Arc<Kws>>,
     /// Microphone check.
     micro: Micro,
+    /// The frames of the observers.
+    visual: Arc<Visual>,
 }
 
 impl Nabd {
@@ -548,6 +616,11 @@ impl Nabd {
             network_checking: AtomicBool::new(false),
             kws: kws.map(Arc::new),
             micro,
+            visual: Arc::new(Visual {
+                frames: watch::Sender::new(Arc::from("")),
+                joined: Notify::new(),
+                started: AtomicBool::new(false),
+            }),
         })
     }
 
@@ -996,6 +1069,7 @@ impl Nabd {
             tracing::debug!(?packet, "packet from service");
         }
         let kind = packet.get("type").cloned().unwrap_or_default();
+        // "watch" never comes here: see serve, which keeps the frames.
         match kind.as_str().unwrap_or_default() {
             "info" => self.process_info(packet, connection),
             "ears" => self.process_ears(packet, connection).await,
@@ -1386,7 +1460,8 @@ impl Nabd {
         }
         let (state, connections) = {
             let shared = self.shared();
-            (shared.state.name(), shared.connections.len())
+            let services = shared.connections.values().filter(|c| !c.watching);
+            (shared.state.name(), services.count())
         };
         let response = Map::from_iter([
             ("state".to_owned(), json!(state)),
@@ -2016,35 +2091,66 @@ impl Nabd {
 
     // ---- Connections.
 
-    /// One passive observer. Never query the motors or take interactive
-    /// control. Drop missed ticks and send only changes plus a liveness frame.
-    async fn watch(&self, connection: ConnectionId) {
-        let mut tick = tokio::time::interval(Duration::from_millis(50));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut last = None;
-        let mut sent = tokio::time::Instant::now();
-        loop {
-            let now = tick.tick().await;
-            let frame = (self.state(), self.hw.leds.display(), self.hw.ears.motion());
-            if last == Some(frame) && now.duration_since(sent) < Duration::from_secs(10) {
-                continue;
+    /// What the observers see now: no device query, no lock of the ears'
+    /// files (see [`ears::Ears::motion`]).
+    fn visual_frame(&self) -> Frame {
+        (self.state(), self.hw.leds.display(), self.hw.ears.motion())
+    }
+
+    fn visual_packet(&self, (state, leds, ears): Frame) -> Value {
+        json!({
+            "type": "visual",
+            "state": state.name(),
+            "hardware": {
+                "leds": leds.map(leds::Display::to_json),
+                "turn_ms": self.hw.ears.turn_ms(),
+                "simulated": self.model.simulated,
+                "ears": ears.map(|ear| ear.map(ears::Motion::to_json))
             }
-            last = Some(frame);
-            sent = now;
-            let (state, lights, ears) = frame;
-            self.write(
-                connection,
-                &json!({
-                    "type": "visual",
-                    "state": state.name(),
-                    "hardware": {
-                        "leds": lights.map(leds::Display::to_json),
-                        "turn_ms": self.hw.ears.turn_ms(),
-                        "simulated": self.model.simulated,
-                        "ears": ears.map(|ear| ear.map(ears::Motion::to_json))
-                    }
-                }),
-            );
+        })
+    }
+
+    /// Makes `connection` watch the rabbit: the receiver of its frames, or
+    /// the answer if [`MAX_WATCHERS`] connections already watch. Starts
+    /// the task of the frames on the first watch, and asks it for a frame
+    /// at once.
+    fn start_watching(
+        self: &Arc<Self>,
+        connection: ConnectionId,
+    ) -> Result<watch::Receiver<Arc<str>>, Packet> {
+        let frames = {
+            // Under the lock of the connections: two connections cannot
+            // both take the last place.
+            let mut shared = self.shared();
+            if self.visual.frames.receiver_count() >= MAX_WATCHERS {
+                return Err(error(
+                    "TooManyWatchers",
+                    &format!("{MAX_WATCHERS} connections watch already"),
+                ));
+            }
+            if let Some(watcher) = shared.connections.get_mut(&connection) {
+                watcher.watching = true;
+            }
+            self.visual.frames.subscribe()
+        };
+        if !self.visual.started.swap(true, Ordering::SeqCst) {
+            tokio::spawn(produce_visual(
+                Arc::downgrade(self),
+                Arc::clone(&self.visual),
+            ));
+        }
+        self.visual.joined.notify_one();
+        Ok(frames)
+    }
+
+    /// Sends its frames to a watching connection; ends only with the
+    /// daemon (the task of the frames gone).
+    async fn send_frames(&self, connection: ConnectionId, mut frames: watch::Receiver<Arc<str>>) {
+        while frames.changed().await.is_ok() {
+            let line = frames.borrow_and_update().to_string();
+            if let Some(watcher) = self.shared().connections.get(&connection) {
+                watcher.send(line);
+            }
         }
     }
 
@@ -2069,18 +2175,25 @@ impl Nabd {
         greeting.send(format!("{state}\r\n"));
         let closing = greeting.closing.clone();
         self.shared().connections.insert(connection, greeting);
-        let watch = self.watch(connection);
-        tokio::pin!(watch);
-        let mut watching = false;
+        // Its frames once it watches (`watch` packet).
+        let mut frames = None;
         let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
         loop {
             line.clear();
             let mut limited = (&mut reader).take(MAX_LINE as u64 + 1);
+            // The frames are sent while a line is awaited: polled here,
+            // their future ends only with the daemon.
+            let sending = async {
+                match frames.as_mut() {
+                    Some(sending) => Pin::as_mut(sending).await,
+                    None => std::future::pending().await,
+                }
+            };
             let read = tokio::select! {
                 read = limited.read_until(b'\n', &mut line) => read,
                 () = closing.cancelled() => break,
-                () = &mut watch, if watching => break,
+                () = sending => break,
             };
             match read {
                 Ok(0) | Err(_) => break,
@@ -2103,12 +2216,31 @@ impl Nabd {
                 continue;
             }
             match serde_json::from_str::<Value>(text) {
+                // Here rather than in process_packet: the frames belong to
+                // this loop.
                 Ok(Value::Object(packet))
                     if packet.get("type").is_some_and(|kind| kind == "watch") =>
                 {
-                    watching = true;
-                    self.respond(Some(&packet), status("ok"), connection);
+                    let answer = if frames.is_some() {
+                        status("ok")
+                    } else {
+                        match self.start_watching(connection) {
+                            Ok(receiver) => {
+                                frames = Some(Box::pin(self.send_frames(connection, receiver)));
+                                status("ok")
+                            }
+                            Err(refused) => refused,
+                        }
+                    };
+                    self.respond(Some(&packet), answer, connection);
                 }
+                // A watching connection only watches: nothing it sends
+                // would wait for the answer, and the frames go on.
+                Ok(Value::Object(packet)) if frames.is_some() => self.respond(
+                    Some(&packet),
+                    malformed("This connection watches: only watch packets"),
+                    connection,
+                ),
                 Ok(Value::Object(packet)) if packet.contains_key("type") => {
                     self.process_packet(packet, connection).await
                 }
@@ -3585,16 +3717,251 @@ mod tests {
         assert_eq!(changed["type"], "visual");
         daemon.nabd.hw.ears.go(ears::LEFT, 14, ears::BACKWARD).await;
         let turn = viewer
-            .wait_for(|p| p["hardware"]["ears"][0]["position"] == 14)
+            .wait_for(|p| p["hardware"]["ears"][0]["target"] == 14)
             .await?;
         assert!(
             turn["hardware"]["ears"][0]["remaining_ms"]
                 .as_i64()
                 .is_some_and(|ms| ms < 0)
         );
-        assert_eq!(turn["hardware"]["ears"][1]["position"], 0);
+        assert_eq!(turn["hardware"]["ears"][1]["target"], 0);
         drop(viewer);
         daemon.wait_connections(0).await?;
+        Ok(())
+    }
+
+    /// A daemon on these ears of the driver, the rest as in the tests.
+    async fn daemon_with_ears(ears: ears::Ears) -> Result<Daemon> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let mut hw = Hardware::for_tests(base.path());
+        hw.ears = ears;
+        Daemon::start_on(hw, Model::default(), None, micro, base).await
+    }
+
+    /// A connection that watches, past its first frame.
+    async fn watcher(daemon: &Daemon) -> Result<(Service, Value)> {
+        let mut watcher = Service::connect(daemon).await?;
+        watcher
+            .send(json!({"type": "watch", "request_id": "w"}))
+            .await?;
+        assert_eq!(watcher.response("w").await?["status"], "ok");
+        let frame = watcher.wait_for(|p| p["type"] == "visual").await?;
+        Ok((watcher, frame))
+    }
+
+    /// The packets a connection receives for a while.
+    async fn received_for(service: &mut Service, time: Duration) -> Result<Vec<Value>> {
+        let mut packets = Vec::new();
+        let deadline = tokio::time::Instant::now() + time;
+        while let Ok(line) = tokio::time::timeout_at(deadline, service.lines.next_line()).await {
+            let line = line?.context("connection closed")?;
+            packets.push(serde_json::from_str(&line)?);
+        }
+        Ok(packets)
+    }
+
+    /// Watching sends nothing to the ears and changes nothing for a service
+    /// in interactive mode: it keeps the rabbit and its events, and the
+    /// watcher is not counted as a service by `gestalt`.
+    #[tokio::test]
+    async fn watch_does_not_take_control_or_query_ears() -> Result<()> {
+        let devices = [
+            tempfile::NamedTempFile::new()?,
+            tempfile::NamedTempFile::new()?,
+        ];
+        let files = [devices[0].reopen()?, devices[1].reopen()?];
+        let daemon = daemon_with_ears(ears::Ears::driver_for_tests(
+            files.map(Some),
+            [Some(0), Some(0)],
+        ))
+        .await?;
+        let mut player = Service::connect(&daemon).await?;
+        player
+            .send(json!({"type": "mode", "mode": "interactive", "events": ["ears"], "request_id": "m"}))
+            .await?;
+        assert_eq!(player.response("m").await?["status"], "ok");
+        assert_eq!(player.state().await?, "interactive");
+        let written = || -> Result<[Vec<u8>; 2]> {
+            Ok([
+                std::fs::read(devices[0].path())?,
+                std::fs::read(devices[1].path())?,
+            ])
+        };
+        let before = written()?;
+        let (mut watcher, frame) = watcher(&daemon).await?;
+        assert_eq!(frame["state"], "interactive");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(written()?, before, "nothing sent to the ears");
+        assert!(daemon.nabd.shared().interactive.is_some());
+        daemon.nabd.broadcast(
+            "ears",
+            &json!({"type": "ears_event", "left": 3, "right": 0}),
+        );
+        let event = player.wait_for(|p| p["type"] == "ears_event").await?;
+        assert_eq!(event["left"], 3);
+        let seen = received_for(&mut watcher, Duration::from_millis(200)).await?;
+        assert!(seen.iter().all(|p| p["type"] != "ears_event"), "{seen:?}");
+        player
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(player.response("g").await?["connections"], 1);
+        Ok(())
+    }
+
+    /// A broken ear is null in the frames; the other one is followed.
+    #[tokio::test]
+    async fn broken_ear_reports_null_in_visual() -> Result<()> {
+        // At 0, where the start of the daemon puts it anyway.
+        let daemon = daemon_with_ears(ears::Ears::driver_for_tests(
+            [None, tempfile::tempfile().ok()],
+            [None, Some(0)],
+        ))
+        .await?;
+        let (mut watcher, frame) = watcher(&daemon).await?;
+        assert_eq!(
+            frame["hardware"]["ears"],
+            json!([null, {"target": 0, "remaining_ms": 0}])
+        );
+        assert_eq!(frame["hardware"]["turn_ms"], 4500);
+        daemon.nabd.hw.ears.go(ears::RIGHT, 8, ears::FORWARD).await;
+        let moving = watcher
+            .wait_for(|p| p["hardware"]["ears"][1]["target"] == 8)
+            .await?;
+        assert!(moving["hardware"]["ears"][0].is_null());
+        assert!(
+            moving["hardware"]["ears"][1]["remaining_ms"]
+                .as_i64()
+                .is_some_and(|ms| ms > 0)
+        );
+        Ok(())
+    }
+
+    /// A connection that watches sends watch packets only: another packet
+    /// is refused, and the frames go on.
+    #[tokio::test]
+    async fn watch_refuses_other_packets() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let (mut watcher, _) = watcher(&daemon).await?;
+        watcher
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        let refused = watcher.response("g").await?;
+        assert_eq!(refused["status"], "error");
+        assert_eq!(refused["class"], "MalformedPacket");
+        watcher
+            .send(json!({"type": "watch", "request_id": "again"}))
+            .await?;
+        assert_eq!(watcher.response("again").await?["status"], "ok");
+        daemon.nabd.hw.leds.set(leds::NOSE, (12, 34, 56));
+        watcher
+            .wait_for(|p| p["type"] == "visual" && p["hardware"]["leds"][0]["color"] == "0c2238")
+            .await?;
+        Ok(())
+    }
+
+    /// Beyond MAX_WATCHERS, `watch` is refused; a place freed is taken.
+    #[tokio::test]
+    async fn watch_over_the_limit_is_refused() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut watchers = Vec::new();
+        for _ in 0..MAX_WATCHERS {
+            watchers.push(watcher(&daemon).await?.0);
+        }
+        let mut late = Service::connect(&daemon).await?;
+        late.send(json!({"type": "watch", "request_id": "w"}))
+            .await?;
+        let refused = late.response("w").await?;
+        assert_eq!(refused["status"], "error");
+        assert_eq!(refused["class"], "TooManyWatchers");
+        // Refused, it is a connection like any other.
+        late.send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(late.response("g").await?["connections"], 1);
+        drop(watchers.pop());
+        daemon.wait_connections(MAX_WATCHERS).await?;
+        late.send(json!({"type": "watch", "request_id": "w2"}))
+            .await?;
+        assert_eq!(late.response("w2").await?["status"], "ok");
+        Ok(())
+    }
+
+    /// The daemon of the frame tests, without connections.
+    fn quiet_nabd(base: &tempfile::TempDir) -> Result<Arc<Nabd>> {
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let hw = Hardware::for_tests(base.path());
+        Ok(Nabd::build(hw, None, Model::default(), None, None, micro))
+    }
+
+    /// Lets the task of the frames run.
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// A frame at once, then only when something changed or every
+    /// WATCH_LIVENESS.
+    #[tokio::test(start_paused = true)]
+    async fn watch_sends_only_changes_and_liveness() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let nabd = quiet_nabd(&base)?;
+        let mut frames = nabd
+            .start_watching(1)
+            .map_err(|refused| anyhow::anyhow!("{refused:?}"))?;
+        frames.changed().await?;
+        let first: Value = serde_json::from_str(&frames.borrow_and_update())?;
+        assert_eq!(first["type"], "visual");
+        assert_eq!(first["hardware"]["ears"], json!([null, null]));
+        tokio::time::advance(WATCH_LIVENESS - Duration::from_millis(100)).await;
+        settle().await;
+        assert!(
+            !frames.has_changed()?,
+            "an unchanged frame before the liveness"
+        );
+        tokio::time::advance(Duration::from_millis(200)).await;
+        settle().await;
+        assert!(frames.has_changed()?, "the liveness frame");
+        frames.borrow_and_update();
+        nabd.hw.leds.set(leds::NOSE, (12, 34, 56));
+        // The LED thread records it in its own time.
+        while nabd.hw.leds.state()[leds::NOSE] != leds::Shown::Steady((12, 34, 56)) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        tokio::time::advance(WATCH_SAMPLE).await;
+        settle().await;
+        assert!(frames.has_changed()?, "the change");
+        let changed: Value = serde_json::from_str(&frames.borrow_and_update())?;
+        assert_eq!(changed["hardware"]["leds"][0]["color"], "0c2238");
+        tokio::time::advance(WATCH_SAMPLE * 3).await;
+        settle().await;
+        assert!(!frames.has_changed()?);
+        Ok(())
+    }
+
+    /// A watching connection that does not read is closed, as any service
+    /// that does not read its packets: the frames never pile up.
+    #[tokio::test]
+    async fn watch_slow_reader_is_closed() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let nabd = quiet_nabd(&base)?;
+        let (sender, _unread) = mpsc::channel(OUTGOING_CAPACITY);
+        let watcher = Connection::new(sender);
+        let closing = watcher.closing.clone();
+        nabd.shared().connections.insert(7, watcher);
+        let receiver = nabd
+            .start_watching(7)
+            .map_err(|refused| anyhow::anyhow!("{refused:?}"))?;
+        assert!(nabd.shared().connections[&7].watching);
+        let sending = Arc::clone(&nabd);
+        tokio::spawn(async move { sending.send_frames(7, receiver).await });
+        for frame in 0..=OUTGOING_CAPACITY {
+            nabd.visual
+                .frames
+                .send_replace(Arc::from(format!("{{\"n\":{frame}}}\r\n")));
+            settle().await;
+        }
+        assert!(closing.is_cancelled());
         Ok(())
     }
 

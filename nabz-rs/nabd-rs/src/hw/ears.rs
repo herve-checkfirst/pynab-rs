@@ -32,14 +32,48 @@ const ANSWER_TIMEOUT: Duration = Duration::from_millis(200);
 struct Inner {
     /// Writing side of each ear (None: broken); one operation at a time.
     files: Mutex<[Option<File>; 2]>,
-    positions: Mutex<[Option<u8>; 2]>,
-    /// For observers only. Never feed an estimate back to the motor driver.
-    motion: Mutex<[Option<Motion>; 2]>,
+    /// What is known of each ear, under one lock.
+    ears: Mutex<[EarState; 2]>,
     /// Position answers received, per ear (a query waits for its own).
     answers: [AtomicU64; 2],
     /// Wakes the queries up: an answer came, or the ear broke.
     answered: [Notify; 2],
     broken: [AtomicBool; 2],
+}
+
+/// What is known of an ear of the driver.
+#[derive(Clone, Copy, Default)]
+struct EarState {
+    /// The driver's last answer (None: unknown, or the ear moved by hand).
+    position: Option<u8>,
+    /// The estimated move, for the observers only (`watch` packet): never
+    /// fed back to the driver. None while the position is unknown.
+    motion: Option<Motion>,
+}
+
+impl EarState {
+    /// The driver answered a position (0xFF: unknown). The answer is
+    /// kept as the position; the estimate is replaced only once the
+    /// estimated move is over (an answer during a move may give a notch
+    /// on the way), and not by the same position at rest (nothing changed
+    /// for the observers).
+    fn answered(&mut self, answer: u8, now: Instant) {
+        self.position = (answer != 0xFF).then_some(answer);
+        let at = self.position.filter(|&p| p <= MAX_POSITION);
+        self.motion = match (self.motion, at) {
+            (Some(motion), _) if motion.end > now => Some(motion),
+            (Some(motion), Some(at)) if motion.target == at => Some(motion),
+            (_, at) => at.map(Motion::rest),
+        };
+    }
+
+    /// The driver accepted a command: the estimate follows it.
+    fn commanded(&mut self, bytes: &[u8]) {
+        self.motion = match self.motion {
+            Some(motion) => Some(motion.command(bytes)),
+            None => Motion::from_unknown(bytes),
+        };
+    }
 }
 
 #[derive(Clone)]
@@ -53,13 +87,35 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+impl Inner {
+    /// A byte from the driver: "m" (moved by hand) or a position answer.
+    fn received(&self, ear: usize, byte: u8, moved: &tokio::sync::mpsc::UnboundedSender<usize>) {
+        if byte == b'm' {
+            lock(&self.ears)[ear].motion = None;
+            let _ = moved.send(ear);
+            return;
+        }
+        lock(&self.ears)[ear].answered(byte, Instant::now());
+        self.answers[ear].fetch_add(1, Ordering::SeqCst);
+        self.answered[ear].notify_waiters();
+    }
+
+    /// The device of an ear failed: it is broken for good.
+    fn broke(&self, ear: usize) {
+        tracing::error!(ear, "ear declared broken");
+        self.broken[ear].store(true, Ordering::SeqCst);
+        lock(&self.files)[ear] = None;
+        lock(&self.ears)[ear] = EarState::default();
+        self.answered[ear].notify_waiters();
+    }
+}
+
 impl Driver {
     /// Opens the ears; `moved` receives the ear moved by hand.
     pub fn open(moved: tokio::sync::mpsc::UnboundedSender<usize>) -> Driver {
         let inner = Arc::new(Inner {
             files: Mutex::new([None, None]),
-            positions: Mutex::new([None, None]),
-            motion: Mutex::new([None, None]),
+            ears: Mutex::new([EarState::default(); 2]),
             answers: [AtomicU64::new(0), AtomicU64::new(0)],
             answered: [Notify::new(), Notify::new()],
             broken: [AtomicBool::new(true), AtomicBool::new(true)],
@@ -88,28 +144,9 @@ impl Driver {
                                 let mut byte = [0u8; 1];
                                 loop {
                                     match reader.read(&mut byte) {
-                                        Ok(1) => match byte[0] {
-                                            b'm' => {
-                                                lock(&inner.motion)[ear] = None;
-                                                let _ = moved.send(ear);
-                                            }
-                                            answer => {
-                                                let position = (answer != 0xFF).then_some(answer);
-                                                lock(&inner.positions)[ear] = position;
-                                                lock(&inner.motion)[ear] = position
-                                                    .filter(|&p| p <= MAX_POSITION)
-                                                    .map(Motion::rest);
-                                                inner.answers[ear].fetch_add(1, Ordering::SeqCst);
-                                                inner.answered[ear].notify_waiters();
-                                            }
-                                        },
+                                        Ok(1) => inner.received(ear, byte[0], &moved),
                                         _ => {
-                                            tracing::error!(ear, "ear declared broken");
-                                            inner.broken[ear].store(true, Ordering::SeqCst);
-                                            lock(&inner.files)[ear] = None;
-                                            lock(&inner.positions)[ear] = None;
-                                            lock(&inner.motion)[ear] = None;
-                                            inner.answered[ear].notify_waiters();
+                                            inner.broke(ear);
                                             return;
                                         }
                                     }
@@ -136,8 +173,7 @@ impl Driver {
                 } else {
                     // A write can wait for the previous move. Time this one
                     // only once the driver has accepted it.
-                    let mut motion = lock(&inner.motion);
-                    motion[*ear] = motion[*ear].map(|old| old.command(bytes));
+                    lock(&inner.ears)[*ear].commanded(bytes);
                 }
             }
         }
@@ -188,8 +224,8 @@ impl Driver {
 
     /// The positions last answered by the driver.
     fn last_positions(&self) -> (Option<u8>, Option<u8>) {
-        let positions = lock(&self.inner.positions);
-        (positions[LEFT], positions[RIGHT])
+        let ears = lock(&self.inner.ears);
+        (ears[LEFT].position, ears[RIGHT].position)
     }
 
     /// Positions, running a detection if needed (after a move by hand).
@@ -275,8 +311,8 @@ impl Ears {
         }
     }
 
-    /// A real motor took 3.83 s for 17 sectors and 2.25 s for 10 on
-    /// a TagTagTag. Keep the simulator's own clock for simulated moves.
+    /// The estimated duration of a turn, in ms: [`DRIVER_TURN_MS`] for the
+    /// driver's ears, [`SIMULATED_TURN_MS`] for the model's.
     pub fn turn_ms(&self) -> u64 {
         match self.motors {
             Motors::Driver(_) => DRIVER_TURN_MS,
@@ -284,10 +320,11 @@ impl Ears {
         }
     }
 
-    /// A snapshot without a device query, even while the driver is busy.
+    /// The estimated moves, for the observers: no device query, even
+    /// while the driver is busy (the lock of the files is not taken).
     pub fn motion(&self) -> [Option<Motion>; 2] {
         match &self.motors {
-            Motors::Driver(driver) => *lock(&driver.inner.motion),
+            Motors::Driver(driver) => lock(&driver.inner.ears).map(|ear| ear.motion),
             Motors::Simulated(model) => {
                 let now = Instant::now();
                 lock(&model.moves)
@@ -378,9 +415,13 @@ impl Ears {
 // positions 0-16) one sector apart, except the gap, 4 sectors wide.
 /// Sectors of a turn.
 const SECTORS: u64 = 20;
-/// One sector: a turn of 4 s over its sectors (200 ms).
+/// A turn of the model, in ms (tagtagtag-ears.c).
 const SIMULATED_TURN_MS: u64 = 4000;
+/// A turn of a real motor, in ms, for the observers' estimate: measured on
+/// a TagTagTag, 3.83 s for 17 sectors and 2.25 s for 10, about 225 ms a
+/// sector.
 const DRIVER_TURN_MS: u64 = 4500;
+/// One sector of the model: its turn over the sectors (200 ms).
 const SECTOR: Duration = Duration::from_millis(SIMULATED_TURN_MS / SECTORS);
 /// Notches of a turn, the driver's holes (NUM_HOLES).
 const NOTCHES: u8 = 17;
@@ -447,40 +488,65 @@ fn detection(from: u8, target: u8, direction: u8) -> [i16; 2] {
     [to_the_gap, to_the_target]
 }
 
-/// The destination and estimated end of the last accepted motor command.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The estimated move of an ear, for the observers: where it stops (its
+/// target, 0-16), when, and which way it turns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Motion {
-    position: u8,
+    target: u8,
     end: Instant,
     backward: bool,
 }
 
 impl Motion {
-    fn rest(position: u8) -> Self {
+    fn rest(target: u8) -> Self {
         Self {
-            position,
+            target,
             end: Instant::now(),
             backward: false,
         }
     }
 
+    /// The estimate after a command the driver accepted, from this one.
+    /// It starts from the previous target, as the driver takes a command
+    /// once the move under way is over (to be checked on a real rabbit).
+    /// "?" changes nothing (its answer may); nor does "!", which only
+    /// turns an ear whose position is unknown (no estimate then).
     fn command(self, bytes: &[u8]) -> Self {
-        let start = Move::rest(self.position);
+        let start = Move::rest(self.target);
         match bytes {
             [b'>', target] => start.go(*target, FORWARD).driver_motion(),
             [b'<', target] => start.go(*target, BACKWARD).driver_motion(),
             [b'+', steps] => start.by(*steps, FORWARD).driver_motion(),
             [b'-', steps] => start.by(*steps, BACKWARD).driver_motion(),
-            [b'.'] => Self::rest(self.position),
+            [b'.'] => Self::rest(self.target),
             _ => self,
         }
     }
 
-    /// Signed time left lets a viewer joining mid-turn catch up.
+    /// The estimate after a command from an unknown position (moved by
+    /// hand): the driver detects the position first, then goes to the
+    /// target, so a ">" or "<" to 0-16 is estimated as a turn ending
+    /// there. Moves by notches, or beyond 16, stay unknown.
+    fn from_unknown(bytes: &[u8]) -> Option<Self> {
+        let (target, backward) = match bytes {
+            [b'>', target] => (*target, false),
+            [b'<', target] => (*target, true),
+            _ => return None,
+        };
+        (target <= MAX_POSITION).then(|| Self {
+            target,
+            end: Instant::now() + Duration::from_millis(DRIVER_TURN_MS),
+            backward,
+        })
+    }
+
+    /// `{"target": 0-16, "remaining_ms": ms}`: the time left, negative
+    /// going backward, so that an observer joining during a move catches
+    /// up, the right way round.
     pub fn to_json(self) -> serde_json::Value {
         let remaining = self.end.saturating_duration_since(Instant::now());
         let ms = i64::try_from(remaining.as_millis()).unwrap_or_default();
-        serde_json::json!({"position": self.position, "remaining_ms": if self.backward { -ms } else { ms }})
+        serde_json::json!({"target": self.target, "remaining_ms": if self.backward { -ms } else { ms }})
     }
 }
 
@@ -512,13 +578,13 @@ impl Move {
     }
 
     fn motion(self, sector: Duration) -> Motion {
-        let (position, end) = self
+        let (target, end) = self
             .notches(sector)
             .last()
             .unwrap_or((self.from, self.began));
         let [first, second] = self.legs;
         Motion {
-            position,
+            target,
             end,
             backward: if second == 0 { first < 0 } else { second < 0 },
         }
@@ -700,21 +766,135 @@ impl Simulated {
 }
 
 #[cfg(test)]
+impl Ears {
+    /// The driver's ears on the given files (None: a broken ear), at the
+    /// given positions, without reader threads.
+    pub fn driver_for_tests(files: [Option<File>; 2], positions: [Option<u8>; 2]) -> Ears {
+        Ears {
+            motors: Motors::Driver(tests::driver(files, positions)),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Ears without devices, with known positions.
-    fn ears(left: u8, right: u8) -> Driver {
+    /// The driver on these files (None: a broken ear), at these positions,
+    /// without reader threads: the tests give the answers.
+    pub(super) fn driver(files: [Option<File>; 2], positions: [Option<u8>; 2]) -> Driver {
         Driver {
             inner: Arc::new(Inner {
-                files: Mutex::new([None, None]),
-                positions: Mutex::new([Some(left), Some(right)]),
-                motion: Mutex::new([Some(Motion::rest(left)), Some(Motion::rest(right))]),
+                broken: files.each_ref().map(|file| AtomicBool::new(file.is_none())),
+                files: Mutex::new(files),
+                ears: Mutex::new(positions.map(|position| EarState {
+                    position,
+                    motion: position.map(Motion::rest),
+                })),
                 answers: [AtomicU64::new(0), AtomicU64::new(0)],
                 answered: [Notify::new(), Notify::new()],
-                broken: [AtomicBool::new(false), AtomicBool::new(false)],
             }),
         }
+    }
+
+    /// A device that takes every command.
+    fn sink() -> Option<File> {
+        tempfile::tempfile().ok()
+    }
+
+    fn motion(driver: &Driver, ear: usize) -> Option<Motion> {
+        lock(&driver.inner.ears)[ear].motion
+    }
+
+    fn hand() -> tokio::sync::mpsc::UnboundedSender<usize> {
+        tokio::sync::mpsc::unbounded_channel().0
+    }
+
+    /// An answer during the estimated move gives the position, but keeps
+    /// the target; once the move is over, the same position at rest
+    /// changes nothing, another one becomes the rest.
+    #[tokio::test(start_paused = true)]
+    async fn driver_answer_during_move_keeps_destination() {
+        let driver = driver([sink(), None], [Some(0), Some(0)]);
+        Driver::write(&driver.inner, &[(LEFT, vec![b'>', 10])]);
+        let moving = motion(&driver, LEFT);
+        assert_eq!(
+            moving.map(Motion::to_json),
+            Some(serde_json::json!({"target": 10, "remaining_ms": 2250}))
+        );
+        tokio::time::advance(Duration::from_millis(1000)).await;
+        driver.inner.received(LEFT, 5, &hand());
+        assert_eq!(driver.last_positions(), (Some(5), Some(0)));
+        assert_eq!(motion(&driver, LEFT), moving);
+        tokio::time::advance(Duration::from_millis(1500)).await;
+        driver.inner.received(LEFT, 10, &hand());
+        assert_eq!(motion(&driver, LEFT), moving);
+        assert_eq!(
+            moving.map(|m| m.to_json()["remaining_ms"].clone()),
+            Some(0.into())
+        );
+        driver.inner.received(LEFT, 9, &hand());
+        assert_eq!(motion(&driver, LEFT).map(|m| m.target), Some(9));
+        assert_eq!(driver.inner.answers[LEFT].load(Ordering::SeqCst), 3);
+    }
+
+    /// Moved by hand, an ear has no estimate; a move by notches keeps it
+    /// so, a ">" or "<" to 0-16 estimates a turn to its target.
+    #[test]
+    fn driver_motion_revives_after_hand_move() {
+        let (moved, mut ears_moved) = tokio::sync::mpsc::unbounded_channel();
+        let driver = driver([sink(), sink()], [Some(3), Some(3)]);
+        for ear in [LEFT, RIGHT] {
+            driver.inner.received(ear, b'm', &moved);
+            assert_eq!(ears_moved.try_recv().ok(), Some(ear));
+            assert_eq!(motion(&driver, ear), None);
+        }
+        Driver::write(
+            &driver.inner,
+            &[(LEFT, vec![b'+', 2]), (RIGHT, vec![b'<', 20])],
+        );
+        assert_eq!(motion(&driver, LEFT), None);
+        assert_eq!(motion(&driver, RIGHT), None);
+        Driver::write(
+            &driver.inner,
+            &[(LEFT, vec![b'>', 8]), (RIGHT, vec![b'<', 2])],
+        );
+        let target = |ear| motion(&driver, ear).map(|m| (m.target, m.backward));
+        assert_eq!(target(LEFT), Some((8, false)));
+        assert_eq!(target(RIGHT), Some((2, true)));
+        // An unknown answer (0xFF) leaves the estimate under way.
+        driver.inner.received(LEFT, 0xFF, &moved);
+        assert_eq!(target(LEFT), Some((8, false)));
+        assert_eq!(driver.last_positions().0, None);
+    }
+
+    /// A refused command changes no estimate.
+    #[test]
+    fn driver_write_updates_motion_only_on_success() -> std::io::Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        let read_only = File::open(file.path())?;
+        let driver = driver([Some(read_only), None], [Some(3), None]);
+        let before = motion(&driver, LEFT);
+        Driver::write(&driver.inner, &[(LEFT, vec![b'>', 8])]);
+        assert_eq!(motion(&driver, LEFT), before);
+        Ok(())
+    }
+
+    /// A broken device: no position, no estimate, for good.
+    #[test]
+    fn a_broken_ear_has_no_estimate() {
+        let driver = driver([sink(), sink()], [Some(3), Some(4)]);
+        driver.inner.broke(LEFT);
+        assert!(driver.is_broken(LEFT));
+        assert_eq!(motion(&driver, LEFT), None);
+        assert_eq!(driver.last_positions(), (None, Some(4)));
+        Driver::write(&driver.inner, &[(LEFT, vec![b'>', 8])]);
+        assert_eq!(motion(&driver, LEFT), None);
+    }
+
+    /// Ears without devices, with known positions.
+    fn ears(left: u8, right: u8) -> Driver {
+        driver([None, None], [Some(left), Some(right)])
     }
 
     /// While a command holds the ears, the status does not wait for it.
@@ -780,7 +960,7 @@ mod tests {
         let motion = Motion::rest(13).command(&[b'>', 14]);
         assert_eq!(
             motion.to_json(),
-            serde_json::json!({"position":14, "remaining_ms":900})
+            serde_json::json!({"target":14, "remaining_ms":900})
         );
         tokio::time::advance(SECTOR).await;
         assert_eq!(motion.to_json()["remaining_ms"], 700);
@@ -788,7 +968,22 @@ mod tests {
         assert_eq!(stopped.to_json()["remaining_ms"], 0);
         let backward = stopped.command(&[b'-', 17]);
         assert_eq!(backward.to_json()["remaining_ms"], -4500);
-        assert_eq!(backward.to_json()["position"], 14);
+        assert_eq!(backward.to_json()["target"], 14);
+        // A turn forward, from 14 back to 14: 20 sectors of 225 ms.
+        let forward = stopped.command(&[b'+', 17]);
+        assert_eq!(
+            forward.to_json(),
+            serde_json::json!({"target":14, "remaining_ms":4500})
+        );
+        // "<" from 14 to 13, through the gap backward: its 4 sectors.
+        let through = stopped.command(&[b'<', 13]);
+        assert_eq!(
+            through.to_json(),
+            serde_json::json!({"target":13, "remaining_ms":-900})
+        );
+        // "?" and "!" leave the estimate as it is.
+        assert_eq!(through.command(b"?"), through);
+        assert_eq!(through.command(b"!"), through);
     }
 
     /// Waiting ends when both ears are there.

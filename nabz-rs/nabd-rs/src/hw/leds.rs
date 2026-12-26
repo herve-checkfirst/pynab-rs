@@ -104,19 +104,23 @@ impl Pulse {
     }
 }
 
-/// Remember when a pulse started so a new viewer can join the same cycle.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What an LED is asked to show, and since when: an observer joins a
+/// pulse in the same cycle as the LED (`watch` packet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Display {
     shown: Shown,
-    began: Option<Instant>,
+    since: Instant,
 }
 
 impl Display {
+    /// As [`Shown::to_json`], with `phase_ms` for a pulse: the time spent
+    /// in its 4 s cycle, which starts black.
     pub fn to_json(self) -> serde_json::Value {
         let mut led = self.shown.to_json();
-        if let Some(began) = self.began {
+        if matches!(self.shown, Shown::Pulsing(_)) {
             let period = PULSING_RATE * (2 * u32::from(PULSING_STEPS));
-            led["phase_ms"] = serde_json::json!(began.elapsed().as_millis() % period.as_millis());
+            let phase = self.since.elapsed().as_millis() % period.as_millis();
+            led["phase_ms"] = serde_json::json!(u64::try_from(phase).unwrap_or_default());
         }
         led
     }
@@ -137,7 +141,7 @@ impl Leds {
         let state = Arc::new(Mutex::new(
             [Display {
                 shown: Shown::Steady(BLACK),
-                began: None,
+                since: Instant::now(),
             }; COUNT],
         ));
         let recorded = Arc::clone(&state);
@@ -163,6 +167,12 @@ impl Leds {
                                                 pulsing.remove(&led);
                                                 driver.set(led, colour);
                                             }
+                                            // The same pulse again goes on in
+                                            // its cycle, without a jump to black.
+                                            Shown::Pulsing(colour)
+                                                if pulsing.get(&led).is_some_and(|pulse| {
+                                                    pulse.target == colour
+                                                }) => {}
                                             Shown::Pulsing(colour) => {
                                                 if pulsing.is_empty() {
                                                     next_pulse = Instant::now() + PULSING_RATE;
@@ -212,6 +222,7 @@ impl Leds {
         self.display().map(|led| led.shown)
     }
 
+    /// What the LEDs are asked to show, and since when.
     pub fn display(&self) -> [Display; COUNT] {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -271,16 +282,19 @@ impl Leds {
 }
 
 /// Notes what `led` is now asked to show; an index out of range is
-/// ignored, as by the driver.
+/// ignored, as by the driver. The same again keeps its instant: a pulse
+/// goes on in its cycle (see the thread), and nothing changed for the
+/// observers.
 fn record(state: &Mutex<[Display; COUNT]>, led: usize, shown: Shown) {
     if let Some(slot) = state
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get_mut(led)
+        .filter(|slot| slot.shown != shown)
     {
         *slot = Display {
             shown,
-            began: matches!(shown, Shown::Pulsing(_)).then(Instant::now),
+            since: Instant::now(),
         };
     }
 }
@@ -354,6 +368,41 @@ mod tests {
         leds.off();
         leds.close();
         assert_eq!(leds.state(), [Shown::Steady(BLACK); COUNT]);
+    }
+
+    /// What the thread recorded once it has read the commands sent so far.
+    fn settled(leds: &Leds, until: impl Fn(&[Display; COUNT]) -> bool) -> [Display; COUNT] {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let display = leds.display();
+            if until(&display) || Instant::now() > deadline {
+                return display;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The same command again keeps its instant: a pulse goes on in its
+    /// cycle, and the observers see no change; another one is recorded
+    /// from now.
+    #[test]
+    fn the_same_command_again_keeps_its_instant() {
+        let leds = Leds::start(NoDriver);
+        leds.pulse(BOTTOM, (0, 255, 128));
+        leds.set(NOSE, (1, 2, 3));
+        let first = settled(&leds, |display| {
+            display[NOSE].shown == Shown::Steady((1, 2, 3))
+        });
+        std::thread::sleep(Duration::from_millis(5));
+        leds.pulse(BOTTOM, (0, 255, 128));
+        leds.set(NOSE, (1, 2, 3));
+        leds.pulse(LEFT, (9, 9, 9));
+        leds.close();
+        let after = leds.display();
+        assert_eq!(after[BOTTOM], first[BOTTOM]);
+        assert_eq!(after[NOSE], first[NOSE]);
+        assert_eq!(after[LEFT].shown, Shown::Pulsing((9, 9, 9)));
+        assert!(after[LEFT].since > first[BOTTOM].since);
     }
 
     #[test]
