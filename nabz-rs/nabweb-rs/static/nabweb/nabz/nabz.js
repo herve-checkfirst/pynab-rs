@@ -1086,9 +1086,12 @@
       };
       current.onerror = function () {
         if (stream !== current) return;
+        var wasStreaming = streaming;
         disconnect();
-        var label = panel.getAttribute('data-unavailable');
-        showRabbitState(panel, { known: false, asleep: false, label: label, description: label });
+        if (wasStreaming) {
+          var label = panel.getAttribute('data-unavailable');
+          show({ known: false, asleep: false, label: label, description: label });
+        }
         refresh();
         retry = setTimeout(connect, WAIT_TIME);
       };
@@ -1115,6 +1118,8 @@
       follow();
     };
     var show = function (state) {
+      // A late action response must not replace the live hardware drawing.
+      if (streaming && state.live !== true) return;
       shownStates += 1;
       showRabbitState(panel, state);
       track(state);

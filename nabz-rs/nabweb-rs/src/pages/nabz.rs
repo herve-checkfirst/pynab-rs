@@ -545,17 +545,26 @@ fn live_state(lang: Lang, frame: Value) -> Value {
         state["description"] = json!(lang.t("The rabbit: awake."));
     }
     state["ears"] = json!([0, 1].map(|i| {
-        frame["hardware"]["ears"][i]["position"].as_u64().filter(|p| *p < 17)
+        frame["hardware"]["ears"][i]["position"]
+            .as_u64()
+            .filter(|p| *p < 17)
     }));
     state["remaining_ms"] = json!([0, 1].map(|i| {
-        frame["hardware"]["ears"][i]["remaining_ms"].as_i64().unwrap_or_default()
+        frame["hardware"]["ears"][i]["remaining_ms"]
+            .as_i64()
+            .unwrap_or_default()
     }));
     state["turn_ms"] = frame["hardware"]["turn_ms"].clone();
-    for (i, name) in ["nose", "left", "center", "right", "bottom"].iter().enumerate() {
-        if let Some(led) = state["leds"][name].as_object_mut() {
-            if let Some(phase) = frame["hardware"]["leds"][i]["phase_ms"].as_u64().filter(|p| *p < 4000) {
-                led.insert("phase_ms".into(), json!(phase));
-            }
+    for (i, name) in ["nose", "left", "center", "right", "bottom"]
+        .iter()
+        .enumerate()
+    {
+        if let Some(led) = state["leds"][name].as_object_mut()
+            && let Some(phase) = frame["hardware"]["leds"][i]["phase_ms"]
+                .as_u64()
+                .filter(|p| *p < 4000)
+        {
+            led.insert("phase_ms".into(), json!(phase));
         }
     }
     state
@@ -777,9 +786,13 @@ mod tests {
     async fn live_unsupported_daemon() -> anyhow::Result<()> {
         let (address, _) = scripted_nabd("idle", |packet| {
             vec![json!({"type":"response", "status":"error", "request_id":packet["request_id"]})]
-        }).await?;
+        })
+        .await?;
         let test = TestApp::new(|settings| settings.nabd = address)?;
-        assert_eq!(test.get("/nabz/live").await?.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            test.get("/nabz/live").await?.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
         Ok(())
     }
 
