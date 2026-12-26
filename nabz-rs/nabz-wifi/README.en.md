@@ -149,6 +149,38 @@ anything; it exits with 0 only if the rabbit is a Wi-Fi client.
 identifier, drawn and recorded if there is none yet): the image's first boot gives it to the
 system, so that the portal, the interface and the voice say the same name.
 
+`nabz-wifi hand-over` (as root, started by the one-shot unit `nabweb-hand-over.service`, button
+"Hand this rabbit over…" of the System page) is for handing the rabbit over to someone else. In
+this order:
+
+1. the lock of the upgrades (`/run/nabz-upgrade.lock`); held by an upgrade, a restore or a
+   backup: exit status 75, nothing forgotten;
+2. a 3 s pause, so that the answer of the interface reaches the browser before the Wi-Fi goes
+   down;
+3. the old Wi-Fi files read, which nabz does not read but which keep the passwords in clear:
+   `/etc/wpa_supplicant/wpa_supplicant.conf` and `wpa_supplicant-wlan0.conf` (left by an
+   installation of pynab on Raspberry Pi OS; their `network={…}` and `cred={…}` blocks will be
+   removed), `/boot/dietpi-wifi.txt` and `/var/lib/dietpi/dietpi-wifi.db` (DietPi; their values
+   `aWIFI_SSID[N]`, `aWIFI_KEY[N]`, `aWIFI_IDENTITY[N]` and `aWIFI_PASSWORD[N]` will be emptied,
+   `''`, the line kept); an unreadable file (a symbolic link…) stops everything;
+4. every Wi-Fi profile of NetworkManager deleted (client, ad hoc, mesh, with or without an SSID),
+   except our access point; never Ethernet;
+5. the files replaced: new content written beside, synced, then renamed; the rest of each file
+   is kept, its owner and mode too when the file system allows it (on the FAT partition of
+   `/boot`, the new file stays root's with `0600`, with a warning in the log);
+6. the power-off by nabd (magenta lights, ears down, then everything goes off), or by
+   `systemctl poweroff` if nabd does not answer.
+
+Any failure leaves the rabbit on (exit status 1, the reason in the log). If a profile of
+NetworkManager is left, the files are not touched; if a file cannot be rewritten, those before
+it already are, and the networks of NetworkManager are forgotten. Without a Wi-Fi device
+(Ethernet, qemu), it works the same. At the next start, with no known network, the access point
+opens after about 30 s.
+
+`nabz-wifi access-point` prints in JSON the name of the access point and whether it has a
+password (`{"name": "Nabaztag-664", "password": false}`), changing nothing: the System page says
+it before the hand-over, through sudo (the configuration is root's).
+
 ## Installation, switch and rollback
 
 Build (`./build.sh` in `nabz-rs/`), then copy from the server into `/root/nabz-wifi/` on the

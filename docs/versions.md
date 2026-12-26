@@ -7,6 +7,65 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.11.0
+
+**Un lapin dessiné qui suit le vrai** (nabz #6, #24, merci à sgillott)
+
+- **Pages Lapin et Chorégraphies** : un vrai rendu du Nabaztag remplace le dessin au trait ; ses
+  oreilles tournent dans le sens et à la vitesse des moteurs. La page Lapin suit le lapin en
+  direct : ses LED, leurs pulsations et ses oreilles en mouvement. Une même pulsation demandée de
+  nouveau ne repart plus du noir. Peu de charge sur le Pi : un relevé toutes les 50 ms pour toutes
+  les pages ouvertes, 4 pages au plus. Voir [Interface web](interface-web.md).
+
+**Les commandes vocales, sans rien installer** (nabz #3)
+
+- **Paquet** : le modèle des commandes vocales y est maintenant, sur tous les lapins (Zero 2 W
+  compris) : appui long sur la tête, puis « quelle heure », « météo », « radio »… Il est sous
+  licence CC BY-NC 4.0, entraîné sur des voix de synthèse seulement ; son corpus est publié à
+  part (release `corpus-voix-1`). Voir [Commandes vocales](commandes-vocales.md).
+
+**Chien de garde et alimentation**
+
+- **Chien de garde** : le lapin redémarre seul s'il se fige (le minuteur matériel du Raspberry Pi,
+  réarmé par systemd). Voir [Installation](installation.md).
+- **Alimentation** : nabd-rs compte les baisses de tension ; la page Système et `/etat` sur
+  Telegram les affichent, avec la cause probable.
+
+**Un lapin sans lapin** (pour le développement)
+
+- **nabd-rs** tourne sur du matériel simulé (`--simulated`) : bouton, oreilles, lecteur de tags,
+  son et LED ; l'image démarre sous qemu, avec le réseau. Voir
+  [Sans lapin](dev/sans-lapin.md).
+
+**Corrections**
+
+- **Podcasts** : les adresses données par un flux passent par la même garde que l'interface web
+  (adresses locales derrière NAT64 ou 6to4 refusées).
+- **Wi-Fi** : sans périphérique Wi-Fi (pas encore apparu), nabz-wifi l'attend au lieu de
+  redémarrer en boucle.
+
+**Les gestes de l'accéléromètre** (nabz #8)
+
+- **nabd-rs** : l'accéléromètre de la carte du lapin devient une entrée. Pencher le lapin à
+  gauche, à droite, en avant ou en arrière puis le redresser, ou le tapoter une ou deux fois : les
+  services abonnés à `gesture` reçoivent un `gesture_event` ; les autres ne voient aucun
+  changement. Un lapin posé un peu de travers apprend sa position de repos et se penche depuis
+  elle ; un appui sur le bouton, les oreilles qui tournent et les sons ne font pas de geste ; rien
+  quand le lapin dort. `gestalt` dit l'accéléromètre (`hardware.accelerometer`). Voir
+  [PROTOCOL.md](../PROTOCOL.md#paquets-gesture_event).
+- **Lapin simulé** : `nabzctl sim gesture tilt_left` (ou `tilt_right`, `tilt_forward`,
+  `tilt_back`, `tap`, `double_tap`) fait le geste, comme le paquet `sim`.
+
+**Confier ce lapin** (issue #7)
+
+- **Page Système**, partie Alimentation : **Confier ce lapin…** oublie tous les réseaux Wi-Fi et
+  leurs mots de passe (ceux de NetworkManager, et ceux des anciens fichiers de wpa_supplicant et
+  de DietPi), puis éteint le lapin. Chez son nouveau propriétaire, il ouvre son point d'accès,
+  dont la page donne le nom, comme au premier jour. Le reste ne change pas (services, ville,
+  comptes reliés, messages programmés). Refusé pendant une mise à jour, une restauration ou une
+  sauvegarde. Voir [Confier le lapin à quelqu'un
+  d'autre](wifi.md#confier-le-lapin-à-quelquun-dautre).
+
 ## 1.10.1
 
 **Les radios, une liste à elles** (nabz #5)

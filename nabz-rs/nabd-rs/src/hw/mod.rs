@@ -2,6 +2,7 @@
 //! in crate::nfc), opened together by [`Hardware::open`], or simulated by
 //! [`Hardware::simulated`] on a machine without the card (Docker, qemu).
 
+pub mod accel;
 pub mod button;
 pub mod ears;
 pub mod leds;
@@ -41,6 +42,8 @@ pub struct Hardware {
     /// which the `sim` packet sets; None on a real rabbit, or if the
     /// simulated button could not start.
     pub button: Option<Arc<AtomicBool>>,
+    /// The accelerometer: [`accel::Accel::None`] without one.
+    pub accel: accel::Accel,
 }
 
 /// The programs that halt and reboot the system (`shutdown` packet).
@@ -206,13 +209,14 @@ pub struct Opened {
     pub ears_moved: UnboundedReceiver<usize>,
     pub button_events: UnboundedReceiver<&'static str>,
     pub tags: UnboundedReceiver<nfc::Detection>,
+    pub gestures: UnboundedReceiver<accel::Gesture>,
 }
 
 impl Opened {
     /// The hardware around these LEDs and the ears `open_ears` opens, with
-    /// no button or tag reader yet (their senders are dropped, so nothing
-    /// ever arrives); [`Hardware::open`] adds the real ones,
-    /// [`Hardware::simulated`] simulated ones. Also shows the starting
+    /// no button, tag reader or accelerometer yet (their senders are
+    /// dropped, so nothing ever arrives); [`Hardware::open`] adds the real
+    /// ones, [`Hardware::simulated`] simulated ones. Also shows the starting
     /// colours.
     fn new(
         leds: Leds,
@@ -235,6 +239,7 @@ impl Opened {
             power,
             supply,
             button: None,
+            accel: accel::Accel::None,
         };
         Opened {
             hw,
@@ -244,6 +249,7 @@ impl Opened {
             ears_moved,
             button_events: unbounded_channel().1,
             tags: unbounded_channel().1,
+            gestures: unbounded_channel().1,
         }
     }
 }
@@ -280,19 +286,24 @@ impl Hardware {
         } else {
             None
         };
-        Opened {
+        let (gestured, gestures) = unbounded_channel();
+        let mut opened = Opened {
             reader,
             button_events,
             tags,
+            gestures,
             ..opened
-        }
+        };
+        opened.hw.accel = accel::Accel::start(gestured);
+        opened
     }
 
     /// Simulated hardware for a machine without the rabbit's card, used
     /// when [`should_simulate`] allows it: a 2022 rabbit without a
     /// microphone whose devices do nothing yet (no LED strip), except the
     /// ears, which are a model, the button, which the `sim` packet presses,
-    /// the tag reader, on whose nose the `sim` packet puts tags, and the
+    /// the tag reader, on whose nose the `sim` packet puts tags, the
+    /// accelerometer, whose gestures the `sim` packet makes, and the
     /// sound, decoded and played silently at its pace; it never halts or
     /// reboots the machine and watches no supply.
     pub fn simulated() -> Opened {
@@ -320,6 +331,9 @@ impl Hardware {
             }
             Err(error) => tracing::error!(%error, "tag reader unavailable, running without it"),
         }
+        let (gestured, gestures) = unbounded_channel();
+        opened.hw.accel = accel::Accel::Simulated(gestured);
+        opened.gestures = gestures;
         opened
     }
 
@@ -339,6 +353,7 @@ impl Hardware {
             power: Power::NONE,
             supply: SupplyWatch::none(),
             button: None,
+            accel: accel::Accel::None,
         }
     }
 

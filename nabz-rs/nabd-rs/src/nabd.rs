@@ -40,6 +40,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::hw::accel::Gesture;
 use crate::hw::{Hardware, Model, button, ears, leds};
 use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
@@ -76,6 +77,13 @@ const MAX_INFOS_PER_CONNECTION: usize = 64;
 const CYAN: leds::Rgb = (0, 255, 255);
 const ORANGE: leds::Rgb = (255, 165, 0);
 const NETWORK_INTERFACE: &str = "wlan0";
+/// The sound of the upside-down gesture (not installed: the gesture does
+/// nothing).
+const SURPRISE_SOUND: &str = "nabd/surprise.mp3";
+/// It waits for the end of what plays, this long at most, then is dropped
+/// (a radio may play for hours).
+const SURPRISE_WAIT: Duration = Duration::from_secs(30);
+const SURPRISE_POLL: Duration = Duration::from_millis(250);
 /// At start, the Wi-Fi may not have its address yet (about 20 s on a Pi
 /// Zero W after nabd is ready): no address is not an error until then.
 const NETWORK_GRACE: Duration = Duration::from_secs(60);
@@ -372,6 +380,9 @@ impl RfidWrite {
     }
 }
 
+/// The message of a `sim` packet with a gesture that is not one.
+const GESTURE_EXPECTED: &str = "Invalid gesture slot, expected tilt_left, tilt_right, tilt_forward, tilt_back, tap or double_tap";
+
 /// What a `sim` packet does: a hand on the simulated rabbit.
 #[derive(Debug, PartialEq)]
 enum Hand {
@@ -386,19 +397,27 @@ enum Hand {
     Tag { kind: u8, uid: Vec<u8> },
     /// The tag taken off the nose.
     NoTag,
+    /// A gesture of the accelerometer.
+    Gesture(Gesture),
 }
 
 impl Hand {
     /// Err: the message of the MalformedPacket answer.
     fn parse(packet: &Packet) -> Result<Hand, &'static str> {
-        match (packet.get("button"), packet.get("ear"), packet.get("tag")) {
-            (Some(button), None, None) => match button.as_str() {
+        let slots = (
+            packet.get("button"),
+            packet.get("ear"),
+            packet.get("tag"),
+            packet.get("gesture"),
+        );
+        match slots {
+            (Some(button), None, None, None) => match button.as_str() {
                 Some("down") => Ok(Hand::Button(true)),
                 Some("up") => Ok(Hand::Button(false)),
                 Some("click") => Ok(Hand::Click),
                 _ => Err("Invalid button slot, expected down, up or click"),
             },
-            (None, Some(ear), None) => {
+            (None, Some(ear), None, None) => {
                 let ear = match ear.as_str() {
                     Some("left") => ears::LEFT,
                     Some("right") => ears::RIGHT,
@@ -412,10 +431,17 @@ impl Hand {
                     .ok_or("Invalid position slot, expected an int from 0 to 16")?;
                 Ok(Hand::Ear(ear, position))
             }
-            (None, None, Some(Value::Null)) => Ok(Hand::NoTag),
-            (None, None, Some(Value::Object(tag))) => Hand::tag(tag),
-            (None, None, Some(_)) => Err("Invalid tag slot, expected an object or null"),
-            _ => Err("sim packet with exactly one of the button, ear and tag slots expected"),
+            (None, None, Some(Value::Null), None) => Ok(Hand::NoTag),
+            (None, None, Some(Value::Object(tag)), None) => Hand::tag(tag),
+            (None, None, Some(_), None) => Err("Invalid tag slot, expected an object or null"),
+            (None, None, None, Some(gesture)) => gesture
+                .as_str()
+                .and_then(Gesture::parse)
+                .map(Hand::Gesture)
+                .ok_or(GESTURE_EXPECTED),
+            _ => Err(
+                "sim packet with exactly one of the button, ear, tag and gesture slots expected",
+            ),
         }
     }
 
@@ -566,6 +592,8 @@ pub struct Nabd {
     network_interface: Option<&'static str>,
     /// A network check is running.
     network_checking: AtomicBool,
+    /// The sound of the gesture upside down is waiting or playing.
+    surprising: AtomicBool,
     /// Voice commands (None: nabz-kws or its model not installed).
     kws: Option<Arc<Kws>>,
     /// Microphone check.
@@ -617,6 +645,7 @@ impl Nabd {
             next_id: AtomicU64::new(1),
             network_interface,
             network_checking: AtomicBool::new(false),
+            surprising: AtomicBool::new(false),
             kws: kws.map(Arc::new),
             micro,
             visual: Arc::new(Visual {
@@ -1458,6 +1487,7 @@ impl Nabd {
             "simulated": self.model.simulated,
             "leds": self.hw.leds.state().map(leds::Shown::to_json),
         });
+        hardware["accelerometer"] = self.hw.accel.to_json();
         if let Some(supply) = self.hw.supply.now() {
             hardware["supply"] = supply.to_json();
         }
@@ -1506,6 +1536,10 @@ impl Nabd {
                 self.on_the_nose(|reader| reader.place(kind, nfc::uid(kind, &uid)))
             }
             Ok(Hand::NoTag) => self.on_the_nose(nfc::Reader::remove),
+            Ok(Hand::Gesture(gesture)) => {
+                self.hw.accel.make(gesture);
+                status("ok")
+            }
             Err(message) => malformed(message),
         }
     }
@@ -1607,6 +1641,8 @@ impl Nabd {
     }
 
     pub fn button_event(self: &Arc<Self>, event: &str) {
+        // A press shakes the head like a tap.
+        self.hw.accel.button();
         if self.voice_button(event) {
             return;
         }
@@ -1620,6 +1656,74 @@ impl Nabd {
                 "button",
                 &json!({"type": "button_event", "event": event, "time": now()}),
             );
+        }
+    }
+
+    /// A gesture of the accelerometer to the services that asked for
+    /// `gesture`, unless asleep (as the button wakes nothing up, gestures
+    /// do nothing then). Upside down is answered by nabd-rs itself, asleep
+    /// too.
+    pub fn gesture_event(self: &Arc<Self>, gesture: Gesture) {
+        if gesture == Gesture::UpsideDown {
+            return self.surprise();
+        }
+        if self.state() == State::Asleep {
+            return;
+        }
+        self.broadcast(
+            "gesture",
+            &json!({"type": "gesture_event", "gesture": gesture.name(), "time": now()}),
+        );
+    }
+
+    /// The surprise sound, if installed, once nothing plays: the rabbit
+    /// neither plays a command, records nor is interactive, and no sound
+    /// plays (that of a tag); dropped after [`SURPRISE_WAIT`]. One at a
+    /// time. It plays as a command does: the idle worker waits for its end,
+    /// a tag does not cut it, a click stops it.
+    fn surprise(self: &Arc<Self>) {
+        let Some(sound) = self.hw.find("sounds", SURPRISE_SOUND) else {
+            return;
+        };
+        if self.surprising.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            // Lowered at the end, even after a panic.
+            let _surprising = Lowered(&nabd.surprising);
+            let Ok(_idle) = tokio::time::timeout(SURPRISE_WAIT, nabd.nothing_playing()).await
+            else {
+                return;
+            };
+            let id = nabd.next_id.fetch_add(1, Ordering::Relaxed);
+            let cancel = CancellationToken::new();
+            nabd.shared().playing = Some(Playing {
+                id,
+                request_id: None,
+                cancelable: true,
+                cancel: cancel.clone(),
+            });
+            let location = sound.to_string_lossy().into_owned();
+            nabd.hw.sound.play_list(&[location], Some(&cancel)).await;
+            nabd.shared().playing.take_if(|playing| playing.id == id);
+        });
+    }
+
+    /// The idle lock, once the rabbit neither plays a command, records nor
+    /// is interactive, and no sound plays: held, nothing else starts.
+    async fn nothing_playing(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        loop {
+            let idle = self.idle_lock.lock().await;
+            let busy = matches!(
+                self.state(),
+                State::Playing | State::Recording | State::Interactive
+            ) || self.hw.sound.is_playing();
+            if !busy {
+                return idle;
+            }
+            drop(idle);
+            tokio::time::sleep(SURPRISE_POLL).await;
         }
     }
 
@@ -2275,6 +2379,15 @@ impl Nabd {
         if was_interactive {
             self.exit_interactive().await;
         }
+    }
+}
+
+/// Sets a flag back to false when dropped.
+struct Lowered<'a>(&'a AtomicBool);
+
+impl Drop for Lowered<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -3392,8 +3505,8 @@ mod tests {
         Ok(())
     }
 
-    /// A daemon on the simulated hardware, its button, ears and tag reader
-    /// wired to it as in main.rs.
+    /// A daemon on the simulated hardware, its button, ears, tag reader and
+    /// accelerometer wired to it as in main.rs.
     async fn simulated_daemon() -> Result<Daemon> {
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
@@ -3404,10 +3517,17 @@ mod tests {
             mut button_events,
             mut ears_moved,
             mut tags,
+            mut gestures,
             ..
         } = Hardware::simulated();
         let nabd = Nabd::build(hw, reader, model, None, None, micro);
         let daemon = Daemon::serve(nabd, base).await?;
+        let nabd = Arc::clone(&daemon.nabd);
+        tokio::spawn(async move {
+            while let Some(gesture) = gestures.recv().await {
+                nabd.gesture_event(gesture);
+            }
+        });
         let nabd = Arc::clone(&daemon.nabd);
         tokio::spawn(async move {
             while let Some(detection) = tags.recv().await {
@@ -3528,6 +3648,230 @@ mod tests {
         Ok(())
     }
 
+    /// The gesture events a service got before the answer to `request_id`.
+    async fn gestures_before(service: &mut Service, request_id: &str) -> Result<Vec<Value>> {
+        let mut gestures = Vec::new();
+        loop {
+            let packet = service
+                .wait_for(|p| p["type"] == "gesture_event" || p["request_id"] == request_id)
+                .await?;
+            if packet["type"] == "response" {
+                return Ok(gestures);
+            }
+            gestures.push(packet["gesture"].clone());
+        }
+    }
+
+    /// Gestures made on the simulated rabbit: to the services that asked
+    /// for them only (the others, as before), checked, none while asleep;
+    /// `gestalt` tells of the accelerometer.
+    #[tokio::test]
+    async fn gestures_on_the_simulated_rabbit() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let mut gestures = Service::connect(&daemon).await?;
+        gestures
+            .send(json!({"type": "mode", "mode": "idle", "events": ["gesture"], "request_id": "idle"}))
+            .await?;
+        gestures.response("idle").await?;
+        let mut old = Service::connect(&daemon).await?;
+        old.send(json!({"type": "mode", "mode": "idle", "events": ["button", "ears"], "request_id": "idle"}))
+            .await?;
+        old.response("idle").await?;
+
+        gestures
+            .send(json!({"type": "sim", "request_id": "l", "gesture": "tilt_left"}))
+            .await?;
+        assert_eq!(gestures.response("l").await?["status"], "ok");
+        let event = gestures
+            .wait_for(|packet| packet["type"] == "gesture_event")
+            .await?;
+        assert_eq!(event["gesture"], "tilt_left", "{event}");
+        assert!(event["time"].is_number(), "{event}");
+        old.send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(gestures_before(&mut old, "g").await?, Vec::<Value>::new());
+
+        for (request_id, bad) in [
+            (
+                "hidden",
+                json!({"type": "sim", "request_id": "hidden", "gesture": "upside_down"}),
+            ),
+            (
+                "unknown",
+                json!({"type": "sim", "request_id": "unknown", "gesture": "shake"}),
+            ),
+            (
+                "number",
+                json!({"type": "sim", "request_id": "number", "gesture": 1}),
+            ),
+            (
+                "two",
+                json!({"type": "sim", "request_id": "two", "gesture": "tap", "button": "click"}),
+            ),
+        ] {
+            gestures.send(bad).await?;
+            let answer = gestures.response(request_id).await?;
+            assert_eq!(answer["class"], "MalformedPacket", "{answer}");
+        }
+
+        gestures
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        let answer = gestures.response("g").await?;
+        assert_eq!(
+            answer["hardware"]["accelerometer"],
+            json!({"gravity": null}),
+            "{answer}"
+        );
+
+        gestures
+            .send(json!({"type": "sleep", "request_id": "s"}))
+            .await?;
+        assert_eq!(gestures.response("s").await?["status"], "ok");
+        assert_eq!(gestures.state().await?, "asleep");
+        gestures
+            .send(json!({"type": "sim", "request_id": "t", "gesture": "double_tap"}))
+            .await?;
+        assert_eq!(
+            gestures_before(&mut gestures, "t").await?,
+            Vec::<Value>::new()
+        );
+        gestures
+            .send(json!({"type": "gestalt", "request_id": "g2"}))
+            .await?;
+        assert_eq!(
+            gestures_before(&mut gestures, "g2").await?,
+            Vec::<Value>::new()
+        );
+        Ok(())
+    }
+
+    /// A rabbit without an accelerometer: null in `gestalt`.
+    #[tokio::test]
+    async fn gestalt_without_an_accelerometer() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let gestalt = json!({"type": "gestalt", "request_id": "g"});
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        assert_eq!(answer["hardware"]["accelerometer"], Value::Null, "{answer}");
+        Ok(())
+    }
+
+    /// Upside down is no event: without its sound, nothing; with it, one
+    /// sound at a time.
+    #[tokio::test]
+    async fn upside_down_is_kept_inside() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let model = Model::default();
+        let nabd = Nabd::new(Hardware::for_tests(base.path()), None, model, None, micro);
+        nabd.gesture_event(Gesture::UpsideDown);
+        assert!(!nabd.surprising.load(Ordering::SeqCst));
+
+        let sounds = base.path().join("nabd/sounds/nabd");
+        std::fs::create_dir_all(&sounds)?;
+        std::fs::write(sounds.join("surprise.mp3"), b"")?;
+        nabd.gesture_event(Gesture::UpsideDown);
+        assert!(nabd.surprising.load(Ordering::SeqCst));
+        // Played (and failed: no decoder in the tests), then free again.
+        tokio::time::timeout(PATIENCE, async {
+            while nabd.surprising.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// A daemon without connections, with the sound of the upside-down
+    /// gesture, whose sounds play until stopped.
+    fn surprised_nabd(base: &tempfile::TempDir) -> Result<Arc<Nabd>> {
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let mut hw = Hardware::for_tests(base.path());
+        let forever = ["sh", "-c", "exec sleep 30"];
+        hw.sound = crate::hw::sound::Sound::with_programs(&forever, &forever);
+        let sounds = base.path().join("nabd/sounds/nabd");
+        std::fs::create_dir_all(&sounds)?;
+        std::fs::write(sounds.join("surprise.mp3"), b"")?;
+        Ok(Nabd::new(hw, None, Model::default(), None, micro))
+    }
+
+    /// While a command plays, the sound of the upside-down gesture waits;
+    /// back to idle, it plays as a command does (a click stops it).
+    #[tokio::test(start_paused = true)]
+    async fn the_surprise_waits_for_idle() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let nabd = surprised_nabd(&base)?;
+        nabd.shared().state = State::Playing;
+        nabd.gesture_event(Gesture::UpsideDown);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert!(nabd.surprising.load(Ordering::SeqCst));
+        assert!(nabd.shared().playing.is_none());
+        assert!(!nabd.hw.sound.is_playing());
+
+        nabd.shared().state = State::Idle;
+        tokio::time::sleep(2 * SURPRISE_POLL).await;
+        assert!(nabd.hw.sound.is_playing());
+        assert_eq!(nabd.click_stops(), ClickStops::Yes);
+        nabd.cancel_playing(false);
+        tokio::time::sleep(SURPRISE_POLL).await;
+        assert!(!nabd.surprising.load(Ordering::SeqCst));
+        assert!(nabd.shared().playing.is_none());
+        Ok(())
+    }
+
+    /// A command that plays on, or a sound (that of a tag): the sound of the
+    /// upside-down gesture cuts nothing, and is dropped after SURPRISE_WAIT.
+    #[tokio::test(start_paused = true)]
+    async fn the_surprise_gives_up() -> Result<()> {
+        for sound_playing in [false, true] {
+            let base = tempfile::tempdir()?;
+            let nabd = surprised_nabd(&base)?;
+            if sound_playing {
+                let other = base.path().join("other.mp3");
+                std::fs::write(&other, b"")?;
+                nabd.hw.sound.start(&other.to_string_lossy());
+            } else {
+                nabd.shared().state = State::Playing;
+            }
+            nabd.gesture_event(Gesture::UpsideDown);
+            tokio::time::sleep(SURPRISE_WAIT - Duration::from_secs(1)).await;
+            assert!(nabd.surprising.load(Ordering::SeqCst));
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(!nabd.surprising.load(Ordering::SeqCst));
+            assert!(nabd.shared().playing.is_none());
+            assert_eq!(nabd.hw.sound.is_playing(), sound_playing);
+            nabd.hw.sound.stop();
+        }
+        Ok(())
+    }
+
+    /// `gesture` is never a default: an interactive service that did not
+    /// ask for it gets no gesture.
+    #[tokio::test]
+    async fn no_gesture_to_an_interactive_service_that_did_not_ask() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "mode", "mode": "interactive", "request_id": "i"}))
+            .await?;
+        service.response("i").await?;
+        service
+            .send(json!({"type": "sim", "request_id": "t", "gesture": "tap"}))
+            .await?;
+        assert_eq!(
+            gestures_before(&mut service, "t").await?,
+            Vec::<Value>::new()
+        );
+        service
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(
+            gestures_before(&mut service, "g").await?,
+            Vec::<Value>::new()
+        );
+        Ok(())
+    }
+
     /// The answer to `request_id` and the rfid_event that follows the
     /// packet, in either order: the reader reports from its own thread.
     async fn answer_and_event(service: &mut Service, request_id: &str) -> Result<(Value, Value)> {
@@ -3640,6 +3984,20 @@ mod tests {
         Ok(())
     }
 
+    /// The message of a wrong gesture lists the gestures, in their order.
+    #[test]
+    fn gesture_expected_lists_the_gestures() {
+        let names = Gesture::SENT.map(Gesture::name);
+        let [others @ .., last] = names;
+        assert_eq!(
+            GESTURE_EXPECTED,
+            format!(
+                "Invalid gesture slot, expected {} or {last}",
+                others.join(", ")
+            )
+        );
+    }
+
     #[test]
     fn sim_packets_are_checked() {
         let parse = |packet: Value| match packet {
@@ -3672,6 +4030,10 @@ mod tests {
             })
         );
         assert_eq!(parse(json!({"tag": null})), Ok(Hand::NoTag));
+        assert_eq!(
+            parse(json!({"gesture": "tilt_back"})),
+            Ok(Hand::Gesture(Gesture::TiltBack))
+        );
         let uid = "d0:02:1b:05:04:03:02:01";
         for refused in [
             json!({"tag": true}),
@@ -3693,6 +4055,10 @@ mod tests {
             json!({"ear": "left", "position": 300}),
             json!({"ear": "left", "position": 2.5}),
             json!({"ear": "left", "position": "5"}),
+            json!({"gesture": "upside_down"}),
+            json!({"gesture": "shake"}),
+            json!({"gesture": null}),
+            json!({"gesture": "tap", "ear": "left", "position": 1}),
         ] {
             assert!(parse(refused.clone()).is_err(), "{refused}");
         }

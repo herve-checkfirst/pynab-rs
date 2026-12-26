@@ -245,6 +245,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/system-info/backup", post(backup::download))
         .route("/system-info/test/{test}", post(system::hardware_test))
         .route("/system-info/shutdown/{mode}", post(system::shutdown))
+        // New in nabz 1.11: the hand-over (Wi-Fi forgotten, then shutdown).
+        .route("/system-info/hand-over", post(system::hand_over))
         .route("/micro", get(|| async { moved_permanently("/micro/") }))
         .route("/micro/", get(micro::page))
         .route("/micro/take", post(micro::take))

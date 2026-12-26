@@ -42,6 +42,20 @@ pub const APPLI_TOOL: &str = "/usr/local/sbin/nabweb-appli";
 /// The backup of the System page: the archive of nabzctl on the standard
 /// output (`pages/backup.rs`). Fixed words: nothing of the request.
 pub const BACKUP: [&str; 3] = ["/opt/nabz/bin/nabzctl", "backup", "-"];
+/// The name of the access point and whether it has a password, in JSON
+/// (`nabz-wifi access-point`, as root: its configuration is root's), for
+/// the hand-over of the System page. Fixed words; reads only.
+pub const ACCESS_POINT: [&str; 2] = ["/opt/nabz/bin/nabz-wifi", "access-point"];
+/// Hand the rabbit over to someone else (System page, section Power):
+/// nabweb-hand-over.service, as root and out of the interface, forgets
+/// every Wi-Fi network, then powers the rabbit off (`nabz-wifi hand-over`).
+/// Fixed words: nothing of the request.
+pub const HAND_OVER: [&str; 4] = [
+    "/bin/systemctl",
+    "start",
+    "--no-block",
+    "nabweb-hand-over.service",
+];
 /// The exit code of nabzctl and of nabz-upgrade when the lock of the
 /// upgrades is held (`nabzctl::system::EXIT_LOCK_HELD`, EX_TEMPFAIL of
 /// sysexits.h); sudo passes it on.

@@ -157,7 +157,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.10.1 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.11.0 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";

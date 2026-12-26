@@ -15,7 +15,7 @@ qui demande un vrai lapin.
 | Les tests avec une base | `docker compose run --rm tests` dans `nabz-rs/dev/`, ou `nabweb-rs/test-web.sh` | [Environnement](environnement.md) |
 | L'interface web | `docker compose up` dans `nabz-rs/dev/`, puis `http://localhost:8080/` | [Environnement](environnement.md) |
 | Le protocole de nabd-rs | nabd-rs sans matériel ou simulé et `nabd-rs/tests/protocole.py` (ci-dessous) ; l'étape `simule` de la batterie | [PROTOCOL.md](../../PROTOCOL.md) |
-| Le bouton, les oreilles, les tags, les LED | nabd-rs simulé : `nabzctl sim …` (ci-dessous) | [PROTOCOL.md](../../PROTOCOL.md#paquets-sim) |
+| Le bouton, les oreilles, les tags, les LED, l'accéléromètre | nabd-rs simulé : `nabzctl sim …` (ci-dessous) | [PROTOCOL.md](../../PROTOCOL.md#paquets-sim) |
 | Les binaires du Pi Zero | `./test-armv6.sh` : sous `qemu-arm -cpu arm1176` | [La batterie](batterie.md) |
 | L'installation, la mise à jour | `paquet/test-paquet.sh` (à blanc), `paquet/test-systemd.sh` (vrai systemd) | [La batterie](batterie.md) |
 | L'image de carte SD | `image/essai-qemu.sh`, sous `qemu-system-arm -M raspi0` (`raspi2b` pour l'image du Zero 2 W), sans simulation (`NABZ_SIMULE=1` pour l'avoir) (ci-dessous) | [L'image](image.md) |
@@ -53,6 +53,8 @@ seuls les périphériques sont des modèles :
   même automate ;
 - **le lecteur NFC** lit et écrit les tags posés comme le vrai (ST25TB et NTAG), tags retenus
   compris ;
+- **l'accéléromètre** envoie les gestes qu'on lui fait faire (pencher, tapoter), par le même
+  chemin que ceux de la vraie puce ; `gestalt` le dit (`{"gravity": null}`) ;
 - **le son** est décodé comme sur le lapin, puis lu à son rythme sans être entendu : une
   commande dure ce que durent ses sons, le journal de nabd-rs dit chaque son lancé.
 
@@ -91,6 +93,8 @@ nabzctl sim ear left 8                # l'oreille gauche tournée à la main jus
 nabzctl sim tag d0:02:1b:05:04:03:02:01            # un ztamp (ST25TB) posé sur le nez
 nabzctl sim tag 04:76:5a:12:34:56:78 --tech t2t   # une étiquette NFC (NTAG)
 nabzctl sim tag --remove              # le tag retiré
+nabzctl sim gesture tilt_left         # penché à gauche puis redressé (tilt_right, tilt_forward,
+                                      # tilt_back, tap, double_tap)
 nabzctl monitor                       # ce que reçoivent les services
 nabzctl state                         # l'état, les oreilles et les LED (gestalt)
 ```

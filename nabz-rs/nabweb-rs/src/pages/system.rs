@@ -2,7 +2,8 @@
 //! `NabWebShutdownView`, nabweb/views.py): the upgrade (pages/upgrade.rs),
 //! the system, nabd and the hardware, tests of the LEDs and ears, SSH
 //! (pages/ssh.rs), the password of the interface, the backup
-//! (pages/backup.rs), reboot and shutdown.
+//! (pages/backup.rs), reboot and shutdown, and the hand-over of the rabbit
+//! to someone else (its Wi-Fi networks forgotten, then shutdown).
 //! Packets for nabd are built as JSON, their values taken from fixed lists.
 //!
 //! The password of the interface: nabweb-rs cannot write its file
@@ -29,11 +30,13 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::app::{App, AppError, Page, html, json_error, nabd_failure, page_lang, page_locale};
+use crate::app::{
+    App, AppError, Page, html, json_error, json_ok, nabd_failure, page_lang, page_locale,
+};
 use crate::auth::{
     MAXIMUM_PASSWORD_CHARS, MINIMUM_PASSWORD_CHARS, Session, expired_session_cookie, hash_password,
 };
-use crate::commands::{PASSWORD_TOOL, output_of};
+use crate::commands::{ACCESS_POINT, HAND_OVER, PASSWORD_TOOL, output_of};
 use crate::dates::duration;
 use crate::i18n::{Html, Lang};
 use crate::pages::system_update::{Check, SystemSection};
@@ -280,6 +283,54 @@ struct SystemInfo {
     ssh_done: bool,
     /// Why the backup was not downloaded.
     backup_error: Option<Html>,
+    /// The access point the rabbit opens at its new home (the hand-over),
+    /// if nabz-wifi tells it.
+    access_point: Option<AccessPoint>,
+}
+
+/// What `nabz-wifi access-point` tells of the access point.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct AccessPoint {
+    name: String,
+    /// It has a password (`ap_password`): to give with the rabbit.
+    password: bool,
+}
+
+/// Shown in place of the name when nabz-wifi does not tell it (pynab's
+/// comitup, a rabbit not yet started once…).
+const UNKNOWN_ACCESS_POINT: &str = "Nabaztag-…";
+
+/// The access point, from nabz-wifi; `None` (logged) if it cannot tell.
+async fn access_point(app: &App) -> Option<AccessPoint> {
+    let answer = app.privileged.run(&ACCESS_POINT, None).await;
+    match answer.and_then(|json| Ok(serde_json::from_str(&json)?)) {
+        Ok(access_point) => Some(access_point),
+        Err(error) => {
+            tracing::debug!("access point unknown: {error:#}");
+            None
+        }
+    }
+}
+
+/// The note of the confirmation of the hand-over, `%(name)s` the access
+/// point: plain text, escaped by the template (in an attribute).
+const HAND_OVER_NOTE: &str = "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list.";
+
+impl SystemInfo {
+    /// The name of the access point, as the page shows it.
+    fn access_point_name(&self) -> &str {
+        self.access_point
+            .as_ref()
+            .map_or(UNKNOWN_ACCESS_POINT, |access_point| &access_point.name)
+    }
+
+    /// [`HAND_OVER_NOTE`], translated, with the name of the access point.
+    fn hand_over_note(&self) -> String {
+        crate::i18n::interpolate(
+            self.page.lang.t(HAND_OVER_NOTE),
+            &[("name", self.access_point_name())],
+        )
+    }
 }
 
 /// The System page.
@@ -339,9 +390,10 @@ pub async fn page(
     };
     let gestalt = gestalt(&app, lang).await;
     // Both ask a tool: at the same time.
-    let (upgrade, system) = tokio::join!(
+    let (upgrade, system, access_point) = tokio::join!(
         section(&app, lang),
-        crate::pages::system_update::section(&app)
+        crate::pages::system_update::section(&app),
+        access_point(&app)
     );
     let info = SystemInfo {
         upgrade,
@@ -355,6 +407,7 @@ pub async fn page(
         ssh_error: error_of(crate::pages::ssh_access::SECTION),
         ssh_done: query.get("ssh").is_some_and(|done| done == "ok"),
         backup_error: error_of(BACKUP_SECTION),
+        access_point,
         page,
     };
     html(&info, &locale)
@@ -584,6 +637,56 @@ pub async fn rfid_serialize(Form(form): Form<HashMap<String, String>>) -> Respon
             StatusCode::BAD_REQUEST,
             "nabshutdown_mode: shutdown or reboot",
         ),
+    }
+}
+
+/// Said when the hand-over could not start (logged).
+const HAND_OVER_FAILED: &str = "Nothing was forgotten and the rabbit stays on: the operation could not start. Try again in a moment.";
+
+/// Said when the hand-over refuses: an upgrade, an update of the system, a
+/// restore or a backup started from the page.
+const HAND_OVER_BUSY: &str = "An upgrade, an update of the system, a restore or a backup is in progress: nothing was forgotten. Try again once it is over.";
+/// Said while DietPi installs itself.
+const HAND_OVER_INSTALLING: &str =
+    "Handing the rabbit over is possible once it has finished its installation.";
+
+/// Something started from the page holds, or is about to hold, the lock of
+/// the upgrades: the hand-over would find it taken and do nothing, so the
+/// page says it at once.
+async fn busy(app: &App) -> bool {
+    app.backups.available_permits() == 0
+        || crate::pages::upgrade::running(app).await
+        || crate::pages::system_update::running(app).await
+        || crate::pages::restore::running(app).await
+}
+
+/// POST `/system-info/hand-over`: hands the rabbit over to someone else
+/// (section Power). nabweb-hand-over.service, as root, forgets every Wi-Fi
+/// network then powers the rabbit off; it pauses 3 s first, so this answer
+/// reaches the browser before the Wi-Fi goes. Nothing comes from the
+/// request: the unit takes no argument. Refused at once while something
+/// started from the page runs ([`busy`]); the unit checks the lock again
+/// (an upgrade started over SSH, for instance) and then leaves the rabbit
+/// on.
+pub async fn hand_over(State(app): State<Arc<App>>) -> Response {
+    if app.installing() {
+        let lang = page_lang(&app).await;
+        return json_error(StatusCode::CONFLICT, lang.t(HAND_OVER_INSTALLING));
+    }
+    if busy(&app).await {
+        let lang = page_lang(&app).await;
+        return json_error(StatusCode::CONFLICT, lang.t(HAND_OVER_BUSY));
+    }
+    match app.privileged.run(&HAND_OVER, None).await {
+        Ok(_) => {
+            tracing::info!("hand-over started: the Wi-Fi networks are forgotten, then power-off");
+            json_ok(json!({}))
+        }
+        Err(error) => {
+            tracing::error!("hand-over not started: {error:#}");
+            let lang = page_lang(&app).await;
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(HAND_OVER_FAILED))
+        }
     }
 }
 
@@ -1044,6 +1147,136 @@ mod tests {
                 "status": "error", "class": "NabdError", "state": null,
                 "message": Lang::French.t(crate::app::NOT_RUNNING),
             })
+        );
+        Ok(())
+    }
+
+    /// An application whose sudo writes each command it is given, one per
+    /// line, to `started`.
+    fn with_recording_sudo(started: &Path) -> anyhow::Result<TestApp> {
+        let written = started.to_owned();
+        TestApp::new(move |settings| {
+            settings.sudo = vec![
+                "sh".into(),
+                "-c".into(),
+                format!("echo \"$@\" >> '{}'", written.display()),
+                "sudo".into(),
+            ];
+        })
+    }
+
+    /// The hand-over starts its unit with the words of the sudo rule,
+    /// nothing from the browser. Asked twice (a double click), the same
+    /// command twice: systemd runs the unit once.
+    #[tokio::test]
+    async fn hand_over_starts_its_unit() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let started = directory.path().join("started");
+        let test = with_recording_sudo(&started)?;
+        for _ in 0..2 {
+            let answer = test
+                .send(
+                    test.request("POST", "/system-info/hand-over")?
+                        .body(Body::from("unit=../../x"))?,
+                )
+                .await?;
+            assert_eq!(answer.status(), StatusCode::OK);
+            assert_eq!(body_json(answer).await?, json!({"status": "ok"}));
+        }
+        let command = "/bin/systemctl start --no-block nabweb-hand-over.service";
+        assert_eq!(
+            std::fs::read_to_string(&started)?,
+            format!("{command}\n{command}\n")
+        );
+        Ok(())
+    }
+
+    /// Refused while an upgrade of nabz, or of the system, started from the
+    /// page: nothing started.
+    #[tokio::test]
+    async fn hand_over_refused_during_an_upgrade() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let started = directory.path().join("started");
+        let queued: [fn(&App); 2] = [
+            |app| app.upgrade_start.queued_for_tests(),
+            |app| app.system_start.queued_for_tests(),
+        ];
+        for queue in queued {
+            let test = with_recording_sudo(&started)?;
+            queue(&test.app);
+            let refused = test
+                .send(
+                    test.request("POST", "/system-info/hand-over")?
+                        .body(Body::empty())?,
+                )
+                .await?;
+            assert_eq!(refused.status(), StatusCode::CONFLICT);
+            assert_eq!(
+                body_json(refused).await?["message"],
+                Lang::French.t(HAND_OVER_BUSY)
+            );
+        }
+        assert!(!started.exists());
+        Ok(())
+    }
+
+    /// A unit that cannot start says so, in the language of the page; a
+    /// request without the CSRF token starts nothing, nor one made while a
+    /// backup, a restore or the installation runs (said at once).
+    #[tokio::test]
+    async fn hand_over_refused_or_failed() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let started = directory.path().join("started");
+        let test = with_recording_sudo(&started)?;
+        let (cookie, _) = test.login()?;
+        let forged = axum::extract::Request::post("/system-info/hand-over")
+            .header("host", "lapin.local")
+            .header("cookie", cookie)
+            .body(Body::empty())?;
+        assert_eq!(test.send(forged).await?.status(), StatusCode::FORBIDDEN);
+        assert!(!started.exists());
+
+        let post = || -> anyhow::Result<axum::extract::Request> {
+            Ok(test
+                .request("POST", "/system-info/hand-over")?
+                .body(Body::empty())?)
+        };
+        let backup = Arc::clone(&test.app.backups).try_acquire_owned()?;
+        let refused = test.send(post()?).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            body_json(refused).await?["message"],
+            Lang::French.t(HAND_OVER_BUSY)
+        );
+        drop(backup);
+        let receiving = test.app.restores.try_lock()?;
+        let refused = test.send(post()?).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        drop(receiving);
+        std::fs::write(&test.app.settings.install_stage, "1")?;
+        let refused = test.send(post()?).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            body_json(refused).await?["message"],
+            Lang::French.t(HAND_OVER_INSTALLING)
+        );
+        assert!(!started.exists(), "nothing started while busy");
+        std::fs::write(&test.app.settings.install_stage, "2")?;
+        assert_eq!(test.send(post()?).await?.status(), StatusCode::OK);
+        assert!(started.exists());
+
+        let failing = TestApp::new(|_| {})?;
+        let answer = failing
+            .send(
+                failing
+                    .request("POST", "/system-info/hand-over")?
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            body_json(answer).await?["message"],
+            Lang::French.t(HAND_OVER_FAILED)
         );
         Ok(())
     }

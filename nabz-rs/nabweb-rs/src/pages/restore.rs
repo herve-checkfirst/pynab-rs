@@ -111,6 +111,16 @@ async fn state(app: &App) -> RestoreState {
     restore_state(&show().await, queued.as_deref())
 }
 
+/// A restore is being received, or started and not over: the hand-over
+/// refuses then (`system::hand_over`).
+pub(crate) async fn running(app: &App) -> bool {
+    app.restores.try_lock().is_err()
+        || matches!(
+            state(app).await,
+            RestoreState::Running | RestoreState::Queued
+        )
+}
+
 /// Is there room for an archive of `length` bytes and its copy?
 fn enough_room(free: u64, length: u64) -> bool {
     length

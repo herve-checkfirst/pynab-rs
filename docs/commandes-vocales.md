@@ -83,12 +83,16 @@ l'inverse. Le journal donne, pour chaque écoute, le mot entendu et sa probabili
 
 ## Le modèle
 
-Le dépôt public ne contient pas encore de modèle : celui des premiers essais a été entraîné
-sur un corpus privé, et un modèle public, entraîné sur des voix de synthèse libres et des
-enregistrements donnés pour cela, est en préparation. Sans modèle, les commandes vocales sont
-simplement désactivées : l'appui long revient aux services (voir plus bas), et tout le reste
-fonctionne. Un modèle se dépose dans `/opt/nabz/share/kws/` (`kws.onnx` et `kws.json`) ; une
-mise à jour qui n'en livre pas garde celui qui est installé.
+Le modèle est dans le dépôt (`nabz-rs/kws/modele/`) et dans chaque version depuis la 1.11 :
+la mise à jour l'installe dans `/opt/nabz/share/kws/` (`kws.onnx` et `kws.json`). Il a été
+entraîné uniquement sur des voix de synthèse (58 voix), rejouées puis réenregistrées par le
+micro d'un Nabaztag, avec des sons du lapin comme bruits de fond. À cause de ces voix, il est
+sous licence CC BY-NC 4.0, qui interdit l'usage commercial : voir
+[sa licence](../nabz-rs/kws/modele/LICENCE-MODELE.md). Le reste du dépôt reste sous GPL 3.
+
+Sans modèle, les commandes vocales sont simplement désactivées : l'appui long revient aux
+services (voir plus bas), et tout le reste fonctionne. Une mise à jour qui ne livre pas de
+modèle garde celui qui est installé.
 
 On peut entraîner son propre modèle, par exemple avec les voix de la maison, qui aident
 beaucoup plus que des voix de synthèse de plus : voir

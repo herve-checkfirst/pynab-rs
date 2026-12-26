@@ -19,6 +19,7 @@
 - [`ears_event` packets](#ears_event-packets)
 - [`ear_event` packets](#ear_event-packets)
 - [`button_event` packets](#button_event-packets)
+- [`gesture_event` packets](#gesture_event-packets)
 - [`time` field of events](#time-field-of-events)
 - [`rfid_event` packets](#rfid_event-packets)
 - [`response` packets](#response-packets)
@@ -269,11 +270,12 @@ The `"events"` slot, optional, is a list with:
 - `"asr/*"`
 - `"button"`
 - `"ears"`
+- `"gesture"` (specific to nabd-rs, see [`gesture_event` packets](#gesture_event-packets))
 - `"rfid/*"`
 
-For `"idle"` mode, if `"events"` is not given, it is equivalent to the empty list: the service receives no events. If `"asr/*"`, `"button"`, `"ears"` or `"rfid/*"` are given, the service receives the corresponding events when the rabbit is awake and not in `"interactive"` mode with another service. By default, the mode is `"idle"`, with no events.
+For `"idle"` mode, if `"events"` is not given, it is equivalent to the empty list: the service receives no events. If `"asr/*"`, `"button"`, `"ears"`, `"gesture"` or `"rfid/*"` are given, the service receives the corresponding events when the rabbit is awake and not in `"interactive"` mode with another service. By default, the mode is `"idle"`, with no events.
 
-In `"interactive"` mode, the service takes control of the rabbit and receives the given events. The rabbit stops displaying the infos. Only one service can be in interactive mode. If not given, the service receives all events. The other services do not receive events, the rabbit does not play commands and does not fall asleep. Interactive mode ends when the service sends a `"mode"` packet with the `"idle"` mode (or when the connection is lost).
+In `"interactive"` mode, the service takes control of the rabbit and receives the given events. The rabbit stops displaying the infos. Only one service can be in interactive mode. If `"events"` is not given: `"ears"` and `"button"`. The other services do not receive events, the rabbit does not play commands and does not fall asleep. Interactive mode ends when the service sends a `"mode"` packet with the `"idle"` mode (or when the connection is lost).
 
 ## `asr_event` packets
 
@@ -347,9 +349,38 @@ The `"event"` slot can be:
 
 A triple click turns the rabbit off: it is not broadcast to the services. Outside interactive mode on the button, a click cancels the current command if it is cancelable, and is then not broadcast either.
 
+## `gesture_event` packets
+
+Sender: nabd (specific to nabd-rs)
+
+Tells the services that the rabbit was tilted or tapped: a gesture of the accelerometer of the
+TagTagTag board (a LIS3DH). Sent to the services that ask for `"gesture"` events (`"idle"` /
+`"interactive"` mode). As an exception, `"gesture"` must always be asked for: a service that does
+not ask for it gets none, in interactive mode too when `"events"` is not given. Nothing is sent
+while the rabbit sleeps, as for the button.
+
+- `{"type":"gesture_event","gesture":gesture,"time":time}`
+
+The `"gesture"` slot can be:
+- `"tilt_left"`, `"tilt_right"`, `"tilt_forward"`, `"tilt_back"`: the rabbit tilted to the left,
+  to the right, forward (towards its nose) or back, then set straight again. The gesture counts
+  from about 20° (a gentle one goes to about 30°), held from 0.4 s to 6 s: neither a jolt nor a
+  rabbit put down askew. The angle is measured from the rest position of the rabbit, learned when
+  it stays still for 2 s, less than 25° from the vertical: a rabbit put down a little askew tilts
+  and taps like a straight one. A rabbit lying down (on its side, on its back: 60° and more from
+  the vertical) sends nothing.
+- `"tap"`, `"double_tap"`: a tap on the head or the body of the rabbit, still and standing for
+  1 s, or two taps less than 0.6 s apart. They are sent once the gesture is over, 0.8 s after the
+  first tap. A press on the button, which shakes the head too, is not a tap: nothing in the 0.8 s
+  around it.
+
+After a gesture of the accelerometer, nothing for 1 s. The ears turning and the sounds make no
+gesture. Without an accelerometer (a board that has none), no `gesture_event`; the answer to
+`gestalt` says so (see below).
+
 ## `time` field of events
 
-The `ears_event`, `ear_event`, `button_event` and `rfid_event` packets also carry a `"time"` slot: the time of the event, in seconds since 1 January 1970 (UTC), with a fractional part.
+The `ears_event`, `ear_event`, `button_event`, `gesture_event` and `rfid_event` packets also carry a `"time"` slot: the time of the event, in seconds since 1 January 1970 (UTC), with a fractional part.
 
 ## `rfid_event` packets
 
@@ -437,14 +468,20 @@ The count starts again with nabd-rs (an upgrade, a reboot); the kernel journal
 (`journalctl -k`, "Undervoltage detected!") keeps the earlier drops when the journal is kept
 from one boot to the next, as on the nabz image.
 
+Also specific to nabd-rs: `"hardware":{…,"accelerometer":accelerometer}`, `null` without an
+accelerometer, else `{"gravity":[x,y,z]}`: the gravity the chip sees, averaged over the last
+200 ms, in thousandths of g (standing, `y` near -1000), or `{"gravity":null}` while the chip
+cannot be read, and always on the simulated rabbit.
+
 Also specific to nabd-rs: `"hardware":{…,"simulated":simulated}`, `true` if nabd-rs runs on the
 simulated hardware of a machine without the rabbit's board (Docker, qemu), requested with
 `nabd-rs run --simulated` or `NABD_SIMULATED=1`, and `false` otherwise. The simulated rabbit is a
-`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, whose button, ears and
-tag reader (`"rfid":true` if it started) are models: the button is read like the real one, the
-ears take the commands and move like the real ones (`"ok (position=0)"` at first), the reader
-reads and writes tags like the real one, and the [`sim`](#sim-packets) packets are the hand that
-touches them and puts the tags. Its sounds are decoded as on the real one, then played without a
+`"2022_NFC"` with no microphone (`"sound_input":false`) and no `"supply"`, whose button, ears, tag
+reader (`"rfid":true` if it started) and accelerometer (`{"gravity":null}`) are models: the button
+is read like the real one, the ears take the commands and move like the real ones
+(`"ok (position=0)"` at first), the reader reads and writes tags like the real one, the
+accelerometer sends the gestures it is made to make, and the [`sim`](#sim-packets) packets are the
+hand that touches them, puts the tags and makes the gestures. Its sounds are decoded as on the real one, then played without a
 sound card, silently, at their pace: a command lasts as long as its sounds, and `SoundError` only
 comes from a sound that is missing or cannot be decoded; nabd-rs's log names each sound it starts.
 `shutdown` neither halts nor reboots it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry
@@ -584,7 +621,8 @@ The error class is `"MalformedPacket"` (a value missing, not whole or outside �
 
 Specific to nabd-rs: a hand on the simulated rabbit (`nabd-rs run --simulated`, see the `gestalt`
 packet), to try it without a rabbit. What the hand does takes the same path as on a real rabbit:
-the services get the same `button_event`, `ears_event`, `ear_event` and `rfid_event`.
+the services get the same `button_event`, `ears_event`, `ear_event`, `gesture_event` and
+`rfid_event`.
 
 Senders: services, tools (`nabzctl sim`)
 
@@ -647,6 +685,12 @@ reported or written; when it resumes, the reader sees what changed: the tag foll
 there is not reported again, a tag gone is reported `"removed"`, a tag put on meanwhile
 `"detected"`.
 
+- `{"type":"sim","request_id":request_id,"gesture":gesture}`
+
+A gesture of the accelerometer (see [`gesture_event` packets](#gesture_event-packets)): `gesture`
+is `"tilt_left"`, `"tilt_right"`, `"tilt_forward"`, `"tilt_back"`, `"tap"` or `"double_tap"`. The
+gesture is sent to the services as one of the real chip, unless the rabbit sleeps.
+
 Answers:
 
 - `{"type":"response","request_id":request_id,"status":"ok"}`
@@ -657,10 +701,11 @@ packet), `"ButtonUnavailable"` for a `button` packet if the simulated button cou
 (nabd-rs logged it as an error; the ears and the tag reader can still be used),
 `"ReaderUnavailable"` for a `tag` packet if the simulated reader could not start (nabd-rs logged
 it as an error; the button and the ears can still be used), or `"MalformedPacket"`: not exactly
-one of `"button"`, `"ear"` and `"tag"`, a button other than `"down"`, `"up"` or `"click"`, an ear
-other than `"left"` or `"right"`, a position missing, not whole or outside 0 to 16, a `tag` that
-is neither an object nor `null`, a `tech` other than `"st25tb"` or `"iso14443a_t2t"`, a `uid`
-missing, not hexadecimal or of a length the type does not have.
+one of `"button"`, `"ear"`, `"tag"` and `"gesture"`, a button other than `"down"`, `"up"` or
+`"click"`, an ear other than `"left"` or `"right"`, a position missing, not whole or outside 0 to
+16, a `tag` that is neither an object nor `null`, a `tech` other than `"st25tb"` or
+`"iso14443a_t2t"`, a `uid` missing, not hexadecimal or of a length the type does not have, a
+gesture not in the list above.
 
 ## `watch` and `visual` packets
 

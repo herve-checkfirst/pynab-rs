@@ -175,6 +175,7 @@ async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
         mut ears_moved,
         mut button_events,
         mut tags,
+        mut gestures,
     } = if hw::should_simulate(simulated, Path::new("/")) {
         hw::Hardware::simulated()
     } else {
@@ -254,6 +255,12 @@ async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
     tokio::spawn(async move {
         while let Some(detection) = tags.recv().await {
             target.rfid_event(detection);
+        }
+    });
+    let target = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        while let Some(gesture) = gestures.recv().await {
+            target.gesture_event(gesture);
         }
     });
     tracing::info!(model = model_name, "nabd ready");

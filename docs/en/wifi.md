@@ -71,6 +71,53 @@ The change is saved only once the connection succeeds. On failure, the entry is 
 was, old password included: a password mistyped on the portal cannot damage a connection that
 worked.
 
+## Handing the rabbit over to someone else
+
+You set the rabbit up at home to give or lend it: it knows your Wi-Fi networks and their
+passwords. Before handing it over, make it forget them.
+
+1. **System** page, "Power" part, **Hand this rabbit over…**. The page gives the name of the
+   access point the rabbit will open at its new owner's home (for example `Nabaztag-664`): note
+   it for them.
+2. **Forget and shut down**. The rabbit forgets all its Wi-Fi networks and their passwords, then
+   shuts down: its lights turn magenta, its ears go down, then everything goes off. Wait 10 more
+   seconds, then unplug it. The page no longer answers: that is normal.
+3. At its new owner's home, the rabbit knows no network any more: about a minute after it is
+   plugged in, its nose turns **red** and its access point opens. Follow [Giving the rabbit a
+   network](#giving-the-rabbit-a-network).
+
+To put it back on your Wi-Fi, it has to be set up again, as on the first day.
+
+Only the Wi-Fi is forgotten: an Ethernet cable still works, and the rest does not change (your
+services, your town, your linked accounts such as Mastodon or Telegram, your scheduled messages,
+the interface password). First remove what you do not want to leave in it. Give the new owner
+the interface password if there is one, and the access point one if you set it (`ap_password`,
+below).
+
+The networks forgotten are those of NetworkManager and, if they exist, those of old files that
+nabz does not read but that keep the passwords in clear on the card:
+
+- `/etc/wpa_supplicant/wpa_supplicant.conf` and `wpa_supplicant-wlan0.conf` (a rabbit once
+  installed with pynab on Raspberry Pi OS): their `network` blocks are removed, the rest is
+  kept;
+- the card's `dietpi-wifi.txt` (`/boot`, or `/var/lib/dietpi/dietpi-wifi.db` if DietPi has
+  already moved it): the network names and passwords are emptied, the rest is kept.
+
+The page refuses at once, and says so, during an upgrade, an update of the system, a restore or
+a backup, and as long as the rabbit has not finished its installation: nothing is forgotten. If
+an upgrade, a restore or a backup was started another way (over SSH, for instance), the page
+does not see it: the rabbit then refuses, nothing is forgotten and it stays on.
+
+The rabbit also stays on when something fails on the way. It first reads every file: an
+unreadable file stops everything, nothing is forgotten. If a network of NetworkManager cannot be
+forgotten, the files are not touched. If a file cannot be rewritten, the networks of
+NetworkManager are already forgotten: the rabbit then opens its access point; give it your
+network again, then start again. The details are in the log:
+
+```sh
+journalctl -u nabweb-hand-over
+```
+
 ## Access point security
 
 The access point has **no password**, as with comitup: this is what lets you set up a new

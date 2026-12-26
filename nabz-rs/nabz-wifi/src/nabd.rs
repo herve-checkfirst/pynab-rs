@@ -1,5 +1,6 @@
 //! The client of nabd (PROTOCOL.md): one `command` packet, a choreography,
-//! as `comitup-callback.sh` sent with `nc`.
+//! as `comitup-callback.sh` sent with `nc`; one `shutdown` packet, at the
+//! end of `nabz-wifi hand-over`.
 
 use std::time::Duration;
 
@@ -27,15 +28,36 @@ pub fn command_packet(choreography: &str) -> String {
     .to_string()
 }
 
+/// The `shutdown` packet: nabd turns the LEDs magenta, lowers the ears (the
+/// rabbit can be carried), then powers the rabbit off. It answers first.
+pub fn shutdown_packet() -> String {
+    serde_json::json!({
+        "type": "shutdown",
+        "request_id": REQUEST_ID,
+        "mode": "shutdown",
+    })
+    .to_string()
+}
+
 /// Plays `choreography` on nabd at `address`, waiting for its answer.
 pub async fn play(address: &str, choreography: &str) -> Result<()> {
+    send(address, &command_packet(choreography)).await
+}
+
+/// Asks nabd at `address` to shut the rabbit down, waiting for its answer.
+pub async fn shutdown(address: &str) -> Result<()> {
+    send(address, &shutdown_packet()).await
+}
+
+/// Sends `packet` to nabd at `address`, waiting for its answer.
+async fn send(address: &str, packet: &str) -> Result<()> {
     let exchange = async {
         let stream = TcpStream::connect(address)
             .await
             .with_context(|| format!("connecting to nabd ({address})"))?;
         let (reader, mut writer) = stream.into_split();
         writer
-            .write_all(format!("{}\r\n", command_packet(choreography)).as_bytes())
+            .write_all(format!("{packet}\r\n").as_bytes())
             .await
             .context("writing to nabd")?;
         let mut lines = BufReader::new(reader).lines();
@@ -92,6 +114,15 @@ mod tests {
         let line = nabd.await??;
         let packet: serde_json::Value = serde_json::from_str(&line)?;
         assert_eq!(packet["sequence"][0]["choreography"], "nabd/vert.chor");
+        Ok(())
+    }
+
+    #[test]
+    fn a_shutdown_packet() -> Result<()> {
+        let packet: serde_json::Value = serde_json::from_str(&shutdown_packet())?;
+        assert_eq!(packet["type"], "shutdown");
+        assert_eq!(packet["mode"], "shutdown");
+        assert_eq!(packet["request_id"], "nabz-wifi");
         Ok(())
     }
 

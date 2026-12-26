@@ -57,7 +57,9 @@ New too, for a simulated rabbit (`nabd-rs run --simulated`, refused by a real ra
 left|right POSITION` turns an ear by hand (0 to 16), the rabbit then looking for its position;
 `nabzctl sim tag UID [--tech st25tb|iso14443a_t2t]` puts a tag on the nose (an ST25TB by default,
 `--tech t2t` for an NFC sticker), as it was last taken off (written meanwhile by `rfid_write`),
-blank the first time, and `nabzctl sim tag --remove` takes it off.
+blank the first time, and `nabzctl sim tag --remove` takes it off; `nabzctl sim gesture GESTURE`
+makes a gesture of the accelerometer (`tilt_left`, `tilt_right`, `tilt_forward`, `tilt_back`,
+`tap` or `double_tap`).
 What the services get shows in `nabzctl monitor` (`sim` packets of
 [PROTOCOL.en.md](../../PROTOCOL.en.md#sim-packets)).
 

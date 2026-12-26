@@ -1,7 +1,7 @@
 //! `nabz-kws` end to end, with the model of the repository (modele/):
-//! what nabd-rs runs on the rabbit, fed with generated sound. The public
-//! tree has no model yet (trained on a private corpus): without it, these
-//! tests say so and pass.
+//! what nabd-rs runs on the rabbit, fed with generated sound. A tree
+//! without the model (MODELE_KWS elsewhere, or removed): these tests say
+//! so and pass.
 
 use std::io::Write;
 use std::path::PathBuf;

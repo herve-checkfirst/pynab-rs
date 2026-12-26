@@ -1,0 +1,28 @@
+# Confier le lapin à quelqu'un d'autre, lancé par la page Système de nabweb-rs (section
+# Alimentation, bouton « Confier ce lapin… »), par sudo : règle « systemctl start --no-block
+# nabweb-hand-over.service » de nabweb.sudoers. Hors de l'interface, sans aucun argument venu du
+# navigateur. nabz-wifi hand-over attend 3 s (la réponse de la page part avant que le Wi-Fi
+# tombe), lit les anciens fichiers Wi-Fi (/etc/wpa_supplicant/wpa_supplicant*.conf,
+# /boot/dietpi-wifi.txt, /var/lib/dietpi/dietpi-wifi.db), oublie tous les réseaux Wi-Fi de
+# NetworkManager (par D-Bus ; jamais l'Ethernet), retire ceux des fichiers, puis fait éteindre le
+# lapin par nabd (LED magenta, oreilles baissées), ou par systemctl poweroff s'il ne répond pas.
+# Code 75 : le verrou des mises à jour était pris, rien n'est oublié. En cas d'échec, le lapin
+# reste allumé. Journal : journalctl -u nabweb-hand-over. En root : les fichiers, le verrou,
+# l'arrêt. Posée par installer-paquet.sh.
+[Unit]
+Description=Nabaztag hand-over (forget the Wi-Fi networks, then power off; from the web interface)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/bin/nabz-wifi hand-over
+TimeoutStartSec=5min
+# Durci : /usr, /boot et /etc en lecture seule, sauf ce que la cession écrit (« - » : un dossier
+# absent n'empêche pas le démarrage). /var/lib/dietpi et /run restent inscriptibles avec
+# ProtectSystem=full, nommés pour le dire. NetworkManager (D-Bus), nabd (TCP local) et
+# systemctl poweroff passent hors de ce bac.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=-/etc/wpa_supplicant -/boot -/var/lib/dietpi /run

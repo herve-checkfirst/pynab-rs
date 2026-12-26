@@ -158,6 +158,39 @@ il sort avec 0 seulement si le lapin est client Wi-Fi.
 l'identifiant, tiré et enregistré s'il n'existe pas encore) : le premier démarrage de l'image
 le donne au système, pour que le portail, l'interface et la voix disent le même nom.
 
+`nabz-wifi hand-over` (en root, lancé par l'unité ponctuelle `nabweb-hand-over.service`, bouton
+« Confier ce lapin… » de la page Système) sert à confier le lapin à quelqu'un d'autre. Dans
+l'ordre :
+
+1. le verrou des mises à jour (`/run/nabz-upgrade.lock`) ; pris par une mise à jour, une
+   restauration ou une sauvegarde : code 75, rien d'oublié ;
+2. 3 s de pause, pour que la réponse de l'interface arrive au navigateur avant que le Wi-Fi
+   tombe ;
+3. la lecture des anciens fichiers Wi-Fi, que nabz ne lit pas mais qui gardent les mots de passe
+   en clair : `/etc/wpa_supplicant/wpa_supplicant.conf` et `wpa_supplicant-wlan0.conf` (laissés
+   par une installation de pynab sur Raspberry Pi OS ; leurs blocs `network={…}` et `cred={…}`
+   seront retirés), `/boot/dietpi-wifi.txt` et `/var/lib/dietpi/dietpi-wifi.db` (DietPi ; leurs
+   valeurs `aWIFI_SSID[N]`, `aWIFI_KEY[N]`, `aWIFI_IDENTITY[N]` et `aWIFI_PASSWORD[N]` seront
+   vidées, `''`, la ligne gardée) ; un fichier illisible (un lien symbolique…) arrête tout ;
+4. la suppression de tous les profils Wi-Fi de NetworkManager (client, ad hoc, mesh, avec ou
+   sans SSID), sauf notre point d'accès ; jamais l'Ethernet ;
+5. le remplacement des fichiers : nouveau contenu écrit à côté, synchronisé, puis renommé ; le
+   reste de chaque fichier est gardé, son propriétaire et ses droits aussi quand le système de
+   fichiers le permet (sur la partition FAT de `/boot`, le nouveau fichier reste à root en
+   `0600`, avec un avertissement dans le journal) ;
+6. l'extinction par nabd (lumières magenta, oreilles baissées, puis tout s'éteint), ou par
+   `systemctl poweroff` si nabd ne répond pas.
+
+Tout échec laisse le lapin allumé (code 1, la raison dans le journal). Si un profil de
+NetworkManager reste, les fichiers ne sont pas touchés ; si un fichier ne peut être réécrit, les
+précédents le sont déjà, et les réseaux de NetworkManager sont oubliés. Sans périphérique Wi-Fi
+(Ethernet, qemu), il marche de même. Au démarrage suivant, sans réseau connu, le point d'accès
+s'ouvre au bout de 30 s environ.
+
+`nabz-wifi access-point` affiche en JSON le nom du point d'accès et s'il a un mot de passe
+(`{"name": "Nabaztag-664", "password": false}`), sans rien changer : la page Système le dit
+avant la cession, par sudo (la configuration est à root).
+
 ## Installation, bascule et retour
 
 Compiler (`./build.sh` dans `nabz-rs/`), puis copier depuis le serveur dans `/root/nabz-wifi/`

@@ -555,6 +555,13 @@ impl Sound {
         playback
     }
 
+    /// Whether a sound plays now: started, and neither over nor stopped.
+    pub fn is_playing(&self) -> bool {
+        lock(&self.current)
+            .as_ref()
+            .is_some_and(|playback| playback.done.borrow().is_none())
+    }
+
     pub fn stop(&self) {
         if let Some(playback) = lock(&self.current).take() {
             playback.stop();
@@ -1372,8 +1379,10 @@ pub mod tests {
         let decoder = format!("{ONE_CHUNK}; exec sleep 30");
         let sound = Sound::with_programs(&shell(&decoder), &shell("exec sleep 30"));
         for cancel in [false, true] {
+            assert!(!sound.is_playing());
             let playback = sound.launch(&file);
             tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(sound.is_playing());
             let started = std::time::Instant::now();
             if cancel {
                 let token = CancellationToken::new();
@@ -1385,6 +1394,7 @@ pub mod tests {
             // The thread of the sound ends with its children.
             assert_eq!(wait_playback(&playback, None).await, Outcome::Stopped);
             assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(!sound.is_playing());
         }
         Ok(())
     }

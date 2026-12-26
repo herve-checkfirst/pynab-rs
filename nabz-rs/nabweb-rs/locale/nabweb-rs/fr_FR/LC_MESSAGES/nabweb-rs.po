@@ -2696,3 +2696,51 @@ msgstr[1] "OK maintenant, mais %(count)s baisses de tension en %(span)s (la dern
 msgctxt "supply"
 msgid "OK"
 msgstr "OK"
+
+msgid "Hand this rabbit over to someone else"
+msgstr "Confier ce lapin à quelqu'un d'autre"
+
+msgid "The rabbit forgets your Wi-Fi networks and their passwords, then shuts down. At its new home, it opens its own Wi-Fi network, %(name)s, to be given the home network, as on the first day."
+msgstr "Le lapin oublie vos réseaux Wi-Fi et leurs mots de passe, puis s'éteint. Dans sa nouvelle maison, il ouvre son propre réseau Wi-Fi, %(name)s, pour qu'on lui donne le réseau de la maison, comme au premier jour."
+
+msgid "Note this name for the new owner."
+msgstr "Notez ce nom pour le nouveau propriétaire."
+
+msgid "Also give them the password of the network %(name)s."
+msgstr "Donnez-lui aussi le mot de passe du réseau %(name)s."
+
+msgid "The rest does not change: your services, your town, your linked accounts (Mastodon, Telegram…) and your scheduled messages stay in the rabbit. First remove what you do not want to leave in it."
+msgstr "Le reste ne change pas : vos services, votre ville, vos comptes reliés (Mastodon, Telegram…) et vos messages programmés restent dans le lapin. Retirez d'abord ce que vous ne voulez pas lui laisser."
+
+msgid "Give the interface password to the new owner."
+msgstr "Donnez le mot de passe de l'interface à son nouveau propriétaire."
+
+msgid "Forget the Wi-Fi networks and shut the rabbit down?"
+msgstr "Oublier les réseaux Wi-Fi et éteindre le lapin ?"
+
+msgid "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list."
+msgstr "Cette page ne répondra plus, et le lapin ne reviendra pas sur votre Wi-Fi : pour l'y remettre, il faudra le régler à nouveau, comme au premier jour. Dans la nouvelle maison : branchez-le, attendez une minute (son nez devient rouge), puis, avec un téléphone, choisissez le réseau %(name)s dans la liste."
+
+msgid "Forget and shut down"
+msgstr "Oublier et éteindre"
+
+msgid "Started. In a few seconds, the rabbit's lights turn magenta and its ears go down, then everything goes off. Wait 10 more seconds, then unplug it. If the rabbit is not off after a minute, nothing is lost: plug it in again and start again from this page. This page will no longer answer: you can close it."
+msgstr "C'est parti. Dans quelques secondes, les lumières du lapin deviennent magenta et ses oreilles se baissent, puis tout s'éteint. Attendez encore 10 secondes, puis débranchez-le. Si le lapin n'est pas éteint au bout d'une minute, rien n'est perdu : rebranchez-le et recommencez depuis cette page. Cette page ne répondra plus : vous pouvez la fermer."
+
+msgid "Hand this rabbit over…"
+msgstr "Confier ce lapin…"
+
+msgid "Nothing was forgotten and the rabbit stays on: the operation could not start. Try again in a moment."
+msgstr "Rien n'a été oublié et le lapin reste allumé : l'opération n'a pas pu démarrer. Réessayez dans un moment."
+
+msgid "An upgrade, an update of the system, a restore or a backup is in progress: nothing was forgotten. Try again once it is over."
+msgstr "Une mise à jour, une mise à jour du système, une restauration ou une sauvegarde est en cours : rien n'a été oublié. Réessayez une fois qu'elle est finie."
+
+msgid "Handing the rabbit over is possible once it has finished its installation."
+msgstr "Confier le lapin est possible une fois qu'il a fini son installation."
+
+msgid "Give or lend the rabbit"
+msgstr "Donner ou prêter le lapin"
+
+msgid "<a href='/system-info/#power'>System</a> page, Hand this rabbit over…"
+msgstr "Page <a href='/system-info/#power'>Système</a>, Confier ce lapin…"

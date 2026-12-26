@@ -53,8 +53,8 @@ added since the data archive (`sons-paquet.txt`), the installation scripts, `VER
 of the contents), `nabz-donnees-VERSION.tar.gz` (sounds and choreographies of the repository's
 `donnees/`, unpacked into `/opt/nabz/donnees` on a new rabbit) and `SHA256SUMS` of both.
 Reproducible. Fails without the public key (`signature-versions.pub`). The voice command model
-(`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is optional, as it is absent from
-the public repository: without it, no `share/kws` in the archive ("paquet sans commandes vocales"),
+(`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is in the repository since 1.11,
+but stays optional: without it, no `share/kws` in the archive ("paquet sans commandes vocales"),
 and the update keeps the model already installed on the rabbit.
 
 ### `installer-paquet.sh`

@@ -23,3 +23,6 @@ donnees/nabweatherd/sounds/nabweatherd/no-data-error.mp3
 donnees/nabweatherd/sounds/nabweatherd/no-location-error.mp3
 donnees/nabweatherd/sounds/pt_BR/nabweatherd/no-data-error.mp3
 donnees/nabweatherd/sounds/pt_BR/nabweatherd/no-location-error.mp3
+#
+# Son joué par nabd quand le lapin est retourné (accéléromètre).
+donnees/nabd/sounds/nabd/surprise.mp3

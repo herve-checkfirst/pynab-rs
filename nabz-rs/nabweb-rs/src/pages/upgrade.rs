@@ -563,6 +563,17 @@ impl StartMark {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = mark;
     }
 
+    /// As if the page had just started the unit and systemd had not run it
+    /// yet (tests: without systemd, the start read is empty).
+    #[cfg(test)]
+    pub(crate) fn queued_for_tests(&self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some((String::new(), Instant::now()));
+    }
+
     pub(crate) fn queued(&self) -> Option<String> {
         let mark = self
             .0

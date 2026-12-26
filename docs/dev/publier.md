@@ -52,9 +52,9 @@ sons ajoutés depuis l'archive des données (`sons-paquet.txt`), les scripts d'i
 `VERSION`, `SHA256SUMS` du contenu), `nabz-donnees-VERSION.tar.gz` (sons et chorégraphies du dossier
 `donnees/` du dépôt, déballés dans `/opt/nabz/donnees` sur un lapin neuf) et `SHA256SUMS` des deux.
 Reproductible. Échoue sans la clé publique (`signature-versions.pub`). Le modèle des commandes
-vocales (`kws/modele/kws-v1.onnx` et `.json`, ou le dossier `MODELE_KWS`) est facultatif, car absent
-du dépôt public : sans lui, pas de `share/kws` dans l'archive (« paquet sans commandes vocales »),
-et la mise à jour garde le modèle déjà installé sur le lapin.
+vocales (`kws/modele/kws-v1.onnx` et `.json`, ou le dossier `MODELE_KWS`) est dans le dépôt depuis
+la 1.11, mais reste facultatif : sans lui, pas de `share/kws` dans l'archive (« paquet sans
+commandes vocales »), et la mise à jour garde le modèle déjà installé sur le lapin.
 
 ### `installer-paquet.sh`
 

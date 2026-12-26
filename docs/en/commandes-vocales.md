@@ -84,12 +84,17 @@ opposite. The journal gives, for each listening, the word heard and its probabil
 
 ## The model
 
-The public repository does not contain a model yet: the one from the first trials was trained
-on a private corpus, and a public model, trained on free synthetic voices and recordings
-donated for this purpose, is in preparation. Without a model, voice commands are simply
-disabled: the long press goes back to the services (see below), and everything else works.
-A model goes into `/opt/nabz/share/kws/` (`kws.onnx` and `kws.json`); an upgrade that does
-not ship one keeps the one that is installed.
+The model is in the repository (`nabz-rs/kws/modele/`) and in every version since 1.11: the
+upgrade installs it in `/opt/nabz/share/kws/` (`kws.onnx` and `kws.json`). It was trained only
+on synthetic voices (58 voices), played back then recorded again through a Nabaztag's
+microphone, with rabbit sounds as background noise. Because of these voices, it is under the
+CC BY-NC 4.0 licence, which forbids commercial use: see
+[its licence](../../nabz-rs/kws/modele/LICENCE-MODELE.md#english). The rest of the repository
+stays under the GPL 3.
+
+Without a model, voice commands are simply disabled: the long press goes back to the services
+(see below), and everything else works. An upgrade that does not ship a model keeps the one
+that is installed.
 
 You can train your own model, for example with the voices of the household, which help much
 more than extra synthetic voices: see

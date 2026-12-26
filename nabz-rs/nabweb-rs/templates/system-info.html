@@ -1,6 +1,6 @@
 {#- The System page: the upgrade, the state of the computer and of nabd, the hardware and its
     tests, the access (SSH, password of the interface), the backup (download, restore),
-    reboot and shutdown. #}
+    reboot, shutdown and the hand-over of the rabbit. #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("System") }}{% endblock %}
 {% block content %}
@@ -310,6 +310,27 @@
         <button type="button" class="btn danger" data-post="/system-info/shutdown/shutdown"
                 data-confirm="{{ page.lang.t("Shut the rabbit down?") }}" data-confirm-note="{{ page.lang.t("Wait at least 10 seconds before unplugging the power cable.") }}"
                 data-done="{{ page.lang.t("Shutting down.") }}">{{ page.lang.t("Shut down") }}</button>
+      </div>
+    </div>
+    {# New in nabz 1.11: the hand-over, for a rabbit set up for someone else.
+       The Wi-Fi networks are forgotten, nothing else. The name of the access
+       point comes from nabz-wifi (access_point), else a generic one. Once
+       started, data-done-stay leaves its message in place of the notes, for
+       good: the rabbit is going away. #}
+    <div class="setting">
+      <div>
+        <span class="label">{{ page.lang.t("Hand this rabbit over to someone else") }}</span>
+        <p class="note" id="hand-over-what">{{ page.lang.blocktrans("The rabbit forgets your Wi-Fi networks and their passwords, then shuts down. At its new home, it opens its own Wi-Fi network, %(name)s, to be given the home network, as on the first day.", [("name", self.access_point_name())]) }}{% if let Some(access_point) = access_point %} {{ page.lang.t("Note this name for the new owner.") }}{% if access_point.password %} {{ page.lang.blocktrans("Also give them the password of the network %(name)s.", [("name", access_point.name.as_str())]) }}{% endif %}{% endif %}</p>
+        <p class="note" id="hand-over-rest">{{ page.lang.t("The rest does not change: your services, your town, your linked accounts (Mastodon, Telegram…) and your scheduled messages stay in the rabbit. First remove what you do not want to leave in it.") }}{% if password_set %} {{ page.lang.t("Give the interface password to the new owner.") }}{% endif %}</p>
+      </div>
+      <div class="field">
+        <button type="button" class="btn danger" data-post="/system-info/hand-over"
+                aria-describedby="hand-over-what hand-over-rest"
+                data-confirm="{{ page.lang.t("Forget the Wi-Fi networks and shut the rabbit down?") }}"
+                data-confirm-note="{{ self.hand_over_note() }}"
+                data-confirm-label="{{ page.lang.t("Forget and shut down") }}"
+                data-done-stay
+                data-done="{{ page.lang.t("Started. In a few seconds, the rabbit's lights turn magenta and its ears go down, then everything goes off. Wait 10 more seconds, then unplug it. If the rabbit is not off after a minute, nothing is lost: plug it in again and start again from this page. This page will no longer answer: you can close it.") }}">{{ page.lang.t("Hand this rabbit over…") }}</button>
       </div>
     </div>
   </section>

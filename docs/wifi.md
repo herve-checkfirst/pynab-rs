@@ -74,6 +74,54 @@ Le changement n'est enregistré qu'une fois la connexion réussie. En cas d'éch
 remise telle qu'elle était, ancien mot de passe compris : un mot de passe mal tapé sur le portail
 ne peut pas abîmer une connexion qui marchait.
 
+## Confier le lapin à quelqu'un d'autre
+
+Vous avez installé le lapin chez vous pour l'offrir ou le prêter : il connaît vos réseaux Wi-Fi
+et leurs mots de passe. Avant de le donner, faites-les-lui oublier.
+
+1. Page **Système**, partie « Alimentation », **Confier ce lapin…**. La page donne le nom du
+   point d'accès que le lapin ouvrira chez son nouveau propriétaire (par exemple
+   `Nabaztag-664`) : notez-le pour lui.
+2. **Oublier et éteindre**. Le lapin oublie tous ses réseaux Wi-Fi et leurs mots de passe, puis
+   s'éteint : ses lumières deviennent magenta, ses oreilles se baissent, puis tout s'éteint.
+   Attendez encore 10 secondes, puis débranchez-le. La page ne répond plus : c'est normal.
+3. Chez son nouveau propriétaire, le lapin ne connaît plus aucun réseau : une minute environ
+   après le branchement, son nez devient **rouge** et son point d'accès s'ouvre. Suivez [Donner
+   un réseau au lapin](#donner-un-réseau-au-lapin).
+
+Pour le remettre sur votre Wi-Fi, il faut le régler à nouveau, comme au premier jour.
+
+Seul le Wi-Fi est oublié : un câble Ethernet reste utilisable, et le reste ne change pas (vos
+services, votre ville, vos comptes reliés comme Mastodon ou Telegram, vos messages programmés,
+le mot de passe de l'interface). Retirez d'abord ce que vous ne voulez pas lui laisser. Donnez au
+nouveau propriétaire le mot de passe de l'interface s'il y en a un, et celui du point d'accès si
+vous en avez mis un (`ap_password`, ci-dessous).
+
+Les réseaux oubliés sont ceux de NetworkManager et, s'ils existent, ceux d'anciens fichiers que
+nabz ne lit pas mais qui gardent les mots de passe en clair sur la carte :
+
+- `/etc/wpa_supplicant/wpa_supplicant.conf` et `wpa_supplicant-wlan0.conf` (un lapin installé
+  autrefois avec pynab sur Raspberry Pi OS) : leurs blocs `network` sont retirés, le reste est
+  gardé ;
+- `dietpi-wifi.txt` de la carte (`/boot`, ou `/var/lib/dietpi/dietpi-wifi.db` si DietPi l'a déjà
+  déplacé) : les noms de réseaux et les mots de passe sont vidés, le reste est gardé.
+
+La page refuse tout de suite, et le dit, pendant une mise à jour, une mise à jour du système,
+une restauration ou une sauvegarde, et tant que le lapin n'a pas fini son installation : rien
+n'est oublié. Si une mise à jour, une restauration ou une sauvegarde a été lancée autrement (en
+SSH, par exemple), la page ne la voit pas : c'est le lapin qui refuse alors, rien n'est oublié et
+il reste allumé.
+
+Le lapin reste allumé aussi quand quelque chose échoue en route. Il lit d'abord tous les
+fichiers : un fichier illisible arrête tout, rien n'est oublié. Si un réseau de NetworkManager
+ne peut pas être oublié, les fichiers ne sont pas touchés. Si c'est un fichier qui ne peut pas
+être réécrit, les réseaux de NetworkManager sont déjà oubliés : le lapin ouvre alors son point
+d'accès ; redonnez-lui votre réseau, puis recommencez. Le détail est dans le journal :
+
+```sh
+journalctl -u nabweb-hand-over
+```
+
 ## Sécurité du point d'accès
 
 Le point d'accès est **sans mot de passe**, comme avec comitup : c'est ce qui permet de

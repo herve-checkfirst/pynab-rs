@@ -7,6 +7,63 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.11.0
+
+**A rendered rabbit that follows the real one** (nabz #6, #24, thanks to sgillott)
+
+- **Rabbit and Choreographies pages**: a real rendering of the Nabaztag replaces the line art; its
+  ears turn in the direction and at the speed of the motors. The Rabbit page follows the rabbit
+  live: its LEDs, their pulses and its ears as they move. The same pulse asked again no longer
+  restarts from black. Little load on the Pi: one sample every 50 ms for all the open pages, at
+  most 4 pages. See [Web interface](interface-web.md).
+
+**Voice commands, with nothing to install** (nabz #3)
+
+- **Package**: the voice command model is now in it, on every rabbit (Zero 2 W included): hold
+  the head button, then say "quelle heure", "météo", "radio"… It is under the CC BY-NC 4.0
+  licence, trained on synthetic voices only; its corpus is released separately (the
+  `corpus-voix-1` release). See [Voice commands](commandes-vocales.md).
+
+**Watchdog and power supply**
+
+- **Watchdog**: the rabbit restarts by itself if it freezes (the Raspberry Pi's hardware timer,
+  armed by systemd). See [Installation](installation.md).
+- **Power supply**: nabd-rs counts the voltage drops; the System page and `/etat` on Telegram
+  show them, with their likely cause.
+
+**A rabbit without a rabbit** (for development)
+
+- **nabd-rs** runs on simulated hardware (`--simulated`): button, ears, tag reader, sound and
+  LEDs; the image boots under qemu, with its network. See [Without a rabbit](dev/sans-lapin.md).
+
+**Fixes**
+
+- **Podcasts**: the addresses given by a feed go through the same guard as the web interface
+  (local addresses behind NAT64 or 6to4 are refused).
+- **Wi-Fi**: without a Wi-Fi device (not there yet), nabz-wifi waits for it instead of
+  restarting in a loop.
+
+**The gestures of the accelerometer** (nabz #8)
+
+- **nabd-rs**: the accelerometer of the rabbit's board becomes an input. Tilt the rabbit to the
+  left, to the right, forward or back, then set it straight again, or tap it once or twice: the
+  services subscribed to `gesture` get a `gesture_event`; the others see no change. A rabbit put
+  down a little askew learns its rest position and tilts from it; a press on the button, the ears
+  turning and the sounds make no gesture; nothing while the rabbit sleeps. `gestalt` tells of the
+  accelerometer (`hardware.accelerometer`). See
+  [PROTOCOL.en.md](../../PROTOCOL.en.md#gesture_event-packets).
+- **Simulated rabbit**: `nabzctl sim gesture tilt_left` (or `tilt_right`, `tilt_forward`,
+  `tilt_back`, `tap`, `double_tap`) makes the gesture, as the `sim` packet does.
+
+**Hand this rabbit over** (issue #7)
+
+- **System page**, Power part: **Hand this rabbit over…** forgets every Wi-Fi network and its
+  password (those of NetworkManager, and those of the old files of wpa_supplicant and of
+  DietPi), then shuts the rabbit down. At its new owner's home, it opens its access point, whose
+  name the page gives, as on the first day. The rest does not change (services, town, linked
+  accounts, scheduled messages). Refused during an upgrade, a restore or a backup. See [Handing
+  the rabbit over to someone else](wifi.md#handing-the-rabbit-over-to-someone-else).
+
 ## 1.10.1
 
 **Radios, a list of their own** (nabz #5)

@@ -896,6 +896,9 @@
   // ---------- Buttons that act (outside cards) ----------
   //   button[data-post="url"] / [data-put="url"]: the request (data-body: a form, urlencoded),
   //   then data-done in a toast, or the page reloaded (data-then="reload"). data-confirm asks.
+  //   data-done-stay: data-done stays instead, in place of the explanation of the setting of
+  //   the button (its first child), in a zone role="status"; the button stays disabled (the
+  //   rabbit is going away: nothing more to do on this page).
 
   document.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-post], button[data-put]');
@@ -908,12 +911,27 @@
       var body = new URLSearchParams(button.getAttribute('data-body') || '');
       request(method, url, body).then(checkedAnswer).then(function () {
         if (button.getAttribute('data-then') === 'reload') location.reload();
+        else if (button.hasAttribute('data-done-stay')) return doneForGood(button);
         else if (button.hasAttribute('data-done')) notify(button.getAttribute('data-done'));
       }).catch(function (failure) {
         notify(failure.message, true);
-      }).then(function () { busy(button, false); });
+      }).then(function (stays) { if (!stays) busy(button, false); });
     });
   });
+
+  // data-done-stay: the zone is put in the page empty, then filled, so that screen readers say
+  // it. True: the button stays disabled.
+  function doneForGood(button) {
+    var setting = button.closest('.setting');
+    var said = document.createElement('p');
+    said.className = 'note';
+    said.setAttribute('role', 'status');
+    button.classList.remove('busy');
+    if (setting && setting.firstElementChild) setting.replaceChild(said, setting.firstElementChild);
+    else button.parentNode.insertBefore(said, button);
+    setTimeout(function () { said.textContent = button.getAttribute('data-done'); }, 100);
+    return true;
+  }
 
   // ---------- Menu badges ----------
   // The badge shows a short mark (a number, a version, "!"), hidden from screen readers, and

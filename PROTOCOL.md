@@ -19,6 +19,7 @@
 - [Paquets `ears_event`](#paquets-ears_event)
 - [Paquets `ear_event`](#paquets-ear_event)
 - [Paquets `button_event`](#paquets-button_event)
+- [Paquets `gesture_event`](#paquets-gesture_event)
 - [Champ `time` des événements](#champ-time-des-événements)
 - [Paquets `rfid_event`](#paquets-rfid_event)
 - [Paquets `response`](#paquets-response)
@@ -270,11 +271,12 @@ Le slot `"events"`, optionnel, est une liste avec:
 - `"asr/*"`
 - `"button"`
 - `"ears"`
+- `"gesture"` (propre à nabd-rs, voir [Paquets `gesture_event`](#paquets-gesture_event))
 - `"rfid/*"`
 
-Pour le mode `"idle"`, si `"events"` n'est pas précisé, cela est équivalent à la liste vide: le service ne reçoit aucun événement. Si `"asr/*"`, `"button"`, `"ears"` ou `"rfid/*"` sont précisés, le service reçoit les événements correspondants lorsque le lapin est éveillé et n'est pas en mode `"interactive"` avec un autre service. Par défaut, le mode est `"idle"`, sans événements.
+Pour le mode `"idle"`, si `"events"` n'est pas précisé, cela est équivalent à la liste vide: le service ne reçoit aucun événement. Si `"asr/*"`, `"button"`, `"ears"`, `"gesture"` ou `"rfid/*"` sont précisés, le service reçoit les événements correspondants lorsque le lapin est éveillé et n'est pas en mode `"interactive"` avec un autre service. Par défaut, le mode est `"idle"`, sans événements.
 
-Dans le mode `"interactive"`, le service prend la main sur le lapin et reçoit les événements précisés. Le lapin cesse d'afficher les infos. Un seul service peut être en mode interactif. Si non précisé, le service reçoit tous les événements. Les autres services ne reçoivent pas les événements, le lapin ne joue pas les commandes et ne s'endort pas. Le mode interactif s'achève lorsque le service envoie un paquet `"mode"` avec le mode `"idle"` (ou lorsque la connexion est rompue).
+Dans le mode `"interactive"`, le service prend la main sur le lapin et reçoit les événements précisés. Le lapin cesse d'afficher les infos. Un seul service peut être en mode interactif. Si `"events"` n'est pas précisé : `"ears"` et `"button"`. Les autres services ne reçoivent pas les événements, le lapin ne joue pas les commandes et ne s'endort pas. Le mode interactif s'achève lorsque le service envoie un paquet `"mode"` avec le mode `"idle"` (ou lorsque la connexion est rompue).
 
 ## Paquets `asr_event`
 
@@ -348,9 +350,38 @@ Le slot `"event"` peut être:
 
 Le triple clic éteint le lapin : il n'est pas diffusé aux services. Hors mode interactif sur le bouton, un clic annule la commande en cours si elle est annulable, et n'est alors pas diffusé non plus.
 
+## Paquets `gesture_event`
+
+Émetteur: nabd (propre à nabd-rs)
+
+Signifie aux services qu'on a penché ou tapoté le lapin : un geste de l'accéléromètre de la carte
+TagTagTag (un LIS3DH). Est envoyé aux services qui demandent les événements `"gesture"` (mode
+`"idle"`/`"interactive"`). Par exception, `"gesture"` doit toujours être demandé : un service qui
+ne le demande pas n'en reçoit aucun, en mode interactif aussi quand `"events"` n'est pas précisé.
+Rien n'est envoyé quand le lapin dort, comme pour le bouton.
+
+- `{"type":"gesture_event","gesture":gesture,"time":time}`
+
+Le slot `"gesture"` peut être:
+- `"tilt_left"`, `"tilt_right"`, `"tilt_forward"`, `"tilt_back"` : le lapin penché à gauche, à
+  droite, en avant (vers son nez) ou en arrière, puis redressé. Le geste compte à partir de 20°
+  environ (un geste doux va vers 30°), tenu de 0,4 s à 6 s : ni un choc, ni un lapin posé de
+  travers. L'angle se mesure depuis la position de repos du lapin, apprise quand il reste immobile
+  2 s, à moins de 25° de la verticale : un lapin posé un peu de travers se penche et se tapote
+  comme un lapin droit. Un lapin couché (sur le flanc, sur le dos : 60° et plus de la verticale)
+  n'envoie rien.
+- `"tap"`, `"double_tap"` : une tape sur la tête ou le corps du lapin immobile et debout depuis 1 s,
+  ou deux tapes à moins de 0,6 s. Ils sont envoyés une fois le geste fini, 0,8 s après la première
+  tape. Un appui sur le bouton, qui secoue la tête aussi, n'est pas une tape : rien dans les 0,8 s
+  qui l'entourent.
+
+Après un geste de l'accéléromètre, rien pendant 1 s. Les oreilles qui tournent et les sons ne font
+pas de geste. Sans accéléromètre (une carte qui n'en a pas), aucun `gesture_event` ; la réponse à
+`gestalt` le dit (voir plus bas).
+
 ## Champ `time` des événements
 
-Les paquets `ears_event`, `ear_event`, `button_event` et `rfid_event` portent aussi un slot `"time"` : l'heure de l'événement, en secondes depuis le 1er janvier 1970 (UTC), avec une partie décimale.
+Les paquets `ears_event`, `ear_event`, `button_event`, `gesture_event` et `rfid_event` portent aussi un slot `"time"` : l'heure de l'événement, en secondes depuis le 1er janvier 1970 (UTC), avec une partie décimale.
 
 ## Paquets `rfid_event`
 
@@ -439,14 +470,20 @@ plus d'une seconde le peut). Sans capteur, ou tant qu'il ne se lit pas, il n'y a
 (`journalctl -k`, « Undervoltage detected! ») garde les baisses précédentes quand le journal est
 gardé d'un démarrage à l'autre, comme sur l'image de nabz.
 
+Propre à nabd-rs aussi : `"hardware":{…,"accelerometer":accelerometer}`, `null` sans
+accéléromètre, sinon `{"gravity":[x,y,z]}` : la pesanteur vue par la puce, moyenne des
+dernières 200 ms, en millièmes de g (debout, `y` vers -1000), ou `{"gravity":null}` tant que la
+puce ne se lit pas, et toujours sur le lapin simulé.
+
 Propre à nabd-rs aussi : `"hardware":{…,"simulated":simulated}`, `true` si nabd-rs tourne sur
 le matériel simulé d'une machine sans la carte (Docker, qemu), demandé par `nabd-rs run
 --simulated` ou `NABD_SIMULATED=1`, et `false` sinon. Le lapin simulé est un `"2022_NFC"` sans
-micro (`"sound_input":false`) ni `"supply"`, dont le bouton, les oreilles et le lecteur de tags
-(`"rfid":true` s'il a démarré) sont des modèles : le bouton est lu comme le vrai, les oreilles
-prennent les commandes et bougent comme les vraies (`"ok (position=0)"` au départ), le lecteur lit
-et écrit les tags comme le vrai, et les paquets [`sim`](#paquets-sim) font la main qui les touche
-et pose les tags. Ses sons sont décodés comme sur le vrai, puis joués sans carte son, en silence, à
+micro (`"sound_input":false`) ni `"supply"`, dont le bouton, les oreilles, le lecteur de tags
+(`"rfid":true` s'il a démarré) et l'accéléromètre (`{"gravity":null}`) sont des modèles : le bouton
+est lu comme le vrai, les oreilles prennent les commandes et bougent comme les vraies
+(`"ok (position=0)"` au départ), le lecteur lit et écrit les tags comme le vrai, l'accéléromètre
+envoie les gestes qu'on lui fait faire, et les paquets [`sim`](#paquets-sim) font la main qui les
+touche, pose les tags et fait les gestes. Ses sons sont décodés comme sur le vrai, puis joués sans carte son, en silence, à
 leur rythme : une commande dure ce que durent ses sons, et `SoundError` ne vient que d'un son
 introuvable ou indécodable ; le journal de nabd-rs dit chaque son lancé. `shutdown` ne l'éteint ni
 ne le redémarre. Sur un vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou
@@ -588,8 +625,8 @@ La classe d'erreur est `"MalformedPacket"` (une valeur absente, pas entière ou 
 
 Propres à nabd-rs : une main sur le lapin simulé (`nabd-rs run --simulated`, voir le paquet
 `gestalt`), pour l'essayer sans lapin. Ce que la main fait passe par le même chemin que sur un
-vrai lapin : les services reçoivent les mêmes `button_event`, `ears_event`, `ear_event` et
-`rfid_event`.
+vrai lapin : les services reçoivent les mêmes `button_event`, `ears_event`, `ear_event`,
+`gesture_event` et `rfid_event`.
 
 Émetteurs: services, outils (`nabzctl sim`)
 
@@ -654,6 +691,12 @@ vocale, une prise de la vérification du micro), rien n'est lu, signalé ni écr
 lecteur voit ce qui a changé : le tag suivi et toujours là n'est pas signalé de nouveau, un tag
 parti est signalé `"removed"`, un tag posé entre-temps `"detected"`.
 
+- `{"type":"sim","request_id":request_id,"gesture":gesture}`
+
+Un geste de l'accéléromètre (voir [Paquets `gesture_event`](#paquets-gesture_event)) : `gesture`
+vaut `"tilt_left"`, `"tilt_right"`, `"tilt_forward"`, `"tilt_back"`, `"tap"` ou `"double_tap"`.
+Le geste est envoyé aux services comme celui de la vraie puce, sauf si le lapin dort.
+
 Réponses :
 
 - `{"type":"response","request_id":request_id,"status":"ok"}`
@@ -663,12 +706,12 @@ La classe d'erreur est `"NotSimulated"` sur un lapin qui n'est pas simulé (il r
 `sim`), `"ButtonUnavailable"` pour un paquet `button` si le bouton simulé n'a pas pu démarrer
 (nabd-rs l'a noté en erreur dans son journal ; les oreilles et le lecteur de tags restent
 utilisables), `"ReaderUnavailable"` pour un paquet `tag` si le lecteur simulé n'a pas pu démarrer
-(nabd-rs l'a noté en erreur dans son journal ; le bouton et les oreilles restent utilisables), ou
-`"MalformedPacket"` : pas exactement un de `"button"`, `"ear"` et `"tag"`, un bouton autre que
-`"down"`, `"up"` ou `"click"`, une oreille autre que `"left"` ou `"right"`, une position absente,
-pas entière ou hors de 0 à 16, un `tag` qui n'est ni un objet ni `null`, un `tech` autre que
-`"st25tb"` ou `"iso14443a_t2t"`, un `uid` absent, pas hexadécimal ou d'une longueur que le type
-n'a pas.
+(nabd-rs l'a noté en erreur dans son journal ; le bouton et les oreilles restent utilisables),
+ou `"MalformedPacket"` : pas exactement un de `"button"`, `"ear"`, `"tag"` et `"gesture"`, un
+bouton autre que `"down"`, `"up"` ou `"click"`, une oreille autre que `"left"` ou `"right"`, une
+position absente, pas entière ou hors de 0 à 16, un `tag` qui n'est ni un objet ni `null`, un
+`tech` autre que `"st25tb"` ou `"iso14443a_t2t"`, un `uid` absent, pas hexadécimal ou d'une
+longueur que le type n'a pas, un geste qui n'est pas dans la liste ci-dessus.
 
 ## Paquets `watch` et `visual`
 

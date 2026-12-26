@@ -15,7 +15,7 @@ and what needs a real rabbit.
 | The tests with a database | `docker compose run --rm tests` in `nabz-rs/dev/`, or `nabweb-rs/test-web.sh` | [Environment](environnement.md) |
 | The web interface | `docker compose up` in `nabz-rs/dev/`, then `http://localhost:8080/` | [Environment](environnement.md) |
 | The nabd-rs protocol | nabd-rs without hardware or simulated and `nabd-rs/tests/protocole.py` (below); the `simule` step of the battery | [PROTOCOL.en.md](../../../PROTOCOL.en.md) |
-| The button, the ears, the tags, the LEDs | simulated nabd-rs: `nabzctl sim …` (below) | [PROTOCOL.en.md](../../../PROTOCOL.en.md#sim-packets) |
+| The button, the ears, the tags, the LEDs, the accelerometer | simulated nabd-rs: `nabzctl sim …` (below) | [PROTOCOL.en.md](../../../PROTOCOL.en.md#sim-packets) |
 | The Pi Zero binaries | `./test-armv6.sh`: under `qemu-arm -cpu arm1176` | [The battery](batterie.md) |
 | Installation, upgrade | `paquet/test-paquet.sh` (dry run), `paquet/test-systemd.sh` (real systemd) | [The battery](batterie.md) |
 | The SD card image | `image/essai-qemu.sh`, under `qemu-system-arm -M raspi0` (`raspi2b` for the Zero 2 W image), without simulation (`NABZ_SIMULE=1` to have it) (below) | [The image](image.md) |
@@ -54,6 +54,8 @@ program, only the devices are models:
   the same state machine;
 - **the NFC reader** reads and writes the tags put on it like the real one (ST25TB and NTAG),
   remembered tags included;
+- **the accelerometer** sends the gestures it is made to make (tilt, tap), by the same path as
+  those of the real chip; `gestalt` reports it (`{"gravity": null}`);
 - **the sound** is decoded as on the rabbit, then played at its pace without being heard: a
   command lasts as long as its sounds, and nabd-rs logs each sound it starts.
 
@@ -93,6 +95,8 @@ nabzctl sim ear left 8                # the left ear turned by hand to 8 (0 to 1
 nabzctl sim tag d0:02:1b:05:04:03:02:01            # a ztamp (ST25TB) put on the nose
 nabzctl sim tag 04:76:5a:12:34:56:78 --tech t2t   # an NFC sticker (NTAG)
 nabzctl sim tag --remove              # the tag taken off
+nabzctl sim gesture tilt_left         # tilted to the left, then straight again (tilt_right,
+                                      # tilt_forward, tilt_back, tap, double_tap)
 nabzctl monitor                       # what the services get
 nabzctl state                         # the state, the ears and the LEDs (gestalt)
 ```

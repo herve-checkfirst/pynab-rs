@@ -198,6 +198,8 @@ verifie "tar -tzvf $archive nabz-0.2.0/bin/nabz-systeme | grep -q '^-rwxr-xr-x' 
   "mise à jour du système dans l archive : nabz-systeme (exécutable), noyaux.txt, crochet d apt, unité"
 verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-systeme.service'" \
   "règle sudo de la mise à jour du système : démarrer son unité, sans argument"
+verifie "contenu systemd/nabweb-hand-over.service && tar -xzOf $archive nabz-0.2.0/systemd/nabweb-hand-over.service | grep -qx 'ExecStart=/opt/nabz/bin/nabz-wifi hand-over' && tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-hand-over.service' && tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabz-wifi access-point' && tar -xzOf $archive nabz-0.2.0/systemd/nabweb-hand-over.service | grep -qx 'ProtectSystem=full'" \
+  "confier le lapin : son unité durcie (nabz-wifi hand-over), ses règles sudo, sans argument"
 verifie "tar -tzvf $archive nabz-0.2.0/sbin/nabz-cle-secrete | grep -q '^-rwxr-xr-x'" \
   "nabz-cle-secrete dans l archive (exécutable)"
 verifie "contenu sudoers/nabweb-volume" "règle sudo du volume à part"
@@ -234,6 +236,8 @@ verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
 verifie "grep -qx /opt/nabz/bin/nabz-systeme liste && grep -qx /etc/apt/apt.conf.d/80nabz-systeme liste && grep -qx /etc/systemd/system/nabweb-systeme.service liste" \
   "installer-paquet.sh --liste : nabz-systeme, son crochet d apt et son unité (sauvegardés, retirés au retour)"
+verifie "grep -qx /etc/systemd/system/nabweb-hand-over.service liste" \
+  "installer-paquet.sh --liste : l unité pour confier le lapin"
 verifie "grep -qx /opt/nabz/share/nabz-pilotes liste && ! grep -q '^/etc/kernel/' liste" \
   "installer-paquet.sh --liste : nabz-pilotes ; pas les crochets du noyau (des liens vers lui)"
 verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q udev liste" \
@@ -2610,6 +2614,15 @@ deposer() { git -C "$d" add -A && git -C "$d" -c user.name=essai -c user.email=e
 git -C "$d" init -q
 deposer
 verifie "sh $d/outils/export-public.sh $t/public1 >/dev/null 2>&1" "export : arbre propre accepté"
+# Le modèle des commandes vocales ne part jamais sans sa licence.
+mkdir -p "$d/nabz-rs/kws/modele"
+printf 'modele' > "$d/nabz-rs/kws/modele/kws-v1.onnx"
+deposer
+refuse "sh $d/outils/export-public.sh $t/public-m1 >/dev/null 2>sortie" "export : modèle sans sa licence refusé"
+verifie "grep -q \"licence du modèle absente\" sortie" "export : la licence absente est nommée"
+echo "Licence du modèle" > "$d/nabz-rs/kws/modele/LICENCE-MODELE.md"
+deposer
+verifie "sh $d/outils/export-public.sh $t/public-m2 >/dev/null 2>&1" "export : modèle avec sa licence accepté"
 # L'adresse est écrite en morceaux : ce script-ci est exporté et ne doit pas la contenir.
 printf '\001\002\377 adresse 10.%s.30.40 \000' 20 > "$d/donnees/nabd/choreographies/b.chor"
 deposer

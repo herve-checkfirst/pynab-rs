@@ -35,9 +35,9 @@
 # suivantes. CLE_PUBLIQUE en désigne une autre (essais : test-paquet.sh).
 #
 # Le modèle des commandes vocales (kws-v1.onnx et kws-v1.json de nabz-rs/kws/modele, ou du
-# dossier MODELE_KWS) est facultatif : il n'est pas dans le dépôt public (corpus privé). Sans
-# lui, l'archive n'a pas de share/kws : la mise à jour garde le modèle déjà installé sur le
-# lapin, et nabd-rs, sans modèle, désactive les commandes vocales.
+# dossier MODELE_KWS) est dans le dépôt depuis la 1.11 ; il reste facultatif ici. Sans lui,
+# l'archive n'a pas de share/kws : la mise à jour garde le modèle déjà installé sur le lapin,
+# et nabd-rs, sans modèle, désactive les commandes vocales.
 #
 # Les sons ajoutés depuis l'archive des données (sons-paquet.txt, ou le fichier SONS_PAQUET)
 # sont aussi dans celle des programmes : une mise à jour les pose dans /opt/nabz/donnees.
@@ -113,7 +113,7 @@ cp "$nabz_rs/nabz-wifi/bascule.sh" "$nabz_rs/nabz-wifi/nabz-wifi.conf" "$p/share
 cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/nabboot.service" \
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$nabz_rs/nabweb-rs/nabweb-restore.service" \
-  "$nabz_rs/nabweb-rs/nabweb-systeme.service" \
+  "$nabz_rs/nabweb-rs/nabweb-systeme.service" "$nabz_rs/nabweb-rs/nabweb-hand-over.service" \
   "$ici/nabz-upgrade-reprise.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
   "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"

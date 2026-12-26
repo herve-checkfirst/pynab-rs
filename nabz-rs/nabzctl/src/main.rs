@@ -84,7 +84,8 @@ enum RabbitCommand {
         random: bool,
     },
     /// Act as a hand on a simulated rabbit (nabd-rs run --simulated):
-    /// press its button, move its ears, put a tag on its nose.
+    /// press its button, move its ears, put a tag on its nose, tilt or tap
+    /// it.
     ///
     /// Refused by a rabbit that is not simulated. What the services get
     /// shows in `nabzctl monitor`.
@@ -212,6 +213,12 @@ enum Hand {
         #[arg(long)]
         remove: bool,
     },
+    /// Make a gesture of the accelerometer: tilt the rabbit, then set it
+    /// straight again, or tap it.
+    Gesture {
+        #[arg(value_enum)]
+        gesture: Gesture,
+    },
 }
 
 /// The tag types of the simulated reader.
@@ -245,6 +252,24 @@ enum ButtonAction {
 enum Side {
     Left,
     Right,
+}
+
+/// The gestures of the accelerometer, as in `gesture_event`.
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum Gesture {
+    /// Leant to its left.
+    TiltLeft,
+    /// Leant to its right.
+    TiltRight,
+    /// Leant forward (towards its nose).
+    TiltForward,
+    /// Leant back.
+    TiltBack,
+    /// One tap.
+    Tap,
+    /// Two taps in a row.
+    DoubleTap,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -500,6 +525,15 @@ async fn talk(
                 None => show!("tag: removed"),
             }
         }
+        RabbitCommand::Sim {
+            hand: Hand::Gesture { gesture },
+        } => {
+            let gesture = word(gesture);
+            rabbit
+                .order(json!({"type": "sim", "gesture": gesture}))
+                .await?;
+            show!("gesture: {gesture}");
+        }
         RabbitCommand::Send { .. } => {
             let outcome = rabbit
                 .play(&packets, timeout, |packet| {
@@ -743,6 +777,20 @@ mod tests {
             "--tech",
             "iso14443b"
         ]));
+        for gesture in [
+            "tilt_left",
+            "tilt_right",
+            "tilt_forward",
+            "tilt_back",
+            "tap",
+            "double_tap",
+        ] {
+            assert!(parse(&["nabzctl", "sim", "gesture", gesture]), "{gesture}");
+        }
+        assert!(!parse(&["nabzctl", "sim", "gesture"]));
+        assert!(!parse(&["nabzctl", "sim", "gesture", "upside_down"]));
+        assert!(!parse(&["nabzctl", "sim", "gesture", "tilt-left"]));
+        assert!(!parse(&["nabzctl", "sim", "gesture", "tap", "tap"]));
     }
 
     /// The `sim` packets take the words of the command line.
@@ -753,6 +801,8 @@ mod tests {
         assert_eq!(word(ButtonAction::Click), "click");
         assert_eq!(word(Side::Left), "left");
         assert_eq!(word(Side::Right), "right");
+        assert_eq!(word(Gesture::TiltForward), "tilt_forward");
+        assert_eq!(word(Gesture::DoubleTap), "double_tap");
         assert_eq!(
             tag_packet(Some("d0:02"), Tech::St25tb),
             json!({"type": "sim", "tag": {"tech": "st25tb", "uid": "d0:02"}})

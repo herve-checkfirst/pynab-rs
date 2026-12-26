@@ -199,22 +199,6 @@ impl Nm {
         self.settings(connection).await
     }
 
-    /// All the connections, with their settings; an unreadable one (gone
-    /// meanwhile, for instance) is skipped.
-    async fn all_settings(&self) -> Result<Vec<(OwnedObjectPath, Settings)>> {
-        let paths: Vec<OwnedObjectPath> = self
-            .call(SETTINGS_PATH, SETTINGS, "ListConnections", &())
-            .await?;
-        let mut all = Vec::new();
-        for path in paths {
-            match self.settings(path.as_str()).await {
-                Ok(settings) => all.push((path, settings)),
-                Err(error) => tracing::debug!(error = format!("{error:#}"), "connection skipped"),
-            }
-        }
-        Ok(all)
-    }
-
     async fn delete(&self, connection: &str) {
         match self.call_raw(connection, CONNECTION, "Delete", &()).await {
             Ok(_) => tracing::info!(connection, "connection deleted"),
@@ -514,6 +498,78 @@ async fn wait_for<T>(
     }
 }
 
+/// All the connections, with their settings; an unreadable one (gone
+/// meanwhile, for instance) is skipped.
+async fn all_settings(connection: &Connection) -> Result<Vec<(OwnedObjectPath, Settings)>> {
+    let paths: Vec<OwnedObjectPath> =
+        call(connection, SETTINGS_PATH, SETTINGS, "ListConnections", &()).await?;
+    let mut all = Vec::new();
+    for path in paths {
+        match call(connection, path.as_str(), CONNECTION, "GetSettings", &()).await {
+            Ok(settings) => all.push((path, settings)),
+            Err(error) => tracing::debug!(error = format!("{error:#}"), "connection skipped"),
+        }
+    }
+    Ok(all)
+}
+
+/// Forgets every Wi-Fi network known to NetworkManager (`nabz-wifi
+/// hand-over`): every Wi-Fi profile ([`to_forget`]) is deleted, its password
+/// with it (the keyfile of /etc/NetworkManager/system-connections). Never
+/// an Ethernet connection nor our access point, and no Wi-Fi device
+/// needed: a rabbit on Ethernet forgets its Wi-Fi all the same. Deleting
+/// the active one cuts the Wi-Fi at once. How many were forgotten; an error
+/// if one of them is still there, after trying all of them.
+pub async fn forget_known() -> Result<usize> {
+    let connection = timeout(DBUS_WAIT, Connection::system())
+        .await
+        .map_err(|_| anyhow!("no answer of the system D-Bus"))?
+        .context("connecting to the system D-Bus")?;
+    let mut forgotten = 0;
+    let mut kept = Vec::new();
+    for (path, settings) in all_settings(&connection).await? {
+        if !to_forget(&settings) {
+            continue;
+        }
+        let id = setting(&settings, "connection", "id")
+            .and_then(as_str)
+            .unwrap_or_default()
+            .to_owned();
+        match call_raw(
+            &connection,
+            SERVICE,
+            path.as_str(),
+            CONNECTION,
+            "Delete",
+            &(),
+        )
+        .await
+        {
+            Ok(_) => {
+                tracing::info!(%id, "network forgotten");
+                forgotten += 1;
+            }
+            Err(error) => {
+                tracing::error!(%id, error = format!("{error:#}"), "cannot forget");
+                kept.push(id);
+            }
+        }
+    }
+    if !kept.is_empty() {
+        bail!("networks not forgotten: {}", kept.join(", "));
+    }
+    Ok(forgotten)
+}
+
+/// A profile the hand-over deletes: every Wi-Fi one (client, ad hoc, mesh,
+/// an access point of comitup…), with or without a readable SSID: each may
+/// keep a password. Our access point alone is kept: unsaved, it holds no
+/// password of the user, and it may be on the air.
+pub fn to_forget(settings: &Settings) -> bool {
+    setting(settings, "connection", "type").and_then(as_str) == Some("802-11-wireless")
+        && !is_our_hotspot(settings)
+}
+
 /// A method call to NetworkManager, its answer deserialized.
 async fn call<B, R>(
     connection: &Connection,
@@ -629,9 +685,8 @@ impl Network for Nm {
     }
 
     async fn known(&self) -> Result<Vec<Known>> {
-        Ok(self
-            .all_settings()
-            .await?
+        let all = all_settings(&self.connection).await?;
+        Ok(all
             .iter()
             .filter_map(|(path, settings)| known_from_settings(path, settings))
             .collect())
@@ -666,7 +721,7 @@ impl Network for Nm {
     }
 
     async fn start_hotspot(&self, profile: &HotspotProfile, wait: Duration) -> Result<Outcome> {
-        for (path, settings) in self.all_settings().await? {
+        for (path, settings) in all_settings(&self.connection).await? {
             if is_our_hotspot(&settings) {
                 self.delete(path.as_str()).await;
             }
@@ -1213,6 +1268,60 @@ mod tests {
             vec![("type", Value::from("802-3-ethernet"))],
         )])?;
         assert_eq!(known_from_settings(&test_path("/c/3"), &wired), None);
+        Ok(())
+    }
+
+    /// The hand-over deletes every Wi-Fi profile, SSID or not, whatever its
+    /// mode, but our access point; never a wired one.
+    #[test]
+    fn the_profiles_forgotten() -> Result<()> {
+        let wifi = |mode: Option<&'static str>, ssid: Option<&[u8]>| {
+            let mut wireless = Vec::new();
+            if let Some(mode) = mode {
+                wireless.push(("mode", Value::from(mode)));
+            }
+            if let Some(ssid) = ssid {
+                wireless.push(("ssid", Value::from(ssid.to_vec())));
+            }
+            settings(vec![
+                (
+                    "connection",
+                    vec![
+                        ("type", Value::from("802-11-wireless")),
+                        ("id", Value::from("Maison-Alice")),
+                    ],
+                ),
+                ("802-11-wireless", wireless),
+            ])
+        };
+        assert!(to_forget(&wifi(None, Some(b"Maison-Alice"))?));
+        assert!(to_forget(&wifi(Some("infrastructure"), None)?), "no SSID");
+        assert!(
+            to_forget(&wifi(Some("infrastructure"), Some(b""))?),
+            "empty SSID"
+        );
+        assert!(to_forget(&wifi(Some("adhoc"), Some(b"Maison-Alice"))?));
+        assert!(to_forget(&wifi(Some("mesh"), Some(b"Maison-Alice"))?));
+        assert!(
+            to_forget(&wifi(Some("ap"), Some(b"Nabaztag-664"))?),
+            "comitup"
+        );
+        let ours = settings(vec![
+            (
+                "connection",
+                vec![
+                    ("type", Value::from("802-11-wireless")),
+                    ("id", Value::from(HOTSPOT_ID)),
+                ],
+            ),
+            ("802-11-wireless", vec![("mode", Value::from("ap"))]),
+        ])?;
+        assert!(!to_forget(&ours), "our access point is kept");
+        let wired = settings(vec![(
+            "connection",
+            vec![("type", Value::from("802-3-ethernet"))],
+        )])?;
+        assert!(!to_forget(&wired));
         Ok(())
     }
 
