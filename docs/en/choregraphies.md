@@ -23,7 +23,7 @@ It is in the interface menu, between "NFC tags" and "Connections". It shows:
 The total length is shown next to the length of a tick; it turns red beyond
 5 minutes.
 
-![The Composition part of the page: the colour palette, the length of a tick and the total length, the timeline of the steps with the coloured LEDs, the ears and the ticks of each step; on the right the drawn rabbit and the buttons Preview here, Play on the rabbit and Stop.](../images/choregraphie-editeur-en.png)
+![The Composition part of the page: the colour palette, the length of a tick and the total length, the timeline of the steps with the coloured LEDs, the ears and the ticks of each step; on the right the drawn rabbit and the buttons Preview here, Play on the rabbit and Stop.](../images/choregraphie-editeur-en-1.11.png)
 
 ## Composing
 
@@ -64,7 +64,7 @@ choreographies").
   radio...), the page says so, and you just need to try again later.
 - **Stop** interrupts both.
 
-<img src="../images/choregraphie-apercu-en.png" width="180" alt="The drawn rabbit during the preview, its LEDs lit in the colours of the choreography.">
+<img src="../images/choregraphie-apercu-en-1.11.png" width="180" alt="The drawn rabbit during the preview, its LEDs lit in the colours of the choreography.">
 
 At the end, the rabbit returns to its usual state by itself: the ears go back to their
 position and the LEDs to their animation (weather, air quality...).

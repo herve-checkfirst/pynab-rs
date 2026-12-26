@@ -57,15 +57,15 @@ Le lapin se règle depuis un navigateur, sur un ordinateur ou un téléphone de 
 ([docs](docs/interface-web.md)). La page Lapin montre ce qu'il fait, ses horaires et sa voix,
 avec les gestes du quotidien à portée de clic :
 
-![La page Lapin de l'interface web, thème clair : le lapin dessiné, sa LED du bas allumée en violet, est éveillé ; réveil à 7 h, coucher à 22 h, personne à la maison ; boutons Tai chi, Jouer une humeur, Dire la météo, Faire dire un message, Dormir ; en dessous, les réglages de l'horloge.](docs/images/lapin-light.png)
+![La page Lapin de l'interface web, thème clair : le lapin dessiné, sa LED du bas allumée en violet, est éveillé ; réveil à 7 h, coucher à 22 h, personne à la maison ; boutons Tai chi, Jouer une humeur, Dire la météo, Faire dire un message, Dormir ; en dessous, les réglages de l'horloge.](docs/images/lapin-light-1.11.png)
 
 Trois thèmes au choix, en haut de chaque page : clair, sombre et Psyché, plus coloré.
 
-<img src="docs/images/lapin-dark.png" width="49%" alt="La même page Lapin en thème sombre."> <img src="docs/images/lapin-psyche.png" width="49%" alt="La même page Lapin en thème Psyché : fond crème, arcs-en-ciel, fleurs et champignons dessinés, boutons à bord épais.">
+<img src="docs/images/lapin-dark-1.11.png" width="49%" alt="La même page Lapin en thème sombre."> <img src="docs/images/lapin-psyche-1.11.png" width="49%" alt="La même page Lapin en thème Psyché : fond crème, arcs-en-ciel, fleurs et champignons dessinés, boutons à bord épais.">
 
 Sur un téléphone, le menu passe au-dessus et les boutons s'empilent :
 
-<img src="docs/images/telephone-lapin.png" width="260" alt="La page Lapin sur un téléphone : le menu en haut, le lapin dessiné et son état, puis les boutons les uns sous les autres."> <img src="docs/images/telephone-services.png" width="260" alt="La page Services sur un téléphone : une ligne par service, avec son interrupteur.">
+<img src="docs/images/telephone-lapin-1.11.png" width="260" alt="La page Lapin sur un téléphone : le menu en haut, le lapin dessiné et son état, puis les boutons les uns sous les autres."> <img src="docs/images/telephone-services.png" width="260" alt="La page Services sur un téléphone : une ligne par service, avec son interrupteur.">
 
 Chaque service tient sur une ligne, avec son interrupteur ; on l'ouvre pour le régler. Ici
 l'accueil au retour à la maison, avec deux téléphones connus :

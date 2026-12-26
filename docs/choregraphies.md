@@ -23,7 +23,7 @@ Elle est dans le menu de l'interface, entre « Tags NFC » et « Connexions ». 
 La durée totale s'affiche à côté de la durée d'un temps ; elle passe en rouge au-delà de
 5 minutes.
 
-![La partie Composition de la page : la palette de couleurs, la durée d'un temps et la durée totale, la frise des étapes avec les LED colorées, les oreilles et les temps de chaque étape ; à droite le lapin dessiné et les boutons Aperçu ici, Jouer sur le lapin et Arrêter.](images/choregraphie-editeur.png)
+![La partie Composition de la page : la palette de couleurs, la durée d'un temps et la durée totale, la frise des étapes avec les LED colorées, les oreilles et les temps de chaque étape ; à droite le lapin dessiné et les boutons Aperçu ici, Jouer sur le lapin et Arrêter.](images/choregraphie-editeur-1.11.png)
 
 ## Composer
 
@@ -66,7 +66,7 @@ chorégraphies »).
   la page le dit, et il suffit de réessayer plus tard.
 - **Arrêter** interrompt les deux.
 
-<img src="images/choregraphie-apercu.png" width="180" alt="Le lapin dessiné pendant l'aperçu, ses LED allumées aux couleurs de la chorégraphie.">
+<img src="images/choregraphie-apercu-1.11.png" width="180" alt="Le lapin dessiné pendant l'aperçu, ses LED allumées aux couleurs de la chorégraphie.">
 
 À la fin, le lapin reprend de lui-même son état habituel : les oreilles reviennent à leur
 position et les LED à leur animation (météo, qualité de l'air…).
