@@ -28,6 +28,7 @@
 - [`song_signature` packets](#song_signature-packets)
 - [`tone` packets](#tone-packets)
 - [`sim` packets](#sim-packets)
+- [`watch` and `visual` packets](#watch-and-visual-packets)
 
 ## Introduction
 
@@ -660,3 +661,60 @@ one of `"button"`, `"ear"` and `"tag"`, a button other than `"down"`, `"up"` or 
 other than `"left"` or `"right"`, a position missing, not whole or outside 0 to 16, a `tag` that
 is neither an object nor `null`, a `tech` other than `"st25tb"` or `"iso14443a_t2t"`, a `uid`
 missing, not hexadecimal or of a length the type does not have.
+
+## `watch` and `visual` packets
+
+Specific to nabd-rs: watching the rabbit (its LEDs, its ears, its state), so that the "Rabbit"
+page of nabweb-rs draws it as it is. Watching does not take control of the rabbit: it never
+queries the ears, and changes neither the interactive mode nor which services receive events.
+
+Senders: services (nabweb-rs)
+
+- `{"type":"watch","request_id":request_id}`
+
+The connection watches the rabbit until it closes. Responses:
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"TooManyWatchers","message":message}`:
+  8 connections watch already; the connection stays an ordinary one.
+
+A second `watch` on the same connection answers `ok` and changes nothing. A watching connection
+only watches: any other packet on it gets a `"MalformedPacket"` error ("This connection watches:
+only watch packets"), and the watching goes on; commands need another connection. Like every
+connection, it also receives the `state` packets, and the events it asked for before watching.
+It does not count in the `"connections"` of `gestalt`. An older nabd (nabd-rs before 1.11,
+pynab's nabd) does not know `watch`: it answers an error (`"MalformedPacket"`, "Packet of unknown
+type", for nabd-rs) and sends no `visual`.
+
+Sender: nabd
+
+```json
+{"type":"visual","state":"idle","hardware":{
+  "simulated":false,"turn_ms":4500,"ears":[{"target":3,"remaining_ms":-400},null],
+  "leds":[{"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"8000ff","pulse":true,"phase_ms":1250}]}}
+```
+
+The first `visual` follows the `ok` response. nabd-rs then samples the state every 50 ms and
+sends a `visual` when it changed, and the same one at least every 10 s: a connection that has
+received nothing for more than 10 s can take nabd as gone. One sample serves every watching
+connection, and there is none while no connection watches. As for any service, a connection that
+does not read its packets is closed.
+
+`state` is the state of the rabbit, as in the `state` packets. `simulated` is that of `gestalt`.
+`leds` follows the order and format of the `"leds"` of `gestalt`; a pulsing LED also gives
+`phase_ms`, the time spent in its 4 s cycle (0 to 3999, the cycle starting from black), so that
+a drawing pulses in step with it. The same pulse asked again goes on in its cycle.
+
+`ears` gives the ears in the order left, right. Each is `null` if its position is unknown (turned
+by hand, until the next detection) or if it is broken, otherwise
+`{"target":target,"remaining_ms":remaining_ms}`: `target`, the position where the ear stops (0 to
+16), and `remaining_ms`, the estimated time before it is there, in milliseconds, negative if it
+turns backward, zero when stopped. The move is estimated from the commands the driver accepted,
+each starting from where the previous one stops, a turn lasting `turn_ms` milliseconds (4500 on a
+real rabbit, measured on a TagTagTag board; 4000 on the simulated rabbit, whose model gives the
+real move). A position reported by the driver replaces the estimate once the estimated move is
+over (not before: it may come on the way). From an unknown position, a command to a position (the
+driver's `go`) is estimated as a turn that ends at that position, the driver finding the position
+first; a command by a number of holes leaves it unknown.

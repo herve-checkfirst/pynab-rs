@@ -45,10 +45,10 @@ des services. Un faux nabd plus petit existe dans les tests Rust (`fake_nabd` de
 tourne sur un matériel simulé, un lapin 2022 (`2022_NFC`) sans micro. C'est le même programme,
 seuls les périphériques sont des modèles :
 
-- **les oreilles** prennent les commandes et tournent à la vitesse des vraies (un tour en 4 s
-  environ), avec le codeur et sa recherche de position ;
+- **les oreilles** prennent les commandes et tournent presque à la vitesse des vraies (un tour
+  en 4 s, contre 4,5 s mesurées sur un vrai lapin), avec le codeur et sa recherche de position ;
 - **les LED** gardent ce que nabd-rs leur fait montrer, sans bande à allumer : `gestalt` le dit
-  (`"leds"`), et la page Lapin les montre et suit le lapin chaque seconde ;
+  (`"leds"`), et la page Lapin les montre et suit le lapin en direct, comme un vrai (`watch`) ;
 - **le bouton** est lu comme le vrai, ses gestes (clic, double clic, appui long) viennent du
   même automate ;
 - **le lecteur NFC** lit et écrit les tags posés comme le vrai (ST25TB et NTAG), tags retenus

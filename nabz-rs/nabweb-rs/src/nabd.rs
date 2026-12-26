@@ -6,7 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::time::timeout;
@@ -14,6 +14,11 @@ use tokio::time::timeout;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 /// nabd sends its state as soon as a client connects.
 const STATE_TIMEOUT: Duration = Duration::from_secs(1);
+/// nabd-rs sends a `visual` packet at least every 10 s to the connections
+/// that watch (PROTOCOL.md): silent longer, it is gone.
+const VISUAL_TIMEOUT: Duration = Duration::from_secs(15);
+/// The longest packet read, as nabd-rs (`MAX_LINE` of its nabd.rs).
+const MAX_LINE: u64 = 1 << 20;
 
 #[derive(Debug, PartialEq)]
 pub enum NabdError {
@@ -78,6 +83,20 @@ impl Nabd {
         Connection::open(&self.address).await?.state().await
     }
 
+    /// A connection that watches the rabbit (`watch`, nabd-rs only): it then
+    /// receives `visual` packets (`Connection::visual`) and sends nothing
+    /// else. pynab's nabd, or nabd-rs with too many watchers: an error.
+    pub async fn watch(&self) -> Result<Connection, NabdError> {
+        let mut connection = Connection::open(&self.address).await?;
+        let answer = connection
+            .exchange(json!({"type": "watch"}), STATE_TIMEOUT)
+            .await?;
+        if answer["status"] != "ok" {
+            return Err(NabdError::InvalidPacket);
+        }
+        Ok(connection)
+    }
+
     /// Reads a tag (`/rfid/read`): the rabbit must be idle; it goes into
     /// interactive mode for the tags (no service gets them meanwhile), shows
     /// a red nose, and the first tag put on it is returned (None after
@@ -110,7 +129,7 @@ const MODE_TIMEOUT: Duration = Duration::from_secs(1);
 const RED_NOSE: &str = "data:application/x-nabaztag-mtl-choreography;base64,AAcE/wAAAAA=";
 
 /// A connection to nabd.
-struct Connection {
+pub struct Connection {
     reader: BufReader<OwnedReadHalf>,
     writer: OwnedWriteHalf,
 }
@@ -183,10 +202,31 @@ impl Connection {
             .map_err(|_| NabdError::Timeout(kind))?
     }
 
+    /// The next `visual` packet of a connection that watches (other
+    /// packets, `state` and events, are skipped). None within
+    /// `VISUAL_TIMEOUT`: `Unresponsive`.
+    pub async fn visual(&mut self) -> Result<Value, NabdError> {
+        timeout(VISUAL_TIMEOUT, async {
+            loop {
+                let packet = self.next_packet().await?;
+                if packet["type"] == "visual" {
+                    return Ok(packet);
+                }
+            }
+        })
+        .await
+        .map_err(|_| NabdError::Unresponsive)?
+    }
+
+    /// The next packet: one line of JSON, at most `MAX_LINE` bytes (longer:
+    /// `InvalidPacket`, the rest of the line not read).
     async fn next_packet(&mut self) -> Result<Value, NabdError> {
         let mut line = String::new();
-        match self.reader.read_line(&mut line).await {
+        match (&mut self.reader).take(MAX_LINE).read_line(&mut line).await {
             Ok(0) | Err(_) => Err(NabdError::Closed),
+            Ok(_) if !line.ends_with('\n') && line.len() as u64 >= MAX_LINE => {
+                Err(NabdError::InvalidPacket)
+            }
             Ok(_) => serde_json::from_str(&line).map_err(|_| NabdError::InvalidPacket),
         }
     }

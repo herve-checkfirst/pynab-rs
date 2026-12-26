@@ -156,9 +156,10 @@ main { padding-top: 28px; min-width: 0; }
 
 svg.rabbit { width: 100%; height: auto; display: block; overflow: visible; }
 .rabbit-led { fill: transparent; }
-/* With .leds-known (a simulated rabbit), nabz.js sets the colours given by nabd-rs; .pulsing
-   ones are dimmed to a quarter and back, 2 s each way, like the heartbeat; steady with reduced
-   motion. Without them, the saved heartbeat while awake. */
+/* With .leds-known (a rabbit followed live, or a simulated one), nabz.js sets the colours given
+   by nabd-rs; .pulsing ones are dimmed to a quarter and back, 2 s each way, like the heartbeat.
+   With reduced motion they are steady, and nabz.js changes the colours at most once a second.
+   Without them, the saved heartbeat while awake. */
 svg.rabbit.awake:not(.leds-known) [data-led="bottom"] {
   fill: var(--heartbeat);
   animation: pulse 2s ease-in-out infinite alternate;

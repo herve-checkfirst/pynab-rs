@@ -28,6 +28,7 @@
 - [Paquets `song_signature`](#paquets-song_signature)
 - [Paquets `tone`](#paquets-tone)
 - [Paquets `sim`](#paquets-sim)
+- [Paquets `watch` et `visual`](#paquets-watch-et-visual)
 
 ## Introduction
 
@@ -668,3 +669,63 @@ utilisables), `"ReaderUnavailable"` pour un paquet `tag` si le lecteur simulé n
 pas entière ou hors de 0 à 16, un `tag` qui n'est ni un objet ni `null`, un `tech` autre que
 `"st25tb"` ou `"iso14443a_t2t"`, un `uid` absent, pas hexadécimal ou d'une longueur que le type
 n'a pas.
+
+## Paquets `watch` et `visual`
+
+Propres à nabd-rs : observer le lapin (ses leds, ses oreilles, son état), pour que la page
+« Lapin » de nabweb-rs le dessine tel qu'il est. L'observation ne prend pas le contrôle du lapin :
+elle n'interroge jamais les oreilles, ne change ni le mode interactif ni les destinataires des
+événements.
+
+Émetteurs: services (nabweb-rs)
+
+- `{"type":"watch","request_id":request_id}`
+
+La connexion observe le lapin jusqu'à sa fermeture. Réponses :
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"TooManyWatchers","message":message}` :
+  8 connexions observent déjà ; la connexion reste une connexion ordinaire.
+
+Un second `watch` sur la même connexion répond `ok` sans rien changer. Une connexion qui observe
+ne fait qu'observer : tout autre paquet y reçoit une erreur `"MalformedPacket"` (« This
+connection watches: only watch packets »), et l'observation continue ; il faut une autre
+connexion pour les commandes. Comme toute connexion, elle reçoit aussi les paquets `state`, et
+les événements qu'elle a demandés avant d'observer. Elle ne compte pas dans le `"connections"` de
+`gestalt`. Un nabd plus ancien (nabd-rs avant la 1.11, le nabd de pynab) ne connaît pas `watch` :
+il répond une erreur (`"MalformedPacket"`, « Packet of unknown type », pour nabd-rs) et n'envoie
+aucun `visual`.
+
+Émetteur: nabd
+
+```json
+{"type":"visual","state":"idle","hardware":{
+  "simulated":false,"turn_ms":4500,"ears":[{"target":3,"remaining_ms":-400},null],
+  "leds":[{"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"8000ff","pulse":true,"phase_ms":1250}]}}
+```
+
+Le premier `visual` suit la réponse `ok`. nabd-rs relève ensuite l'état toutes les 50 ms et envoie
+un `visual` quand il a changé, et le même au moins toutes les 10 s : une connexion qui n'a rien
+reçu depuis plus de 10 s peut tenir nabd pour parti. Un seul relevé sert à toutes les connexions
+qui observent, et il n'y en a aucun quand aucune n'observe. Comme pour tout service, une
+connexion qui ne lit pas ses paquets est fermée.
+
+`state` est l'état du lapin, comme dans les paquets `state`. `simulated` est celui de `gestalt`.
+`leds` suit l'ordre et le format des `"leds"` de `gestalt` ; une led qui pulse donne en plus
+`phase_ms`, le temps passé dans son cycle de 4 s (0 à 3999, le cycle partant du noir), pour qu'un
+dessin pulse en même temps qu'elle. La même pulsation demandée de nouveau continue son cycle.
+
+`ears` donne les oreilles dans l'ordre gauche, droite. Chacune est `null` si sa position est
+inconnue (tournée à la main, jusqu'à la recherche suivante) ou si elle est en panne, sinon
+`{"target":target,"remaining_ms":remaining_ms}` : `target`, la position où l'oreille s'arrête (0 à
+16), et `remaining_ms`, le temps estimé avant qu'elle y soit, en millisecondes, négatif si elle
+tourne en arrière, nul à l'arrêt. Le mouvement est estimé d'après les commandes acceptées par le
+pilote, chacune partant de la position où la précédente s'arrête, et un tour durant `turn_ms`
+millisecondes (4500 sur un vrai lapin, mesuré sur une carte TagTagTag ; 4000 sur le lapin
+simulé, dont le modèle donne le vrai mouvement). Une position rapportée par le pilote remplace
+l'estimation une fois le mouvement estimé fini (pas avant : elle peut venir en chemin). Depuis
+une position inconnue, une commande vers une position (`go` du pilote) est estimée à un tour qui
+finit à cette position, le pilote cherchant d'abord la position ; une commande d'un nombre de
+trous la laisse inconnue.

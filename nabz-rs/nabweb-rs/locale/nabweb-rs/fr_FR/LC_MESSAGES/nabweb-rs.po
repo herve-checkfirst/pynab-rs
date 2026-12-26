@@ -1515,6 +1515,30 @@ msgstr "État inconnu"
 msgid "The rabbit: awake, heartbeat on."
 msgstr "Le lapin : éveillé, battement de cœur allumé."
 
+msgid "The rabbit: awake, its lights are moving."
+msgstr "Le lapin : éveillé, ses lumières s'animent."
+
+msgid "Its ears do not respond."
+msgstr "Ses oreilles ne répondent pas."
+
+msgid "Its left ear does not respond."
+msgstr "Son oreille gauche ne répond pas."
+
+msgid "Its right ear does not respond."
+msgstr "Son oreille droite ne répond pas."
+
+msgid "The position of its ears is not known."
+msgstr "La position de ses oreilles n'est pas connue."
+
+msgid "The position of its left ear is not known."
+msgstr "La position de son oreille gauche n'est pas connue."
+
+msgid "The position of its right ear is not known."
+msgstr "La position de son oreille droite n'est pas connue."
+
+msgid "Connection to the rabbit lost: trying again…"
+msgstr "Connexion au lapin perdue : nouvelle tentative…"
+
 msgid "The rabbit: asleep, LEDs off."
 msgstr "Le lapin : endormi, LED éteintes."
 
