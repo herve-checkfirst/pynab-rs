@@ -45,10 +45,11 @@ the choreographies of the services. A smaller fake nabd exists in the Rust tests
 runs on simulated hardware, a 2022 rabbit (`2022_NFC`) without a microphone. It is the same
 program, only the devices are models:
 
-- **the ears** take the commands and turn at the speed of the real ones (a turn in about 4 s),
-  with the encoder and its search for the position;
+- **the ears** take the commands and turn at nearly the speed of the real ones (a turn in 4 s,
+  against 4.5 s measured on a real rabbit), with the encoder and its search for the position;
 - **the LEDs** keep what nabd-rs makes them show, with no strip to light: `gestalt` reports them
-  (`"leds"`), and the Rabbit page shows them and follows the rabbit every second;
+  (`"leds"`), and the Rabbit page shows them and follows the rabbit live, as a real one
+  (`watch`);
 - **the button** is read like the real one, its gestures (click, double click, hold) come from
   the same state machine;
 - **the NFC reader** reads and writes the tags put on it like the real one (ST25TB and NTAG),
