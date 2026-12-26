@@ -2040,6 +2040,7 @@ impl Nabd {
                     "hardware": {
                         "leds": lights.map(leds::Display::to_json),
                         "turn_ms": self.hw.ears.turn_ms(),
+                        "simulated": self.model.simulated,
                         "ears": ears.map(|ear| ear.map(ears::Motion::to_json))
                     }
                 }),
@@ -3575,6 +3576,7 @@ mod tests {
         assert_eq!(viewer.response("w").await?["status"], "ok");
         let initial = viewer.wait_for(|p| p["type"] == "visual").await?;
         assert_eq!(initial["state"], "idle");
+        assert_eq!(initial["hardware"]["simulated"], true);
         assert_eq!(initial["hardware"]["turn_ms"], 4000);
         daemon.nabd.hw.leds.set(leds::NOSE, (12, 34, 56));
         let changed = viewer

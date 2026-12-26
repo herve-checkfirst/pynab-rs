@@ -469,7 +469,7 @@ does not take control of the rabbit or change which services receive events.
 
 ```json
 {"type":"visual","state":"idle","hardware":{
-  "turn_ms":4500,"ears":[{"position":3,"remaining_ms":-400},null],
+  "simulated":false,"turn_ms":4500,"ears":[{"position":3,"remaining_ms":-400},null],
   "leds":[{"color":"000000","pulse":false},{"color":"000000","pulse":false},
           {"color":"000000","pulse":false},{"color":"000000","pulse":false},
           {"color":"8000ff","pulse":true,"phase_ms":1250}]}}
