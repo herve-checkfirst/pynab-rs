@@ -66,7 +66,7 @@ chorégraphies »).
   la page le dit, et il suffit de réessayer plus tard.
 - **Arrêter** interrompt les deux.
 
-<img src="images/choregraphie-apercu.png" width="180" alt="Le lapin dessiné pendant l'aperçu : les oreilles penchées, des LED allumées.">
+<img src="images/choregraphie-apercu.png" width="180" alt="Le lapin dessiné pendant l'aperçu, ses LED allumées aux couleurs de la chorégraphie.">
 
 À la fin, le lapin reprend de lui-même son état habituel : les oreilles reviennent à leur
 position et les LED à leur animation (météo, qualité de l'air…).

@@ -56,7 +56,7 @@ The rabbit is set up from a browser, on a computer or a phone at home
 ([docs](docs/en/interface-web.md)). The Rabbit page shows what it is doing, its hours and its
 voice, with everyday actions one click away:
 
-![The Rabbit page of the web interface, light theme: the rabbit is awake, wakes up at 07:00, goes to bed at 22:00, nobody at home; buttons Tai chi, Play a mood, Tell the weather, Have a message said, Go to sleep; below, the clock settings.](docs/images/lapin-light-en.png)
+![The Rabbit page of the web interface, light theme: the drawn rabbit, its bottom LED lit purple, is awake; wakes up at 07:00, goes to bed at 22:00, nobody at home; buttons Tai chi, Play a mood, Tell the weather, Have a message said, Go to sleep; below, the clock settings.](docs/images/lapin-light-en.png)
 
 Three themes to choose from, at the top of every page: light, dark and Psyché, more colourful.
 
@@ -64,7 +64,7 @@ Three themes to choose from, at the top of every page: light, dark and Psyché, 
 
 On a phone, the menu moves to the top and the buttons stack up:
 
-<img src="docs/images/telephone-lapin-en.png" width="260" alt="The Rabbit page on a phone: the menu at the top, the rabbit's state, then the buttons one below the other."> <img src="docs/images/telephone-services-en.png" width="260" alt="The Services page on a phone: one row per service, with its switch.">
+<img src="docs/images/telephone-lapin-en.png" width="260" alt="The Rabbit page on a phone: the menu at the top, the drawn rabbit and its state, then the buttons one below the other."> <img src="docs/images/telephone-services-en.png" width="260" alt="The Services page on a phone: one row per service, with its switch.">
 
 Each service fits on one row, with its switch; open it to set it up. Here the welcome home,
 with two known phones:

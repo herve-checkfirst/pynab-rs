@@ -64,7 +64,7 @@ choreographies").
   radio...), the page says so, and you just need to try again later.
 - **Stop** interrupts both.
 
-<img src="../images/choregraphie-apercu-en.png" width="180" alt="The drawn rabbit during the preview: ears tilted, LEDs lit.">
+<img src="../images/choregraphie-apercu-en.png" width="180" alt="The drawn rabbit during the preview, its LEDs lit in the colours of the choreography.">
 
 At the end, the rabbit returns to its usual state by itself: the ears go back to their
 position and the LEDs to their animation (weather, air quality...).
