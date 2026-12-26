@@ -16,8 +16,8 @@
    - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
      a form again.
    - The badges of the menu, the Rabbit page (state, sleep, volume, sounds, the colour of the
-     heartbeat; a simulated rabbit followed every second), the NFC tags page and the upgrade
-     of the System page.
+     heartbeat; the drawing follows the rabbit live while the page is visible), the NFC tags
+     page and the upgrade of the System page.
    Every text shown is rendered and translated by the server: in the page, or in data-text-*
    attributes read here (pageText). Data from JSON is inserted with textContent; only HTML
    fragments rendered (and escaped) by the server are parsed. */
@@ -960,13 +960,23 @@
 
   // ---------- Rabbit page: state, sleep, volume, sounds ----------
 
-  // One revolution takes about four seconds. The 17 encoder stops occupy
+  // One revolution takes TURN_MS by default (the simulator's 4 s); a live stream gives the
+  // rabbit's own (turn_ms: 4.5 s for a real one, per nabd-rs). The 17 encoder stops occupy
   // 20 equal sectors: the gap between 13 and 14 spans four sectors.
-  // The sprite has six views per sector, laid out in 12 columns.
+  // The sprite has six views per sector, laid out in 12 columns: 120 views a revolution.
+  var TURN_MS = 4000;
   var earTurns = new WeakMap();
-  function drawEar(ear, position, backward, animate, remaining, turnMs) {
-    if (!ear) return;
-    var target = (position + (position >= 14 ? 3 : 0)) * 6;
+  function earView(position) {
+    return (position + (position >= 14 ? 3 : 0)) * 6;
+  }
+  function reducedMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // Turns `ear` from the view `start` by `distance` views in `direction` (1 forward, -1
+  // backward), `viewsPerMs`, to the view `target`. A later call takes over from where the ear
+  // is drawn (`at`).
+  function turnEar(ear, start, target, direction, distance, viewsPerMs) {
     var previous = earTurns.get(ear);
     if (previous) cancelAnimationFrame(previous.animation);
     var shown;
@@ -979,49 +989,85 @@
       var y = Math.floor(frame / 12) * 500;
       ear.setAttribute('transform', 'translate(' + -x + ' ' + -y + ')');
     }
-
     var began = performance.now();
-    // A new command can arrive between paints, before the ear reaches its target.
-    var start = previous ? previous.at(began) : 0;
-    var direction = backward ? -1 : 1;
-    var framesPerMs = 120 / (turnMs || 4000);
-    var distance = (120 + direction * (target - start)) % 120;
-    if (remaining != null) {
-      // The daemon timed the move. Join it even mid-turn or on a full revolution.
-      distance = Math.abs(remaining) * framesPerMs;
-      start = (target - direction * (distance % 120) + 120) % 120;
-    }
-    if (!animate || (remaining == null && Math.round(start) % 120 === target) ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      distance = 0;
-    }
     function at(now) {
-      var offset = Math.max(0, now - began) * framesPerMs;
+      var offset = Math.max(0, now - began) * viewsPerMs;
       if (offset >= distance) return target;
       return (start + direction * offset + 120) % 120;
     }
-    var turn = { at: at };
+    var turn = { at: at, resting: distance === 0 ? target : null };
     earTurns.set(ear, turn);
     function advance(now) {
-      var angle = at(now);
-      show(angle);
-      if ((now - began) * framesPerMs < distance) turn.animation = requestAnimationFrame(advance);
+      show(at(now));
+      if ((now - began) * viewsPerMs < distance) turn.animation = requestAnimationFrame(advance);
     }
     advance(began);
   }
 
-  // Live streams include physical LEDs. Older daemons retain the simulated fallback.
+  // Puts `ear` at `position` (0 to 16): at once, or (animate) turning there from where it is
+  // drawn, forward or backward, at the default speed (also used by the Choreographies page).
+  function drawEar(ear, position, backward, animate) {
+    if (!ear) return;
+    var target = earView(position % 17);
+    var previous = earTurns.get(ear);
+    var start = previous ? previous.at(performance.now()) : 0;
+    var direction = backward ? -1 : 1;
+    var distance = (120 + direction * (target - start)) % 120;
+    if (!animate || Math.round(start) % 120 === target || reducedMotion()) distance = 0;
+    turnEar(ear, start, target, direction, distance, 120 / TURN_MS);
+  }
+
+  // Joins a move that nabd-rs timed (live stream): `remainingMs` left before the ear stops at
+  // `target`, negative when it turns backward, even mid-turn or on a full revolution. With
+  // reduced motion, the ear goes there at once.
+  function followEar(ear, target, remainingMs, turnMs) {
+    if (!ear) return;
+    var to = earView(target);
+    var previous = earTurns.get(ear);
+    // At rest where it is already drawn: nothing to redraw (most frames of a dance).
+    if (!remainingMs && previous && previous.resting === to) return;
+    var viewsPerMs = 120 / (turnMs || TURN_MS);
+    var direction = remainingMs < 0 ? -1 : 1;
+    var distance = reducedMotion() ? 0 : Math.abs(remainingMs) * viewsPerMs;
+    turnEar(ear, (to - direction * (distance % 120) + 120) % 120, to, direction, distance, viewsPerMs);
+  }
+
+  // Writes only what changes: the stream sends up to 20 states a second, and a screen reader
+  // may read again what is rewritten under its focus.
+  function setText(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+  function setAttribute(element, name, value) {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+  }
+
+  // The LEDs: from the live stream (any rabbit of nabd-rs), or those of a simulated rabbit in a
+  // single state. A single state of a real rabbit could freeze a frame of an animation: the
+  // drawing then shows the configured heartbeat (CSS), as with pynab's nabd. Black is off; a
+  // pulsing LED joins the cycle of the rabbit (phase_ms). With reduced motion, the colours
+  // change at most once per LED_CALM_TIME, so that a fast choreography does not flash.
   var LEDS = ['nose', 'left', 'center', 'right', 'bottom'];
-  function drawRabbit(panel, state) {
-    var drawing = panel.querySelector('svg.rabbit');
-    var leds = (state.live === true || state.simulated === true) && state.leds;
-    drawing.classList.toggle('awake', state.known && !state.asleep);
+  var LED_CALM_TIME = 1000;
+  var ledPaints = new WeakMap();
+  function paintLeds(drawing, leds) {
+    var paint = ledPaints.get(drawing) || { at: -Infinity };
+    ledPaints.set(drawing, paint);
+    clearTimeout(paint.timer);
+    var wait = reducedMotion() ? paint.at + LED_CALM_TIME - performance.now() : 0;
+    if (wait > 0) {
+      paint.timer = setTimeout(function () { paintLeds(drawing, leds); }, wait);
+      return;
+    }
+    paint.at = performance.now();
     drawing.classList.toggle('leds-known', !!leds);
     LEDS.forEach(function (name) {
       var led = drawing.querySelector('[data-led="' + name + '"]');
       if (!led) return;
       var shown = leds && leds[name];
       var lit = shown && shown.color !== '#000000';
+      var look = lit ? shown.color + (shown.pulse ? ' pulse' : '') : '';
+      if (led.getAttribute('data-look') === look) return;
+      led.setAttribute('data-look', look);
       led.style.fill = lit ? shown.color : '';
       led.classList.toggle('pulsing', !!(lit && shown.pulse));
       if (lit && shown.phase_ms != null && led.getAnimations) {
@@ -1029,138 +1075,181 @@
         if (pulse) pulse.currentTime = shown.phase_ms;
       }
     });
-    drawing.setAttribute('aria-label', state.description);
+  }
+
+  // The drawing, from a state of the server: live (the stream: the moves of the ears) or a
+  // single one (index.html, /nabz/state, the answers of the actions). An ear nabd does not
+  // know: at the sleep or rest pose, or, while followed live, kept where it is drawn.
+  function drawRabbit(panel, state, live) {
+    var drawing = panel.querySelector('svg.rabbit');
+    drawing.classList.toggle('awake', state.known && !state.asleep);
+    paintLeds(drawing, (live || state.simulated === true) && state.leds);
+    setAttribute(drawing, 'aria-label', state.description);
     ['left', 'right'].forEach(function (side, index) {
       var ear = drawing.querySelector('[data-ear="' + side + '"]');
-      var position = state.ears && state.ears[index];
-      var ms = state.remaining_ms && state.remaining_ms[index];
-      if (position != null) drawEar(ear, position % 17, ms < 0, Boolean(ms), ms, state.turn_ms);
-      else if (!earTurns.has(ear)) drawEar(ear, state.asleep ? 10 : 0);
-      else cancelAnimationFrame(earTurns.get(ear).animation);
+      if (!ear) return;
+      var motion = live && state.motion && state.motion[index];
+      if (motion) followEar(ear, motion.target, motion.remaining_ms, state.turn_ms);
+      else if (live && earTurns.has(ear)) cancelAnimationFrame(earTurns.get(ear).animation);
+      else drawEar(ear, state.ears ? state.ears[index] : (state.asleep ? 10 : 0));
     });
   }
 
-  // The state, as the server renders it at first (index.html), and the drawing.
-  function showRabbitState(panel, state) {
-    drawRabbit(panel, state);
+  // The state, as the server renders it at first (index.html), and the drawing. A button that
+  // hides with the focus on it (Stop once the rabbit no longer plays) gives it to the state,
+  // which says what the rabbit does now.
+  function showRabbitState(panel, state, live) {
+    drawRabbit(panel, state, live);
     var light = panel.querySelector('.light');
     light.classList.toggle('asleep', state.asleep);
     light.classList.toggle('unknown', !state.known);
-    panel.querySelector('[data-state-label]').textContent = state.label;
-    var stop = panel.querySelector('[data-stop]');
-    if (stop) stop.hidden = !state.playing;
+    setText(panel.querySelector('[data-state-label]'), state.label);
+    function hide(button, hidden) {
+      if (!button || button.hidden === hidden) return;
+      var focused = document.activeElement === button;
+      button.hidden = hidden;
+      if (hidden && focused) panel.querySelector('[data-state-title]').focus();
+    }
+    hide(panel.querySelector('[data-stop]'), !state.playing);
     var sleep = panel.querySelector('[data-sleep]');
     if (sleep) {
-      sleep.hidden = !state.known;
-      sleep.setAttribute('data-sleep', state.asleep ? 'false' : 'true');
-      sleep.textContent = sleep.getAttribute(state.asleep ? 'data-wake-label' : 'data-sleep-label');
+      hide(sleep, !state.known);
+      setAttribute(sleep, 'data-sleep', state.asleep ? 'false' : 'true');
+      setText(sleep, sleep.getAttribute(state.asleep ? 'data-wake-label' : 'data-sleep-label'));
     }
   }
 
-  // Stream while visible. Without support, retain upstream polling and startup retries.
-  var FOLLOW_TIME = 1000;
+  // While the page is visible, the drawing follows the rabbit through /nabz/live: nabd-rs sends
+  // its LEDs and the moves of its ears as they change.
+  // - A stream that worked and ends (the server ends each one after 10 min; nabweb or nabd
+  //   restarts) is opened again at once, then after RETRY_TIME, doubled up to RETRY_LONGEST.
+  //   Meanwhile the last drawing stays, with a note ([data-connection-lost]); the state asked
+  //   once says whether nabd still answers.
+  // - A stream refused from the start (pynab's nabd, or LIVE_STREAMS pages already following)
+  //   is asked again only when the page is shown again: the rabbit is shown without being
+  //   followed. A state asked to nabd costs it a connection and, on a real rabbit, a reading
+  //   of the ears: it is asked when the page is shown again and after Stop, Go to sleep and
+  //   Wake up, never in a loop; until nabd has answered once (it may still be starting, under
+  //   Docker or qemu), every WAIT_TIME, and its first answer opens the stream.
+  // Only visibilitychange: browsers send it when the page is hidden (another tab, a locked
+  // phone, and before pagehide when leaving) and shown again (back from the cache too).
   var WAIT_TIME = 5000;
+  var RETRY_TIME = 1000;
+  var RETRY_LONGEST = 30000;
   function setUpRabbitPanel() {
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
-    var stream;
+    var lost = panel.querySelector('[data-connection-lost]');
+    var stream = null;
+    // States received on the stream open now, and on any since the page was loaded.
     var streaming = false;
-    var retry;
-    function disconnect() {
-      clearTimeout(retry);
+    var everStreamed = false;
+    var retryDelay = RETRY_TIME;
+    var retryTimer;
+    var answered = false;
+    var waitTimer;
+    var asking = false;
+    // Counts the states shown: an answer to a state asked before another was shown is old.
+    var shownStates = 0;
+
+    function closeStream() {
+      clearTimeout(retryTimer);
       if (stream) stream.close();
       stream = null;
       streaming = false;
     }
-    function connect() {
+    function waitForNabd() {
+      clearTimeout(waitTimer);
+      if (!answered && !streaming && !document.hidden) waitTimer = setTimeout(refresh, WAIT_TIME);
+    }
+    function openStream() {
       if (document.hidden || stream || !window.EventSource) return;
+      clearTimeout(retryTimer);
       var current = new EventSource('/nabz/live');
       stream = current;
       current.onmessage = function (event) {
-        if (stream !== current || document.hidden) return;
+        if (stream !== current) return;
+        var state;
         try {
-          var state = JSON.parse(event.data);
-          streaming = true;
-          show(state);
-        } catch (error) { /* wait for a valid frame */ }
+          state = JSON.parse(event.data);
+        } catch (error) {
+          return; /* wait for a valid one */
+        }
+        streaming = true;
+        everStreamed = true;
+        answered = true;
+        retryDelay = RETRY_TIME;
+        clearTimeout(waitTimer);
+        if (lost) lost.hidden = true;
+        shownStates += 1;
+        showRabbitState(panel, state, true);
       };
       current.onerror = function () {
         if (stream !== current) return;
-        var wasStreaming = streaming;
-        disconnect();
-        if (wasStreaming) {
-          var label = panel.getAttribute('data-unavailable');
-          show({ known: false, asleep: false, label: label, description: label });
+        var worked = streaming;
+        closeStream();
+        if (worked) {
+          openStream();
+        } else if (everStreamed) {
+          if (lost) lost.hidden = false;
+          refresh();
+          retryTimer = setTimeout(openStream, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, RETRY_LONGEST);
         }
-        refresh();
-        retry = setTimeout(connect, WAIT_TIME);
       };
     }
-    var answered = false;
-    var simulated = false;
-    var asking = false;
-    // Counts the states shown: an answer to a state asked before another was shown is old.
-    var shownStates = 0;
-    var timer;
-    var follow = function () {
-      clearTimeout(timer);
-      if (document.hidden || streaming) return;
-      var delay = !answered ? WAIT_TIME : (simulated ? FOLLOW_TIME : 0);
-      if (delay) timer = setTimeout(refresh, delay);
-    };
-    // Only a known state says whether the rabbit is simulated (nabd unknown, restarting: the
-    // last known answer still holds).
-    var track = function (state) {
-      if (state && state.known) {
-        answered = true;
-        simulated = state.simulated === true;
-      }
-      follow();
-    };
-    var show = function (state) {
-      // A late action response must not replace the live hardware drawing.
-      if (streaming && state.live !== true) return;
+    // A state from a request: the stream, when it runs, is newer.
+    function showAnswer(state) {
+      if (streaming) return;
       shownStates += 1;
-      showRabbitState(panel, state);
-      track(state);
-    };
-    var refresh = function () {
+      showRabbitState(panel, state, false);
+      if (state.known && !answered) {
+        answered = true;
+        openStream();
+      }
+      waitForNabd();
+    }
+    function refresh() {
       if (asking || streaming || document.hidden) return;
       asking = true;
       var since = shownStates;
       request('GET', '/nabz/state').then(checkedAnswer)
         .then(function (state) {
           asking = false;
-          if (shownStates === since) show(state);
-          else follow();
+          if (shownStates === since) showAnswer(state);
+          else waitForNabd();
         })
-        .catch(function () { asking = false; follow(); /* keeps the state shown */ });
-    };
+        .catch(function () { asking = false; waitForNabd(); /* the drawing shown stays */ });
+    }
     // The server rendered the texts; the drawing is drawn here.
     var initial = panel.getAttribute('data-state');
-    var state = null;
     if (initial) {
       try {
-        state = JSON.parse(initial);
-        drawRabbit(panel, state);
+        var state = JSON.parse(initial);
+        drawRabbit(panel, state, false);
+        answered = state.known === true;
       } catch (error) { /* no drawing: the texts of the server stay */ }
     }
-    track(state);
-    connect();
-    window.addEventListener('pagehide', function () { disconnect(); clearTimeout(timer); });
-    window.addEventListener('pageshow', connect);
+    openStream();
+    waitForNabd();
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { disconnect(); follow(); }
-      else { connect(); refresh(); }
+      if (document.hidden) {
+        closeStream();
+        clearTimeout(waitTimer);
+      } else {
+        retryDelay = RETRY_TIME;
+        openStream();
+        refresh();
+      }
     });
-    // Stop: as a click on the head while the rabbit plays. The button then hides: the focus
-    // goes to the state, which says what the rabbit does now.
+    // Stop: as a click on the head while the rabbit plays. The button then hides
+    // (showRabbitState gives the focus to the state).
     var stop = panel.querySelector('[data-stop]');
     if (stop) {
       stop.addEventListener('click', function () {
         busy(stop, true);
         request('POST', '/nabz/stop')
-          .then(checkedAnswer).then(show)
+          .then(checkedAnswer).then(showAnswer)
           .catch(function (failure) { notify(failure.message, true); })
           .then(function () {
             busy(stop, false);
@@ -1177,7 +1266,7 @@
         var asleep = sleep.getAttribute('data-sleep') === 'true';
         request('POST', '/nabz/sleep', { asleep: asleep })
           .then(checkedAnswer).then(function (state) {
-            show(state);
+            showAnswer(state);
             // Its lights off: said, so that a sleeping rabbit does not look broken.
             if (asleep && state.asleep) notify(sleep.getAttribute('data-asleep-done'));
           })

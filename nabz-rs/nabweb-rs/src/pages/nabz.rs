@@ -390,9 +390,11 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
 
 /// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state,
 /// the positions of its ears and, from nabd-rs, the colours of its LEDs
-/// (`hardware.leds`). The drawing shows them only for a simulated rabbit;
-/// otherwise (a real rabbit, pynab's nabd, or a list nabweb cannot read) it
-/// shows the configured heartbeat while awake.
+/// (`hardware.leds`). Followed live (`LiveState`, `/nabz/live`), the drawing
+/// shows the LEDs of any rabbit of nabd-rs. From a single gestalt, only those
+/// of a simulated rabbit: a snapshot of a real one could freeze a frame of an
+/// animation, so the drawing shows the configured heartbeat while awake (as
+/// with pynab's nabd, or a list nabweb cannot read).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RabbitState {
     /// nabd answered.
@@ -409,8 +411,8 @@ pub struct RabbitState {
     pub ears: Option<[u8; 2]>,
     /// What the LEDs are asked to show, if nabd-rs tells it.
     pub leds: Option<Leds>,
-    /// nabd-rs runs on simulated hardware (`hardware.simulated`): the page
-    /// then follows the rabbit every second.
+    /// nabd-rs runs on simulated hardware (`hardware.simulated`): the
+    /// drawing shows its LEDs even from a single gestalt.
     pub simulated: bool,
 }
 
@@ -420,9 +422,25 @@ pub struct Led {
     /// `#rrggbb` in lowercase, `#000000` when off.
     pub color: String,
     /// nabd-rs makes the LED pulse toward this colour: from black to the
-    /// colour and back to black, 4 s per cycle (`false`: steady).
+    /// colour and back to black, `PULSE_PERIOD_MS` per cycle (`false`:
+    /// steady).
     pub pulse: bool,
+    /// Where a pulsing LED is in its cycle, in ms (the `visual` packets of
+    /// nabd-rs only): the drawing joins the same cycle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_ms: Option<u64>,
 }
+
+/// One cycle of a pulsing LED in nabd-rs (`PULSING_RATE` × 2 ×
+/// `PULSING_STEPS` in its leds.rs), and of its drawing (nabz.css: 2 s each
+/// way).
+const PULSE_PERIOD_MS: u64 = 4000;
+/// The positions of an ear: 0 (upright) to 16 (`MAX_POSITION` of nabd-rs).
+const EAR_POSITIONS: u8 = 17;
+/// A turn of the ears when nabd does not tell it: the simulator's 4 s.
+const DEFAULT_TURN_MS: u64 = 4000;
+/// The longest turn or move believed: longer is an error of nabd.
+const LONGEST_MOVE_MS: u64 = 60_000;
 
 /// The five LEDs by name; nabd-rs lists them in this order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -434,15 +452,39 @@ pub struct Leds {
     pub bottom: Led,
 }
 
-/// An LED in nabd-rs's gestalt: `{"color": "rrggbb", "pulse": false}`.
+impl Leds {
+    fn all(&self) -> [&Led; 5] {
+        [
+            &self.nose,
+            &self.left,
+            &self.center,
+            &self.right,
+            &self.bottom,
+        ]
+    }
+
+    /// Only the heartbeat, or nothing: the bottom LED off or pulsing, the
+    /// others off. Otherwise its lights move (a choreography, a radio…).
+    fn at_rest(&self) -> bool {
+        let off = |led: &Led| led.color == "#000000";
+        self.all()[..4].iter().all(|led| off(led)) && (off(&self.bottom) || self.bottom.pulse)
+    }
+}
+
+/// An LED in nabd-rs's gestalt or `visual` packet: `{"color": "rrggbb",
+/// "pulse": false}`, and `phase_ms` for a pulsing one in `visual`.
 fn led(shown: &Value) -> Option<Led> {
     let color = shown["color"].as_str()?;
     if color.len() != 6 || !color.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
+    let pulse = shown["pulse"].as_bool()?;
     Some(Led {
         color: format!("#{}", color.to_ascii_lowercase()),
-        pulse: shown["pulse"].as_bool()?,
+        pulse,
+        phase_ms: shown["phase_ms"]
+            .as_u64()
+            .filter(|phase| pulse && *phase < PULSE_PERIOD_MS),
     })
 }
 
@@ -469,6 +511,29 @@ fn ear_position(status: &Value) -> Option<u8> {
         .strip_suffix(')')?
         .parse()
         .ok()
+}
+
+/// The drawing, for screen readers: its state, its lights when the drawing
+/// shows them (`leds`), and the ears that do not answer. It changes only
+/// when one of them does, not at each frame of a dance.
+fn description(lang: Lang, asleep: bool, leds: Option<&Leds>, silent: [bool; 2]) -> String {
+    let state = if asleep {
+        "The rabbit: asleep, LEDs off."
+    } else if leds.is_some_and(|leds| !leds.at_rest()) {
+        "The rabbit: awake, its lights are moving."
+    } else {
+        "The rabbit: awake, heartbeat on."
+    };
+    let ears = match silent {
+        [true, true] => Some("Its ears do not respond."),
+        [true, false] => Some("Its left ear does not respond."),
+        [false, true] => Some("Its right ear does not respond."),
+        [false, false] => None,
+    };
+    match ears {
+        Some(ears) => format!("{} {}", lang.t(state), lang.t(ears)),
+        None => lang.t(state).to_owned(),
+    }
 }
 
 impl RabbitState {
@@ -504,20 +569,22 @@ impl RabbitState {
             _ => "Unknown state",
         };
         let asleep = state == "asleep";
-        let description = if asleep {
-            "The rabbit: asleep, LEDs off."
-        } else {
-            "The rabbit: awake, heartbeat on."
-        };
+        let leds = leds(&hardware["leds"]);
+        let simulated = hardware["simulated"] == true;
+        // An ear whose status is given but not a position (pynab's nabd and
+        // the `visual` packets give none: nothing said).
+        let silent = ["left_ear_status", "right_ear_status"]
+            .map(|status| !hardware[status].is_null() && ear_position(&hardware[status]).is_none());
+        let drawn = leds.as_ref().filter(|_| simulated);
         RabbitState {
             known: true,
             asleep,
             playing: state == "playing",
             label: lang.t(label).to_owned(),
-            description: lang.t(description).to_owned(),
+            description: description(lang, asleep, drawn, silent),
             ears,
-            leds: leds(&hardware["leds"]),
-            simulated: hardware["simulated"] == true,
+            leds,
+            simulated,
         }
     }
 }
@@ -537,61 +604,118 @@ pub async fn state(State(app): State<Arc<App>>) -> Response {
     json_ok(json!(rabbit_state(&app, lang).await))
 }
 
-/// Reuse gestalt validation and labels, extending only the stream with motion.
-fn live_state(lang: Lang, frame: Value) -> Value {
-    let mut state = json!(RabbitState::of(lang, Ok(frame.clone())));
-    state["live"] = json!(true);
-    if state["asleep"] == false {
-        state["description"] = json!(lang.t("The rabbit: awake."));
-    }
-    state["ears"] = json!([0, 1].map(|i| {
-        frame["hardware"]["ears"][i]["position"]
-            .as_u64()
-            .filter(|p| *p < 17)
-    }));
-    state["remaining_ms"] = json!([0, 1].map(|i| {
-        frame["hardware"]["ears"][i]["remaining_ms"]
-            .as_i64()
-            .unwrap_or_default()
-    }));
-    state["turn_ms"] = frame["hardware"]["turn_ms"].clone();
-    for (i, name) in ["nose", "left", "center", "right", "bottom"]
-        .iter()
-        .enumerate()
-    {
-        if let Some(led) = state["leds"][name].as_object_mut()
-            && let Some(phase) = frame["hardware"]["leds"][i]["phase_ms"]
-                .as_u64()
-                .filter(|p| *p < 4000)
-        {
-            led.insert("phase_ms".into(), json!(phase));
-        }
-    }
-    state
+/// How an ear moves, from a `visual` packet of nabd-rs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct EarMotion {
+    /// Where the ear stops (0 to 16): where it is, once `remaining_ms` is 0.
+    pub target: u8,
+    /// Time left before it stops, in ms; negative: it turns backward.
+    pub remaining_ms: i64,
 }
 
-/// GET: an authenticated stream. Closing the browser drops the connection
-/// to nabd too. A broken connection ends the stream so EventSource retries.
+/// What the Rabbit page streams (`/nabz/live`): the state as `/nabz/state`
+/// gives it, the moves of the ears and how long a turn takes. The drawing
+/// shows the LEDs of any rabbit here (they come from a stream, not from a
+/// snapshot).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveState {
+    #[serde(flatten)]
+    pub state: RabbitState,
+    /// Left and right; `None` when nabd-rs does not know (a broken ear, or
+    /// one turned by hand and not found again yet).
+    pub motion: [Option<EarMotion>; 2],
+    pub turn_ms: u64,
+}
+
+impl LiveState {
+    /// From a `visual` packet of nabd-rs (PROTOCOL.md, `watch`).
+    pub fn of(lang: Lang, frame: Value) -> LiveState {
+        let hardware = &frame["hardware"];
+        let motion = [0, 1].map(|index| {
+            let ear = &hardware["ears"][index];
+            Some(EarMotion {
+                target: ear["target"]
+                    .as_u64()
+                    .and_then(|target| u8::try_from(target).ok())
+                    .filter(|target| *target < EAR_POSITIONS)?,
+                remaining_ms: ear["remaining_ms"]
+                    .as_i64()
+                    .filter(|ms| ms.unsigned_abs() <= LONGEST_MOVE_MS)
+                    .unwrap_or_default(),
+            })
+        });
+        let turn_ms = hardware["turn_ms"]
+            .as_u64()
+            .filter(|ms| (1..=LONGEST_MOVE_MS).contains(ms))
+            .unwrap_or(DEFAULT_TURN_MS);
+        let mut state = RabbitState::of(lang, Ok(frame));
+        state.ears = motion[0].zip(motion[1]).map(|(l, r)| [l.target, r.target]);
+        state.description = description(
+            lang,
+            state.asleep,
+            state.leds.as_ref(),
+            motion.map(|ear| ear.is_none()),
+        );
+        LiveState {
+            state,
+            motion,
+            turn_ms,
+        }
+    }
+}
+
+/// Streams open at once, at most: each holds a connection to nabd and makes
+/// it compute the drawing (a Pi Zero W has one core). Beyond: 503, and the
+/// page shows the rabbit without following it.
+pub const LIVE_STREAMS: usize = 4;
+/// A stream ends after this: the browser opens another, its session checked
+/// again (a password changed since closes it).
+const LIVE_LIFETIME: Duration = Duration::from_secs(600);
+/// The browser waits this long before opening a stream again after a 503.
+const LIVE_RETRY_AFTER: &str = "30";
+
+/// GET: an authenticated stream of `LiveState` (Server-Sent Events), from a
+/// `watch` connection to nabd-rs. It ends when nabd closes it or is silent
+/// too long, after `LIVE_LIFETIME`, or when the server stops; closing the
+/// page closes the connection to nabd too. 503 when nabd does not know
+/// `watch` (pynab's nabd), or `LIVE_STREAMS` are already open.
 pub async fn live(State(app): State<Arc<App>>) -> Response {
+    let unavailable = |retry: Option<&'static str>| {
+        let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
+        if let Some(retry) = retry {
+            response
+                .headers_mut()
+                .insert("retry-after", axum::http::HeaderValue::from_static(retry));
+        }
+        response
+    };
+    let Ok(permit) = Arc::clone(&app.live_streams).try_acquire_owned() else {
+        tracing::debug!("live: {LIVE_STREAMS} streams already open");
+        return unavailable(Some(LIVE_RETRY_AFTER));
+    };
     let lang = page_lang(&app).await;
     let connection = match app.nabd.watch().await {
         Ok(connection) => connection,
-        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(error) => {
+            tracing::debug!(%error, "live: no watch from nabd");
+            return unavailable(None);
+        }
     };
+    let ends = tokio::time::Instant::now() + LIVE_LIFETIME;
+    let held = (permit, app.activity.begin());
     let frames = futures_util::stream::unfold(
-        (
-            Some(connection),
-            app.activity.begin(),
-            app.stopping.subscribe(),
-        ),
-        move |(connection, active, mut stopping)| async move {
-            let mut connection = connection?;
+        (connection, held, app.stopping.subscribe()),
+        move |(mut connection, held, mut stopping)| async move {
             let frame = tokio::select! {
-                _ = stopping.wait_for(|done| *done) => return None,
-                frame = connection.visual() => frame.ok()?,
+                _ = stopping.wait_for(|stopped| *stopped) => return None,
+                () = tokio::time::sleep_until(ends) => return None,
+                frame = connection.visual() => frame,
             };
-            let event = Event::default().json_data(live_state(lang, frame));
-            Some((event, (Some(connection), active, stopping)))
+            let frame = frame
+                .inspect_err(|error| tracing::debug!(%error, "live: nabd"))
+                .ok()?;
+            let event = Event::default().json_data(LiveState::of(lang, frame));
+            Some((event, (connection, held, stopping)))
         },
     );
     (
@@ -739,17 +863,109 @@ mod tests {
         assert_eq!(ear_position(&Value::Null), None);
     }
 
+    /// A `visual` packet of nabd-rs, as PROTOCOL.md gives it.
+    fn visual(state: &str, ears: Value, leds: Value) -> Value {
+        json!({"type": "visual", "state": state, "hardware": {
+            "simulated": false, "turn_ms": 4500, "ears": ears, "leds": leds,
+        }})
+    }
+
+    /// What a fake nabd-rs does once `watch` is answered.
+    #[derive(Clone, Copy)]
+    enum Watched {
+        /// Sends one `visual` packet, then closes the connection.
+        OnceThenClose,
+        /// Sends nothing more.
+        Silent,
+        /// Sends a `visual` packet, again every this often.
+        Every(Duration),
+    }
+
+    /// A fake nabd-rs for `watch`: answers it `ok`, then does as `watched`
+    /// says. Each connection closed by nabweb is reported on the channel.
+    async fn watching_nabd(
+        watched: Watched,
+    ) -> anyhow::Result<(String, tokio::sync::mpsc::UnboundedReceiver<()>)> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?.to_string();
+        let (closed, closings) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((connection, _)) = listener.accept().await {
+                let closed = closed.clone();
+                tokio::spawn(async move {
+                    let (reader, mut writer) = connection.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    let frame = format!(
+                        "{}\r\n",
+                        visual(
+                            "idle",
+                            json!([{"target": 3, "remaining_ms": 0}, null]),
+                            json!(null)
+                        )
+                    );
+                    let state = format!("{}\r\n", json!({"type": "state", "state": "idle"}));
+                    let _ = writer.write_all(state.as_bytes()).await;
+                    let Ok(Some(line)) = lines.next_line().await else {
+                        return;
+                    };
+                    let packet: Value = serde_json::from_str(&line).unwrap_or_default();
+                    let ok = json!({"type": "response", "status": "ok", "request_id": packet["request_id"]});
+                    let _ = writer.write_all(format!("{ok}\r\n").as_bytes()).await;
+                    let sending = async {
+                        match watched {
+                            Watched::OnceThenClose => {
+                                let _ = writer.write_all(frame.as_bytes()).await;
+                            }
+                            Watched::Silent => std::future::pending().await,
+                            Watched::Every(period) => loop {
+                                if writer.write_all(frame.as_bytes()).await.is_err() {
+                                    break;
+                                }
+                                tokio::time::sleep(period).await;
+                            },
+                        }
+                    };
+                    // Until nabweb closes its side (or it is closed here).
+                    tokio::select! {
+                        () = sending => {}
+                        _ = async { while let Ok(Some(_)) = lines.next_line().await {} } => {
+                            let _ = closed.send(());
+                        }
+                    }
+                });
+            }
+        });
+        Ok((address, closings))
+    }
+
+    /// The next event of a stream: its state, or None once it has ended.
+    async fn next_state(body: &mut axum::body::Body) -> anyhow::Result<Option<Value>> {
+        use http_body_util::BodyExt;
+        let Some(frame) = body.frame().await.transpose()? else {
+            return Ok(None);
+        };
+        let data = frame.into_data().unwrap_or_default();
+        let text = std::str::from_utf8(&data)?;
+        Ok(Some(serde_json::from_str(
+            text.trim().trim_start_matches("data:"),
+        )?))
+    }
+
     #[tokio::test]
     async fn live_view() -> anyhow::Result<()> {
-        use http_body_util::BodyExt;
         let (address, mut packets) = scripted_nabd("idle", |packet| {
             vec![
                 json!({"type":"response", "status":"ok", "request_id":packet["request_id"]}),
                 json!({"type":"state", "state":"playing"}),
-                json!({"type":"visual", "state":"playing", "hardware":{
-                    "ears":[{"position":14, "remaining_ms":-650}, null], "turn_ms":4500,
-                    "leds":vec![json!({"color":"123456","pulse":true,"phase_ms":1250});5]
-                }}),
+                visual(
+                    "playing",
+                    json!([{"target": 14, "remaining_ms": -650}, null]),
+                    Value::Array(vec![
+                        json!({"color":"123456","pulse":true,"phase_ms":1250});
+                        5
+                    ]),
+                ),
             ]
         })
         .await?;
@@ -758,25 +974,29 @@ mod tests {
         assert_eq!(response.headers()["x-accel-buffering"], "no");
         assert_eq!(packets.recv().await.unwrap_or_default()["type"], "watch");
         let mut body = response.into_body();
-        let data = body
-            .frame()
-            .await
-            .transpose()?
-            .and_then(|frame| frame.into_data().ok())
-            .unwrap_or_default();
-        let state: Value =
-            serde_json::from_str(std::str::from_utf8(&data)?.trim_start_matches("data:"))?;
+        let state = next_state(&mut body)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("no state"))?;
         assert_eq!(state["playing"], true);
-        assert_eq!(state["live"], true);
         assert_eq!(state["leds"]["right"]["phase_ms"], 1250);
         assert_eq!(state["leds"]["right"]["color"], "#123456");
-        assert_eq!(state["ears"], json!([14, null]));
-        assert_eq!(state["remaining_ms"], json!([-650, 0]));
+        assert_eq!(
+            state["motion"],
+            json!([{"target": 14, "remaining_ms": -650}, null])
+        );
+        // One ear unknown: no positions as /nabz/state gives them.
+        assert_eq!(state["ears"], Value::Null);
         assert_eq!(state["turn_ms"], 4500);
+        // In the language of the rabbit (French by default).
+        assert_eq!(
+            state["description"],
+            "Le lapin : éveillé, ses lumières s'animent. Son oreille droite ne répond pas."
+        );
+        // The server stops: the stream ends, so that the requests drain.
         test.app.stopping.send_replace(true);
         assert!(
-            tokio::time::timeout(Duration::from_secs(1), body.frame())
-                .await?
+            tokio::time::timeout(Duration::from_secs(1), next_state(&mut body))
+                .await??
                 .is_none()
         );
         Ok(())
@@ -789,11 +1009,213 @@ mod tests {
         })
         .await?;
         let test = TestApp::new(|settings| settings.nabd = address)?;
+        let response = test.get("/nabz/live").await?;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        // Not worth trying again soon: pynab's nabd will not learn `watch`.
+        assert!(response.headers().get("retry-after").is_none());
+        Ok(())
+    }
+
+    /// nabd closes the connection: the stream ends, and the request with
+    /// it (nabweb-rs may stop once idle).
+    #[tokio::test]
+    async fn live_ends_when_nabd_closes() -> anyhow::Result<()> {
+        let (address, _closings) = watching_nabd(Watched::OnceThenClose).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut body = test.get("/nabz/live").await?.into_body();
+        assert!(next_state(&mut body).await?.is_some());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), next_state(&mut body))
+                .await??
+                .is_none()
+        );
+        drop(body);
+        assert!(test.app.activity.idle_for().is_some());
+        Ok(())
+    }
+
+    /// nabd-rs sends a frame at least every 10 s: silent 15 s, it is gone.
+    #[tokio::test]
+    async fn live_times_out_without_liveness() -> anyhow::Result<()> {
+        let (address, _closings) = watching_nabd(Watched::Silent).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut body = test.get("/nabz/live").await?.into_body();
+        // The connection is open: only the clock of the test moves now.
+        tokio::time::pause();
+        let began = tokio::time::Instant::now();
+        assert!(next_state(&mut body).await?.is_none());
+        assert!(began.elapsed() >= Duration::from_secs(15));
+        Ok(())
+    }
+
+    /// A stream ends after LIVE_LIFETIME even while nabd keeps sending: the
+    /// browser opens another, and the session is checked again.
+    #[tokio::test]
+    async fn live_lifetime() -> anyhow::Result<()> {
+        let (address, mut closings) =
+            watching_nabd(Watched::Every(Duration::from_secs(10))).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut body = test.get("/nabz/live").await?.into_body();
+        tokio::time::pause();
+        let began = tokio::time::Instant::now();
+        let mut states = 0;
+        while next_state(&mut body).await?.is_some() {
+            states += 1;
+        }
+        // Counted from the opening of the stream, just before the clock was paused.
+        let lifetime = LIVE_LIFETIME - Duration::from_secs(1);
+        assert!(began.elapsed() >= lifetime, "{:?}", began.elapsed());
+        assert!(states >= 50, "{states} states");
+        drop(body);
+        assert_eq!(closings.recv().await, Some(()));
+        Ok(())
+    }
+
+    /// The page closed: the connection to nabd closes too, and nabweb-rs is
+    /// idle again.
+    #[tokio::test]
+    async fn live_client_drop_releases_nabd_connection() -> anyhow::Result<()> {
+        let (address, mut closings) =
+            watching_nabd(Watched::Every(Duration::from_secs(10))).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut body = test.get("/nabz/live").await?.into_body();
+        assert!(next_state(&mut body).await?.is_some());
+        assert_eq!(test.app.activity.idle_for(), None);
+        drop(body);
+        let closed = tokio::time::timeout(Duration::from_secs(5), closings.recv()).await?;
+        assert_eq!(closed, Some(()));
+        assert!(test.app.activity.idle_for().is_some());
+        Ok(())
+    }
+
+    /// LIVE_STREAMS at most; one closed frees its place.
+    #[tokio::test]
+    async fn live_streams_are_limited() -> anyhow::Result<()> {
+        let (address, _closings) = watching_nabd(Watched::Every(Duration::from_secs(10))).await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut open = Vec::new();
+        for _ in 0..LIVE_STREAMS {
+            let response = test.get("/nabz/live").await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            open.push(response);
+        }
+        let refused = test.get("/nabz/live").await?;
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(refused.headers()["retry-after"], LIVE_RETRY_AFTER);
+        drop(open.pop());
+        assert_eq!(test.get("/nabz/live").await?.status(), StatusCode::OK);
+        Ok(())
+    }
+
+    /// What `LiveState` keeps of a `visual` packet it cannot fully read.
+    #[test]
+    fn live_state_of_odd_packets() -> anyhow::Result<()> {
+        let pulsing = |phase: Value| json!({"color": "ff0000", "pulse": true, "phase_ms": phase});
+        let leds = Value::Array(vec![
+            json!({"color": "000000", "pulse": false}),
+            pulsing(json!(4000)),
+            pulsing(json!(-1)),
+            json!({"color": "00ff00", "pulse": false, "phase_ms": 100}),
+            pulsing(json!(3999)),
+        ]);
+        let ears =
+            json!([{"target": 17, "remaining_ms": 10}, {"target": 16, "remaining_ms": "soon"}]);
+        let mut frame = visual("idle", ears, leds);
+        frame["hardware"]["turn_ms"] = json!(0);
+        let live = serde_json::to_value(LiveState::of(Lang::English, frame))?;
         assert_eq!(
-            test.get("/nabz/live").await?.status(),
-            StatusCode::SERVICE_UNAVAILABLE
+            live["motion"],
+            json!([null, {"target": 16, "remaining_ms": 0}])
+        );
+        assert_eq!(live["turn_ms"], DEFAULT_TURN_MS);
+        // A phase out of the cycle, or of a steady LED: not given.
+        assert!(live["leds"]["left"].get("phase_ms").is_none());
+        assert!(live["leds"]["center"].get("phase_ms").is_none());
+        assert!(live["leds"]["right"].get("phase_ms").is_none());
+        assert_eq!(live["leds"]["bottom"]["phase_ms"], 3999);
+        // An unreadable list of LEDs stays null (the drawing keeps the heartbeat).
+        let unreadable = visual(
+            "idle",
+            json!([null, null]),
+            json!([{"color": "zzzzzz", "pulse": false}]),
+        );
+        let live = serde_json::to_value(LiveState::of(Lang::English, unreadable))?;
+        assert_eq!(live["leds"], Value::Null);
+        assert_eq!(live["motion"], json!([null, null]));
+        assert_eq!(
+            live["description"],
+            "The rabbit: awake, heartbeat on. Its ears do not respond."
         );
         Ok(())
+    }
+
+    /// The description for screen readers: the state, the lights while the
+    /// drawing shows them, the ears that do not answer.
+    #[test]
+    fn descriptions_of_the_drawing() {
+        let steady = |color: &str| json!({"color": color, "pulse": false});
+        let heartbeat = json!([
+            steady("000000"),
+            steady("000000"),
+            steady("000000"),
+            steady("000000"),
+            {"color": "ff00ff", "pulse": true},
+        ]);
+        let dancing = json!([
+            steady("ff0000"),
+            steady("000000"),
+            steady("000000"),
+            steady("000000"),
+            steady("000000"),
+        ]);
+        let ok = |position: u8| json!(format!("ok (position={position})"));
+        let of = |state: &str, simulated: bool, leds: &Value, left: Value| {
+            RabbitState::of(
+                Lang::French,
+                Ok(json!({"state": state, "hardware": {
+                    "simulated": simulated, "leds": leds,
+                    "left_ear_status": left, "right_ear_status": ok(0),
+                }})),
+            )
+            .description
+        };
+        assert_eq!(
+            of("idle", true, &heartbeat, ok(0)),
+            "Le lapin : éveillé, battement de cœur allumé."
+        );
+        assert_eq!(
+            of("idle", true, &dancing, ok(0)),
+            "Le lapin : éveillé, ses lumières s'animent."
+        );
+        // A real rabbit from a single gestalt: the drawing shows the heartbeat.
+        assert_eq!(
+            of("idle", false, &dancing, ok(0)),
+            "Le lapin : éveillé, battement de cœur allumé."
+        );
+        assert_eq!(
+            of("asleep", true, &dancing, json!("broken")),
+            "Le lapin : endormi, LED éteintes. Son oreille gauche ne répond pas."
+        );
+        // pynab's nabd gives no status of the ears: nothing said of them.
+        let pynab = RabbitState::of(Lang::English, Ok(json!({"state": "idle", "hardware": {}})));
+        assert_eq!(pynab.description, "The rabbit: awake, heartbeat on.");
+        let live = |left: Value, right: Value| {
+            LiveState::of(
+                Lang::French,
+                visual("idle", json!([left, right]), heartbeat.clone()),
+            )
+            .state
+            .description
+        };
+        let at = json!({"target": 0, "remaining_ms": 0});
+        assert_eq!(
+            live(at.clone(), Value::Null),
+            "Le lapin : éveillé, battement de cœur allumé. Son oreille droite ne répond pas."
+        );
+        assert_eq!(
+            live(at.clone(), at),
+            "Le lapin : éveillé, battement de cœur allumé."
+        );
     }
 
     #[test]
@@ -864,6 +1286,7 @@ mod tests {
         let led = |color: &str, pulse| Led {
             color: color.to_owned(),
             pulse,
+            phase_ms: None,
         };
         assert_eq!(
             leds,

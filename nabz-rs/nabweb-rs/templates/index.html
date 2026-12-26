@@ -8,11 +8,14 @@
     <p class="note">{{ page.lang.t("What it does right now, its hours and its voice.") }}</p>
   </div>
 
-  <div class="status-panel" id="rabbit-status" data-unavailable="{{ page.lang.t("The rabbit: its state is unknown.") }}" data-state="{{ state_json }}" style="--heartbeat: {{ heartbeat }}">
+  <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}" style="--heartbeat: {{ heartbeat }}">
     {% let rabbit_label = state.description.as_str() %}
     {% include "rabbit.html" %}
     <div class="status-lines">
       <div class="status-title" tabindex="-1" data-state-title><span class="light{% if !state.known %} unknown{% else if state.asleep %} asleep{% endif %}" aria-hidden="true"></span><span data-state-label>{{ state.label }}</span></div>
+      {#- Shown by nabz.js while the live drawing is cut off and tried again; the last drawing
+          stays. #}
+      <p class="note" data-connection-lost hidden>{{ page.lang.t("Connection to the rabbit lost: trying again…") }}</p>
       <dl class="measures">
         <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
         <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>
