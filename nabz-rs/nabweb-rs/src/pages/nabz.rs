@@ -513,10 +513,23 @@ fn ear_position(status: &Value) -> Option<u8> {
         .ok()
 }
 
+/// What the description says of an ear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EarNews {
+    /// Nothing: its position is known, or nabd says nothing of it (pynab's
+    /// nabd).
+    Fine,
+    /// Its status in the gestalt is not a position: it does not respond.
+    Silent,
+    /// Followed live, nabd-rs does not know where it is (turned by hand and
+    /// not found again yet, just after the start, or broken).
+    Unknown,
+}
+
 /// The drawing, for screen readers: its state, its lights when the drawing
-/// shows them (`leds`), and the ears that do not answer. It changes only
-/// when one of them does, not at each frame of a dance.
-fn description(lang: Lang, asleep: bool, leds: Option<&Leds>, silent: [bool; 2]) -> String {
+/// shows them (`leds`), and the ears it cannot place. It changes only when
+/// one of them does, not at each frame of a dance.
+fn description(lang: Lang, asleep: bool, leds: Option<&Leds>, ears: [EarNews; 2]) -> String {
     let state = if asleep {
         "The rabbit: asleep, LEDs off."
     } else if leds.is_some_and(|leds| !leds.at_rest()) {
@@ -524,16 +537,33 @@ fn description(lang: Lang, asleep: bool, leds: Option<&Leds>, silent: [bool; 2])
     } else {
         "The rabbit: awake, heartbeat on."
     };
-    let ears = match silent {
-        [true, true] => Some("Its ears do not respond."),
-        [true, false] => Some("Its left ear does not respond."),
-        [false, true] => Some("Its right ear does not respond."),
-        [false, false] => None,
-    };
-    match ears {
-        Some(ears) => format!("{} {}", lang.t(state), lang.t(ears)),
-        None => lang.t(state).to_owned(),
-    }
+    let said =
+        |news: EarNews, both: &'static str, left: &'static str, right: &'static str| match ears
+            .map(|ear| ear == news)
+        {
+            [true, true] => Some(both),
+            [true, false] => Some(left),
+            [false, true] => Some(right),
+            [false, false] => None,
+        };
+    let silent = said(
+        EarNews::Silent,
+        "Its ears do not respond.",
+        "Its left ear does not respond.",
+        "Its right ear does not respond.",
+    );
+    let unknown = said(
+        EarNews::Unknown,
+        "The position of its ears is not known.",
+        "The position of its left ear is not known.",
+        "The position of its right ear is not known.",
+    );
+    [Some(state), silent, unknown]
+        .into_iter()
+        .flatten()
+        .map(|sentence| lang.t(sentence))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl RabbitState {
@@ -573,8 +603,13 @@ impl RabbitState {
         let simulated = hardware["simulated"] == true;
         // An ear whose status is given but not a position (pynab's nabd and
         // the `visual` packets give none: nothing said).
-        let silent = ["left_ear_status", "right_ear_status"]
-            .map(|status| !hardware[status].is_null() && ear_position(&hardware[status]).is_none());
+        let silent = ["left_ear_status", "right_ear_status"].map(|status| {
+            if !hardware[status].is_null() && ear_position(&hardware[status]).is_none() {
+                EarNews::Silent
+            } else {
+                EarNews::Fine
+            }
+        });
         let drawn = leds.as_ref().filter(|_| simulated);
         RabbitState {
             known: true,
@@ -654,7 +689,10 @@ impl LiveState {
             lang,
             state.asleep,
             state.leds.as_ref(),
-            motion.map(|ear| ear.is_none()),
+            motion.map(|ear| match ear {
+                Some(_) => EarNews::Fine,
+                None => EarNews::Unknown,
+            }),
         );
         LiveState {
             state,
@@ -671,8 +709,6 @@ pub const LIVE_STREAMS: usize = 4;
 /// A stream ends after this: the browser opens another, its session checked
 /// again (a password changed since closes it).
 const LIVE_LIFETIME: Duration = Duration::from_secs(600);
-/// The browser waits this long before opening a stream again after a 503.
-const LIVE_RETRY_AFTER: &str = "30";
 
 /// GET: an authenticated stream of `LiveState` (Server-Sent Events), from a
 /// `watch` connection to nabd-rs. It ends when nabd closes it or is silent
@@ -680,25 +716,16 @@ const LIVE_RETRY_AFTER: &str = "30";
 /// page closes the connection to nabd too. 503 when nabd does not know
 /// `watch` (pynab's nabd), or `LIVE_STREAMS` are already open.
 pub async fn live(State(app): State<Arc<App>>) -> Response {
-    let unavailable = |retry: Option<&'static str>| {
-        let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
-        if let Some(retry) = retry {
-            response
-                .headers_mut()
-                .insert("retry-after", axum::http::HeaderValue::from_static(retry));
-        }
-        response
-    };
     let Ok(permit) = Arc::clone(&app.live_streams).try_acquire_owned() else {
         tracing::debug!("live: {LIVE_STREAMS} streams already open");
-        return unavailable(Some(LIVE_RETRY_AFTER));
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let lang = page_lang(&app).await;
     let connection = match app.nabd.watch().await {
         Ok(connection) => connection,
         Err(error) => {
             tracing::debug!(%error, "live: no watch from nabd");
-            return unavailable(None);
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
     let ends = tokio::time::Instant::now() + LIVE_LIFETIME;
@@ -990,7 +1017,7 @@ mod tests {
         // In the language of the rabbit (French by default).
         assert_eq!(
             state["description"],
-            "Le lapin : éveillé, ses lumières s'animent. Son oreille droite ne répond pas."
+            "Le lapin : éveillé, ses lumières s'animent. La position de son oreille droite n'est pas connue."
         );
         // The server stops: the stream ends, so that the requests drain.
         test.app.stopping.send_replace(true);
@@ -1011,8 +1038,6 @@ mod tests {
         let test = TestApp::new(|settings| settings.nabd = address)?;
         let response = test.get("/nabz/live").await?;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        // Not worth trying again soon: pynab's nabd will not learn `watch`.
-        assert!(response.headers().get("retry-after").is_none());
         Ok(())
     }
 
@@ -1101,7 +1126,6 @@ mod tests {
         }
         let refused = test.get("/nabz/live").await?;
         assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(refused.headers()["retry-after"], LIVE_RETRY_AFTER);
         drop(open.pop());
         assert_eq!(test.get("/nabz/live").await?.status(), StatusCode::OK);
         Ok(())
@@ -1144,13 +1168,13 @@ mod tests {
         assert_eq!(live["motion"], json!([null, null]));
         assert_eq!(
             live["description"],
-            "The rabbit: awake, heartbeat on. Its ears do not respond."
+            "The rabbit: awake, heartbeat on. The position of its ears is not known."
         );
         Ok(())
     }
 
     /// The description for screen readers: the state, the lights while the
-    /// drawing shows them, the ears that do not answer.
+    /// drawing shows them, the ears it cannot place.
     #[test]
     fn descriptions_of_the_drawing() {
         let steady = |color: &str| json!({"color": color, "pulse": false});
@@ -1208,9 +1232,15 @@ mod tests {
             .description
         };
         let at = json!({"target": 0, "remaining_ms": 0});
+        // Followed live, an ear nabd-rs cannot place is not said to be broken:
+        // it may just have been turned by hand.
         assert_eq!(
             live(at.clone(), Value::Null),
-            "Le lapin : éveillé, battement de cœur allumé. Son oreille droite ne répond pas."
+            "Le lapin : éveillé, battement de cœur allumé. La position de son oreille droite n'est pas connue."
+        );
+        assert_eq!(
+            live(Value::Null, Value::Null),
+            "Le lapin : éveillé, battement de cœur allumé. La position de ses oreilles n'est pas connue."
         );
         assert_eq!(
             live(at.clone(), at),

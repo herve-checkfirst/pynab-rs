@@ -460,7 +460,9 @@ type Frame = (
 /// The task of the frames: every [`WATCH_SAMPLE`] while a connection
 /// watches, the frame when it changed, or every [`WATCH_LIVENESS`]; at
 /// once when a connection starts watching. Asleep, without a timer, while
-/// no connection watches; ends with the daemon.
+/// no connection watches. Once the daemon is gone, it ends when it next
+/// wakes (a tick, or a connection that joins), and marks itself stopped
+/// (`started`) so that a later watch starts another.
 async fn produce_visual(nabd: Weak<Nabd>, visual: Arc<Visual>) {
     let mut tick = tokio::time::interval(WATCH_SAMPLE);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -471,6 +473,7 @@ async fn produce_visual(nabd: Weak<Nabd>, visual: Arc<Visual>) {
             () = visual.joined.notified() => true,
         };
         let Some(nabd) = nabd.upgrade() else {
+            visual.started.store(false, Ordering::SeqCst);
             return;
         };
         if visual.frames.receiver_count() == 0 {
@@ -2143,8 +2146,9 @@ impl Nabd {
         Ok(frames)
     }
 
-    /// Sends its frames to a watching connection; ends only with the
-    /// daemon (the task of the frames gone).
+    /// Sends its frames to a watching connection, for as long as it lives
+    /// (this future is dropped with the connection), or until the sender of
+    /// the frames is gone (it lives in `Visual`, with the daemon).
     async fn send_frames(&self, connection: ConnectionId, mut frames: watch::Receiver<Arc<str>>) {
         while frames.changed().await.is_ok() {
             let line = frames.borrow_and_update().to_string();

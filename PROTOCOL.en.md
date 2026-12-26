@@ -681,7 +681,8 @@ The connection watches the rabbit until it closes. Responses:
 A second `watch` on the same connection answers `ok` and changes nothing. A watching connection
 only watches: any other packet on it gets a `"MalformedPacket"` error ("This connection watches:
 only watch packets"), and the watching goes on; commands need another connection. Like every
-connection, it also receives the `state` packets, and the events it asked for before watching. It does not count in the `"connections"` of `gestalt`. An older nabd (nabd-rs before 1.11,
+connection, it also receives the `state` packets, and the events it asked for before watching.
+It does not count in the `"connections"` of `gestalt`. An older nabd (nabd-rs before 1.11,
 pynab's nabd) does not know `watch`: it answers an error (`"MalformedPacket"`, "Packet of unknown
 type", for nabd-rs) and sends no `visual`.
 

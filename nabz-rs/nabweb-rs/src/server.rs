@@ -144,4 +144,26 @@ mod tests {
         assert!(running.is_err());
         Ok(())
     }
+
+    /// A request that never ends (a client that no longer reads) holds the
+    /// stop SHUTDOWN_GRACE at most, and nothing before the stop.
+    #[tokio::test(start_paused = true)]
+    async fn stop_waits_the_grace_at_most() -> Result<()> {
+        let test = TestApp::new(|_| {})?;
+        let grace = grace_over(Arc::clone(&test.app));
+        tokio::pin!(grace);
+        let never = || std::future::pending::<std::io::Result<()>>();
+        let serving = tokio::time::timeout(Duration::from_secs(3600), bounded(never(), &mut grace));
+        assert!(serving.await.is_err(), "ended before the stop");
+        test.app.stopping.send_replace(true);
+        let began = tokio::time::Instant::now();
+        bounded(never(), &mut grace).await?;
+        let waited = began.elapsed();
+        assert!(waited >= SHUTDOWN_GRACE, "{waited:?}");
+        assert!(
+            waited < SHUTDOWN_GRACE + Duration::from_secs(1),
+            "{waited:?}"
+        );
+        Ok(())
+    }
 }

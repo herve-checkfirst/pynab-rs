@@ -1527,6 +1527,15 @@ msgstr "Son oreille gauche ne répond pas."
 msgid "Its right ear does not respond."
 msgstr "Son oreille droite ne répond pas."
 
+msgid "The position of its ears is not known."
+msgstr "La position de ses oreilles n'est pas connue."
+
+msgid "The position of its left ear is not known."
+msgstr "La position de son oreille gauche n'est pas connue."
+
+msgid "The position of its right ear is not known."
+msgstr "La position de son oreille droite n'est pas connue."
+
 msgid "Connection to the rabbit lost: trying again…"
 msgstr "Connexion au lapin perdue : nouvelle tentative…"
 

@@ -14,8 +14,8 @@
     <div class="status-lines">
       <div class="status-title" tabindex="-1" data-state-title><span class="light{% if !state.known %} unknown{% else if state.asleep %} asleep{% endif %}" aria-hidden="true"></span><span data-state-label>{{ state.label }}</span></div>
       {#- Shown by nabz.js while the live drawing is cut off and tried again; the last drawing
-          stays. #}
-      <p class="note" data-connection-lost hidden>{{ page.lang.t("Connection to the rabbit lost: trying again…") }}</p>
+          stays. Its text never changes: screen readers say it once, when it shows. #}
+      <p class="note" role="status" data-connection-lost hidden>{{ page.lang.t("Connection to the rabbit lost: trying again…") }}</p>
       <dl class="measures">
         <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
         <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>

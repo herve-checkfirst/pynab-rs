@@ -1095,11 +1095,12 @@
     });
   }
 
-  // The state, as the server renders it at first (index.html), and the drawing. A button that
-  // hides with the focus on it (Stop once the rabbit no longer plays) gives it to the state,
-  // which says what the rabbit does now.
-  function showRabbitState(panel, state, live) {
-    drawRabbit(panel, state, live);
+  // The state, as the server renders it at first (index.html), and the drawing (kept as it is
+  // with keepDrawing: the last live one, while the stream is cut off). A button that hides with
+  // the focus on it (Stop once the rabbit no longer plays) gives it to the state, which says
+  // what the rabbit does now.
+  function showRabbitState(panel, state, live, keepDrawing) {
+    if (!keepDrawing) drawRabbit(panel, state, live);
     var light = panel.querySelector('.light');
     light.classList.toggle('asleep', state.asleep);
     light.classList.toggle('unknown', !state.known);
@@ -1121,21 +1122,26 @@
 
   // While the page is visible, the drawing follows the rabbit through /nabz/live: nabd-rs sends
   // its LEDs and the moves of its ears as they change.
-  // - A stream that worked and ends (the server ends each one after 10 min; nabweb or nabd
-  //   restarts) is opened again at once, then after RETRY_TIME, doubled up to RETRY_LONGEST.
-  //   Meanwhile the last drawing stays, with a note ([data-connection-lost]); the state asked
-  //   once says whether nabd still answers.
+  // - A stream that lived STEADY_TIME at least and ends (the server ends each one after
+  //   10 min; nabweb or nabd restarts) is opened again at once. Otherwise (it fails, or gives a
+  //   state and falls at once) it is opened again after RETRY_TIME, doubled up to
+  //   RETRY_LONGEST. From the first failure of such a series, the last drawing stays, with a
+  //   note ([data-connection-lost], said once by screen readers); the state is asked once,
+  //   for the label and the buttons only.
   // - A stream refused from the start (pynab's nabd, or LIVE_STREAMS pages already following)
-  //   is asked again only when the page is shown again: the rabbit is shown without being
-  //   followed. A state asked to nabd costs it a connection and, on a real rabbit, a reading
-  //   of the ears: it is asked when the page is shown again and after Stop, Go to sleep and
-  //   Wake up, never in a loop; until nabd has answered once (it may still be starting, under
-  //   Docker or qemu), every WAIT_TIME, and its first answer opens the stream.
+  //   is tried once more after RETRY_TIME if nabd answered (a stream refused in passing: nabd
+  //   restarting, nginx), then only when the page is shown again: the rabbit is shown without
+  //   being followed. A state asked to nabd costs it a connection and, on a real rabbit, a
+  //   reading of the ears: it is asked when the page is shown again and after Stop, Go to
+  //   sleep and Wake up, never in a loop; until nabd has answered once (it may still be
+  //   starting, under Docker or qemu), every WAIT_TIME, and its first answer opens the
+  //   stream.
   // Only visibilitychange: browsers send it when the page is hidden (another tab, a locked
   // phone, and before pagehide when leaving) and shown again (back from the cache too).
   var WAIT_TIME = 5000;
   var RETRY_TIME = 1000;
   var RETRY_LONGEST = 30000;
+  var STEADY_TIME = 5000;
   function setUpRabbitPanel() {
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
@@ -1144,8 +1150,14 @@
     // States received on the stream open now, and on any since the page was loaded.
     var streaming = false;
     var everStreamed = false;
+    // When the stream open now gave its first state.
+    var streamingSince = 0;
     var retryDelay = RETRY_TIME;
     var retryTimer;
+    // Failed openings since the stream last lived STEADY_TIME; the try left for a stream
+    // refused from the start.
+    var failures = 0;
+    var spareTry = true;
     var answered = false;
     var waitTimer;
     var asking = false;
@@ -1175,10 +1187,10 @@
         } catch (error) {
           return; /* wait for a valid one */
         }
+        if (!streaming) streamingSince = performance.now();
         streaming = true;
         everStreamed = true;
         answered = true;
-        retryDelay = RETRY_TIME;
         clearTimeout(waitTimer);
         if (lost) lost.hidden = true;
         shownStates += 1;
@@ -1186,23 +1198,34 @@
       };
       current.onerror = function () {
         if (stream !== current) return;
-        var worked = streaming;
+        var lived = streaming && performance.now() - streamingSince >= STEADY_TIME;
         closeStream();
-        if (worked) {
+        if (lived) {
+          failures = 0;
+          retryDelay = RETRY_TIME;
           openStream();
-        } else if (everStreamed) {
-          if (lost) lost.hidden = false;
-          refresh();
-          retryTimer = setTimeout(openStream, retryDelay);
-          retryDelay = Math.min(retryDelay * 2, RETRY_LONGEST);
+          return;
         }
+        if (everStreamed) {
+          failures += 1;
+          if (failures === 1) {
+            if (lost) lost.hidden = false;
+            refresh();
+          }
+        } else if (spareTry && answered) {
+          spareTry = false;
+        } else {
+          return; /* refused from the start: not followed */
+        }
+        retryTimer = setTimeout(openStream, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, RETRY_LONGEST);
       };
     }
     // A state from a request: the stream, when it runs, is newer.
     function showAnswer(state) {
       if (streaming) return;
       shownStates += 1;
-      showRabbitState(panel, state, false);
+      showRabbitState(panel, state, false, !!lost && !lost.hidden);
       if (state.known && !answered) {
         answered = true;
         openStream();
@@ -1238,6 +1261,7 @@
         clearTimeout(waitTimer);
       } else {
         retryDelay = RETRY_TIME;
+        failures = 0;
         openStream();
         refresh();
       }

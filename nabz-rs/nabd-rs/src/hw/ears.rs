@@ -44,7 +44,9 @@ struct Inner {
 /// What is known of an ear of the driver.
 #[derive(Clone, Copy, Default)]
 struct EarState {
-    /// The driver's last answer (None: unknown, or the ear moved by hand).
+    /// The driver's last answer (None: no answer yet, 0xFF, or the ear
+    /// broken). An ear moved by hand keeps it until the next answer: only
+    /// `motion` is forgotten.
     position: Option<u8>,
     /// The estimated move, for the observers only (`watch` packet): never
     /// fed back to the driver. None while the position is unknown.
