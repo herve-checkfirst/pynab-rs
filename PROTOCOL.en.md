@@ -457,6 +457,28 @@ colour (from black to the colour and back to black, in 4 s), `false` if it shows
 It is the colour requested, not the one shown at a given moment of the pulse; an `info`
 animation, though, changes the colours at each of its steps.
 
+### Watching the rabbit
+
+A service sends `{"type":"watch","request_id":"w"}` once on a dedicated connection to
+nabd-rs. After the usual `ok` response it receives a `visual` packet immediately, on changes
+(sampled every 50 ms), and at least every 10 s. Close the connection to stop. Observation
+does not take control of the rabbit or change which services receive events.
+
+```json
+{"type":"visual","state":"idle","hardware":{
+  "turn_ms":4500,"ears":[{"position":3,"remaining_ms":-400},null],
+  "leds":[{"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"8000ff","pulse":true,"phase_ms":1250}]}}
+```
+
+The ears are left then right. Each gives its destination (0 to 16) and estimated time left
+in milliseconds (negative for backward, zero at rest), or `null` while unknown or broken.
+Movement is estimated from accepted motor commands and corrected by the driver's position
+reports. `turn_ms` gives the estimated duration of one revolution in milliseconds.
+LEDs follow the order and format of `gestalt`. A pulsing LED also gives the elapsed
+milliseconds in its four-second cycle (`phase_ms`).
+
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 
 Specific to nabd-rs: checking and tuning the microphone, for the "Microphone" page of nabweb-rs

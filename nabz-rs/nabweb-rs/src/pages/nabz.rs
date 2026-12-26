@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::Response;
-use serde::Serialize;
+use axum::response::sse::Event;
+use axum::response::{IntoResponse, Response, Sse};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::app::{App, AppError, json_error, json_ok, page_lang};
@@ -387,9 +388,16 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
     Ok(json_ok(json!({ "sound": sound })))
 }
 
-/// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state
-/// and the positions of its ears (nabd does not tell the colours of the
-/// LEDs: the drawing shows the configured heartbeat while awake).
+/// In strip order: nose, left, center, right, bottom.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Light {
+    color: String,
+    pulse: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase_ms: Option<u16>,
+}
+
+/// The initial drawing, action responses and live updates use the same state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RabbitState {
     /// nabd answered.
@@ -403,7 +411,11 @@ pub struct RabbitState {
     pub description: String,
     /// Positions of the left and right ears (0 upright, 17 per turn), if
     /// nabd knows them.
-    pub ears: Option<[u8; 2]>,
+    pub ears: [Option<u8>; 2],
+    pub leds: Option<[Light; 5]>,
+    /// Signed time left on each motor, negative for backward.
+    pub remaining_ms: [i64; 2],
+    pub turn_ms: Option<u64>,
 }
 
 /// The position of an ear in nabd's status: `ok (position=6)`.
@@ -414,6 +426,7 @@ fn ear_position(status: &Value) -> Option<u8> {
         .strip_suffix(')')?
         .parse()
         .ok()
+        .filter(|position| *position < 17)
 }
 
 impl RabbitState {
@@ -429,15 +442,26 @@ impl RabbitState {
                     playing: false,
                     label: lang.t(label).to_owned(),
                     description: lang.t("The rabbit: its state is unknown.").to_owned(),
-                    ears: None,
+                    ears: [None; 2],
+                    leds: None,
+                    remaining_ms: [0; 2],
+                    turn_ms: None,
                 };
             }
         };
         let state = gestalt["state"].as_str().unwrap_or_default();
         let hardware = &gestalt["hardware"];
-        let ears = ear_position(&hardware["left_ear_status"])
-            .zip(ear_position(&hardware["right_ear_status"]))
-            .map(|(left, right)| [left, right]);
+        let mut ears =
+            ["left_ear_status", "right_ear_status"].map(|key| ear_position(&hardware[key]));
+        let mut remaining_ms = [0; 2];
+        for (index, ear) in ears.iter_mut().enumerate() {
+            let motion = &hardware["ears"][index];
+            if let Some(position) = motion["position"].as_u64().filter(|&p| p < 17) {
+                *ear = u8::try_from(position).ok();
+                remaining_ms[index] = motion["remaining_ms"].as_i64().unwrap_or_default();
+            }
+        }
+        let leds = serde_json::from_value(hardware["leds"].clone()).ok();
         let label = match state {
             "idle" => "Awake",
             "asleep" => "Asleep",
@@ -450,7 +474,7 @@ impl RabbitState {
         let description = if asleep {
             "The rabbit: asleep, LEDs off."
         } else {
-            "The rabbit: awake, heartbeat on."
+            "The rabbit: awake."
         };
         RabbitState {
             known: true,
@@ -459,6 +483,9 @@ impl RabbitState {
             label: lang.t(label).to_owned(),
             description: lang.t(description).to_owned(),
             ears,
+            leds,
+            remaining_ms,
+            turn_ms: hardware["turn_ms"].as_u64(),
         }
     }
 }
@@ -476,6 +503,34 @@ pub async fn rabbit_state(app: &App, lang: Lang) -> RabbitState {
 pub async fn state(State(app): State<Arc<App>>) -> Response {
     let lang = page_lang(&app).await;
     json_ok(json!(rabbit_state(&app, lang).await))
+}
+
+/// GET: an authenticated stream. Closing the browser drops the connection
+/// to nabd too. A broken connection ends the stream so EventSource retries.
+pub async fn live(State(app): State<Arc<App>>) -> Response {
+    let lang = page_lang(&app).await;
+    let connection = app.nabd.watch().await;
+    let frames = futures_util::stream::unfold(
+        (
+            connection.ok(),
+            app.activity.begin(),
+            app.stopping.subscribe(),
+        ),
+        move |(connection, active, mut stopping)| async move {
+            let mut connection = connection?;
+            let frame = tokio::select! {
+                _ = stopping.wait_for(|done| *done) => return None,
+                frame = connection.visual() => frame.ok()?,
+            };
+            let event = Event::default().json_data(RabbitState::of(lang, Ok(frame)));
+            Some((event, (Some(connection), active, stopping)))
+        },
+    );
+    (
+        [("x-accel-buffering", "no"), ("cache-control", "no-store")],
+        Sse::new(frames),
+    )
+        .into_response()
 }
 
 /// POST `{"asleep": true|false}`: sleep or wake up now, whatever the
@@ -617,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn states_of_the_rabbit() {
+    fn states_of_the_rabbit() -> anyhow::Result<()> {
         let gestalt = |state: &str, left: &str, right: &str| {
             Ok(json!({
                 "state": state,
@@ -630,12 +685,18 @@ mod tests {
         );
         assert!(awake.known && !awake.asleep);
         assert_eq!(awake.label, "Awake");
-        assert_eq!(awake.ears, Some([3, 5]));
+        assert_eq!(awake.ears, [Some(3), Some(5)]);
+        assert_eq!(awake.leds, None);
         let asleep = RabbitState::of(Lang::French, gestalt("asleep", "broken", "ok (position=5)"));
         assert!(asleep.known && asleep.asleep);
         assert_eq!(asleep.label, "Endormi");
-        // One ear unknown: no position drawn.
-        assert_eq!(asleep.ears, None);
+        assert_eq!(asleep.ears, [None, Some(5)]);
+        let mut partial = gestalt("idle", "ok (position=3)", "broken")?;
+        let lights = vec![json!({"color": "1200ff", "pulse": true}); 5];
+        partial["hardware"]["leds"] = json!(lights);
+        let partial = RabbitState::of(Lang::English, Ok(partial));
+        assert_eq!(partial.ears, [Some(3), None]);
+        assert_eq!(json!(partial.leds), json!(lights));
         let playing = RabbitState::of(Lang::English, gestalt("playing", "", ""));
         assert!(playing.known && playing.playing && !playing.asleep);
         assert!(!awake.playing && !asleep.playing);
@@ -650,6 +711,48 @@ mod tests {
             "{}",
             gone.label
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn live_view() -> anyhow::Result<()> {
+        use http_body_util::BodyExt;
+        let (address, mut packets) = scripted_nabd("idle", |packet| {
+            vec![
+                json!({"type":"response", "status":"ok", "request_id":packet["request_id"]}),
+                json!({"type":"state", "state":"playing"}),
+                json!({"type":"visual", "state":"playing", "hardware":{
+                    "ears":[{"position":14, "remaining_ms":-650}, null], "turn_ms":4500,
+                    "leds":vec![json!({"color":"123456","pulse":false});5]
+                }}),
+            ]
+        })
+        .await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let response = test.get("/nabz/live").await?;
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+        assert_eq!(packets.recv().await.unwrap_or_default()["type"], "watch");
+        let mut body = response.into_body();
+        let data = body
+            .frame()
+            .await
+            .transpose()?
+            .and_then(|frame| frame.into_data().ok())
+            .unwrap_or_default();
+        let state: Value =
+            serde_json::from_str(std::str::from_utf8(&data)?.trim_start_matches("data:"))?;
+        assert_eq!(state["playing"], true);
+        assert_eq!(state["leds"][3]["color"], "123456");
+        assert_eq!(state["ears"], json!([14, null]));
+        assert_eq!(state["remaining_ms"], json!([-650, 0]));
+        assert_eq!(state["turn_ms"], 4500);
+        test.app.stopping.send_replace(true);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), body.frame())
+                .await?
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]

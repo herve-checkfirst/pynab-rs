@@ -963,7 +963,7 @@
   // 20 equal sectors: the gap between 13 and 14 spans four sectors.
   // The sprite has six views per sector, laid out in 12 columns.
   var earTurns = new WeakMap();
-  function drawEar(ear, position, backward, animate) {
+  function drawEar(ear, position, backward, animate, remaining, turnMs) {
     if (!ear) return;
     var target = (position + (position >= 14 ? 3 : 0)) * 6;
     var previous = earTurns.get(ear);
@@ -983,13 +983,19 @@
     // A new command can arrive between paints, before the ear reaches its target.
     var start = previous ? previous.at(began) : 0;
     var direction = backward ? -1 : 1;
+    var framesPerMs = 120 / (turnMs || 4000);
     var distance = (120 + direction * (target - start)) % 120;
-    if (!animate || Math.round(start) % 120 === target ||
+    if (remaining != null) {
+      // The daemon timed the move. Join it even mid-turn or on a full revolution.
+      distance = Math.abs(remaining) * framesPerMs;
+      start = (target - direction * (distance % 120) + 120) % 120;
+    }
+    if (!animate || (remaining == null && Math.round(start) % 120 === target) ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       distance = 0;
     }
     function at(now) {
-      var offset = Math.max(0, now - began) * 120 / 4000;
+      var offset = Math.max(0, now - began) * framesPerMs;
       if (offset >= distance) return target;
       return (start + direction * offset + 120) % 120;
     }
@@ -998,21 +1004,34 @@
     function advance(now) {
       var angle = at(now);
       show(angle);
-      if (angle !== target) turn.animation = requestAnimationFrame(advance);
+      if ((now - began) * framesPerMs < distance) turn.animation = requestAnimationFrame(advance);
     }
     advance(began);
   }
 
-  // A snapshot from nabd. When either encoder is unavailable, use the
-  // normal rest pose or nabd's sleep position.
+  // An unavailable encoder must not hide the other ear.
   function drawRabbit(panel, state) {
     var drawing = panel.querySelector('svg.rabbit');
-    drawing.classList.toggle('awake', state.known && !state.asleep);
+    ['nose', 'left', 'center', 'right', 'bottom'].forEach(function (name, index) {
+      var shape = drawing.querySelector('[data-led="' + name + '"]');
+      var led = state.leds && state.leds[index];
+      var fallback = !state.leds && state.known && !state.asleep && name === 'bottom';
+      var lit = led && /^[0-9a-f]{6}$/.test(led.color) && led.color !== '000000';
+      shape.style.fill = lit ? '#' + led.color : (fallback ? 'var(--heartbeat)' : '');
+      shape.classList.toggle('pulsing', Boolean(fallback || (lit && led.pulse)));
+      if (lit && led.phase_ms != null && shape.getAnimations) {
+        var pulse = shape.getAnimations()[0];
+        if (pulse) pulse.currentTime = led.phase_ms;
+      }
+    });
     drawing.setAttribute('aria-label', state.description);
     ['left', 'right'].forEach(function (side, index) {
       var ear = drawing.querySelector('[data-ear="' + side + '"]');
-      var position = state.ears ? state.ears[index] : (state.asleep ? 10 : 0);
-      drawEar(ear, position % 17);
+      var position = state.ears && state.ears[index];
+      var ms = state.remaining_ms && state.remaining_ms[index];
+      if (position != null) drawEar(ear, position, ms < 0, Boolean(ms), ms, state.turn_ms);
+      else if (!earTurns.has(ear)) drawEar(ear, state.asleep ? 10 : 0);
+      else cancelAnimationFrame(earTurns.get(ear).animation);
     });
   }
 
@@ -1036,11 +1055,23 @@
   function setUpRabbitPanel() {
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
-    var refresh = function () {
-      request('GET', '/nabz/state').then(checkedAnswer)
-        .then(function (state) { showRabbitState(panel, state); })
-        .catch(function () { /* keeps the state shown */ });
-    };
+    var stream;
+    function disconnect() {
+      if (stream) stream.close();
+      stream = null;
+    }
+    function follow() {
+      if (document.hidden) return disconnect();
+      if (stream) return;
+      stream = new EventSource('/nabz/live');
+      stream.onmessage = function (event) {
+        showRabbitState(panel, JSON.parse(event.data));
+      };
+      stream.onerror = function () {
+        var label = panel.getAttribute('data-unavailable');
+        showRabbitState(panel, { known: false, asleep: false, label: label, description: label });
+      };
+    }
     // The server rendered the texts; the drawing is drawn here.
     var initial = panel.getAttribute('data-state');
     if (initial) {
@@ -1048,7 +1079,10 @@
         drawRabbit(panel, JSON.parse(initial));
       } catch (error) { /* no drawing: the texts of the server stay */ }
     }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    document.addEventListener('visibilitychange', follow);
+    window.addEventListener('pagehide', disconnect);
+    window.addEventListener('pageshow', follow);
+    follow();
     // Stop: as a click on the head while the rabbit plays. The button then hides: the focus
     // goes to the state, which says what the rabbit does now.
     var stop = panel.querySelector('[data-stop]');

@@ -78,6 +78,18 @@ impl Nabd {
         Connection::open(&self.address).await?.state().await
     }
 
+    /// A passive connection, held only for the lifetime of the page's stream.
+    pub async fn watch(&self) -> Result<Connection, NabdError> {
+        let mut connection = Connection::open(&self.address).await?;
+        let answer = connection
+            .exchange(json!({"type": "watch"}), STATE_TIMEOUT)
+            .await?;
+        if answer["status"] != "ok" {
+            return Err(NabdError::InvalidPacket);
+        }
+        Ok(connection)
+    }
+
     /// Reads a tag (`/rfid/read`): the rabbit must be idle; it goes into
     /// interactive mode for the tags (no service gets them meanwhile), shows
     /// a red nose, and the first tag put on it is returned (None after
@@ -110,7 +122,7 @@ const MODE_TIMEOUT: Duration = Duration::from_secs(1);
 const RED_NOSE: &str = "data:application/x-nabaztag-mtl-choreography;base64,AAcE/wAAAAA=";
 
 /// A connection to nabd.
-struct Connection {
+pub struct Connection {
     reader: BufReader<OwnedReadHalf>,
     writer: OwnedWriteHalf,
 }
@@ -181,6 +193,20 @@ impl Connection {
         timeout(wait, response)
             .await
             .map_err(|_| NabdError::Timeout(kind))?
+    }
+
+    /// The daemon repeats even an unchanged frame every ten seconds.
+    pub async fn visual(&mut self) -> Result<Value, NabdError> {
+        timeout(Duration::from_secs(15), async {
+            loop {
+                let packet = self.next_packet().await?;
+                if packet["type"] == "visual" {
+                    return Ok(packet);
+                }
+            }
+        })
+        .await
+        .map_err(|_| NabdError::Unresponsive)?
     }
 
     async fn next_packet(&mut self) -> Result<Value, NabdError> {

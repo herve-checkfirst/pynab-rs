@@ -33,6 +33,8 @@ struct Inner {
     /// Writing side of each ear (None: broken); one operation at a time.
     files: Mutex<[Option<File>; 2]>,
     positions: Mutex<[Option<u8>; 2]>,
+    /// For observers only. Never feed an estimate back to the motor driver.
+    motion: Mutex<[Option<Motion>; 2]>,
     /// Position answers received, per ear (a query waits for its own).
     answers: [AtomicU64; 2],
     /// Wakes the queries up: an answer came, or the ear broke.
@@ -57,6 +59,7 @@ impl Driver {
         let inner = Arc::new(Inner {
             files: Mutex::new([None, None]),
             positions: Mutex::new([None, None]),
+            motion: Mutex::new([None, None]),
             answers: [AtomicU64::new(0), AtomicU64::new(0)],
             answered: [Notify::new(), Notify::new()],
             broken: [AtomicBool::new(true), AtomicBool::new(true)],
@@ -87,11 +90,15 @@ impl Driver {
                                     match reader.read(&mut byte) {
                                         Ok(1) => match byte[0] {
                                             b'm' => {
+                                                lock(&inner.motion)[ear] = None;
                                                 let _ = moved.send(ear);
                                             }
                                             answer => {
-                                                lock(&inner.positions)[ear] =
-                                                    (answer != 0xFF).then_some(answer);
+                                                let position = (answer != 0xFF).then_some(answer);
+                                                lock(&inner.positions)[ear] = position;
+                                                lock(&inner.motion)[ear] = position
+                                                    .filter(|&p| p <= MAX_POSITION)
+                                                    .map(Motion::rest);
                                                 inner.answers[ear].fetch_add(1, Ordering::SeqCst);
                                                 inner.answered[ear].notify_waiters();
                                             }
@@ -101,6 +108,7 @@ impl Driver {
                                             inner.broken[ear].store(true, Ordering::SeqCst);
                                             lock(&inner.files)[ear] = None;
                                             lock(&inner.positions)[ear] = None;
+                                            lock(&inner.motion)[ear] = None;
                                             inner.answered[ear].notify_waiters();
                                             return;
                                         }
@@ -122,10 +130,15 @@ impl Driver {
     fn write(inner: &Inner, commands: &[(usize, Vec<u8>)]) {
         let mut files = lock(&inner.files);
         for (ear, bytes) in commands {
-            if let Some(file) = files[*ear].as_mut()
-                && let Err(error) = file.write_all(bytes)
-            {
-                tracing::warn!(ear, %error, "ear command");
+            if let Some(file) = files[*ear].as_mut() {
+                if let Err(error) = file.write_all(bytes) {
+                    tracing::warn!(ear, %error, "ear command");
+                } else {
+                    // A write can wait for the previous move. Time this one
+                    // only once the driver has accepted it.
+                    let mut motion = lock(&inner.motion);
+                    motion[*ear] = motion[*ear].map(|old| old.command(bytes));
+                }
             }
         }
     }
@@ -262,6 +275,27 @@ impl Ears {
         }
     }
 
+    /// A real motor took 3.83 s for 17 sectors and 2.25 s for 10 on
+    /// a TagTagTag. Keep the simulator's own clock for simulated moves.
+    pub fn turn_ms(&self) -> u64 {
+        match self.motors {
+            Motors::Driver(_) => DRIVER_TURN_MS,
+            Motors::Simulated(_) => SIMULATED_TURN_MS,
+        }
+    }
+
+    /// A snapshot without a device query, even while the driver is busy.
+    pub fn motion(&self) -> [Option<Motion>; 2] {
+        match &self.motors {
+            Motors::Driver(driver) => *lock(&driver.inner.motion),
+            Motors::Simulated(model) => {
+                let now = Instant::now();
+                lock(&model.moves)
+                    .map(|movement| movement.known(now).then(|| movement.motion(SECTOR)))
+            }
+        }
+    }
+
     /// Whether an ear's device failed; a simulated ear never breaks.
     pub fn is_broken(&self, ear: usize) -> bool {
         match &self.motors {
@@ -345,7 +379,9 @@ impl Ears {
 /// Sectors of a turn.
 const SECTORS: u64 = 20;
 /// One sector: a turn of 4 s over its sectors (200 ms).
-const SECTOR: Duration = Duration::from_millis(4000 / SECTORS);
+const SIMULATED_TURN_MS: u64 = 4000;
+const DRIVER_TURN_MS: u64 = 4500;
+const SECTOR: Duration = Duration::from_millis(SIMULATED_TURN_MS / SECTORS);
 /// Notches of a turn, the driver's holes (NUM_HOLES).
 const NOTCHES: u8 = 17;
 /// The notch before the gap, going forward; where a detection going
@@ -411,6 +447,43 @@ fn detection(from: u8, target: u8, direction: u8) -> [i16; 2] {
     [to_the_gap, to_the_target]
 }
 
+/// The destination and estimated end of the last accepted motor command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Motion {
+    position: u8,
+    end: Instant,
+    backward: bool,
+}
+
+impl Motion {
+    fn rest(position: u8) -> Self {
+        Self {
+            position,
+            end: Instant::now(),
+            backward: false,
+        }
+    }
+
+    fn command(self, bytes: &[u8]) -> Self {
+        let start = Move::rest(self.position);
+        match bytes {
+            [b'>', target] => start.go(*target, FORWARD).driver_motion(),
+            [b'<', target] => start.go(*target, BACKWARD).driver_motion(),
+            [b'+', steps] => start.by(*steps, FORWARD).driver_motion(),
+            [b'-', steps] => start.by(*steps, BACKWARD).driver_motion(),
+            [b'.'] => Self::rest(self.position),
+            _ => self,
+        }
+    }
+
+    /// Signed time left lets a viewer joining mid-turn catch up.
+    pub fn to_json(self) -> serde_json::Value {
+        let remaining = self.end.saturating_duration_since(Instant::now());
+        let ms = i64::try_from(remaining.as_millis()).unwrap_or_default();
+        serde_json::json!({"position": self.position, "remaining_ms": if self.backward { -ms } else { ms }})
+    }
+}
+
 /// A move of a simulated ear from `from`, begun at `began`: the notches of
 /// each leg, forward if positive (a detection has two, other moves one; at
 /// rest, none).
@@ -434,6 +507,50 @@ impl Move {
         }
     }
 
+    fn driver_motion(self) -> Motion {
+        self.motion(Duration::from_millis(DRIVER_TURN_MS / SECTORS))
+    }
+
+    fn motion(self, sector: Duration) -> Motion {
+        let (position, end) = self
+            .notches(sector)
+            .last()
+            .unwrap_or((self.from, self.began));
+        let [first, second] = self.legs;
+        Motion {
+            position,
+            end,
+            backward: if second == 0 { first < 0 } else { second < 0 },
+        }
+    }
+
+    fn go(self, position: u8, direction: u8) -> Self {
+        if self.known_from.is_none() {
+            return self.detecting(position, direction);
+        }
+        let delta = i16::from(position) - i16::from(self.from);
+        let turn = i16::from(NOTCHES);
+        let delta = match direction {
+            BACKWARD if delta > 0 => delta - turn,
+            BACKWARD => delta,
+            _ if delta < 0 => delta + turn,
+            _ => delta,
+        };
+        Self {
+            legs: [delta, 0],
+            ..self
+        }
+    }
+
+    fn by(self, delta: u8, direction: u8) -> Self {
+        let delta = i16::from(delta);
+        let delta = if direction == BACKWARD { -delta } else { delta };
+        Self {
+            legs: [delta, 0],
+            ..self
+        }
+    }
+
     /// Whether the driver knows the position at `now`.
     fn known(self, now: Instant) -> bool {
         self.known_from.is_some_and(|from| from <= now)
@@ -447,7 +564,7 @@ impl Move {
             ..self
         };
         let past_the_gap = detection
-            .notches()
+            .notches(SECTOR)
             .nth(usize::from(detection.legs[0].unsigned_abs()))
             .map(|(_, at)| at);
         Move {
@@ -457,14 +574,14 @@ impl Move {
     }
 
     /// The notches of the move, from the first, with when each is reached.
-    fn notches(self) -> impl Iterator<Item = (u8, Instant)> {
+    fn notches(self, sector: Duration) -> impl Iterator<Item = (u8, Instant)> {
         let steps = self.legs.into_iter().flat_map(|leg| {
             let direction = if leg < 0 { BACKWARD } else { FORWARD };
             std::iter::repeat_n(direction, usize::from(leg.unsigned_abs()))
         });
         let start = (self.from, self.began);
-        std::iter::once(start).chain(steps.scan(start, |(notch, at), direction| {
-            *at += SECTOR * sectors(*notch, direction);
+        std::iter::once(start).chain(steps.scan(start, move |(notch, at), direction| {
+            *at += sector * sectors(*notch, direction);
             *notch = next(*notch, direction);
             Some((*notch, *at))
         }))
@@ -472,7 +589,7 @@ impl Move {
 
     /// The last notch passed at `now`.
     fn position(self, now: Instant) -> u8 {
-        self.notches()
+        self.notches(SECTOR)
             .take_while(|&(_, at)| at <= now)
             .last()
             .map_or(self.from, |(notch, _)| notch)
@@ -480,7 +597,9 @@ impl Move {
 
     /// Where and when the ear arrives.
     fn arrival(self) -> (u8, Instant) {
-        self.notches().last().unwrap_or((self.from, self.began))
+        self.notches(SECTOR)
+            .last()
+            .unwrap_or((self.from, self.began))
     }
 }
 
@@ -522,35 +641,12 @@ impl Simulated {
     /// backward beyond 16 may go forward. From an unknown position, a
     /// detection first, the way asked.
     async fn go(&self, ear: usize, position: u8, direction: u8) {
-        self.start(ear, |rest| {
-            if rest.known_from.is_none() {
-                return rest.detecting(position, direction);
-            }
-            let delta = i16::from(position) - i16::from(rest.from);
-            let turn = i16::from(NOTCHES);
-            let delta = match direction {
-                BACKWARD if delta > 0 => delta - turn,
-                BACKWARD => delta,
-                _ if delta < 0 => delta + turn,
-                _ => delta,
-            };
-            Move {
-                legs: [delta, 0],
-                ..rest
-            }
-        })
-        .await;
+        self.start(ear, |rest| rest.go(position, direction)).await;
     }
 
     /// Notches counted from the position, known or not (it stays so).
     async fn move_by(&self, ear: usize, delta: u8, direction: u8) {
-        let delta = i16::from(delta);
-        let delta = if direction == BACKWARD { -delta } else { delta };
-        self.start(ear, |rest| Move {
-            legs: [delta, 0],
-            ..rest
-        })
-        .await;
+        self.start(ear, |rest| rest.by(delta, direction)).await;
     }
 
     async fn move_by_hand(&self, ear: usize, position: u8) {
@@ -613,6 +709,7 @@ mod tests {
             inner: Arc::new(Inner {
                 files: Mutex::new([None, None]),
                 positions: Mutex::new([Some(left), Some(right)]),
+                motion: Mutex::new([Some(Motion::rest(left)), Some(Motion::rest(right))]),
                 answers: [AtomicU64::new(0), AtomicU64::new(0)],
                 answered: [Notify::new(), Notify::new()],
                 broken: [AtomicBool::new(false), AtomicBool::new(false)],
@@ -676,6 +773,22 @@ mod tests {
         let (left, _) = ears.positions_now().await;
         assert_eq!(ears.status(LEFT, left), "ok (position=5)");
         assert_eq!(waited(&ears).await, Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn visual_motion_tracks_direction_gap_and_full_turns() {
+        let motion = Motion::rest(13).command(&[b'>', 14]);
+        assert_eq!(
+            motion.to_json(),
+            serde_json::json!({"position":14, "remaining_ms":900})
+        );
+        tokio::time::advance(SECTOR).await;
+        assert_eq!(motion.to_json()["remaining_ms"], 700);
+        let stopped = motion.command(b".");
+        assert_eq!(stopped.to_json()["remaining_ms"], 0);
+        let backward = stopped.command(&[b'-', 17]);
+        assert_eq!(backward.to_json()["remaining_ms"], -4500);
+        assert_eq!(backward.to_json()["position"], 14);
     }
 
     /// Waiting ends when both ears are there.

@@ -1971,6 +1971,37 @@ impl Nabd {
 
     // ---- Connections.
 
+    /// One passive observer. Never query the motors or take interactive
+    /// control. Drop missed ticks and send only changes plus a liveness frame.
+    async fn watch(&self, connection: ConnectionId) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last = None;
+        let mut sent = tokio::time::Instant::now();
+        loop {
+            let now = tick.tick().await;
+            let frame = (self.state(), self.hw.leds.display(), self.hw.ears.motion());
+            if last == Some(frame) && now.duration_since(sent) < Duration::from_secs(10) {
+                continue;
+            }
+            last = Some(frame);
+            sent = now;
+            let (state, lights, ears) = frame;
+            self.write(
+                connection,
+                &json!({
+                    "type": "visual",
+                    "state": state.name(),
+                    "hardware": {
+                        "leds": lights.map(leds::Display::to_json),
+                        "turn_ms": self.hw.ears.turn_ms(),
+                        "ears": ears.map(|ear| ear.map(ears::Motion::to_json))
+                    }
+                }),
+            );
+        }
+    }
+
     /// Serves one connection: TCP (127.0.0.1:10543), or the Unix socket of
     /// the third-party services (`nabclient::APPLIS_SOCKET`).
     pub async fn serve<S>(self: Arc<Self>, stream: S)
@@ -1992,6 +2023,9 @@ impl Nabd {
         greeting.send(format!("{state}\r\n"));
         let closing = greeting.closing.clone();
         self.shared().connections.insert(connection, greeting);
+        let watch = self.watch(connection);
+        tokio::pin!(watch);
+        let mut watching = false;
         let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
         loop {
@@ -2000,6 +2034,7 @@ impl Nabd {
             let read = tokio::select! {
                 read = limited.read_until(b'\n', &mut line) => read,
                 () = closing.cancelled() => break,
+                () = &mut watch, if watching => break,
             };
             match read {
                 Ok(0) | Err(_) => break,
@@ -2022,6 +2057,12 @@ impl Nabd {
                 continue;
             }
             match serde_json::from_str::<Value>(text) {
+                Ok(Value::Object(packet))
+                    if packet.get("type").is_some_and(|kind| kind == "watch") =>
+                {
+                    watching = true;
+                    self.respond(Some(&packet), status("ok"), connection);
+                }
                 Ok(Value::Object(packet)) if packet.contains_key("type") => {
                     self.process_packet(packet, connection).await
                 }
@@ -3291,6 +3332,41 @@ mod tests {
         ] {
             assert!(parse(refused.clone()).is_err(), "{refused}");
         }
+    }
+
+    #[tokio::test]
+    async fn watch_reports_changes_without_taking_control() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        // Keep the LED thread's release guard until the viewer is done.
+        let opened = Hardware::simulated();
+        let daemon = Daemon::start_on(opened.hw, opened.model, None, micro, base).await?;
+        let mut viewer = Service::connect(&daemon).await?;
+        viewer
+            .send(json!({"type": "watch", "request_id": "w"}))
+            .await?;
+        assert_eq!(viewer.response("w").await?["status"], "ok");
+        let initial = viewer.wait_for(|p| p["type"] == "visual").await?;
+        assert_eq!(initial["state"], "idle");
+        assert_eq!(initial["hardware"]["turn_ms"], 4000);
+        daemon.nabd.hw.leds.set(leds::NOSE, (12, 34, 56));
+        let changed = viewer
+            .wait_for(|p| p["hardware"]["leds"][0]["color"] == "0c2238")
+            .await?;
+        assert_eq!(changed["type"], "visual");
+        daemon.nabd.hw.ears.go(ears::LEFT, 14, ears::BACKWARD).await;
+        let turn = viewer
+            .wait_for(|p| p["hardware"]["ears"][0]["position"] == 14)
+            .await?;
+        assert!(
+            turn["hardware"]["ears"][0]["remaining_ms"]
+                .as_i64()
+                .is_some_and(|ms| ms < 0)
+        );
+        assert_eq!(turn["hardware"]["ears"][1]["position"], 0);
+        drop(viewer);
+        daemon.wait_connections(0).await?;
+        Ok(())
     }
 
     /// `gestalt` tells what the five LEDs are asked to show, in their order.

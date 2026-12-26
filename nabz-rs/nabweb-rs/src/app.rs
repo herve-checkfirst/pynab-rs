@@ -60,6 +60,8 @@ pub struct App {
     pub privileged: Privileged,
     /// Shared with the responses still being sent (`ActiveRequest`).
     pub activity: Arc<Activity>,
+    /// End open event streams when the server starts draining requests.
+    pub stopping: tokio::sync::watch::Sender<bool>,
     pub sounds: nabz::SoundsCache,
     /// Client of the services of the Internet (`crate::http`).
     pub http: reqwest::Client,
@@ -100,6 +102,7 @@ impl App {
             nabd: Nabd::new(&settings.nabd),
             privileged: Privileged::new(&settings.sudo),
             activity: Arc::default(),
+            stopping: tokio::sync::watch::Sender::new(false),
             sounds: nabz::SoundsCache::default(),
             http: crate::http::client(),
             releases: upgrade::ReleaseCache::default(),
@@ -301,6 +304,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/login", get(login::page).post(login::login))
         .route("/logout", post(login::logout))
         .route("/nabz/state", get(nabz::state))
+        .route("/nabz/live", get(nabz::live))
         .route("/nabz/sleep", post(nabz::sleep))
         .route("/nabz/stop", post(nabz::stop))
         .route("/nabz/volume", get(nabz::volume).post(nabz::set_volume))

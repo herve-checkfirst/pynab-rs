@@ -79,6 +79,7 @@ async fn stop_signal(app: Arc<App>, idle_exit: Option<Duration>) {
         () = terminate => tracing::info!("SIGTERM: stopping"),
         _ = tokio::signal::ctrl_c() => tracing::info!("SIGINT: stopping"),
     }
+    app.stopping.send_replace(true);
 }
 
 #[cfg(test)]

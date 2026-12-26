@@ -1512,8 +1512,8 @@ msgstr "Occupé"
 msgid "Unknown state"
 msgstr "État inconnu"
 
-msgid "The rabbit: awake, heartbeat on."
-msgstr "Le lapin : éveillé, battement de cœur allumé."
+msgid "The rabbit: awake."
+msgstr "Le lapin : éveillé."
 
 msgid "The rabbit: asleep, LEDs off."
 msgstr "Le lapin : endormi, LED éteintes."

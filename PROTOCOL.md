@@ -460,6 +460,30 @@ couleur et revient au noir, en 4 s), `false` si elle la garde fixe. C'est la cou
 et non celle qu'affiche la led à un instant de la pulsation ; une animation `info`, elle, change
 les couleurs à chacun de ses pas.
 
+### Observer le lapin
+
+Un service envoie une fois `{"type":"watch","request_id":"w"}` sur une connexion dédiée à
+nabd-rs. Après la réponse `ok` habituelle, il reçoit un paquet `visual` immédiatement, à chaque
+changement (relevé toutes les 50 ms) et au moins toutes les 10 s. Fermer la connexion pour
+arrêter. L'observation ne prend pas le contrôle du lapin et ne change pas les destinataires
+des événements.
+
+```json
+{"type":"visual","state":"idle","hardware":{
+  "turn_ms":4500,"ears":[{"position":3,"remaining_ms":-400},null],
+  "leds":[{"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"000000","pulse":false},{"color":"000000","pulse":false},
+          {"color":"8000ff","pulse":true,"phase_ms":1250}]}}
+```
+
+Les oreilles sont dans l'ordre gauche, droite. Chacune donne sa destination (0 à 16) et la durée
+restante estimée en millisecondes (négative en marche arrière, nulle au repos), ou `null` si
+sa position est inconnue ou si elle est en panne. Le mouvement est estimé à partir des ordres
+acceptés par les moteurs et corrigé par les positions que rapporte le pilote. `turn_ms` donne
+la durée estimée d'un tour en millisecondes. Les LED suivent l'ordre et le format du
+`gestalt`. Une LED qui pulse donne aussi le nombre de millisecondes
+écoulées dans son cycle de quatre secondes (`phase_ms`).
+
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 
 Propres à nabd-rs : la vérification et le réglage du micro, pour la page « Micro » de nabweb-rs

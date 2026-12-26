@@ -104,19 +104,42 @@ impl Pulse {
     }
 }
 
+/// Remember when a pulse started so a new viewer can join the same cycle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Display {
+    shown: Shown,
+    began: Option<Instant>,
+}
+
+impl Display {
+    pub fn to_json(self) -> serde_json::Value {
+        let mut led = self.shown.to_json();
+        if let Some(began) = self.began {
+            let period = PULSING_RATE * (2 * u32::from(PULSING_STEPS));
+            led["phase_ms"] = serde_json::json!(began.elapsed().as_millis() % period.as_millis());
+        }
+        led
+    }
+}
+
 /// Handle to the LED thread (cheap to clone).
 #[derive(Clone)]
 pub struct Leds {
     commands: mpsc::Sender<Command>,
     /// What each LED is asked to show, written by the thread on each
     /// command (in their order), not on each pulse step.
-    state: Arc<Mutex<[Shown; COUNT]>>,
+    state: Arc<Mutex<[Display; COUNT]>>,
 }
 
 impl Leds {
     pub fn start(mut driver: impl Driver) -> Leds {
         let (commands, receiver) = mpsc::channel::<Command>();
-        let state = Arc::new(Mutex::new([Shown::Steady(BLACK); COUNT]));
+        let state = Arc::new(Mutex::new(
+            [Display {
+                shown: Shown::Steady(BLACK),
+                began: None,
+            }; COUNT],
+        ));
         let recorded = Arc::clone(&state);
         std::thread::Builder::new()
             .name("leds".to_owned())
@@ -186,6 +209,10 @@ impl Leds {
 
     /// What the LEDs are asked to show: nose, left, center, right, bottom.
     pub fn state(&self) -> [Shown; COUNT] {
+        self.display().map(|led| led.shown)
+    }
+
+    pub fn display(&self) -> [Display; COUNT] {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -245,13 +272,16 @@ impl Leds {
 
 /// Notes what `led` is now asked to show; an index out of range is
 /// ignored, as by the driver.
-fn record(state: &Mutex<[Shown; COUNT]>, led: usize, shown: Shown) {
+fn record(state: &Mutex<[Display; COUNT]>, led: usize, shown: Shown) {
     if let Some(slot) = state
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get_mut(led)
     {
-        *slot = shown;
+        *slot = Display {
+            shown,
+            began: matches!(shown, Shown::Pulsing(_)).then(Instant::now),
+        };
     }
 }
 
@@ -303,6 +333,12 @@ mod tests {
         leds.pulse(BOTTOM, (0, 255, 128));
         leds.set(NOSE, (1, 2, 3));
         leds.close();
+        assert!(
+            leds.display()[BOTTOM].to_json()["phase_ms"]
+                .as_u64()
+                .is_some_and(|ms| ms < 4000)
+        );
+        assert!(leds.display()[NOSE].to_json().get("phase_ms").is_none());
         assert_eq!(
             leds.state(),
             [
