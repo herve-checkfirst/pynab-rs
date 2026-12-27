@@ -1,0 +1,17 @@
+[Unit]
+Description=Nabaztag birthday daemon
+After=nabd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+User=root
+WorkingDirectory=/opt/pynab
+EnvironmentFile=/opt/pynab/nabbirthdayd/nabbirthdayd.conf
+ExecStart=/opt/pynab/venv/bin/python -m nabbirthdayd.nabbirthdayd
+PIDFile=/run/nabbirthdayd.pid
+
+[Install]
+WantedBy=multi-user.target

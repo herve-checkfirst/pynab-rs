@@ -1,0 +1,80 @@
+# Pynab PR labels
+'Documentation':
+  - _config.yml
+  - docs/**/*
+  - CONTRIBUTING.md
+  - index.md
+  - LICENSE
+  - PROTOCOL.md
+  - README.md
+
+'Environment':
+  - .github/*
+  - .github/**/*
+  - .coveragerc
+  - .editorconfig
+  - .flake8
+  - .gitignore
+  - .isort.cfg
+  - .pep8speaks.yml
+  - .pre-commit-config.yaml
+  - pyproject.toml
+  - pytest.ini
+
+'Setup':
+  - install.sh
+  - manage.py
+  - requirements.txt
+  - setup
+  - upgrade.sh
+
+'Docker environment':
+  - Docker/**
+
+'Service: 8ball':
+  - nab8balld/**
+
+'Service: Air Quality':
+  - nabairqualityd/**
+
+'Service: Book':
+  - nabbookd/**
+
+'boot':
+  - nabboot/**
+
+'Service: Clock':
+  - nabclockd/**
+
+'common':
+  - nabcommon/**
+
+'Service : Nab':
+  - nabd/**
+
+'Service: Mastodon':
+  - nabmastodond/**
+
+'Service: Surprise':
+  - nabsurprised/**
+
+'Service: Tai chi':
+  - nabtaichid/**
+
+'Service: Weather':
+  - nabweatherd/**
+
+'Service: IFTTT':
+  - nabiftttd/**
+
+'Service: Radio':
+  - nabradio/**
+
+'Service: Web hook':
+  - nabwebhook/**
+
+'web':
+  - nabweb/**
+
+'Translations':
+  - '**/*.po'

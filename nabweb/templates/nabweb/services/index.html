@@ -1,0 +1,78 @@
+{% extends 'nabweb/_base.html' %}
+{% load i18n %}
+{% block subtitle %}{% trans "Services" %}{% endblock %}
+{% block content %}
+  {% csrf_token %}
+  {% for service in services %}
+    {% if forloop.counter0|divisibleby:2 %}
+    <div class="row">
+    {% endif %}
+      <div class="settings col-md-6 mb-3" data-url="/{{ service }}/settings" data-service="{{ service }}"></div>
+    {% if not forloop.counter0|divisibleby:2 or forloop.last %}
+    </div>
+    {% endif %}
+  {% endfor %}
+  {% trans "Service enabled: click to disable it" as enabled_title %}
+  {% trans "Service disabled: click to enable it" as disabled_title %}
+  <script type="text/javascript">
+    $(function() {
+      var stateUrl = "{% url 'services.state' %}";
+      var csrf = $('input[name="csrfmiddlewaretoken"]').first().val();
+      var states = {};
+
+      // On/off switch in the header of a service card (same style as the
+      // other pynab switches); the card is greyed out when disabled.
+      function addSwitch(element) {
+        var service = $(element).data('service');
+        var card = $(element).children('.card').first();
+        var header = card.children('.card-header').first();
+        if (!header.length) {
+          header = card.find('.card-header').first();
+        }
+        if (!(service in states) || !header.length || header.find('.service-switch').length) {
+          return;
+        }
+        var button = $('<button type="button" class="btn btn-toggle service-switch"><div class="handle"></div></button>');
+        function show(enabled) {
+          button.toggleClass('active', enabled)
+            .attr('aria-pressed', enabled ? 'true' : 'false')
+            .attr('title', enabled ? '{{ enabled_title|escapejs }}' : '{{ disabled_title|escapejs }}');
+          card.toggleClass('service-off', !enabled);
+        }
+        header.addClass('d-flex justify-content-between align-items-center').append(button);
+        show(states[service]);
+        button.on('click', function() {
+          var wanted = !states[service];
+          button.prop('disabled', true);
+          $.post(stateUrl, {service: service, enabled: wanted ? 'true' : 'false', csrfmiddlewaretoken: csrf})
+            .done(function(data) {
+              states[service] = data.enabled;
+              show(data.enabled);
+            })
+            .always(function() {
+              button.prop('disabled', false);
+            });
+        });
+      }
+
+      $.get(stateUrl, function(data) {
+        states = data.services;
+        $("div.settings").each(function(index, element) {
+          addSwitch(element);
+        });
+      });
+
+      $("div.settings").each(function(index, element) {
+        var url = $(element).data('url');
+        // The observer below adds the switch once the card is loaded.
+        $.get(url, function(data) {
+          $(element).html(data);
+        });
+        // Cards replace themselves after a save: put the switch back.
+        new MutationObserver(function() {
+          addSwitch(element);
+        }).observe(element, {childList: true});
+      });
+    });
+  </script>
+{% endblock %}

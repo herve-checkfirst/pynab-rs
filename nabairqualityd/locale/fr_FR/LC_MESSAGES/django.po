@@ -1,0 +1,147 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2022-05-30 18:45+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: templates/nabairqualityd/animations_help.html:5
+#: templates/nabairqualityd/settings.html:6
+msgid "Air quality"
+msgstr "Qualité de l'air"
+
+#: templates/nabairqualityd/animations_help.html:11
+#: templates/nabairqualityd/settings.html:9
+msgid "The air quality visual animations"
+msgstr "Les animations visuelles Qualité de l'air"
+
+#: templates/nabairqualityd/animations_help.html:17
+msgid "Bad"
+msgstr "Mauvaise"
+
+#: templates/nabairqualityd/animations_help.html:18
+msgid "Moderate"
+msgstr "Modérée"
+
+#: templates/nabairqualityd/animations_help.html:19
+msgid "Good"
+msgstr "Bonne"
+
+#: templates/nabairqualityd/rfid-data.html:5
+msgid ""
+"When Nabaztag sees that NFC tag it will give you information about air "
+"quality. It's as simple as that."
+msgstr "Quand Nabaztag verra ce tag il ne pourra pas s'empêcher de vous donner"
+" des informations sur la qualité de l'air."
+
+#: templates/nabairqualityd/settings.html:9
+msgid "The "
+msgstr "L'"
+
+#: templates/nabairqualityd/settings.html:9
+msgid "visual animation"
+msgstr "animation visuelle"
+
+#: templates/nabairqualityd/settings.html:9
+msgid ""
+" displays air quality information based on the location selected for "
+"Weather. You can select the type of information you want : Aggregate index "
+"(AQI) or just particulate matter (PM 2.5)."
+msgstr ""
+" affiche la qualité de l'air en fonction de la localisation choisie pour la "
+"Météo. Vous pouvez sélectionner le type d'information que vous souhaitez : "
+"Indice agrégé (AQI) ou simplement les particules fines (PM 2.5)."
+
+#: templates/nabairqualityd/settings.html:10
+msgid "You can also "
+msgstr "Vous pouvez aussi "
+
+#: templates/nabairqualityd/settings.html:10
+msgid "Speech recognition"
+msgstr "Reconnaissance vocale"
+
+#: templates/nabairqualityd/settings.html:10
+msgid "ask your rabbit"
+msgstr "demander à votre lapin"
+
+#: templates/nabairqualityd/settings.html:10
+msgid " by saying such things as <q>What is the air quality today ?</q>."
+msgstr " en disant par exemple <q>Qualité de l'air</q>."
+
+#: templates/nabairqualityd/settings.html:13
+msgid "Location"
+msgstr "Localisation"
+
+#: templates/nabairqualityd/settings.html:15
+msgid "Station location"
+msgstr "Locatisation de la station"
+
+#: templates/nabairqualityd/settings.html:20
+msgid "Index"
+msgstr "Indice"
+
+#: templates/nabairqualityd/settings.html:23
+msgid "AQI"
+msgstr "AQI"
+
+#: templates/nabairqualityd/settings.html:24
+msgid "PM 2.5"
+msgstr "PM 2.5"
+
+#: templates/nabairqualityd/settings.html:30
+msgid "Visual animation"
+msgstr "Information visuelle"
+
+#: templates/nabairqualityd/settings.html:33
+msgid "Always-on"
+msgstr "Toujours afficher"
+
+#: templates/nabairqualityd/settings.html:34
+msgid "Alert only"
+msgstr "Afficher les alertes uniquement"
+
+#: templates/nabairqualityd/settings.html:35
+msgid "No visual animation"
+msgstr "Aucune information visuelle"
+
+#: templates/nabairqualityd/settings.html:41
+msgid "Forecast"
+msgstr "Prévision"
+
+#: templates/nabairqualityd/settings.html:43
+msgid "Today"
+msgstr "Aujourd'hui"
+
+#: templates/nabairqualityd/settings.html:50
+msgid "Save"
+msgstr "Enregistrer"
+
+#: templates/nabairqualityd/settings.html:51
+msgid "Reset"
+msgstr "Annuler"
+
+#: templates/nabairqualityd/settings.html:81
+msgid "Unknown server error"
+msgstr "Erreur inconnue du serveur"
+
+msgid "Measuring station"
+msgstr "Station de mesure"
+
+#, python-format
+msgid "Closest station to %(city)s. To change it, change the city in the Weather card."
+msgstr "Station la plus proche de %(city)s. Pour en changer, changez de ville dans la carte Météo."
+
+msgid "Closest station to the city of the Weather card."
+msgstr "Station la plus proche de la ville de la carte Météo."

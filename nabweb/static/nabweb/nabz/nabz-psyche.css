@@ -1,0 +1,323 @@
+/* Thème nabz : mode « Psyché », esprit rétro seventies (inspiré de thedrops.eu) :
+   fond crème, encre marine, titres DynaPuff cernés et en relief,
+   bande pervenche avec coulures, arcs-en-ciel à bandes, fleurs, champignons
+   et Nabaztag multicolores qui planent. Le décor (#nabz-trip) vient de nabz.js. */
+
+html[data-nabz="psyche"] {
+  --psy-encre: #132e5d;
+  --psy-creme: #f7ece3;
+  --psy-papier: #fffcfa;
+  --psy-beurre: #ffeab2;
+  --psy-jaune: #ffd64f;
+  --psy-or: #edbc3c;
+  --psy-orange: #db6c36;
+  --psy-orange-vif: #f77a3b;
+  --psy-pervenche: #6184c2;
+  --psy-ciel: #5aa4e3;
+  --psy-rose: #e18ab7;
+  --psy-ombre: 2px 2px 2px 0 rgba(19, 46, 93, .4);
+  --psy-relief: 1px 1px 0 #132e5d, 1px 2px 0 #132e5d, 2px 2px 0 #132e5d, 2px 3px 0 #132e5d, 3px 3px 0 #132e5d, 3px 4px 0 #132e5d;
+
+  /* Variables reprises par nabz.css */
+  --nabz-bg: var(--psy-creme);
+  --nabz-surface: var(--psy-papier);
+  --nabz-surface-2: #fff7ef;
+  --nabz-text: var(--psy-encre);
+  --nabz-muted: #4a5d86;
+  --nabz-border: var(--psy-encre);
+  --nabz-accent: var(--psy-orange);
+  --nabz-accent-hover: #c25a27;
+  --nabz-accent-soft: rgba(219, 108, 54, .14);
+  --nabz-accent-2: var(--psy-pervenche);
+  --nabz-shadow: 3px 3px 0 0 var(--psy-encre);
+  --nabz-shadow-hover: 5px 5px 0 0 var(--psy-encre);
+  --nabz-radius: 15px;
+  --nabz-font: 'DM Sans', 'Satoshi', system-ui, sans-serif;
+  color-scheme: light;
+}
+
+html[data-nabz="psyche"] body {
+  background: var(--psy-creme);
+  overflow-x: hidden;
+}
+html[data-nabz="psyche"] h1,
+html[data-nabz="psyche"] h2,
+html[data-nabz="psyche"] h3,
+html[data-nabz="psyche"] h4,
+html[data-nabz="psyche"] h5,
+html[data-nabz="psyche"] .navbar-brand,
+html[data-nabz="psyche"] .btn,
+html[data-nabz="psyche"] .badge {
+  font-family: 'DynaPuff', 'Fredoka', 'Comic Sans MS', system-ui, sans-serif;
+  letter-spacing: 0;
+}
+
+/* Le contenu passe devant le décor */
+html[data-nabz="psyche"] .container-fluid { position: relative; z-index: 2; padding-bottom: 6rem; }
+
+/* ---------- Barre de navigation ---------- */
+html[data-nabz="psyche"] header.navbar {
+  background: var(--psy-creme) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 2px solid var(--psy-encre);
+}
+html[data-nabz="psyche"] header.navbar::after {        /* liseré seventies */
+  height: 6px;
+  bottom: -8px;
+  background: linear-gradient(var(--psy-orange) 0 33%, var(--psy-jaune) 33% 66%, var(--psy-rose) 66%);
+  animation: none;
+  opacity: 1;
+}
+html[data-nabz="psyche"] .navbar-brand {
+  color: var(--psy-encre) !important;
+  font-weight: 700;
+  font-size: 1.3rem;
+}
+html[data-nabz="psyche"] .navbar-brand .nabz-logo { animation: nabz-tete 3s ease-in-out infinite; transform-origin: 50% 90%; }
+html[data-nabz="psyche"] .navbar-nav .nav-link { color: var(--psy-encre) !important; font-weight: 600; border: 2px solid transparent; }
+html[data-nabz="psyche"] .navbar-nav .nav-link:hover { background: var(--psy-beurre) !important; border-color: var(--psy-encre); }
+html[data-nabz="psyche"] .navbar-nav .nav-link.active {
+  background: var(--psy-jaune) !important;
+  color: var(--psy-encre) !important;
+  border-color: var(--psy-encre);
+  box-shadow: var(--psy-ombre);
+}
+html[data-nabz="psyche"] .nabz-switch { background: var(--psy-papier); border: 2px solid var(--psy-encre); box-shadow: var(--psy-ombre); }
+html[data-nabz="psyche"] .nabz-switch button { color: var(--psy-encre); }
+html[data-nabz="psyche"] .nabz-switch button[aria-pressed="true"] { background: var(--psy-orange); color: #fff; box-shadow: none; }
+
+/* ---------- Bandeau d'accueil : titre cerné et en relief ---------- */
+html[data-nabz="psyche"] .jumbotron {
+  background:
+    radial-gradient(circle at 88% 18%, rgba(255, 214, 79, .45), transparent 38%),
+    radial-gradient(circle at 6% 92%, rgba(225, 138, 183, .35), transparent 42%),
+    var(--psy-papier);
+  border: 2px solid var(--psy-encre);
+  box-shadow: var(--nabz-shadow);
+}
+html[data-nabz="psyche"] .jumbotron h1 {
+  background: none;
+  color: var(--psy-beurre);
+  -webkit-text-stroke: 2px var(--psy-encre);
+  paint-order: stroke fill;
+  text-shadow: var(--psy-relief);
+  font-weight: 700;
+  font-size: clamp(2rem, 5vw, 3.3rem);
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+html[data-nabz="psyche"] .jumbotron .lead { color: var(--psy-encre); font-weight: 500; }
+html[data-nabz="psyche"] .nabz-hero-lapin { animation: nabz-plane 6s ease-in-out infinite; filter: none; }
+
+/* ---------- Cartes autocollants ---------- */
+html[data-nabz="psyche"] .card,
+html[data-nabz="psyche"] .modal-content,
+html[data-nabz="psyche"] .col-sm-12.border.rounded {
+  border: 2px solid var(--psy-encre) !important;
+  box-shadow: var(--nabz-shadow);
+}
+html[data-nabz="psyche"] .card { transition: transform .2s ease, box-shadow .2s ease; }
+html[data-nabz="psyche"] .card:hover { transform: rotate(-.6deg) translate(-1px, -2px); box-shadow: var(--nabz-shadow-hover); }
+html[data-nabz="psyche"] .settings:nth-of-type(2n) .card:hover { transform: rotate(.6deg) translate(-1px, -2px); }
+html[data-nabz="psyche"] .card-header { background: var(--psy-beurre); border-bottom: 2px solid var(--psy-encre); }
+html[data-nabz="psyche"] .settings:nth-of-type(4n+2) .card-header { background: #f9d3e6; }
+html[data-nabz="psyche"] .settings:nth-of-type(4n+3) .card-header { background: #dde6fe; }
+html[data-nabz="psyche"] .settings:nth-of-type(4n+4) .card-header { background: #ffd9c4; }
+html[data-nabz="psyche"] .card-title { font-weight: 700; color: var(--psy-encre); }
+html[data-nabz="psyche"] .card-header::before {
+  width: 14px; height: 14px; margin-top: -7px; left: .8rem;
+  background: var(--psy-orange);
+  box-shadow: 0 0 0 2px var(--psy-encre);
+}
+html[data-nabz="psyche"] .card-footer { background: var(--psy-creme); border-top: 2px dashed var(--psy-encre); }
+html[data-nabz="psyche"] .col-form-label { color: var(--psy-encre); }
+
+/* ---------- Boutons pilule orange ---------- */
+html[data-nabz="psyche"] .btn {
+  border: 2px solid var(--psy-encre) !important;
+  box-shadow: var(--psy-ombre);
+  text-transform: uppercase;
+  font-weight: 700;
+  font-size: .85rem;
+  letter-spacing: .02em;
+  padding: .45rem 1.15rem;
+}
+html[data-nabz="psyche"] .btn:hover:not(.disabled) { transform: translate(-1px, -1px); box-shadow: 3px 3px 2px 0 rgba(19, 46, 93, .45); }
+html[data-nabz="psyche"] .btn-primary {
+  background: var(--psy-orange);
+  color: #fff;
+  -webkit-text-stroke: .9px var(--psy-encre);
+  paint-order: stroke fill;
+}
+html[data-nabz="psyche"] .btn-primary:hover:not(.disabled) { background: var(--psy-orange-vif); }
+html[data-nabz="psyche"] .btn-outline-primary { background: var(--psy-papier); color: var(--psy-encre); }
+html[data-nabz="psyche"] .btn-outline-primary:hover:not(.disabled) { background: var(--psy-beurre); color: var(--psy-encre); }
+html[data-nabz="psyche"] .card .btn.btn-toggle {
+  box-shadow: none;
+  background: var(--psy-creme);
+  text-transform: none;
+  -webkit-text-stroke: 0;
+  padding: 0;
+}
+html[data-nabz="psyche"] .card .btn.btn-toggle.active { background: var(--psy-pervenche); }
+html[data-nabz="psyche"] .card .btn.btn-toggle > .handle { border: 2px solid var(--psy-encre); box-shadow: none; }
+html[data-nabz="psyche"] .card .btn.btn-toggle::before,
+html[data-nabz="psyche"] .card .btn.btn-toggle::after { color: var(--psy-encre); font-family: 'DynaPuff', system-ui, sans-serif; }
+
+html[data-nabz="psyche"] .form-control,
+html[data-nabz="psyche"] select { border: 2px solid var(--psy-encre); background-color: var(--psy-papier); }
+html[data-nabz="psyche"] .form-control:focus,
+html[data-nabz="psyche"] select:focus { box-shadow: 0 0 0 4px rgba(255, 214, 79, .6); border-color: var(--psy-encre); }
+html[data-nabz="psyche"] .badge-info { background: var(--psy-rose); color: var(--psy-encre); border: 2px solid var(--psy-encre); }
+html[data-nabz="psyche"] .progress { border: 2px solid var(--psy-encre); background: var(--psy-papier); }
+html[data-nabz="psyche"] .progress-bar { background: repeating-linear-gradient(-45deg, var(--psy-orange) 0 12px, var(--psy-jaune) 12px 24px); }
+html[data-nabz="psyche"] a { color: var(--psy-orange); font-weight: 600; }
+
+/* ---------- Décor ---------- */
+#nabz-trip { display: none; }
+html[data-nabz="psyche"] #nabz-trip {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#nabz-trip > div { position: absolute; }
+#nabz-trip svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+/* Bande pervenche en bas, crème qui coule dessus */
+#nabz-trip .bande {
+  left: 0; right: 0; bottom: 0;
+  height: 34vh;
+  background: var(--psy-pervenche);
+}
+#nabz-trip .bande svg { position: absolute; top: -1px; left: 0; width: 100%; height: 110px; }
+
+/* Arcs-en-ciel à bandes */
+#nabz-trip .arc { width: min(42vw, 440px); }
+#nabz-trip .arc.a1 { left: -6vw; top: 16vh; transform: rotate(-18deg); opacity: .9; }
+#nabz-trip .arc.a2 { right: -9vw; top: 46vh; width: min(34vw, 360px); transform: rotate(160deg); opacity: .85; }
+
+/* Nuages blancs bombés, cernés d'encre, qui dérivent */
+#nabz-trip .nuage {
+  --w: 200px;
+  width: var(--w);
+  height: calc(var(--w) * .36);
+  left: -30vw;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at 45% 25%, #fff 0 50%, #f4f0fb 75%, #e3e6f6 100%);
+  border: 2px solid var(--psy-encre);
+  box-shadow: inset -8px -10px 0 rgba(97, 132, 194, .22), 3px 3px 0 var(--psy-encre);
+  animation: nabz-derive var(--d, 90s) linear infinite;
+  animation-delay: var(--delai, 0s);
+}
+#nabz-trip .nuage::before,
+#nabz-trip .nuage::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid var(--psy-encre);
+  border-bottom-color: transparent;
+  background: radial-gradient(circle at 40% 30%, #fff 0 55%, #f1eefa 80%, #e6e8f7 100%);
+  box-shadow: inset -6px -6px 0 rgba(97, 132, 194, .2);
+}
+#nabz-trip .nuage::before { width: 46%; height: 118%; left: 13%; top: -64%; transform: rotate(-20deg); }
+#nabz-trip .nuage::after { width: 36%; height: 92%; right: 13%; top: -44%; transform: rotate(25deg); }
+@keyframes nabz-derive { from { transform: translateX(0); } to { transform: translateX(170vw); } }
+
+/* Fleurs qui tournent doucement */
+#nabz-trip .fleur { animation: nabz-tourne var(--d, 18s) linear infinite; filter: drop-shadow(2px 2px 1px rgba(19, 46, 93, .4)); }
+
+/* Champignons qui dansent sur la bande bleue */
+#nabz-trip .champi {
+  bottom: 3vh;
+  transform-origin: 50% 100%;
+  animation: nabz-danse var(--d, 3.5s) ease-in-out infinite;
+  animation-delay: var(--delai, 0s);
+  filter: drop-shadow(3px 3px 0 rgba(19, 46, 93, .55));
+}
+@keyframes nabz-danse {
+  0%, 100% { transform: rotate(-7deg) scaleY(1); }
+  50% { transform: rotate(7deg) scaleY(.92); }
+}
+
+/* Nabaztag défoncés qui planent en changeant de couleur */
+#nabz-trip .lapin {
+  animation: nabz-plane var(--d, 9s) ease-in-out infinite, nabz-couleurs var(--c, 14s) linear infinite;
+  animation-delay: var(--delai, 0s), 0s;
+}
+#nabz-trip .lapin .oreille-g { transform-origin: 29px 42px; animation: nabz-oreille 1.8s ease-in-out infinite; }
+#nabz-trip .lapin .oreille-d { transform-origin: 51px 42px; animation: nabz-oreille 2.3s ease-in-out infinite reverse; }
+#nabz-trip .lapin .spirale { transform-box: fill-box; transform-origin: center; animation: nabz-tourne 2.4s linear infinite; }
+#nabz-trip .lapin .spirale.inverse { animation-direction: reverse; }
+#nabz-trip .lapin .bulle { animation: nabz-bulle 4s ease-in infinite; }
+#nabz-trip .lapin .bulle:nth-of-type(2) { animation-delay: -1.3s; }
+#nabz-trip .lapin .bulle:nth-of-type(3) { animation-delay: -2.6s; }
+
+@keyframes nabz-plane {
+  0%, 100% { transform: translate(0, 0) rotate(-8deg); }
+  25% { transform: translate(18px, -24px) rotate(6deg); }
+  50% { transform: translate(-10px, -40px) rotate(14deg); }
+  75% { transform: translate(-22px, -14px) rotate(-4deg); }
+}
+@keyframes nabz-couleurs { to { filter: hue-rotate(360deg); } }
+@keyframes nabz-oreille { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(18deg); } }
+@keyframes nabz-tourne { to { transform: rotate(360deg); } }
+@keyframes nabz-tete { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(10deg); } }
+@keyframes nabz-bulle {
+  0% { transform: translateY(0) scale(.4); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateY(-38px) scale(1.1); opacity: 0; }
+}
+
+/* Écrans étroits : moins de décor pour garder la lecture */
+@media (max-width: 767px) {
+  #nabz-trip .lapin:nth-of-type(n+4), #nabz-trip .champi:nth-of-type(n+4), #nabz-trip .arc.a2, #nabz-trip .fleur:nth-of-type(n+3) { display: none; }
+  #nabz-trip .bande { height: 22vh; }
+}
+
+/* ---------- Macaron « Nabz » du bandeau d'accueil ---------- */
+.nabz-macaron { display: none; }
+html[data-nabz="psyche"] .nabz-hero-lapin { display: none; }
+html[data-nabz="psyche"] .nabz-macaron {
+  display: block;
+  position: absolute;
+  right: 2rem;
+  top: 50%;
+  width: min(210px, 22vw);
+  transform: translateY(-50%) rotate(-8deg);
+  z-index: 0;
+  filter: drop-shadow(3px 3px 0 rgba(19, 46, 93, .5));
+}
+html[data-nabz="psyche"] .nabz-macaron svg { width: 100%; height: auto; display: block; }
+html[data-nabz="psyche"] .nabz-macaron .tourne { transform-origin: 100px 100px; animation: nabz-tourne 24s linear infinite; }
+html[data-nabz="psyche"] .nabz-macaron .champi-macaron {
+  position: absolute;
+  right: -18%;
+  top: -12%;
+  width: 42%;
+  transform-origin: 30% 100%;
+  animation: nabz-danse 3.4s ease-in-out infinite;
+}
+@media (max-width: 767px) { html[data-nabz="psyche"] .nabz-macaron { display: none; } }
+
+/* Titre : lavande cernée de marine, en relief */
+html[data-nabz="psyche"] .jumbotron h1 { color: #dde6fe; }
+
+/* ---------- Mise en page : contenu centré, décor visible dans les marges ---------- */
+html[data-nabz="psyche"] .container-fluid { max-width: 1160px; margin-left: auto; margin-right: auto; }
+html[data-nabz="psyche"] .navbar-nav .nav-link { white-space: nowrap; padding: .35rem .7rem !important; }
+html[data-nabz="psyche"] .navbar-brand { white-space: nowrap; }
+html[data-nabz="psyche"] #nabz-trip .bande { height: 30vh; }
+@media (max-width: 1360px) {
+  html[data-nabz="psyche"] .nabz-switch button span { display: none; }
+}
+
+/* Boutons-liens (ex. « Oublier ce serveur ») : du texte souligné, pas une pastille */
+html[data-nabz="psyche"] .btn.btn-link {
+  border: 0 !important; box-shadow: none; background: none; transform: none;
+  font-family: inherit; text-transform: none; font-weight: 600; letter-spacing: 0;
+  color: var(--psy-encre); text-decoration: underline;
+}

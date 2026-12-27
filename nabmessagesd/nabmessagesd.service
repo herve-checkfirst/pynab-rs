@@ -1,0 +1,17 @@
+[Unit]
+Description=Nabaztag messages daemon
+After=nabd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+User=root
+WorkingDirectory=/opt/pynab
+EnvironmentFile=/opt/pynab/nabmessagesd/nabmessagesd.conf
+ExecStart=/opt/pynab/venv/bin/python -m nabmessagesd.nabmessagesd
+PIDFile=/run/nabmessagesd.pid
+
+[Install]
+WantedBy=multi-user.target

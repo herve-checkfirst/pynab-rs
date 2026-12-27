@@ -1,0 +1,3 @@
+# Messages downloaded from the voice server (and unfinished downloads)
+sounds/nabmessagesd/received/*.mp3
+sounds/nabmessagesd/received/*.part
