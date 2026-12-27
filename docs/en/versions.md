@@ -7,6 +7,54 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.13.0
+
+**Audio books of LibriVox**
+
+- **Services page**, News category, new **Audio books** row, off at first: the rabbit reads books
+  of the public domain recorded by the volunteers of LibriVox. Switched on, it copies the list
+  of the books (about ten minutes, then an update every week), in the languages chosen, the
+  interface's by default. The row says what the rabbit contacts (librivox.org, archive.org) and
+  where the copy is. See [Audio books](livres-audio.md).
+- **New Audio books page**: find a book in the copy, on the rabbit (words of the title or of the
+  author, language, genre, length), add it to the library (100 books at most), start it with
+  **Listen**, start it again, remove it; the readers and LibriVox are thanked.
+- **NFC tags**, new **Audio book** application: put on the nose, the tag starts the book where
+  it was left, to a few seconds; the rabbit announces it in its own voice ("The Count of Monte
+  Cristo, chapter 12, resuming"), prepared by the message server, else with the sound of the
+  interactive books. The head button closes it. The ears change chapters, as in the interactive
+  books: the right one, the next; the left one, the previous. On a board with an accelerometer,
+  tilting the rabbit too, whatever the Gestures section says: to your right (facing it), the next
+  chapter; to your left, back to the start of the chapter, or to the previous one in its first
+  ten seconds. A book does not start while the rabbit sleeps, and a book being
+  read is closed at bedtime. The **Make a tag** button of the library chooses the book on the
+  tags page.
+- **The timer**: the **Stop at the end of each chapter** box of the Audio books row, for the
+  evening. The library says where each book was left, chapter and minute.
+- **nabd-rs** keeps the chapters in a cache (`/var/cache/nabz/livres/`, 50 MB at most, 100 MB
+  always free on the SD card): the chapter plays while it downloads, a cut of the Wi-Fi goes
+  unheard while the download is ahead, and it resumes where it stopped; the next chapter
+  downloads at the end of the previous one. New slots `"start"`, `"cache"`, `"preload"` of an
+  item of `sequence`, and `"position"` of the `"canceled"` and `SoundError` responses (see
+  [PROTOCOL.en.md](../../PROTOCOL.en.md)). The position is the sound taken by aplay, less what
+  still waits in its pipe: the pipe keeps its size, every sound plays as smoothly as in 1.12.
+- **nabz** introduces itself to LibriVox with the user agent `nabz/<version>` and the address of
+  the project, nothing about the rabbit or its owner. Tables `nablibrivox_*` (migration 0015),
+  kept by the backup.
+
+**Third-party services**
+
+- **Static soft-float programs accepted**: the installation from an address accepts a static
+  program for ARMv6 or earlier, with hard float (`armhf`) or soft float (`armel`). A dynamic
+  program is still refused. See [Third-party
+  applications](applications-tierces.md#what-the-program-must-do).
+- **The sounds of a service stay on the rabbit**: a service puts its sounds in
+  `$STATE_DIRECTORY/sons/` and has them played as `"file:<path>"`, on the Unix socket
+  `/run/nabd-applis.sock` only. nabd-rs knows the service at the other end and reads only its
+  folder: no symbolic link, a regular file, 16 MiB at most. Elsewhere (TCP port, another
+  program), `file:` is a sound not found. See
+  [PROTOCOL.en.md](../../PROTOCOL.en.md#the-sounds-of-a-third-party-service).
+
 ## 1.12.0
 
 **An action for each gesture** (nabz #8)

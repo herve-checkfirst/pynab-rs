@@ -197,6 +197,9 @@ New or redone pages and settings, each described separately:
 - **Birthdays**: see [Birthdays](anniversaires.md). Each birthday shows the state of its wish:
   "Wish ready", "voice in preparation…" or "no message server".
 - **Podcasts**: see [Podcasts](podcasts.md).
+- **Audio books**: see [Audio books](livres-audio.md). The **Choose books** button of the row
+  opens the **Audio books** page (search, library, credits); the menu keeps **Services**
+  highlighted there.
 - **Radio**: see [Radios](radios.md).
 - **Welcome home**: see [Welcome home](accueil.md). The section "Phrases of the
   welcome" gives, per person, the box "Say a phrase when greeting" and their phrases, then the
@@ -282,7 +285,9 @@ Put to sleep by a gesture, the rabbit wakes up when you press its head.
 
 The rabbit obeys a gesture when it is awake and doing nothing else, as for the voice: a gesture made
 while it plays a radio, speaks or listens does nothing, and is not kept for later. After an action,
-it waits 5 seconds before it obeys the next gesture: a double tap does the action once.
+it waits 5 seconds before it obeys the next gesture: a double tap does the action once. During an
+[audio book](livres-audio.md#listening-without-a-screen), tilting the rabbit changes chapters,
+whatever the lists say.
 
 **Try it**: while the page follows the rabbit live, the Try it box says the gesture recognised and
 what the rabbit did ("Recognised: Tap twice. Action: Play a mood."), or that no action is chosen, or

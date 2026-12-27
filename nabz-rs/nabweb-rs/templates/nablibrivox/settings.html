@@ -1,0 +1,48 @@
+{#- The row of the audio books of LibriVox (new in 1.13, pages/librivox.rs): on or off from the
+    switch of the row (off at first: the rabbit then contacts librivox.org and archive.org), the
+    languages kept, the timer (a stop at the end of each chapter), where the copy of the list of
+    the books is, the way to the Audio books page. #}
+<div class="service-row" id="nablibrivox" data-card="/nablibrivox/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nablibrivox-form" data-bool data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Read the audio books of LibriVox") }}</span></label>
+<details class="service">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Audio books") }}</span><span class="summary-text">{{ lang.t("Books read by the volunteers of LibriVox") }}</span></span>
+    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <div class="service-body">
+    <form id="nablibrivox-form" action="/nablibrivox/settings" data-card-form>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    </form>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    <p class="note intro">{{ lang.t("The rabbit reads books of the public domain, recorded by the volunteers of LibriVox, chapter after chapter. Choose the books on the Audio books page; then an NFC tag, or the Listen button of the page, starts a book where it was left.") }}</p>
+    <p class="note">{{ lang.t("When this service is on, the rabbit downloads the list of the books of LibriVox (librivox.org), then updates it once a week, and plays the chapters from archive.org. No account is needed, and nothing about you or what you listen to is sent.") }}</p>
+    {% if enabled %}
+    <p class="note" role="status">{{ progress }}</p>
+    {% if !problem.is_empty() %}<p class="note bad">{{ problem }}</p>{% endif %}
+    <form action="/nablibrivox/settings" data-card-form data-action="languages">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><span class="label" id="librivox-languages">{{ lang.t("Languages of the books") }}</span></div>
+        <div class="field choices" role="group" aria-labelledby="librivox-languages">
+          {% for (language, name, kept) in languages %}
+          <label class="check"><input type="checkbox" name="language" value="{{ language }}" data-autosave{% if *kept %} checked{% endif %}>{{ name }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      <p class="note">{{ lang.t("Another language makes the rabbit copy the list again (about ten minutes).") }}</p>
+    </form>
+    <form action="/nablibrivox/settings" data-card-form data-action="timer">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <label class="check"><input type="checkbox" name="stop_after_chapter" value="true" data-autosave{% if stop_after_chapter %} checked{% endif %}>{{ lang.t("Stop at the end of each chapter") }}</label>
+      <p class="note">{{ lang.t("For the evening: the rabbit stops at the end of the chapter. The next time, it starts at the next chapter.") }}</p>
+    </form>
+    <p class="form-actions left"><a class="btn primary" href="/nablibrivox/">{{ lang.t("Choose books") }}</a></p>
+    {% if !library.is_empty() %}<p class="note">{{ library }}</p>{% endif %}
+    {% else %}
+    <p class="note">{{ lang.t("To use it, switch it on with the switch of this row.") }}</p>
+    {% endif %}
+  </div>
+</details>
+</div>

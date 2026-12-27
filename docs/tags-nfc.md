@@ -25,7 +25,7 @@ Un tag **Radio** joue une radio de la liste de la page Services, choisie dans se
 [Radios](radios.md)).
 
 Un tag dont la cible manque (radio retirée de la liste, webhook sans URL, chorégraphie non
-enregistrée, podcast retiré ou sans épisode) joue le son d'échec, quelle que soit son application.
+enregistrée, podcast retiré ou sans épisode, livre audio retiré de la bibliothèque) joue le son d'échec, quelle que soit son application.
 
 ## Les applications ajoutées par nabz
 
@@ -35,6 +35,7 @@ En plus de celles de pynab :
 |---|---|---|
 | Chorégraphie | Joue une chorégraphie enregistrée (voir [Chorégraphies](choregraphies.md)). | La chorégraphie |
 | Éteindre le lapin | Éteint ou redémarre le lapin, proprement. | « Éteindre » ou « Redémarrer » |
+| Livre audio | Lit un livre audio de LibriVox, là où il a été laissé (voir [Livres audio](livres-audio.md)). | Le livre, dans la bibliothèque |
 | Podcast | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)). | Le podcast |
 
 Le tag « Éteindre le lapin » fait la même chose que les boutons de la page Système

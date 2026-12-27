@@ -25,7 +25,7 @@ A **Radio** tag plays a radio of the list of the Services page, chosen in its se
 [Radios](radios.md)).
 
 A tag whose target is missing (radio removed from the list, webhook without a URL, choreography
-not saved, podcast removed or without an episode) plays the failure sound, whatever its
+not saved, podcast removed or without an episode, audio book removed from the library) plays the failure sound, whatever its
 application.
 
 ## The applications added by nabz
@@ -36,6 +36,7 @@ In addition to pynab's:
 |---|---|---|
 | Choreography | Plays a saved choreography (see [Choreographies](choregraphies.md)). | The choreography |
 | Shut down the rabbit | Shuts down or restarts the rabbit, cleanly. | "Shut down" or "Restart" |
+| Audio book | Reads an audio book of LibriVox, where it was left (see [Audio books](livres-audio.md)). | The book, in the library |
 | Podcast | Plays the latest episode of a podcast (see [Podcasts](podcasts.md)). | The podcast |
 
 The "Shut down the rabbit" tag does the same as the buttons of the System page or

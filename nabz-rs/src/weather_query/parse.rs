@@ -255,29 +255,8 @@ fn kind_of(folded: &str) -> Kind {
     }
 }
 
-/// Lower case, without accents, the typographic apostrophe made straight:
-/// « Météo » and « meteo », « Après-demain » and « apres-demain » are the
-/// same word.
-pub fn fold(text: &str) -> String {
-    let mut folded = String::with_capacity(text.len());
-    for c in text.chars().flat_map(char::to_lowercase) {
-        match c {
-            'à' | 'â' | 'ä' | 'á' | 'å' | 'ã' => folded.push('a'),
-            'é' | 'è' | 'ê' | 'ë' => folded.push('e'),
-            'î' | 'ï' | 'í' | 'ì' => folded.push('i'),
-            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => folded.push('o'),
-            'ù' | 'û' | 'ü' | 'ú' => folded.push('u'),
-            'ç' => folded.push('c'),
-            'ÿ' => folded.push('y'),
-            'ñ' => folded.push('n'),
-            'œ' => folded.push_str("oe"),
-            'æ' => folded.push_str("ae"),
-            '’' => folded.push('\''),
-            c => folded.push(c),
-        }
-    }
-    folded
-}
+/// Lower case, without accents (shared with nabweb-rs).
+pub use nabweb_settings::text::fold;
 
 #[cfg(test)]
 mod tests {
@@ -405,13 +384,5 @@ mod tests {
                 .place
                 .is_some_and(|place| place.chars().count() <= MAX_CHARS)
         );
-    }
-
-    #[test]
-    fn folding() {
-        assert_eq!(fold("Météo"), "meteo");
-        assert_eq!(fold("APRÈS-DEMAIN"), "apres-demain");
-        assert_eq!(fold("L’Haÿ-les-Roses"), "l'hay-les-roses");
-        assert_eq!(fold("Œuf"), "oeuf");
     }
 }

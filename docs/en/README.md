@@ -54,6 +54,7 @@ available memory).
 | Messages | The rabbit reads aloud the messages written for it on a message server. | [Messages](messages.md) |
 | Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
 | Radios | Internet radios, in a list, played from the Services page, Telegram, the voice or an NFC tag. | [Radios](radios.md) |
+| Audio books | Books of the public domain read by the volunteers of LibriVox, chosen on a page, started by an NFC tag, resumed where they were left. | [Audio books](livres-audio.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | What's this song? | Experimental: on request, the rabbit listens for 10 seconds and says the title and the artist of the song playing (recognised by Shazam, which only gets a fingerprint of the sound); a history in the interface. | [What's this song?](morceau.md) |
 | Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |

@@ -204,7 +204,7 @@ impl Failure {
 }
 
 /// Free bytes of the file system of `path` (statvfs, off the async loop).
-async fn free_bytes(path: &Path) -> u64 {
+pub(crate) async fn free_bytes(path: &Path) -> u64 {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let stats = rustix::fs::statvfs(&path).ok()?;
@@ -588,7 +588,10 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<(
 async fn mark_listened(db: Arc<Client>, nabd: Arc<Nabd>) {
     let mut events = nabd.events();
     while let Some(event) = nabd::next_event(&mut events).await {
-        let Event::Response { request_id, status } = event else {
+        let Event::Response {
+            request_id, status, ..
+        } = event
+        else {
             continue;
         };
         let (Some((feed, mark)), "ok") = (played_episode(&request_id), status.as_str()) else {

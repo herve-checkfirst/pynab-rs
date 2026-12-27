@@ -338,12 +338,18 @@ A service:
    `nabchor` encodes it: `Choreography::data_uri`), as the example
    [`clignote`](../../nabz-rs/exemples/clignote/src/main.rs) does.
 6. Keep its state in **`STATE_DIRECTORY`**, fit in **64 MB** (`MemoryMax`) and 16 tasks.
+   Its own sounds (messages received, a voice) stay on the rabbit: it puts them in
+   **`$STATE_DIRECTORY/sons/`** and gives them to nabd as `"file:<path>"` in `audio`, on its
+   Unix socket only; nabd reads only that folder, the one of the service at the other end,
+   without symbolic links, 16 MiB per file at most; the service deletes its files when it wants
+   (see [PROTOCOL.md](../../PROTOCOL.en.md#the-sounds-of-a-third-party-service)).
 7. With a page (`"web": true`, delivered with nabz only): everything asked of a page above,
    except stopping when idle.
 8. Be a **static program**: no library of the system, not even the libc (musl,
    `arm-unknown-linux-musleabihf`); a dynamic program (asking for a loader, `PT_INTERP`) is
-   refused when installed from an address. ARMv6, hard float (`armhf`), with its
-   `.ARM.attributes` section (kept by `strip`). No code generated on the fly
+   refused when installed from an address. ARMv6 or earlier (ARMv5, ARMv4T…), with its
+   `.ARM.attributes` section (kept by `strip`). Hard float (`armhf`) or soft float (`armel`):
+   a static program meets no library of the rabbit, both work. No code generated on the fly
    (`MemoryDenyWriteExecute`): no JIT, no Node.js, no Java. A script (Python, shell) is not
    accepted: the program is an ARM ELF executable.
 
@@ -460,6 +466,14 @@ nabz does when it starts (weather, air quality, podcasts) and the Sudoku at each
 - **Access**: its socket only accepts nginx; nginx only passes on requests that carry a session of
   the interface. nabd's port (127.0.0.1:10543) and its Unix socket for the third-party services
   stay open to every process of the rabbit, as before.
+- **Sounds of a service**: nabd, as root, reads the sounds a service puts in its folder `sons/`;
+  it reads **nothing else** for it. The service is known by the socket (its unit, and the owner
+  of its state folder, which a reused process number cannot fool). The file is opened beneath
+  that folder without following any link (`openat2`), without waiting (a pipe or a device is
+  refused at once), a regular file of 16 MiB at most, then decoded as the other sounds by the
+  unprivileged decoder. A hard link to a file of the system cannot be made: only its folder is
+  writable for the service, on a mount of its own. The unit of the service is not relaxed: nabd
+  is outside its sandbox.
 - **Requests from other sites**: the session cookie is `SameSite=Strict`, so another site cannot
   get the browser to send an authenticated request. The application must still refuse a change
   coming from elsewhere by itself (nginx only asks nabweb-rs about the session): `Origin`, when
@@ -594,9 +608,9 @@ meanwhile; the same code, `externes::admit`):
 - the **manifest**: the rules above, a **service without a page** (`"type": "service"`, without
   `web`: a page is refused, see [Security](#security)), and the version of the archive's name;
   for an update, a newer version (unless the box is ticked);
-- the **program** `nabz-<name>`: a 32-bit little-endian ELF executable, ARM, EABI 5, hard float,
-  **static** (no `PT_INTERP`), whose `.ARM.attributes` section says ARMv6 at most (not ARMv6T2,
-  ARMv7, Cortex-M…); without that section, refused;
+- the **program** `nabz-<name>`: a 32-bit little-endian ELF executable, ARM, EABI 5, hard or
+  soft float, **static** (no `PT_INTERP`), whose `.ARM.attributes` section says ARMv6 at most
+  (not ARMv6T2, ARMv7, Cortex-M…); without that section, refused;
 - the unit written by nabz, checked by `check_units` before being written.
 
 **The installation** is done by the tool, under a lock (`/opt/nabz-applis/.verrou`, which

@@ -1098,8 +1098,8 @@ msgstr "Le manifeste de l'application est absent ou invalide."
 msgid "The program of the application is missing from the archive."
 msgstr "Le programme de l'application manque dans l'archive."
 
-msgid "The program is not built for the rabbit (static ARMv6 program, hard float)."
-msgstr "Le programme n'est pas compilé pour le lapin (programme statique ARMv6, flottants matériels)."
+msgid "The program is not built for the rabbit (static program, ARMv6 or earlier)."
+msgstr "Le programme n'est pas compilé pour le lapin (programme statique, ARMv6 ou plus ancien)."
 
 msgid "An application of this name is delivered with nabz: this one cannot replace it."
 msgstr "Une application de ce nom est livrée avec nabz : celle-ci ne peut pas la remplacer."
@@ -2988,3 +2988,210 @@ msgid "The rabbit has just started: the measure will be right in about %(minutes
 msgid_plural "The rabbit has just started: the measure will be right in about %(minutes)s minutes."
 msgstr[0] "Le lapin vient de démarrer : la mesure sera juste dans %(minutes)s minute environ."
 msgstr[1] "Le lapin vient de démarrer : la mesure sera juste dans %(minutes)s minutes environ."
+
+# Livres audio de LibriVox (1.13, pages/librivox.rs, templates/nablibrivox).
+
+msgid "Audio books"
+msgstr "Livres audio"
+
+msgid "Audio book"
+msgstr "Livre audio"
+
+msgid "Read the audio books of LibriVox"
+msgstr "Lire les livres audio de LibriVox"
+
+msgid "Books read by the volunteers of LibriVox"
+msgstr "Des livres lus par les bénévoles de LibriVox"
+
+msgid "The rabbit reads books of the public domain, recorded by the volunteers of LibriVox, chapter after chapter. Choose the books on the Audio books page; then an NFC tag, or the Listen button of the page, starts a book where it was left."
+msgstr "Le lapin lit des livres du domaine public, enregistrés par les bénévoles de LibriVox, chapitre après chapitre. Choisissez les livres sur la page Livres audio ; ensuite, un tag NFC, ou le bouton Écouter de la page, lance un livre là où il a été laissé."
+
+msgid "When this service is on, the rabbit downloads the list of the books of LibriVox (librivox.org), then updates it once a week, and plays the chapters from archive.org. No account is needed, and nothing about you or what you listen to is sent."
+msgstr "Quand ce service est activé, le lapin télécharge la liste des livres de LibriVox (librivox.org), puis la met à jour une fois par semaine, et joue les chapitres depuis archive.org. Aucun compte n'est nécessaire, et rien sur vous ni sur ce que vous écoutez n'est envoyé."
+
+msgid "Languages of the books"
+msgstr "Langues des livres"
+
+msgid "Another language makes the rabbit copy the list again (about ten minutes)."
+msgstr "Une autre langue fait recopier la liste par le lapin (une dizaine de minutes)."
+
+msgid "Stop at the end of each chapter"
+msgstr "S'arrêter à la fin de chaque chapitre"
+
+msgid "For the evening: the rabbit stops at the end of the chapter. The next time, it starts at the next chapter."
+msgstr "Pour le soir : le lapin s'arrête à la fin du chapitre. La fois suivante, il commence au chapitre suivant."
+
+msgid "Choose books"
+msgstr "Choisir des livres"
+
+msgid "Books of the public domain, read by the volunteers of LibriVox."
+msgstr "Des livres du domaine public, lus par les bénévoles de LibriVox."
+
+msgid "The audio books are off. Switch them on in the Audio books row of the Services page."
+msgstr "Les livres audio sont désactivés. Activez-les dans la ligne Livres audio de la page Services."
+
+msgid "Length"
+msgstr "Durée"
+
+msgid "Chapters"
+msgstr "Chapitres"
+
+msgid "Genres"
+msgstr "Genres"
+
+msgid "Read by"
+msgstr "Lu par"
+
+msgid "Here we go: the book starts in a few seconds."
+msgstr "C'est parti : le livre commence dans quelques secondes."
+
+msgid "Add to the library"
+msgstr "Ajouter à la bibliothèque"
+
+msgid "Its page on LibriVox"
+msgstr "Sa page chez LibriVox"
+
+msgid "The chapters are listed once the book is in the library."
+msgstr "Les chapitres sont listés une fois le livre dans la bibliothèque."
+
+msgid "Library"
+msgstr "Bibliothèque"
+
+msgid "The books the rabbit can read. To start one without a screen, give it an NFC tag: put the tag on the rabbit's nose, and it reads the book from where it was left. A press on its head closes the book; a press while it announces the book starts it again from the beginning."
+msgstr "Les livres que le lapin peut lire. Pour en lancer un sans écran, donnez-lui un tag NFC : posez le tag sur le nez du lapin, il lit le livre là où il a été laissé. Un appui sur sa tête referme le livre ; un appui pendant qu'il annonce le livre le reprend depuis le début."
+
+msgid "Make a tag"
+msgstr "Faire un tag"
+
+msgid "Remove this book from the library?"
+msgstr "Retirer ce livre de la bibliothèque ?"
+
+msgid "No book in the library yet. Find one below."
+msgstr "Pas encore de livre dans la bibliothèque. Cherchez-en un ci-dessous."
+
+msgid "The library is full: remove a book to add another."
+msgstr "La bibliothèque est pleine : retirez un livre pour en ajouter un autre."
+
+msgid "Find a book"
+msgstr "Trouver un livre"
+
+msgid "Words of the title or of the author"
+msgstr "Mots du titre ou de l'auteur"
+
+msgid "All the languages"
+msgstr "Toutes les langues"
+
+msgid "Genre"
+msgstr "Genre"
+
+msgid "As LibriVox names them, in English."
+msgstr "Tels que LibriVox les nomme, en anglais."
+
+msgid "All the genres"
+msgstr "Tous les genres"
+
+msgid "Any length"
+msgstr "Toutes les durées"
+
+msgid "Short (less than 3 hours)"
+msgstr "Court (moins de 3 heures)"
+
+msgid "A few hours (3 to 10 hours)"
+msgstr "Quelques heures (de 3 à 10 heures)"
+
+msgid "Long (more than 10 hours)"
+msgstr "Long (plus de 10 heures)"
+
+msgid "Search"
+msgstr "Chercher"
+
+msgid "Results"
+msgstr "Résultats"
+
+msgid "In the library"
+msgstr "Dans la bibliothèque"
+
+msgid "No book found. Try fewer words, or another length."
+msgstr "Aucun livre trouvé. Essayez avec moins de mots, ou une autre durée."
+
+msgid "Previous results"
+msgstr "Résultats précédents"
+
+msgid "Next results"
+msgstr "Résultats suivants"
+
+msgid "Thanks"
+msgstr "Remerciements"
+
+msgid "The books, their recordings and their list come from LibriVox: volunteers read books of the public domain and give the recordings to everyone. The name of the readers is on the page of each book. Thank you to them."
+msgstr "Les livres, leurs enregistrements et leur liste viennent de LibriVox : des bénévoles lisent des livres du domaine public et offrent les enregistrements à tous. Le nom des lecteurs est sur la page de chaque livre. Merci à eux."
+
+msgid "When the rabbit sees this NFC tag, it reads the book chosen below, from where it was left (Audio books page)."
+msgstr "Quand le lapin voit ce tag NFC, il lit le livre choisi ci-dessous, là où il a été laissé (page Livres audio)."
+
+msgid "No book in the library yet."
+msgstr "Pas encore de livre dans la bibliothèque."
+
+msgid "The rabbit is copying the list of the books of LibriVox: %(count)s books so far. It takes about ten minutes; you can leave this page."
+msgstr "Le lapin copie la liste des livres de LibriVox : %(count)s livres pour l'instant. Cela prend une dizaine de minutes ; vous pouvez quitter cette page."
+
+msgid "List of the books copied on %(date)s: %(count)s books."
+msgstr "Liste des livres copiée le %(date)s : %(count)s livres."
+
+msgid "The copy of the list of the books starts in a moment."
+msgstr "La copie de la liste des livres commence dans un instant."
+
+msgid "Stopped at chapter %(chapter)s of %(count)s."
+msgstr "Arrêté au chapitre %(chapter)s sur %(count)s."
+
+msgid "Stopped at chapter %(chapter)s of %(count)s, after %(time)s."
+msgstr "Arrêté au chapitre %(chapter)s sur %(count)s, après %(time)s."
+
+msgid "%(chapters)s, from the start."
+msgstr "%(chapters)s, depuis le début."
+
+msgid "Chapter %(chapter)s could not be played last time: its file could not be reached. Try again later."
+msgstr "Le chapitre %(chapter)s n'a pas pu être joué la dernière fois : son fichier était injoignable. Réessayez plus tard."
+
+msgid "The library holds %(count)s books at most: remove one first."
+msgstr "La bibliothèque contient %(count)s livres au plus : retirez-en un d'abord."
+
+msgid "This book is no longer in the list: reload the page."
+msgstr "Ce livre n'est plus dans la liste : rechargez la page."
+
+msgid "This book cannot be read yet: reload the page."
+msgstr "Ce livre ne peut pas encore être lu : rechargez la page."
+
+msgid "LibriVox could not be reached. The rabbit tries again in 15 minutes."
+msgstr "LibriVox est injoignable. Le lapin réessaie dans 15 minutes."
+
+msgid "The answer of LibriVox could not be read. The rabbit tries again in 15 minutes."
+msgstr "La réponse de LibriVox est illisible. Le lapin réessaie dans 15 minutes."
+
+msgid "The SD card is too full to keep the list of the books."
+msgstr "La carte SD est trop pleine pour garder la liste des livres."
+
+msgid "The rabbit is fetching its chapters from LibriVox."
+msgstr "Le lapin récupère ses chapitres chez LibriVox."
+
+msgid "This book is no longer on LibriVox."
+msgstr "Ce livre n'est plus chez LibriVox."
+
+msgid "The answer of LibriVox about this book could not be read."
+msgstr "La réponse de LibriVox sur ce livre est illisible."
+
+msgid "English"
+msgstr "Anglais"
+
+msgid "Portuguese"
+msgstr "Portugais"
+
+msgid "%(count)s chapter"
+msgid_plural "%(count)s chapters"
+msgstr[0] "%(count)s chapitre"
+msgstr[1] "%(count)s chapitres"
+
+msgid "%(count)s book in the library."
+msgid_plural "%(count)s books in the library."
+msgstr[0] "%(count)s livre dans la bibliothèque."
+msgstr[1] "%(count)s livres dans la bibliothèque."

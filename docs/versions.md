@@ -7,6 +7,55 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.13.0
+
+**Des livres audio de LibriVox**
+
+- **Page Services**, rubrique Infos, nouvelle ligne **Livres audio**, désactivée au départ : le
+  lapin lit des livres du domaine public enregistrés par les bénévoles de LibriVox. Activée, elle
+  copie la liste des livres (une dizaine de minutes, puis une mise à jour par semaine), dans les
+  langues choisies, la langue de l'interface par défaut. La ligne dit ce que le lapin contacte
+  (librivox.org, archive.org) et où en est la copie. Voir [Livres audio](livres-audio.md).
+- **Nouvelle page Livres audio** : chercher un livre dans la copie, sur le lapin (mots du titre
+  ou de l'auteur, langue, genre, durée), l'ajouter à la bibliothèque (100 livres au plus), le
+  lancer avec **Écouter**, le recommencer, le retirer ; les lecteurs et LibriVox sont remerciés.
+- **Tags NFC**, nouvelle application **Livre audio** : posé sur le nez, le tag lance le livre là
+  où il a été laissé, à quelques secondes près ; le lapin l'annonce de sa voix (« Le Comte de
+  Monte-Cristo, chapitre 12, je reprends »), préparée par le serveur de messages, sinon par le
+  son des livres interactifs. Le bouton de la tête le referme. Les oreilles changent de
+  chapitre, comme pour les livres interactifs : la droite, le suivant ; la gauche, le précédent.
+  Sur une carte avec accéléromètre, pencher le lapin aussi, quoi que dise la rubrique Gestes :
+  vers votre droite (face à lui), le chapitre suivant ; vers votre gauche, le début du chapitre,
+  ou le précédent dans ses dix premières secondes. Un livre ne démarre pas pendant le sommeil,
+  et un livre en cours est refermé à l'heure du coucher. Le bouton **Faire un tag** de la
+  bibliothèque choisit le livre sur la page des tags.
+- **La minuterie** : la case **S'arrêter à la fin de chaque chapitre** de la ligne Livres audio,
+  pour le soir. La bibliothèque dit où chaque livre a été laissé, chapitre et minute.
+- **nabd-rs** garde les chapitres dans un cache (`/var/cache/nabz/livres/`, 50 Mo au plus,
+  100 Mo toujours libres sur la carte SD) : le chapitre joue pendant qu'il se télécharge, une
+  coupure du Wi-Fi ne s'entend pas tant que le téléchargement a de l'avance, et il reprend là où
+  il s'était arrêté ; le chapitre suivant se télécharge à la fin du précédent. Nouveaux slots
+  `"start"`, `"cache"`, `"preload"` d'un élément de `sequence`, et `"position"` des réponses
+  `"canceled"` et `SoundError` (voir [PROTOCOL.md](../PROTOCOL.md)). La position est le son pris
+  par aplay, moins ce qui attend encore dans son tube : le tube garde sa taille, tous les sons
+  jouent aussi bien qu'en 1.12.
+- **nabz** se présente à LibriVox avec le user agent `nabz/<version>` et l'adresse du projet,
+  rien sur le lapin ni son propriétaire. Tables `nablibrivox_*` (migration 0015), gardées par la
+  sauvegarde.
+
+**Les services tiers**
+
+- **Programme statique en flottants logiciels accepté** : l'installation depuis une adresse
+  accepte un programme statique ARMv6 ou plus ancien, en flottants matériels (`armhf`) ou
+  logiciels (`armel`). Un programme dynamique reste refusé. Voir [Applications
+  tierces](applications-tierces.md#ce-que-le-programme-doit-faire).
+- **Les sons d'un service restent sur le lapin** : un service dépose ses sons dans
+  `$STATE_DIRECTORY/sons/` et les fait jouer par `"file:<chemin>"`, sur la socket Unix
+  `/run/nabd-applis.sock` seulement. nabd-rs reconnaît le service à l'autre bout et ne lit que
+  son dossier : sans lien symbolique, fichier ordinaire, 16 Mio au plus. Ailleurs (port TCP,
+  autre programme), `file:` est un son introuvable. Voir
+  [PROTOCOL.md](../PROTOCOL.md#les-sons-dun-service-tiers).
+
 ## 1.12.0
 
 **Une action par geste** (nabz #8)

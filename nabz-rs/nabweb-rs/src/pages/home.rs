@@ -723,8 +723,14 @@ mod tests {
                 "{}: {summary}",
                 service.name
             );
-            let switch =
-                ["nab8balld", "nabpresenced", "nabwarrend", "nabsongd"].contains(&service.name);
+            let switch = [
+                "nab8balld",
+                "nabpresenced",
+                "nabwarrend",
+                "nabsongd",
+                "nablibrivox",
+            ]
+            .contains(&service.name);
             assert_eq!(
                 card.trim_start().starts_with("<div class=\"service-row\"")
                     && card.contains("<label class=\"switch row-switch\">"),

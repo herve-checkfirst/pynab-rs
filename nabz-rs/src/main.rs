@@ -19,6 +19,7 @@ mod climate;
 mod commands;
 mod db;
 mod http;
+mod librivox;
 mod messages;
 mod mqtt;
 mod nabd;
@@ -102,7 +103,9 @@ struct Shared {
     reload: watch::Receiver<()>,
     /// The reload of the two services of the scheduled messages (saying
     /// them, preparing their voices): at every reload, and alone when a
-    /// command schedules or cancels one (`Common.scheduled_changed`).
+    /// command schedules or cancels one (`Common.scheduled_changed`), or
+    /// when an audio book is left at another chapter (the voice of its
+    /// resumption).
     scheduled_reload: watch::Receiver<()>,
     /// The Nostr hub: shared by every service that speaks Nostr (the warren,
     /// the people, the doorbell of the messages), no connection until one
@@ -221,6 +224,16 @@ fn start_services(
         Box::pin(services::interactive::eightball(s.db, s.reload))
     });
     start("books", |s| Box::pin(services::interactive::books(s.db)));
+    start("librivox catalogue", |s| {
+        Box::pin(librivox::run(s.db, s.reload))
+    });
+    start("audio books", |s| {
+        Box::pin(services::interactive::librivox(
+            s.db,
+            s.reload,
+            s.commands.scheduled_changed,
+        ))
+    });
     start("song recognition", |s| {
         Box::pin(song::run(
             s.db,
@@ -428,7 +441,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 22);
+        assert_eq!(services.len(), 24);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

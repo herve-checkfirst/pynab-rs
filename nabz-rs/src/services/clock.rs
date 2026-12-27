@@ -162,6 +162,14 @@ pub(crate) async fn schedule_now(db: &Client) -> Result<(Option<bool>, Option<bo
     ))
 }
 
+/// Whether the rabbit should sleep now: the override, else the schedule
+/// (the rule of [`decide`]). A book read in the interactive mode closes
+/// then: nabd keeps the sleep of the clock waiting until that mode ends.
+pub(crate) async fn bedtime(db: &Client) -> Result<bool> {
+    let (scheduled, override_) = schedule_now(db).await?;
+    Ok(override_.or(scheduled) == Some(true))
+}
+
 /// Day whose settings apply: until 3 am (wall clock), the previous one.
 pub fn settings_day(now: &jiff::Zoned) -> Weekday {
     sleep::settings_day(now.datetime())

@@ -229,8 +229,8 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabsongd_song`, les morceaux reconnus), `0012_radios.sql` (table `nabradio_station`),
   `0013_gestures.sql` (table `nabd_gesture`, l'action de chaque geste), `0014_climate.sql`
   (tables `nabd_climate`, avec sa ligne unique, les réglages de la pièce, et `nabd_climate_reading`,
-  son historique), tables nommées `<app>_<modèle>` comme celles de
-  Django ;
+  son historique), `0015_librivox.sql` (tables `nablibrivox_*`, les livres audio), tables nommées
+  `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant
@@ -530,6 +530,32 @@ commande vocale « radio » (la première de la liste).
   qui vérifie qu'elle existe encore (vide : le tag garde la sienne, rien n'est écrit) ; chaque
   écriture est fusionnée dans l'objet par PostgreSQL (`jsonb ||`), sans le relire. Retirer une
   radio efface son adresse des tags qui la jouaient, dans la même requête.
+
+### Livres audio
+
+La ligne Livres audio et la page `/nablibrivox/` (`src/pages/librivox.rs`,
+`templates/nablibrivox/`, nouvelles en 1.13), lues par nabz (`src/librivox/`, voir
+`docs/livres-audio.md`) : tables de la migration `0015_librivox` — `nablibrivox_config` (une
+ligne : `enabled`, désactivé au départ ; `stop_after_chapter`, l'arrêt à la fin de chaque
+chapitre ; `languages`, les langues gardées, vide pour celle de
+l'interface, règles partagées dans `nabweb_settings::librivox` ; l'état de la copie, écrit par
+nabz ; `play_book` et `play_asked_at`, le bouton Écouter), `nablibrivox_book` (le catalogue
+copié), `nablibrivox_library` et `nablibrivox_chapter` (la bibliothèque, ses chapitres, l'endroit
+où chaque livre a été laissé : `chapter` et `chapter_seconds`, la seconde du chapitre). nabweb-rs ne contacte jamais LibriVox.
+
+- La ligne : l'interrupteur (sans action, `enabled`), `action=languages` (`language`, une fois par
+  langue gardée), puis SIGUSR1 : nabz commence ou reprend la copie ; `action=timer`
+  (`stop_after_chapter=true`, ou rien quand la case est décochée), sans signal.
+- La page (GET) : `q` (mots du titre, de l'auteur ou des genres, sans accents, cherchés au début
+  des mots de `words`, plié par nabz), `language`, `genre`, `length` (`short` moins de 3 h,
+  `hours` de 3 à 10 h, `long` plus de 10 h), `page` (20 résultats par page), `book` (un livre).
+  Les livres qui ont le plus de mots dans leur titre d'abord, puis par titre.
+- POST `/nablibrivox/add` (`id`, 100 livres au plus, dans la même requête), `remove`,
+  `restart` (le livre repris au premier chapitre) et `listen` (refusé, 409, quand le lapin dort
+  ou est occupé ; la demande est écrite sur la ligne, nabz la prend dans la minute).
+- Tags de l'application `nablibrivox` (17) : le texte écrit est le numéro LibriVox d'un livre de
+  la bibliothèque (`nabtags::librivox_book`). Le bouton Faire un tag mène à
+  `/rfid/?app=nablibrivox&data=<numéro>` : la page des tags donne ce livre au tag lu.
 
 ### Accueil au retour à la maison
 

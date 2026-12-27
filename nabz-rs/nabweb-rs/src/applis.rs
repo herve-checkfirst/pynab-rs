@@ -36,27 +36,21 @@ pub const MANIFEST: &str = "manifeste.json";
 pub const NABZ_DIR: &str = nabweb_settings::NABZ_APPLIS_DIR;
 /// A larger manifest is refused unread.
 pub const MAX_MANIFEST_BYTES: u64 = 16 * 1024;
-/// Longest name: a first letter and 30 more characters.
-pub const MAX_NAME: usize = 31;
 const MAX_TITLE: usize = 40;
 const MAX_DESCRIPTION: usize = 400;
 const MAX_VERSION: usize = 20;
 const MAX_AUTHOR: usize = 80;
 const MAX_HOMEPAGE: usize = 200;
 
-/// The name of an application: `[a-z][a-z0-9-]{0,30}`, the same rule as
-/// nginx's location and the tool `nabweb-appli`. Its folder, its units, the
-/// address of its page.
+/// The name of an application: `[a-z][a-z0-9-]{0,30}`
+/// ([`nabclient::is_appli_name`]). Its folder, its units, the address of
+/// its page.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AppliName(String);
 
 impl AppliName {
     pub fn parse(name: &str) -> Option<AppliName> {
-        let mut bytes = name.bytes();
-        let valid = bytes.next().is_some_and(|first| first.is_ascii_lowercase())
-            && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-            && name.len() <= MAX_NAME;
-        valid.then(|| AppliName(name.to_owned()))
+        nabclient::is_appli_name(name).then(|| AppliName(name.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {

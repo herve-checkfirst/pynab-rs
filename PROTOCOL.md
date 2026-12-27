@@ -9,6 +9,7 @@
 - [Paquets `info`](#paquets-info)
 - [Paquets `ears`](#paquets-ears)
 - [Paquets `command`](#paquets-command)
+  - [Les sons d'un service tiers](#les-sons-dun-service-tiers)
 - [Paquets `message`](#paquets-message)
 - [Paquets `cancel`](#paquets-cancel)
 - [Paquets `stop`](#paquets-stop)
@@ -161,6 +162,8 @@ Chaque ressource est un chemin vers un son tel que `"nabmastodon/communion.wav"`
 
 Si la ressource se termine par `"*"` ou `"*.suffixe"`, le son est choisi au hasard parmi la liste des sons correspondants trouvés dans ces répertoires.
 
+Un service tiers peut aussi jouer **ses propres sons** (nabd-rs seulement) : la ressource `"file:<chemin>"` désigne un fichier de son dossier `$STATE_DIRECTORY/sons/`, `<chemin>` étant relatif à ce dossier (`"file:message-12.mp3"`, `"file:2026/a.mp3"`). Voir [Les sons d'un service tiers](#les-sons-dun-service-tiers).
+
 `choreography` peut être :
 - une liste de ressources vers les chorégraphies sur le même mécanisme que les sons, dans les répertoires `choreographies` des différentes applications.
 - `"urn:x-chor:streaming"` pour la chorégraphie de streaming avec palette aléatoire.
@@ -171,7 +174,38 @@ La chorégraphie est jouée pendant la lecture des différents fichiers audios d
 Si aucun son n'est joué, la chorégraphie est jouée jusqu'au bout.
 Si la même chorégraphie est indiquée pour les différentes séquences, elle n'est pas interrompue.
 
+Propre à nabd-rs (nabz 1.13), trois slots optionnels d'un élément, pour les longs sons lus à une
+adresse (les chapitres des [livres audio](docs/livres-audio.md)) :
+
+- `"start"` : un nombre de secondes ; le premier son de l'élément commence là. Le décodeur y va
+  en lisant les trames depuis le début sans les décoder (le saut précis de symphonia) : exact
+  quel que soit le débit, d'un fichier comme d'un flux. Au-delà de la fin, le son ne joue rien et
+  compte comme joué. Moins de 0, ou autre chose qu'un nombre : 0.
+- `"cache"` : `true` garde les sons de l'élément lus à une adresse dans le cache de nabd-rs
+  (`/var/cache/nabz/livres/`). curl écrit le son dans un fichier pendant que le décodeur le lit :
+  il joue aussitôt, comme un flux, mais le téléchargement prend de l'avance. Coupé (le Wi-Fi), il
+  reprend là où il s'était arrêté (`curl -C`), six essais de suite sans rien recevoir, à
+  10 secondes d'intervalle ; au-delà, le son s'arrête avec l'erreur `SoundError`. Un son déjà
+  complet dans le cache est lu comme un fichier.
+- `"preload"` : une adresse (`http://` ou `https://`), téléchargée dans le cache une fois le son
+  de l'élément complet : le chapitre suivant.
+
+Le cache garde le son en cours et celui à précharger, rien d'autre : 50 Mo au plus à eux deux,
+et toujours 100 Mo libres sur la carte SD (la règle des podcasts). Sans place, ou si le
+téléchargement échoue avant son premier octet (un chapitre trop long pour le cache), le son est
+lu comme un flux, comme sans cache.
+
 Le slot `"cancelable"` est optionnel. Par défaut, la commande sera annulée par un clic sur le bouton. Si `cancelable` est `false`, la commande n'est pas annulée par le bouton (le service doit gérer le bouton).
+
+### Les sons d'un service tiers
+
+Les sons d'un service tiers restent sur le lapin : il les dépose dans `$STATE_DIRECTORY/sons/` (son dossier d'état, à lui seul), puis les donne à nabd par `"file:<chemin>"` dans `audio_list`, dans un paquet `command` ou `message`.
+
+- **Seulement sur la socket Unix** `/run/nabd-applis.sock`. À la connexion, nabd-rs reconnaît le service à l'autre bout : le processus (identifiants de la socket) tourne dans l'unité `nabz-appli-<nom>.service`, et le dossier d'état de cette unité appartient à son utilisateur. Il ne joue alors que les fichiers de **ce** dossier : `/var/lib/private/nabz-appli-<nom>/sons/`.
+- **Partout ailleurs** (port TCP 10543, programme qui n'est pas un service tiers), `file:` est refusé comme un son introuvable.
+- `<chemin>` est relatif, fait de noms (ni `..`, ni `.`, ni nom vide). Aucun lien symbolique, à aucun niveau (le dossier `sons` compris) ; un fichier ordinaire seulement (ni tube, ni périphérique, ni dossier) ; 16 Mio au plus (quelques minutes de message). Formats : ceux des autres sons.
+- Pas d'alternative : une ressource `file:` est seule (pas de `;`).
+- nabd **ouvre le fichier quand il le joue**, pas à la réception du paquet. Le service l'efface quand il veut, de préférence après la réponse au paquet (`ok`, `canceled` ou `SoundError`). Un fichier absent quand vient son tour n'est pas joué : les autres sons de la commande le sont, et la réponse est l'erreur `SoundError`. Effacé pendant la lecture, il est lu jusqu'au bout (nabd l'a ouvert).
 
 ## Paquets `message`
 
@@ -452,6 +486,16 @@ introuvable, impossible à décoder, échec du décodeur ou d'aplay) répond
 `{"type":"response","request_id":request_id,"status":"error","class":"SoundError","message":"a sound could not be played"}`,
 et non `"ok"` ; `"canceled"` l'emporte toujours. nabz ne compte alors pas l'épisode d'un podcast
 comme écouté.
+
+Propre à nabd-rs (nabz 1.13) : les réponses `"canceled"` et `"error"` (`SoundError`) d'un paquet
+`"command"` ou `"message"` disent aussi où il s'est arrêté, dès qu'un de ses sons a commencé :
+`"position":{"sound":rang,"seconds":secondes}`. `rang` est celui du son qui jouait, à partir de
+0, dans l'ordre de la séquence (pour un message : la signature, le corps, la signature), chaque
+ressource comptée, même introuvable ; tous joués, c'est leur nombre. `secondes` est le temps
+atteint dans ce son, départ (`"start"`) compris, à la milliseconde : le son pris par aplay, en
+avance d'une demi-seconde au plus sur ce qu'on entend (le tampon d'aplay).
+
+- `{"type":"response","request_id":request_id,"status":"canceled","position":{"sound":0,"seconds":754.25}}`
 
 Le statut `"expired"` signifie que la commande est expirée.
 

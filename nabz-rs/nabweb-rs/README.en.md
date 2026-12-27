@@ -227,7 +227,8 @@ signature, RSA and EC keys, invalid PEM.
   `nabsongd_song`, the songs recognised), `0012_radios.sql` (table `nabradio_station`),
   `0013_gestures.sql` (table `nabd_gesture`, the action of each gesture), `0014_climate.sql`
   (tables `nabd_climate`, with its single row, the settings of the room, and `nabd_climate_reading`,
-  its history), tables named `<app>_<model>` like Django's;
+  its history), `0015_librivox.sql` (tables `nablibrivox_*`, the audio books), tables named
+  `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -524,6 +525,32 @@ then the stream; refused, 409, while asleep). Read by nabz for `/radio` and the 
   statement that checks it still exists (empty: the tag keeps its own, nothing is written);
   each write is merged in the object by PostgreSQL (`jsonb ||`), without reading it back.
   Removing a radio empties its address from the tags that played it, in the same statement.
+
+### Audio books
+
+The Audio books row and the `/nablibrivox/` page (`src/pages/librivox.rs`,
+`templates/nablibrivox/`, new in 1.13), read by nabz (`src/librivox/`, see
+`docs/en/livres-audio.md`): tables of migration `0015_librivox` — `nablibrivox_config` (one row:
+`enabled`, off at first; `stop_after_chapter`, the stop at the end of each chapter;
+`languages`, the languages kept, empty for the interface's, rules
+shared in `nabweb_settings::librivox`; the state of the copy, written by nabz; `play_book` and
+`play_asked_at`, the Listen button), `nablibrivox_book` (the catalogue copied),
+`nablibrivox_library` and `nablibrivox_chapter` (the library, its chapters, where each book was
+left: `chapter` and `chapter_seconds`, the second in the chapter). nabweb-rs never contacts LibriVox.
+
+- The row: the switch (no action, `enabled`), `action=languages` (`language`, once per language
+  kept), then SIGUSR1: nabz starts or resumes the copy; `action=timer` (`stop_after_chapter=true`,
+  or nothing when the box is unticked), without a signal.
+- The page (GET): `q` (words of the title, the author or the genres, without accents, looked for
+  at the start of the words of `words`, folded by nabz), `language`, `genre`, `length` (`short`
+  below 3 h, `hours` 3 to 10 h, `long` above 10 h), `page` (20 results a page), `book` (one
+  book). The books with the most words in their title first, then by title.
+- POST `/nablibrivox/add` (`id`, 100 books at most, in the same statement), `remove`, `restart`
+  (the book read again from its first chapter) and `listen` (refused, 409, while the rabbit
+  sleeps or is busy; the request is written on the row, nabz takes it within the minute).
+- Tags of the `nablibrivox` application (17): the text written is the LibriVox number of a book
+  of the library (`nabtags::librivox_book`). The Make a tag button leads to
+  `/rfid/?app=nablibrivox&data=<number>`: the tags page gives this book to the tag read.
 
 ### Welcome home
 

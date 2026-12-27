@@ -142,6 +142,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "climate",
         sql: include_str!("../migrations/0014_climate.sql"),
     },
+    // The audio books of LibriVox: the catalogue, the library, its
+    // chapters (new in 1.13).
+    Migration {
+        version: 15,
+        name: "librivox",
+        sql: include_str!("../migrations/0015_librivox.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -930,7 +937,8 @@ pub(crate) mod tests {
                 "songs",
                 "radios",
                 "gestures",
-                "climate"
+                "climate",
+                "librivox"
             ])
         );
         let created = tables(&db).await?;
@@ -945,6 +953,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabd_gesture"));
         assert!(created.contains("nabd_climate"));
         assert!(created.contains("nabd_climate_reading"));
+        assert!(created.contains("nablibrivox_chapter"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1121,7 +1130,9 @@ pub(crate) mod tests {
              DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay; \
              DROP TABLE nabd_heartbeat; DROP TABLE nabsongd_config; DROP TABLE nabsongd_song; \
              DROP TABLE nabradio_station; DROP TABLE nabd_gesture; DROP TABLE nabd_climate; \
-             DROP TABLE nabd_climate_reading",
+             DROP TABLE nabd_climate_reading; \
+             DROP TABLE nablibrivox_config; DROP TABLE nablibrivox_book; \
+             DROP TABLE nablibrivox_chapter; DROP TABLE nablibrivox_library",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1163,7 +1174,8 @@ pub(crate) mod tests {
                     "songs",
                     "radios",
                     "gestures",
-                    "climate"
+                    "climate",
+                    "librivox"
                 ]
             }
         );
@@ -1194,6 +1206,14 @@ pub(crate) mod tests {
         assert!(after.remove("nabd_gesture"));
         assert!(after.remove("nabd_climate"));
         assert!(after.remove("nabd_climate_reading"));
+        for table in [
+            "nablibrivox_config",
+            "nablibrivox_book",
+            "nablibrivox_library",
+            "nablibrivox_chapter",
+        ] {
+            assert!(after.remove(table), "{table}");
+        }
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1234,7 +1254,8 @@ pub(crate) mod tests {
                 "songs",
                 "radios",
                 "gestures",
-                "climate"
+                "climate",
+                "librivox"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1286,7 +1307,8 @@ pub(crate) mod tests {
                 "songs",
                 "radios",
                 "gestures",
-                "climate"
+                "climate",
+                "librivox"
             ])
         );
         let tom: i32 = db
@@ -1507,7 +1529,14 @@ pub(crate) mod tests {
             .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["heartbeat", "songs", "radios", "gestures", "climate"])
+            applied(&[
+                "heartbeat",
+                "songs",
+                "radios",
+                "gestures",
+                "climate",
+                "librivox"
+            ])
         );
         let row = db
             .query_one(
@@ -1536,7 +1565,7 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["songs", "radios", "gestures", "climate"])
+            applied(&["songs", "radios", "gestures", "climate", "librivox"])
         );
         let row = db
             .query_one(
@@ -1569,7 +1598,10 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn gestes_de_la_1_11_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_gestes", 12).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["gestures", "climate"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["gestures", "climate", "librivox"])
+        );
         let count: i64 = db
             .query_one("SELECT count(*) FROM nabd_gesture", &[])
             .await?
@@ -1600,7 +1632,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn piece_de_la_1_11_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_piece", 13).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["climate"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["climate", "librivox"]));
         let row = db
             .query_one(
                 "SELECT temperature_offset, humidity_offset, corrected_at IS NULL, alerts, too_dry, too_humid \
@@ -1659,7 +1691,8 @@ pub(crate) mod tests {
                 "songs",
                 "radios",
                 "gestures",
-                "climate"
+                "climate",
+                "librivox"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

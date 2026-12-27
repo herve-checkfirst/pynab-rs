@@ -333,7 +333,7 @@ impl Player {
             (Opcodes::Mtl, 16) => {
                 if let Some(midi) = self
                     .hw
-                    .sound_location(MIDI_LIST[fastrand::usize(..MIDI_LIST.len())])
+                    .sound_location(MIDI_LIST[fastrand::usize(..MIDI_LIST.len())], None)
                 {
                     self.hw.sound.start(&midi);
                 }

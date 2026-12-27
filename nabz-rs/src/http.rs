@@ -13,6 +13,20 @@ use serde::de::DeserializeOwned;
 /// Largest JSON answer accepted.
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
 
+/// The address of the project, for those who see its traffic (LibriVox)
+/// or its devices (Home Assistant).
+pub const PROJECT_URL: &str = "https://github.com/herve-checkfirst/pynab-rs";
+
+/// The user agent of nabz where a service asks clients to say who they are
+/// (LibriVox): nabz, its version and the address of the project, as
+/// nabweb-rs names itself (`nabweb-rs/<version>`); nothing about the rabbit
+/// nor its owner.
+pub const USER_AGENT: &str = concat!(
+    "nabz/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/herve-checkfirst/pynab-rs)"
+);
+
 #[derive(Debug, thiserror::Error)]
 pub enum BodyError {
     #[error("answer too large")]
@@ -215,6 +229,12 @@ pub(crate) mod tests {
         let url = serve(b"court".to_vec(), false).await?;
         assert_eq!(read_prefix(&mut get(&url).await?, 1000).await?, b"court");
         Ok(())
+    }
+
+    #[test]
+    fn the_user_agent_names_the_project() {
+        assert!(USER_AGENT.starts_with(concat!("nabz/", env!("CARGO_PKG_VERSION"), " ")));
+        assert!(USER_AGENT.ends_with(&format!("(+{PROJECT_URL})")));
     }
 
     #[test]

@@ -244,6 +244,13 @@ garde.
   sous GPL 3 ou plus).
 - **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)) : le système de
   l'image.
+- **Clara** ([ClaraVnk](https://github.com/ClaraVnk)) et
+  [Le Terrier](https://github.com/ClaraVnk/nabaztag) : un serveur et des clients qui font revivre
+  les Nabaztag d'origine, un travail superbe ; nabz 1.13 accueille son client comme service tiers
+  (sons gardés sur le lapin, programmes en flottants logiciels), et nos échanges l'ont façonné.
+- **[LibriVox](https://librivox.org/)** et ses bénévoles, dont les enregistrements de livres du
+  domaine public sont lus par le lapin ([Livres audio](docs/livres-audio.md)), et
+  [archive.org](https://archive.org/), qui les héberge.
 - Et, crédités là où ils servent : le pilote des LED
   [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) (BSD), la crate
   [nostr](https://github.com/rust-nostr/nostr) (MIT) et la liste française de

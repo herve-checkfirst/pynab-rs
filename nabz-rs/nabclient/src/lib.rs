@@ -43,6 +43,16 @@ pub const ADDRESS: &str = "127.0.0.1:10543";
 /// loopback to them, this is how they reach nabd. Give it as the address:
 /// an address starting with `/` is a Unix socket.
 pub const APPLIS_SOCKET: &str = "/run/nabd-applis.sock";
+/// The folder of a third-party service's sounds, in its `STATE_DIRECTORY`.
+/// Over [`APPLIS_SOCKET`], nabd-rs plays [`SERVICE_SOUND`] followed by a
+/// path relative to this folder, and only from it (PROTOCOL.md, "Les
+/// sons d'un service tiers").
+pub const SERVICE_SOUNDS: &str = "sons";
+/// The prefix of a sound of [`SERVICE_SOUNDS`] in the `audio` of a packet.
+pub const SERVICE_SOUND: &str = "file:";
+/// The longest name of a third-party application: a first letter and 30
+/// more characters.
+const MAX_APPLI_NAME: usize = 31;
 /// Events kept for a service slow to read (the oldest are lost beyond).
 const EVENTS_CAPACITY: usize = 64;
 /// Packets of a [`Link`] waiting to be written.
@@ -50,6 +60,18 @@ const OUTGOING_CAPACITY: usize = 16;
 /// A longer line from nabd ends the connection (nabd-rs answers in a few
 /// hundred bytes; a line without end would grow without bound).
 pub const MAX_LINE: usize = 64 * 1024;
+
+/// Whether `name` is the name of a third-party application:
+/// `[a-z][a-z0-9-]{0,30}`. Its folder, its units (`nabz-appli-<name>`),
+/// the address of its page; the same rule as nginx's location and the tool
+/// `nabweb-appli`, and how nabd-rs knows the service at the other end of
+/// [`APPLIS_SOCKET`].
+pub fn is_appli_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && name.len() <= MAX_APPLI_NAME
+}
 
 pub mod script;
 
@@ -77,8 +99,40 @@ pub enum Event {
     Ears { left: i64, right: i64 },
     /// One ear moved by hand (interactive mode): "left" or "right".
     Ear(String),
-    /// Answer of nabd to a packet with a request_id.
-    Response { request_id: String, status: String },
+    /// A gesture of the accelerometer (nabd-rs): `tilt_left`, `tap`…
+    /// ([`gestures::GESTURES`]).
+    Gesture(String),
+    /// Answer of nabd to a packet with a request_id; for a command stopped
+    /// or whose sound failed, where it was (nabd-rs).
+    Response {
+        request_id: String,
+        status: String,
+        position: Option<Position>,
+    },
+}
+
+/// Where a command stopped (slot `"position"` of its response, nabd-rs:
+/// PROTOCOL.md): the rank of its sound playing then, from 0 in the order of
+/// its sequence (the number of its sounds once all played), and the time
+/// reached in that sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Position {
+    pub sound: usize,
+    pub at: Duration,
+}
+
+impl Position {
+    /// The slot of a response: the time in seconds, to the millisecond.
+    pub fn to_json(self) -> Value {
+        json!({"sound": self.sound, "seconds": self.at.as_millis() as f64 / 1000.0})
+    }
+
+    /// The slot of a response; None if it is not one.
+    pub fn parse(value: &Value) -> Option<Position> {
+        let sound = usize::try_from(value.get("sound")?.as_u64()?).ok()?;
+        let at = Duration::try_from_secs_f64(value.get("seconds")?.as_f64()?).ok()?;
+        Some(Position { sound, at })
+    }
 }
 
 impl Event {
@@ -104,9 +158,11 @@ impl Event {
                 right: packet["right"].as_i64()?,
             }),
             "ear_event" => Some(Event::Ear(text(&packet["ear"])?)),
+            "gesture_event" => Some(Event::Gesture(text(&packet["gesture"])?)),
             "response" => Some(Event::Response {
                 request_id: text(&packet["request_id"])?,
                 status: text(&packet["status"]).unwrap_or_default(),
+                position: Position::parse(&packet["position"]),
             }),
             _ => None,
         }
@@ -633,8 +689,51 @@ mod tests {
             Event::parse(&json!({"type": "response", "request_id": "intro", "status": "ok"})),
             Some(Event::Response {
                 request_id: "intro".to_owned(),
-                status: "ok".to_owned()
+                status: "ok".to_owned(),
+                position: None,
             })
+        );
+        // Where a command stopped (nabd-rs); a slot that is not one is
+        // left out.
+        let stopped = |position: Value| {
+            Event::parse(&json!({
+                "type": "response", "request_id": "reading", "status": "canceled",
+                "position": position,
+            }))
+        };
+        assert_eq!(
+            stopped(json!({"sound": 1, "seconds": 754.25})),
+            Some(Event::Response {
+                request_id: "reading".to_owned(),
+                status: "canceled".to_owned(),
+                position: Some(Position {
+                    sound: 1,
+                    at: Duration::from_millis(754_250)
+                }),
+            })
+        );
+        for wrong in [
+            json!({"sound": -1, "seconds": 3}),
+            json!({"sound": 0, "seconds": -3}),
+            json!({"sound": 0}),
+            json!("3"),
+        ] {
+            assert!(
+                matches!(
+                    stopped(wrong.clone()),
+                    Some(Event::Response { position: None, .. })
+                ),
+                "{wrong}"
+            );
+        }
+        let position = Position {
+            sound: 2,
+            at: Duration::from_micros(61_500_400),
+        };
+        assert_eq!(position.to_json(), json!({"sound": 2, "seconds": 61.5}));
+        assert_eq!(
+            Event::parse(&json!({"type": "gesture_event", "gesture": "tilt_left", "time": 1.5})),
+            Some(Event::Gesture("tilt_left".to_owned()))
         );
         // Answers without request_id concern nobody.
         assert_eq!(

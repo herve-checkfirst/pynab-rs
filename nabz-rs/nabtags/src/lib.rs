@@ -32,7 +32,7 @@ pub const DATA_DIR: &str = "/opt/nabz/donnees";
 
 /// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab): the
 /// number written on a tag, and the name nabd gives the services.
-pub const APPLICATIONS: [(u8, &str); 17] = [
+pub const APPLICATIONS: [(u8, &str); 18] = [
     (NO_APP_ID, NO_APP),
     (1, "nab8balld"),
     (2, "nabairqualityd"),
@@ -55,6 +55,9 @@ pub const APPLICATIONS: [(u8, &str); 17] = [
     // New in nabz: plays the latest episode of a podcast (pynab #22); the
     // tag's text is the number of the feed.
     (16, "nabpodcastd"),
+    // New in nabz 1.13: reads an audio book of LibriVox, from where it was
+    // left; the tag's text is the number of the book at LibriVox.
+    (17, "nablibrivox"),
 ];
 /// A tag without application.
 pub const NO_APP: &str = "none";
@@ -69,6 +72,16 @@ pub const MAX_PODCAST_NAME: usize = 60;
 /// control characters.
 pub fn valid_podcast_name(name: &str) -> bool {
     (1..=MAX_PODCAST_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+}
+
+/// The book of a tag of the application nablibrivox: its text, the number
+/// of the book at LibriVox (1 to 9 digits, no sign, no leading zero).
+pub fn librivox_book(data: Option<&str>) -> Option<i32> {
+    let text = data?.trim();
+    let digits = (1..=9).contains(&text.len())
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && !text.starts_with('0');
+    digits.then(|| text.parse().ok()).flatten()
 }
 
 /// A known application name.
@@ -270,6 +283,26 @@ mod tests {
     }
 
     #[test]
+    fn librivox_books() {
+        assert_eq!(librivox_book(Some("47")), Some(47));
+        assert_eq!(librivox_book(Some(" 20000 ")), Some(20000));
+        assert_eq!(librivox_book(Some("999999999")), Some(999_999_999));
+        for refused in [
+            "",
+            "0",
+            "047",
+            "-4",
+            "+4",
+            "4a",
+            "1234567890",
+            "DATA_IN_LOCAL_DB",
+        ] {
+            assert_eq!(librivox_book(Some(refused)), None, "{refused}");
+        }
+        assert_eq!(librivox_book(None), None);
+    }
+
+    #[test]
     fn uids() {
         assert!(valid_uid("d0:02:1b:05:04:03:02:01"));
         for uid in ["", "D0:02", "d0/02", "d0:02 ", &"a".repeat(MAX_UID + 1)] {
@@ -290,6 +323,7 @@ mod tests {
         assert!(known_app("nabpodcastd"));
         assert!(!known_app("nabinconnu"));
         assert!(APPLICATIONS.contains(&(16, "nabpodcastd")));
+        assert!(APPLICATIONS.contains(&(17, "nablibrivox")));
         assert_eq!(shutdown_mode(Some("reboot")), "reboot");
         assert_eq!(shutdown_mode(Some("Reboot")), "shutdown");
         assert_eq!(shutdown_mode(None), "shutdown");

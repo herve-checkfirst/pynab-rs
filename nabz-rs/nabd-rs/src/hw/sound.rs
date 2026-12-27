@@ -16,6 +16,13 @@
 //! the two, the bass and treble of the rabbit ([`crate::tone`]): the one
 //! place where every sound passes.
 //!
+//! A sound may start further in (slot `"start"` of a sequence item): the
+//! decoder skips there before it plays, reading the frames without decoding
+//! them (symphonia's accurate seek), from a file or a stream alike. The
+//! time played (the PCM aplay took, not what still waits in its pipe) is
+//! counted: a command stopped says where (PROTOCOL.md, `"position"`). The
+//! sounds to keep (slot `"cache"`) are read through [`super::cache`].
+//!
 //! On the simulated hardware, the real decoder, and instead of aplay a sink
 //! (`nabd-rs sink`, hidden) that reads the PCM at the pace of the sound and
 //! throws it away: commands last as long as their sounds.
@@ -25,7 +32,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,11 +40,14 @@ use anyhow::{Context, Result, bail, ensure};
 use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
 use symphonia::core::codecs::Decoder;
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatReader;
+use symphonia::core::formats::{FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSource, ReadOnlySource};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+pub use nabclient::Position;
+
+use super::cache::{self, Cache, Source};
 use super::lock;
 use crate::tone::{Filter, ToneSetting};
 
@@ -67,6 +77,10 @@ const MAX_RATE: u32 = 384_000;
 const MAX_CHANNELS: u32 = 8;
 /// Header of a chunk: rate, channels, length.
 const HEADER: usize = 12;
+
+/// What [`sink`] reads at a time (93 ms of 22 kHz mono): like aplay, it
+/// takes from its pipe only a little ahead of the sound played.
+const SINK_PIECE: usize = 4096;
 
 /// Interval of the checks of a child's end, while `stop` may kill it.
 const WAIT_STEP: Duration = Duration::from_millis(10);
@@ -129,6 +143,8 @@ struct Playback {
     decoder: Mutex<Option<Child>>,
     aplay: Mutex<Option<Child>>,
     done: watch::Receiver<Option<Outcome>>,
+    /// Nanoseconds of sound taken by aplay ([`pump`]).
+    played: AtomicU64,
 }
 
 impl Playback {
@@ -144,6 +160,11 @@ impl Playback {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
     }
+
+    /// The sound taken by aplay so far.
+    fn played(&self) -> Duration {
+        Duration::from_nanos(self.played.load(Ordering::SeqCst))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -151,12 +172,34 @@ pub struct Sound {
     current: Arc<Mutex<Option<Arc<Playback>>>>,
     programs: Arc<Programs>,
     tone: ToneSetting,
+    /// The sounds to keep (None: read as streams).
+    cache: Option<Arc<Cache>>,
+}
+
+/// How to play the sounds of a sequence item (PROTOCOL.md).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Options {
+    /// Where the first sound starts (slot `"start"`).
+    pub start: Duration,
+    /// Its sounds read at an address are kept in the cache (slot
+    /// `"cache"`), and this one downloaded after them (slot `"preload"`).
+    pub cache: bool,
+    pub preload: Option<String>,
+}
+
+/// How a list of sounds ended: whether each one could be played (a stopped
+/// sound is no failure), and where it was then (the rank of the sound in
+/// the list).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listened {
+    pub played: bool,
+    pub position: Position,
 }
 
 /// curl reading a radio stream; stopped and reaped when dropped.
-struct Download(Child);
+struct Curl(Child);
 
-impl Drop for Download {
+impl Drop for Curl {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -180,10 +223,10 @@ fn is_stream(location: &str) -> bool {
     location.starts_with("http://") || location.starts_with("https://")
 }
 
-/// Arguments of curl for a radio stream: http(s) only, redirects included
-/// (a stream must not reach file:// or other protocols), at most 3 of them,
-/// no globbing of the URL.
-fn curl_arguments(location: &str) -> [&str; 12] {
+/// Options of curl for every sound read at an address: http(s) only,
+/// redirects included (a sound must not reach file:// or other protocols),
+/// at most 3 of them, no globbing of the URL.
+pub(super) fn curl_options() -> [&'static str; 8] {
     [
         "-sfL",
         "--globoff",
@@ -193,11 +236,16 @@ fn curl_arguments(location: &str) -> [&str; 12] {
         "=http,https",
         "--max-redirs",
         "3",
-        "--max-time",
-        "86400",
-        "--",
-        location,
     ]
+}
+
+/// curl reading a radio stream, for a day at most.
+fn stream_command(location: &str) -> Command {
+    let mut command = Command::new("curl");
+    command
+        .args(curl_options())
+        .args(["--max-time", "86400", "--", location]);
+    command
 }
 
 /// Extension of a location, a hint for the decoder: 1 to 4 letters or
@@ -211,7 +259,7 @@ fn extension(location: &str) -> Option<&str> {
 
 /// Runs a child as nobody when nabd-rs runs as root (std also empties its
 /// supplementary groups).
-fn unprivileged(command: &mut Command) -> &mut Command {
+pub(super) fn unprivileged(command: &mut Command) -> &mut Command {
     if rustix::process::geteuid().is_root() {
         command.uid(NOBODY).gid(NOBODY);
     }
@@ -312,34 +360,95 @@ fn read_chunk(input: &mut impl Read, bytes: &mut Vec<u8>) -> Result<Option<Forma
     Ok(Some(format))
 }
 
+/// What feeds the decoder besides a file: curl for a stream, or the reader
+/// of a sound being downloaded into the cache.
+enum Feed {
+    Nothing,
+    Stream(Curl),
+    Cache(std::thread::JoinHandle<Result<()>>),
+}
+
+impl Feed {
+    /// Its end, once the decoder ended: curl stopped, or the failure of the
+    /// download (a sound cut short).
+    fn finish(self) -> Result<()> {
+        match self {
+            Feed::Nothing => Ok(()),
+            Feed::Stream(curl) => {
+                drop(curl);
+                Ok(())
+            }
+            Feed::Cache(reader) => reader
+                .join()
+                .unwrap_or_else(|_| bail!("the reader of the cache panicked")),
+        }
+    }
+}
+
 /// The input of the decoder: the file, opened here (the decoder runs as
-/// nobody), or the output of curl for a stream.
-fn decoder_input(location: &str) -> Result<(Stdio, Option<Download>)> {
-    if is_stream(location) {
-        // A radio stream: curl reads it, the decoder decodes as it comes.
-        let mut curl = unprivileged(
-            Command::new("curl")
-                .args(curl_arguments(location))
-                .stdout(Stdio::piped()),
-        )
+/// nobody), the output of curl for a stream, or a pipe from the cache for
+/// a sound to keep (`cache`: the cache, and the sound to preload). A sound
+/// of a third-party service is opened without any link, beneath its folder
+/// ([`crate::resources::open_service_sound`]).
+fn decoder_input(
+    location: &str,
+    cache: Option<(&Cache, Option<&str>)>,
+    playback: &Arc<Playback>,
+) -> Result<(Stdio, Feed)> {
+    if !is_stream(location) {
+        return Ok((Stdio::from(open_file(location)?), Feed::Nothing));
+    }
+    match cache.and_then(|(cache, preload)| cache.source(location, preload)) {
+        Some(Source::File(path)) => return Ok((Stdio::from(open_file(&path)?), Feed::Nothing)),
+        Some(Source::Growing(download)) if download.started(&|| playback.stopped()) => {
+            let (reader, mut writer) = io::pipe()?;
+            let playback = Arc::clone(playback);
+            let feeder = std::thread::Builder::new()
+                .name("cache reader".to_owned())
+                .spawn(move || cache::feed(&download, &mut writer, &|| playback.stopped()))?;
+            return Ok((Stdio::from(reader), Feed::Cache(feeder)));
+        }
+        // No room, or not even a byte: read as a stream.
+        _ => {}
+    }
+    // A stream: curl reads it, the decoder decodes as it comes.
+    let mut curl = unprivileged(stream_command(location).stdout(Stdio::piped()))
         .spawn()
         .context("curl")?;
-        let output = curl.stdout.take().context("curl output")?;
-        return Ok((Stdio::from(output), Some(Download(curl))));
-    }
-    let file = File::open(location).with_context(|| format!("opening {location}"))?;
-    ensure!(file.metadata()?.is_file(), "{location}: not a file");
-    Ok((Stdio::from(file), None))
+    let output = curl.stdout.take().context("curl output")?;
+    Ok((Stdio::from(output), Feed::Stream(Curl(curl))))
+}
+
+fn open_file(location: impl AsRef<std::path::Path>) -> Result<File> {
+    let location = location.as_ref();
+    let services = std::path::Path::new(crate::resources::SERVICES_STATE);
+    let file = crate::resources::open_service_sound(services, location)
+        .unwrap_or_else(|| File::open(location))
+        .with_context(|| format!("opening {}", location.display()))?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "{}: not a file",
+        location.display()
+    );
+    Ok(file)
 }
 
 /// Starts the decoder on `input`; its command is dropped on return, so
 /// that only the decoder holds the input (curl's pipe).
-fn spawn_decoder(programs: &Programs, location: &str, input: Stdio) -> Result<Child> {
+fn spawn_decoder(
+    programs: &Programs,
+    location: &str,
+    start: Duration,
+    input: Stdio,
+) -> Result<Child> {
     let (program, arguments) = programs.decoder.split_first().context("no decoder")?;
     let mut command = Command::new(program);
     command.arg0("nabd-rs").args(arguments).arg("decode");
     if let Some(extension) = extension(location) {
         command.args(["--extension", extension]);
+    }
+    if !start.is_zero() {
+        command.args(["--start", &start.as_secs_f64().to_string()]);
     }
     unprivileged(command.stdin(input).stdout(Stdio::piped()))
         .spawn()
@@ -387,7 +496,11 @@ fn finish_player(input: Option<ChildStdin>, playback: &Playback) -> Result<()> {
 
 /// Copies the chunks of the decoder to aplay, started (again) at the format
 /// of the chunks, until the end of the decoder or `stop`; each chunk
-/// through the bass and treble of the moment.
+/// through the bass and treble of the moment. After each chunk, the sound
+/// aplay took: what was written, less what still waits in the pipe (its
+/// default size, 64 KB: 0.4 s of 44.1 kHz stereo, 1.5 s of 22 kHz mono),
+/// so that a command stopped says the time heard, to aplay's own buffer
+/// (half a second at most) and one chunk.
 fn pump(
     mut output: ChildStdout,
     playback: &Playback,
@@ -398,6 +511,10 @@ fn pump(
     let mut input: Option<ChildStdin> = None;
     let mut bytes = Vec::new();
     let mut filter: Option<Filter> = None;
+    // Taken by the players before this one (each one ended: all of it),
+    // and the bytes written to this one.
+    let mut before = Duration::ZERO;
+    let mut written = 0u64;
     while !playback.stopped() {
         let Some(next) = read_chunk(&mut output, &mut bytes)? else {
             break;
@@ -421,6 +538,10 @@ fn pump(
             // aplay starts once the format is known (streams tell it
             // late), and again at a new format.
             finish_player(input.take(), playback)?;
+            if let Some(previous) = format {
+                before += playing_time(written, previous);
+            }
+            written = 0;
             let mut aplay = spawn_player(programs, next)?;
             input = aplay.stdin.take();
             *lock(&playback.aplay) = Some(aplay);
@@ -436,19 +557,40 @@ fn pump(
             }
             return Err(error).context("aplay");
         }
+        written += bytes.len() as u64;
+        // Unknown (never on Linux): all of it counted as taken.
+        let waiting = rustix::io::ioctl_fionread(&*pipe).unwrap_or(0);
+        let taken = before + playing_time(written.saturating_sub(waiting), next);
+        playback.played.store(
+            u64::try_from(taken.as_nanos()).unwrap_or(u64::MAX),
+            Ordering::SeqCst,
+        );
     }
     finish_player(input, playback)
 }
 
+/// A sound to play: where, from when, and the cache with the sound to
+/// preload if it is to be kept.
+struct Job {
+    location: String,
+    start: Duration,
+    cache: Option<(Arc<Cache>, Option<String>)>,
+}
+
 /// Plays a sound (blocking), until the end or `stop`.
 fn play_blocking(
-    location: &str,
-    playback: &Playback,
+    job: &Job,
+    playback: &Arc<Playback>,
     programs: &Programs,
     tone: &ToneSetting,
 ) -> Result<()> {
-    let (input, download) = decoder_input(location)?;
-    let mut decoder = spawn_decoder(programs, location, input)?;
+    let location = job.location.as_str();
+    let cache = job
+        .cache
+        .as_ref()
+        .map(|(cache, preload)| (cache.as_ref(), preload.as_deref()));
+    let (input, feed) = decoder_input(location, cache, playback)?;
+    let mut decoder = spawn_decoder(programs, location, job.start, input)?;
     let output = decoder.stdout.take().context("decoder output")?;
     *lock(&playback.decoder) = Some(decoder);
     let played = pump(output, playback, programs, tone);
@@ -461,8 +603,9 @@ fn play_blocking(
     let decoded = wait_child(&playback.decoder);
     // Last: curl's pipe is closed (the decoder ended) before curl is
     // stopped.
-    drop(download);
+    let fed = feed.finish();
     played?;
+    fed?;
     match decoded {
         Some(status) if status.success() => Ok(()),
         Some(status) => bail!("decoder: {status}"),
@@ -482,14 +625,25 @@ impl Sound {
                 simulated: false,
             }),
             tone: ToneSetting::default(),
+            cache: None,
         }
     }
 
-    /// The player of the rabbit, with its bass and treble.
+    /// The player of the rabbit, with its bass and treble, and its cache.
     pub fn with_tone(tone: ToneSetting) -> Sound {
         Sound {
             tone,
+            cache: Some(Cache::new(cache::CACHE_DIR)),
             ..Sound::default()
+        }
+    }
+
+    /// The same player with another cache (the tests).
+    #[cfg(test)]
+    pub(crate) fn with_cache(self, cache: Arc<Cache>) -> Sound {
+        Sound {
+            cache: Some(cache),
+            ..self
         }
     }
 
@@ -514,10 +668,10 @@ impl Sound {
 
     /// Starts a sound (path or URL), stopping the current one.
     pub fn start(&self, location: &str) {
-        self.launch(location);
+        self.launch(location, Duration::ZERO, &Options::default());
     }
 
-    fn launch(&self, location: &str) -> Arc<Playback> {
+    fn launch(&self, location: &str, start: Duration, options: &Options) -> Arc<Playback> {
         self.stop();
         if self.programs.simulated {
             tracing::info!(location, "sound (simulated)");
@@ -528,9 +682,18 @@ impl Sound {
             decoder: Mutex::new(None),
             aplay: Mutex::new(None),
             done,
+            played: AtomicU64::new(0),
         });
         *lock(&self.current) = Some(Arc::clone(&playback));
-        let location = location.to_owned();
+        let job = Job {
+            location: location.to_owned(),
+            start,
+            cache: options
+                .cache
+                .then(|| self.cache.clone())
+                .flatten()
+                .map(|cache| (cache, options.preload.clone())),
+        };
         let programs = Arc::clone(&self.programs);
         let tone = self.tone.clone();
         let player = Arc::clone(&playback);
@@ -538,11 +701,11 @@ impl Sound {
         let _ = std::thread::Builder::new()
             .name("sound".to_owned())
             .spawn(move || {
-                let result = play_blocking(&location, &player, &programs, &tone);
+                let result = play_blocking(&job, &player, &programs, &tone);
                 let outcome = if player.stopped() {
                     Outcome::Stopped
                 } else if let Err(error) = result {
-                    tracing::warn!(error = format!("{error:#}"), location, "sound");
+                    tracing::warn!(error = format!("{error:#}"), job.location, "sound");
                     Outcome::Failed
                 } else {
                     Outcome::Played
@@ -581,16 +744,51 @@ impl Sound {
         locations: &[String],
         cancel: Option<&CancellationToken>,
     ) -> bool {
+        self.play(locations, &Options::default(), cancel)
+            .await
+            .played
+    }
+
+    /// The same, the first one from `options.start`, kept in the cache if
+    /// `options.cache`; also says where they stopped.
+    pub async fn play(
+        &self,
+        locations: &[String],
+        options: &Options,
+        cancel: Option<&CancellationToken>,
+    ) -> Listened {
         self.stop();
-        let mut played = true;
-        for location in locations {
+        let mut listened = Listened {
+            played: true,
+            position: Position {
+                sound: 0,
+                at: options.start,
+            },
+        };
+        for (index, location) in locations.iter().enumerate() {
             if cancel.is_some_and(CancellationToken::is_cancelled) {
                 break;
             }
-            let playback = self.launch(location);
-            played &= wait_playback(&playback, cancel).await != Outcome::Failed;
+            let start = if index == 0 {
+                options.start
+            } else {
+                Duration::ZERO
+            };
+            let playback = self.launch(location, start, options);
+            let outcome = wait_playback(&playback, cancel).await;
+            listened.played &= outcome != Outcome::Failed;
+            listened.position = match outcome {
+                Outcome::Played => Position {
+                    sound: index + 1,
+                    at: Duration::ZERO,
+                },
+                _ => Position {
+                    sound: index,
+                    at: start + playback.played(),
+                },
+            };
         }
-        played
+        listened
     }
 }
 
@@ -708,6 +906,9 @@ struct Decoding {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track_id: u32,
+    /// After a seek: the packets that end before this timestamp are decoded
+    /// (an mp3 frame needs the ones before it) but not played.
+    skip_until: u64,
 }
 
 impl Decoding {
@@ -734,7 +935,29 @@ impl Decoding {
             format,
             decoder,
             track_id,
+            skip_until: 0,
         })
+    }
+
+    /// Skips to `seconds` from the start, reading the frames up to there
+    /// without decoding them (symphonia's accurate seek: exact whatever the
+    /// bit rate, forward on a stream too); false if the sound ends before.
+    fn skip_to(&mut self, seconds: f64) -> Result<bool> {
+        let to = SeekTo::Time {
+            time: seconds.into(),
+            track_id: Some(self.track_id),
+        };
+        match self.format.seek(SeekMode::Accurate, to) {
+            Ok(seeked) => {
+                self.decoder.reset();
+                self.skip_until = seeked.required_ts;
+                Ok(true)
+            }
+            Err(SymphoniaError::IoError(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                Ok(false)
+            }
+            Err(error) => Err(error).context("seeking"),
+        }
     }
 
     /// The decoder of the new default track (a chained Ogg stream starts a
@@ -769,6 +992,7 @@ impl Decoding {
             // buffer taken back with last_decoded: the borrow checker
             // refuses one returned from inside the loop.
             match self.decoder.decode(&packet).map(|_| ()) {
+                Ok(()) if packet.ts() + packet.dur() <= self.skip_until => {}
                 Ok(()) => return Ok(Some(self.decoder.last_decoded())),
                 Err(SymphoniaError::ResetRequired) => self.reset()?,
                 Err(error) => {
@@ -829,13 +1053,19 @@ fn confine() -> Result<()> {
 }
 
 /// `nabd-rs decode`: decodes its standard input to its standard output
-/// (chunks of PCM, see the module), confined first.
-pub fn decode(extension: Option<&str>) -> Result<()> {
+/// (chunks of PCM, see the module), from `start` seconds (nothing past
+/// the end), confined first.
+pub fn decode(extension: Option<&str>, start: Option<f64>) -> Result<()> {
     confine()?;
     let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     // Unbuffered: one write per chunk.
     let mut output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let mut decoding = Decoding::open(media_source(input)?, extension)?;
+    if let Some(start) = start.filter(|start| *start > 0.0)
+        && !decoding.skip_to(start)?
+    {
+        return Ok(());
+    }
     decode_to(&mut decoding, &mut output)
 }
 
@@ -861,7 +1091,9 @@ pub fn sink(rate: u32, channels: u32) -> Result<()> {
 
 /// The pace of [`sink`], on any input.
 fn pace(input: &mut impl Read, format: Format) -> Result<()> {
-    let mut buffer = vec![0u8; 1 << 16];
+    // Small pieces: the sink takes from the pipe as aplay would, no
+    // further ahead than its buffer.
+    let mut buffer = vec![0u8; SINK_PIECE];
     let mut total = 0u64;
     let mut started = Instant::now();
     loop {
@@ -889,7 +1121,11 @@ pub mod tests {
 
     #[test]
     fn curl_reste_en_http() {
-        let arguments = curl_arguments("http://radio/stream?a=[1]");
+        let command = stream_command("http://radio/stream?a=[1]");
+        let arguments: Vec<&str> = command
+            .get_args()
+            .filter_map(std::ffi::OsStr::to_str)
+            .collect();
         for pair in [
             ["--proto", "=http,https"],
             ["--proto-redir", "=http,https"],
@@ -1323,6 +1559,104 @@ pub mod tests {
         Ok(())
     }
 
+    /// A sound started further in (3 s of mp3, from 2 s): only its end
+    /// plays; past its end, nothing, and it is played; stopped, it says
+    /// where (the rank of the sound, the time reached in it).
+    #[tokio::test]
+    async fn son_commence_plus_loin() -> Result<()> {
+        let sound = Sound::default().simulated_at(&nabd_rs()?);
+        let sounds = [testdata("son.mp3"), testdata("son.mp3")];
+        let from = |start: u64| Options {
+            start: Duration::from_millis(start),
+            ..Options::default()
+        };
+        let started = Instant::now();
+        let listened = sound.play(&sounds[..1], &from(2000), None).await;
+        let elapsed = started.elapsed();
+        assert!(
+            (Duration::from_millis(800)..Duration::from_millis(2200)).contains(&elapsed),
+            "{elapsed:?}"
+        );
+        assert_eq!(
+            listened,
+            Listened {
+                played: true,
+                position: Position {
+                    sound: 1,
+                    at: Duration::ZERO
+                }
+            }
+        );
+        let started = Instant::now();
+        let listened = sound.play(&sounds[..1], &from(3_600_000), None).await;
+        assert!(started.elapsed() < Duration::from_millis(800));
+        assert!(listened.played);
+        // Stopped after about half a second of the second sound.
+        let cancel = CancellationToken::new();
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            cancel.cancel();
+        };
+        let options = from(2000);
+        let (listened, ()) = tokio::join!(sound.play(&sounds, &options, Some(&cancel)), stopping);
+        assert!(listened.played);
+        assert_eq!(listened.position.sound, 1);
+        let at = listened.position.at;
+        assert!(
+            (Duration::from_millis(200)..Duration::from_millis(1000)).contains(&at),
+            "{at:?}"
+        );
+        Ok(())
+    }
+
+    /// A sound to keep: read at its address through the cache, from 2 s;
+    /// kept there for the next time, read then as a file.
+    #[tokio::test]
+    async fn son_garde_dans_le_cache() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let server =
+            super::super::cache::tests::serve(std::fs::read(testdata("son.mp3"))?, Vec::new())?;
+        let sound = Sound::default()
+            .simulated_at(&nabd_rs()?)
+            .with_cache(super::super::cache::tests::cache(folder.path()));
+        let options = Options {
+            start: Duration::from_secs(2),
+            cache: true,
+            preload: None,
+        };
+        let address = [server.address.clone()];
+        for _ in 0..2 {
+            let started = Instant::now();
+            assert!(sound.play(&address, &options, None).await.played);
+            let elapsed = started.elapsed();
+            assert!(
+                (Duration::from_millis(800)..Duration::from_millis(2500)).contains(&elapsed),
+                "{elapsed:?}"
+            );
+        }
+        let files: Vec<_> = std::fs::read_dir(folder.path())?.flatten().collect();
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(
+            std::fs::read(files[0].path())?,
+            std::fs::read(testdata("son.mp3"))?
+        );
+        // Not kept: no file more.
+        let other =
+            super::super::cache::tests::serve(std::fs::read(testdata("son.mp3"))?, Vec::new())?;
+        assert!(
+            sound
+                .play(
+                    std::slice::from_ref(&other.address),
+                    &Options::default(),
+                    None
+                )
+                .await
+                .played
+        );
+        assert_eq!(std::fs::read_dir(folder.path())?.count(), 1);
+        Ok(())
+    }
+
     /// The sink: at the pace of its input (0.2 s of 8 kHz mono, in pieces),
     /// exits 0 at the end of its input; refuses a rate or channel count that
     /// is 0, missing or out of bounds.
@@ -1377,7 +1711,7 @@ pub mod tests {
         let sound = Sound::with_programs(&shell(&decoder), &shell("exec sleep 30"));
         for cancel in [false, true] {
             assert!(!sound.is_playing());
-            let playback = sound.launch(&file);
+            let playback = sound.launch(&file, Duration::ZERO, &Options::default());
             tokio::time::sleep(Duration::from_millis(200)).await;
             assert!(sound.is_playing());
             let started = std::time::Instant::now();

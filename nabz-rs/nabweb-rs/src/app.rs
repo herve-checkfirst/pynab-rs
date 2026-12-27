@@ -28,9 +28,9 @@ use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
     applis, backup, birthdays, books, choreographies, climate, clock, eightball, externes,
-    frequency, gestures, help, home, login, mastodon, messages, micro, mqtt, nabblockly, nabz,
-    podcasts, presence, radios, restore, rfid, songs, ssh, ssh_access, system, system_update, tags,
-    telegram, upgrade, warren, weather,
+    frequency, gestures, help, home, librivox, login, mastodon, messages, micro, mqtt, nabblockly,
+    nabz, podcasts, presence, radios, restore, rfid, songs, ssh, ssh_access, system, system_update,
+    tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -454,6 +454,24 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabpodcastd/rfid-data",
             get(podcasts::rfid_data).post(podcasts::rfid_serialize),
         )
+        // New in nabz 1.13: the audio books of LibriVox, their page and their tags.
+        .route(
+            "/nablibrivox/settings",
+            get(librivox::settings).post(librivox::save),
+        )
+        .route(
+            "/nablibrivox",
+            get(|| async { moved_permanently("/nablibrivox/") }),
+        )
+        .route("/nablibrivox/", get(librivox::page))
+        .route("/nablibrivox/add", post(librivox::add))
+        .route("/nablibrivox/remove", post(librivox::remove))
+        .route("/nablibrivox/restart", post(librivox::restart))
+        .route("/nablibrivox/listen", post(librivox::listen))
+        .route(
+            "/nablibrivox/rfid-data",
+            get(librivox::rfid_data).post(librivox::rfid_serialize),
+        )
         // New in nabz: Welcome home (presence by Bluetooth).
         .route(
             "/nabpresenced/settings",
@@ -519,10 +537,12 @@ pub struct Page {
 
 impl Page {
     /// Whether the item `item` of the menu is the page shown: the
-    /// Microphone page belongs to System, the animations to Help.
+    /// Microphone page belongs to System, the Audio books to Services, the
+    /// animations to Help.
     pub fn is_current(&self, item: &str) -> bool {
         self.path == item
             || (item == "/system-info/" && self.path == "/micro/")
+            || (item == "/services/" && self.path == "/nablibrivox/")
             || (item == "/help/" && self.path.starts_with("/help/"))
     }
 }
@@ -1018,7 +1038,9 @@ pub mod tests {
         DELETE FROM nabsongd_config; DELETE FROM nabsongd_song; \
         DELETE FROM nabradio_station; DELETE FROM nabd_gesture; \
         DELETE FROM nabd_climate_reading; DELETE FROM nabd_climate; \
-        INSERT INTO nabd_climate (id) VALUES (1);";
+        INSERT INTO nabd_climate (id) VALUES (1); \
+        DELETE FROM nablibrivox_config; DELETE FROM nablibrivox_library; \
+        DELETE FROM nablibrivox_book;";
 
     pub struct TestApp {
         pub app: Arc<App>,

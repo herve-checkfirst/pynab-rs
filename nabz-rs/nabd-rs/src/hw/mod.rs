@@ -5,6 +5,7 @@
 
 pub mod accel;
 pub mod button;
+pub mod cache;
 pub mod climate;
 pub mod ears;
 pub mod leds;
@@ -398,16 +399,21 @@ impl Hardware {
         crate::resources::find(&self.data_dir, kind, &self.locale(), resource)
     }
 
-    /// Location of a sound to play (URL as is), None if not found.
-    pub fn sound_location(&self, resource: &str) -> Option<String> {
+    /// Location of a sound to play (URL as is), None if not found. `sounds`:
+    /// the folder of the third-party service that asks, the only one where
+    /// `file:<path>` is looked for (`crate::resources::peer_sounds`); without
+    /// it, such a sound is not found.
+    pub fn sound_location(&self, resource: &str, sounds: Option<&Path>) -> Option<String> {
         // Settings typed by hand may keep spaces ("  http://…").
         let resource = resource.trim();
         if resource.starts_with("http://") || resource.starts_with("https://") {
             return Some(resource.to_owned());
         }
-        let found = self
-            .find("sounds", resource)
-            .map(|path| path.to_string_lossy().into_owned());
+        let found = match resource.strip_prefix(nabclient::SERVICE_SOUND) {
+            Some(path) => sounds.and_then(|sounds| crate::resources::service_sound(sounds, path)),
+            None => self.find("sounds", resource),
+        }
+        .map(|path| path.to_string_lossy().into_owned());
         if found.is_none() {
             tracing::warn!(resource, "sound not found");
         }
@@ -423,7 +429,7 @@ impl Hardware {
     ) {
         let locations: Vec<String> = resources
             .iter()
-            .filter_map(|r| self.sound_location(r))
+            .filter_map(|r| self.sound_location(r, None))
             .collect();
         self.sound.play_list(&locations, cancel).await;
     }

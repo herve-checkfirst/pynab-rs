@@ -1,0 +1,17 @@
+{#- The data of a tag of the application nablibrivox (NFC tags page; new in 1.13,
+    pages/librivox.rs): the book of the library it reads. #}
+<p class="note intro">{{ lang.t("When the rabbit sees this NFC tag, it reads the book chosen below, from where it was left (Audio books page).") }}</p>
+{% if books.is_empty() %}
+<p class="alert warn">{{ lang.t("No book in the library yet.") }} <a href="/nablibrivox/">{{ lang.t("Audio books") }}</a></p>
+{% else %}
+<div class="setting">
+  <div><label for="nablibrivox_book">{{ lang.t("Book") }}</label></div>
+  <div class="field">
+    <select id="nablibrivox_book" name="nablibrivox_book">
+      {% for (id, title, chosen) in books %}
+      <option value="{{ id }}"{% if *chosen %} selected{% endif %}>{{ title }}</option>
+      {% endfor %}
+    </select>
+  </div>
+</div>
+{% endif %}

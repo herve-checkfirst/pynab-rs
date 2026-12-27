@@ -311,7 +311,7 @@ impl Topics {
         );
         json!({
             "dev": {"ids": [id], "name": name, "mf": "Violet", "mdl": "Nabaztag:tag", "sw": version},
-            "o": {"name": "nabz", "sw": version, "url": "https://github.com/herve-checkfirst/pynab-rs"},
+            "o": {"name": "nabz", "sw": version, "url": crate::http::PROJECT_URL},
             "avty_t": self.availability(),
             "cmps": Value::Object(components),
         })

@@ -1,6 +1,7 @@
 //! The voices prepared in advance (service "voices prepared"): the wishes
-//! of the birthdays, the scheduled messages, the phrases of the welcome by
-//! phone, the phrases of the room (nabz 1.12). Each is a (text, tone) said by the message server for this rabbit
+//! of the birthdays, the scheduled messages, the resumptions of the audio
+//! books, the phrases of the welcome by phone, the phrases of the room
+//! (nabz 1.12). Each is a (text, tone) said by the message server for this rabbit
 //! only (an announcement), downloaded once into
 //! [`nabvoices::VOICES_DIR`] under its name ([`nabvoices::key`]): ready
 //! when its file is there, at the moment it is needed, without the network.
@@ -115,15 +116,17 @@ impl Voice {
     }
 }
 
-/// The voices wanted, from the three tables that say texts in advance, the
+/// The voices wanted, from the tables that say texts in advance, the
 /// soonest needed first, each once ([`merge`]): the wishes of the
 /// birthdays (due their next celebration), the scheduled messages (due
 /// when they are said; said ones kept until the service of the scheduled
-/// messages removes them, the day after), the phrases of the phones whose
-/// welcome says one (theirs and those for everyone, with their name; at any
-/// time), and the five phrases of the room in the language of the rabbit
-/// if its board has a `sensor` ([`room_phrases`]; at any time). `now` and
-/// `zone` order them only: the same voices whatever the clock says.
+/// messages removes them, the day after), the resumptions of the audio
+/// books (one for each book left on the way, at any time), the phrases of
+/// the phones whose welcome says one (theirs and those for everyone, with
+/// their name; at any time), and the five phrases of the room in the
+/// language of the rabbit if its board has a `sensor` ([`room_phrases`];
+/// at any time). `now` and `zone` order them only: the same voices whatever
+/// the clock says.
 pub async fn wanted(
     db: &Client,
     now: Timestamp,
@@ -147,6 +150,11 @@ pub async fn wanted(
             message.at,
             message.said,
         ));
+    }
+    // The resumptions of the audio books: one for each book left on the
+    // way, at any time.
+    for text in crate::librivox::resume_texts(db).await? {
+        voices.push(Voice::new(text, Tone::Normal, ANY_TIME, false));
     }
     // The same reading as the welcome's: the same texts, the same voices.
     for row in db.query(crate::presence::phrases::SPOKEN, &[]).await? {

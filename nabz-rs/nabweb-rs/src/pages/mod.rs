@@ -14,6 +14,7 @@ pub mod frequency;
 pub mod gestures;
 pub mod help;
 pub mod home;
+pub mod librivox;
 pub mod login;
 pub mod mastodon;
 pub mod messages;

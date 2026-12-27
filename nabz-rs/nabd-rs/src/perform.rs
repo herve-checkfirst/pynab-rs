@@ -2,9 +2,12 @@
 //! hardware tests and NFC feedback (pynab: nabd/nabio.py).
 //!
 //! A sequence is a list of items {"audio": [resources], "choreography":
-//! reference}; a message is a signature item, the body (a sequence), then
-//! the signature again, with streaming choreographies by default.
+//! reference}, with nabd-rs's slots for the sounds read at an address
+//! ("start", "cache", "preload": [`options`]); a message is a signature
+//! item, the body (a sequence), then the signature again, with streaming
+//! choreographies by default.
 
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -15,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use nabclient::colours::{OFF, led_colour};
 
 use crate::choreography::{Choreographer, STREAMING_URN};
+use crate::hw::sound::{Options, Position};
 use crate::hw::{Hardware, ears, leds};
 
 const INFO_LOOP_LENGTH: Duration = Duration::from_secs(15);
@@ -32,16 +36,65 @@ fn audio_resources(audio: &Value) -> Vec<&str> {
     }
 }
 
-/// Plays items; false if one of their sounds was not played (not found,
-/// not decodable, aplay failed), a stopped sound being no failure.
+/// The furthest a sound may start: further than any sound, past its end
+/// (a day in seconds would do; this one keeps the `Duration` exact).
+const MAX_START: f64 = 1e7;
+
+/// How to play the sounds of an item: from `"start"` seconds (a number;
+/// anything else, or less than 0, is 0), kept in the cache if `"cache"` is
+/// true, `"preload"` (an address) downloaded after them.
+fn options(item: &Value) -> Options {
+    let start = item
+        .get("start")
+        .and_then(Value::as_f64)
+        .map_or(0.0, |start| start.clamp(0.0, MAX_START));
+    Options {
+        start: Duration::try_from_secs_f64(start).unwrap_or_default(),
+        cache: item.get("cache") == Some(&Value::Bool(true)),
+        preload: item
+            .get("preload")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+            .map(str::to_owned),
+    }
+}
+
+/// How the items of a command or a message were played: false if one of
+/// their sounds was not (not found, not decodable, aplay failed), a
+/// stopped sound being no failure; where they stopped, once a sound
+/// started (the rank among the resources of every item, in order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Performed {
+    pub played: bool,
+    pub position: Option<Position>,
+    /// The resources of the items played so far: the rank of the next one.
+    counted: usize,
+}
+
+impl Performed {
+    /// Nothing played yet.
+    fn new() -> Performed {
+        Performed {
+            played: true,
+            position: None,
+            counted: 0,
+        }
+    }
+}
+
+/// Plays items, their sounds counted after those of `performed`. `sounds`:
+/// the folder of the third-party service that sent them
+/// (`Hardware::sound_location`).
 async fn play_items(
     hw: &Hardware,
     choreographer: &mut Choreographer,
     items: &[Value],
     default_choreography: Option<&str>,
+    sounds: Option<&Path>,
     cancel: &CancellationToken,
-) -> bool {
-    let mut played = true;
+    performed: &mut Performed,
+) {
     for item in items {
         if cancel.is_cancelled() {
             break;
@@ -56,12 +109,27 @@ async fn play_items(
         }
         if let Some(audio) = item.get("audio") {
             let resources = audio_resources(audio);
-            let locations: Vec<String> = resources
+            // Each sound found, with its rank among the resources.
+            let (ranks, locations): (Vec<usize>, Vec<String>) = resources
                 .iter()
-                .filter_map(|resource| hw.sound_location(resource))
-                .collect();
-            played &= locations.len() == resources.len();
-            played &= hw.sound.play_list(&locations, Some(cancel)).await;
+                .enumerate()
+                .filter_map(|(index, resource)| Some((index, hw.sound_location(resource, sounds)?)))
+                .unzip();
+            performed.played &= locations.len() == resources.len();
+            let listened = hw
+                .sound
+                .play(&locations, &options(item), Some(cancel))
+                .await;
+            performed.played &= listened.played;
+            let sound = ranks
+                .get(listened.position.sound)
+                .copied()
+                .unwrap_or(resources.len());
+            performed.position = Some(Position {
+                sound: performed.counted + sound,
+                at: listened.position.at,
+            });
+            performed.counted += resources.len();
             if choreography.is_some() {
                 choreographer.stop().await;
             }
@@ -69,33 +137,59 @@ async fn play_items(
             choreographer.wait(Some(cancel)).await;
         }
     }
-    played
 }
 
-/// Plays a command's sequence; false if a sound was not played.
-pub async fn play_sequence(hw: &Hardware, sequence: &[Value], cancel: &CancellationToken) -> bool {
+/// Plays a command's sequence.
+pub async fn play_sequence(
+    hw: &Hardware,
+    sequence: &[Value],
+    sounds: Option<&Path>,
+    cancel: &CancellationToken,
+) -> Performed {
     let mut choreographer = Choreographer::new(hw.clone());
-    play_items(hw, &mut choreographer, sequence, None, cancel).await
+    let mut performed = Performed::new();
+    play_items(
+        hw,
+        &mut choreographer,
+        sequence,
+        None,
+        sounds,
+        cancel,
+        &mut performed,
+    )
+    .await;
+    performed
 }
 
-/// Plays a message; false if a sound was not played.
+/// Plays a message: the signature, the body, the signature again (its
+/// sounds counted in that order).
 pub async fn play_message(
     hw: &Hardware,
     signature: &Value,
     body: &[Value],
+    sounds: Option<&Path>,
     cancel: &CancellationToken,
-) -> bool {
+) -> Performed {
     // LEDs red while the ears go to 0, 0.
     hw.move_ears_with_leds(RED, 0, 0).await;
     let mut choreographer = Choreographer::new(hw.clone());
     let signature = std::slice::from_ref(signature);
-    let mut played = true;
+    let mut performed = Performed::new();
     for items in [signature, body, signature] {
-        played &= play_items(hw, &mut choreographer, items, Some(STREAMING_URN), cancel).await;
+        play_items(
+            hw,
+            &mut choreographer,
+            items,
+            Some(STREAMING_URN),
+            sounds,
+            cancel,
+            &mut performed,
+        )
+        .await;
     }
     choreographer.stop().await;
     hw.leds.off();
-    played
+    performed
 }
 
 /// Colour of an info step; off if absent (the packet was checked by

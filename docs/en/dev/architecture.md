@@ -64,7 +64,8 @@ The units are in the repository: `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.serv
 - Root: `/dev/mem` for the LEDs, the GPIO, the ears, the NFC reader, shutting the system down
   (`nabd-rs.service`).
 - Its children do not have its rights when it is root: sound decoding (`nabd-rs decode`) and
-  `curl` (radios) run as `nobody` (`nabd-rs/src/hw/sound.rs`). Voice commands start `arecord`
+  `curl` (radios, audio books) run as `nobody` (`nabd-rs/src/hw/sound.rs`); nabd-rs itself
+  writes the audio-book cache, `/var/cache/nabz/livres/` (`nabd-rs/src/hw/cache.rs`). Voice commands start `arecord`
   and `nabz-kws listen` (`nabd-rs/src/voice.rs`).
 - Reads the rabbit's language from PostgreSQL, through the local socket
   (`nabd-rs/src/config.rs`).

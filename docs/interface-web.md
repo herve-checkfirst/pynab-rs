@@ -207,6 +207,9 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Anniversaires** : voir [Anniversaires](anniversaires.md). Chaque anniversaire indique l'état
   de son vœu : « Vœu prêt », « voix en préparation… » ou « sans serveur de messages ».
 - **Podcasts** : voir [Podcasts](podcasts.md).
+- **Livres audio** : voir [Livres audio](livres-audio.md). Le bouton **Choisir des livres** de la
+  ligne ouvre la page **Livres audio** (recherche, bibliothèque, crédits) ; le menu y garde
+  **Services** en surbrillance.
 - **Radio** : voir [Radios](radios.md).
 - **Accueil au retour à la maison** : voir [Accueil au retour à la maison](accueil.md). La rubrique
   « Phrases de l'accueil » donne, par personne, la case « Dire une phrase en l'accueillant » et
@@ -294,7 +297,8 @@ faire la même chose. Endormi par un geste, le lapin se réveille d'un appui sur
 Le lapin obéit à un geste quand il est réveillé et ne fait rien d'autre, comme pour la voix : un
 geste fait pendant qu'il joue une radio, parle ou écoute ne fait rien, et n'est pas gardé pour plus
 tard. Après une action, il attend 5 secondes avant d'obéir au geste suivant : un double tapotement
-ne fait l'action qu'une fois.
+ne fait l'action qu'une fois. Pendant un [livre audio](livres-audio.md#écouter-sans-écran),
+pencher le lapin change de chapitre, quoi que disent les listes.
 
 **Essayer** : tant que la page suit le lapin en direct, l'encadré Essayer dit le geste reconnu et ce
 que le lapin a fait (« Reconnu : Tapoter deux fois. Action : Jouer une humeur. »), ou qu'aucune

@@ -17,6 +17,7 @@ par [Contribuer](../../CONTRIBUTING.md).
 | [Fabriquer et tester l'image](image.md) | L'image de carte SD, ses pièges, et ce qu'il faudra pour l'ARMv7. |
 | [Publier une version](publier.md) | Pour les mainteneurs : numéro, notes, paquet, mise à jour, signature. |
 | [Déployer à la main](deployer-a-la-main.md) | Poser nabz pièce par pièce sur un lapin, régler PostgreSQL. |
+| [Les livres audio de LibriVox](livres-audio.md) | Note de conception (1.13) : chercher un livre, l'écouter avec un tag, reprendre là où on l'a refermé. |
 
 Ailleurs dans le dépôt :
 

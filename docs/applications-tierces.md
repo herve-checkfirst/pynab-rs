@@ -342,12 +342,19 @@ Un service :
    l'encode : `Choreography::data_uri`), comme le fait l'exemple
    [`clignote`](../nabz-rs/exemples/clignote/src/main.rs).
 6. Garder son état dans **`STATE_DIRECTORY`**, tenir dans **64 Mo** (`MemoryMax`) et 16 tâches.
+   Ses sons à lui (des messages reçus, une voix) restent sur le lapin : il les dépose dans
+   **`$STATE_DIRECTORY/sons/`** et les donne à nabd par `"file:<chemin>"` dans `audio`, sur sa
+   socket Unix seulement ; nabd ne lit que ce dossier, celui du service à l'autre bout, sans
+   lien symbolique, 16 Mio par fichier au plus ; le service efface ses fichiers quand il veut
+   (voir [PROTOCOL.md](../PROTOCOL.md#les-sons-dun-service-tiers)).
 7. Avec une page (`"web": true`, livré avec nabz seulement) : tout ce qui est demandé à une page
    ci-dessus, sauf l'arrêt après inactivité.
 8. Être un **programme statique** : aucune bibliothèque du système, pas même la libc (musl,
    `arm-unknown-linux-musleabihf`) ; un programme dynamique (qui demande un chargeur,
-   `PT_INTERP`) est refusé à l'installation depuis une adresse. ARMv6, flottants matériels
-   (`armhf`), avec sa section `.ARM.attributes` (gardée par `strip`). Pas de compilation à la
+   `PT_INTERP`) est refusé à l'installation depuis une adresse. ARMv6 ou plus ancien (ARMv5,
+   ARMv4T…), avec sa section `.ARM.attributes` (gardée par `strip`). Flottants matériels
+   (`armhf`) ou logiciels (`armel`) : un programme statique ne rencontre aucune bibliothèque du
+   lapin, les deux marchent. Pas de compilation à la
    volée (`MemoryDenyWriteExecute`) : ni JIT, ni Node.js, ni Java. Un script (Python, shell)
    n'est pas accepté : le programme est un exécutable ELF ARM.
 
@@ -468,6 +475,14 @@ l'air, podcasts) et le Sudoku à chaque reconnexion.
 - **Accès** : sa socket n'accepte que nginx ; nginx ne transmet que les requêtes porteuses d'une
   session de l'interface. Le port de nabd (127.0.0.1:10543) et sa socket Unix des services tiers
   restent ouverts à tout processus du lapin, comme avant.
+- **Sons d'un service** : nabd, en root, lit les sons qu'un service dépose dans son dossier
+  `sons/` ; il ne lit **rien d'autre** pour lui. Le service est reconnu par la socket (son
+  unité, et le propriétaire de son dossier d'état, qu'un numéro de processus réutilisé ne
+  trompe pas). Le fichier est ouvert sous ce dossier sans suivre aucun lien (`openat2`), sans
+  attendre (un tube ou un périphérique est refusé aussitôt), fichier ordinaire de 16 Mio au plus,
+  puis décodé comme les autres sons par le décodeur sans droits. Un lien physique vers un fichier
+  du système est impossible : seul son dossier est inscriptible pour le service, sur un montage à
+  part. L'unité du service n'est pas relâchée : nabd est hors de son bac à sable.
 - **Requêtes d'un autre site** : le cookie de session est `SameSite=Strict` : un autre site ne
   peut pas faire envoyer de requête authentifiée. L'application doit en plus refuser elle-même
   une modification venue d'ailleurs (nginx ne demande à nabweb-rs que la session) : `Origin`,
@@ -605,8 +620,9 @@ pourrait modifier entre-temps ; le même code, `externes::admit`) :
   `web` : une page est refusée, voir [Sécurité](#sécurité)), et la version du nom de l'archive ;
   pour une mise à jour, une version plus récente (sauf case cochée) ;
 - le **programme** `nabz-<nom>` : un exécutable ELF 32 bits petit-boutiste, ARM, EABI 5,
-  flottants matériels, **statique** (pas de `PT_INTERP`), dont la section `.ARM.attributes`
-  dit ARMv6 au plus (pas ARMv6T2, ARMv7, Cortex-M…) ; sans cette section, refusé ;
+  flottants matériels ou logiciels, **statique** (pas de `PT_INTERP`), dont la section
+  `.ARM.attributes` dit ARMv6 au plus (pas ARMv6T2, ARMv7, Cortex-M…) ; sans cette section,
+  refusé ;
 - l'unité écrite par nabz, contrôlée par `check_units` avant d'être posée.
 
 **L'installation** est faite par l'outil, sous un verrou (`/opt/nabz-applis/.verrou`, que

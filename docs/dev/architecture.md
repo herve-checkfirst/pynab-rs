@@ -64,7 +64,8 @@ Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.se
 - Root : `/dev/mem` pour les LED, le GPIO, les oreilles, le lecteur NFC, l'arrêt du système
   (`nabd-rs.service`).
 - Ses enfants n'ont pas ses droits quand il est root : le décodage du son (`nabd-rs decode`) et
-  `curl` (radios) tournent en `nobody` (`nabd-rs/src/hw/sound.rs`). Les commandes vocales
+  `curl` (radios, livres audio) tournent en `nobody` (`nabd-rs/src/hw/sound.rs`) ; nabd-rs écrit
+  lui-même le cache des livres audio, `/var/cache/nabz/livres/` (`nabd-rs/src/hw/cache.rs`). Les commandes vocales
   lancent `arecord` et `nabz-kws listen` (`nabd-rs/src/voice.rs`).
 - Lit la langue du lapin dans PostgreSQL, par la socket locale (`nabd-rs/src/config.rs`).
 

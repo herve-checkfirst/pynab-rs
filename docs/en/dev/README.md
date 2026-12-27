@@ -17,6 +17,7 @@ rabbit owners is in [docs/en/](../README.md). To propose a change, start with
 | [Building and testing the image](image.md) | The SD card image, its pitfalls, and what ARMv7 will take. |
 | [Publishing a release](publier.md) | For maintainers: number, notes, package, upgrade, signature. |
 | [Deploying by hand](deployer-a-la-main.md) | Installing nabz piece by piece on a rabbit, setting up PostgreSQL. |
+| [Audiobooks from LibriVox](livres-audio.md) | Design note (1.13): finding a book, listening with a tag, resuming where it was closed. |
 
 Elsewhere in the repository:
 

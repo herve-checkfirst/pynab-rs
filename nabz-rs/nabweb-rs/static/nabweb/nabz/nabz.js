@@ -1526,6 +1526,9 @@
     var locked = false;   // a locked tag: read, never written
     var ready = false;    // the rows of the application are there
     var appLoads = 0;
+    // An application and its data chosen on another page (Make a tag of the Audio books page:
+    // ?app=nablibrivox&data=<book>): given to the tag read, in place of what it holds.
+    var asked = new URLSearchParams(location.search);
 
     prepareFields(section);
 
@@ -1571,7 +1574,11 @@
     function showTag(tag) {
       var writable = ['formatted', 'empty', 'foreign-data'].indexOf(tag.support) >= 0;
       var picture = form.querySelector('#tag-picture option[value="' + Number(tag.picture) + '"]');
-      var app = tag.app && Array.prototype.find.call(appChoice.options, function (option) { return option.value === tag.app; });
+      var option = function (name) {
+        return name && Array.prototype.find.call(appChoice.options, function (choice) { return choice.value === name; });
+      };
+      var chosen = option(asked.get('app'));
+      var app = chosen || option(tag.app);
       form.elements.tech.value = tag.tech || '';
       form.elements.uid.value = tag.uid || '';
       section.querySelector('[data-tag-tech]').textContent = tag.tech || '—';
@@ -1587,7 +1594,7 @@
       locked = Boolean(tag.locked);
       writeButton.hidden = !writable;
       rememberButton.hidden = false;
-      loadApp(tag.data);
+      loadApp(chosen ? asked.get('data') : tag.data);
       forgetButton.hidden = !tag.remembered;
       show(writable && !tag.locked ? {} : { 'remember-help': true });
       details.hidden = false;

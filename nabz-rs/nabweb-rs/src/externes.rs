@@ -253,7 +253,7 @@ pub enum Refusal {
     WebPage(&'static str),
     /// The program `nabz-<name>` is missing.
     Program(String),
-    /// The program is not for the rabbit (static ARMv6, hard float).
+    /// The program is not for the rabbit (static, ARMv6 or earlier).
     NotArm(&'static str),
     /// nabz delivers an application of this name.
     Delivered(AppliName),
@@ -714,9 +714,10 @@ const ELF_HEADER: usize = 52;
 const EM_ARM: u16 = 40;
 const ET_EXEC: u16 = 2;
 const ET_DYN: u16 = 3;
-/// `e_flags`: the EABI version (bits 24 to 31), and the hard float ABI.
+/// `e_flags`: the EABI version (bits 24 to 31). Hard or soft float alike:
+/// a static program carries its own libraries, so its float ABI meets no
+/// other code (the rabbit's armhf libraries are never loaded).
 const EF_ARM_EABI_VERSION_5: u32 = 5;
-const EF_ARM_ABI_FLOAT_HARD: u32 = 0x400;
 /// A program header asking for a dynamic loader.
 const PT_INTERP: u32 = 3;
 const SHT_ARM_ATTRIBUTES: u32 = 0x7000_0003;
@@ -749,8 +750,8 @@ fn usize_at(data: &[u8], offset: usize) -> Option<usize> {
 }
 
 /// A program the rabbit can run: a 32-bit little-endian ARM ELF
-/// executable of the EABI 5 with the hard float ABI, static (no dynamic
-/// loader: the libraries of the rabbit are not part of the contract),
+/// executable of the EABI 5, static (no dynamic loader: the libraries of
+/// the rabbit are not part of the contract), with hard or soft float,
 /// whose section `.ARM.attributes` (kept by `strip`) says ARMv6 or earlier.
 pub fn arm_elf(data: &[u8]) -> Result<(), &'static str> {
     if data.len() < ELF_HEADER || data.get(..4) != Some(ELF_MAGIC.as_slice()) {
@@ -768,9 +769,6 @@ pub fn arm_elf(data: &[u8]) -> Result<(), &'static str> {
     let flags = u32_at(data, 36).ok_or("truncated")?;
     if flags >> 24 != EF_ARM_EABI_VERSION_5 {
         return Err("not of the ARM EABI 5");
-    }
-    if flags & EF_ARM_ABI_FLOAT_HARD == 0 {
-        return Err("not of the hard float ABI (armhf)");
     }
     if dynamic(data).ok_or("damaged program headers")? {
         return Err("a dynamic program: static (musl) expected");
@@ -1038,6 +1036,10 @@ pub mod tests {
             }
         }
     }
+
+    /// `e_flags` of the float ABI (hard: armhf; soft: armel).
+    const EF_ARM_ABI_FLOAT_HARD: u32 = 0x400;
+    const EF_ARM_ABI_FLOAT_SOFT: u32 = 0x200;
 
     /// The beginning of an ARMv6 program: ELF header (32-bit, little
     /// endian, EM_ARM, EABI 5, hard float, no program header: static),
@@ -1715,13 +1717,25 @@ pub mod tests {
         header_only[32..36].copy_from_slice(&0u32.to_le_bytes());
         header_only[48..50].copy_from_slice(&0u16.to_le_bytes());
         assert!(arm_elf(&header_only).is_err());
-        // Soft float, old EABI, not an executable, big endian.
-        let mut soft_float = arm_program(6);
-        soft_float[37] &= !0x04;
-        assert_eq!(
-            arm_elf(&soft_float),
-            Err("not of the hard float ABI (armhf)")
-        );
+        // Static and soft float (the flag, or none, as older toolchains
+        // write), ARMv4T and ARMv6: accepted; soft float and dynamic:
+        // refused as dynamic.
+        let soft_float = |mut elf: Vec<u8>, flag: u32| {
+            let flags = (EF_ARM_EABI_VERSION_5 << 24) | flag;
+            elf[36..40].copy_from_slice(&flags.to_le_bytes());
+            elf
+        };
+        for flag in [EF_ARM_ABI_FLOAT_SOFT, 0] {
+            for arch in [2, 6] {
+                assert_eq!(arm_elf(&soft_float(arm_program(arch), flag)), Ok(()));
+            }
+            assert_eq!(
+                arm_elf(&soft_float(with_program_header(PT_INTERP), flag)),
+                Err("a dynamic program: static (musl) expected")
+            );
+            assert!(arm_elf(&soft_float(arm_program(10), flag)).is_err());
+        }
+        // Old EABI, not an executable, big endian.
         let mut old_abi = arm_program(6);
         old_abi[39] = 4;
         assert!(arm_elf(&old_abi).is_err());

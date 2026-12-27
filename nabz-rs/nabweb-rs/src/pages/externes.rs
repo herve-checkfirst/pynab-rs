@@ -351,7 +351,7 @@ fn refusal_message(lang: Lang, refusal: &Refusal) -> Html {
         }
         Refusal::Program(_) => "The program of the application is missing from the archive.",
         Refusal::NotArm(_) => {
-            "The program is not built for the rabbit (static ARMv6 program, hard float)."
+            "The program is not built for the rabbit (static program, ARMv6 or earlier)."
         }
         Refusal::Delivered(_) => {
             "An application of this name is delivered with nabz: this one cannot replace it."

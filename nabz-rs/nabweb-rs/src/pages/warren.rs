@@ -58,26 +58,14 @@ fn new_code() -> anyhow::Result<String> {
     Ok(drawn.join("-"))
 }
 
-/// A letter without its accent (the words of the list have none).
-fn plain(c: char) -> char {
-    match c {
-        'à' | 'â' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'î' | 'ï' => 'i',
-        'ô' | 'ö' => 'o',
-        'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        other => other,
-    }
-}
-
 /// A code typed in the row: four words of the list, whatever the case,
 /// the accents and what separates them; kept as `mot-mot-mot-mot`.
 fn typed_code(text: &str) -> Option<String> {
     if text.len() > 200 {
         return None;
     }
-    let text: String = text.to_lowercase().chars().map(plain).collect();
+    // The words of the list have no accent.
+    let text = nabweb_settings::text::fold(text);
     let typed: Vec<&str> = text
         .split(|c: char| !c.is_ascii_lowercase())
         .filter(|word| !word.is_empty())

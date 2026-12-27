@@ -238,6 +238,13 @@ tests (`test-web.sh`) use a frozen snapshot of the database Django created on a 
   about their sloping shaft like those of the real rabbit (PR #6; images under GPL 3 or later).
 - **[DietPi](https://dietpi.com/)** ([MichaIng](https://github.com/MichaIng)): the system of the
   image.
+- **Clara** ([ClaraVnk](https://github.com/ClaraVnk)) and
+  [Le Terrier](https://github.com/ClaraVnk/nabaztag): a server and clients that bring the original
+  Nabaztag rabbits back to life, superb work; nabz 1.13 welcomes its client as a third-party
+  service (sounds kept on the rabbit, soft-float programs), and our exchanges shaped it.
+- **[LibriVox](https://librivox.org/)** and its volunteers, whose recordings of public-domain
+  books the rabbit reads ([Audio books](docs/en/livres-audio.md)), and
+  [archive.org](https://archive.org/), which hosts them.
 - And, credited where they serve: the LED driver
   [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) (BSD), the
   [nostr](https://github.com/rust-nostr/nostr) crate (MIT) and the French

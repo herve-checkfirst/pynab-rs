@@ -1,0 +1,153 @@
+{#- The Audio books page (new in 1.13, pages/librivox.rs): a book (?book=), the library, the
+    search in the list of the books copied on the rabbit (nothing is asked of LibriVox), the
+    credits. The buttons are those of nabz.js (data-post). #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Audio books") }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1>{{ page.lang.t("Audio books") }}</h1>
+    <p class="note">{{ page.lang.t("Books of the public domain, read by the volunteers of LibriVox.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Services") }}</a></p>
+  </div>
+  {% if !enabled %}
+  <p class="alert warn">{{ page.lang.t("The audio books are off. Switch them on in the Audio books row of the Services page.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Services") }}</a></p>
+  {% endif %}
+
+  {% if let Some(book) = shown %}
+  <section class="section" id="book">
+    <h2>{{ book.title }}</h2>
+    <dl class="facts">
+      <dt>{{ page.lang.t("Author") }}</dt><dd class="text">{{ book.authors }}</dd>
+      <dt>{{ page.lang.t("Language") }}</dt><dd class="text">{{ book.language }}</dd>
+      <dt>{{ page.lang.t("Length") }}</dt><dd class="text">{{ book.length }}</dd>
+      <dt>{{ page.lang.t("Chapters") }}</dt><dd class="text">{{ book.chapters }}</dd>
+      {% if !book.genres.is_empty() %}<dt>{{ page.lang.t("Genres") }}</dt><dd class="text">{{ book.genres }}</dd>{% endif %}
+      {% if !book.readers.is_empty() %}<dt>{{ page.lang.t("Read by") }}</dt><dd class="text">{{ book.readers }}</dd>{% endif %}
+    </dl>
+    <div class="form-actions left">
+      {% if book.ready %}
+      <button type="button" class="btn primary" data-post="/nablibrivox/listen" data-body="id={{ book.id }}" data-done="{{ page.lang.t("Here we go: the book starts in a few seconds.") }}">{{ page.lang.t("Listen") }}</button>
+      {% else if !book.in_library && !full %}
+      <button type="button" class="btn primary" data-post="/nablibrivox/add" data-body="id={{ book.id }}" data-then="reload">{{ page.lang.t("Add to the library") }}</button>
+      {% endif %}
+      {% if !book.url.is_empty() %}<a class="btn" href="{{ book.url }}" target="_blank" rel="noopener noreferrer">{{ page.lang.t("Its page on LibriVox") }}</a>{% endif %}
+    </div>
+    {% if !book.in_library %}
+    <p class="note">{{ page.lang.t("The chapters are listed once the book is in the library.") }}</p>
+    {% else if !book.contents.is_empty() %}
+    <h3>{{ page.lang.t("Chapters") }}</h3>
+    <ol class="lines">
+      {% for chapter in book.contents %}
+      <li><span class="grow">{{ chapter.number }}. {{ chapter.title }} <span class="note">{{ chapter.length }}</span></span></li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="section" id="library">
+    <h2>{{ page.lang.t("Library") }}</h2>
+    <p class="note intro">{{ page.lang.t("The books the rabbit can read. To start one without a screen, give it an NFC tag: put the tag on the rabbit's nose, and it reads the book from where it was left. A press on its head closes the book; a press while it announces the book starts it again from the beginning.") }}</p>
+    <ul class="lines">
+      {% for book in library %}
+      <li>
+        <span class="grow">
+          <a href="/nablibrivox/?book={{ book.id }}#book"><strong>{{ book.title }}</strong></a>
+          <span class="note">{{ book.authors }} – {{ book.length }}</span>
+          <span class="note">{{ book.state }}</span>
+          {% if !book.problem.is_empty() %}<span class="note bad">{{ book.problem }}</span>{% endif %}
+          {% if !book.readers.is_empty() %}<span class="note">{{ page.lang.t("Read by") }} {{ book.readers }}{% if !book.url.is_empty() %} – <a href="{{ book.url }}" target="_blank" rel="noopener noreferrer">LibriVox</a>{% endif %}</span>{% endif %}
+        </span>
+        {% if book.ready %}
+        <button type="button" class="btn small" data-post="/nablibrivox/listen" data-body="id={{ book.id }}" data-done="{{ page.lang.t("Here we go: the book starts in a few seconds.") }}">{{ page.lang.t("Listen") }}<span class="visually-hidden"> {{ book.title }}</span></button>
+        <a class="btn small" href="/rfid/?app=nablibrivox&amp;data={{ book.id }}">{{ page.lang.t("Make a tag") }}<span class="visually-hidden"> {{ book.title }}</span></a>
+        {% endif %}
+        {% if book.started %}
+        <button type="button" class="btn small" data-post="/nablibrivox/restart" data-body="id={{ book.id }}" data-then="reload">{{ page.lang.t("Start again") }}<span class="visually-hidden"> {{ book.title }}</span></button>
+        {% endif %}
+        <button type="button" class="btn small danger" data-post="/nablibrivox/remove" data-body="id={{ book.id }}" data-then="reload" data-confirm="{{ page.lang.t("Remove this book from the library?") }}">{{ page.lang.t("Remove") }}<span class="visually-hidden"> {{ book.title }}</span></button>
+      </li>
+      {% else %}
+      <li class="empty">{{ page.lang.t("No book in the library yet. Find one below.") }}</li>
+      {% endfor %}
+    </ul>
+    {% if full %}<p class="note">{{ page.lang.t("The library is full: remove a book to add another.") }}</p>{% endif %}
+  </section>
+
+  <section class="section" id="search">
+    <h2>{{ page.lang.t("Find a book") }}</h2>
+    <form action="/nablibrivox/" method="get" role="search">
+      <div class="setting">
+        <div><label for="librivox-q">{{ page.lang.t("Words of the title or of the author") }}</label></div>
+        <div class="field"><input type="search" id="librivox-q" name="q" value="{{ search.q }}" maxlength="200" class="grow"></div>
+      </div>
+      {% if !languages.is_empty() %}
+      <div class="setting">
+        <div><label for="librivox-language">{{ page.lang.t("Language") }}</label></div>
+        <div class="field">
+          <select id="librivox-language" name="language">
+            <option value="">{{ page.lang.t("All the languages") }}</option>
+            {% for (language, name) in languages %}
+            <option value="{{ language }}"{% if search.language == **language %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      {% endif %}
+      {% if !genres.is_empty() %}
+      <div class="setting">
+        <div><label for="librivox-genre">{{ page.lang.t("Genre") }}</label><p class="note">{{ page.lang.t("As LibriVox names them, in English.") }}</p></div>
+        <div class="field">
+          <select id="librivox-genre" name="genre">
+            <option value="">{{ page.lang.t("All the genres") }}</option>
+            {% for genre in genres %}
+            <option value="{{ genre }}"{% if search.genre == *genre %} selected{% endif %}>{{ genre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      {% endif %}
+      <div class="setting">
+        <div><label for="librivox-length">{{ page.lang.t("Length") }}</label></div>
+        <div class="field">
+          <select id="librivox-length" name="length">
+            <option value="">{{ page.lang.t("Any length") }}</option>
+            <option value="short"{% if search.length == "short" %} selected{% endif %}>{{ page.lang.t("Short (less than 3 hours)") }}</option>
+            <option value="hours"{% if search.length == "hours" %} selected{% endif %}>{{ page.lang.t("A few hours (3 to 10 hours)") }}</option>
+            <option value="long"{% if search.length == "long" %} selected{% endif %}>{{ page.lang.t("Long (more than 10 hours)") }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions left"><button type="submit" class="btn primary">{{ page.lang.t("Search") }}</button></div>
+    </form>
+
+    {% if let Some(books) = results %}
+    <h3 id="results">{{ page.lang.t("Results") }}</h3>
+    <ul class="lines">
+      {% for book in books %}
+      <li>
+        <span class="grow">
+          <a href="/nablibrivox/?book={{ book.id }}#book"><strong>{{ book.title }}</strong></a>
+          <span class="note">{{ book.authors }} – {{ book.length }} – {{ book.chapters }} – {{ book.language }}</span>
+        </span>
+        {% if book.in_library %}
+        <span class="tag ok">{{ page.lang.t("In the library") }}</span>
+        {% else if !full %}
+        <button type="button" class="btn small" data-post="/nablibrivox/add" data-body="id={{ book.id }}" data-then="reload">{{ page.lang.t("Add") }}<span class="visually-hidden"> {{ book.title }}</span></button>
+        {% endif %}
+      </li>
+      {% else %}
+      <li class="empty">{{ page.lang.t("No book found. Try fewer words, or another length.") }}</li>
+      {% endfor %}
+    </ul>
+    <p class="form-actions left">
+      {% if let Some(previous) = previous %}<a class="btn" href="{{ previous }}#results">{{ page.lang.t("Previous results") }}</a>{% endif %}
+      {% if let Some(next) = next %}<a class="btn" href="{{ next }}#results">{{ page.lang.t("Next results") }}</a>{% endif %}
+    </p>
+    {% endif %}
+  </section>
+
+  <section class="section" id="credits">
+    <h2>{{ page.lang.t("Thanks") }}</h2>
+    <p>{{ page.lang.t("The books, their recordings and their list come from LibriVox: volunteers read books of the public domain and give the recordings to everyone. The name of the readers is on the page of each book. Thank you to them.") }} <a href="https://librivox.org/" target="_blank" rel="noopener noreferrer">librivox.org</a></p>
+  </section>
+{% endblock %}

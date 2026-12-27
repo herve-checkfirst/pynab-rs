@@ -98,3 +98,52 @@ fn opus_en_echec() -> Result<()> {
     assert!(output.stdout.is_empty());
     Ok(())
 }
+
+/// The output of the decoder from `start` seconds, the sound given as a
+/// file or through a pipe (a chapter read as it downloads).
+fn decoded_from(name: &str, start: &str, pipe: bool) -> Result<Output> {
+    let mut command = decoder(Some("mp3"));
+    command.args(["--start", start]).stdout(Stdio::piped());
+    if !pipe {
+        return Ok(command
+            .stdin(std::fs::File::open(testdata(name))?)
+            .output()?);
+    }
+    let mut child = command.stdin(Stdio::piped()).spawn()?;
+    let mut input = child.stdin.take().context("stdin")?;
+    let sound = std::fs::read(testdata(name))?;
+    let writer = std::thread::spawn(move || input.write_all(&sound));
+    let output = child.wait_with_output()?;
+    let _ = writer.join();
+    Ok(output)
+}
+
+/// 3 s of mp3 at 22 050 Hz, from 2 s: its last second, from a file as
+/// from a pipe; from 0, all of it; past its end: nothing, and no failure.
+#[test]
+fn depart_plus_loin() -> Result<()> {
+    for pipe in [false, true] {
+        let output = decoded_from("son.mp3", "2", pipe)?;
+        assert!(output.status.success(), "{output:?}");
+        let frames = frames(&output)?;
+        // A frame of mp3 is 1152 samples: within two of them.
+        assert!(
+            (22_050 - 2304..22_050 + 2304).contains(&frames),
+            "{pipe}: {frames}"
+        );
+        let all = frames_of(&decoded_from("son.mp3", "0", pipe)?)?;
+        assert!(
+            (3 * 22_050 - 2304..3 * 22_050 + 2304).contains(&all),
+            "{all}"
+        );
+        let past = decoded_from("son.mp3", "3600", pipe)?;
+        assert!(past.status.success(), "{past:?}");
+        assert!(past.stdout.is_empty());
+    }
+    Ok(())
+}
+
+fn frames_of(output: &Output) -> Result<usize> {
+    anyhow::ensure!(output.status.success(), "{output:?}");
+    frames(output)
+}

@@ -33,6 +33,7 @@
 //! of the sound in Shazam's format, never the sound.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -53,6 +54,7 @@ use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
 use crate::nfc;
 use crate::perform;
+use crate::resources;
 use crate::tone::Tone;
 use crate::voice::{self, Kws};
 
@@ -117,7 +119,7 @@ const DNS_SERVERS: [&str; 6] = [
 /// Applications of the Nabaztag tags (TAG_APPLICATIONS of pynab), shared
 /// with nabz and nabweb-rs (crate nabtags).
 pub const TAG_APPLICATION_NONE: u8 = nabtags::NO_APP_ID;
-const TAG_APPLICATIONS: [(u8, &str); 17] = nabtags::APPLICATIONS;
+const TAG_APPLICATIONS: [(u8, &str); 18] = nabtags::APPLICATIONS;
 
 pub fn app_name(app: u8) -> String {
     TAG_APPLICATIONS
@@ -279,15 +281,20 @@ struct Connection {
     /// It watches the rabbit (`watch` packet): not a service of the
     /// `connections` count of `gestalt`.
     watching: bool,
+    /// The folder of the sounds of the third-party service at the other
+    /// end (`resources::peer_sounds`): its `file:` sounds; none for every
+    /// other connection.
+    sounds: Option<PathBuf>,
 }
 
 impl Connection {
-    fn new(sender: mpsc::Sender<String>) -> Connection {
+    fn new(sender: mpsc::Sender<String>, sounds: Option<PathBuf>) -> Connection {
         Connection {
             sender,
             events: Vec::new(),
             closing: CancellationToken::new(),
             watching: false,
+            sounds,
         }
     }
 
@@ -1124,7 +1131,8 @@ impl Nabd {
 
     /// Plays a command or a message, then answers "ok", "canceled", or an
     /// error SoundError if one of its sounds was not played (not found, not
-    /// decodable…).
+    /// decodable…); the last two say where it stopped, once a sound started
+    /// (`"position"`).
     async fn perform(&self, packet: &Packet, connection: ConnectionId, cancel: CancellationToken) {
         if cancel.is_cancelled() {
             self.respond(Some(packet), status("canceled"), connection);
@@ -1140,12 +1148,18 @@ impl Nabd {
                 .unwrap_or(true),
             cancel: cancel.clone(),
         });
-        let played = if packet.get("type") == Some(&json!("command")) {
+        let sounds = self
+            .shared()
+            .connections
+            .get(&connection)
+            .and_then(|connection| connection.sounds.clone());
+        let sounds = sounds.as_deref();
+        let performed = if packet.get("type") == Some(&json!("command")) {
             let sequence = packet
                 .get("sequence")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_sequence(&self.hw, sequence, &cancel).await
+            perform::play_sequence(&self.hw, sequence, sounds, &cancel).await
         } else {
             let signature = packet
                 .get("signature")
@@ -1155,18 +1169,23 @@ impl Nabd {
                 .get("body")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_message(&self.hw, &signature, body, &cancel).await
+            perform::play_message(&self.hw, &signature, body, sounds, &cancel).await
         };
         // Another command may have replaced this one (end of the
         // interactive mode): only ours is cleared.
         self.shared().playing.take_if(|playing| playing.id == id);
-        let response = if cancel.is_cancelled() {
+        let mut response = if cancel.is_cancelled() {
             status("canceled")
-        } else if played {
+        } else if performed.played {
             status("ok")
         } else {
             error("SoundError", "a sound could not be played")
         };
+        if response.get("status") != Some(&json!("ok"))
+            && let Some(position) = performed.position
+        {
+            response.insert("position".to_owned(), position.to_json());
+        }
         self.respond(Some(packet), response, connection);
     }
 
@@ -2447,8 +2466,10 @@ impl Nabd {
     }
 
     /// Serves one connection: TCP (127.0.0.1:10543), or the Unix socket of
-    /// the third-party services (`nabclient::APPLIS_SOCKET`).
-    pub async fn serve<S>(self: Arc<Self>, stream: S)
+    /// the third-party services (`nabclient::APPLIS_SOCKET`), with the
+    /// folder of the sounds of the service at the other end, if it is one
+    /// (`resources::peer_sounds`).
+    pub async fn serve<S>(self: Arc<Self>, stream: S, sounds: Option<PathBuf>)
     where
         S: AsyncRead + AsyncWrite + Send + 'static,
     {
@@ -2463,7 +2484,7 @@ impl Nabd {
             }
         });
         let state = json!({"type": "state", "state": self.state().name()});
-        let greeting = Connection::new(sender);
+        let greeting = Connection::new(sender, sounds);
         greeting.send(format!("{state}\r\n"));
         let closing = greeting.closing.clone();
         self.shared().connections.insert(connection, greeting);
@@ -2729,6 +2750,23 @@ pub fn applis_listener(path: &std::path::Path) -> Option<UnixListener> {
     }
 }
 
+/// The folder of the sounds of the third-party service at the other end of
+/// a connection on its Unix socket (`resources::peer_sounds`), logged; none
+/// for any other program.
+fn applis_peer_sounds(stream: &tokio::net::UnixStream) -> Option<PathBuf> {
+    let credentials = stream.peer_cred().ok()?;
+    let sounds = resources::peer_sounds(
+        Path::new("/proc"),
+        Path::new(resources::SERVICES_STATE),
+        credentials.pid()?,
+        credentials.uid(),
+    );
+    if let Some(sounds) = &sounds {
+        tracing::info!(sounds = %sounds.display(), "third-party service connected");
+    }
+    sounds
+}
+
 /// Listens to the services until SIGTERM or SIGINT: on TCP, and on the
 /// Unix socket of the third-party services if there is one.
 pub async fn listen(
@@ -2749,13 +2787,17 @@ pub async fn listen(
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    tokio::spawn(Arc::clone(&nabd).serve(stream));
+                    tokio::spawn(Arc::clone(&nabd).serve(stream, None));
                 }
                 Err(error) => tracing::warn!(%error, "accept"),
             },
             accepted = from_applis => match accepted {
                 Ok(stream) => {
-                    tokio::spawn(Arc::clone(&nabd).serve(stream));
+                    let nabd = Arc::clone(&nabd);
+                    tokio::spawn(async move {
+                        let sounds = applis_peer_sounds(&stream);
+                        nabd.serve(stream, sounds).await;
+                    });
                 }
                 Err(error) => tracing::warn!(%error, "accept (third-party services)"),
             },
@@ -2860,7 +2902,7 @@ mod tests {
             let served = Arc::clone(&nabd);
             tokio::spawn(async move {
                 while let Ok((stream, _)) = listener.accept().await {
-                    tokio::spawn(Arc::clone(&served).serve(stream));
+                    tokio::spawn(Arc::clone(&served).serve(stream, None));
                 }
             });
             Ok(Daemon {
@@ -3171,6 +3213,54 @@ mod tests {
         Ok(())
     }
 
+    /// A command started further in, stopped: its answer says where (the
+    /// rank of the sound in the sequence, a missing one counted, and the
+    /// time reached); played to its end, nothing.
+    #[tokio::test]
+    async fn commande_arretee_dit_ou() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let sounds = base.path().join("donnees/nabtest/sounds");
+        std::fs::create_dir_all(&sounds)?;
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        std::fs::copy(
+            format!("{manifest}/testdata/son.mp3"),
+            sounds.join("son.mp3"),
+        )?;
+        let mut hardware = Hardware::for_tests(&base.path().join("donnees"));
+        hardware.sound = hardware
+            .sound
+            .simulated_at(&crate::hw::sound::tests::nabd_rs()?);
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let mut service = Service::connect(&daemon).await?;
+        let command = |id: &str| {
+            json!({
+                "type": "command",
+                "request_id": id,
+                "sequence": [
+                    {"audio": ["son.mp3"], "start": 2.5},
+                    {"audio": ["absent.mp3", "son.mp3"], "start": 1, "cache": true},
+                ],
+            })
+        };
+        service.send(command("loin")).await?;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        service
+            .send(json!({"type": "cancel", "request_id": "loin"}))
+            .await?;
+        let response = service.response("loin").await?;
+        assert_eq!(response["status"], "canceled", "{response}");
+        assert_eq!(response["position"]["sound"], 2, "{response}");
+        let seconds = response["position"]["seconds"].as_f64().unwrap_or(0.0);
+        assert!((1.1..2.2).contains(&seconds), "{response}");
+        // The missing sound: an error, at the end of the last sound.
+        service.send(command("fin")).await?;
+        let response = service.response("fin").await?;
+        assert_eq!(response["class"], "SoundError", "{response}");
+        assert_eq!(response["position"], json!({"sound": 3, "seconds": 0.0}));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn info_repond_pendant_une_lecture_en_file() -> Result<()> {
         let daemon = Daemon::start().await?;
@@ -3244,7 +3334,7 @@ mod tests {
         let served = Arc::clone(&daemon.nabd);
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(Arc::clone(&served).serve(stream));
+                tokio::spawn(Arc::clone(&served).serve(stream, None));
             }
         });
         let (reader, mut writer) = tokio::net::UnixStream::connect(&path).await?.into_split();
@@ -3262,6 +3352,74 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&answer)?["status"], "ok");
         // A folder that does not exist: no socket, nabd goes on.
         assert!(applis_listener(&directory.path().join("absent/x.sock")).is_none());
+        Ok(())
+    }
+
+    /// The sounds `file:` of a third-party service: played from the folder
+    /// of the service at the other end, never from another's; on TCP (no
+    /// folder), not found. A sound found plays ("ok": the fake decoder
+    /// reads nothing), one not found answers SoundError.
+    #[tokio::test]
+    async fn sons_d_un_service_tiers() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let mut hardware = Hardware::for_tests(base.path());
+        hardware.sound = crate::hw::sound::Sound::with_programs(&["true"], &["true"]);
+        let folders = tempfile::tempdir()?;
+        for name in ["a", "b"] {
+            std::fs::create_dir(folders.path().join(name))?;
+            std::fs::write(folders.path().join(format!("{name}/{name}.mp3")), b"")?;
+        }
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let connect = |name: &str| {
+            let (near, far) = tokio::io::duplex(64 * 1024);
+            let sounds = folders.path().join(name);
+            tokio::spawn(Arc::clone(&daemon.nabd).serve(far, Some(sounds)));
+            let (reader, writer) = tokio::io::split(near);
+            (BufReader::new(reader).lines(), writer)
+        };
+        let mut tcp = Service::connect(&daemon).await?;
+        let mut a = connect("a");
+        let mut b = connect("b");
+        let command = |id: &str, audio: &str| json!({"type": "command", "request_id": id, "sequence": [{"audio": [audio]}]});
+        async fn answer<R, W>(
+            (lines, writer): &mut (Lines<BufReader<R>>, W),
+            packet: Value,
+        ) -> Result<Value>
+        where
+            R: AsyncRead + Unpin,
+            W: AsyncWrite + Unpin,
+        {
+            writer.write_all(format!("{packet}\r\n").as_bytes()).await?;
+            loop {
+                let line = tokio::time::timeout(PATIENCE, lines.next_line())
+                    .await??
+                    .context("closed")?;
+                let received: Value = serde_json::from_str(&line)?;
+                if received["type"] == "response" && received["request_id"] == packet["request_id"]
+                {
+                    return Ok(received);
+                }
+            }
+        }
+        assert_eq!(
+            answer(&mut a, command("1", "file:a.mp3")).await?["status"],
+            "ok"
+        );
+        assert_eq!(
+            answer(&mut b, command("2", "file:b.mp3")).await?["status"],
+            "ok"
+        );
+        for (id, audio) in [
+            ("3", "file:b.mp3"),
+            ("4", "file:../b/b.mp3"),
+            ("5", "file:absent.mp3"),
+        ] {
+            let response = answer(&mut a, command(id, audio)).await?;
+            assert_eq!(response["class"], "SoundError", "{audio}: {response}");
+        }
+        tcp.send(command("6", "file:a.mp3")).await?;
+        assert_eq!(tcp.response("6").await?["class"], "SoundError");
         Ok(())
     }
 
@@ -4741,7 +4899,7 @@ mod tests {
         let base = tempfile::tempdir()?;
         let nabd = quiet_nabd(&base)?;
         let (sender, _unread) = mpsc::channel(OUTGOING_CAPACITY);
-        let watcher = Connection::new(sender);
+        let watcher = Connection::new(sender, None);
         let closing = watcher.closing.clone();
         nabd.shared().connections.insert(7, watcher);
         let receiver = nabd
@@ -5172,7 +5330,7 @@ mod tests {
     #[test]
     fn service_qui_ne_lit_pas_est_deconnecte() {
         let (sender, _outgoing) = mpsc::channel(OUTGOING_CAPACITY);
-        let connection = Connection::new(sender);
+        let connection = Connection::new(sender, None);
         for _ in 0..OUTGOING_CAPACITY {
             connection.send("{}\r\n".to_owned());
         }
