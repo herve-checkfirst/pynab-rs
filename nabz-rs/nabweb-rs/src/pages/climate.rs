@@ -236,16 +236,19 @@ impl Period {
 
     /// Its points: those of the minute for the day, the mean of each
     /// quarter of an hour for the week (`date_bin` is not in PostgreSQL
-    /// 13, that of the rabbits still on Raspbian 11).
+    /// 13, that of the rabbits still on Raspbian 11). The steady
+    /// temperature of the board, that measured for the rows before 1.14.
     fn query(self) -> &'static str {
         match self {
             Period::Day => {
-                "SELECT at, board_temperature::float8, board_humidity::float8 \
+                "SELECT at, board_temperature::float8, board_humidity::float8, \
+                 coalesce(board_steady_temperature, board_temperature)::float8 \
                  FROM nabd_climate_reading WHERE at > now() - interval '24 hours' ORDER BY at"
             }
             Period::Week => {
                 "SELECT to_timestamp((floor(extract(epoch FROM at) / 900) * 900)::float8), \
-                 avg(board_temperature)::float8, avg(board_humidity)::float8 \
+                 avg(board_temperature)::float8, avg(board_humidity)::float8, \
+                 avg(coalesce(board_steady_temperature, board_temperature))::float8 \
                  FROM nabd_climate_reading WHERE at > now() - interval '7 days' \
                  GROUP BY 1 ORDER BY 1"
             }
@@ -267,8 +270,8 @@ async fn history(db: &Client, period: Period) -> Result<Vec<Sample>, tokio_postg
             Ok(Sample {
                 at: row.try_get(0)?,
                 board: Board {
-                    temperature: row.try_get(1)?,
-                    humidity: row.try_get(2)?,
+                    steady_temperature: row.try_get(3)?,
+                    ..Board::new(row.try_get(1)?, row.try_get(2)?)
                 },
             })
         })
@@ -286,22 +289,78 @@ struct Drawing<'a> {
     fahrenheit: bool,
 }
 
-/// A chart drawn: its SVG (inside the `<svg>` of the template) and its
-/// summary.
+/// A chart drawn: twice, for a wide screen and for a phone (nabz.css shows
+/// one), each a whole `<svg>`, hidden from screen readers; and its summary,
+/// shown under it, which says the same in words.
 struct Drawn {
-    svg: Html,
+    wide: Html,
+    narrow: Html,
     summary: String,
 }
 
-// The frame of the chart (the viewBox of the template, 640 × 270): the
-// temperature at the top, the humidity below, the hours at the bottom.
-const LEFT: f64 = 52.0;
-const RIGHT: f64 = 630.0;
-const TEMPERATURE_TOP: f64 = 18.0;
-const TEMPERATURE_BOTTOM: f64 = 110.0;
-const HUMIDITY_TOP: f64 = 150.0;
-const HUMIDITY_BOTTOM: f64 = 240.0;
-const AXIS: f64 = 252.0;
+/// The frame of a chart, in the units of its viewBox: the temperature at the
+/// top, the humidity below, the hours at the bottom.
+#[derive(Debug)]
+struct Frame {
+    /// The class of its `<svg>`, for nabz.css.
+    name: &'static str,
+    width: f64,
+    height: f64,
+    /// The lines between `left` and `right`: the values in the margin on
+    /// the left.
+    left: f64,
+    right: f64,
+    temperature_top: f64,
+    temperature_bottom: f64,
+    humidity_top: f64,
+    humidity_bottom: f64,
+    axis: f64,
+    /// The size of the text.
+    font: f64,
+    /// The hours between two ticks of the day.
+    hours_apart: i8,
+    /// The name of a day of the week (crate::dates::format): whole or short.
+    weekday: &'static str,
+}
+
+/// A wide screen: 640 units shown 560 to 900 px wide, the text 10 to 15 px.
+const WIDE: Frame = Frame {
+    name: "wide",
+    width: 640.0,
+    height: 270.0,
+    left: 52.0,
+    right: 630.0,
+    temperature_top: 18.0,
+    temperature_bottom: 110.0,
+    humidity_top: 150.0,
+    humidity_bottom: 240.0,
+    axis: 252.0,
+    font: 11.0,
+    hours_apart: 4,
+    weekday: "l",
+};
+
+/// A phone (600 px wide at most): 360 units shown 300 to 560 px wide, the
+/// text 12 to 15 px on a phone held upright. Fewer ticks, the days short.
+const NARROW: Frame = Frame {
+    name: "narrow",
+    width: 360.0,
+    height: 308.0,
+    left: 54.0,
+    right: 352.0,
+    temperature_top: 24.0,
+    temperature_bottom: 124.0,
+    humidity_top: 160.0,
+    humidity_bottom: 270.0,
+    axis: 282.0,
+    font: 14.0,
+    hours_apart: 6,
+    weekday: "D",
+};
+
+/// The share of the size of the text that a character of Overpass Mono, the
+/// font of the charts, takes in width (0.6 for most monospaced fonts).
+const CHARACTER_WIDTH: f64 = 0.62;
 
 /// A tick of the axis of the time: its place, its line, its label.
 #[derive(Debug, Clone, PartialEq)]
@@ -314,15 +373,17 @@ struct Tick {
 }
 
 /// The ticks of the time between `start` and `end`, at the time of `zone`:
-/// every four hours for the day, each midnight for the week (the name of
-/// the day at noon). By the instants, then shown at the hour of the zone:
-/// a change of time adds no tick and no label twice.
+/// every few hours for the day (those of `frame`), each midnight for the
+/// week (the name of the day at noon, whole or short). By the instants,
+/// then shown at the hour of the zone: a change of time adds no tick and no
+/// label twice.
 fn ticks(
     lang: Lang,
     period: Period,
     start: Timestamp,
     end: Timestamp,
     zone: &TimeZone,
+    frame: &Frame,
 ) -> Vec<Tick> {
     let mut ticks: Vec<Tick> = Vec::new();
     let first = start.to_zoned(zone.clone());
@@ -335,7 +396,7 @@ fn ticks(
                 return ticks;
             };
             while hour.timestamp() <= end {
-                if hour.hour() % 4 == 0 && hour.minute() == 0 {
+                if hour.hour() % frame.hours_apart == 0 && hour.minute() == 0 {
                     let label = crate::dates::format(lang, hour.datetime(), "H:i");
                     if ticks.last().is_none_or(|last| last.label != label) {
                         ticks.push(Tick {
@@ -363,7 +424,7 @@ fn ticks(
                     ticks.push(Tick {
                         at: midnight.timestamp().max(start),
                         label_at: noon,
-                        label: crate::dates::format(lang, midnight.datetime(), "l"),
+                        label: crate::dates::format(lang, midnight.datetime(), frame.weekday),
                     });
                 }
                 let Ok(next) = midnight.tomorrow().and_then(|day| day.start_of_day()) else {
@@ -379,37 +440,25 @@ fn ticks(
 }
 
 /// The chart of `samples`, or none for fewer than two points (no line to
-/// draw: the card says that the history fills up).
+/// draw: the card says that the history fills up). A point dated after now
+/// (kept while the clock was too far ahead) is left out.
 fn draw(drawing: &Drawing, samples: &[Sample]) -> Option<Drawn> {
-    if samples.len() < 2 {
-        return None;
-    }
-    let Drawing {
-        lang,
-        period,
-        now,
-        zone,
-        correction,
-        thresholds,
-        fahrenheit,
-    } = *drawing;
-    let start = now.checked_sub(period.span()).unwrap_or(now);
-    let width = period.span().as_secs_f64();
-    let x = |at: Timestamp| {
-        let since = at.duration_since(start).as_secs_f64().clamp(0.0, width);
-        LEFT + (RIGHT - LEFT) * since / width
-    };
     let points: Vec<(Timestamp, f64, f64)> = samples
         .iter()
+        .filter(|sample| sample.at <= drawing.now)
         .map(|sample| {
-            let room = climate::room(sample.board, correction);
+            let room = climate::room(sample.board, drawing.correction);
             (
                 sample.at,
-                climate::in_unit(room.temperature, fahrenheit),
+                climate::in_unit(room.temperature, drawing.fahrenheit),
                 room.humidity,
             )
         })
         .collect();
+    if points.len() < 2 {
+        return None;
+    }
+    let lang = drawing.lang;
     let lowest = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let highest = points.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
     let driest = points.iter().map(|p| p.2).fold(f64::INFINITY, f64::min);
@@ -420,131 +469,219 @@ fn draw(drawing: &Drawing, samples: &[Sample]) -> Option<Drawn> {
     if (high - low) % 2.0 != 0.0 {
         high += 1.0;
     }
-    let t = |value: f64| {
-        TEMPERATURE_BOTTOM - (value - low) * (TEMPERATURE_BOTTOM - TEMPERATURE_TOP) / (high - low)
+    let plot = Plot {
+        drawing,
+        points,
+        low,
+        high,
     };
-    let h = |value: f64| HUMIDITY_BOTTOM - value * (HUMIDITY_BOTTOM - HUMIDITY_TOP) / 100.0;
-    let mut svg = String::new();
-    let text = |svg: &mut String, class: &str, left: f64, y: f64, anchor: &str, label: &str| {
-        let _ = write!(
-            svg,
-            "<text class=\"{class}\" x=\"{left:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\">{}</text>",
-            escape_html(label)
-        );
-    };
-    let line = |svg: &mut String, x1: f64, x2: f64, y1: f64, y2: f64| {
-        let _ = write!(
-            svg,
-            "<line class=\"grid\" x1=\"{x1:.1}\" x2=\"{x2:.1}\" y1=\"{y1:.1}\" y2=\"{y2:.1}\"/>"
-        );
-    };
-    for value in [low, (low + high) / 2.0, high] {
-        line(&mut svg, LEFT, RIGHT, t(value), t(value));
-        let label = format!("{}{NBSP}{}", number(lang, value, 0), unit(fahrenheit));
-        text(&mut svg, "axis", 4.0, t(value) + 4.0, "start", &label);
-    }
-    // The bands beyond the thresholds of the air.
-    let too_dry = f64::from(thresholds.too_dry);
-    let too_humid = f64::from(thresholds.too_humid);
-    let _ = write!(
-        svg,
-        "<rect class=\"band\" x=\"{LEFT}\" width=\"{:.1}\" y=\"{:.1}\" height=\"{:.1}\"/>\
-         <rect class=\"band\" x=\"{LEFT}\" width=\"{:.1}\" y=\"{:.1}\" height=\"{:.1}\"/>",
-        RIGHT - LEFT,
-        h(100.0),
-        h(too_humid) - h(100.0),
-        RIGHT - LEFT,
-        h(too_dry),
-        h(0.0) - h(too_dry),
-    );
-    for value in [too_dry, too_humid] {
-        line(&mut svg, LEFT, RIGHT, h(value), h(value));
-        text(
-            &mut svg,
-            "axis",
-            4.0,
-            h(value) + 4.0,
-            "start",
-            &humidity(lang, value),
-        );
-    }
-    text(
-        &mut svg,
-        "legend",
-        RIGHT,
-        h(100.0) + 12.0,
-        "end",
-        lang.t("too humid"),
-    );
-    text(
-        &mut svg,
-        "legend",
-        RIGHT,
-        h(0.0) - 3.0,
-        "end",
-        lang.t("too dry"),
-    );
-    text(
-        &mut svg,
-        "legend",
-        LEFT + 4.0,
-        10.0,
-        "start",
-        lang.t("Temperature"),
-    );
-    text(
-        &mut svg,
-        "legend",
-        LEFT + 4.0,
-        h(100.0) - 6.0,
-        "start",
-        lang.t("Humidity"),
-    );
-    // The lines, cut where the rabbit was off.
-    for (class, y) in [("t", &t as &dyn Fn(f64) -> f64), ("h", &h)] {
-        let mut d = String::new();
-        let mut last: Option<Timestamp> = None;
-        for &(at, temperature, humidity) in &points {
-            let value = if class == "t" { temperature } else { humidity };
-            let joined = last.is_some_and(|last| at.duration_since(last) <= period.gap());
-            let _ = write!(
-                d,
-                "{}{:.1} {:.1}",
-                if joined { "L" } else { "M" },
-                x(at),
-                y(value)
-            );
-            last = Some(at);
-        }
-        let _ = write!(svg, "<path class=\"{class}\" d=\"{d}\"/>");
-    }
-    for tick in ticks(lang, period, start, now, zone) {
-        line(&mut svg, x(tick.at), x(tick.at), AXIS, AXIS + 4.0);
-        text(
-            &mut svg,
-            "axis",
-            x(tick.label_at),
-            AXIS + 16.0,
-            "middle",
-            &tick.label,
-        );
-    }
     let summary = interpolate(
-        lang.t(period.summary()),
+        lang.t(drawing.period.summary()),
         &[
             ("low", &number(lang, lowest, 1)),
             (
                 "high",
-                &format!("{}{NBSP}{}", number(lang, highest, 1), unit(fahrenheit)),
+                &format!(
+                    "{}{NBSP}{}",
+                    number(lang, highest, 1),
+                    unit(drawing.fahrenheit)
+                ),
             ),
             ("humidity_low", &number(lang, driest, 0)),
             ("humidity_high", &humidity(lang, most_humid)),
         ],
     );
     Some(Drawn {
-        svg: Html(svg),
+        wide: plot.svg(&WIDE),
+        narrow: plot.svg(&NARROW),
         summary,
     })
+}
+
+/// What both frames of a chart show.
+struct Plot<'a> {
+    drawing: &'a Drawing<'a>,
+    /// Each point: its instant, its temperature (in the unit), its humidity.
+    points: Vec<(Timestamp, f64, f64)>,
+    /// The temperatures at the bottom and at the top of the chart.
+    low: f64,
+    high: f64,
+}
+
+impl Plot<'_> {
+    /// The chart in `frame`: a whole `<svg>`.
+    fn svg(&self, frame: &Frame) -> Html {
+        let Drawing {
+            lang,
+            period,
+            now,
+            zone,
+            thresholds,
+            fahrenheit,
+            ..
+        } = *self.drawing;
+        let Frame {
+            name,
+            width,
+            height,
+            left,
+            right,
+            font,
+            ..
+        } = *frame;
+        let (low, high) = (self.low, self.high);
+        let start = now.checked_sub(period.span()).unwrap_or(now);
+        let span = period.span().as_secs_f64();
+        let x = |at: Timestamp| {
+            let since = at.duration_since(start).as_secs_f64().clamp(0.0, span);
+            left + (right - left) * since / span
+        };
+        let t = |value: f64| {
+            frame.temperature_bottom
+                - (value - low) * (frame.temperature_bottom - frame.temperature_top) / (high - low)
+        };
+        let h = |value: f64| {
+            frame.humidity_bottom - value * (frame.humidity_bottom - frame.humidity_top) / 100.0
+        };
+        let mut svg = format!(
+            "<svg class=\"{name}\" viewBox=\"0 0 {width} {height}\" font-size=\"{font}\" \
+             aria-hidden=\"true\" focusable=\"false\">"
+        );
+        let text = |svg: &mut String, class: &str, x: f64, y: f64, anchor: &str, label: &str| {
+            let _ = write!(
+                svg,
+                "<text class=\"{class}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\">{}</text>",
+                escape_html(label)
+            );
+        };
+        let line = |svg: &mut String, x1: f64, x2: f64, y1: f64, y2: f64| {
+            let _ = write!(
+                svg,
+                "<line class=\"grid\" x1=\"{x1:.1}\" x2=\"{x2:.1}\" y1=\"{y1:.1}\" y2=\"{y2:.1}\"/>"
+            );
+        };
+        // A text centred on its line: its baseline a third of its size below.
+        let centred = 0.36 * font;
+        for value in [low, (low + high) / 2.0, high] {
+            line(&mut svg, left, right, t(value), t(value));
+            let label = format!("{}{NBSP}{}", number(lang, value, 0), unit(fahrenheit));
+            text(&mut svg, "axis", 4.0, t(value) + centred, "start", &label);
+        }
+        // The bands beyond the thresholds of the air.
+        let too_dry = f64::from(thresholds.too_dry);
+        let too_humid = f64::from(thresholds.too_humid);
+        let _ = write!(
+            svg,
+            "<rect class=\"band\" x=\"{left}\" width=\"{:.1}\" y=\"{:.1}\" height=\"{:.1}\"/>\
+             <rect class=\"band\" x=\"{left}\" width=\"{:.1}\" y=\"{:.1}\" height=\"{:.1}\"/>",
+            right - left,
+            h(100.0),
+            h(too_humid) - h(100.0),
+            right - left,
+            h(too_dry),
+            h(0.0) - h(too_dry),
+        );
+        // Each threshold written on the side of its band: above the line for
+        // too humid, below for too dry, never one on the other however close.
+        line(&mut svg, left, right, h(too_humid), h(too_humid));
+        text(
+            &mut svg,
+            "axis",
+            4.0,
+            h(too_humid) - 3.0,
+            "start",
+            &humidity(lang, too_humid),
+        );
+        line(&mut svg, left, right, h(too_dry), h(too_dry));
+        text(
+            &mut svg,
+            "axis",
+            4.0,
+            h(too_dry) + font - 1.0,
+            "start",
+            &humidity(lang, too_dry),
+        );
+        text(
+            &mut svg,
+            "legend",
+            right,
+            h(100.0) + font + 1.0,
+            "end",
+            lang.t("too humid"),
+        );
+        text(
+            &mut svg,
+            "legend",
+            right,
+            h(0.0) - 3.0,
+            "end",
+            lang.t("too dry"),
+        );
+        text(
+            &mut svg,
+            "legend",
+            left + 4.0,
+            font - 1.0,
+            "start",
+            lang.t("Temperature"),
+        );
+        text(
+            &mut svg,
+            "legend",
+            left + 4.0,
+            h(100.0) - 6.0,
+            "start",
+            lang.t("Humidity"),
+        );
+        // The lines, cut where the rabbit was off.
+        for (class, y) in [("t", &t as &dyn Fn(f64) -> f64), ("h", &h)] {
+            let mut d = String::new();
+            let mut last: Option<Timestamp> = None;
+            for &(at, temperature, humidity) in &self.points {
+                let value = if class == "t" { temperature } else { humidity };
+                let joined = last.is_some_and(|last| at.duration_since(last) <= period.gap());
+                let _ = write!(
+                    d,
+                    "{}{:.1} {:.1}",
+                    if joined { "L" } else { "M" },
+                    x(at),
+                    y(value)
+                );
+                last = Some(at);
+            }
+            let _ = write!(svg, "<path class=\"{class}\" d=\"{d}\"/>");
+        }
+        // The right edge of the last label of the time written.
+        let mut written_to = f64::NEG_INFINITY;
+        for tick in ticks(lang, period, start, now, zone, frame) {
+            line(
+                &mut svg,
+                x(tick.at),
+                x(tick.at),
+                frame.axis,
+                frame.axis + 4.0,
+            );
+            // Whole in the frame, at the edges too; not on the one before
+            // (the day of today, its noon just past, pushed back from the
+            // edge): then left out.
+            let half = tick.label.chars().count() as f64 * font * CHARACTER_WIDTH / 2.0;
+            let middle = x(tick.label_at).clamp(half, (width - half).max(half));
+            if middle - half < written_to + font / 2.0 {
+                continue;
+            }
+            written_to = middle + half;
+            text(
+                &mut svg,
+                "axis",
+                middle,
+                frame.axis + font + 5.0,
+                "middle",
+                &tick.label,
+            );
+        }
+        svg.push_str("</svg>");
+        Html(svg)
+    }
 }
 
 /// A chart of the card.
@@ -1135,10 +1272,7 @@ mod tests {
     /// A board measured now, settled.
     fn reading(temperature: f64, humidity: f64) -> Reading {
         Reading::new(
-            Board {
-                temperature,
-                humidity,
-            },
+            Board::new(temperature, humidity),
             Correction::default(),
             true,
             20,
@@ -1168,10 +1302,7 @@ mod tests {
             .filter_map(|minute| from.checked_add(SignedDuration::from_mins(minute)).ok())
             .map(|at| Sample {
                 at,
-                board: Board {
-                    temperature: 28.0,
-                    humidity: 40.0,
-                },
+                board: Board::new(28.0, 40.0),
             })
             .collect()
     }
@@ -1323,10 +1454,7 @@ mod tests {
         );
         // The correction of the table, not that of gestalt.
         let told = Climate::Reading(Reading::new(
-            Board {
-                temperature: 28.1,
-                humidity: 38.45,
-            },
+            Board::new(28.1, 38.45),
             Correction {
                 temperature_offset: -15.0,
                 humidity_offset: 0.0,
@@ -1406,19 +1534,20 @@ mod tests {
             fahrenheit: false,
         };
         let drawn = draw(&drawing, &samples).ok_or_else(|| anyhow::anyhow!("no chart"))?;
-        let svg = drawn.svg.0;
-        let path = |class: &str| -> anyhow::Result<String> {
-            let start = format!("<path class=\"{class}\" d=\"");
-            let rest = svg
-                .split_once(&start)
-                .map(|(_, rest)| rest)
-                .ok_or_else(|| anyhow::anyhow!("no path {class}"))?;
-            Ok(rest.split('"').next().unwrap_or_default().to_owned())
-        };
-        for class in ["t", "h"] {
-            let d = path(class)?;
-            assert_eq!(d.matches('M').count(), 2, "{d}");
-            assert_eq!(d.matches('L').count(), 18, "{d}");
+        for svg in [&drawn.wide.0, &drawn.narrow.0] {
+            let path = |class: &str| -> anyhow::Result<String> {
+                let start = format!("<path class=\"{class}\" d=\"");
+                let rest = svg
+                    .split_once(&start)
+                    .map(|(_, rest)| rest)
+                    .ok_or_else(|| anyhow::anyhow!("no path {class}"))?;
+                Ok(rest.split('"').next().unwrap_or_default().to_owned())
+            };
+            for class in ["t", "h"] {
+                let d = path(class)?;
+                assert_eq!(d.matches('M').count(), 2, "{d}");
+                assert_eq!(d.matches('L').count(), 18, "{d}");
+            }
         }
         let room = climate::room(samples[0].board, Correction::default());
         let t = number(Lang::French, room.temperature, 1);
@@ -1438,7 +1567,7 @@ mod tests {
         let zone = TimeZone::get("Europe/Paris")?;
         let end: Timestamp = "2026-10-25T12:00:00Z".parse()?;
         let start = end.checked_sub(Period::Day.span())?;
-        let day = ticks(Lang::French, Period::Day, start, end, &zone);
+        let day = ticks(Lang::French, Period::Day, start, end, &zone, &WIDE);
         let labels: Vec<&str> = day.iter().map(|tick| tick.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -1451,7 +1580,7 @@ mod tests {
             SignedDuration::from_hours(5)
         );
         let start = end.checked_sub(Period::Week.span())?;
-        let week = ticks(Lang::French, Period::Week, start, end, &zone);
+        let week = ticks(Lang::French, Period::Week, start, end, &zone, &WIDE);
         let names: Vec<&str> = week.iter().map(|tick| tick.label.as_str()).collect();
         assert_eq!(
             names,
@@ -1460,6 +1589,112 @@ mod tests {
             ]
         );
         assert!(week.windows(2).all(|pair| pair[0].at < pair[1].at));
+        // On a phone: every six hours, the days short.
+        let start = end.checked_sub(Period::Day.span())?;
+        let day = ticks(Lang::French, Period::Day, start, end, &zone, &NARROW);
+        let labels: Vec<&str> = day.iter().map(|tick| tick.label.as_str()).collect();
+        assert_eq!(labels, ["18:00", "00:00", "06:00", "12:00"]);
+        let start = end.checked_sub(Period::Week.span())?;
+        let week = ticks(Lang::French, Period::Week, start, end, &zone, &NARROW);
+        let names: Vec<&str> = week.iter().map(|tick| tick.label.as_str()).collect();
+        assert_eq!(
+            names,
+            ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+        );
+        Ok(())
+    }
+
+    /// The texts of a chart, in each frame: (x, y, text).
+    fn texts(svg: &str) -> Vec<(f64, f64, String)> {
+        svg.split("<text ")
+            .skip(1)
+            .filter_map(|text| {
+                let attribute = |name: &str| -> Option<f64> {
+                    let (_, rest) = text.split_once(&format!(" {name}=\""))?;
+                    rest.split('"').next()?.parse().ok()
+                };
+                let (_, rest) = text.split_once('>')?;
+                let (label, _) = rest.split_once("</text>")?;
+                Some((attribute("x")?, attribute("y")?, label.to_owned()))
+            })
+            .collect()
+    }
+
+    /// The thresholds 10 points apart (the least): their labels do not
+    /// overlap, in either frame; every label of the time is whole in its
+    /// frame, the last one at the right edge too; the text of the phone is
+    /// bigger than that of the wide screen once shown (360 units in 340 px
+    /// against 640 in 900 px).
+    #[test]
+    fn frames_readable() -> anyhow::Result<()> {
+        let now: Timestamp = "2026-12-26T12:00:00Z".parse()?;
+        let zone = TimeZone::get("Europe/Paris")?;
+        let drawing = Drawing {
+            lang: Lang::French,
+            period: Period::Day,
+            now,
+            zone: &zone,
+            correction: Correction::default(),
+            thresholds: Thresholds {
+                too_dry: 50,
+                too_humid: 60,
+            },
+            fahrenheit: false,
+        };
+        let day = draw(&drawing, &minutes("2026-12-26T10:00:00Z".parse()?, 120))
+            .ok_or_else(|| anyhow::anyhow!("no chart"))?;
+        // Saturday 13:00 in Paris: its noon at the right edge.
+        let week = Drawing {
+            period: Period::Week,
+            ..drawing
+        };
+        let week = draw(&week, &minutes("2026-12-20T10:00:00Z".parse()?, 120))
+            .ok_or_else(|| anyhow::anyhow!("no chart"))?;
+        for (frame, svg) in [
+            (&WIDE, &day.wide.0),
+            (&NARROW, &day.narrow.0),
+            (&WIDE, &week.wide.0),
+            (&NARROW, &week.narrow.0),
+        ] {
+            assert!(
+                svg.starts_with(&format!(
+                    "<svg class=\"{}\" viewBox=\"0 0 {} {}\" font-size=\"{}\" aria-hidden=\"true\"",
+                    frame.name, frame.width, frame.height, frame.font
+                )),
+                "{svg}"
+            );
+            let texts = texts(svg);
+            let at = |label: &str| {
+                texts
+                    .iter()
+                    .find(|text| text.2 == label)
+                    .map(|text| text.1)
+                    .ok_or_else(|| anyhow::anyhow!("no {label} in {svg}"))
+            };
+            // The baselines: one text size apart at least.
+            assert!(at("50\u{a0}%")? - at("60\u{a0}%")? >= frame.font, "{svg}");
+            // The labels of the time: on the line under the axis.
+            let below = frame.axis + frame.font + 5.0;
+            let times: Vec<&(f64, f64, String)> = texts
+                .iter()
+                .filter(|text| (text.1 - below).abs() < 0.1)
+                .collect();
+            assert!(times.len() >= 4, "{svg}");
+            let mut before = f64::NEG_INFINITY;
+            for (x, _, label) in times {
+                let half = label.chars().count() as f64 * frame.font * CHARACTER_WIDTH / 2.0;
+                assert!(
+                    *x - half >= 0.0 && *x + half <= frame.width,
+                    "{label} at {x}"
+                );
+                // Half a character of space between two at least.
+                assert!(
+                    *x - half >= before + frame.font / 2.0,
+                    "{label} at {x} on the one before: {svg}"
+                );
+                before = *x + half;
+            }
+        }
         Ok(())
     }
 
@@ -1481,6 +1716,10 @@ mod tests {
         assert!(draw(&drawing, &[]).is_none());
         let one = minutes("2026-12-26T11:00:00Z".parse()?, 1);
         assert!(draw(&drawing, &one).is_none());
+        // A second point dated after now: left out.
+        let mut ahead = one.clone();
+        ahead.extend(minutes("2026-12-26T12:01:00Z".parse()?, 1));
+        assert!(draw(&drawing, &ahead).is_none());
         let page = card(
             Lang::French,
             &facts(Climate::Reading(reading(28.1, 38.45)), [one, Vec::new()]),
@@ -1492,6 +1731,38 @@ mod tests {
             "{page}"
         );
         assert!(!page.contains("<svg"), "{page}");
+        Ok(())
+    }
+
+    /// The charts, each drawn twice and hidden from screen readers: they
+    /// read the summary once. Each chart has its title (shown without
+    /// :has), and the choice of the period is kept by nabz.js (data-view).
+    #[test]
+    fn charts_read_once() -> anyhow::Result<()> {
+        let day = minutes("2026-12-26T10:00:00Z".parse()?, 120);
+        let page = card(
+            Lang::French,
+            &facts(Climate::Reading(reading(28.1, 38.45)), [day, Vec::new()]),
+        )?;
+        assert_eq!(page.matches("<svg ").count(), 2, "{page}");
+        assert_eq!(
+            page.matches(" aria-hidden=\"true\" focusable=\"false\">")
+                .count(),
+            2,
+            "{page}"
+        );
+        assert!(!page.contains("role=\"img\""), "{page}");
+        assert!(!page.contains("aria-labelledby"), "{page}");
+        assert_eq!(page.matches("Sur 24 heures : de ").count(), 1, "{page}");
+        assert!(
+            page.contains("<p class=\"chart-title\">24 heures</p>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<p class=\"chart-title\">7 jours</p>"),
+            "{page}"
+        );
+        assert_eq!(page.matches(" data-view").count(), 2, "{page}");
         Ok(())
     }
 
@@ -1672,18 +1943,28 @@ mod tests {
             .await?;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
-        // The history: the raw board, corrected at the time of the page.
+        // The history: the board, corrected at the time of the page; its
+        // steady temperature, the raw one for the rows before 1.14 (NULL).
         db.execute(
             "INSERT INTO nabd_climate_reading (at, board_temperature, board_humidity) \
              SELECT date_trunc('minute', now()) - make_interval(mins => n), 30.4, 35 \
-             FROM generate_series(1, 30) AS n",
+             FROM generate_series(11, 40) AS n",
+            &[],
+        )
+        .await?;
+        db.execute(
+            "INSERT INTO nabd_climate_reading \
+             (at, board_temperature, board_humidity, board_steady_temperature) \
+             SELECT date_trunc('minute', now()) - make_interval(mins => n), 31.4, 33, 29.4 \
+             FROM generate_series(1, 10) AS n",
             &[],
         )
         .await?;
         let page = body_text(test.get("/nabd/climate").await?).await?;
-        assert_eq!(page.matches("<svg viewBox").count(), 2, "{page}");
+        // Each chart drawn twice.
+        assert_eq!(page.matches("<svg class=").count(), 4, "{page}");
         assert!(
-            page.contains("Sur 24 heures : de 22,7 à 22,7\u{a0}°C"),
+            page.contains("Sur 24 heures : de 21,7 à 22,7\u{a0}°C"),
             "{page}"
         );
         Ok(())

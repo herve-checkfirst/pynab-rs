@@ -592,17 +592,8 @@ mod tests {
     #[test]
     fn the_room() {
         use nabclient::climate::{Board, Correction, Reading};
-        let reading = |settled| {
-            Reading::new(
-                Board {
-                    temperature: 28.1,
-                    humidity: 38.45,
-                },
-                Correction::default(),
-                settled,
-                3,
-            )
-        };
+        let reading =
+            |settled| Reading::new(Board::new(28.1, 38.45), Correction::default(), settled, 3);
         let line = |room| {
             format_health(
                 &Health {

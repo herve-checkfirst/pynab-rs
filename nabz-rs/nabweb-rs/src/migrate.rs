@@ -149,6 +149,20 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "librivox",
         sql: include_str!("../migrations/0015_librivox.sql"),
     },
+    // How the gestures are recognised: their sensitivity, left and right
+    // swapped (new in 1.14).
+    Migration {
+        version: 16,
+        name: "gesture_tuning",
+        sql: include_str!("../migrations/0016_gesture_tuning.sql"),
+    },
+    // The steady temperature of the board in the history of the room: the
+    // heat of the rabbit set aside (new in 1.14).
+    Migration {
+        version: 17,
+        name: "climate_steady",
+        sql: include_str!("../migrations/0017_climate_steady.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -938,7 +952,9 @@ pub(crate) mod tests {
                 "radios",
                 "gestures",
                 "climate",
-                "librivox"
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
             ])
         );
         let created = tables(&db).await?;
@@ -954,6 +970,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabd_climate"));
         assert!(created.contains("nabd_climate_reading"));
         assert!(created.contains("nablibrivox_chapter"));
+        assert!(created.contains("nabd_gesture_tuning"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1132,7 +1149,8 @@ pub(crate) mod tests {
              DROP TABLE nabradio_station; DROP TABLE nabd_gesture; DROP TABLE nabd_climate; \
              DROP TABLE nabd_climate_reading; \
              DROP TABLE nablibrivox_config; DROP TABLE nablibrivox_book; \
-             DROP TABLE nablibrivox_chapter; DROP TABLE nablibrivox_library",
+             DROP TABLE nablibrivox_chapter; DROP TABLE nablibrivox_library; \
+             DROP TABLE nabd_gesture_tuning",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1175,7 +1193,9 @@ pub(crate) mod tests {
                     "radios",
                     "gestures",
                     "climate",
-                    "librivox"
+                    "librivox",
+                    "gesture_tuning",
+                    "climate_steady"
                 ]
             }
         );
@@ -1211,6 +1231,7 @@ pub(crate) mod tests {
             "nablibrivox_book",
             "nablibrivox_library",
             "nablibrivox_chapter",
+            "nabd_gesture_tuning",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1255,7 +1276,9 @@ pub(crate) mod tests {
                 "radios",
                 "gestures",
                 "climate",
-                "librivox"
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1308,7 +1331,9 @@ pub(crate) mod tests {
                 "radios",
                 "gestures",
                 "climate",
-                "librivox"
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
             ])
         );
         let tom: i32 = db
@@ -1535,7 +1560,9 @@ pub(crate) mod tests {
                 "radios",
                 "gestures",
                 "climate",
-                "librivox"
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
             ])
         );
         let row = db
@@ -1565,7 +1592,15 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["songs", "radios", "gestures", "climate", "librivox"])
+            applied(&[
+                "songs",
+                "radios",
+                "gestures",
+                "climate",
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
+            ])
         );
         let row = db
             .query_one(
@@ -1600,7 +1635,13 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_gestes", 12).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["gestures", "climate", "librivox"])
+            applied(&[
+                "gestures",
+                "climate",
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
+            ])
         );
         let count: i64 = db
             .query_one("SELECT count(*) FROM nabd_gesture", &[])
@@ -1632,7 +1673,10 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn piece_de_la_1_11_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_piece", 13).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["climate", "librivox"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["climate", "librivox", "gesture_tuning", "climate_steady"])
+        );
         let row = db
             .query_one(
                 "SELECT temperature_offset, humidity_offset, corrected_at IS NULL, alerts, too_dry, too_humid \
@@ -1670,6 +1714,53 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A 1.13 (migrations 1 to 15) gets the tuning of the gestures, one
+    /// row with the setting of origin, which nabclient::gestures reads so,
+    /// and the steady temperature of the room; a 1.13 put back on the
+    /// database keeps working (the unknown migrations 16 and 17 are only
+    /// told).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn reglage_des_gestes_de_la_1_13_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_reglage_gestes", 15).await?;
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["gesture_tuning", "climate_steady"])
+        );
+        let row = db
+            .query_one(
+                "SELECT tilt, tap, swap_sides FROM nabd_gesture_tuning WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert_eq!(
+            nabclient::gestures::Tuning::of_columns(
+                row.try_get(0)?,
+                row.try_get(1)?,
+                row.try_get(2)?
+            ),
+            nabclient::gestures::Tuning::default()
+        );
+        for refused in [
+            "UPDATE nabd_gesture_tuning SET tilt = 'High'",
+            "UPDATE nabd_gesture_tuning SET tap = ''",
+            "UPDATE nabd_gesture_tuning SET swap_sides = NULL",
+            "INSERT INTO nabd_gesture_tuning (id) VALUES (2)",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        db.execute(
+            "UPDATE nabd_gesture_tuning SET tilt = 'low', tap = 'high', swap_sides = true",
+            &[],
+        )
+        .await?;
+        let release_1_13 = &MIGRATIONS[..15];
+        let applied_now: BTreeSet<i32> = (1..=17).collect();
+        assert!(pending(release_1_13, &applied_now).is_empty());
+        assert_eq!(unknown_versions(release_1_13, &applied_now), [16, 17]);
+        Ok(())
+    }
+
     /// The three databases a 1.5 may find, new, made by pynab (Django),
     /// left by 1.4.0: all end with the same schema, the same record of the
     /// migrations and every settings row.
@@ -1692,7 +1783,9 @@ pub(crate) mod tests {
                 "radios",
                 "gestures",
                 "climate",
-                "librivox"
+                "librivox",
+                "gesture_tuning",
+                "climate_steady"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

@@ -326,7 +326,8 @@ pub fn parse_answer(output: &str) -> Result<Heard> {
 
 /// The intent of a class, in pynab's names, and the day it is about (0:
 /// today, 1: tomorrow) for the weather. The classes, plus `climate`, are
-/// the actions of the gestures (`nabclient::gestures::ACTIONS`).
+/// the actions of the gestures (`nabclient::gestures::ACTIONS`) but
+/// `ears_home`, done by nabd-rs without a command.
 fn intent(class: &str) -> Option<(&'static str, Option<i64>)> {
     Some(match class {
         "dis_moi" => ("nab8balld/8ball", None),
@@ -442,11 +443,16 @@ pub mod tests {
         Ok(())
     }
 
-    /// Every action of a gesture is a command: the same `nlu` as the word.
+    /// Every action of a gesture is a command, the same `nlu` as the word,
+    /// but `ears_home`, done by nabd-rs itself.
     #[test]
     fn gesture_actions_are_commands() -> Result<()> {
         let now = paris("2026-12-31T23:30")?;
-        for action in nabclient::gestures::ACTIONS {
+        assert_eq!(nlu(nabclient::gestures::EARS_HOME, &now), None);
+        for action in nabclient::gestures::ACTIONS
+            .into_iter()
+            .filter(|action| *action != nabclient::gestures::EARS_HOME)
+        {
             assert!(nlu(action, &now).is_some(), "{action}");
             assert_eq!(
                 nlu(action, &now),

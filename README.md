@@ -48,8 +48,10 @@ anniversaires, podcasts, Wi-Fi, mises à jour, installation, `nabzctl`, compilat
 contributeurs est dans [docs/dev/](docs/dev/README.md)** (architecture, écrire un service,
 sécurité, essais, publication) ; pour proposer un changement : [CONTRIBUTING.md](CONTRIBUTING.md).
 
-La branche `python` garde le fork Python tel qu'il était avant le passage en Rust ; `release`
-est la base f-laurens d'origine.
+La branche [`python`](https://github.com/herve-checkfirst/pynab-rs/tree/python) garde le fork
+Python tel qu'il était avant le passage en Rust : un instantané, sans son historique ; l'historique
+d'origine est chez [f-laurens](https://github.com/f-laurens/pynab) et
+[nabaztag2018](https://github.com/nabaztag2018/pynab).
 
 ## L'interface
 

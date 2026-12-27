@@ -3,12 +3,14 @@
 //! heartbeat (table nabd_heartbeat, nabz 1.9.1: migration 0010 of
 //! nabweb-rs), the actions of the gestures (table nabd_gesture, nabz 1.12:
 //! migration 0013) and the correction of the room (table nabd_climate, nabz
-//! 1.12: migration 0014). Each is a slot of the `config-update` packet of
+//! 1.12: migration 0014) and how the gestures are recognised (table
+//! nabd_gesture_tuning, nabz 1.14: migration 0016). Each is a slot of the `config-update` packet of
 //! nabd ([`Slot`]), read by [`read`].
 
 use anyhow::{Context, Result};
 use nabclient::climate::Correction;
 use nabclient::colours::{DEFAULT_HEARTBEAT, Rgb, parse_heartbeat};
+use nabclient::gestures::Tuning;
 
 /// A connection that does not come within 3 s fails: the reads at start try
 /// again later, a `config-update` keeps what it knows.
@@ -22,10 +24,17 @@ pub enum Slot {
     Heartbeat,
     Gestures,
     Climate,
+    GestureTuning,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 4] = [Slot::Locale, Slot::Heartbeat, Slot::Gestures, Slot::Climate];
+    pub const ALL: [Slot; 5] = [
+        Slot::Locale,
+        Slot::Heartbeat,
+        Slot::Gestures,
+        Slot::Climate,
+        Slot::GestureTuning,
+    ];
 
     /// The slot of this name in a `config-update`.
     pub fn of(name: &str) -> Option<Slot> {
@@ -38,6 +47,7 @@ impl Slot {
             Slot::Heartbeat => "heartbeat",
             Slot::Gestures => "gestures",
             Slot::Climate => "climate",
+            Slot::GestureTuning => "gesture_tuning",
         }
     }
 }
@@ -49,6 +59,7 @@ pub enum Setting {
     Heartbeat(Rgb),
     Gestures(Vec<(String, String)>),
     Climate(Correction),
+    GestureTuning(Tuning),
 }
 
 /// Reads the setting of `slot`.
@@ -58,6 +69,7 @@ pub async fn read(slot: Slot) -> Result<Setting> {
         Slot::Heartbeat => Setting::Heartbeat(heartbeat().await?),
         Slot::Gestures => Setting::Gestures(gestures().await?),
         Slot::Climate => Setting::Climate(climate().await?),
+        Slot::GestureTuning => Setting::GestureTuning(gesture_tuning().await?),
     })
 }
 
@@ -95,6 +107,16 @@ async fn climate() -> Result<Correction> {
     Ok(match rows.first() {
         Some(row) => Correction::of_columns(row.try_get(0)?, row.try_get(1)?),
         None => Correction::default(),
+    })
+}
+
+/// How the gestures are recognised (no row: the setting of origin); an
+/// error without the table (a database not migrated yet).
+async fn gesture_tuning() -> Result<Tuning> {
+    let rows = rows("SELECT tilt, tap, swap_sides FROM nabd_gesture_tuning WHERE id = 1").await?;
+    Ok(match rows.first() {
+        Some(row) => Tuning::of_columns(row.try_get(0)?, row.try_get(1)?, row.try_get(2)?),
+        None => Tuning::default(),
     })
 }
 

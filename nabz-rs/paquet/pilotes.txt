@@ -5,12 +5,13 @@
 # (plus de copie), nos modules max9759 et volume-gpio, mixerd démarré par udev avec la carte.
 # NFC : bornes, verrous, retrait sûr du pilote, classe st25r391x (plus de conflit avec nfc.ko),
 # O_NONBLOCK. RFID (cr14) : retrait sûr, écriture jamais rejouée, blocs 0 à 6 et 255 protégés.
-# Oreilles : positions (dépassement, compteurs, tours), verrou, retrait sûr.
+# Oreilles : positions (dépassement, compteurs, tours), verrou, retrait sûr ; commande « # »
+# (le tour du démarrage, version 1.1, nabz 1.14).
 # La seule liste : install.sh (clone), nabz-pilotes (refus d'un dossier à un autre commit) et
 # nabz-rs/image/dans-conteneur.sh (vérifications) la lisent ; l'ordre est celui de la
 # compilation. Changer un commit : relire le changement, puis le reporter ici seulement
 # (nabz-pilotes --aligner met les lapins à jour).
 wm8960 https://github.com/herve-checkfirst/wm8960 ba9311c921f43678d24ba01779da6384e4d6d9f1
-tagtagtag-ears https://github.com/herve-checkfirst/tagtagtag-ears 758051d0899b4e1720b9e070c9fb6e8a72ebab36
+tagtagtag-ears https://github.com/herve-checkfirst/tagtagtag-ears b5a210d5803f4c8f97c02ad46d86d4a3e71d3916
 st25r391x https://github.com/herve-checkfirst/st25r391x dc26d3dc11bfff59b08562599af8b31bd7a4c34c
 cr14 https://github.com/herve-checkfirst/cr14 62f8298a4969148ca7518302f640915c39698ac9

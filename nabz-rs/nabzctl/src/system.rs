@@ -417,8 +417,10 @@ fn dry_run_path(caller: &str) -> String {
 /// umask of the tests to 022, the one nabzctl has on the rabbit: a CI
 /// runner may start them with umask 000, and every folder they make would
 /// then be writable by others, which the backup and the restoration refuse.
-/// The nabzctl they start inherits it.
-#[doc(hidden)]
+/// The nabzctl they start inherits it. Only in the tests (feature
+/// `test-support`, that the integration tests turn on): never in the
+/// nabzctl shipped.
+#[cfg(any(test, feature = "test-support"))]
 pub fn test_folder() -> std::io::Result<tempfile::TempDir> {
     static UMASK: std::sync::Once = std::sync::Once::new();
     UMASK.call_once(|| {

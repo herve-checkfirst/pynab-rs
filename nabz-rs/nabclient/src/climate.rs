@@ -11,17 +11,21 @@
 //! "climate": {"reading": {
 //!   "temperature": 20.4, "humidity": 61.0,               // the room, corrected
 //!   "board_temperature": 28.1, "board_humidity": 38.45,  // the board, raw
+//!   "board_steady_temperature": 28.1,                    // without the heat of the sound
 //!   "temperature_offset": -7.7, "humidity_offset": 0.0, "settled": true, "age": 23}}
 //! ```
 //!
 //! The board is warmer than the room (the Pi, the amplifier): its
 //! temperature is corrected by an offset, and its humidity recomputed at the
-//! temperature of the room, the dew point kept ([`room`]). The database is
+//! temperature of the room, the dew point kept ([`room`]). The heat of the
+//! rabbit itself is set aside first: the steady temperature of the board
+//! ([`Steady`]), worked out by nabd-rs, is the one corrected. The database is
 //! what counts: nabz and nabweb-rs correct the board themselves with the
 //! correction of `nabd_climate`, whenever nabd-rs read it; the room of
 //! `gestalt` is for the other clients of the protocol.
 
 use std::ops::RangeInclusive;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -76,10 +80,80 @@ const MAGNUS_B: f64 = 243.12;
 /// What the chip measures on the board.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Board {
-    /// °C.
+    /// °C, as measured.
     pub temperature: f64,
-    /// % of relative humidity.
+    /// % of relative humidity, as measured (at `temperature`).
     pub humidity: f64,
+    /// °C, without the heat of the rabbit itself ([`Steady`]): the one the
+    /// room is worked out from. `temperature` for a measure that knows no
+    /// better (pynab's nabd, the history before nabz 1.14).
+    pub steady_temperature: f64,
+}
+
+impl Board {
+    /// A measure whose steady temperature is the one measured.
+    pub const fn new(temperature: f64, humidity: f64) -> Board {
+        Board {
+            temperature,
+            humidity,
+            steady_temperature: temperature,
+        }
+    }
+}
+
+/// How fast the steady temperature of the board may rise (°C)…
+pub const STEADY_RISE: f64 = 0.5;
+/// … in this long: a room does not warm up faster (a heater turned on
+/// included); the board does when the rabbit plays a sound (its amplifier,
+/// beside the sensor: +1.7 °C in 6 minutes of a song, measured on a rabbit,
+/// down again as soon as it stops, the processor unmoved). The excess is
+/// the heat of the rabbit.
+pub const STEADY_RISE_IN: Duration = Duration::from_secs(15 * 60);
+/// After a sound, the board takes this long to cool down: the measures
+/// meanwhile do not count.
+pub const AFTER_SOUND: Duration = Duration::from_secs(10 * 60);
+
+/// The steady temperature of the board: the measures without the heat of
+/// the rabbit itself, as nabd-rs works them out once a minute. While a sound
+/// plays, and for [`AFTER_SOUND`] after it, the last steady value stays;
+/// otherwise the steady value follows the measure, but rises by
+/// [`STEADY_RISE`] every [`STEADY_RISE_IN`] at most. A fall is always taken
+/// (a window opened, the board cooling down): it brings the steady value
+/// back to the measure once the rabbit cooled down. While the board warms
+/// up after the start of the Pi, the measure as it is (nothing is kept
+/// then, and the board takes three quarters of an hour).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Steady {
+    /// The last steady value, and when.
+    last: Option<(Instant, f64)>,
+    /// The last sound seen playing.
+    sound: Option<Instant>,
+}
+
+impl Steady {
+    /// The steady value of `measured` (°C) at `at`, a sound `playing` then
+    /// or not, the board `warming_up` after the start of the Pi or not. The
+    /// first measure is taken as it is.
+    pub fn step(&mut self, measured: f64, at: Instant, playing: bool, warming_up: bool) -> f64 {
+        if playing {
+            self.sound = Some(at);
+        }
+        let heated = self
+            .sound
+            .is_some_and(|sound| at.saturating_duration_since(sound) <= AFTER_SOUND);
+        let steady = match self.last {
+            None => measured,
+            Some(_) if warming_up => measured,
+            Some((_, last)) if heated => measured.min(last),
+            Some((when, last)) => {
+                let quarters =
+                    at.saturating_duration_since(when).as_secs_f64() / STEADY_RISE_IN.as_secs_f64();
+                measured.min(last + STEADY_RISE * quarters)
+            }
+        };
+        self.last = Some((at, steady));
+        steady
+    }
 }
 
 /// The room, corrected.
@@ -125,12 +199,14 @@ fn saturation(temperature: f64) -> f64 {
     6.112 * (MAGNUS_A * temperature / (MAGNUS_B + temperature)).exp()
 }
 
-/// The room from the board: the temperature plus the offset; the humidity
-/// of the board (plus its offset) recomputed at that temperature with the
-/// same dew point, that is the same pressure of water vapour. Every
-/// humidity bounded to 0..100 (the chip may read a little outside).
+/// The room from the board: its steady temperature plus the offset; the
+/// humidity of the board (plus its offset) recomputed at that temperature
+/// with the same dew point, that is the same pressure of water vapour (that
+/// of the measure, at the temperature measured: the heat of the rabbit
+/// lowers the humidity of the board, not that vapour). Every humidity
+/// bounded to 0..100 (the chip may read a little outside).
 pub fn room(board: Board, correction: Correction) -> Room {
-    let temperature = board.temperature + correction.temperature_offset;
+    let temperature = board.steady_temperature + correction.temperature_offset;
     let raw = (board.humidity + correction.humidity_offset).clamp(0.0, 100.0);
     let humidity = raw * saturation(board.temperature) / saturation(temperature);
     Room {
@@ -162,7 +238,8 @@ fn tenth(value: f64) -> f64 {
 
 /// The correction that makes the room read what a thermometer beside the
 /// rabbit shows: `temperature` (°C), and, if it shows it, `humidity` (%),
-/// with `board` measured now. The offset first, to a tenth of a degree; then
+/// with `board` measured now (its steady temperature: the one corrected, see
+/// [`room`]). The offset first, to a tenth of a degree; then
 /// the offset of the humidity that gives back `humidity` at the corrected
 /// temperature. Without `humidity`, the offset of the humidity of `current`
 /// stays.
@@ -179,7 +256,7 @@ pub fn correction_from_reference(
             Refusal::NoTemperature
         });
     };
-    let offset = tenth(temperature - board.temperature);
+    let offset = tenth(temperature - board.steady_temperature);
     if !TEMPERATURE_OFFSET_RANGE.contains(&offset) {
         return Err(Refusal::TemperatureTooFar);
     }
@@ -189,7 +266,7 @@ pub fn correction_from_reference(
             return Err(Refusal::HumidityOutOfRange);
         }
         Some(humidity) => {
-            let room = board.temperature + offset;
+            let room = board.steady_temperature + offset;
             let raw = humidity * saturation(room) / saturation(board.temperature);
             let humidity_offset = tenth(raw - board.humidity);
             if !HUMIDITY_OFFSET_RANGE.contains(&humidity_offset) {
@@ -256,6 +333,7 @@ impl Climate {
                 "humidity": hundredth(reading.room.humidity),
                 "board_temperature": hundredth(reading.board.temperature),
                 "board_humidity": hundredth(reading.board.humidity),
+                "board_steady_temperature": hundredth(reading.board.steady_temperature),
                 "temperature_offset": hundredth(reading.correction.temperature_offset),
                 "humidity_offset": hundredth(reading.correction.humidity_offset),
                 "settled": reading.settled,
@@ -280,9 +358,14 @@ impl Climate {
                     temperature: number("temperature")?,
                     humidity: number("humidity")?,
                 },
-                board: Board {
-                    temperature: number("board_temperature")?,
-                    humidity: number("board_humidity")?,
+                board: {
+                    let board = Board::new(number("board_temperature")?, number("board_humidity")?);
+                    // Not said by pynab's nabd, nor by nabd-rs before 1.14.
+                    Board {
+                        steady_temperature: number("board_steady_temperature")
+                            .unwrap_or(board.temperature),
+                        ..board
+                    }
                 },
                 correction: Correction {
                     temperature_offset: number("temperature_offset")?,
@@ -467,10 +550,7 @@ mod tests {
     /// and 34.45 %, the room at 23 °C. The dew point kept: 54.1 % at 23 °C.
     #[test]
     fn the_dew_point_is_kept() {
-        let board = Board {
-            temperature: 30.67,
-            humidity: 34.45,
-        };
+        let board = Board::new(30.67, 34.45);
         let correction = Correction {
             temperature_offset: -7.67,
             humidity_offset: 0.0,
@@ -493,37 +573,16 @@ mod tests {
     fn room_clamps_humidity() {
         let correction = Correction::default();
         // Raw below 0 or above 100 (the chip reads a little outside).
-        let low = room(
-            Board {
-                temperature: 30.0,
-                humidity: -2.0,
-            },
-            correction,
-        );
+        let low = room(Board::new(30.0, -2.0), correction);
         assert_eq!(low.humidity, 0.0);
-        let high = room(
-            Board {
-                temperature: 30.0,
-                humidity: 104.0,
-            },
-            correction,
-        );
+        let high = room(Board::new(30.0, 104.0), correction);
         assert_eq!(high.humidity, 100.0);
         // Corrected above 100: a cooler room than the board, nearly saturated.
-        let saturated = room(
-            Board {
-                temperature: 30.0,
-                humidity: 80.0,
-            },
-            correction,
-        );
+        let saturated = room(Board::new(30.0, 80.0), correction);
         assert_eq!(saturated.humidity, 100.0);
         // An offset of the humidity that would go below 0.
         let dried = room(
-            Board {
-                temperature: 30.0,
-                humidity: 10.0,
-            },
+            Board::new(30.0, 10.0),
             Correction {
                 temperature_offset: -7.7,
                 humidity_offset: -30.0,
@@ -544,10 +603,7 @@ mod tests {
         assert!(TEMPERATURE_OFFSET_RANGE.contains(&DEFAULT_TEMPERATURE_OFFSET));
     }
 
-    const BOARD: Board = Board {
-        temperature: 30.67,
-        humidity: 34.45,
-    };
+    const BOARD: Board = Board::new(30.67, 34.45);
 
     #[test]
     fn offset_from_reference() {
@@ -640,15 +696,7 @@ mod tests {
 
     #[test]
     fn there_and_back() -> Result<(), String> {
-        let reading = Reading::new(
-            Board {
-                temperature: 30.413,
-                humidity: 35.0,
-            },
-            Correction::default(),
-            true,
-            23,
-        );
+        let reading = Reading::new(Board::new(30.413, 35.0), Correction::default(), true, 23);
         let gestalt = json!({"hardware": {"climate": Climate::Reading(reading).to_json()}});
         let Climate::Reading(read) = Climate::of_gestalt(&gestalt) else {
             return Err(format!("no reading in {gestalt}"));
@@ -663,6 +711,152 @@ mod tests {
             -7.7
         );
         Ok(())
+    }
+
+    /// A steady temperature said by nabd-rs goes there and back; without
+    /// it (pynab's nabd, nabd-rs before 1.14), the one measured.
+    #[test]
+    fn steady_there_and_back() -> Result<(), String> {
+        let board = Board {
+            steady_temperature: 29.0,
+            ..Board::new(30.5, 35.0)
+        };
+        let mut json =
+            Climate::Reading(Reading::new(board, Correction::default(), true, 3)).to_json();
+        let read = |json: &Value| Climate::of_gestalt(&json!({"hardware": {"climate": json}}));
+        let Climate::Reading(there) = read(&json) else {
+            return Err(format!("no reading in {json}"));
+        };
+        assert_eq!(there.board, board);
+        assert!(close(there.room.temperature, 21.3, 1e-9), "{there:?}");
+        json["reading"]
+            .as_object_mut()
+            .map(|reading| reading.remove("board_steady_temperature"));
+        let Climate::Reading(old) = read(&json) else {
+            return Err(format!("no reading in {json}"));
+        };
+        assert_eq!(old.board.steady_temperature, 30.5);
+        Ok(())
+    }
+
+    /// The heat of the rabbit lowers the humidity of the board, not the
+    /// water in the air: the board heated by 1.7 °C, its humidity lower in
+    /// proportion (the same vapour), the room reads the same humidity at the
+    /// same steady temperature.
+    #[test]
+    fn heat_of_the_rabbit_set_aside() -> Result<(), String> {
+        let cool = Board::new(30.97, 35.0);
+        let vapour = 35.0 * saturation(30.97);
+        let heated = Board {
+            steady_temperature: 30.97,
+            ..Board::new(32.67, vapour / saturation(32.67))
+        };
+        let correction = Correction::default();
+        let (before, during) = (room(cool, correction), room(heated, correction));
+        assert!(
+            close(before.temperature, during.temperature, 1e-9),
+            "{during:?}"
+        );
+        assert!(close(before.humidity, during.humidity, 1e-9), "{during:?}");
+        // Taken as measured, the room would be 1.7 °C warmer and drier.
+        let taken = room(Board::new(heated.temperature, heated.humidity), correction);
+        assert!(taken.humidity < before.humidity - 4.0, "{taken:?}");
+        // A correction typed during a song holds once the board cooled down.
+        let typed = correction_from_reference(heated, Some(23.3), Some(52.0), correction)
+            .map_err(|refusal| format!("{refusal:?}"))?;
+        let after = room(cool, typed);
+        assert!(close(after.temperature, 23.3, 0.05), "{after:?}");
+        // To a few tenths: the offset of the humidity is in points of the
+        // board, measured warmer.
+        assert!(close(after.humidity, 52.0, 0.5), "{after:?}");
+        Ok(())
+    }
+
+    /// The minutes of a `steady` series from `start`: (measure, playing).
+    fn steady_series(steady: &mut Steady, start: Instant, minutes: &[(f64, bool)]) -> Vec<f64> {
+        minutes
+            .iter()
+            .enumerate()
+            .map(|(minute, &(measured, playing))| {
+                let at = start + Duration::from_secs(60 * minute as u64);
+                steady.step(measured, at, playing, false)
+            })
+            .collect()
+    }
+
+    /// The song measured on a rabbit (2026-12-27): +1.7 °C in 6 minutes,
+    /// then down as soon as it stops. An hour of music: the steady value
+    /// stays; after the sound, ten minutes more; then it follows the board
+    /// cooling down, never above what it was before.
+    #[test]
+    fn steady_through_music() {
+        let start = Instant::now();
+        let mut steady = Steady::default();
+        let mut minutes = vec![(30.97, false); 5];
+        minutes.extend((0..60).map(|minute| (30.97 + (0.28 * f64::from(minute)).min(1.7), true)));
+        // The board cools down by 0.2 °C a minute once the song is over.
+        minutes
+            .extend((1..=20).map(|minute| ((32.67 - 0.2 * f64::from(minute)).max(30.97), false)));
+        let series = steady_series(&mut steady, start, &minutes);
+        assert!(
+            series.iter().all(|&value| value <= 30.97 + 1e-9),
+            "{series:?}"
+        );
+        assert!(close(series[series.len() - 1], 30.97, 1e-9), "{series:?}");
+    }
+
+    /// Without a sound: a fall is taken at once (a window opened); a slow
+    /// rise too (0.3 °C a quarter of an hour); a fast one is held to 0.5 °C a
+    /// quarter of an hour. The first measure as it is (no history).
+    #[test]
+    fn steady_rises_slowly_falls_freely() {
+        let start = Instant::now();
+        let mut steady = Steady::default();
+        let falling: Vec<(f64, bool)> = (0..10)
+            .map(|minute| (25.0 - 0.5 * f64::from(minute), false))
+            .collect();
+        let series = steady_series(&mut steady, start, &falling);
+        assert_eq!(series[0], 25.0);
+        assert!(close(series[9], 20.5, 1e-9), "{series:?}");
+        let mut steady = Steady::default();
+        let slow: Vec<(f64, bool)> = (0..61)
+            .map(|minute| (20.0 + 0.02 * f64::from(minute), false))
+            .collect();
+        let series = steady_series(&mut steady, start, &slow);
+        assert!(close(series[60], 21.2, 1e-9), "{series:?}");
+        let mut steady = Steady::default();
+        let fast: Vec<(f64, bool)> = (0..31)
+            .map(|minute| (20.0 + 0.1 * f64::from(minute), false))
+            .collect();
+        let series = steady_series(&mut steady, start, &fast);
+        assert!(close(series[30], 21.0, 1e-9), "{series:?}");
+    }
+
+    /// After the sound, ten minutes held, then free again (within the
+    /// rise); a fall during the sound taken; the warm-up as measured.
+    #[test]
+    fn steady_after_the_window() {
+        let start = Instant::now();
+        let mut steady = Steady::default();
+        let mut minutes = vec![(20.0, true)];
+        minutes.extend(vec![(20.0, false); 10]);
+        // Minute 11: eleven minutes after the sound, a slow rise taken.
+        minutes.push((20.03, false));
+        let series = steady_series(&mut steady, start, &minutes);
+        assert!(close(series[11], 20.03, 1e-9), "{series:?}");
+        let mut steady = Steady::default();
+        let held = steady_series(
+            &mut steady,
+            start,
+            &[(20.0, false), (20.1, true), (19.0, true)],
+        );
+        assert_eq!(held, [20.0, 20.0, 19.0]);
+        let mut steady = Steady::default();
+        let at = |minute: u64| start + Duration::from_secs(60 * minute);
+        assert_eq!(steady.step(20.0, at(0), false, true), 20.0);
+        assert_eq!(steady.step(24.0, at(1), true, true), 24.0);
+        // Settled, a sound just played: held.
+        assert_eq!(steady.step(25.0, at(2), false, false), 24.0);
     }
 
     #[test]
@@ -721,10 +915,7 @@ mod tests {
             temperature_offset: 0.0,
             humidity_offset: 0.0,
         };
-        let board = |temperature| Board {
-            temperature,
-            humidity: 50.0,
-        };
+        let board = |temperature| Board::new(temperature, 50.0);
         let said = |temperature, fahrenheit, ready: Option<&str>| {
             let mut asked = None;
             let packet = announcement(

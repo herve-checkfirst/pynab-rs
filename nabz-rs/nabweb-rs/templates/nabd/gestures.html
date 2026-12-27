@@ -1,7 +1,9 @@
 {#- The card of the gestures, in the section Gestures of the Rabbit page (pages/gestures.rs): one
     list per gesture, saved as soon as it changes (data-autosave). Each row says its gesture
     (data-gesture), for the live trial of nabz.js. The pictograms are drawn with currentColor
-    (both themes, forced colours) and say nothing the text does not: hidden from screen readers. #}
+    (both themes, forced colours) and say nothing the text does not: hidden from screen readers.
+    Below, how the gestures are recognised (nabz 1.14): two lists and a switch, saved as soon as
+    they change, and the way back to the default setting, asked first (data-confirm). #}
 <div data-card="/nabd/gestures">
   <svg class="pictogram-defs" aria-hidden="true" focusable="false">
     <defs>
@@ -48,5 +50,40 @@
     </div>
     {% endfor %}
     {% if sleep_chosen %}<p class="note intro" data-sleep-note>{{ lang.t("Put to sleep by a gesture, the rabbit wakes up when you press its head.") }}</p>{% endif %}
+  </form>
+  <form action="/nabd/gestures" data-card-form data-action="tuning" aria-labelledby="gesture-tuning-title">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <h3 id="gesture-tuning-title">{{ lang.t("If the rabbit misunderstands you") }}</h3>
+    <p class="note intro" id="gesture-tuning-note">{{ lang.t("If it misses your gestures, choose High. If it sees gestures you did not make, choose Low. Check with Try it, above.") }}</p>
+    <div class="setting">
+      <div><label for="gesture-tilt">{{ lang.t("Sensitivity to tilts") }}</label></div>
+      <div class="field">
+        <select id="gesture-tilt" name="tilt" aria-describedby="gesture-tuning-note" data-autosave>
+          {% for choice in tilt_levels %}
+          <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="setting">
+      <div><label for="gesture-tap">{{ lang.t("Sensitivity to taps") }}</label></div>
+      <div class="field">
+        <select id="gesture-tap" name="tap" aria-describedby="gesture-tuning-note" data-autosave>
+          {% for choice in tap_levels %}
+          <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Swap left and right") }}</span>
+        <p class="note" id="gesture-swap-note">{{ lang.t("Turn it on if, when you tilt the rabbit to your left, Try it says “Tilt it to your right”.") }}</p>
+      </div>
+      <div class="field"><label class="switch"><input type="checkbox" name="swap_sides" aria-describedby="gesture-swap-note" data-bool data-autosave{% if swap_sides %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Swap left and right") }}</span></label></div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn small" data-action="reset" data-confirm="{{ lang.t("Go back to the default setting?") }}" data-confirm-note="{{ lang.t("Both sensitivities go back to Normal, and left and right are no longer swapped.") }}"{% if default_tuning %} disabled{% endif %}>{{ lang.t("Back to the default setting") }}</button>
+    </div>
   </form>
 </div>

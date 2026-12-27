@@ -2840,8 +2840,48 @@ msgstr "Répondre comme le Gourou"
 msgid "Put to sleep by a gesture, the rabbit wakes up when you press its head."
 msgstr "Endormi par un geste, le lapin se réveille d'un appui sur sa tête."
 
+# How the gestures are recognised (nabz 1.14, templates/nabd/gestures.html).
+msgid "If the rabbit misunderstands you"
+msgstr "Si le lapin vous comprend mal"
+
+msgid "If it misses your gestures, choose High. If it sees gestures you did not make, choose Low. Check with Try it, above."
+msgstr "S'il rate vos gestes, choisissez Forte. S'il voit des gestes que vous n'avez pas faits, choisissez Faible. Vérifiez avec Essayer, plus haut."
+
+msgid "Sensitivity to tilts"
+msgstr "Sensibilité aux inclinaisons"
+
+msgid "Sensitivity to taps"
+msgstr "Sensibilité aux tapotements"
+
+msgid "Low: tilt it further"
+msgstr "Faible : il faut le pencher davantage"
+
+msgid "Normal (recommended)"
+msgstr "Normale (conseillée)"
+
+msgid "High: a small tilt is enough"
+msgstr "Forte : le pencher un peu suffit"
+
+msgid "Low: tap a little harder"
+msgstr "Faible : il faut tapoter un peu plus fort"
+
+msgid "High: a light tap is enough"
+msgstr "Forte : une tape légère suffit"
+
+msgid "Swap left and right"
+msgstr "Inverser gauche et droite"
+
+msgid "Turn it on if, when you tilt the rabbit to your left, Try it says “Tilt it to your right”."
+msgstr "À activer si, quand vous penchez le lapin vers votre gauche, Essayer affiche « Pencher vers votre droite »."
+
+msgid "Both sensitivities go back to Normal, and left and right are no longer swapped."
+msgstr "Les deux sensibilités reviennent à Normale, et la gauche et la droite ne sont plus inversées."
+
 msgid "Tell the temperature of the room"
 msgstr "Dire la température de la pièce"
+
+msgid "Recalibrate the ears (a full turn each)"
+msgstr "Recaler les oreilles (un tour chacune)"
 
 msgid "Room"
 msgstr "Pièce"

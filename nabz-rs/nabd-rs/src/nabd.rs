@@ -22,7 +22,8 @@
 //! that asked for it as a gesture_event; one chosen on the Rabbit page of
 //! nabweb-rs (table nabd_gesture, read at start and at each config-update)
 //! is also done while idle: the services get the asr_event of the voice
-//! command of the same word.
+//! command of the same word. How they are recognised (table
+//! nabd_gesture_tuning) is read the same way.
 //!
 //! Microphone check (micro.rs, for the "Micro" page of nabweb-rs): a
 //! mic_test packet records a take while idle (state "recording"), measures
@@ -83,6 +84,10 @@ const MAX_WATCHERS: usize = 8;
 /// Most infos one connection may hold: a service that sends ever new
 /// `info_id`s cannot fill the memory of nabd (refused: `MalformedPacket`).
 const MAX_INFOS_PER_CONNECTION: usize = 64;
+/// Most packets waiting in the queue of the idle worker (a few at most in
+/// use, more while the rabbit sleeps): a service that sends without end
+/// cannot fill the memory of nabd (refused: `QueueFull`).
+const MAX_QUEUED: usize = 1000;
 const CYAN: leds::Rgb = (0, 255, 255);
 const ORANGE: leds::Rgb = (255, 165, 0);
 const NETWORK_INTERFACE: &str = "wlan0";
@@ -646,6 +651,8 @@ pub struct Nabd {
     network_checking: AtomicBool,
     /// The sound of the gesture upside down is waiting or playing.
     surprising: AtomicBool,
+    /// The ears are finding their position again ([`Nabd::home_ears`]).
+    homing: AtomicBool,
     /// Voice commands (None: nabz-kws or its model not installed).
     kws: Option<Arc<Kws>>,
     /// Microphone check.
@@ -704,6 +711,7 @@ impl Nabd {
             network_interface,
             network_checking: AtomicBool::new(false),
             surprising: AtomicBool::new(false),
+            homing: AtomicBool::new(false),
             kws: kws.map(Arc::new),
             micro,
             visual: Arc::new(Visual {
@@ -814,6 +822,7 @@ impl Nabd {
             }
             Setting::Gestures(rows) => self.set_gestures(&rows),
             Setting::Climate(correction) => self.hw.climate.set_correction(correction),
+            Setting::GestureTuning(tuning) => self.hw.accel.tune(tuning),
         }
     }
 
@@ -1009,10 +1018,31 @@ impl Nabd {
         true
     }
 
-    /// Queues a packet for the idle worker (never waits).
+    /// Queues a packet for the idle worker (never waits); refused
+    /// (`QueueFull`) when [`MAX_QUEUED`] packets already wait.
     fn enqueue(&self, item: Queued) {
-        self.shared().queue.push_back(item);
-        self.wake.notify_one();
+        let refused = {
+            let mut shared = self.shared();
+            if shared.queue.len() >= MAX_QUEUED {
+                Some(item)
+            } else {
+                shared.queue.push_back(item);
+                None
+            }
+        };
+        match refused {
+            Some(Queued {
+                packet, connection, ..
+            }) => self.respond(
+                Some(&packet),
+                error(
+                    "QueueFull",
+                    &format!("Too many packets waiting ({MAX_QUEUED} at most)"),
+                ),
+                connection,
+            ),
+            None => self.wake.notify_one(),
+        }
     }
 
     // ---- The idle worker.
@@ -1746,7 +1776,8 @@ impl Nabd {
         };
         // Only the slots of nabd are answered, once read again: the locale
         // (as pynab), the heartbeat (nabz 1.9.1), the actions of the
-        // gestures and the correction of the room (nabz 1.12).
+        // gestures and the correction of the room (nabz 1.12), how the
+        // gestures are recognised (nabz 1.14).
         if service != "nabd" {
             return;
         }
@@ -1826,7 +1857,8 @@ impl Nabd {
     /// (as a voice command: neither while something plays, nor while a
     /// voice command is listened to, nor for an interactive service), and
     /// not again within [`GESTURE_REFRACTORY`] of the last one: the services
-    /// get the asr_event of its word. Otherwise nothing is queued; the
+    /// get the asr_event of its word (`ears_home`: none, nabd-rs does it,
+    /// [`Nabd::home_ears`]). Otherwise nothing is queued; the
     /// gesture_event is sent all the same.
     pub fn gesture_event(self: &Arc<Self>, gesture: Gesture) {
         if gesture == Gesture::UpsideDown {
@@ -1847,14 +1879,50 @@ impl Nabd {
         let Some(action) = action else {
             return;
         };
+        tracing::info!(gesture = gesture.name(), action, "gesture");
+        if action == nabclient::gestures::EARS_HOME {
+            return self.home_ears();
+        }
         let Some(nlu) = voice::nlu(action, &jiff::Zoned::now()) else {
             return;
         };
-        tracing::info!(gesture = gesture.name(), action, "gesture");
         self.broadcast(
             &voice::event_type(&nlu),
             &json!({"type": "asr_event", "nlu": nlu, "time": time}),
         );
+    }
+
+    /// The ears find their position again, as when the rabbit starts (the
+    /// action `ears_home` of a gesture): never with a driver that does not
+    /// take it, one search at a time, and at rest only, checked again under
+    /// the idle lock, held until the end as for a packet: a command or a
+    /// sleep that comes meanwhile waits. LEDs cyan, then the ears back to
+    /// their idle position, as at start; unless a service or a voice
+    /// command took the rabbit meanwhile (it places the ears).
+    fn home_ears(self: &Arc<Self>) {
+        if !self.hw.ears.can_home() {
+            tracing::warn!("ears: no search with a driver before tagtagtag-ears 1.1");
+            return;
+        }
+        if self.homing.swap(true, Ordering::SeqCst) {
+            tracing::info!("ears: already searching their position");
+            return;
+        }
+        let nabd = Arc::clone(self);
+        tokio::spawn(async move {
+            let _homing = Lowered(&nabd.homing);
+            let _idle = nabd.idle_lock.lock().await;
+            if !nabd.shared().at_rest() {
+                tracing::info!("ears: the rabbit is busy, position not searched");
+                return;
+            }
+            tracing::info!("ears: searching their position");
+            nabd.hw.leds.set_all(CYAN);
+            nabd.hw.ears.home().await;
+            if nabd.shared().at_rest() {
+                nabd.do_transition_to_idle().await;
+            }
+        });
     }
 
     /// The actions of the gestures, from the rows of the table: a gesture
@@ -3464,6 +3532,39 @@ mod tests {
         Ok(())
     }
 
+    /// The queue of the idle worker holds MAX_QUEUED packets at most: one
+    /// more is refused (`QueueFull`), the queue unchanged; once it drains,
+    /// a packet is accepted again.
+    #[tokio::test]
+    async fn file_bornee() -> Result<()> {
+        let daemon = Daemon::start().await?;
+        let mut player = Service::connect(&daemon).await?;
+        let empty = |id: &str| json!({"type": "command", "request_id": id, "sequence": []});
+        player.play_long("long").await?;
+        assert_eq!(player.state().await?, "playing");
+        // Packets of a closed connection: skipped when their turn comes.
+        let orphan = Map::from_iter([
+            ("type".to_owned(), json!("command")),
+            ("sequence".to_owned(), json!([])),
+        ]);
+        for _ in 0..MAX_QUEUED {
+            daemon.nabd.enqueue(Queued::new(orphan.clone(), 999));
+        }
+        player.send(empty("de-trop")).await?;
+        let refused = player.response("de-trop").await?;
+        assert_eq!(refused["status"], "error");
+        assert_eq!(refused["class"], "QueueFull");
+        assert_eq!(daemon.nabd.shared().queue.len(), MAX_QUEUED);
+        player
+            .send(json!({"type": "cancel", "request_id": "long"}))
+            .await?;
+        assert_eq!(player.state().await?, "idle");
+        assert!(daemon.nabd.shared().queue.is_empty());
+        player.send(empty("ensuite")).await?;
+        assert_eq!(player.response("ensuite").await?["status"], "ok");
+        Ok(())
+    }
+
     /// The colours of an info: `rrggbb`, `#rrggbb`, `0xrrggbb`, or off
     /// (`null`, `""`); anything else is refused (`MalformedPacket`), not
     /// shown black.
@@ -4324,8 +4425,16 @@ mod tests {
         )
         .await;
         assert_eq!(reads, 1);
-        assert_eq!(Slot::of("climate"), Some(Slot::Climate));
+        for slot in Slot::ALL {
+            assert_eq!(Slot::of(slot.name()), Some(slot));
+        }
+        assert_eq!(Slot::of("gesture_tuning"), Some(Slot::GestureTuning));
         assert_eq!(Slot::of("other"), None);
+        // Applied on a rabbit without the chip: nothing to tune.
+        nabd.updated(
+            Slot::GestureTuning,
+            Setting::GestureTuning(nabclient::gestures::Tuning::default()),
+        );
         Ok(())
     }
 
@@ -4762,6 +4871,133 @@ mod tests {
         Ok(())
     }
 
+    /// The ears of a daemon on two device files, of a driver that takes
+    /// "#" or not, with what was written to each device so far.
+    async fn daemon_on_devices(homes: bool) -> Result<(Daemon, impl Fn() -> Result<[Vec<u8>; 2]>)> {
+        let devices = [
+            tempfile::NamedTempFile::new()?,
+            tempfile::NamedTempFile::new()?,
+        ];
+        let files = [Some(devices[0].reopen()?), Some(devices[1].reopen()?)];
+        let positions = [Some(0), Some(0)];
+        let ears = if homes {
+            ears::Ears::driver_for_tests(files, positions)
+        } else {
+            ears::Ears::old_driver_for_tests(files, positions)
+        };
+        let daemon = daemon_with_ears(ears).await?;
+        let written = move || -> Result<[Vec<u8>; 2]> {
+            Ok([
+                std::fs::read(devices[0].path())?,
+                std::fs::read(devices[1].path())?,
+            ])
+        };
+        Ok((daemon, written))
+    }
+
+    /// Until the search of the ears is over (or it never started).
+    async fn homed(nabd: &Nabd) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while nabd.homing.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// How many "#" each ear got.
+    fn homes(written: &[Vec<u8>; 2]) -> [usize; 2] {
+        written
+            .each_ref()
+            .map(|bytes| bytes.iter().filter(|&&b| b == b'#').count())
+    }
+
+    /// The gesture `ears_home` sends "#" to both ears, then they go back
+    /// to their idle position (the driver answers nothing here: unknown,
+    /// so they are sent there); no asr_event. Asked twice at once (the
+    /// refractory time past): a single search.
+    #[tokio::test]
+    async fn gesture_homes_the_ears() -> Result<()> {
+        let (daemon, written) = daemon_on_devices(true).await?;
+        daemon
+            .nabd
+            .set_gestures(&[("tap".to_owned(), "ears_home".to_owned())]);
+        let mut services = Service::connect(&daemon).await?;
+        services
+            .send(
+                json!({"type": "mode", "mode": "idle", "events": ["asr/*"], "request_id": "idle"}),
+            )
+            .await?;
+        services.response("idle").await?;
+        daemon.nabd.gesture_event(Gesture::Tap);
+        daemon.nabd.shared().gesture_acted = None;
+        daemon.nabd.gesture_event(Gesture::Tap);
+        homed(&daemon.nabd).await;
+        let after = written()?;
+        assert_eq!(homes(&after), [1, 1]);
+        for bytes in &after {
+            let search = bytes.iter().rposition(|&b| b == b'#').unwrap_or_default();
+            assert_eq!(&bytes[search..], b"#?.>\0.", "{bytes:?}");
+        }
+        assert!(!daemon.nabd.hw.ears.is_broken(ears::LEFT));
+        assert!(!daemon.nabd.hw.ears.is_broken(ears::RIGHT));
+        services
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        let packets = received_for(&mut services, Duration::from_millis(200)).await?;
+        assert!(
+            packets.iter().all(|p| p["type"] != "asr_event"),
+            "{packets:?}"
+        );
+        // Later, again.
+        daemon.nabd.shared().gesture_acted = None;
+        daemon.nabd.gesture_event(Gesture::Tap);
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [2, 2]);
+        Ok(())
+    }
+
+    /// A driver before 1.1 would refuse "#" (EINVAL): it never gets it,
+    /// and no ear is broken.
+    #[tokio::test]
+    async fn no_home_with_an_old_driver() -> Result<()> {
+        let (daemon, written) = daemon_on_devices(false).await?;
+        assert!(!daemon.nabd.hw.ears.can_home());
+        daemon.nabd.home_ears();
+        assert!(!daemon.nabd.homing.load(Ordering::SeqCst));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(homes(&written()?), [0, 0]);
+        assert!(!daemon.nabd.hw.ears.is_broken(ears::LEFT));
+        assert!(!daemon.nabd.hw.ears.is_broken(ears::RIGHT));
+        Ok(())
+    }
+
+    /// Asked while something holds the rabbit (the idle lock, as a packet
+    /// playing) that ends asleep, or playing, or for an interactive
+    /// service: no search, once the lock is free.
+    #[tokio::test]
+    async fn no_home_unless_at_rest() -> Result<()> {
+        let (daemon, written) = daemon_on_devices(true).await?;
+        for busy in [State::Asleep, State::Playing, State::Interactive] {
+            {
+                let _playing = daemon.nabd.idle_lock.lock().await;
+                daemon.nabd.home_ears();
+                daemon.nabd.shared().state = busy;
+            }
+            homed(&daemon.nabd).await;
+            assert_eq!(homes(&written()?), [0, 0], "{busy:?}");
+            daemon.nabd.shared().state = State::Idle;
+        }
+        // The button held for a voice command.
+        daemon.nabd.shared().listening = Some(CancellationToken::new());
+        daemon.nabd.home_ears();
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [0, 0]);
+        daemon.nabd.shared().listening = None;
+        daemon.nabd.home_ears();
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [1, 1]);
+        Ok(())
+    }
+
     /// A broken ear is null in the frames; the other one is followed.
     #[tokio::test]
     async fn broken_ear_reports_null_in_visual() -> Result<()> {
@@ -5001,10 +5237,7 @@ mod tests {
         let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
         assert_eq!(answer["hardware"]["climate"], Value::Null, "{answer}");
         assert_eq!(Climate::of_gestalt(&answer), Climate::NoSensor);
-        let board = Board {
-            temperature: 30.0,
-            humidity: 40.0,
-        };
+        let board = Board::new(30.0, 40.0);
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
         let hardware = Hardware {
@@ -5037,10 +5270,7 @@ mod tests {
     #[tokio::test]
     async fn no_table_default_offset() -> Result<()> {
         use nabclient::climate::{Board, Climate, DEFAULT_TEMPERATURE_OFFSET};
-        let board = Board {
-            temperature: 30.0,
-            humidity: 40.0,
-        };
+        let board = Board::new(30.0, 40.0);
         let base = tempfile::tempdir()?;
         let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
         let hardware = Hardware {

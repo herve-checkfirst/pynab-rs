@@ -1,0 +1,11 @@
+-- La chaleur du lapin écartée de la température de la pièce (nouveau en 1.14) : quand le lapin
+-- joue un son, son amplificateur chauffe le capteur de la carte (+1,7 °C en 6 minutes d'une
+-- chanson, mesuré sur un lapin). nabd-rs en tire la température stable de la carte
+-- (nabclient::climate::Steady) : la dernière valeur sûre pendant le son et les 10 minutes qui
+-- suivent, et jamais une montée plus rapide que 0,5 °C par quart d'heure. C'est d'elle que la
+-- pièce est déduite.
+-- board_steady_temperature : cette température, à côté des valeurs brutes de la carte, gardées
+-- telles quelles (pour régler les seuils plus tard). NULL, les lignes d'avant la 1.14 : la
+-- température brute.
+-- Retour à la 1.13 : elle ne lit ni n'écrit cette colonne.
+ALTER TABLE nabd_climate_reading ADD COLUMN board_steady_temperature real;

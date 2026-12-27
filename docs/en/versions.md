@@ -7,6 +7,49 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.14.0
+
+**Gestures to your hand**
+
+- **Rabbit** page, **Gestures** section, new part **If the rabbit misunderstands you**: a
+  sensitivity to tilts and one to taps, each Low, Normal (the default setting) or High; **Swap
+  left and right**, for a board mounted the other way; **Back to the default setting**, once
+  confirmed. The choices work at once, without restarting. See [Web
+  interface](interface-web.md#the-gestures).
+- **nabd-rs**: at Low, a tilt counts from 25°, held 0.6 s, and a tap above 500 mg; at High, 15°
+  held 0.3 s, and 300 mg, always above the jolts of the ears and of the sound (261 mg at most,
+  measured). Normal keeps the thresholds of 1.12. Swap exchanges `tilt_left` and `tilt_right` for
+  every service. New `"gesture_tuning"` slot of the `config-update` packet (see
+  [PROTOCOL.en.md](../../PROTOCOL.en.md#gesture_event-packets)).
+- Settings in the table `nabd_gesture_tuning` (migration 0016), kept by the backup. Going back to
+  1.13 is possible: it does not read this table.
+- New gesture action **Recalibrate the ears**: each ear makes the turn of start-up again, then
+  goes back to its place; command `#` of the ears driver, updated (tagtagtag-ears 1.1). See [Web
+  interface](interface-web.md#the-gestures).
+
+**Fixes**
+
+- **Rabbit page, Room section**: the heat of the rabbit itself is set aside. During music, its
+  amplifier warmed the sensor by 1.7 °C in 6 minutes (measured); the temperature of the room now
+  keeps its last safe value during a sound and the 10 minutes after it, and never rises by more than
+  0.5 °C a quarter of an hour. Charts, "Now", alerts and announcement follow; the raw measures stay
+  in the history (migration 0017).
+- **Rabbit page, Room section, the history**: on a phone, the chart is drawn at its size (text
+  readable, hours every 6 hours, days short); the labels of the thresholds no longer overlap, nor
+  those of the hours at the right edge. The period chosen (7 days) stays after the card is saved.
+  A screen reader reads the summary once. A browser without `:has` (iPhone before iOS 15.4) shows
+  both charts, each under its title, without the 24 hours / 7 days buttons that did nothing there.
+- **Rabbit page, Room section**: no alert until the clock of the rabbit has been set by the
+  network (its hours, and so those of its sleep, are unknown). A clock set back no longer delays
+  the alerts, and the measures dated in the future are deleted and not drawn. "Once a day at most"
+  counts the days of the calendar: an alert in the evening and another just after midnight are
+  possible (documented, unchanged).
+- **For services**: the queue of nabd-rs keeps 1000 waiting packets at most; beyond, the packet is
+  refused (`QueueFull`, see [PROTOCOL.en.md](../../PROTOCOL.en.md)): a service that sends without
+  end no longer fills the memory of the rabbit.
+- **For contributors**: the function that sets the umask of the tests of nabzctl now exists only
+  in the tests (feature `test-support`): the nabzctl shipped no longer has it.
+
 ## 1.13.0
 
 **Audio books of LibriVox**

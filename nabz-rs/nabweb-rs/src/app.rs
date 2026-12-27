@@ -1040,7 +1040,8 @@ pub mod tests {
         DELETE FROM nabd_climate_reading; DELETE FROM nabd_climate; \
         INSERT INTO nabd_climate (id) VALUES (1); \
         DELETE FROM nablibrivox_config; DELETE FROM nablibrivox_library; \
-        DELETE FROM nablibrivox_book;";
+        DELETE FROM nablibrivox_book; \
+        DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1);";
 
     pub struct TestApp {
         pub app: Arc<App>,

@@ -37,24 +37,27 @@ const MONTHS_FR: [&str; 12] = [
     "décembre",
 ];
 
-fn weekday(lang: Lang, day: Weekday) -> &'static str {
-    let (english, french) = match day {
-        Weekday::Monday => ("Monday", "lundi"),
-        Weekday::Tuesday => ("Tuesday", "mardi"),
-        Weekday::Wednesday => ("Wednesday", "mercredi"),
-        Weekday::Thursday => ("Thursday", "jeudi"),
-        Weekday::Friday => ("Friday", "vendredi"),
-        Weekday::Saturday => ("Saturday", "samedi"),
-        Weekday::Sunday => ("Sunday", "dimanche"),
+fn weekday(lang: Lang, day: Weekday, short: bool) -> &'static str {
+    let (english, english_short, french, french_short) = match day {
+        Weekday::Monday => ("Monday", "Mon", "lundi", "lun."),
+        Weekday::Tuesday => ("Tuesday", "Tue", "mardi", "mar."),
+        Weekday::Wednesday => ("Wednesday", "Wed", "mercredi", "mer."),
+        Weekday::Thursday => ("Thursday", "Thu", "jeudi", "jeu."),
+        Weekday::Friday => ("Friday", "Fri", "vendredi", "ven."),
+        Weekday::Saturday => ("Saturday", "Sat", "samedi", "sam."),
+        Weekday::Sunday => ("Sunday", "Sun", "dimanche", "dim."),
     };
-    match lang {
-        Lang::English => english,
-        Lang::French => french,
+    match (lang, short) {
+        (Lang::English, false) => english,
+        (Lang::English, true) => english_short,
+        (Lang::French, false) => french,
+        (Lang::French, true) => french_short,
     }
 }
 
 /// `date:"<format>"`: `j` day, `d` day on 2 digits, `m` month on 2
-/// digits, `F` month name, `l` day name, `Y` year, `H` hour, `i` minutes;
+/// digits, `F` month name, `l` day name, `D` day name short, `Y` year, `H`
+/// hour, `i` minutes;
 /// any other character as it is.
 pub fn format(lang: Lang, date: DateTime, format: &str) -> String {
     let months = match lang {
@@ -71,7 +74,8 @@ pub fn format(lang: Lang, date: DateTime, format: &str) -> String {
                 let index = usize::try_from(date.month() - 1).unwrap_or_default();
                 text.push_str(months.get(index).copied().unwrap_or_default());
             }
-            'l' => text.push_str(weekday(lang, date.weekday())),
+            'l' => text.push_str(weekday(lang, date.weekday(), false)),
+            'D' => text.push_str(weekday(lang, date.weekday(), true)),
             'Y' => text.push_str(&date.year().to_string()),
             'H' => text.push_str(&format!("{:02}", date.hour())),
             'i' => text.push_str(&format!("{:02}", date.minute())),
@@ -182,6 +186,8 @@ mod tests {
             "jeudi 5 mars, 09:07"
         );
         assert_eq!(format(Lang::English, when, "j F Y"), "5 March 2026");
+        assert_eq!(format(Lang::French, when, "D"), "jeu.");
+        assert_eq!(format(Lang::English, when, "D"), "Thu");
     }
 
     #[test]

@@ -235,12 +235,20 @@ the **Tell the temperature** button.
   they are on or not). Just after the rabbit starts, the board still warms up: the page says in
   how many minutes the measure will be right (45 minutes after the Pi starts). If the sensor has
   not answered for 3 minutes: "The sensor does not answer. The rabbit tries again every minute."
-- **The history**, **24 hours** or **7 days**: the temperature at the top, the humidity below,
-  with the "too dry" and "too humid" bands in grey; hours of the time zone of the Clock. A gap
-  (rabbit switched off) cuts the line. Under the chart, a summary: "Over 24 hours: from 18.9 to
-  21.2 °C, humidity from 52 to 66 %." A measure a minute is kept for 8 days; the week shows the
-  mean of each quarter of an hour. Nothing is kept while the board warms up, nor until the clock
-  of the rabbit has been set by the network. The history is not in the backup.
+- **The history**, **24 hours** or **7 days**: the temperature at the top, the humidity below, with
+  the "too dry" and "too humid" bands in grey; hours of the time zone of the Clock. A gap (rabbit
+  switched off) cuts the line. The heat of the rabbit itself is set aside: when it plays a sound,
+  its amplifier warms the sensor; during the sound and the 10 minutes after it, the temperature
+  keeps its last safe value (the humidity, worked out again at that temperature, stays right), and
+  it never rises by more than 0.5 °C a quarter of an hour (a room does not warm up faster); a fall
+  always goes through. The same holds for "Now", the alerts and what the rabbit says. Under the
+  chart, a summary: "Over 24 hours: from 18.9 to 21.2 °C, humidity from 52 to 66 %." (that is what a
+  screen reader reads). The period chosen stays after the card is saved. On a phone, the chart is
+  taller, with fewer hours (every 6 hours) and the days short. An old browser (iPhone before iOS
+  15.4) shows both charts one under the other, each under its title. A measure a minute is kept for
+  8 days; the week shows the mean of each quarter of an hour. Nothing is kept while the board warms
+  up, nor until the clock of the rabbit has been set by the network. The history is not in the
+  backup.
 - **Correct the temperature**: the rabbit warms the air around it a little, so the measure of the
   board is corrected from the start (−7.7 °C, to about 1 °C). To be more accurate, type the
   temperature that a thermometer of the room shows ("19.5" or "19,5"), the rabbit switched on for
@@ -252,7 +260,9 @@ the **Tell the temperature** button.
   Each error shows under its field.
 - **Warn if the air is too dry or too humid** (off at first): the rabbit says it aloud ("The air
   is too dry."), once a day at most, when it is awake, if the air has been beyond the threshold
-  for half an hour (a shower is not enough). Thresholds: **Too dry below** 30 % and **Too humid
+  for half an hour (a shower is not enough). The day is that of the calendar: an alert in the
+  evening and another just after midnight are possible. Nothing until the clock of the rabbit has
+  been set by the network. Thresholds: **Too dry below** 30 % and **Too humid
   above** 70 % at first, 10 points apart at least. The sentence is a voice prepared by the
   message server: without it, the page says that the rabbit is preparing it, with a **Set up**
   link to the message server, and it says nothing.
@@ -277,11 +287,19 @@ on its head or its back, the rabbit standing still).
 
 For each one, a list: **Nothing** (at first, for all), **Tell the time**, **Tell today's weather**,
 **Tell tomorrow's weather**, **Tell the air quality**, **Play the radio (the first of the list)**,
-**Play a mood**, **Do the tai chi**, **Go to sleep**, **Answer like the Magic 8 Ball** or **Tell the
-temperature of the room**: the actions of the [voice commands](commandes-vocales.md), which work the
-same way (a place for the weather, a radio in the list…), and that of the Tell the temperature
-button (see [The room](#the-room)). The choice is saved at once. Two gestures may do the same thing.
-Put to sleep by a gesture, the rabbit wakes up when you press its head.
+**Play a mood**, **Do the tai chi**, **Go to sleep**, **Answer like the Magic 8 Ball**, **Tell the
+temperature of the room** or **Recalibrate the ears (a full turn each)**: the actions of the [voice
+commands](commandes-vocales.md), which work the same way (a place for the weather, a radio in the
+list…), that of the Tell the temperature button (see [The room](#the-room)), and the recalibration
+of the ears. The choice is saved at once. Two gestures may do the same thing. Put to sleep by a
+gesture, the rabbit wakes up when you press its head.
+
+**Recalibrate the ears** (since 1.14): when an ear no longer comes back upright at rest, the rabbit
+has lost count of its notches. Make the chosen gesture: the LEDs turn cyan, each ear makes a full
+turn, as when the rabbit starts, then both go back to their place at rest (upright, unless a
+service chose another one). An ear held, or stuck, during this turn is declared broken, as at
+start: restart the rabbit. It needs the ears driver of nabz 1.14; with an older driver, the
+gesture does nothing.
 
 The rabbit obeys a gesture when it is awake and doing nothing else, as for the voice: a gesture made
 while it plays a radio, speaks or listens does nothing, and is not kept for later. After an action,
@@ -297,7 +315,17 @@ too: the gestures work all the same. A rabbit whose board has no accelerometer s
 lists. While no gesture does anything, the top of the page says that the rabbit can obey gestures,
 with a link to the section.
 
-The settings are in the database (table `nabd_gesture`), hence in the backup. nabd-rs does the
+**If the rabbit misunderstands you** (since 1.14), below the lists: **Sensitivity to tilts** and
+**Sensitivity to taps**, each **Low** (tilt it further, or tap a little harder), **Normal** (the
+default setting, recommended) or **High** (a small tilt, a light tap is enough). If it misses your
+gestures, choose High; if it sees gestures you did not make, Low; check with Try it. **Swap left and
+right**, for a board mounted the other way: turn it on if, when you tilt the rabbit to your left,
+Try it says "Tilt it to your right". Each choice is saved at once and works at once, without
+restarting the rabbit. **Back to the default setting** puts both sensitivities back to Normal and
+swaps nothing any more, once confirmed; the button is greyed out while nothing changed.
+
+The settings are in the database (tables `nabd_gesture` and `nabd_gesture_tuning`), hence in the
+backup. nabd-rs does the
 action (see [PROTOCOL.en.md](../../PROTOCOL.en.md#gesture_event-packets)); a simulated rabbit
 makes the gestures with `nabzctl sim gesture tap` (see [nabzctl](nabzctl.md)).
 

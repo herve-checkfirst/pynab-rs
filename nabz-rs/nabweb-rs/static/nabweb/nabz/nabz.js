@@ -481,6 +481,8 @@
   //   input[data-autosave]       submits its form on a change (the on/off switch of a row);
   //   input[data-bool]           a checkbox sent as true or false;
   //   button[data-reload]        loads the card again (Reset);
+  //   input[data-view]           a choice of what the card shows, sent nowhere (the period of
+  //                               the charts of the room): kept when the card is replaced;
   //   [data-card-message]        in an answered fragment: the confirmation or the refusal of
   //                               the action just done, by the control that sent it; shown and
   //                               focused (see replaceCard). Only the answer of that action:
@@ -612,10 +614,11 @@
     return fresh;
   }
 
-  // Puts the fragment `html` in place of `card`: the open state of a <details> stays. After an
-  // action (`origin`: the control that sent it), the focus never falls back on <body>: it goes
-  // to the message of the new card ([data-card-message], scrolled to the middle of the
-  // screen), or else to the control of the new card that stands for `origin`. A message in a
+  // Puts the fragment `html` in place of `card`: the open state of a <details> and the choices
+  // of what it shows (input[data-view], by their id) stay. After an action (`origin`: the
+  // control that sent it), the focus never falls back on <body>: it goes to the message of the
+  // new card ([data-card-message], scrolled to the middle of the screen), or else to the
+  // control of the new card that stands for `origin`. A message in a
   // closed row (its switch, outside the <details>, sent the action): a refusal or a warning
   // opens the row; a confirmation ("ok") leaves it closed and is said in a toast. Returns the
   // new card.
@@ -626,7 +629,14 @@
     if (!fresh) return card;
     var row = rowOf(card), freshRow = rowOf(fresh);
     if (row && freshRow && row.open) freshRow.open = true;
+    var views = Array.prototype.map.call(card.querySelectorAll('input[data-view]:checked'), function (choice) {
+      return choice.id;
+    });
     card.replaceWith(fresh);
+    views.forEach(function (id) {
+      var choice = id && fresh.querySelector('#' + CSS.escape(id));
+      if (choice) choice.checked = true;
+    });
     prepare(fresh);
     if (!origin) return fresh;
     var message = cardMessage(fresh);

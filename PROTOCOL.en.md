@@ -408,6 +408,16 @@ The `"gesture"` slot can be:
   first tap. A press on the button, which shakes the head too, is not a tap: nothing in the 0.8 s
   around it.
 
+These thresholds are those of the default setting, the "normal" sensitivity. Since nabz 1.14, the
+Gestures section of the Rabbit page chooses a sensitivity for the tilts and one for the taps
+(table `nabd_gesture_tuning`, read at start and at each `config-update` of the
+`"gesture_tuning"` slot): "low", 25° held from 0.6 s to 6 s, and a tap above 500 mg from one
+sample to the next (350 mg at "normal"); "high", 15° held from 0.3 s to 7 s, and 300 mg, always
+above the jolts of the ears and of the sound (261 mg at most, measured). It may also swap left and
+right, for a board mounted the other way: `"tilt_left"` and `"tilt_right"` are then swapped at
+the source, for every service. The gestures of the `sim` packet (simulated rabbit) stay those it
+names.
+
 After a gesture of the accelerometer, nothing for 1 s. The ears turning and the sounds make no
 gesture. Without an accelerometer (a board that has none), no `gesture_event`; the answer to
 `gestalt` says so (see below).
@@ -419,8 +429,12 @@ the chosen word (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"
 `"taichi"`, `"dodo"`, `"dis_moi"`: `nabclient::gestures::ACTIONS`), the same one, with the same
 `"time"` as the gesture, to the services that ask for `"asr/<app>"`. The action `"climate"` is
 not a voice command: its `asr_event` has the intent `"nabz/climate"` (`"asr/nabz"`), and nabz
-tells the temperature of the room (see [The sensor of the room](#the-sensor-of-the-room)). Only
-while the rabbit is idle, as for the voice: nothing while it plays, listens to a voice command or
+tells the temperature of the room (see [The sensor of the room](#the-sensor-of-the-room)). The
+action `"ears_home"` (nabz 1.14) sends nothing to the services: nabd-rs recalibrates the ears
+itself, with the command `#` of the tagtagtag-ears driver 1.1 (the turn of start-up, which finds
+the position again), then puts them back at their idle position; the packets that come meanwhile
+wait for the end, and nothing is sent to an older driver (`/sys/module/tagtagtag_ears/version`
+absent). Only while the rabbit is idle, as for the voice: nothing while it plays, listens to a voice command or
 a service is interactive, and nothing is queued. After an action, the gestures do none for 5 s (a
 gesture made again because the answer is slow to come does not do it twice); their
 `gesture_event` is sent all the same. At first, no gesture has an action.
@@ -500,6 +514,12 @@ The `"expired"` status means that the command has expired.
 
 The `"error"` status means a protocol error, or, for the `SoundError` class, a sound that could not be played. `class` and `message` are strings.
 
+Specific to nabd-rs (nabz 1.14): at most **1000 packets** wait their turn in the queue of nabd
+(`command`, `message`, `sleep`, interactive `mode`, `test`, `rfid_write` waiting for the rabbit
+to be idle). One more packet is refused at once, without being played:
+`{"type":"response","request_id":request_id,"status":"error","class":"QueueFull","message":"Too many packets waiting (1000 at most)"}`.
+The queue empties as the rabbit plays; a packet sent afterwards is accepted.
+
 ## `rfid_write` packets
 
 Used internally to configure RFID tags. After a successful write, nabd-rs
@@ -568,12 +588,13 @@ address 0x40 of the I2C bus, looked for at start):
 "climate": {"reading": {
   "temperature": 20.4, "humidity": 61.0,              // the room, corrected: what is shown
   "board_temperature": 28.1, "board_humidity": 38.45, // the board, raw
+  "board_steady_temperature": 28.1,                   // the board without the rabbit's heat (1.14)
   "temperature_offset": -7.7, "humidity_offset": 0.0, // the correction applied
   "settled": true, "age": 23}}                        // settled, age of the measure in seconds
 ```
 
-The board is warmer than the room: the temperature of the room is that of the board plus
-`temperature_offset` (°C); the humidity of the room is that of the board, plus `humidity_offset`
+The board is warmer than the room: the temperature of the room is the steady temperature of the
+board (`board_steady_temperature`) plus `temperature_offset` (°C); the humidity of the room is that of the board, plus `humidity_offset`
 (points), worked out again at the temperature of the room with the same dew point (Magnus
 formula), bounded to 0–100 %. `temperature_offset` and `humidity_offset` are −7.7 and 0 until
 someone corrects them (table `nabd_climate`, Rabbit page, read again at the `config-update` of
@@ -583,8 +604,19 @@ absurd measure is dropped: a temperature of the board outside −10 to 70 °C, a
 simulated rabbit has a sensor that always measures 30.0 °C and 35 % on the board, `settled` being
 `true`.
 
+Specific to nabd-rs (nabz 1.14): `board_steady_temperature` sets the heat of the rabbit itself
+aside. When it plays a sound, its amplifier warms the sensor (+1.7 °C in 6 minutes of a song,
+measured on a rabbit, down again as soon as it stops), while a room does not warm up that fast.
+During a sound and the 10 minutes after it, it keeps its last value (a fall goes through);
+otherwise, it follows the board, but rises by 0.5 °C a quarter of an hour at most; a fall always
+goes through, which brings it back to the board once the rabbit cooled down. For the first 45
+minutes, it is the temperature of the board. nabd-rs looks whether a sound plays at each
+measure, once a minute. The humidity of the room keeps the water vapour measured (that of the
+board at its raw temperature): the heat of the rabbit does not change it. Without this field
+(pynab's nabd, nabd-rs before 1.14), it is `board_temperature`.
+
 nabz keeps the history (table `nabd_climate_reading`, a row a minute, the raw values of the
-board, 8 days), tells the temperature when asked (action `"climate"`, button of the Rabbit page)
+board and its steady temperature, 8 days), tells the temperature when asked (action `"climate"`, button of the Rabbit page)
 and, if they are on, the alerts "The air is too dry." or "too humid.". nabz and the Rabbit page
 correct the board themselves with the correction of the table: they do not depend on when
 nabd-rs read it again.
@@ -595,11 +627,12 @@ The `config-update` packet (`{"type":"config-update","service":"nabd","slot":slo
 that a setting changed in the database. nabd-rs reads again, depending on `slot`, `"locale"` (the
 language), `"heartbeat"` (the colour of the heartbeat, table `nabd_heartbeat`), `"gestures"` (the
 actions of the gestures, table `nabd_gesture`, see [`gesture_event`
-packets](#gesture_event-packets)) or `"climate"` (the correction of the sensor of the room, table
-`nabd_climate`, see [The sensor of the room](#the-sensor-of-the-room)), then answers `ok`; a
-setting that cannot be read keeps its value. It also reads these settings at start, until it
-can (PostgreSQL may start after it): 5 s after a failure, then twice as long each time, a minute
-at most.
+packets](#gesture_event-packets)), `"climate"` (the correction of the sensor of the room, table
+`nabd_climate`, see [The sensor of the room](#the-sensor-of-the-room)) or `"gesture_tuning"` (the
+sensitivity of the gestures, table `nabd_gesture_tuning`, see [`gesture_event`
+packets](#gesture_event-packets)), then answers `ok`; a setting that cannot be read keeps its
+value. It also reads these settings at start, until it can (PostgreSQL may start after it): 5 s
+after a failure, then twice as long each time, a minute at most.
 
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 

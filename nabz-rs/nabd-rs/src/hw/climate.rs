@@ -24,6 +24,11 @@
 //! the measure, tried again the next minute; after [`FAILURES_TOLD`] in a
 //! row, one error in the journal until a measure works.
 //!
+//! The heat of the rabbit itself is set aside ([`Steady`]): the thread
+//! asks the sound at each measure whether it plays (a minute apart: a sound
+//! shorter than that may go unseen, and warms the board too little to
+//! matter), and the measure carries its steady temperature.
+//!
 //! The heater of the chip is never on: found on at start (left by someone
 //! else: a reboot of the Pi does not power the chip off), it is switched
 //! off. That is the only write.
@@ -39,8 +44,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use i2cdev::core::I2CDevice;
 use i2cdev::linux::LinuxI2CDevice;
-use nabclient::climate::{Board, Climate, Correction, Reading, STALE_S, WARMUP_S};
+use nabclient::climate::{Board, Climate, Correction, Reading, STALE_S, Steady, WARMUP_S};
 
+use super::sound::Sound;
 use super::{STACK, lock};
 
 /// The address of the chip on the bus.
@@ -85,10 +91,7 @@ const PERIOD: Duration = Duration::from_secs(60);
 /// Failed measures in a row before an error in the journal.
 const FAILURES_TOLD: u32 = 10;
 /// The board of the simulated rabbit.
-const SIMULATED: Board = Board {
-    temperature: 30.0,
-    humidity: 35.0,
-};
+const SIMULATED: Board = Board::new(30.0, 35.0);
 
 /// The bus, as the chip needs it: plain writes and reads at its address
 /// (no SMBus register), and a pause. The tests give a chip of their own.
@@ -222,11 +225,11 @@ fn measure(bus: &mut impl Bus) -> Result<Board> {
     if !BOARD_TEMPERATURE.contains(&board) {
         bail!("temperature of the board out of range: {board:.1} °C");
     }
-    Ok(Board {
-        temperature: board,
-        // Bounded: the chip may read a little below 0 or above 100.
-        humidity: (125.0 * code([humidity[0], humidity[1]]) - 6.0).clamp(0.0, 100.0),
-    })
+    // The humidity bounded: the chip may read a little below 0 or above 100.
+    Ok(Board::new(
+        board,
+        (125.0 * code([humidity[0], humidity[1]]) - 6.0).clamp(0.0, 100.0),
+    ))
 }
 
 /// What the thread and `gestalt` share.
@@ -236,6 +239,8 @@ struct Shared {
     measured: Mutex<Option<(Instant, Board)>>,
     /// The correction of the Rabbit page (table `nabd_climate`).
     correction: Mutex<Correction>,
+    /// The steady temperature of the board, measure after measure.
+    steady: Mutex<Steady>,
     /// Always settled, a measure always new: the simulated rabbit.
     simulated: bool,
 }
@@ -246,6 +251,7 @@ impl Shared {
         Shared {
             measured: Mutex::new(None),
             correction: Mutex::new(Correction::default()),
+            steady: Mutex::new(Steady::default()),
             simulated,
         }
     }
@@ -271,8 +277,8 @@ impl ClimateSensor {
     }
 
     /// Looks for the chip at start and, if found, measures on a thread of
-    /// its own for as long as nabd-rs runs.
-    pub fn start() -> ClimateSensor {
+    /// its own for as long as nabd-rs runs, `sound` asked whether it plays.
+    pub fn start(sound: Sound) -> ClimateSensor {
         let mut device = match LinuxI2CDevice::new(Path::new(super::I2C_BUS), ADDRESS) {
             Ok(device) => device,
             Err(error) => {
@@ -313,7 +319,7 @@ impl ClimateSensor {
         let started = std::thread::Builder::new()
             .name("climate".to_owned())
             .stack_size(STACK)
-            .spawn(move || measure_forever(&mut device, &measured));
+            .spawn(move || measure_forever(&mut device, &measured, &sound));
         match started {
             Ok(_) => ClimateSensor(Some(shared)),
             Err(error) => {
@@ -384,20 +390,39 @@ fn report(
 }
 
 /// The thread: a measure a minute, forever.
-fn measure_forever(bus: &mut impl Bus, shared: &Shared) {
+fn measure_forever(bus: &mut impl Bus, shared: &Shared, sound: &Sound) {
     let mut failures = 0;
     loop {
-        failures = measure_once(bus, shared, failures);
+        let warming_up =
+            nabclient::system_uptime().is_some_and(|uptime| uptime.as_secs() < WARMUP_S);
+        failures = measure_once(bus, shared, failures, sound.is_playing(), warming_up);
         bus.pause(PERIOD);
     }
 }
 
-/// One measure, kept if it worked; the failures in a row after it, told in
-/// the journal once they reach [`FAILURES_TOLD`].
-fn measure_once(bus: &mut impl Bus, shared: &Shared, failures: u32) -> u32 {
+/// One measure, kept if it worked with its steady temperature (a sound
+/// `playing` or not, the board `warming_up` or not: [`Steady::step`]); the
+/// failures in a row after it, told in the journal once they reach
+/// [`FAILURES_TOLD`].
+fn measure_once(
+    bus: &mut impl Bus,
+    shared: &Shared,
+    failures: u32,
+    playing: bool,
+    warming_up: bool,
+) -> u32 {
     match measure(bus) {
         Ok(board) => {
-            *lock(&shared.measured) = Some((Instant::now(), board));
+            let now = Instant::now();
+            let steady_temperature =
+                lock(&shared.steady).step(board.temperature, now, playing, warming_up);
+            *lock(&shared.measured) = Some((
+                now,
+                Board {
+                    steady_temperature,
+                    ..board
+                },
+            ));
             if failures >= FAILURES_TOLD {
                 tracing::info!("temperature sensor measures again");
             }
@@ -584,7 +609,7 @@ mod tests {
             let mut chip = Chip::answering(&[Some(&humidity), Some(&temperature)]);
             assert!(measure(&mut chip).is_err(), "{humidity:?} {temperature:?}");
             let mut chip = Chip::answering(&[Some(&humidity), Some(&temperature)]);
-            assert_eq!(measure_once(&mut chip, &shared, 0), 1);
+            assert_eq!(measure_once(&mut chip, &shared, 0, false, false), 1);
             assert_eq!(*lock(&shared.measured), None);
         }
         // 0.01 °C on the board (0x4444): taken.
@@ -614,7 +639,7 @@ mod tests {
         assert_eq!(chip.written, [vec![MEASURE_HUMIDITY]]);
         let shared = Shared::new(false);
         let mut chip = Chip::answering(&[Some(&wrong)]);
-        assert_eq!(measure_once(&mut chip, &shared, 0), 1);
+        assert_eq!(measure_once(&mut chip, &shared, 0, false, false), 1);
         assert_eq!(*lock(&shared.measured), None);
     }
 
@@ -623,12 +648,34 @@ mod tests {
         let shared = Shared::new(false);
         let mut failures = 0;
         for _ in 0..12 {
-            failures = measure_once(&mut Chip::default(), &shared, failures);
+            failures = measure_once(&mut Chip::default(), &shared, failures, false, false);
         }
         assert_eq!(failures, 12);
         let mut chip = Chip::answering(&[Some(&HUMIDITY), Some(&TEMPERATURE)]);
-        assert_eq!(measure_once(&mut chip, &shared, failures), 0);
+        assert_eq!(measure_once(&mut chip, &shared, failures, false, false), 0);
         assert!(lock(&shared.measured).is_some());
+    }
+
+    /// The measures of a sensor while a sound plays: the steady temperature
+    /// stays that of the measure before (the steadiness itself is tested in
+    /// nabclient).
+    #[test]
+    fn steady_while_playing() {
+        let shared = Shared::new(false);
+        let mut chip = Chip::answering(&[Some(&HUMIDITY), Some(&TEMPERATURE)]);
+        assert_eq!(measure_once(&mut chip, &shared, 0, false, false), 0);
+        let first = lock(&shared.measured).map(|(_, board)| board.temperature);
+        // Warmer by 1.7 °C (a unit of the chip is 0.0027 °C).
+        let warmer = (u16::from_be_bytes(TEMPERATURE) + 636).to_be_bytes();
+        let mut chip = Chip::answering(&[Some(&HUMIDITY), Some(&warmer)]);
+        assert_eq!(measure_once(&mut chip, &shared, 0, true, false), 0);
+        let during = *lock(&shared.measured);
+        let during = during.map(|(_, board)| board);
+        assert!(
+            during.is_some_and(|board| board.temperature > board.steady_temperature + 1.0),
+            "{during:?}"
+        );
+        assert_eq!(during.map(|board| board.steady_temperature), first);
     }
 
     #[test]
@@ -651,10 +698,7 @@ mod tests {
         Ok(())
     }
 
-    const BOARD: Board = Board {
-        temperature: 30.4,
-        humidity: 35.0,
-    };
+    const BOARD: Board = Board::new(30.4, 35.0);
 
     #[test]
     fn stale_reading_is_null() {

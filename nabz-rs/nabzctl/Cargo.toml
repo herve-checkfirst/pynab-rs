@@ -1,6 +1,6 @@
 [package]
 name = "nabzctl"
-version = "1.13.0"
+version = "1.14.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Outil d'administration du Nabaztag en ligne de commande (remplace pynab_cli) : protocole de nabd, services, journaux, volume, sauvegarde et restauration"
@@ -40,6 +40,14 @@ tempfile.workspace = true
 # process: ssh (--host); the workspace already gives signal (Ctrl+C of monitor),
 # time, macros and io-util.
 tokio = { workspace = true, features = ["process"] }
+
+# test_folder (src/system.rs), for the integration tests (tests/): never in
+# the binary shipped.
+[features]
+test-support = []
+
+[dev-dependencies]
+nabzctl = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true

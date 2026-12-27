@@ -3,7 +3,9 @@
 //!
 //! Commands, one byte and sometimes an argument: ">"/"<" + position (go
 //! forward/backward), "+"/"-" + delta (move), "?" (position), "!" (detect),
-//! "." (blocks until the motor stops). The driver answers asynchronously:
+//! "." (blocks until the motor stops), "#" (finds the position again, as
+//! at start-up: driver 1.1 and later, see [`takes_home`]). The driver
+//! answers asynchronously:
 //! a position byte, 0xFF (unknown) or "m" (moved by hand). A reader thread
 //! per ear takes these answers. An ear whose device fails is broken.
 //!
@@ -30,6 +32,8 @@ pub const BACKWARD: u8 = 1;
 pub const MAX_POSITION: u8 = NOTCHES - 1;
 /// Longest wait for the answer to a position query.
 const ANSWER_TIMEOUT: Duration = Duration::from_millis(200);
+/// The version of the driver loaded (`MODULE_VERSION`), absent before 1.1.
+const DRIVER_VERSION: &str = "/sys/module/tagtagtag_ears/version";
 
 struct Inner {
     /// Writing side of each ear (None: broken); one operation at a time.
@@ -41,6 +45,22 @@ struct Inner {
     /// Wakes the queries up: an answer came, or the ear broke.
     answered: [Notify; 2],
     broken: [AtomicBool; 2],
+    /// The driver takes "#" ([`takes_home`]): an older one refuses it
+    /// (EINVAL), so it is never sent.
+    homes: bool,
+}
+
+/// Whether the driver of this version ([`DRIVER_VERSION`], "major.minor",
+/// None if absent) takes "#": from 1.1 on.
+fn takes_home(version: Option<&str>) -> bool {
+    let Some(version) = version else {
+        return false;
+    };
+    let mut numbers = version.trim().split('.').map(str::parse::<u32>);
+    match (numbers.next(), numbers.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) => (major, minor) >= (1, 1),
+        _ => false,
+    }
 }
 
 /// What is known of an ear of the driver.
@@ -71,8 +91,14 @@ impl EarState {
         };
     }
 
-    /// The driver accepted a command: the estimate follows it.
+    /// The driver accepted a command: the estimate follows it. "#" forgets
+    /// the position and the estimate: the test of start-up turns, the
+    /// position unknown until its next answer.
     fn commanded(&mut self, bytes: &[u8]) {
+        if bytes == b"#" {
+            *self = EarState::default();
+            return;
+        }
         self.motion = match self.motion {
             Some(motion) => Some(motion.command(bytes)),
             None => Motion::from_unknown(bytes),
@@ -117,6 +143,7 @@ impl Driver {
             answers: [AtomicU64::new(0), AtomicU64::new(0)],
             answered: [Notify::new(), Notify::new()],
             broken: [AtomicBool::new(true), AtomicBool::new(true)],
+            homes: takes_home(std::fs::read_to_string(DRIVER_VERSION).ok().as_deref()),
         });
         for ear in [LEFT, RIGHT] {
             let path = format!("/dev/ear{ear}");
@@ -199,6 +226,15 @@ impl Driver {
     pub async fn wait(&self) {
         self.run(vec![(LEFT, b".".to_vec()), (RIGHT, b".".to_vec())])
             .await;
+    }
+
+    /// Both ears find their position again ("#"), if the driver takes it.
+    /// Returns before the end, as `go`.
+    async fn home(&self) {
+        if self.inner.homes {
+            self.run(vec![(LEFT, b"#".to_vec()), (RIGHT, b"#".to_vec())])
+                .await;
+        }
     }
 
     /// Positions, without detection.
@@ -355,6 +391,26 @@ impl Ears {
         match &self.motors {
             Motors::Driver(driver) => driver.move_by(ear, delta, direction).await,
             Motors::Simulated(model) => model.move_by(ear, delta, direction).await,
+        }
+    }
+
+    /// Whether the ears can find their position again ([`Ears::home`]):
+    /// always for the model, from version 1.1 for the driver.
+    pub fn can_home(&self) -> bool {
+        match &self.motors {
+            Motors::Driver(driver) => driver.inner.homes,
+            Motors::Simulated(_) => true,
+        }
+    }
+
+    /// Both ears find their position again, as at start-up (a full turn,
+    /// which measures the gap anew), if they can ([`Ears::can_home`]).
+    /// Waits for the moves under way, returns before the end of the
+    /// search: the next command waits for it.
+    pub async fn home(&self) {
+        match &self.motors {
+            Motors::Driver(driver) => driver.home().await,
+            Motors::Simulated(model) => model.home().await,
         }
     }
 
@@ -738,6 +794,19 @@ impl Simulated {
         self.positions().await
     }
 
+    /// As the driver's "#": both ears forget their position, which the
+    /// next "<" or ">" finds again by a detection (the model does not turn
+    /// for the test itself).
+    async fn home(&self) {
+        for ear in [LEFT, RIGHT] {
+            self.start(ear, |rest| Move {
+                known_from: None,
+                ..rest
+            })
+            .await;
+        }
+    }
+
     async fn wait(&self) {
         let end = {
             let moves = lock(&self.moves);
@@ -772,6 +841,13 @@ impl Ears {
             motors: Motors::Driver(tests::driver(files, positions)),
         }
     }
+
+    /// The same, as a driver before 1.1 (no "#").
+    pub fn old_driver_for_tests(files: [Option<File>; 2], positions: [Option<u8>; 2]) -> Ears {
+        Ears {
+            motors: Motors::Driver(tests::driver_of(files, positions, false)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -781,6 +857,15 @@ mod tests {
     /// The driver on these files (None: a broken ear), at these positions,
     /// without reader threads: the tests give the answers.
     pub(super) fn driver(files: [Option<File>; 2], positions: [Option<u8>; 2]) -> Driver {
+        driver_of(files, positions, true)
+    }
+
+    /// The same, `homes` telling whether the driver takes "#".
+    pub(super) fn driver_of(
+        files: [Option<File>; 2],
+        positions: [Option<u8>; 2],
+        homes: bool,
+    ) -> Driver {
         Driver {
             inner: Arc::new(Inner {
                 broken: files.each_ref().map(|file| AtomicBool::new(file.is_none())),
@@ -791,6 +876,7 @@ mod tests {
                 })),
                 answers: [AtomicU64::new(0), AtomicU64::new(0)],
                 answered: [Notify::new(), Notify::new()],
+                homes,
             }),
         }
     }
@@ -876,6 +962,65 @@ mod tests {
         Driver::write(&driver.inner, &[(LEFT, vec![b'>', 8])]);
         assert_eq!(motion(&driver, LEFT), before);
         Ok(())
+    }
+
+    /// "#" from 1.1 on: an absent version (before 1.1), an older one or
+    /// one that does not read as "major.minor" never get it.
+    #[test]
+    fn home_from_driver_1_1() {
+        for version in ["1.1", "1.1\n", "1.2", "1.10", "2.0", "1.1.3"] {
+            assert!(takes_home(Some(version)), "{version}");
+        }
+        for version in ["1.0", "0.9", "1", "", "un.deux", "1.x", " \n"] {
+            assert!(!takes_home(Some(version)), "{version}");
+        }
+        assert!(!takes_home(None));
+    }
+
+    /// "#" goes to both ears and forgets their estimates; an older driver
+    /// gets nothing (it would refuse it), and no ear breaks.
+    #[tokio::test]
+    async fn home_only_to_a_driver_that_takes_it() -> std::io::Result<()> {
+        for homes in [true, false] {
+            let devices = [
+                tempfile::NamedTempFile::new()?,
+                tempfile::NamedTempFile::new()?,
+            ];
+            let driver = driver_of(
+                [Some(devices[0].reopen()?), Some(devices[1].reopen()?)],
+                [Some(3), Some(4)],
+                homes,
+            );
+            driver.home().await;
+            for (ear, device) in devices.iter().enumerate() {
+                let written = std::fs::read(device.path())?;
+                if homes {
+                    assert_eq!(written, b"#", "{ear}");
+                    assert_eq!(motion(&driver, ear), None, "{ear}");
+                    assert_eq!(lock(&driver.inner.ears)[ear].position, None, "{ear}");
+                } else {
+                    assert!(written.is_empty(), "{ear}");
+                    assert!(motion(&driver, ear).is_some(), "{ear}");
+                }
+                assert!(!driver.is_broken(ear), "{ear}");
+            }
+            // The answer that follows the search gives the estimate back.
+            driver.inner.received(LEFT, 0, &hand());
+            assert_eq!(motion(&driver, LEFT).map(|m| m.target), Some(0));
+        }
+        Ok(())
+    }
+
+    /// The model forgets the positions, then finds them again by the
+    /// detection of the next move.
+    #[tokio::test(start_paused = true)]
+    async fn simulated_home_forgets_then_detects() {
+        let ears = Ears::simulated(hand());
+        assert!(ears.can_home());
+        ears.home().await;
+        assert_eq!(ears.positions_now().await, (None, None));
+        ears.move_both(0, 0).await;
+        assert_eq!(ears.positions().await, (Some(0), Some(0)));
     }
 
     /// A broken device: no position, no estimate, for good.

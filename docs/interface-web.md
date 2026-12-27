@@ -248,10 +248,19 @@ la mesure ni le bouton **Dire la température**.
   minute. »
 - **L'historique**, **24 heures** ou **7 jours** : la température en haut, l'humidité en bas, avec
   les bandes « trop sec » et « trop humide » grisées ; heures du fuseau de l'Horloge. Une coupure
-  (lapin éteint) coupe la ligne. Sous le graphique, un résumé : « Sur 24 heures : de 18,9 à
-  21,2 °C, humidité de 52 à 66 %. » Une mesure par minute est gardée 8 jours ; la semaine montre
-  la moyenne de chaque quart d'heure. Rien n'est gardé pendant la mise en température, ni tant que
-  l'horloge du lapin n'a pas été réglée par le réseau. L'historique n'est pas dans la sauvegarde.
+  (lapin éteint) coupe la ligne. La chaleur du lapin lui-même est écartée : quand il joue un son,
+  son amplificateur chauffe le capteur ; pendant le son et les 10 minutes qui suivent, la
+  température garde sa dernière valeur sûre (l'humidité, recalculée à cette température, reste
+  juste), et elle ne monte jamais de plus de 0,5 °C par quart d'heure (une pièce ne se réchauffe pas
+  plus vite) ; une baisse passe toujours. C'est vrai aussi pour « Maintenant », les alertes et ce
+  que dit le lapin. Sous le graphique, un résumé : « Sur 24 heures : de 18,9 à 21,2 °C, humidité de
+  52 à 66 %. » (c'est lui que lit un lecteur d'écran). Le choix de la période reste après un
+  enregistrement de la carte. Sur un téléphone, le graphique est plus haut, avec moins d'heures
+  (toutes les 6 heures) et les jours en abrégé. Un navigateur ancien (iPhone avant iOS 15.4) montre
+  les deux graphiques l'un sous l'autre, chacun sous son titre. Une mesure par minute est gardée 8
+  jours ; la semaine montre la moyenne de chaque quart d'heure. Rien n'est gardé pendant la mise en
+  température, ni tant que l'horloge du lapin n'a pas été réglée par le réseau. L'historique n'est
+  pas dans la sauvegarde.
 - **Corriger la température** : le lapin chauffe un peu l'air autour de lui, la mesure de la
   carte est donc corrigée d'origine (−7,7 °C, à environ 1 °C près). Pour être plus juste, tapez la
   température que montre un thermomètre de la pièce (« 19,5 » ou « 19.5 »), le lapin allumé depuis
@@ -263,7 +272,9 @@ la mesure ni le bouton **Dire la température**.
   lapin mesure. Chaque erreur s'affiche sous son champ.
 - **Prévenir si l'air est trop sec ou trop humide** (éteint au départ) : le lapin le dit à voix
   haute (« L'air est trop sec. »), une fois par jour au plus, quand il est réveillé, si l'air est
-  au-delà du seuil depuis une demi-heure (une douche ne suffit pas). Seuils : **Trop sec en dessous
+  au-delà du seuil depuis une demi-heure (une douche ne suffit pas). Le jour est celui du
+  calendrier : une alerte le soir et une autre juste après minuit restent possibles. Rien tant que
+  l'horloge du lapin n'a pas été réglée par le réseau. Seuils : **Trop sec en dessous
   de** 30 % et **Trop humide au-dessus de** 70 % au départ, à 10 points d'écart au moins. La phrase
   est une voix préparée par le serveur de messages : sans lui, la page dit que le lapin la
   prépare, avec un lien **Régler** vers le serveur de messages, et il ne dit rien.
@@ -288,11 +299,19 @@ fois** et **Tapoter deux fois** (une petite tape sur sa tête ou son dos, le lap
 
 Pour chacun, une liste : **Rien** (au départ, pour tous), **Dire l'heure**, **Dire la météo du
 jour**, **Dire la météo de demain**, **Dire la qualité de l'air**, **Lancer la radio (la première de
-la liste)**, **Jouer une humeur**, **Faire le tai chi**, **Dormir**, **Répondre comme le Gourou** ou
-**Dire la température de la pièce** : les actions des [commandes vocales](commandes-vocales.md), qui
-marchent de la même façon (un lieu pour la météo, une radio dans la liste…), et celle du bouton Dire
-la température (voir [La pièce](#la-pièce)). Le choix s'enregistre aussitôt. Deux gestes peuvent
-faire la même chose. Endormi par un geste, le lapin se réveille d'un appui sur sa tête.
+la liste)**, **Jouer une humeur**, **Faire le tai chi**, **Dormir**, **Répondre comme le Gourou**,
+**Dire la température de la pièce** ou **Recaler les oreilles (un tour chacune)** : les actions des
+[commandes vocales](commandes-vocales.md), qui marchent de la même façon (un lieu pour la météo, une
+radio dans la liste…), celle du bouton Dire la température (voir [La pièce](#la-pièce)), et le
+recalage des oreilles. Le choix s'enregistre aussitôt. Deux gestes peuvent faire la même chose.
+Endormi par un geste, le lapin se réveille d'un appui sur sa tête.
+
+**Recaler les oreilles** (depuis la 1.14) : quand une oreille ne revient plus droite au repos, le
+lapin a perdu le compte de ses crans. Faites le geste choisi : les LED passent au cyan, chaque
+oreille fait un tour complet, comme au démarrage du lapin, puis les deux reviennent à leur place
+de repos (droites, sauf si un service en a choisi une autre). Une oreille qu'on tient ou qui
+coince pendant ce tour est déclarée en panne, comme au démarrage : redémarrez le lapin. Il faut
+le pilote des oreilles de nabz 1.14 ; avec un pilote plus ancien, le geste ne fait rien.
 
 Le lapin obéit à un geste quand il est réveillé et ne fait rien d'autre, comme pour la voix : un
 geste fait pendant qu'il joue une radio, parle ou écoute ne fait rien, et n'est pas gardé pour plus
@@ -308,7 +327,18 @@ pages le suivent déjà), elle le dit aussi : les gestes marchent quand même. U
 n'a pas d'accéléromètre le dit, sans listes. Tant qu'aucun geste ne fait rien, le haut de la page
 dit que le lapin peut obéir aux gestes, avec un lien vers la rubrique.
 
-Les réglages sont dans la base (table `nabd_gesture`), donc dans la sauvegarde. C'est nabd-rs qui
+**Si le lapin vous comprend mal** (depuis la 1.14), sous les listes : **Sensibilité aux
+inclinaisons** et **Sensibilité aux tapotements**, chacune **Faible** (il faut le pencher davantage,
+ou tapoter un peu plus fort), **Normale** (le réglage d'origine, conseillé) ou **Forte** (le pencher
+un peu, une tape légère suffisent). S'il rate vos gestes, choisissez Forte ; s'il voit des gestes
+que vous n'avez pas faits, Faible ; vérifiez avec Essayer. **Inverser gauche et droite**, pour une
+carte montée autrement : à activer si, quand vous penchez le lapin vers votre gauche, Essayer
+affiche « Pencher vers votre droite ». Chaque choix s'enregistre aussitôt et vaut tout de suite,
+sans redémarrer le lapin. **Revenir au réglage d'origine** remet les deux sensibilités à Normale et
+n'inverse plus rien, après confirmation ; le bouton est grisé tant que rien n'a changé.
+
+Les réglages sont dans la base (tables `nabd_gesture` et `nabd_gesture_tuning`), donc dans la
+sauvegarde. C'est nabd-rs qui
 fait l'action (voir [PROTOCOL.md](../PROTOCOL.md#paquets-gesture_event)) ; un lapin simulé fait
 les gestes par `nabzctl sim gesture tap` (voir [nabzctl](nabzctl.md)).
 

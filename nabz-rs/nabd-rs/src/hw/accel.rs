@@ -13,6 +13,10 @@
 //! and stays under 160 mg while the ears turn and a sound plays. A tilt of
 //! 20° is 340 mg: the thresholds below have a wide margin.
 //!
+//! How readily the gestures are recognised, the [`Tuning`] of the Rabbit
+//! page (a sensitivity for the tilts, one for the taps, left and right
+//! swapped), changes the thresholds below while the thread runs.
+//!
 //! A board without the chip, a Pi without I2C: no thread, and `gestalt`
 //! says `accelerometer: null`; on the simulated rabbit, whose gestures the
 //! `sim` packet makes, `{"gravity": null}`. A bus error while running stops
@@ -26,6 +30,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use i2cdev::core::I2CDevice;
 use i2cdev::linux::LinuxI2CDevice;
+use nabclient::gestures::{Sensitivity, Tuning};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::{STACK, lock};
@@ -130,18 +135,9 @@ const STILL_DRIFT: f32 = 3.0;
 /// …and less than this from the nominal vertical (degrees): further, the
 /// rabbit lies, or is being tilted.
 const REST_MAX: f32 = 25.0;
-/// A tilt starts above this angle from the rest position (degrees).
-/// Measured: the angle at which someone says "it leans" is about 30°.
-const TILT_IN: f32 = 20.0;
-/// And ends, back up, below this one (hysteresis).
-const TILT_OUT: f32 = 10.0;
 /// Beyond it the rabbit is lying (on its side, its back: 101° measured), not
 /// tilted: nothing until it stands again.
 const LYING: f32 = 60.0;
-/// How long a tilt lasts, from TILT_IN to TILT_OUT, to count (ms): neither
-/// a jolt nor a rabbit put down askew.
-const TILT_MIN_MS: u64 = 400;
-const TILT_MAX_MS: u64 = 6000;
 /// Upside down beyond this angle (165° measured, lying is 101°).
 const UPSIDE_DOWN: f32 = 134.0;
 /// How long upside down to count (ms).
@@ -156,9 +152,6 @@ const NORM_MAX: f32 = 1250.0;
 /// Nothing after a gesture for this long (ms); longer after upside down.
 const PAUSE_MS: u64 = 1000;
 const UPSIDE_DOWN_PAUSE_MS: u64 = 3000;
-/// A tap: a jump from one sample to the next above this (mg). Measured: taps
-/// jump 400 to 800 mg; the motors and a sound, at most 261.
-const TAP_JUMP: f32 = 350.0;
 /// The rabbit stood still (jumps under this, root mean square over 200 ms)
 /// before a first tap.
 const TAP_QUIET: f32 = 60.0;
@@ -183,6 +176,54 @@ const DECIDE_MS: u64 = if DOUBLE_TAP_MS > BUTTON_MS {
     BUTTON_MS
 };
 
+/// The thresholds of a tilt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tilt {
+    /// It starts above this angle from the rest position (degrees)…
+    start: f32,
+    /// …ends, back up, below this one (hysteresis)…
+    end: f32,
+    /// …and counts if it lasted this long (ms): neither a jolt nor a rabbit
+    /// put down askew.
+    min_ms: u64,
+    max_ms: u64,
+}
+
+impl Tilt {
+    /// Normal, as measured: someone says "it leans" at about 30°, and the
+    /// tilts recorded went to 29° to 42°. Low: 25°, still under the gentle
+    /// tilts (31° to 34°), held 0.6 s, for a rabbit often bumped. High: 15°
+    /// (260 mg across, when the noise of the motors and of a sound, averaged
+    /// over 200 ms, stays under 60 mg), held 0.3 s; started sooner and
+    /// ended later, the same tilt lasts longer: up to 7 s (a tilt held 5 s
+    /// lasts 5.9 s at normal, 6.1 s at high).
+    fn of(level: Sensitivity) -> Tilt {
+        let (start, end, min_ms, max_ms) = match level {
+            Sensitivity::Low => (25.0, 12.0, 600, 6000),
+            Sensitivity::Normal => (20.0, 10.0, 400, 6000),
+            Sensitivity::High => (15.0, 8.0, 300, 7000),
+        };
+        Tilt {
+            start,
+            end,
+            min_ms,
+            max_ms,
+        }
+    }
+}
+
+/// A tap: a jump from one sample to the next above this (mg). Measured: taps
+/// jump 400 to 1100 mg; the motors and a sound, at most 261 (99 % under
+/// 129). Normal: 350. Low: 500, a firmer tap. High: 300, never down to the
+/// motors and the sound.
+fn tap_jump(level: Sensitivity) -> f32 {
+    match level {
+        Sensitivity::Low => 500.0,
+        Sensitivity::Normal => 350.0,
+        Sensitivity::High => 300.0,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pose {
     Standing,
@@ -194,6 +235,10 @@ enum Pose {
 /// Turns samples (mg, 100 Hz) into gestures. Pure: the time is given, in
 /// ms on any monotonic clock.
 pub struct Detector {
+    /// The thresholds of [`Detector::tune`].
+    tilt: Tilt,
+    tap_jump: f32,
+    swap_sides: bool,
     /// The rest position, as learned (a unit vector; [`NOMINAL_UP`] until
     /// then).
     resting_gravity: [f32; 3],
@@ -224,8 +269,13 @@ pub struct Detector {
 }
 
 impl Default for Detector {
+    /// With the setting of origin.
     fn default() -> Self {
+        let tuning = Tuning::default();
         Detector {
+            tilt: Tilt::of(tuning.tilt),
+            tap_jump: tap_jump(tuning.tap),
+            swap_sides: tuning.swap_sides,
             resting_gravity: NOMINAL_UP,
             still: None,
             window: VecDeque::with_capacity(AVERAGE + 1),
@@ -261,6 +311,13 @@ fn angle(v: [f32; 3], unit: [f32; 3]) -> f32 {
 }
 
 impl Detector {
+    /// Recognises the gestures as `tuning` says, from the next sample on.
+    pub fn tune(&mut self, tuning: Tuning) {
+        self.tilt = Tilt::of(tuning.tilt);
+        self.tap_jump = tap_jump(tuning.tap);
+        self.swap_sides = tuning.swap_sides;
+    }
+
     /// A button event at `t` (ms): no tap around it.
     ///
     /// Only the last one is kept. A press at `b` hides the taps that start
@@ -377,7 +434,7 @@ impl Detector {
             } else {
                 self.tap = Some((start, calm));
             }
-        } else if jump > TAP_JUMP
+        } else if jump > self.tap_jump
             && self.pose == Pose::Standing
             && t.saturating_sub(self.standing_since) >= TAP_STANDING_MS
         {
@@ -423,12 +480,13 @@ impl Detector {
         out: &mut Vec<Gesture>,
     ) {
         let steady = (NORM_MIN..NORM_MAX).contains(&length);
-        if self.pose != Pose::Standing || tilt >= TILT_OUT {
+        if self.pose != Pose::Standing || tilt >= self.tilt.end {
             self.standing_since = t;
             // Taps followed by a move were the hand that took the rabbit.
             self.taps = None;
         }
-        if self.pose == Pose::Standing && tilt > TILT_IN && steady && t >= self.quiet_until {
+        if self.pose == Pose::Standing && tilt > self.tilt.start && steady && t >= self.quiet_until
+        {
             self.pose = Pose::Tilted;
             self.since = t;
             self.peak = average;
@@ -441,10 +499,10 @@ impl Detector {
             }
             if nominal > LYING {
                 self.pose = Pose::Lying;
-            } else if tilt < TILT_OUT {
+            } else if tilt < self.tilt.end {
                 self.pose = Pose::Standing;
                 let held = t.saturating_sub(self.since);
-                if (TILT_MIN_MS..=TILT_MAX_MS).contains(&held)
+                if (self.tilt.min_ms..=self.tilt.max_ms).contains(&held)
                     && let Some(gesture) = self.direction()
                 {
                     out.push(gesture);
@@ -456,7 +514,7 @@ impl Detector {
             if nominal > UPSIDE_DOWN && steady {
                 self.pose = Pose::UpsideDown;
                 self.since = t;
-            } else if tilt < TILT_OUT {
+            } else if tilt < self.tilt.end {
                 self.pose = Pose::Standing;
                 self.quiet_until = t.saturating_add(PAUSE_MS);
             }
@@ -476,15 +534,15 @@ impl Detector {
     }
 
     /// Where the peak of the tilt leant, seen from the rest position: the
-    /// horizontal axis that dominates (x: left negative; z: forward
-    /// negative, as measured), or none.
+    /// horizontal axis that dominates (x: left negative, unless the sides
+    /// are swapped; z: forward negative, as measured), or none.
     fn direction(&self) -> Option<Gesture> {
         let up = self.resting_gravity;
         let along = dot(self.peak, up);
         let horizontal = [0, 1, 2].map(|i| self.peak[i] - along * up[i]);
         let (x, z) = (horizontal[0], horizontal[2]);
         if x.abs() >= 1.5 * z.abs() {
-            Some(if x < 0.0 {
+            Some(if (x < 0.0) != self.swap_sides {
                 Gesture::TiltLeft
             } else {
                 Gesture::TiltRight
@@ -594,6 +652,8 @@ pub struct Shared {
     button: Mutex<Option<u64>>,
     /// Gravity of the last 200 ms; None: not read now.
     gravity: Mutex<Option<[i32; 3]>>,
+    /// How the gestures are recognised: given to the detector at each read.
+    tuning: Mutex<Tuning>,
 }
 
 impl Shared {
@@ -628,6 +688,7 @@ impl Accel {
             start: Instant::now(),
             button: Mutex::new(None),
             gravity: Mutex::new(None),
+            tuning: Mutex::new(Tuning::default()),
         });
         let watched = Arc::clone(&shared);
         let started = std::thread::Builder::new()
@@ -655,6 +716,15 @@ impl Accel {
     pub fn button(&self) {
         if let Accel::Real(shared) = self {
             *lock(&shared.button) = Some(shared.now());
+        }
+    }
+
+    /// Recognises the gestures as `tuning` says, from the next read on
+    /// (nothing elsewhere: the gestures of the simulated rabbit are made by
+    /// hand, as named).
+    pub fn tune(&self, tuning: Tuning) {
+        if let Accel::Real(shared) = self {
+            *lock(&shared.tuning) = tuning;
         }
     }
 
@@ -710,6 +780,7 @@ fn follow(chip: &mut Lis3dh, shared: &Shared, gestures: &UnboundedSender<Gesture
         if let Some(pressed) = *lock(&shared.button) {
             detector.button(pressed);
         }
+        detector.tune(*lock(&shared.tuning));
         let count = samples.len() as u64;
         for (i, sample) in samples.iter().enumerate() {
             // The newest sample is about now, the others 10 ms apart; never
@@ -738,7 +809,13 @@ mod tests {
     /// The gestures of a recording of tests/accel (ms x y z), with button
     /// events at the given times (ms).
     fn gestures(recording: &str, buttons: &[u64]) -> Vec<Gesture> {
+        gestures_tuned(recording, buttons, Tuning::default())
+    }
+
+    /// [`gestures`], recognised as `tuning` says.
+    fn gestures_tuned(recording: &str, buttons: &[u64], tuning: Tuning) -> Vec<Gesture> {
         let mut detector = Detector::default();
+        detector.tune(tuning);
         let mut out = Vec::new();
         let mut buttons = buttons.iter().peekable();
         for line in recording.lines().filter(|l| !l.starts_with('#')) {
@@ -839,7 +916,15 @@ mod tests {
     // ---- Synthetic edge cases.
 
     fn feed_all(samples: impl IntoIterator<Item = (u64, [i32; 3])>) -> Vec<Gesture> {
+        feed_tuned(samples, Tuning::default())
+    }
+
+    fn feed_tuned(
+        samples: impl IntoIterator<Item = (u64, [i32; 3])>,
+        tuning: Tuning,
+    ) -> Vec<Gesture> {
         let mut detector = Detector::default();
+        detector.tune(tuning);
         let mut out = Vec::new();
         for (t, sample) in samples {
             detector.feed(t, sample, &mut out);
@@ -998,6 +1083,185 @@ mod tests {
         assert_eq!(out, []);
     }
 
+    // ---- The tuning of the Rabbit page.
+
+    fn tuning(tilt: Sensitivity, tap: Sensitivity) -> Tuning {
+        Tuning {
+            tilt,
+            tap,
+            swap_sides: false,
+        }
+    }
+
+    /// The default is the normal level of both, sides not swapped.
+    #[test]
+    fn the_default_is_normal() {
+        let mut tuned = Detector::default();
+        tuned.tune(tuning(Sensitivity::Normal, Sensitivity::Normal));
+        let default = Detector::default();
+        assert_eq!(
+            (tuned.tilt, tuned.tap_jump, tuned.swap_sides),
+            (default.tilt, default.tap_jump, default.swap_sides)
+        );
+    }
+
+    /// At every level, standing still, the motors and the sound are nothing,
+    /// and the tilts of the recordings are told, each its direction.
+    #[test]
+    fn every_level_keeps_the_recordings() {
+        for tilt in Sensitivity::ALL {
+            for tap in Sensitivity::ALL {
+                let tuning = tuning(tilt, tap);
+                let recognised = |name| gestures_tuned(name, &[], tuning);
+                assert_eq!(recognised(recording!("debout")), [], "{tuning:?}");
+                assert_eq!(recognised(recording!("bruit")), [], "{tuning:?}");
+                assert_eq!(recognised(recording!("gauche")), [TiltLeft], "{tuning:?}");
+                assert_eq!(recognised(recording!("droite")), [TiltRight], "{tuning:?}");
+                assert_eq!(recognised(recording!("avant")), [TiltForward], "{tuning:?}");
+                assert_eq!(recognised(recording!("arriere")), [TiltBack], "{tuning:?}");
+                assert_eq!(
+                    recognised(recording!("doucement")),
+                    [TiltLeft],
+                    "{tuning:?}"
+                );
+                assert_eq!(recognised(recording!("couche")), [], "{tuning:?}");
+                assert_eq!(recognised(recording!("ventre")), [], "{tuning:?}");
+            }
+        }
+    }
+
+    /// A tilt held 1.5 s at `degrees` to the left, at each level of the tilts.
+    fn tilted_by(degrees: f32) -> [Vec<Gesture>; 3] {
+        let radians = degrees.to_radians();
+        let leant = [
+            (-1000.0 * radians.sin()).round() as i32,
+            (-1000.0 * radians.cos()).round() as i32,
+            0,
+        ];
+        Sensitivity::ALL.map(|level| {
+            let samples = hold(0, 1000, STANDING)
+                .chain(hold(1000, 2500, leant))
+                .chain(hold(2500, 4000, STANDING));
+            feed_tuned(samples, tuning(level, Sensitivity::Normal))
+        })
+    }
+
+    /// Low, normal, high: the tilt each one starts at.
+    #[test]
+    fn the_levels_of_the_tilts() {
+        assert_eq!(tilted_by(13.0), [vec![], vec![], vec![]]);
+        assert_eq!(tilted_by(17.0), [vec![], vec![], vec![TiltLeft]]);
+        assert_eq!(tilted_by(23.0), [vec![], vec![TiltLeft], vec![TiltLeft]]);
+        assert_eq!(
+            tilted_by(28.0),
+            [vec![TiltLeft], vec![TiltLeft], vec![TiltLeft]]
+        );
+    }
+
+    /// Held 0.35 s: a quick tilt for high only; 0.5 s, not for low; 6.5 s,
+    /// too long but for high.
+    #[test]
+    fn the_levels_of_the_tilts_how_long() {
+        let held = |ms: u64| {
+            Sensitivity::ALL.map(|level| {
+                let samples = hold(0, 1000, STANDING)
+                    .chain(hold(1000, 1000 + ms, LEFT))
+                    .chain(hold(1000 + ms, 3000 + ms, STANDING));
+                feed_tuned(samples, tuning(level, Sensitivity::Normal)) == [TiltLeft]
+            })
+        };
+        assert_eq!(held(350), [false, false, true]);
+        assert_eq!(held(500), [false, true, true]);
+        assert_eq!(held(800), [true, true, true]);
+        assert_eq!(held(6500), [false, false, true]);
+        assert_eq!(held(7500), [false, false, false]);
+    }
+
+    /// Low, normal, high: the tap each one feels (a jump of `mg`).
+    #[test]
+    fn the_levels_of_the_taps() {
+        let tapped = |mg: i32| {
+            Sensitivity::ALL.map(|level| {
+                let samples = hold(0, 2000, STANDING)
+                    .chain(hold(2000, 2010, [0, -1000 - mg, 0]))
+                    .chain(hold(2010, 3500, STANDING));
+                feed_tuned(samples, tuning(Sensitivity::Normal, level)) == [Tap]
+            })
+        };
+        assert_eq!(tapped(280), [false, false, false], "the motors, the sound");
+        assert_eq!(tapped(320), [false, false, true]);
+        assert_eq!(tapped(420), [false, true, true]);
+        assert_eq!(tapped(520), [true, true, true]);
+    }
+
+    /// The taps of the recording: all of them at high, as at normal; some
+    /// at low, never more.
+    #[test]
+    fn the_levels_of_the_recorded_taps() {
+        let normal = gestures(recording!("tapes"), &[]);
+        let at =
+            |level| gestures_tuned(recording!("tapes"), &[], tuning(Sensitivity::Normal, level));
+        assert_eq!(at(Sensitivity::High), normal);
+        let low = at(Sensitivity::Low);
+        assert!(!low.is_empty() && low.len() <= normal.len(), "{low:?}");
+        // The presses are no taps at high either; the light jolt of 311 mg
+        // at 6.65 s, 2 s after them, the hand perhaps, is one there.
+        assert_eq!(
+            gestures_tuned(
+                recording!("bouton"),
+                &[1500, 4450],
+                tuning(Sensitivity::High, Sensitivity::High)
+            ),
+            [Tap]
+        );
+        assert_eq!(
+            gestures_tuned(
+                &recording!("bouton")
+                    .lines()
+                    .filter(|line| !line.starts_with("66"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                &[1500, 4450],
+                tuning(Sensitivity::High, Sensitivity::High)
+            ),
+            [],
+            "without it"
+        );
+    }
+
+    /// Sides swapped: left is right, and right left; forward and back stay.
+    #[test]
+    fn swapped_sides() {
+        let swapped = Tuning {
+            swap_sides: true,
+            ..Tuning::default()
+        };
+        let recognised = |name| gestures_tuned(name, &[], swapped);
+        assert_eq!(recognised(recording!("gauche")), [TiltRight]);
+        assert_eq!(recognised(recording!("droite")), [TiltLeft]);
+        assert_eq!(recognised(recording!("avant")), [TiltForward]);
+        assert_eq!(recognised(recording!("arriere")), [TiltBack]);
+        assert_eq!(recognised(recording!("envers")), [UpsideDown]);
+    }
+
+    /// A tuning given while the rabbit is tilted counts from then on.
+    #[test]
+    fn tuned_while_running() {
+        let mut detector = Detector::default();
+        let mut out = Vec::new();
+        let leant = [-292, -956, 0]; // 17°
+        for (t, sample) in hold(0, 1000, STANDING)
+            .chain(hold(1000, 2500, leant))
+            .chain(hold(2500, 4000, STANDING))
+        {
+            if t == 500 {
+                detector.tune(tuning(Sensitivity::High, Sensitivity::Normal));
+            }
+            detector.feed(t, sample, &mut out);
+        }
+        assert_eq!(out, [TiltLeft]);
+    }
+
     #[test]
     fn names() {
         for gesture in Gesture::SENT {
@@ -1017,6 +1281,7 @@ mod tests {
     fn no_chip_no_accelerometer() {
         assert!(Lis3dh::find(Path::new("/nonexistent/i2c-1")).is_none());
         assert_eq!(Accel::None.to_json(), serde_json::Value::Null);
+        Accel::None.tune(Tuning::default());
         Accel::None.make(Tap);
         Accel::None.button();
     }

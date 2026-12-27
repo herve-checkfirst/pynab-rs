@@ -4,7 +4,9 @@
 //!
 //! - the measure is kept in the history (`nabd_climate_reading`, one row a
 //!   minute, 8 days): the raw values of the board, so that a new correction
-//!   corrects the past too, and the temperature of the processor. Nothing
+//!   corrects the past too, its steady temperature (without the heat of the
+//!   rabbit: [`nabclient::climate::Steady`], the one the room is worked out
+//!   from, alerts included), and the temperature of the processor. Nothing
 //!   while the measure is not settled (the Pi just started), nor before the
 //!   network set the clock (the Pi has none: rows of 1970 would break the
 //!   chart);
@@ -12,9 +14,12 @@
 //!   every settled measure of the last 30 minutes (a shower is not enough),
 //!   said by the rabbit in a prepared voice. Then nothing for that side
 //!   until the humidity comes back 5 points within the range, and never
-//!   more than once a day. Nothing while the rabbit sleeps (the alert comes
-//!   when it wakes up, if the air has not changed), nor while its voice is
-//!   not ready. Kept in memory: a restart of nabz may say an alert again.
+//!   more than once a day (a day of the calendar, at the local time: one
+//!   alert before midnight and another just after are possible). Nothing
+//!   while the rabbit sleeps (the alert comes when it wakes up, if the air
+//!   has not changed), nor while its voice is not ready, nor before the
+//!   network set the clock (its hours, and so the sleep of the rabbit, are
+//!   not known). Kept in memory: a restart of nabz may say an alert again.
 //!
 //! The rabbit also tells the room when asked (the action `climate` of a
 //! gesture, whose asr_event has the intent [`nabclient::climate::INTENT`]):
@@ -171,7 +176,9 @@ struct Alerts {
 
 impl Alerts {
     /// A settled measure of `humidity` at `at`, on `today`: the alert to say
-    /// now, if the rabbit `can_say` it (marked said then).
+    /// now, if the rabbit `can_say` it (marked said then). A clock that goes
+    /// back (set again by the network) starts the count over, as a gap does:
+    /// it does not hold the alerts back.
     fn step(
         &mut self,
         at: Timestamp,
@@ -180,7 +187,10 @@ impl Alerts {
         thresholds: Thresholds,
         can_say: bool,
     ) -> Option<Air> {
-        if self.last.is_none_or(|last| at.duration_since(last) > GAP) {
+        if self
+            .last
+            .is_none_or(|last| at < last || at.duration_since(last) > GAP)
+        {
             self.dry_since = None;
             self.humid_since = None;
         }
@@ -197,6 +207,8 @@ impl Alerts {
         if back {
             self.said_side = None;
         }
+        // Once a day of the calendar (the documented rule): an alert at
+        // 23:50 and another at 00:10 are possible, on two days.
         if self.said_on == Some(today) {
             return None;
         }
@@ -216,15 +228,21 @@ impl Alerts {
     }
 
     /// [`Alerts::step`] for `reading`, the board corrected by `settings`
-    /// (the database, not the room of `gestalt`).
+    /// (the database, not the room of `gestalt`). Nothing, not even counted,
+    /// until the `clock_set` by the network: its hours, the day and the
+    /// sleep of the rabbit are not known.
     fn step_reading(
         &mut self,
         at: Timestamp,
         today: Date,
         reading: &Reading,
         settings: &Settings,
+        clock_set: bool,
         can_say: bool,
     ) -> Option<Air> {
+        if !clock_set {
+            return None;
+        }
         let room = nabclient::climate::room(reading.board, settings.correction);
         self.step(at, today, room.humidity, settings.thresholds, can_say)
     }
@@ -237,23 +255,28 @@ fn soc_temperature() -> Option<f64> {
 }
 
 /// Keeps `reading` in the history, at the minute, and forgets what is older
-/// than [`KEPT`].
+/// than [`KEPT`], and what is dated after now (a clock set too far ahead,
+/// then back: its rows would take the place of the measures to come).
 async fn store(db: &Client, reading: &Reading, soc: Option<f64>) -> Result<()> {
     // `real`: 6 significant digits, more than the chip measures.
     #[allow(clippy::cast_possible_truncation)]
     let real = |value: f64| value as f32;
     db.execute(
-        "INSERT INTO nabd_climate_reading (at, board_temperature, board_humidity, soc_temperature) \
-         VALUES (date_trunc('minute', now()), $1, $2, $3) ON CONFLICT (at) DO NOTHING",
+        "INSERT INTO nabd_climate_reading \
+         (at, board_temperature, board_humidity, board_steady_temperature, soc_temperature) \
+         VALUES (date_trunc('minute', now()), $1, $2, $3, $4) ON CONFLICT (at) DO NOTHING",
         &[
             &real(reading.board.temperature),
             &real(reading.board.humidity),
+            &real(reading.board.steady_temperature),
             &soc.map(real),
         ],
     )
     .await?;
     db.execute(
-        &format!("DELETE FROM nabd_climate_reading WHERE at < now() - interval '{KEPT}'"),
+        &format!(
+            "DELETE FROM nabd_climate_reading WHERE at < now() - interval '{KEPT}' OR at > now()"
+        ),
         &[],
     )
     .await?;
@@ -310,7 +333,8 @@ impl RoomWatch {
                 return;
             }
         };
-        if kept(reading, crate::services::clock::synchronized_since_boot()) {
+        let clock_set = crate::services::clock::synchronized_since_boot();
+        if kept(reading, clock_set) {
             let soc = tokio::task::spawn_blocking(soc_temperature)
                 .await
                 .ok()
@@ -329,9 +353,14 @@ impl RoomWatch {
             Tone::Normal,
         );
         let can_say = settings.alerts && !asleep && voices_ready;
-        let alert =
-            self.alerts
-                .step_reading(now.timestamp(), now.date(), reading, &settings, can_say);
+        let alert = self.alerts.step_reading(
+            now.timestamp(),
+            now.date(),
+            reading,
+            &settings,
+            clock_set,
+            can_say,
+        );
         let Some(text) = alert.and_then(|air| air.alert(speech.french)) else {
             return;
         };
@@ -355,15 +384,7 @@ mod tests {
     use serde_json::json;
 
     fn reading(settled: bool) -> Reading {
-        Reading::new(
-            Board {
-                temperature: 30.0,
-                humidity: 35.0,
-            },
-            Correction::default(),
-            settled,
-            12,
-        )
+        Reading::new(Board::new(30.0, 35.0), Correction::default(), settled, 12)
     }
 
     #[test]
@@ -375,6 +396,72 @@ mod tests {
     #[test]
     fn no_row_before_clock_set() {
         assert!(!kept(&reading(true), false));
+    }
+
+    /// The measure of the minute kept, raw and steady; the rows older than 8
+    /// days and those dated after now (a clock that went back) forgotten.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn store_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_test_climate").await?;
+        db.batch_execute(
+            "INSERT INTO nabd_climate_reading (at, board_temperature, board_humidity) VALUES \
+             (now() - interval '9 days', 20, 50), (now() - interval '1 hour', 21, 51), \
+             (now() + interval '1 hour', 22, 52)",
+        )
+        .await?;
+        let mut heated = reading(true);
+        heated.board.steady_temperature = 29.0;
+        store(&db, &heated, Some(48.5)).await?;
+        let rows = db
+            .query(
+                "SELECT board_temperature::float8, board_steady_temperature::float8 \
+                 FROM nabd_climate_reading ORDER BY at",
+                &[],
+            )
+            .await?;
+        let kept = rows
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<Vec<(f64, Option<f64>)>, tokio_postgres::Error>>()?;
+        assert_eq!(kept, [(21.0, None), (30.0, Some(29.0))]);
+        Ok(())
+    }
+
+    /// An hour of music: the board 1.7 °C warmer, so 4 points drier on the
+    /// room with the default thresholds near; its steady temperature, as
+    /// nabd-rs says it, keeps the room as it was: no alert "too dry".
+    #[test]
+    fn music_says_no_alert() -> Result<()> {
+        let start: Timestamp = START.parse()?;
+        // 33 % in the room at 30.97 °C on the board: 3 points above the
+        // threshold of 30 %.
+        let settings = Settings::default();
+        let steady = 30.97;
+        let cool = nabclient::climate::room(Board::new(steady, 20.0), settings.correction);
+        assert!(cool.humidity > 31.0 && cool.humidity < 35.0, "{cool:?}");
+        let vapour =
+            |temperature: f64| 6.112 * (17.62 * temperature / (243.12 + temperature)).exp();
+        let mut alerts = Alerts::default();
+        let mut said = Vec::new();
+        for minute in 0..60 {
+            let measured = steady + 1.7;
+            let board = Board {
+                steady_temperature: steady,
+                ..Board::new(measured, 20.0 * vapour(steady) / vapour(measured))
+            };
+            let heated = Reading::new(board, settings.correction, true, 0);
+            let at = start + SignedDuration::from_mins(minute);
+            said.extend(alerts.step_reading(at, DAY, &heated, &settings, true, true));
+            // Taken as measured, the room would have been too dry.
+            let taken = nabclient::climate::room(
+                Board::new(board.temperature, board.humidity),
+                settings.correction,
+            );
+            assert!(taken.humidity < 30.0, "{taken:?}");
+        }
+        assert_eq!(said, []);
+        Ok(())
     }
 
     const START: &str = "2026-12-26T08:00:00Z";
@@ -428,6 +515,44 @@ mod tests {
         Ok(())
     }
 
+    /// The clock set again an hour back (by the network): the count starts
+    /// over, the alert comes half an hour later, not an hour and a half.
+    #[test]
+    fn clock_back() -> Result<()> {
+        let mut alerts = Alerts::default();
+        assert_eq!(minutes(&mut alerts, 0, 20, 80.0, DAY, true)?, []);
+        assert_eq!(minutes(&mut alerts, -60, 30, 80.0, DAY, true)?, []);
+        assert_eq!(minutes(&mut alerts, -30, 1, 80.0, DAY, true)?, [Air::Humid]);
+        Ok(())
+    }
+
+    /// The clock not set by the network yet: nothing said, nothing counted;
+    /// once set, half an hour beyond the threshold as usual.
+    #[test]
+    fn no_alert_before_clock_set() -> Result<()> {
+        let start: Timestamp = START.parse()?;
+        let humid = Settings {
+            correction: Correction {
+                temperature_offset: 0.0,
+                humidity_offset: 50.0,
+            },
+            ..Settings::default()
+        };
+        let mut alerts = Alerts::default();
+        let said = |alerts: &mut Alerts, from: i64, count: i64, clock_set: bool| -> Vec<Air> {
+            (from..from + count)
+                .filter_map(|minute| {
+                    let at = start + SignedDuration::from_mins(minute);
+                    alerts.step_reading(at, DAY, &reading(true), &humid, clock_set, true)
+                })
+                .collect()
+        };
+        assert_eq!(said(&mut alerts, 0, 60, false), []);
+        assert_eq!(said(&mut alerts, 60, 30, true), []);
+        assert_eq!(said(&mut alerts, 90, 1, true), [Air::Humid]);
+        Ok(())
+    }
+
     #[test]
     fn alert_hysteresis() -> Result<()> {
         let next = DAY.tomorrow()?;
@@ -472,7 +597,10 @@ mod tests {
         let database = Settings::default();
         for minute in 0..40 {
             let at = start + SignedDuration::from_mins(minute);
-            assert_eq!(alerts.step_reading(at, DAY, &told, &database, true), None);
+            assert_eq!(
+                alerts.step_reading(at, DAY, &told, &database, true, true),
+                None
+            );
         }
         // The database corrected by −15 °C, gestalt by the default.
         let humid = Settings {
@@ -483,7 +611,7 @@ mod tests {
         let said: Vec<Air> = (0..31)
             .filter_map(|minute| {
                 let at = start + SignedDuration::from_mins(minute);
-                alerts.step_reading(at, DAY, &reading(true), &humid, true)
+                alerts.step_reading(at, DAY, &reading(true), &humid, true, true)
             })
             .collect();
         assert_eq!(said, [Air::Humid]);

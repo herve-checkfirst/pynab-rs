@@ -5,6 +5,11 @@
 //! `config-update` sent after each save, and does the action (PROTOCOL.md,
 //! `gesture_event`). The page shows the gesture recognised live
 //! (`/nabz/live`, nabz.js).
+//!
+//! Below the lists (new in nabz 1.14), how the gestures are recognised: a
+//! sensitivity for the tilts, one for the taps, left and right swapped, and
+//! back to the default setting. Kept in `nabd_gesture_tuning` (migration
+//! 0016), read again by nabd-rs at the `config-update` of its slot.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -14,6 +19,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use nabclient::gestures::{Sensitivity, Tuning};
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html, json_error};
@@ -36,8 +42,9 @@ pub struct Shown {
 /// the person facing the rabbit: its right is your left, so `tilt_right`
 /// (nabd-rs names them as the chip sees them, `x` negative for `tilt_left`)
 /// is "Tilt it to your left". The one table to change if, on a real rabbit,
-/// tilting it to your left shows "Tilt it to your right": swap the names
-/// `tilt_left` and `tilt_right` here.
+/// tilting it to your left shows "Tilt it to your right" on most rabbits:
+/// swap the names `tilt_left` and `tilt_right` here (for one rabbit, the
+/// box "Swap left and right" of the page does it).
 pub const SHOWN: [Shown; 6] = [
     Shown {
         name: "tilt_right",
@@ -79,7 +86,7 @@ pub const SHOWN: [Shown; 6] = [
 
 /// What each action does, as the lists say it (msgid), in the order of
 /// `nabclient::gestures::ACTIONS`.
-pub const ACTION_LABELS: [(&str, &str); 10] = [
+pub const ACTION_LABELS: [(&str, &str); 11] = [
     ("heure", "Tell the time"),
     ("meteo", "Tell today's weather"),
     ("meteo_demain", "Tell tomorrow's weather"),
@@ -90,7 +97,37 @@ pub const ACTION_LABELS: [(&str, &str); 10] = [
     ("dodo", "Go to sleep"),
     ("dis_moi", "Answer like the Magic 8 Ball"),
     ("climate", "Tell the temperature of the room"),
+    ("ears_home", "Recalibrate the ears (a full turn each)"),
 ];
+
+/// The levels of the tilts, as their list says them (msgid), in the order
+/// of [`Sensitivity::ALL`].
+const TILT_LEVELS: [&str; 3] = [
+    "Low: tilt it further",
+    "Normal (recommended)",
+    "High: a small tilt is enough",
+];
+
+/// The levels of the taps, the same way.
+const TAP_LEVELS: [&str; 3] = [
+    "Low: tap a little harder",
+    "Normal (recommended)",
+    "High: a light tap is enough",
+];
+
+/// How the gestures are recognised, as saved (no row: the default).
+pub async fn tuning(db: &Client) -> Result<Tuning, tokio_postgres::Error> {
+    let rows = db
+        .query(
+            "SELECT tilt, tap, swap_sides FROM nabd_gesture_tuning WHERE id = 1",
+            &[],
+        )
+        .await?;
+    Ok(match rows.first() {
+        Some(row) => Tuning::of_columns(row.try_get(0)?, row.try_get(1)?, row.try_get(2)?),
+        None => Tuning::default(),
+    })
+}
 
 /// The action chosen for each gesture that does something: (gesture,
 /// action), as saved (an action of a newer version included).
@@ -119,6 +156,19 @@ struct Row {
     choices: Vec<Choice>,
 }
 
+/// The choices of a list of levels, `current` selected.
+fn levels(lang: Lang, labels: [&'static str; 3], current: Sensitivity) -> Vec<Choice> {
+    Sensitivity::ALL
+        .into_iter()
+        .zip(labels)
+        .map(|(level, label)| Choice {
+            value: level.name(),
+            label: lang.t(label),
+            selected: level == current,
+        })
+        .collect()
+}
+
 #[derive(Template)]
 #[template(path = "nabd/gestures.html")]
 struct Card {
@@ -127,6 +177,11 @@ struct Card {
     rows: Vec<Row>,
     /// Put to sleep by a gesture: the card says how to wake it up.
     sleep_chosen: bool,
+    tilt_levels: Vec<Choice>,
+    tap_levels: Vec<Choice>,
+    swap_sides: bool,
+    /// The tuning is the default one: nothing to reset.
+    default_tuning: bool,
 }
 
 fn rows(lang: Lang, chosen: &BTreeMap<String, String>) -> Vec<Row> {
@@ -156,17 +211,20 @@ fn rows(lang: Lang, chosen: &BTreeMap<String, String>) -> Vec<Row> {
         .collect()
 }
 
-async fn render(
-    app: &App,
-    session: &Session,
-    chosen: &BTreeMap<String, String>,
-) -> Result<Response, AppError> {
+async fn render(app: &App, session: &Session, db: &Client) -> Result<Response, AppError> {
+    let chosen = chosen(db).await?;
+    let tuning = tuning(db).await?;
     let card = app.card(session).await?;
+    let lang = card.lang;
     let settings = Card {
-        lang: card.lang,
-        rows: rows(card.lang, chosen),
+        lang,
+        rows: rows(lang, &chosen),
         csrf_token: card.csrf_token,
         sleep_chosen: chosen.values().any(|action| action == "dodo"),
+        tilt_levels: levels(lang, TILT_LEVELS, tuning.tilt),
+        tap_levels: levels(lang, TAP_LEVELS, tuning.tap),
+        swap_sides: tuning.swap_sides,
+        default_tuning: tuning == Tuning::default(),
     };
     html(&settings, &card.locale)
 }
@@ -176,8 +234,7 @@ pub async fn settings(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
-    let chosen = chosen(&*app.db.client().await?).await?;
-    render(&app, &session, &chosen).await
+    render(&app, &session, &*app.db.client().await?).await
 }
 
 /// The actions of a form: a field per gesture, its action or "" for
@@ -200,18 +257,66 @@ fn read_form(form: &HashMap<String, String>) -> Result<Vec<(&'static str, &str)>
     Ok(actions)
 }
 
+/// The tuning of a form (`action=tuning`): `tilt` and `tap`, a level each,
+/// and `swap_sides`, `true` or `false` (left out: `false`). An error, saying
+/// why, for a value that is not one.
+fn read_tuning(form: &HashMap<String, String>) -> Result<Tuning, String> {
+    let level = |field: &str| {
+        form.get(field)
+            .and_then(|name| Sensitivity::parse(name))
+            .ok_or_else(|| format!("{field}: not a level"))
+    };
+    let swap_sides = match form.get("swap_sides").map(String::as_str) {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(_) => return Err("swap_sides: neither true nor false".to_owned()),
+    };
+    Ok(Tuning {
+        tilt: level("tilt")?,
+        tap: level("tap")?,
+        swap_sides,
+    })
+}
+
 /// POST: the actions of the gestures of the form, then nabd-rs reads them
-/// again. Each list sends the whole form (`data-autosave`).
+/// again. Each list sends the whole form (`data-autosave`). With
+/// `action=tuning`, how they are recognised ([`read_tuning`]);
+/// `action=reset`, the default tuning.
 pub async fn save(
     State(app): State<Arc<App>>,
     Extension(session): Extension<Session>,
-    Form(form): Form<HashMap<String, String>>,
+    Form(mut form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
+    let tuned = match form.remove("action").as_deref() {
+        None => None,
+        Some("tuning") => match read_tuning(&form) {
+            Ok(tuning) => Some(tuning),
+            Err(refusal) => return Ok(json_error(StatusCode::BAD_REQUEST, &refusal)),
+        },
+        Some("reset") => Some(Tuning::default()),
+        Some(other) => {
+            return Ok(json_error(
+                StatusCode::BAD_REQUEST,
+                &format!("{other}: not an action of this card"),
+            ));
+        }
+    };
+    let db = app.db.client().await?;
+    if let Some(tuning) = tuned {
+        db.execute(
+            "INSERT INTO nabd_gesture_tuning (id, tilt, tap, swap_sides) VALUES (1, $1, $2, $3) \
+             ON CONFLICT (id) DO UPDATE SET tilt = EXCLUDED.tilt, tap = EXCLUDED.tap, \
+             swap_sides = EXCLUDED.swap_sides",
+            &[&tuning.tilt.name(), &tuning.tap.name(), &tuning.swap_sides],
+        )
+        .await?;
+        app.nabd.config_update("gesture_tuning").await;
+        return render(&app, &session, &db).await;
+    }
     let actions = match read_form(&form) {
         Ok(actions) => actions,
         Err(refusal) => return Ok(json_error(StatusCode::BAD_REQUEST, &refusal)),
     };
-    let db = app.db.client().await?;
     for (gesture, action) in actions {
         if action.is_empty() {
             db.execute("DELETE FROM nabd_gesture WHERE gesture = $1", &[&gesture])
@@ -226,8 +331,7 @@ pub async fn save(
         }
     }
     app.nabd.config_update("gestures").await;
-    let chosen = chosen(&db).await?;
-    render(&app, &session, &chosen).await
+    render(&app, &session, &db).await
 }
 
 #[cfg(test)]
@@ -251,6 +355,8 @@ mod tests {
             .flat_map(|shown| [Some(shown.label), shown.note])
             .flatten()
             .chain(ACTION_LABELS.iter().map(|(_, label)| *label))
+            .chain(TILT_LEVELS)
+            .chain(TAP_LEVELS)
             .chain(["Nothing"]);
         for text in texts {
             assert_ne!(Lang::French.t(text), text, "{text}");
@@ -277,6 +383,55 @@ mod tests {
         assert!(read_form(&form(&[("tap", "autre")])).is_err());
         assert!(read_form(&form(&[("tap", "HEURE")])).is_err());
         assert_eq!(read_form(&form(&[])), Ok(vec![]));
+    }
+
+    #[test]
+    fn tuning_forms() {
+        let form = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            read_tuning(&form(&[
+                ("tilt", "low"),
+                ("tap", "high"),
+                ("swap_sides", "true")
+            ])),
+            Ok(Tuning {
+                tilt: Sensitivity::Low,
+                tap: Sensitivity::High,
+                swap_sides: true
+            })
+        );
+        assert_eq!(
+            read_tuning(&form(&[("tilt", "normal"), ("tap", "normal")])),
+            Ok(Tuning::default())
+        );
+        for refused in [
+            form(&[("tap", "normal")]),
+            form(&[("tilt", "normal")]),
+            form(&[("tilt", "extreme"), ("tap", "normal")]),
+            form(&[("tilt", "Normal"), ("tap", "normal")]),
+            form(&[("tilt", "normal"), ("tap", "normal"), ("swap_sides", "on")]),
+        ] {
+            assert!(read_tuning(&refused).is_err(), "{refused:?}");
+        }
+    }
+
+    /// The lists of levels: one selected, the current one, in their order.
+    #[test]
+    fn levels_selected() {
+        let choices = levels(Lang::English, TAP_LEVELS, Sensitivity::High);
+        assert_eq!(
+            choices.iter().map(|c| c.value).collect::<Vec<_>>(),
+            ["low", "normal", "high"]
+        );
+        assert_eq!(
+            choices.iter().map(|c| c.selected).collect::<Vec<_>>(),
+            [false, false, true]
+        );
     }
 
     /// An action unknown here (saved by a newer version) shows "Nothing".
@@ -340,6 +495,62 @@ mod tests {
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         }
         assert_eq!(chosen(&db).await?.len(), 1);
+        Ok(())
+    }
+
+    /// The tuning: the default at first (nothing to reset), then saved,
+    /// then back to the default; a level that is not one refused, nothing
+    /// saved; the actions of the gestures untouched.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn tuning_postgres() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        test.post_form("/nabd/gestures", &[("tap", "heure")])
+            .await?;
+        let card = body_text(test.get("/nabd/gestures").await?).await?;
+        assert!(
+            card.contains("<option value=\"normal\" selected>"),
+            "{card}"
+        );
+        assert!(card.contains("data-action=\"reset\""), "{card}");
+        assert!(card.contains(" disabled>"), "reset disabled: {card}");
+        let tuned = [
+            ("action", "tuning"),
+            ("tilt", "high"),
+            ("tap", "low"),
+            ("swap_sides", "true"),
+        ];
+        let card = body_text(test.post_form("/nabd/gestures", &tuned).await?).await?;
+        assert!(card.contains("<option value=\"high\" selected>"), "{card}");
+        assert!(card.contains("<option value=\"low\" selected>"), "{card}");
+        assert!(card.contains(" checked"), "{card}");
+        let db = test.app.db.client().await?;
+        let saved = Tuning {
+            tilt: Sensitivity::High,
+            tap: Sensitivity::Low,
+            swap_sides: true,
+        };
+        assert_eq!(tuning(&db).await?, saved);
+        for refused in [
+            [("action", "tuning"), ("tilt", "extreme"), ("tap", "low")],
+            [("action", "other"), ("tilt", "low"), ("tap", "low")],
+        ] {
+            let response = test.post_form("/nabd/gestures", &refused).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(tuning(&db).await?, saved);
+        test.post_form("/nabd/gestures", &[("action", "reset")])
+            .await?;
+        assert_eq!(tuning(&db).await?, Tuning::default());
+        // The row gone (by hand): the default, and saved again.
+        db.execute("DELETE FROM nabd_gesture_tuning", &[]).await?;
+        assert_eq!(tuning(&db).await?, Tuning::default());
+        test.post_form("/nabd/gestures", &tuned).await?;
+        assert_eq!(tuning(&db).await?, saved);
+        assert_eq!(
+            chosen(&db).await?,
+            BTreeMap::from([("tap".to_owned(), "heure".to_owned())])
+        );
         Ok(())
     }
 }

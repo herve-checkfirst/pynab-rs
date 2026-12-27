@@ -1,8 +1,12 @@
 {#- The card of the room, in the section Room of the Rabbit page (pages/climate.rs): the measure
     of now, the history of the day and of the week (two charts drawn by the server, one shown at
-    a time by the choice above them, without a script: nabz.css), the correction and the alerts.
-    Without a sensor, one line. The charts are images whose summary says the same in words. A
-    refusal is shown under the field it is about, which says so (aria-invalid, aria-describedby). #}
+    a time by the choice above them, without a script: nabz.css; a browser without :has shows
+    both, each under its title, and not the choice), the correction and the alerts. Without a
+    sensor, one line. Each chart is drawn twice, for a wide screen and for a phone (nabz.css
+    shows one); the drawings are hidden from screen readers, which read the summary under them,
+    the same in words. The choice of the period stays when the card is replaced (data-view,
+    nabz.js). A refusal is shown under the field it is about, which says so (aria-invalid,
+    aria-describedby). #}
 <div data-card="/nabd/climate">
   {% if !sensor %}
   <p class="note intro">{{ lang.t("The board of this rabbit has no temperature sensor.") }}</p>
@@ -33,14 +37,15 @@
   <div class="climate-history">
     <div class="chart-tabs" role="radiogroup" aria-label="{{ lang.t("Period of the history") }}">
       {% for chart in charts %}
-      <input type="radio" name="period" id="period-{{ chart.name }}" value="{{ chart.name }}"{% if loop.first %} checked{% endif %}><label for="period-{{ chart.name }}">{{ chart.label }}</label>
+      <input type="radio" name="period" id="period-{{ chart.name }}" value="{{ chart.name }}" data-view{% if loop.first %} checked{% endif %}><label for="period-{{ chart.name }}">{{ chart.label }}</label>
       {% endfor %}
     </div>
     {% for chart in charts %}
     <div class="chart" data-period="{{ chart.name }}">
+      <p class="chart-title">{{ chart.label }}</p>
       {% if let Some(drawn) = chart.drawn %}
-      <svg viewBox="0 0 640 270" role="img" aria-labelledby="chart-{{ chart.name }}-summary" focusable="false">{{ drawn.svg }}</svg>
-      <p class="note" id="chart-{{ chart.name }}-summary">{{ drawn.summary }}</p>
+      {{ drawn.wide }}{{ drawn.narrow }}
+      <p class="note">{{ drawn.summary }}</p>
       {% else %}
       <p class="note">{{ lang.t("The history fills up as the hours go by.") }}</p>
       {% endif %}

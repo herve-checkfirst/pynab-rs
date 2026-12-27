@@ -7,6 +7,50 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.14.0
+
+**Des gestes à votre main**
+
+- **Page Lapin**, rubrique **Gestes**, nouvelle partie **Si le lapin vous comprend mal** : une
+  sensibilité aux inclinaisons et une aux tapotements, chacune Faible, Normale (le réglage
+  d'origine) ou Forte ; **Inverser gauche et droite**, pour une carte montée autrement ;
+  **Revenir au réglage d'origine**, après confirmation. Les choix valent aussitôt, sans redémarrer.
+  Voir [Interface web](interface-web.md#les-gestes).
+- **nabd-rs** : à Faible, une inclinaison compte à partir de 25°, tenue 0,6 s, et une tape
+  au-delà de 500 mg ; à Forte, 15° tenus 0,3 s, et 300 mg, toujours au-dessus des secousses des
+  oreilles et du son (261 mg au plus, mesurés). Normale garde les seuils de la 1.12. Inverser
+  échange `tilt_left` et `tilt_right` pour tous les services. Nouveau slot `"gesture_tuning"` du
+  paquet `config-update` (voir [PROTOCOL.md](../PROTOCOL.md#paquets-gesture_event)).
+- Réglages dans la table `nabd_gesture_tuning` (migration 0016), gardés par la sauvegarde. Retour
+  à la 1.13 possible : elle ne lit pas cette table.
+- Nouvelle action de geste **Recaler les oreilles** : chaque oreille refait le tour du démarrage,
+  puis revient à sa place ; commande `#` du pilote des oreilles, mis à jour (tagtagtag-ears 1.1).
+  Voir [Interface web](interface-web.md#les-gestes).
+
+**Corrections**
+
+- **Page Lapin, rubrique Pièce** : la chaleur du lapin lui-même est écartée. Pendant une musique,
+  son amplificateur chauffait le capteur de 1,7 °C en 6 minutes (mesuré) ; la température de la
+  pièce garde maintenant sa dernière valeur sûre pendant un son et les 10 minutes qui suivent, et ne
+  monte jamais de plus de 0,5 °C par quart d'heure. Graphiques, « Maintenant », alertes et annonce
+  suivent ; les mesures brutes restent dans l'historique (migration 0017).
+- **Page Lapin, rubrique Pièce, l'historique** : sur un téléphone, le graphique est dessiné à sa
+  taille (texte lisible, heures toutes les 6 heures, jours en abrégé) ; les étiquettes des seuils
+  ne se chevauchent plus, ni celles des heures au bord droit. La période choisie (7 jours) reste
+  après un enregistrement de la carte. Un lecteur d'écran lit le résumé une seule fois. Un
+  navigateur sans `:has` (iPhone avant iOS 15.4) montre les deux graphiques, chacun sous son titre,
+  sans les boutons 24 heures / 7 jours qui n'y faisaient rien.
+- **Page Lapin, rubrique Pièce** : pas d'alerte tant que l'horloge du lapin n'a pas été réglée
+  par le réseau (ses heures, donc celles du sommeil, sont inconnues). Une horloge remise en arrière
+  ne retarde plus les alertes, et les mesures datées dans le futur sont effacées et ne sont pas
+  tracées. « Une fois par jour au plus » compte les jours du calendrier : une alerte le soir et une
+  autre juste après minuit restent possibles (documenté, inchangé).
+- **Pour les services** : la file de nabd-rs garde 1000 paquets en attente au plus ; au-delà, le
+  paquet est refusé (`QueueFull`, voir [PROTOCOL.md](../PROTOCOL.md)) : un service qui envoie sans
+  fin ne remplit plus la mémoire du lapin.
+- **Pour les contributeurs** : la fonction qui fixe le umask des tests de nabzctl n'existe plus
+  que dans les tests (fonctionnalité `test-support`) : le nabzctl livré ne l'a plus.
+
 ## 1.13.0
 
 **Des livres audio de LibriVox**

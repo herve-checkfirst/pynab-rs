@@ -314,7 +314,7 @@ impl Hardware {
             ..opened
         };
         opened.hw.accel = accel::Accel::start(gestured);
-        opened.hw.climate = climate::ClimateSensor::start();
+        opened.hw.climate = climate::ClimateSensor::start(opened.hw.sound.clone());
         opened
     }
 

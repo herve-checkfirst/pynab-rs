@@ -409,6 +409,16 @@ Le slot `"gesture"` peut être:
   tape. Un appui sur le bouton, qui secoue la tête aussi, n'est pas une tape : rien dans les 0,8 s
   qui l'entourent.
 
+Ces seuils sont ceux du réglage d'origine, la sensibilité « normale ». Depuis nabz 1.14, la
+rubrique Gestes de la page Lapin choisit une sensibilité pour les inclinaisons et une pour les
+tapotements (table `nabd_gesture_tuning`, lue au démarrage et à chaque `config-update` au slot
+`"gesture_tuning"`) : « faible », 25° tenus de 0,6 s à 6 s, et une tape au-delà de 500 mg d'un
+échantillon au suivant (350 mg à « normale ») ; « forte », 15° tenus de 0,3 s à 7 s, et 300 mg,
+toujours au-dessus des secousses des oreilles et du son (261 mg au plus, mesurés). Elle peut aussi
+inverser gauche et droite, pour une carte montée autrement : `"tilt_left"` et `"tilt_right"` sont
+alors échangés à la source, pour tous les services. Les gestes du paquet `sim` (lapin simulé)
+restent ceux qu'il nomme.
+
 Après un geste de l'accéléromètre, rien pendant 1 s. Les oreilles qui tournent et les sons ne font
 pas de geste. Sans accéléromètre (une carte qui n'en a pas), aucun `gesture_event` ; la réponse à
 `gestalt` le dit (voir plus bas).
@@ -420,7 +430,11 @@ mot choisi (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"
 `"taichi"`, `"dodo"`, `"dis_moi"` : `nabclient::gestures::ACTIONS`), le même, avec le même
 `"time"` que le geste, aux services qui demandent `"asr/<app>"`. L'action `"climate"` n'est pas
 une commande vocale : son `asr_event` a l'intent `"nabz/climate"` (`"asr/nabz"`), et nabz dit la
-température de la pièce (voir [Le capteur de la pièce](#le-capteur-de-la-pièce)). Seulement
+température de la pièce (voir [Le capteur de la pièce](#le-capteur-de-la-pièce)). L'action
+`"ears_home"` (nabz 1.14) n'envoie rien aux services : nabd-rs recale lui-même les oreilles, la
+commande `#` du pilote tagtagtag-ears 1.1 (le tour du démarrage, qui retrouve la position), puis
+les remet à leur position de repos ; les paquets qui arrivent pendant ce temps attendent la fin,
+et rien n'est envoyé à un pilote plus ancien (`/sys/module/tagtagtag_ears/version` absent). Seulement
 quand le lapin est au repos, comme pour la voix : rien pendant qu'il joue, écoute une commande
 vocale ou qu'un service est interactif, et rien n'est mis en attente. Après une action, les gestes
 n'en font plus pendant 5 s (un geste refait parce que la réponse tarde ne la fait pas deux fois) ;
@@ -501,6 +515,12 @@ Le statut `"expired"` signifie que la commande est expirée.
 
 Le statut `"error"` signifie une erreur dans le protocole, ou, pour la classe `SoundError`, un son qui n'a pas pu être joué. `class` et `message` sont des chaînes.
 
+Propre à nabd-rs (nabz 1.14) : au plus **1000 paquets** attendent leur tour dans la file de nabd
+(`command`, `message`, `sleep`, `mode` interactif, `test`, `rfid_write` qui attendent que le lapin
+soit au repos). Un paquet de plus est refusé tout de suite, sans être joué :
+`{"type":"response","request_id":request_id,"status":"error","class":"QueueFull","message":"Too many packets waiting (1000 at most)"}`.
+La file se vide à mesure que le lapin joue ; un paquet envoyé ensuite est accepté.
+
 ## Paquets `rfid_write`
 
 Utilisés en interne pour la configuration des tags RFID. Après une écriture réussie, nabd-rs
@@ -571,12 +591,13 @@ Si7021 à l'adresse 0x40 du bus I2C, cherché au démarrage) :
 "climate": {"reading": {
   "temperature": 20.4, "humidity": 61.0,              // la pièce, corrigée : ce qu'on affiche
   "board_temperature": 28.1, "board_humidity": 38.45, // la carte, brutes
+  "board_steady_temperature": 28.1,                   // la carte sans la chaleur du lapin (1.14)
   "temperature_offset": -7.7, "humidity_offset": 0.0, // la correction appliquée
   "settled": true, "age": 23}}                        // stable, âge de la mesure en secondes
 ```
 
-La carte est plus chaude que la pièce : la température de la pièce est celle de la carte plus
-`temperature_offset` (°C) ; l'humidité de la pièce est celle de la carte, plus `humidity_offset`
+La carte est plus chaude que la pièce : la température de la pièce est la température stable de
+la carte (`board_steady_temperature`) plus `temperature_offset` (°C) ; l'humidité de la pièce est celle de la carte, plus `humidity_offset`
 (points), recalculée à la température de la pièce au même point de rosée (formule de Magnus),
 bornée à 0–100 %. `temperature_offset` et `humidity_offset` valent −7,7 et 0 tant que personne ne
 les a corrigés (table `nabd_climate`, page Lapin, relue au `config-update` du slot `"climate"`).
@@ -585,8 +606,19 @@ encore : la correction n'est pas juste). Les valeurs sont arrondies au centième
 aberrante est écartée : une température de la carte hors de −10 à 70 °C, une trame de zéros. Le
 lapin simulé a un capteur qui mesure toujours 30,0 °C et 35 % sur la carte, `settled` à `true`.
 
+Propre à nabd-rs (nabz 1.14) : `board_steady_temperature` écarte la chaleur du lapin lui-même.
+Quand il joue un son, son amplificateur chauffe le capteur (+1,7 °C en 6 minutes d'une chanson,
+mesuré sur un lapin, redescendu dès l'arrêt), alors qu'une pièce ne se réchauffe pas si vite.
+Pendant un son et les 10 minutes qui suivent, elle garde sa dernière valeur (une baisse passe) ;
+le reste du temps, elle suit la carte, mais ne monte pas de plus de 0,5 °C par quart d'heure ;
+une baisse passe toujours, ce qui la ramène à la carte quand le lapin a refroidi. Pendant les
+45 premières minutes, c'est la température de la carte. nabd-rs regarde si un son joue à chaque
+mesure, une fois par minute. L'humidité de la pièce garde la vapeur d'eau mesurée (celle de la
+carte à sa température brute) : la chaleur du lapin ne la change pas. Sans ce champ (le nabd de
+pynab, nabd-rs avant la 1.14), c'est `board_temperature`.
+
 nabz garde l'historique (table `nabd_climate_reading`, une ligne par minute, les valeurs brutes
-de la carte, 8 jours), dit la température quand on le lui demande (action `"climate"`, bouton de
+de la carte et sa température stable, 8 jours), dit la température quand on le lui demande (action `"climate"`, bouton de
 la page Lapin) et, si on les allume, les alertes « L'air est trop sec. » ou « trop humide. ». nabz
 et la page Lapin corrigent eux-mêmes la carte avec la correction de la table : ils ne dépendent
 pas du moment où nabd-rs l'a relue.
@@ -596,12 +628,13 @@ pas du moment où nabd-rs l'a relue.
 Le paquet `config-update` (`{"type":"config-update","service":"nabd","slot":slot}`) dit à nabd
 qu'un réglage a changé en base. nabd-rs relit, selon `slot`, `"locale"` (la langue),
 `"heartbeat"` (la couleur du battement de cœur, table `nabd_heartbeat`), `"gestures"` (les
-actions des gestes, table `nabd_gesture`, voir [Paquets `gesture_event`](#paquets-gesture_event))
-ou `"climate"` (la correction du capteur de la pièce, table `nabd_climate`, voir
-[Le capteur de la pièce](#le-capteur-de-la-pièce)), puis répond `ok` ; un réglage qui ne se lit
-pas garde sa valeur. Il lit aussi ces réglages au démarrage, jusqu'à y arriver (PostgreSQL peut
-démarrer après lui) : 5 s après un échec, puis deux fois plus longtemps à chaque fois, une minute
-au plus.
+actions des gestes, table `nabd_gesture`, voir [Paquets `gesture_event`](#paquets-gesture_event)),
+`"climate"` (la correction du capteur de la pièce, table `nabd_climate`, voir
+[Le capteur de la pièce](#le-capteur-de-la-pièce)) ou `"gesture_tuning"` (la sensibilité des
+gestes, table `nabd_gesture_tuning`, voir [Paquets `gesture_event`](#paquets-gesture_event)),
+puis répond `ok` ; un réglage qui ne se lit pas garde sa valeur. Il lit aussi ces réglages au
+démarrage, jusqu'à y arriver (PostgreSQL peut démarrer après lui) : 5 s après un échec, puis
+deux fois plus longtemps à chaque fois, une minute au plus.
 
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 

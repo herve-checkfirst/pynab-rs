@@ -47,8 +47,9 @@ upgrades, installation, `nabzctl`, building. **Documentation for contributors is
 [docs/en/dev/](docs/en/dev/README.md)** (architecture, writing a service, security, tests,
 publishing); to propose a change: [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 
-The `python` branch keeps the Python fork as it was before the switch to Rust; `release` is the
-original f-laurens base.
+The [`python`](https://github.com/herve-checkfirst/pynab-rs/tree/python) branch keeps the Python
+fork as it was before the switch to Rust: a snapshot, without its history; the original history is
+at [f-laurens](https://github.com/f-laurens/pynab) and [nabaztag2018](https://github.com/nabaztag2018/pynab).
 
 ## The interface
 
