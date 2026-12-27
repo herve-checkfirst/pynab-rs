@@ -7,6 +7,61 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.12.0
+
+**An action for each gesture** (nabz #8)
+
+- **Rabbit page**, new **Gestures** section: for each gesture (tilt the rabbit to your left, to your
+  right, towards you, away from you, tap it once, twice), a list says what it does: tell the time,
+  today's or tomorrow's weather, the air quality, play the radio (the first of the list), play a
+  mood, do the tai chi, go to sleep or answer like the Magic 8 Ball, the same actions as the voice
+  commands, or tell the temperature of the room. At first, no gesture does anything. Each choice is
+  saved at once. The section shows live the gesture recognised, and what the rabbit did; without an
+  accelerometer, it says so. See [Web interface](interface-web.md#the-gestures).
+- **nabd-rs** does the action itself, while the rabbit is idle: the services get the `asr_event` of
+  the voice command of the same word. A gesture made while the rabbit plays, listens or sleeps does
+  nothing, and nothing is queued; within 5 seconds after an action, another gesture does nothing
+  either (a double tap counts once). Settings in the table `nabd_gesture` (migration 0013), kept by
+  the backup. See [PROTOCOL.en.md](../../PROTOCOL.en.md#gesture_event-packets).
+
+**The temperature and the humidity of the room** (nabz #9)
+
+- **Rabbit page**, new **Room** section, after the Clock: the temperature and the humidity
+  measured every minute by the sensor of the board (Si7020 or Si7021), the word of the air (dry,
+  pleasant, humid), the history over 24 hours and 7 days, the correction (the temperature of a
+  thermometer of the room and, if it shows it, its humidity; −7.7 °C at first) and alerts "too
+  dry" and "too humid", off at first, said aloud once a day at most. The top of the page shows the
+  measure and the **Tell the temperature** button; a gesture can have it said too. Unit of the
+  weather (°F if chosen). A board without a sensor says so, in one line. See
+  [Web interface](interface-web.md#the-room).
+- **nabd-rs** reads the chip once a minute, without getting in the way of the ears or the
+  accelerometer; its heater stays off. An absurd measure (empty frame, temperature outside −10 to 70
+  °C on the board) is dropped. At start, it reads its settings until it manages to: every 5 seconds
+  at first, then further and further apart, a minute at most. The measure is in the answer to
+  `gestalt` (`hardware.climate`, `null` without a sensor). See
+  [PROTOCOL.en.md](../../PROTOCOL.en.md#the-sensor-of-the-room).
+- **nabz** keeps the history for 8 days (table `nabd_climate_reading`, migration 0014, left out of
+  the backup), says the alerts, and `/etat` on Telegram adds the « Pièce » line. The phrases of
+  the air are voices prepared by the message server. System page: "Temperature sensor: Yes /
+  No".
+- **Rabbit page, correction**: during the first 45 minutes, the rabbit still warms up; the page then
+  refuses the temperature typed and says to wait. Each error shows under its field. "Back to the
+  default setting" asks for a confirmation. As long as the sentences of the alerts are not ready, a
+  **Set up** link leads to the message server.
+
+**Fixes**
+
+- **System page**: when the upgrade tool cannot be started, the page says so in one sentence ("The
+  rabbit cannot check the published versions: its upgrade tool is missing. Reinstalling nabz repairs
+  it.") with a link to the help on the installation, instead of showing the raw error; the detail
+  goes to the log.
+- **Package**: the licence of the voice command model (`LICENCE-MODELE.md`, CC BY-NC 4.0) is
+  installed with it, in `share/kws`.
+- **Services page, Welcome home**: the example Bluetooth address is `00:00:5E:00:53:2A`, an
+  address reserved for documentation.
+- **For contributors**: the tests of nabzctl no longer depend on the umask of the machine (the
+  CI of the forge ran them with umask 000, and 16 tests failed).
+
 ## 1.11.0
 
 **A rendered rabbit that follows the real one** (nabz #6, #24, thanks to sgillott)

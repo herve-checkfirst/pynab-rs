@@ -134,12 +134,12 @@ que la dernière relève a échoué).
 
 | Page (menu) | Adresse | Contenu |
 |---|---|---|
-| Lapin | `/` | Le lapin tel qu'il est : son dessin, qui suit le lapin en direct tant que la page est visible : la couleur de ses LED, qui pulsent comme sur le lapin, et le mouvement de ses oreilles (une oreille dont on ne connaît pas la position reste immobile ; avec « réduire les animations », les oreilles vont directement à leur place et les couleurs changent au plus une fois par seconde ; si la connexion au lapin est coupée, le dernier dessin reste, avec un message, le temps qu'elle revienne). Avec un lapin resté sur pynab, ou quand quatre pages suivent déjà le lapin, le dessin n'est pas suivi : il montre la position des oreilles et le battement de cœur choisi, et il est rafraîchi quand la page s'ouvre ou redevient visible, et après **Arrêter**, **Dormir** ou **Réveiller**. La page montre aussi son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; les actions rapides **Tai chi**, **Une humeur**, **Dire la météo**, puis **Dormir** ou **Réveiller** en dernier (endormi, le lapin éteint ses lumières). Pendant que le lapin joue quelque chose (une radio, un podcast…), **Arrêter** apparaît en tête : il fait comme un appui sur sa tête. Après une action, un message dit quoi regarder (« C'est parti : regardez le lapin danser. ») ; si le lapin dort, il dit de le réveiller d'abord, car le lapin ne fait rien pendant son sommeil. Tant que l'accueil au retour à la maison est éteint, un lien mène à son réglage. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau), la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin) et la **Lumière** : la couleur du **battement de cœur**, la LED du bas qui pulse quand le lapin est au repos (violet par défaut, comme le premier Nabaztag et pynab ; cyan, comme le fork f-laurens d'où vient nabz, bleu, vert, rose, blanc, ou une autre couleur). |
+| Lapin | `/` | Le lapin tel qu'il est : son dessin, qui suit le lapin en direct tant que la page est visible : la couleur de ses LED, qui pulsent comme sur le lapin, et le mouvement de ses oreilles (une oreille dont on ne connaît pas la position reste immobile ; avec « réduire les animations », les oreilles vont directement à leur place et les couleurs changent au plus une fois par seconde ; si la connexion au lapin est coupée, le dernier dessin reste, avec un message, le temps qu'elle revienne). Avec un lapin resté sur pynab, ou quand quatre pages suivent déjà le lapin, le dessin n'est pas suivi : il montre la position des oreilles et le battement de cœur choisi, et il est rafraîchi quand la page s'ouvre ou redevient visible, et après **Arrêter**, **Dormir** ou **Réveiller**. La page montre aussi son état, ses heures de réveil et de coucher du jour, le volume, qui est à la maison ; la température et l'humidité de la **pièce** (si la carte a un capteur) ; les actions rapides **Tai chi**, **Une humeur**, **Dire la météo**, **Dire la température** (si la carte a un capteur), puis **Dormir** ou **Réveiller** en dernier (endormi, le lapin éteint ses lumières). Pendant que le lapin joue quelque chose (une radio, un podcast…), **Arrêter** apparaît en tête : il fait comme un appui sur sa tête. Après une action, un message dit quoi regarder (« C'est parti : regardez le lapin danser. ») ; si le lapin dort, il dit de le réveiller d'abord, car le lapin ne fait rien pendant son sommeil. Tant que l'accueil au retour à la maison est éteint, un lien mène à son réglage. Puis l'**Horloge** (horaires, un par jour si besoin, carillon, sons, fuseau), la **Pièce** (voir [plus bas](#la-pièce)), la **Voix** (langue, volume du haut-parleur, **basses et aigus**, écoute des sons du lapin) et la **Lumière** : la couleur du **battement de cœur**, la LED du bas qui pulse quand le lapin est au repos (violet par défaut, comme le premier Nabaztag et pynab ; cyan, comme le fork f-laurens d'où vient nabz, bleu, vert, rose, blanc, ou une autre couleur), enfin les **Gestes** (voir [plus bas](#les-gestes)). |
 | Services | `/services/` | Ce que fait le lapin de lui-même, rangé par rubriques : **Maison** (accueil au retour à la maison, anniversaires), **Infos** (météo, qualité de l'air, podcasts, radios, livres), **Jeux et surprises** (tai chi, humeurs, Gourou, Quel est ce morceau ?, et les [applications](applications-tierces.md) livrées avec nabz : le Sudoku), **Messages** (messages vocaux, Telegram, Mastodon, [Garenne](garenne.md)). Une ligne par service : son nom, un résumé, son état (actif, arrêté, à vérifier) et, quand le service a un interrupteur marche/arrêt (Gourou, accueil au retour à la maison, Garenne, Quel est ce morceau ?), l'interrupteur lui-même, visible sans ouvrir la ligne ; un clic ailleurs ouvre la ligne sur ses réglages. |
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). Le webhook se règle tag par tag, dans la page Tags NFC ; les radios ont leur ligne dans la page Services. |
-| Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (la tension d'alimentation : OK, trop basse, ou le nombre de baisses de tension, en combien de temps, et depuis combien de temps date la dernière ; le compte repart à chaque redémarrage du lapin ou mise à jour ; tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation ; **Confier ce lapin…**, qui oublie les réseaux Wi-Fi puis l'éteint, voir [Confier le lapin à quelqu'un d'autre](wifi.md#confier-le-lapin-à-quelquun-dautre)). |
+| Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), l'**état** (nom, adresse, Wi-Fi, système, nabd), le **matériel** (capteur de température : Oui ou Non ; la tension d'alimentation : OK, trop basse, ou le nombre de baisses de tension, en combien de temps, et depuis combien de temps date la dernière ; le compte repart à chaque redémarrage du lapin ou mise à jour ; tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation ; **Confier ce lapin…**, qui oublie les réseaux Wi-Fi puis l'éteint, voir [Confier le lapin à quelqu'un d'autre](wifi.md#confier-le-lapin-à-quelquun-dautre)). |
 | Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas au repos (le battement de cœur, violet ou la couleur choisie page Lapin ; orange ou rouge : un problème de connexion), celle du nez pendant le réglage du Wi-Fi (rouge, orange, vert, voir [Wi-Fi](wifi.md)), et les liens vers la documentation et le dépôt. |
 | L'histoire du Nabaztag | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
 
@@ -214,6 +214,8 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
   [Dire une phrase](accueil.md#dire-une-phrase)).
 - **MQTT et Home Assistant** : voir [MQTT](mqtt.md).
 - **Basses et aigus** : voir ci-dessous.
+- **Pièce** : voir ci-dessous.
+- **Gestes** : voir ci-dessous.
 - **nabblockly** : voir ci-dessous.
 - **Applications tierces** : voir ci-dessous.
 
@@ -226,6 +228,85 @@ en cours, et reste après un redémarrage. La carte son du lapin n'a pas de rég
 c'est nabd-rs qui filtre le son, pour un coût très faible sur le Pi Zero. Monter les basses ou
 les aigus baisse d'abord tout le son d'autant (jusqu'à 6 dB), pour qu'il ne sature pas : montez
 le volume si besoin.
+
+### La pièce
+
+Page **Lapin**, rubrique **Pièce** (depuis la 1.12) : la température et l'humidité de la pièce,
+mesurées chaque minute par le capteur de la carte du lapin (un Si7020 ou un Si7021, sur les
+cartes qui en ont un). Un lapin dont la carte n'en a pas le dit en une ligne (« La carte de ce
+lapin n'a pas de capteur de température. »), sans rien d'autre ; le haut de la page n'a alors ni
+la mesure ni le bouton **Dire la température**.
+
+- **Maintenant** : la température (une décimale) et l'humidité (en %), puis le mot de l'air :
+  **Air sec**, **Air agréable** ou **Air humide**, selon les deux seuils des alertes (qu'elles
+  soient allumées ou non). Juste après le démarrage du lapin, la carte chauffe encore : la page
+  dit dans combien de minutes la mesure sera juste (45 minutes après le démarrage du Pi). Si le
+  capteur ne répond plus depuis 3 minutes : « Le capteur ne répond pas. Le lapin réessaie chaque
+  minute. »
+- **L'historique**, **24 heures** ou **7 jours** : la température en haut, l'humidité en bas, avec
+  les bandes « trop sec » et « trop humide » grisées ; heures du fuseau de l'Horloge. Une coupure
+  (lapin éteint) coupe la ligne. Sous le graphique, un résumé : « Sur 24 heures : de 18,9 à
+  21,2 °C, humidité de 52 à 66 %. » Une mesure par minute est gardée 8 jours ; la semaine montre
+  la moyenne de chaque quart d'heure. Rien n'est gardé pendant la mise en température, ni tant que
+  l'horloge du lapin n'a pas été réglée par le réseau. L'historique n'est pas dans la sauvegarde.
+- **Corriger la température** : le lapin chauffe un peu l'air autour de lui, la mesure de la
+  carte est donc corrigée d'origine (−7,7 °C, à environ 1 °C près). Pour être plus juste, tapez la
+  température que montre un thermomètre de la pièce (« 19,5 » ou « 19.5 »), le lapin allumé depuis
+  45 minutes au moins, et, s'il l'affiche, l'humidité, puis **Corriger**. Plus tôt, la page refuse
+  et dit dans combien de minutes réessayer. La correction vaut aussi pour l'historique.
+  « Correction : −7,7 °C (réglage d'origine) » ou « (réglée le 12 janvier) » dit où elle en est ;
+  **Revenir au réglage d'origine** l'efface, après une confirmation. Un chiffre trop loin de la
+  mesure du lapin (une faute de frappe, le plus souvent) est refusé, avec la température que le
+  lapin mesure. Chaque erreur s'affiche sous son champ.
+- **Prévenir si l'air est trop sec ou trop humide** (éteint au départ) : le lapin le dit à voix
+  haute (« L'air est trop sec. »), une fois par jour au plus, quand il est réveillé, si l'air est
+  au-delà du seuil depuis une demi-heure (une douche ne suffit pas). Seuils : **Trop sec en dessous
+  de** 30 % et **Trop humide au-dessus de** 70 % au départ, à 10 points d'écart au moins. La phrase
+  est une voix préparée par le serveur de messages : sans lui, la page dit que le lapin la
+  prépare, avec un lien **Régler** vers le serveur de messages, et il ne dit rien.
+
+**Dire la température** (en haut de la page, ou un geste) : le lapin dit la température au degré,
+avec les sons de la météo, puis le mot de l'air (« L'air est agréable. ») si sa voix est prête.
+L'unité est celle de la météo : °F partout si vous l'avez choisie pour la météo. `/etat` sur
+Telegram ajoute une ligne « Pièce : 20 °C, humidité 61 % ».
+
+Les services tiers lisent la mesure dans le paquet `gestalt` de nabd (voir
+[PROTOCOL.md](../PROTOCOL.md#le-capteur-de-la-pièce)). Les réglages sont dans la base (table
+`nabd_climate`), donc dans la sauvegarde ; un lapin simulé mesure toujours 30,0 °C et 35 % sur
+sa carte.
+
+### Les gestes
+
+Page **Lapin**, rubrique **Gestes** (depuis la 1.12) : penchez ou tapotez le lapin pour lui
+demander quelque chose, sans bouton ni voix. Six gestes, nommés pour la personne qui fait face au
+lapin : **Pencher vers votre gauche**, **Pencher vers votre droite**, **Pencher vers vous**,
+**Pencher loin de vous** (penché un peu, le temps de dire « un », puis redressé), **Tapoter une
+fois** et **Tapoter deux fois** (une petite tape sur sa tête ou son dos, le lapin immobile).
+
+Pour chacun, une liste : **Rien** (au départ, pour tous), **Dire l'heure**, **Dire la météo du
+jour**, **Dire la météo de demain**, **Dire la qualité de l'air**, **Lancer la radio (la première de
+la liste)**, **Jouer une humeur**, **Faire le tai chi**, **Dormir**, **Répondre comme le Gourou** ou
+**Dire la température de la pièce** : les actions des [commandes vocales](commandes-vocales.md), qui
+marchent de la même façon (un lieu pour la météo, une radio dans la liste…), et celle du bouton Dire
+la température (voir [La pièce](#la-pièce)). Le choix s'enregistre aussitôt. Deux gestes peuvent
+faire la même chose. Endormi par un geste, le lapin se réveille d'un appui sur sa tête.
+
+Le lapin obéit à un geste quand il est réveillé et ne fait rien d'autre, comme pour la voix : un
+geste fait pendant qu'il joue une radio, parle ou écoute ne fait rien, et n'est pas gardé pour plus
+tard. Après une action, il attend 5 secondes avant d'obéir au geste suivant : un double tapotement
+ne fait l'action qu'une fois.
+
+**Essayer** : tant que la page suit le lapin en direct, l'encadré Essayer dit le geste reconnu et ce
+que le lapin a fait (« Reconnu : Tapoter deux fois. Action : Jouer une humeur. »), ou qu'aucune
+action n'est choisie, ou que le lapin était occupé, avec l'heure du geste entre parenthèses. Quand
+le lapin dort, un encadré le dit à la place ; quand la page ne peut pas suivre le lapin (quatre
+pages le suivent déjà), elle le dit aussi : les gestes marchent quand même. Un lapin dont la carte
+n'a pas d'accéléromètre le dit, sans listes. Tant qu'aucun geste ne fait rien, le haut de la page
+dit que le lapin peut obéir aux gestes, avec un lien vers la rubrique.
+
+Les réglages sont dans la base (table `nabd_gesture`), donc dans la sauvegarde. C'est nabd-rs qui
+fait l'action (voir [PROTOCOL.md](../PROTOCOL.md#paquets-gesture_event)) ; un lapin simulé fait
+les gestes par `nabzctl sim gesture tap` (voir [nabzctl](nabzctl.md)).
 
 ## Accès avancé (SSH)
 

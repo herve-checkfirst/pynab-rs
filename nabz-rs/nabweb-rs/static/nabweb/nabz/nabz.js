@@ -1156,6 +1156,53 @@
   //   stream.
   // Only visibilitychange: browsers send it when the page is hidden (another tab, a locked
   // phone, and before pagehide when leaving) and shown again (back from the cache too).
+  // The trial of the Gestures section (index.html) rides on the same stream: nabd-rs sends the
+  // gestures to the connection that watches, /nabz/live hands them as events named "gesture".
+  // The sentence says the gesture (the label of its row) and what the rabbit did: the action of
+  // its list, nothing (none chosen), or nothing because it was not idle (nabd-rs acts while
+  // idle only), from the last state shown, or within GESTURE_REFRACTORY_MS of the last action
+  // (nabd-rs then does none). It stays until the next gesture: no time to read it in. The time
+  // of the gesture ends it: the same gesture again is a new sentence, read again by screen
+  // readers (a status region does not repeat a text unchanged). Asleep, or the rabbit not
+  // followed, a note takes the place of the trial.
+  var GESTURE_REFRACTORY_MS = 5000;
+  function setUpGestures() {
+    var section = document.getElementById('gestures');
+    var said = section && section.querySelector('[data-gestures-said]');
+    if (!said) return null;
+    var trial = section.querySelector('[data-gestures-trial]');
+    var asleepNote = section.querySelector('[data-gestures-asleep]');
+    var unfollowedNote = section.querySelector('[data-gestures-unfollowed]');
+    var last = null;
+    var followed = true;
+    var actedAt = -Infinity;
+    function show() {
+      var asleep = Boolean(last && last.asleep);
+      asleepNote.hidden = !asleep;
+      unfollowedNote.hidden = asleep || followed;
+      trial.hidden = asleep || !followed;
+    }
+    return {
+      state: function (state) { last = state; show(); },
+      followed: function (yes) { followed = yes; show(); },
+      gesture: function (gesture) {
+        var row = section.querySelector('[data-gesture="' + gesture + '"]');
+        var select = row && row.querySelector('select');
+        if (!select) return; /* the lists not loaded yet */
+        var now = performance.now();
+        var resting = last && last.idle && now - actedAt >= GESTURE_REFRACTORY_MS;
+        var key = !select.value ? 'nothing' : resting ? 'done' : 'busy';
+        if (key === 'done') actedAt = now;
+        var name = row.querySelector('label').textContent.trim();
+        var action = select.options[select.selectedIndex].text.trim();
+        var time = new Date().toLocaleTimeString(document.documentElement.lang || undefined);
+        setText(said, section.getAttribute('data-text-' + key)
+          .replace('%(gesture)s', function () { return name; })
+          .replace('%(action)s', function () { return action; }) + ' (' + time + ')');
+      }
+    };
+  }
+
   var WAIT_TIME = 5000;
   var RETRY_TIME = 1000;
   var RETRY_LONGEST = 30000;
@@ -1164,6 +1211,7 @@
     var panel = document.getElementById('rabbit-status');
     if (!panel) return;
     var lost = panel.querySelector('[data-connection-lost]');
+    var gestures = setUpGestures();
     var stream = null;
     // States received on the stream open now, and on any since the page was loaded.
     var streaming = false;
@@ -1193,6 +1241,7 @@
       if (!answered && !streaming && !document.hidden) waitTimer = setTimeout(refresh, WAIT_TIME);
     }
     function openStream() {
+      if (!window.EventSource && gestures) gestures.followed(false);
       if (document.hidden || stream || !window.EventSource) return;
       clearTimeout(retryTimer);
       var current = new EventSource('/nabz/live');
@@ -1213,7 +1262,17 @@
         if (lost) lost.hidden = true;
         shownStates += 1;
         showRabbitState(panel, state, true);
+        if (gestures) {
+          gestures.followed(true);
+          gestures.state(state);
+        }
       };
+      current.addEventListener('gesture', function (event) {
+        if (stream !== current || !gestures) return;
+        try {
+          gestures.gesture(JSON.parse(event.data).gesture);
+        } catch (error) { /* not a gesture: nothing said */ }
+      });
       current.onerror = function () {
         if (stream !== current) return;
         var lived = streaming && performance.now() - streamingSince >= STEADY_TIME;
@@ -1233,6 +1292,7 @@
         } else if (spareTry && answered) {
           spareTry = false;
         } else {
+          if (gestures) gestures.followed(false);
           return; /* refused from the start: not followed */
         }
         retryTimer = setTimeout(openStream, retryDelay);
@@ -1244,6 +1304,7 @@
       if (streaming) return;
       shownStates += 1;
       showRabbitState(panel, state, false, !!lost && !lost.hidden);
+      if (gestures) gestures.state(state);
       if (state.known && !answered) {
         answered = true;
         openStream();

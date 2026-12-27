@@ -26,7 +26,7 @@ use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -38,6 +38,7 @@ use symphonia::core::io::{MediaSource, ReadOnlySource};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use super::lock;
 use crate::tone::{Filter, ToneSetting};
 
 /// The sound card of the TagTagTag (wm8960); aplay converts rate and
@@ -121,10 +122,6 @@ impl Programs {
             simulated: true,
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct Playback {

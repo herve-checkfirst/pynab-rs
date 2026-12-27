@@ -1,11 +1,12 @@
 {#- The Rabbit page: the state of the rabbit and quick actions, its clock (the card of
-    nabclockd), its voice (language, volume, sounds). #}
+    nabclockd), the room (the card of the temperature sensor), its voice (language, volume,
+    sounds), its lights and its gestures. #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("Rabbit") }}{% endblock %}
 {% block content %}
   <div class="page-head">
     <h1>{{ page.lang.t("Rabbit") }}</h1>
-    <p class="note">{{ page.lang.t("What it does right now, its hours and its voice.") }}</p>
+    <p class="note">{{ page.lang.t("What it does right now, its hours, the room it is in, its voice and the gestures it obeys.") }}</p>
   </div>
 
   <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}" style="--heartbeat: {{ heartbeat }}">
@@ -20,6 +21,7 @@
         <div><dt>{{ page.lang.t("Wake up") }}</dt><dd>{{ wakeup }}</dd></div>
         <div><dt>{{ page.lang.t("Bedtime") }}</dt><dd>{{ bedtime }}</dd></div>
         <div><dt>{{ page.lang.t("Volume") }}</dt><dd data-volume-shown>…</dd></div>
+        {% if let Some(room) = room %}<div><dt>{{ page.lang.t("Room") }}</dt><dd>{{ room }}</dd></div>{% endif %}
         {% if let Some(names) = at_home %}<div><dt>{{ page.lang.t("At home") }}</dt><dd>{{ names }}</dd></div>{% endif %}
       </dl>
       {#- Asleep, the server refuses the actions (app::refused_asleep): the toast then says to
@@ -31,18 +33,30 @@
         <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Here we go: watch the rabbit dance.") }}">{{ page.lang.t("Tai chi") }}</button>
         <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Here we go: listen to the rabbit.") }}">{{ page.lang.t("Play a mood") }}</button>
         <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("The rabbit tells the weather: watch and listen.") }}">{{ page.lang.t("Tell the weather") }}</button>
+        {% if room.is_some() %}<button class="btn" type="button" data-put="/nabd/climate" data-done="{{ page.lang.t("The rabbit tells the temperature of the room: listen.") }}">{{ page.lang.t("Tell the temperature") }}</button>{% endif %}
         <a class="btn" href="/services/#nabmessagesd">{{ page.lang.t("Have a message said") }}</a>
         <button class="btn" type="button" data-sleep="{{ !state.asleep }}"
                 data-sleep-label="{{ page.lang.t("Go to sleep") }}" data-wake-label="{{ page.lang.pt("action", "Wake up") }}"
                 data-asleep-done="{{ page.lang.t("The rabbit is asleep: its lights are off. Press Wake up to wake it up.") }}"{% if !state.known %} hidden{% endif %}>{% if state.asleep %}{{ page.lang.pt("action", "Wake up") }}{% else %}{{ page.lang.t("Go to sleep") }}{% endif %}</button>
       </div>
       {% if at_home.is_none() %}<p class="note">{{ page.lang.t("The rabbit can greet you when you come home.") }} <a href="/services/#nabpresenced">{{ page.lang.t("Set up") }}</a></p>{% endif %}
+      {% if accelerometer && no_gesture %}<p class="note">{{ page.lang.t("The rabbit can also obey when you tilt or tap it.") }} <a href="#gestures">{{ page.lang.t("Set up") }}</a></p>{% endif %}
     </div>
   </div>
 
   <section class="section" id="{{ clock.id }}" data-card="{{ clock.url }}" data-pending>
     <h2>{{ clock.title }}</h2>
     <p class="note intro">{{ page.lang.t("Loading…") }}</p>
+  </section>
+
+  {#- The room: the temperature and the humidity measured by the board (nabd-rs), their history,
+      the correction and the alerts: a card (pages/climate.rs), which says so when the board
+      has no sensor. #}
+  <section class="section" id="climate">
+    <h2>{{ page.lang.t("Room") }}</h2>
+    <div data-card="/nabd/climate" data-pending>
+      <p class="note intro">{{ page.lang.t("Loading…") }}</p>
+    </div>
   </section>
 
   <section class="section" id="voice">
@@ -138,5 +152,31 @@
         <button type="submit" class="btn primary">{{ page.lang.t("Save") }}</button>
       </div>
     </form>
+  </section>
+
+  {#- The gestures of the accelerometer (nabd-rs): what each one does, none at first. The lists
+      are a card (pages/gestures.rs). The trial: nabz.js writes there the gesture that the live
+      drawing (/nabz/live) brings, with what the rabbit did (the list, and the last state of
+      the rabbit); asleep, or the rabbit not followed, a note says why nothing shows. #}
+  <section class="section" id="gestures"
+           data-text-done="{{ page.lang.t("Recognised: %(gesture)s. Action: %(action)s.") }}"
+           data-text-nothing="{{ page.lang.t("Recognised: %(gesture)s. Nothing is chosen for this gesture.") }}"
+           data-text-busy="{{ page.lang.t("Recognised: %(gesture)s. The rabbit was busy: it did nothing. Try again once it has finished.") }}">
+    <h2>{{ page.lang.t("Gestures") }}</h2>
+    {% if accelerometer %}
+    <p class="note intro">{{ page.lang.t("Tilt or tap the rabbit to ask it something, without the button or your voice. Choose what each gesture does: at first, none does anything.") }}</p>
+    <p class="note">{{ page.lang.t("The rabbit facing you, tilt it a little, for a second, then stand it up again. It obeys a gesture when it is awake and doing nothing else, as for voice commands.") }}</p>
+    <div class="alert info" data-gestures-trial{% if state.asleep %} hidden{% endif %}>
+      <p class="label">{{ page.lang.t("Try it") }}</p>
+      <p role="status" data-gestures-said>{{ page.lang.t("Make a gesture to the rabbit: the one it recognised shows here.") }}</p>
+    </div>
+    <p class="alert warn" role="status" data-gestures-asleep{% if !state.asleep %} hidden{% endif %}>{{ page.lang.t("The rabbit is asleep: it does not answer gestures. To wake it up, press its head, or Wake up above.") }}</p>
+    <p class="alert" role="status" data-gestures-unfollowed hidden>{{ page.lang.t("This page cannot follow the rabbit right now: the gestures work, but do not show here.") }}</p>
+    <div data-card="/nabd/gestures" data-pending>
+      <p class="note intro">{{ page.lang.t("Loading…") }}</p>
+    </div>
+    {% else %}
+    <p class="alert warn">{{ page.lang.t("This rabbit does not recognise gestures: its board has no accelerometer, the part that feels it tilt.") }}</p>
+    {% endif %}
   </section>
 {% endblock %}

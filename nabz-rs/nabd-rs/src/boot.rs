@@ -57,8 +57,7 @@ const CONFIG_TEMPORARY: &str = "config.txt.nabz-tmp";
 const REBOOT: &str = "/sbin/reboot";
 /// Devices of the two NFC/RFID drivers: one of them loaded and found its reader.
 const READER_DEVICES: [&str; 2] = [nfc::DEVICE, nfc::RFID_DEVICE];
-/// I2C bus of the reader and its address (both readers).
-const I2C_BUS: &str = "/dev/i2c-1";
+/// The address of the reader on the I2C bus (both readers).
 const I2C_ADDRESS: u16 = 0x50;
 /// Register of the ST25R3916 holding its identity.
 const ST25R391X_IDENTITY_REGISTER: u8 = 0x7F;
@@ -337,7 +336,7 @@ fn system_led(trigger: &str) -> Result<()> {
 /// None if the bus or the device does not answer.
 fn read_register(register: u8) -> Option<u8> {
     use i2cdev::core::I2CDevice;
-    let mut device = i2cdev::linux::LinuxI2CDevice::new(I2C_BUS, I2C_ADDRESS).ok()?;
+    let mut device = i2cdev::linux::LinuxI2CDevice::new(crate::hw::I2C_BUS, I2C_ADDRESS).ok()?;
     device.smbus_read_byte_data(register).ok()
 }
 

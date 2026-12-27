@@ -42,7 +42,7 @@ fn write(path: &Path, text: &str) -> Result<()> {
 impl Rabbit {
     /// A rabbit, its backup, then changes.
     fn new() -> Result<Rabbit> {
-        let folder = tempfile::tempdir()?;
+        let folder = nabzctl::system::test_folder()?;
         let root = folder.path();
         write(&root.join("bases/pynab/contenu"), DUMP)?;
         write(&root.join("opt/nabz/VERSION"), "1.0.0\n")?;

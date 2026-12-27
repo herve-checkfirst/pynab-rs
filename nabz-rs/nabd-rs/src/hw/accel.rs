@@ -20,7 +20,7 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -28,9 +28,9 @@ use i2cdev::core::I2CDevice;
 use i2cdev::linux::LinuxI2CDevice;
 use tokio::sync::mpsc::UnboundedSender;
 
-/// The bus of the board.
-const BUS: &str = "/dev/i2c-1";
-/// SDO high (the rabbit of the measures), then low.
+use super::{STACK, lock};
+
+/// The addresses of the chip on the bus: SDO high (the rabbit of the measures), then low.
 const ADDRESSES: [u16; 2] = [0x19, 0x18];
 const WHO_AM_I: u8 = 0x0F;
 /// What WHO_AM_I answers on a LIS3DH.
@@ -64,8 +64,6 @@ const READ_EVERY: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_secs(1);
 /// A bus error stops the reading for this long.
 const RETRY: Duration = Duration::from_secs(60);
-/// The stack of the thread: a few small buffers, no recursion.
-const STACK: usize = 64 * 1024;
 
 /// What the rabbit was made to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -605,10 +603,6 @@ impl Shared {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// The accelerometer; cheap to clone.
 #[derive(Clone)]
 pub enum Accel {
@@ -625,7 +619,7 @@ impl Accel {
     /// Looks for the chip and, if found, watches it on a thread that sends
     /// the gestures.
     pub fn start(gestures: UnboundedSender<Gesture>) -> Accel {
-        let Some(chip) = Lis3dh::find(Path::new(BUS)) else {
+        let Some(chip) = Lis3dh::find(Path::new(super::I2C_BUS)) else {
             tracing::info!("no accelerometer: no gestures");
             return Accel::None;
         };
@@ -1009,6 +1003,11 @@ mod tests {
         for gesture in Gesture::SENT {
             assert_eq!(Gesture::parse(gesture.name()), Some(gesture));
         }
+        // The same names, in the same order, as those the Rabbit page sets.
+        assert_eq!(
+            Gesture::SENT.map(Gesture::name),
+            nabclient::gestures::GESTURES
+        );
         assert!(!Gesture::SENT.contains(&UpsideDown));
         assert_eq!(Gesture::parse(UpsideDown.name()), None);
         assert_eq!(Gesture::parse("shake"), None);

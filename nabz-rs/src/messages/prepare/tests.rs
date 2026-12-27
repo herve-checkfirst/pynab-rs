@@ -664,7 +664,7 @@ async fn voices_wanted_from_the_three_sources_postgres() -> anyhow::Result<()> {
     fill_tables(&db).await?;
     let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
     let zone = TimeZone::get("Europe/Paris")?;
-    let voices = wanted(&db, now, &zone).await?;
+    let voices = wanted(&db, now, &zone, false).await?;
     let summary: Vec<(&str, Tone, bool)> = voices
         .iter()
         .map(|voice| (voice.text.as_str(), voice.tone, voice.said))
@@ -696,11 +696,11 @@ async fn no_phrase_voices_with_the_welcome_off_postgres() -> anyhow::Result<()> 
     let zone = TimeZone::get("Europe/Paris")?;
     let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
     let phrases = |voices: &[Voice]| voices.iter().filter(|voice| voice.due == ANY_TIME).count();
-    let on = wanted(&db, now, &zone).await?;
+    let on = wanted(&db, now, &zone, false).await?;
     assert!(phrases(&on) > 0);
     db.batch_execute("UPDATE nabpresenced_config SET enabled = false")
         .await?;
-    let off = wanted(&db, now, &zone).await?;
+    let off = wanted(&db, now, &zone, false).await?;
     assert_eq!(phrases(&off), 0);
     assert_eq!(off.len(), on.len() - phrases(&on));
     Ok(())
@@ -719,10 +719,39 @@ async fn cleaning_ignores_the_clock_postgres() -> anyhow::Result<()> {
         keys.sort();
         keys
     };
-    let right = keys(wanted(&db, "2026-12-12T10:00:00Z".parse()?, &zone).await?);
-    let unset = keys(wanted(&db, Timestamp::UNIX_EPOCH, &zone).await?);
+    let right = keys(wanted(&db, "2026-12-12T10:00:00Z".parse()?, &zone, false).await?);
+    let unset = keys(wanted(&db, Timestamp::UNIX_EPOCH, &zone, false).await?);
     assert_eq!(right, unset);
     assert_eq!(right.len(), 8);
+    Ok(())
+}
+
+/// The five phrases of the room, in the language of the rabbit, if its
+/// board has a sensor, without a row in the history (a backup restored has
+/// none); none without a sensor.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn room_phrases_with_a_sensor_postgres() -> anyhow::Result<()> {
+    let db = crate::testdb::scratch_database("nabz_voix_piece").await?;
+    let zone = TimeZone::get("Europe/Paris")?;
+    let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
+    let texts = |voices: Vec<Voice>| -> Vec<String> {
+        voices.into_iter().map(|voice| voice.text).collect()
+    };
+    assert_eq!(
+        texts(wanted(&db, now, &zone, false).await?),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        texts(wanted(&db, now, &zone, true).await?),
+        nabclient::climate::phrases(true)
+    );
+    db.batch_execute("UPDATE nabd_config SET locale = 'en_US'")
+        .await?;
+    assert_eq!(
+        texts(wanted(&db, now, &zone, true).await?),
+        nabclient::climate::phrases(false)
+    );
     Ok(())
 }
 
@@ -737,13 +766,13 @@ async fn deleted_phone_voices_removed_postgres() -> anyhow::Result<()> {
     let zone = TimeZone::get("Europe/Paris")?;
     let now = Timestamp::now();
     let folder = tempfile::tempdir()?;
-    for voice in wanted(&db, now, &zone).await? {
+    for voice in wanted(&db, now, &zone, false).await? {
         touch(&voice.path(folder.path()));
     }
     assert_eq!(files(folder.path()).len(), 8);
     db.execute("DELETE FROM nabpresenced_phone WHERE name = 'Léa'", &[])
         .await?;
-    let voices = wanted(&db, now, &zone).await?;
+    let voices = wanted(&db, now, &zone, false).await?;
     remove_unused(folder.path(), &voices);
     assert_eq!(files(folder.path()).len(), 4);
     assert!(

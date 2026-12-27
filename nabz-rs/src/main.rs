@@ -15,6 +15,7 @@
 mod actions;
 mod birthdays;
 mod choreographies;
+mod climate;
 mod commands;
 mod db;
 mod http;
@@ -89,6 +90,7 @@ const SUBSCRIPTIONS: &[&str] = &[
     "asr/nabradio",
     "asr/nabairqualityd",
     "asr/nabweatherd",
+    climate::SUBSCRIPTION,
 ];
 
 /// What every service may need; each start gets its own copies.
@@ -251,6 +253,7 @@ fn start_services(
     start("air quality", |s| {
         Box::pin(async move { info::run(AirQuality::new()?, s.db, s.nabd, s.reload).await })
     });
+    start("room", |s| Box::pin(climate::run(s.db, s.nabd, s.state)));
     start("weather", |s| {
         Box::pin(async move { info::run(Weather::new()?, s.db, s.nabd, s.reload).await })
     });
@@ -425,7 +428,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 21);
+        assert_eq!(services.len(), 22);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

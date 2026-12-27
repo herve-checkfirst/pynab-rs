@@ -393,7 +393,7 @@ mod tests {
     /// never an error.
     #[test]
     fn parcours_sans_suivre_les_liens() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let folder = root.path().join("etat");
         std::fs::create_dir_all(folder.join("sous/dossier"))?;
         std::fs::write(folder.join("tags.json"), "{}")?;
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn profondeur_bornee() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let mut deep = root.path().join("etat");
         for level in 0..=MAX_DEPTH {
             deep.push(format!("n{level}"));
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn dossiers_parents() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let system = System::dry_run(root.path());
         let top = root.path().join("donnees");
         create_folder(&top, 0o755)?;
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn echange_et_retour() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let target = root.path().join("etat");
         std::fs::create_dir(&target)?;
         std::fs::write(target.join("a"), "ancien")?;
@@ -507,7 +507,7 @@ mod tests {
     /// presence of the target alone.
     #[test]
     fn reprise_apres_coupure() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let swap = Swap::new(root.path().join("etat"));
         let content = |path: &Path| std::fs::read_to_string(path.join("f")).ok();
         let make = |path: &Path, text: &str| -> Result<()> {
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn restes_retires() -> Result<()> {
-        let root = tempfile::tempdir()?;
+        let root = crate::system::test_folder()?;
         let system = System::dry_run(root.path());
         std::fs::create_dir(root.path().join(".nabzctl-abc"))?;
         std::fs::write(root.path().join(".nabzctl-def.partial"), "x")?;

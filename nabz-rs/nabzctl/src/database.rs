@@ -113,8 +113,8 @@ fn errors_of(child: &mut Child) -> std::thread::JoinHandle<String> {
 }
 
 /// `pg_dump` of the database of nabz into `output`: plain SQL, without
-/// owners nor privileges, and without the comings and goings of Welcome home
-/// ([`without_presence`]); run as [`DATABASE_ACCOUNT`], connected
+/// owners nor privileges, without the comings and goings of Welcome home
+/// ([`without_presence`]), and without the rows of [`NOT_KEPT`]; run as [`DATABASE_ACCOUNT`], connected
 /// as the owner of the database. `interrupted` set meanwhile (a signal,
 /// [`system::catch_signals`]): pg_dump is stopped ([`stop`]), and the dump
 /// fails.
@@ -124,6 +124,7 @@ pub fn dump(system: &System, output: std::fs::File, interrupted: &AtomicBool) ->
     connecting_as_owner(&mut command, DATABASE);
     let mut child = command
         .args(["--no-owner", "--no-privileges"])
+        .arg(format!("--exclude-table-data={NOT_KEPT}"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -191,6 +192,11 @@ fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// The table whose rows a backup does not keep (its schema stays): the
+/// history of the room (nabz 1.12), a measure a minute for 8 days, which
+/// would double the archive and is worth nothing restored.
+pub const NOT_KEPT: &str = "public.nabd_climate_reading";
 
 /// The table of the phones of Welcome home, as pg_dump copies it.
 const PRESENCE_COPY: &[u8] = b"COPY public.nabpresenced_phone (";

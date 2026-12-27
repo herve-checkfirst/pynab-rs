@@ -15,10 +15,15 @@
 //!   connection, or the standard input and output of `ssh -W`), for the
 //!   tools that show what nabd answers (nabzctl), and [`script`]: a file of
 //!   packets played to nabd;
-//! - [`request`]: one question on a connection of its own (`gestalt`), and
-//!   [`supply::Supply`]: the supply voltage in its answer.
+//! - [`request`]: one question on a connection of its own, [`gestalt`]
+//!   the most asked, and [`supply::Supply`]: the supply voltage in its
+//!   answer;
+//! - [`gestures`]: the gestures of the accelerometer and their actions;
+//! - [`climate`]: the temperature and the humidity of the room, in it too.
 
+pub mod climate;
 pub mod colours;
+pub mod gestures;
 pub mod supply;
 
 use std::time::Duration;
@@ -403,6 +408,39 @@ pub async fn request(address: &str, packet: &Value, timeout: Duration) -> Result
         .await
 }
 
+/// The packet of nabd that says `audio` (resources of sounds), by
+/// `expiration` at the latest (an RFC 3339 instant).
+pub fn command(audio: Vec<String>, expiration: &str) -> Value {
+    json!({
+        "type": "command",
+        "sequence": [{"audio": audio}],
+        "expiration": expiration,
+    })
+}
+
+/// How long the system runs (`/proc/uptime`), if it can be read: the
+/// warm-up of the board of the room counts from it
+/// ([`climate::WARMUP_S`]), the System page shows it.
+pub fn system_uptime() -> Option<Duration> {
+    parse_uptime(&std::fs::read_to_string("/proc/uptime").ok()?)
+}
+
+fn parse_uptime(text: &str) -> Option<Duration> {
+    let seconds: f64 = text.split_whitespace().next()?.parse().ok()?;
+    Duration::try_from_secs_f64(seconds).ok()
+}
+
+/// nabd answers `gestalt` within this.
+pub const GESTALT_WAIT: Duration = Duration::from_secs(2);
+
+/// What nabd at `address` knows of the rabbit (`gestalt`: its state, its
+/// hardware, [`supply`], [`climate`]…), on a connection of its own,
+/// [`GESTALT_WAIT`] at most.
+pub async fn gestalt(address: &str) -> Result<Value> {
+    let packet = json!({"type": "gestalt", "request_id": "gestalt"});
+    request(address, &packet, GESTALT_WAIT).await
+}
+
 /// Next event for a service; `None` when the reader is gone. A service too
 /// slow to read loses the oldest events (logged), never blocks the others.
 pub async fn next_event(events: &mut broadcast::Receiver<Event>) -> Option<Event> {
@@ -543,6 +581,16 @@ impl Connector {
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn uptime_of_the_system() {
+        assert_eq!(
+            parse_uptime("604800.52 2210011.40\n"),
+            Some(Duration::from_secs_f64(604800.52))
+        );
+        assert_eq!(parse_uptime(""), None);
+        assert_eq!(parse_uptime("-3 1"), None);
+    }
 
     #[test]
     fn events() {

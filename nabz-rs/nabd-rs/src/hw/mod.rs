@@ -1,9 +1,11 @@
-//! The rabbit's hardware: LEDs, ears, button, sound (and the tag reader,
-//! in crate::nfc), opened together by [`Hardware::open`], or simulated by
-//! [`Hardware::simulated`] on a machine without the card (Docker, qemu).
+//! The rabbit's hardware: LEDs, ears, button, sound, accelerometer, sensor
+//! of the room (and the tag reader, in crate::nfc), opened together by
+//! [`Hardware::open`], or simulated by [`Hardware::simulated`] on a machine
+//! without the card (Docker, qemu).
 
 pub mod accel;
 pub mod button;
+pub mod climate;
 pub mod ears;
 pub mod leds;
 pub mod sound;
@@ -11,7 +13,7 @@ pub mod supply;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -20,6 +22,19 @@ use ears::Ears;
 use leds::Leds;
 use sound::Sound;
 use supply::SupplyWatch;
+
+/// The I2C bus of the board: the accelerometer, the sensor of the room, the
+/// NFC reader.
+pub const I2C_BUS: &str = "/dev/i2c-1";
+/// The stack of the threads of the I2C chips: a few small buffers, no
+/// recursion.
+pub const STACK: usize = 64 * 1024;
+
+/// `mutex` locked, even poisoned (a thread panicked holding it): what it
+/// guards stays usable, the devices go on.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Everything the performances use; cheap to clone.
 #[derive(Clone)]
@@ -44,6 +59,8 @@ pub struct Hardware {
     pub button: Option<Arc<AtomicBool>>,
     /// The accelerometer: [`accel::Accel::None`] without one.
     pub accel: accel::Accel,
+    /// The temperature and humidity sensor: none on the recent boards.
+    pub climate: climate::ClimateSensor,
 }
 
 /// The programs that halt and reboot the system (`shutdown` packet).
@@ -240,6 +257,7 @@ impl Opened {
             supply,
             button: None,
             accel: accel::Accel::None,
+            climate: climate::ClimateSensor::none(),
         };
         Opened {
             hw,
@@ -295,6 +313,7 @@ impl Hardware {
             ..opened
         };
         opened.hw.accel = accel::Accel::start(gestured);
+        opened.hw.climate = climate::ClimateSensor::start();
         opened
     }
 
@@ -303,9 +322,10 @@ impl Hardware {
     /// microphone whose devices do nothing yet (no LED strip), except the
     /// ears, which are a model, the button, which the `sim` packet presses,
     /// the tag reader, on whose nose the `sim` packet puts tags, the
-    /// accelerometer, whose gestures the `sim` packet makes, and the
-    /// sound, decoded and played silently at its pace; it never halts or
-    /// reboots the machine and watches no supply.
+    /// accelerometer, whose gestures the `sim` packet makes, the sensor of
+    /// the room, which always reads the same, and the sound, decoded and
+    /// played silently at its pace; it never halts or reboots the machine
+    /// and watches no supply.
     pub fn simulated() -> Opened {
         let mut opened = Opened::new(
             Leds::start(leds::NoDriver),
@@ -334,6 +354,7 @@ impl Hardware {
         let (gestured, gestures) = unbounded_channel();
         opened.hw.accel = accel::Accel::Simulated(gestured);
         opened.gestures = gestures;
+        opened.hw.climate = climate::ClimateSensor::simulated();
         opened
     }
 
@@ -354,6 +375,7 @@ impl Hardware {
             supply: SupplyWatch::none(),
             button: None,
             accel: accel::Accel::None,
+            climate: climate::ClimateSensor::none(),
         }
     }
 

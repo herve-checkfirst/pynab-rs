@@ -56,6 +56,9 @@ pub enum Release {
     /// The releases could not be read: the message of nabz-upgrade, or
     /// None if it said nothing (the page shows a translated message).
     Unknown(Option<String>),
+    /// nabz-upgrade could not be started (missing, not executable): the
+    /// detail goes to the log, the page says it plainly ([`TOOL_MISSING`]).
+    ToolMissing,
 }
 
 impl Release {
@@ -98,7 +101,7 @@ impl Checked {
     fn fresh(&self) -> bool {
         let keep = match self.release {
             Release::Known { .. } => KEEP_OK,
-            Release::Unknown(_) => KEEP_ERROR,
+            Release::Unknown(_) | Release::ToolMissing => KEEP_ERROR,
         };
         self.at.elapsed() < keep
     }
@@ -127,7 +130,13 @@ async fn release(app: &App, force: bool) -> (Release, Duration) {
             &String::from_utf8_lossy(&output.stdout),
             &String::from_utf8_lossy(&output.stderr),
         ),
-        Err(error) => Release::Unknown(Some(format!("{error:#}"))),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "release check: nabz-upgrade not started"
+            );
+            Release::ToolMissing
+        }
     };
     *cache = Some(Checked {
         release: release.clone(),
@@ -231,6 +240,8 @@ const FAILED: &str = "The upgrade to version %(version)s could not be done: the 
 const BACK_PENDING: &str = "The upgrade to version %(version)s could not be done, and going back to version %(back)s is not finished: it will be done by itself at the next start of the rabbit.";
 /// Said when the upgrade stopped before the checks (steps 1 and 2: the
 /// releases read, the download), with no failure written.
+/// The page and the badge when nabz-upgrade cannot be started.
+pub const TOOL_MISSING: &str = "The rabbit cannot check the published versions: its upgrade tool is missing. Reinstalling nabz repairs it.";
 const NO_INTERNET: &str = "The rabbit could not reach the Internet: check that the router is on and connected, then try again.";
 /// Said while DietPi installs itself.
 const INSTALLING: &str = "Upgrades are possible once the rabbit has finished its installation.";
@@ -335,6 +346,9 @@ pub async fn status(State(app): State<Arc<App>>) -> Response {
             "failed": failed,
         }),
         Release::Unknown(message) => json!({"status": "error", "message": message}),
+        Release::ToolMissing => {
+            json!({"status": "error", "message": page_lang(&app).await.t(TOOL_MISSING)})
+        }
     };
     axum::Json(body).into_response()
 }
@@ -1045,6 +1059,17 @@ mod tests {
             settings.old_upgrade_log = directory.join("old-upgrade.log");
             settings.sudo = vec![directory.join("fake-sudo").to_string_lossy().into_owned()];
         }
+    }
+
+    /// nabz-upgrade missing (a broken install, the Docker environment):
+    /// not its raw error on the page, but a plain sentence.
+    #[tokio::test]
+    async fn outil_absent() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let test = TestApp::new(adjust(directory.path()))?;
+        assert_eq!(release(&test.app, true).await.0, Release::ToolMissing);
+        assert_ne!(Lang::of_locale("fr_FR").t(TOOL_MISSING), TOOL_MISSING);
+        Ok(())
     }
 
     /// The log is read where the last upgrade wrote it: the old place

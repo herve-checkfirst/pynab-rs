@@ -1,5 +1,5 @@
 //! What the rabbit can be asked to do from outside (Telegram, Nostr, MQTT,
-//! the NFC tags): the packets for nabd and the settings they change, in one
+//! the NFC tags, the gestures): the packets for nabd and the settings they change, in one
 //! place, so that every channel does the same thing (pynab #453).
 
 use serde_json::{Value, json};
@@ -198,6 +198,37 @@ pub async fn say_weather(db: &Client, nabd: &Nabd) -> Result<(), WeatherRefusal>
         nabd.inject(request);
     }
     Ok(())
+}
+
+/// The room said by the rabbit: its temperature, then the word of the air
+/// if its voice is ready; the sound of a refusal without a sensor or a
+/// measure (the action `climate` of a gesture; the button of the Rabbit
+/// page in nabweb-rs builds the same packet, `nabclient::climate::
+/// announcement`). The board corrected by the database (the default
+/// settings if it cannot be read).
+pub async fn say_climate(db: &Client, nabd: &Nabd) {
+    use crate::climate;
+    let expiration = crate::services::expires_in(nabclient::climate::SAID_WITHIN_MINUTES);
+    let measured = climate::ask(crate::nabd::ADDRESS).await;
+    let packet = match measured.reading() {
+        Some(reading) => {
+            let settings = climate::settings(db).await.unwrap_or_else(|error| {
+                tracing::warn!(%error, "room: reading nabd_climate");
+                climate::Settings::default()
+            });
+            climate::announcement(
+                reading.board,
+                &settings,
+                climate::speech(db).await,
+                &climate::voices(),
+                &expiration,
+            )
+        }
+        None => abort_packet(&expiration),
+    };
+    if let Err(error) = nabd.send(&packet).await {
+        tracing::warn!(error = format!("{error:#}"), "room not said");
+    }
 }
 
 #[cfg(test)]

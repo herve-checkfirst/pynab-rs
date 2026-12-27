@@ -169,6 +169,18 @@ pub fn resource(text: &str, tone: Tone) -> String {
     format!("{RESOURCE_DIR}/{}", file_name(&key(text, tone)))
 }
 
+/// Every voice of `texts` is prepared in `folder`.
+pub fn all_ready(folder: &Path, texts: &[&str], tone: Tone) -> bool {
+    texts.iter().all(|text| path(folder, text, tone).exists())
+}
+
+/// The [`resource`] of the voice of `text`, if it is prepared in `folder`.
+pub fn ready(folder: &Path, text: &str, tone: Tone) -> Option<String> {
+    path(folder, text, tone)
+        .exists()
+        .then(|| resource(text, tone))
+}
+
 /// `template` with the name in place of every [`PLACEHOLDER`].
 pub fn fill(template: &str, name: &str) -> String {
     template.replace(PLACEHOLDER, name)

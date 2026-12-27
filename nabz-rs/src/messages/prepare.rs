@@ -1,6 +1,6 @@
 //! The voices prepared in advance (service "voices prepared"): the wishes
 //! of the birthdays, the scheduled messages, the phrases of the welcome by
-//! phone. Each is a (text, tone) said by the message server for this rabbit
+//! phone, the phrases of the room (nabz 1.12). Each is a (text, tone) said by the message server for this rabbit
 //! only (an announcement), downloaded once into
 //! [`nabvoices::VOICES_DIR`] under its name ([`nabvoices::key`]): ready
 //! when its file is there, at the moment it is needed, without the network.
@@ -121,9 +121,15 @@ impl Voice {
 /// when they are said; said ones kept until the service of the scheduled
 /// messages removes them, the day after), the phrases of the phones whose
 /// welcome says one (theirs and those for everyone, with their name; at any
-/// time). `now` and `zone` order them only: the same voices whatever the
-/// clock says.
-pub async fn wanted(db: &Client, now: Timestamp, zone: &TimeZone) -> Result<Vec<Voice>> {
+/// time), and the five phrases of the room in the language of the rabbit
+/// if its board has a `sensor` ([`room_phrases`]; at any time). `now` and
+/// `zone` order them only: the same voices whatever the clock says.
+pub async fn wanted(
+    db: &Client,
+    now: Timestamp,
+    zone: &TimeZone,
+    sensor: bool,
+) -> Result<Vec<Voice>> {
     let mut voices = Vec::new();
     let today = now.to_zoned(zone.clone()).date();
     for wish in read_wishes(db).await? {
@@ -152,7 +158,21 @@ pub async fn wanted(db: &Client, now: Timestamp, zone: &TimeZone) -> Result<Vec<
             false,
         ));
     }
+    for phrase in room_phrases(db, sensor).await? {
+        voices.push(Voice::new(phrase.to_owned(), Tone::Normal, ANY_TIME, false));
+    }
     Ok(merge(voices))
+}
+
+/// The phrases of the room (the word of the air, the alerts), in the
+/// language of the rabbit, if its board has a `sensor`: none for the recent
+/// boards, without one. Not the history of the room: a backup restored has
+/// none, its voices would be cleaned away.
+async fn room_phrases(db: &Client, sensor: bool) -> Result<Vec<&'static str>> {
+    if !sensor {
+        return Ok(Vec::new());
+    }
+    Ok(nabclient::climate::phrases(crate::db::french(db).await?).to_vec())
 }
 
 /// The voices sorted by due (stable: the order of the tables for the same
@@ -397,10 +417,23 @@ pub async fn run(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Result<()>
     let mut preparer = Preparer::default();
     let mut rings = doorbell::rings();
     loop {
-        let voices = match wanted(&db, Timestamp::now(), &crate::services::rabbit_zone()).await {
+        let read = async {
+            let sensor = crate::climate::has_sensor(crate::nabd::ADDRESS).await?;
+            wanted(
+                &db,
+                Timestamp::now(),
+                &crate::services::rabbit_zone(),
+                sensor,
+            )
+            .await
+        };
+        let voices = match read.await {
             Ok(voices) => voices,
             Err(error) => {
-                tracing::warn!(error = format!("{error:#}"), "voices prepared: database");
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "voices prepared: database or nabd"
+                );
                 wait_or_reload(&mut reload, Some(ROUND_RETRY)).await?;
                 continue;
             }

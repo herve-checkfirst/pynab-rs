@@ -17,11 +17,13 @@
 //! nothing is known: `gestalt` says nothing of the supply then.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use nabclient::supply::Supply;
+
+use super::lock;
 
 /// Twice per answer of the kernel (raspberrypi-hwmon asks every 2 s).
 const PERIOD: Duration = Duration::from_secs(1);
@@ -143,10 +145,6 @@ impl SupplyWatch {
         };
         SupplyWatch(Arc::new(Mutex::new(watched)))
     }
-}
-
-fn lock(watched: &Mutex<Watched>) -> MutexGuard<'_, Watched> {
-    watched.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Looks for the sensor, reads it until it is lost, looks for it again.

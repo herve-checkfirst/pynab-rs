@@ -379,6 +379,19 @@ Après un geste de l'accéléromètre, rien pendant 1 s. Les oreilles qui tourne
 pas de geste. Sans accéléromètre (une carte qui n'en a pas), aucun `gesture_event` ; la réponse à
 `gestalt` le dit (voir plus bas).
 
+Depuis nabz 1.12, nabd-rs fait aussi lui-même l'action choisie pour un geste dans la rubrique
+Gestes de la page Lapin (table `nabd_gesture`, lue au démarrage et à chaque `config-update` au
+slot `"gestures"`) : après le `gesture_event`, il envoie l'`asr_event` de la commande vocale du
+mot choisi (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`,
+`"taichi"`, `"dodo"`, `"dis_moi"` : `nabclient::gestures::ACTIONS`), le même, avec le même
+`"time"` que le geste, aux services qui demandent `"asr/<app>"`. L'action `"climate"` n'est pas
+une commande vocale : son `asr_event` a l'intent `"nabz/climate"` (`"asr/nabz"`), et nabz dit la
+température de la pièce (voir [Le capteur de la pièce](#le-capteur-de-la-pièce)). Seulement
+quand le lapin est au repos, comme pour la voix : rien pendant qu'il joue, écoute une commande
+vocale ou qu'un service est interactif, et rien n'est mis en attente. Après une action, les gestes
+n'en font plus pendant 5 s (un geste refait parce que la réponse tarde ne la fait pas deux fois) ;
+leur `gesture_event` est envoyé quand même. Au départ, aucun geste n'a d'action.
+
 ## Champ `time` des événements
 
 Les paquets `ears_event`, `ear_event`, `button_event`, `gesture_event` et `rfid_event` portent aussi un slot `"time"` : l'heure de l'événement, en secondes depuis le 1er janvier 1970 (UTC), avec une partie décimale.
@@ -489,7 +502,8 @@ introuvable ou indécodable ; le journal de nabd-rs dit chaque son lancé. `shut
 ne le redémarre. Sur un vrai lapin (oreilles, lecteur de tags, carte son TagTagTag ou HiFiBerry, ou
 overlay du lapin dans le device tree, posé par le firmware même si un pilote manque), la simulation
 est refusée : nabd-rs le note en erreur dans son journal et tourne sur le vrai matériel, avec
-`"simulated":false`.
+`"simulated":false`. Son capteur de la pièce mesure toujours 30,0 °C et 35 % (voir
+[Le capteur de la pièce](#le-capteur-de-la-pièce)).
 
 Propre à nabd-rs aussi, sur tout lapin, vrai ou simulé :
 `"hardware":{…,"leds":[{"color":color,"pulse":pulse},…]}`, ce que nabd-rs fait montrer aux cinq
@@ -500,6 +514,50 @@ hexadécimaux en minuscules (une forme que les paquets `info` acceptent), `"0000
 couleur et revient au noir, en 4 s), `false` si elle la garde fixe. C'est la couleur demandée,
 et non celle qu'affiche la led à un instant de la pulsation ; une animation `info`, elle, change
 les couleurs à chacun de ses pas.
+
+### Le capteur de la pièce
+
+Propre à nabd-rs (nabz 1.12) : `"hardware":{…,"climate":climate}`, la température et
+l'humidité de la pièce, mesurées une fois par minute par le capteur de la carte (un Si7020 ou un
+Si7021 à l'adresse 0x40 du bus I2C, cherché au démarrage) :
+
+```json
+"climate": null                       // pas de capteur (le nabd de pynab : pas de champ)
+"climate": {"reading": null}          // un capteur, pas de mesure depuis 3 minutes
+"climate": {"reading": {
+  "temperature": 20.4, "humidity": 61.0,              // la pièce, corrigée : ce qu'on affiche
+  "board_temperature": 28.1, "board_humidity": 38.45, // la carte, brutes
+  "temperature_offset": -7.7, "humidity_offset": 0.0, // la correction appliquée
+  "settled": true, "age": 23}}                        // stable, âge de la mesure en secondes
+```
+
+La carte est plus chaude que la pièce : la température de la pièce est celle de la carte plus
+`temperature_offset` (°C) ; l'humidité de la pièce est celle de la carte, plus `humidity_offset`
+(points), recalculée à la température de la pièce au même point de rosée (formule de Magnus),
+bornée à 0–100 %. `temperature_offset` et `humidity_offset` valent −7,7 et 0 tant que personne ne
+les a corrigés (table `nabd_climate`, page Lapin, relue au `config-update` du slot `"climate"`).
+`settled` vaut `false` pendant les 45 premières minutes après le démarrage du Pi (la carte chauffe
+encore : la correction n'est pas juste). Les valeurs sont arrondies au centième. Une mesure
+aberrante est écartée : une température de la carte hors de −10 à 70 °C, une trame de zéros. Le
+lapin simulé a un capteur qui mesure toujours 30,0 °C et 35 % sur la carte, `settled` à `true`.
+
+nabz garde l'historique (table `nabd_climate_reading`, une ligne par minute, les valeurs brutes
+de la carte, 8 jours), dit la température quand on le lui demande (action `"climate"`, bouton de
+la page Lapin) et, si on les allume, les alertes « L'air est trop sec. » ou « trop humide. ». nabz
+et la page Lapin corrigent eux-mêmes la carte avec la correction de la table : ils ne dépendent
+pas du moment où nabd-rs l'a relue.
+
+### Le paquet `config-update`
+
+Le paquet `config-update` (`{"type":"config-update","service":"nabd","slot":slot}`) dit à nabd
+qu'un réglage a changé en base. nabd-rs relit, selon `slot`, `"locale"` (la langue),
+`"heartbeat"` (la couleur du battement de cœur, table `nabd_heartbeat`), `"gestures"` (les
+actions des gestes, table `nabd_gesture`, voir [Paquets `gesture_event`](#paquets-gesture_event))
+ou `"climate"` (la correction du capteur de la pièce, table `nabd_climate`, voir
+[Le capteur de la pièce](#le-capteur-de-la-pièce)), puis répond `ok` ; un réglage qui ne se lit
+pas garde sa valeur. Il lit aussi ces réglages au démarrage, jusqu'à y arriver (PostgreSQL peut
+démarrer après lui) : 5 s après un échec, puis deux fois plus longtemps à chaque fois, une minute
+au plus.
 
 ## Paquets `mic_test`, `mic_apply` et `mic_restore`
 
@@ -730,14 +788,14 @@ La connexion observe le lapin jusqu'à sa fermeture. Réponses :
 - `{"type":"response","request_id":request_id,"status":"error","class":"TooManyWatchers","message":message}` :
   8 connexions observent déjà ; la connexion reste une connexion ordinaire.
 
-Un second `watch` sur la même connexion répond `ok` sans rien changer. Une connexion qui observe
-ne fait qu'observer : tout autre paquet y reçoit une erreur `"MalformedPacket"` (« This
-connection watches: only watch packets »), et l'observation continue ; il faut une autre
-connexion pour les commandes. Comme toute connexion, elle reçoit aussi les paquets `state`, et
-les événements qu'elle a demandés avant d'observer. Elle ne compte pas dans le `"connections"` de
-`gestalt`. Un nabd plus ancien (nabd-rs avant la 1.11, le nabd de pynab) ne connaît pas `watch` :
-il répond une erreur (`"MalformedPacket"`, « Packet of unknown type », pour nabd-rs) et n'envoie
-aucun `visual`.
+Un second `watch` sur la même connexion répond `ok` sans rien changer. Une connexion qui observe ne
+fait qu'observer : tout autre paquet y reçoit une erreur `"MalformedPacket"` (« This connection
+watches: only watch packets »), et l'observation continue ; il faut une autre connexion pour les
+commandes. Comme toute connexion, elle reçoit aussi les paquets `state`, et les événements qu'elle a
+demandés avant d'observer : la page Lapin de nabweb-rs demande `"gesture"` (paquet `mode`) avant
+`watch`, pour montrer le geste reconnu. Elle ne compte pas dans le `"connections"` de `gestalt`. Un
+nabd plus ancien (nabd-rs avant la 1.11, le nabd de pynab) ne connaît pas `watch` : il répond une
+erreur (`"MalformedPacket"`, « Packet of unknown type », pour nabd-rs) et n'envoie aucun `visual`.
 
 Émetteur: nabd
 

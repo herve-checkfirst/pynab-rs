@@ -178,7 +178,8 @@ provisoires ; ce qu'une sauvegarde tuée (SIGKILL, coupure de courant) a laissé
 retiré par la suivante. Les téléphones de l'[accueil au retour à la
 maison](accueil.md#vie-privée) y vont avec leurs réglages seulement, jamais leur état ni ses
 heures : la sauvegarde n'emporte rien des allées et venues ; une restauration oublie aussi tout
-état.
+état. L'historique de la [pièce](interface-web.md#la-pièce) (table `nabd_climate_reading`) n'y va
+pas non plus : il se remplit de nouveau ; ses réglages, si.
 
 > **L'archive contient les secrets du lapin** : la clé et le mot de passe de l'interface, les
 > jetons de Telegram, de Mastodon et de MQTT (dans la base), le mot de passe du point d'accès

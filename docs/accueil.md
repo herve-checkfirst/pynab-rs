@@ -194,9 +194,9 @@ demander de l'aide) ; **Détail pour l'aide** donne la cause technique :
 
 ### Où trouver l'adresse Bluetooth
 
-Douze chiffres ou lettres de A à F, comme `00:11:22:33:44:55`. Recopiez-la comme le téléphone
+Douze chiffres ou lettres de A à F, comme `00:00:5E:00:53:2A`. Recopiez-la comme le téléphone
 l'affiche : minuscules ou majuscules, séparés par deux-points, tirets, points ou espaces, ou
-sans séparateur (`001122334455`) ; la ligne la remet sous la forme `00:11:22:33:44:55`. Les
+sans séparateur (`00005E00532A`) ; la ligne la remet sous la forme `00:00:5E:00:53:2A`. Les
 caractères invisibles qu'un copier-coller ajoute parfois sont ignorés ; une adresse faite
 seulement de zéros ou de F n'est celle d'aucun téléphone.
 

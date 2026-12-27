@@ -20,6 +20,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use super::lock;
+
 pub const LEFT: usize = 0;
 pub const RIGHT: usize = 1;
 pub const FORWARD: u8 = 0;
@@ -81,12 +83,6 @@ impl EarState {
 #[derive(Clone)]
 struct Driver {
     inner: Arc<Inner>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Inner {

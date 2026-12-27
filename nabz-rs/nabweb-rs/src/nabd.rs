@@ -14,6 +14,8 @@ use tokio::time::timeout;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 /// nabd sends its state as soon as a client connects.
 const STATE_TIMEOUT: Duration = Duration::from_secs(1);
+/// nabd-rs answers a `config-update` once the setting is read again.
+const CONFIG_UPDATE_WAIT: Duration = Duration::from_secs(2);
 /// nabd-rs sends a `visual` packet at least every 10 s to the connections
 /// that watch (PROTOCOL.md): silent longer, it is gone.
 const VISUAL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -77,6 +79,17 @@ impl Nabd {
         connection.exchange(packet, wait).await
     }
 
+    /// Tells nabd that a setting of `slot` changed in the database
+    /// (`config-update`, PROTOCOL.md: `"locale"`, `"heartbeat"`,
+    /// `"gestures"`, `"climate"`): nabd-rs reads it again, then answers.
+    /// Not told (nabd stopped, or slow): logged, nabd reads it at its start.
+    pub async fn config_update(&self, slot: &str) {
+        let packet = json!({"type": "config-update", "service": "nabd", "slot": slot});
+        if let Err(error) = self.request(packet, CONFIG_UPDATE_WAIT, false).await {
+            tracing::info!(%error, slot, "setting not sent to nabd");
+        }
+    }
+
     /// The state of the rabbit (`idle`, `asleep`, `playing`…), as nabd sends
     /// it on connection.
     pub async fn state(&self) -> Result<String, NabdError> {
@@ -84,10 +97,16 @@ impl Nabd {
     }
 
     /// A connection that watches the rabbit (`watch`, nabd-rs only): it then
-    /// receives `visual` packets (`Connection::visual`) and sends nothing
-    /// else. pynab's nabd, or nabd-rs with too many watchers: an error.
+    /// receives `visual` packets and the gestures of the accelerometer
+    /// (`Connection::watched`), asked for before (PROTOCOL.md), and sends
+    /// nothing else. pynab's nabd, or nabd-rs with too many watchers: an
+    /// error.
     pub async fn watch(&self) -> Result<Connection, NabdError> {
         let mut connection = Connection::open(&self.address).await?;
+        // No answer awaited: nabd takes the packets of a connection in
+        // order, so the gestures are asked for before the watching starts.
+        let mode = json!({"type": "mode", "mode": "idle", "events": ["gesture"]});
+        connection.send(&mode).await?;
         let answer = connection
             .exchange(json!({"type": "watch"}), STATE_TIMEOUT)
             .await?;
@@ -127,6 +146,15 @@ const MODE_TIMEOUT: Duration = Duration::from_secs(1);
 /// A red nose (MTL choreography: bytes 0, 7, 4, 255, 0, 0, 0, 0): a tag is
 /// expected.
 const RED_NOSE: &str = "data:application/x-nabaztag-mtl-choreography;base64,AAcE/wAAAAA=";
+
+/// What a connection that watches receives.
+#[derive(Debug, PartialEq)]
+pub enum Watched {
+    /// A `visual` packet.
+    Visual(Value),
+    /// A gesture of the accelerometer, by its name in `gesture_event`.
+    Gesture(&'static str),
+}
 
 /// A connection to nabd.
 pub struct Connection {
@@ -202,15 +230,23 @@ impl Connection {
             .map_err(|_| NabdError::Timeout(kind))?
     }
 
-    /// The next `visual` packet of a connection that watches (other
-    /// packets, `state` and events, are skipped). None within
-    /// `VISUAL_TIMEOUT`: `Unresponsive`.
-    pub async fn visual(&mut self) -> Result<Value, NabdError> {
+    /// The next `visual` packet or gesture of a connection that watches
+    /// (other packets, `state` among them, are skipped, as a gesture this
+    /// version does not know). None within `VISUAL_TIMEOUT`:
+    /// `Unresponsive`.
+    pub async fn watched(&mut self) -> Result<Watched, NabdError> {
         timeout(VISUAL_TIMEOUT, async {
             loop {
                 let packet = self.next_packet().await?;
                 if packet["type"] == "visual" {
-                    return Ok(packet);
+                    return Ok(Watched::Visual(packet));
+                }
+                if packet["type"] == "gesture_event"
+                    && let Some(gesture) = packet["gesture"]
+                        .as_str()
+                        .and_then(nabclient::gestures::gesture)
+                {
+                    return Ok(Watched::Gesture(gesture));
                 }
             }
         })

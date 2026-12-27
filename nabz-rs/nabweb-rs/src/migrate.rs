@@ -130,6 +130,18 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "radios",
         sql: include_str!("../migrations/0012_radios.sql"),
     },
+    // The actions of the gestures of the accelerometer (new in 1.12).
+    Migration {
+        version: 13,
+        name: "gestures",
+        sql: include_str!("../migrations/0013_gestures.sql"),
+    },
+    // The settings of the room and its history (new in 1.12).
+    Migration {
+        version: 14,
+        name: "climate",
+        sql: include_str!("../migrations/0014_climate.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -916,7 +928,9 @@ pub(crate) mod tests {
                 "voices",
                 "heartbeat",
                 "songs",
-                "radios"
+                "radios",
+                "gestures",
+                "climate"
             ])
         );
         let created = tables(&db).await?;
@@ -928,6 +942,9 @@ pub(crate) mod tests {
         assert!(created.contains("nabd_heartbeat"));
         assert!(created.contains("nabwarrend_member"));
         assert!(created.contains("nabradio_station"));
+        assert!(created.contains("nabd_gesture"));
+        assert!(created.contains("nabd_climate"));
+        assert!(created.contains("nabd_climate_reading"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1103,7 +1120,8 @@ pub(crate) mod tests {
              DROP TABLE nabwarrend_config; DROP TABLE nabwarrend_member; \
              DROP TABLE nabwarrend_human; DROP TABLE nabwarrend_relay; \
              DROP TABLE nabd_heartbeat; DROP TABLE nabsongd_config; DROP TABLE nabsongd_song; \
-             DROP TABLE nabradio_station",
+             DROP TABLE nabradio_station; DROP TABLE nabd_gesture; DROP TABLE nabd_climate; \
+             DROP TABLE nabd_climate_reading",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1143,7 +1161,9 @@ pub(crate) mod tests {
                     "voices",
                     "heartbeat",
                     "songs",
-                    "radios"
+                    "radios",
+                    "gestures",
+                    "climate"
                 ]
             }
         );
@@ -1171,6 +1191,9 @@ pub(crate) mod tests {
         assert!(after.remove("nabsongd_config"));
         assert!(after.remove("nabsongd_song"));
         assert!(after.remove("nabradio_station"));
+        assert!(after.remove("nabd_gesture"));
+        assert!(after.remove("nabd_climate"));
+        assert!(after.remove("nabd_climate_reading"));
         for table in [
             "nabwarrend_config",
             "nabwarrend_member",
@@ -1204,7 +1227,15 @@ pub(crate) mod tests {
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["people", "voices", "heartbeat", "songs", "radios"])
+            applied(&[
+                "people",
+                "voices",
+                "heartbeat",
+                "songs",
+                "radios",
+                "gestures",
+                "climate"
+            ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
@@ -1249,7 +1280,14 @@ pub(crate) mod tests {
             .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["voices", "heartbeat", "songs", "radios"])
+            applied(&[
+                "voices",
+                "heartbeat",
+                "songs",
+                "radios",
+                "gestures",
+                "climate"
+            ])
         );
         let tom: i32 = db
             .query_one(
@@ -1469,7 +1507,7 @@ pub(crate) mod tests {
             .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["heartbeat", "songs", "radios"])
+            applied(&["heartbeat", "songs", "radios", "gestures", "climate"])
         );
         let row = db
             .query_one(
@@ -1496,7 +1534,10 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn morceaux_de_la_1_10_0_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["songs", "radios"]));
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["songs", "radios", "gestures", "climate"])
+        );
         let row = db
             .query_one(
                 "SELECT enabled, outcome::text, asked_at IS NULL FROM nabsongd_config WHERE id = 1",
@@ -1522,6 +1563,81 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A 1.11 (migrations 1 to 12) gets the gestures without a row: no
+    /// gesture does anything; the names of nabclient::gestures hold.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn gestes_de_la_1_11_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_gestes", 12).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["gestures", "climate"]));
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabd_gesture", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(count, 0);
+        let insert = "INSERT INTO nabd_gesture (gesture, action) VALUES ($1, $2)";
+        for gesture in nabclient::gestures::GESTURES {
+            db.execute(insert, &[&gesture, &"weather"]).await?;
+        }
+        for (gesture, action) in [
+            ("shake", "weather"),
+            ("tap", "weather"),
+            ("tilt_left", "Weather"),
+            ("tilt_right", ""),
+        ] {
+            assert!(
+                db.execute(insert, &[&gesture, &action]).await.is_err(),
+                "{gesture} {action}"
+            );
+        }
+        Ok(())
+    }
+
+    /// A 1.11 or a 1.12 before the room (migrations 1 to 13) gets its
+    /// settings row, the default correction (NULL) and the alerts off, and
+    /// an empty history; the bounds of nabclient::climate hold.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn piece_de_la_1_11_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_piece", 13).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&["climate"]));
+        let row = db
+            .query_one(
+                "SELECT temperature_offset, humidity_offset, corrected_at IS NULL, alerts, too_dry, too_humid \
+                 FROM nabd_climate WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.try_get::<_, Option<f32>>(0)?, None);
+        assert_eq!(row.try_get::<_, Option<f32>>(1)?, None);
+        assert!(row.try_get::<_, bool>(2)?);
+        assert!(!row.try_get::<_, bool>(3)?);
+        let thresholds = nabclient::climate::Thresholds::default();
+        assert_eq!(row.try_get::<_, i16>(4)?, thresholds.too_dry);
+        assert_eq!(row.try_get::<_, i16>(5)?, thresholds.too_humid);
+        for refused in [
+            "UPDATE nabd_climate SET temperature_offset = 5.5",
+            "UPDATE nabd_climate SET temperature_offset = -25.5",
+            "UPDATE nabd_climate SET humidity_offset = 31",
+            "UPDATE nabd_climate SET too_dry = 61, too_humid = 90",
+            "UPDATE nabd_climate SET too_humid = 39",
+            "UPDATE nabd_climate SET too_dry = 41, too_humid = 50",
+            "INSERT INTO nabd_climate (id) VALUES (2)",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        db.execute(
+            "UPDATE nabd_climate SET temperature_offset = -7.7, too_dry = 40, too_humid = 50",
+            &[],
+        )
+        .await?;
+        let insert = "INSERT INTO nabd_climate_reading (at, board_temperature, board_humidity) \
+                      VALUES (date_trunc('minute', now()), 30.4, 35) ON CONFLICT DO NOTHING";
+        assert_eq!(db.execute(insert, &[]).await?, 1);
+        assert_eq!(db.execute(insert, &[]).await?, 0, "one row a minute");
+        Ok(())
+    }
+
     /// The three databases a 1.5 may find, new, made by pynab (Django),
     /// left by 1.4.0: all end with the same schema, the same record of the
     /// migrations and every settings row.
@@ -1541,7 +1657,9 @@ pub(crate) mod tests {
                 "voices",
                 "heartbeat",
                 "songs",
-                "radios"
+                "radios",
+                "gestures",
+                "climate"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

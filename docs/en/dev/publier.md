@@ -55,7 +55,8 @@ of the contents), `nabz-donnees-VERSION.tar.gz` (sounds and choreographies of th
 Reproducible. Fails without the public key (`signature-versions.pub`). The voice command model
 (`kws/modele/kws-v1.onnx` and `.json`, or the `MODELE_KWS` folder) is in the repository since 1.11,
 but stays optional: without it, no `share/kws` in the archive ("paquet sans commandes vocales"),
-and the update keeps the model already installed on the rabbit.
+and the update keeps the model already installed on the rabbit. With it, its licence
+`LICENCE-MODELE.md` is mandatory, next to the two files: without it, the build fails.
 
 ### `installer-paquet.sh`
 

@@ -46,7 +46,6 @@ use crate::pages::upgrade::{Release, UpgradeSection, section};
 const TESTS: [&str; 2] = ["ears", "leds"];
 /// Modes of nabd's shutdown.
 pub const SHUTDOWN_MODES: [&str; 2] = ["shutdown", "reboot"];
-const GESTALT_WAIT: Duration = Duration::from_secs(1);
 const TEST_WAIT: Duration = Duration::from_secs(30);
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(30);
 const COMMAND_WAIT: Duration = Duration::from_secs(10);
@@ -54,11 +53,7 @@ const COMMAND_WAIT: Duration = Duration::from_secs(10);
 /// `{"status": "ok", "result": …}` or `{"status": "error", "message": …}`
 /// (`query_gestalt`).
 pub async fn gestalt(app: &App, lang: Lang) -> Value {
-    match app
-        .nabd
-        .request(json!({"type": "gestalt"}), GESTALT_WAIT, false)
-        .await
-    {
+    match crate::pages::nabz::gestalt(app).await {
         Ok(result) => json!({"status": "ok", "result": result}),
         Err(error) => nabd_failure(lang, &error),
     }
@@ -115,10 +110,9 @@ async fn os_info(lang: Lang) -> Os {
         kernel_build(&kernel_version),
         text(uname.machine())
     );
-    let uptime = std::fs::read_to_string("/proc/uptime")
-        .ok()
-        .and_then(|uptime| uptime.split_whitespace().next()?.parse::<f64>().ok())
-        .map_or(0, |seconds| seconds as i64);
+    let uptime = nabclient::system_uptime()
+        .and_then(|uptime| i64::try_from(uptime.as_secs()).ok())
+        .unwrap_or_default();
     Os {
         variant,
         version,
@@ -163,6 +157,8 @@ pub struct Nabd {
     left_ear_status: String,
     right_ear_status: String,
     rfid: bool,
+    /// A sensor of the temperature of the room (nabz 1.12, `hardware.climate`).
+    climate: bool,
     /// The supply voltage, if nabd watches it (a Raspberry Pi with the
     /// `rpi_volt` sensor).
     supply: Option<SupplyLine>,
@@ -257,6 +253,7 @@ fn nabd_view(lang: Lang, gestalt: &Value) -> Nabd {
         left_ear_status: shown(&hardware["left_ear_status"]),
         right_ear_status: shown(&hardware["right_ear_status"]),
         rfid: truthy(&hardware["rfid"]),
+        climate: hardware["climate"].is_object(),
         supply: supply_view(lang, nabclient::supply::Supply::of_gestalt(result)),
     }
 }

@@ -29,7 +29,7 @@ fn write(path: &Path, text: &str) -> Result<()> {
 
 /// A rabbit: a database, a written folder, a setting.
 fn rabbit() -> Result<tempfile::TempDir> {
-    let folder = tempfile::tempdir()?;
+    let folder = nabzctl::system::test_folder()?;
     let root = folder.path();
     write(
         &root.join("bases/pynab/contenu"),

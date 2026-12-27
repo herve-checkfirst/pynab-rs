@@ -1278,19 +1278,19 @@ msgstr "Chorégraphie : %(title)s"
 msgid "A first name has 1 to %(count)s characters, on one line, without invisible characters."
 msgstr "Un prénom a de 1 à %(count)s caractères, sur une ligne, sans caractère invisible."
 
-msgid "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55."
-msgid_plural "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55."
-msgstr[0] "Cette adresse a %(count)s chiffre ou lettre au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
-msgstr[1] "Cette adresse a %(count)s chiffres ou lettres au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+msgid "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:00:5E:00:53:2A."
+msgid_plural "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:00:5E:00:53:2A."
+msgstr[0] "Cette adresse a %(count)s chiffre ou lettre au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:00:5E:00:53:2A."
+msgstr[1] "Cette adresse a %(count)s chiffres ou lettres au lieu de 12. Recopiez-la telle que le téléphone l'affiche, par exemple 00:00:5E:00:53:2A."
 
-msgid "An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:11:22:33:44:55."
-msgstr "Une adresse ne contient que des chiffres et les lettres A à F : « %(character)s » n'en fait pas partie (un O à la place d'un zéro ?). Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+msgid "An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:00:5E:00:53:2A."
+msgstr "Une adresse ne contient que des chiffres et les lettres A à F : « %(character)s » n'en fait pas partie (un O à la place d'un zéro ?). Recopiez-la telle que le téléphone l'affiche, par exemple 00:00:5E:00:53:2A."
 
-msgid "This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:11:22:33:44:55."
-msgstr "Cette adresse ne ressemble pas à une adresse Bluetooth. Recopiez-la telle que le téléphone l'affiche : 6 paires de chiffres ou de lettres, par exemple 00:11:22:33:44:55."
+msgid "This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:00:5E:00:53:2A."
+msgstr "Cette adresse ne ressemble pas à une adresse Bluetooth. Recopiez-la telle que le téléphone l'affiche : 6 paires de chiffres ou de lettres, par exemple 00:00:5E:00:53:2A."
 
-msgid "This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:11:22:33:44:55."
-msgstr "Cette adresse n'est celle d'aucun téléphone (que des zéros ou que des F). Recopiez-la telle que le téléphone l'affiche, par exemple 00:11:22:33:44:55."
+msgid "This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:00:5E:00:53:2A."
+msgstr "Cette adresse n'est celle d'aucun téléphone (que des zéros ou que des F). Recopiez-la telle que le téléphone l'affiche, par exemple 00:00:5E:00:53:2A."
 
 msgid "Unknown greeting."
 msgstr "Geste d'accueil inconnu."
@@ -1491,8 +1491,8 @@ msgstr "Retirer le mot de passe"
 
 # Page Lapin.
 
-msgid "What it does right now, its hours and its voice."
-msgstr "Ce qu'il fait en ce moment, ses horaires et sa voix."
+msgid "What it does right now, its hours, the room it is in, its voice and the gestures it obeys."
+msgstr "Ce qu'il fait en ce moment, ses horaires, la pièce où il est, sa voix et les gestes auxquels il obéit."
 
 msgid "Awake"
 msgstr "Éveillé"
@@ -2412,6 +2412,9 @@ msgstr "La version %(version)s ne reconnaît pas la base de données de ce lapin
 msgid "The upgrade to version %(version)s could not be done, and going back to version %(back)s is not finished: it will be done by itself at the next start of the rabbit."
 msgstr "La mise à jour vers la version %(version)s n'a pas pu se faire, et le retour à la version %(back)s n'est pas fini : il se fera tout seul au prochain démarrage du lapin."
 
+msgid "The rabbit cannot check the published versions: its upgrade tool is missing. Reinstalling nabz repairs it."
+msgstr "Le lapin ne peut pas vérifier les versions publiées : son outil de mise à jour manque. Réinstaller nabz le répare."
+
 msgid "The rabbit could not reach the Internet: check that the router is on and connected, then try again."
 msgstr "Le lapin n'arrive pas à joindre Internet : vérifiez que la box est allumée et connectée, puis réessayez."
 
@@ -2540,6 +2543,9 @@ msgstr "Mise à jour installée : elle servira au prochain redémarrage du lapin
 
 msgid "Not possible for now: putting the rabbit back as it was"
 msgstr "Pas possible pour l'instant : le lapin revient comme avant"
+
+msgid "How to reinstall: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/installation.md#installing' rel='noopener noreferrer'>the help on the installation</a>."
+msgstr "Pour le réinstaller : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/installation.md#installer' rel='noopener noreferrer'>l'aide sur l'installation</a>."
 
 msgid "What to do: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>the help on upgrades</a>."
 msgstr "Que faire : voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/mise-a-jour.md#base-refusée' rel='noopener noreferrer'>l'aide sur les mises à jour</a>."
@@ -2744,3 +2750,241 @@ msgstr "Donner ou prêter le lapin"
 
 msgid "<a href='/system-info/#power'>System</a> page, Hand this rabbit over…"
 msgstr "Page <a href='/system-info/#power'>Système</a>, Confier ce lapin…"
+
+# Gestures of the accelerometer (Rabbit page, section Gestures: templates/index.html,
+# templates/nabd/gestures.html, pages/gestures.rs).
+msgid "Gestures"
+msgstr "Gestes"
+
+msgid "The rabbit can also obey when you tilt or tap it."
+msgstr "Le lapin peut aussi obéir quand on le penche ou qu'on le tapote."
+
+msgid "Tilt or tap the rabbit to ask it something, without the button or your voice. Choose what each gesture does: at first, none does anything."
+msgstr "Penchez ou tapotez le lapin pour lui demander quelque chose, sans bouton ni voix. Choisissez ce que fait chaque geste : au départ, aucun ne fait rien."
+
+msgid "The rabbit facing you, tilt it a little, for a second, then stand it up again. It obeys a gesture when it is awake and doing nothing else, as for voice commands."
+msgstr "Le lapin face à vous, penchez-le un peu, le temps de dire « un », puis redressez-le. Il obéit à un geste quand il est réveillé et ne fait rien d'autre, comme pour les commandes vocales."
+
+msgid "Try it"
+msgstr "Essayer"
+
+msgid "Make a gesture to the rabbit: the one it recognised shows here."
+msgstr "Faites un geste au lapin : celui qu'il a reconnu s'affiche ici."
+
+msgid "Recognised: %(gesture)s. Action: %(action)s."
+msgstr "Reconnu : %(gesture)s. Action : %(action)s."
+
+msgid "Recognised: %(gesture)s. Nothing is chosen for this gesture."
+msgstr "Reconnu : %(gesture)s. Rien n'est choisi pour ce geste."
+
+msgid "Recognised: %(gesture)s. The rabbit was busy: it did nothing. Try again once it has finished."
+msgstr "Reconnu : %(gesture)s. Le lapin était occupé : il n'a rien fait. Réessayez quand il a fini."
+
+msgid "The rabbit is asleep: it does not answer gestures. To wake it up, press its head, or Wake up above."
+msgstr "Le lapin dort : il ne répond pas aux gestes. Pour le réveiller, appuyez sur sa tête, ou sur Réveiller plus haut."
+
+msgid "This page cannot follow the rabbit right now: the gestures work, but do not show here."
+msgstr "La page ne peut pas suivre le lapin en ce moment : les gestes marchent, mais ne s'affichent pas ici."
+
+msgid "This rabbit does not recognise gestures: its board has no accelerometer, the component that feels it tilt."
+msgstr "Ce lapin ne reconnaît pas les gestes : sa carte n'a pas d'accéléromètre, le composant qui sent qu'on le penche."
+
+msgid "Tilt it to your left"
+msgstr "Pencher vers votre gauche"
+
+msgid "Tilt it to your right"
+msgstr "Pencher vers votre droite"
+
+msgid "Tilt it towards you"
+msgstr "Pencher vers vous"
+
+msgid "Tilt it away from you"
+msgstr "Pencher loin de vous"
+
+msgid "Tap once"
+msgstr "Tapoter une fois"
+
+msgid "A small tap on its head or its back, the rabbit standing still."
+msgstr "Une petite tape sur sa tête ou son dos, le lapin immobile."
+
+msgid "Tap twice"
+msgstr "Tapoter deux fois"
+
+msgid "Two quick small taps."
+msgstr "Deux petites tapes rapprochées."
+
+msgid "Nothing"
+msgstr "Rien"
+
+msgid "Tell the time"
+msgstr "Dire l'heure"
+
+msgid "Tell today's weather"
+msgstr "Dire la météo du jour"
+
+msgid "Tell tomorrow's weather"
+msgstr "Dire la météo de demain"
+
+msgid "Tell the air quality"
+msgstr "Dire la qualité de l'air"
+
+msgid "Play the radio (the first of the list)"
+msgstr "Lancer la radio (la première de la liste)"
+
+msgid "Do the tai chi"
+msgstr "Faire le tai chi"
+
+msgid "Answer like the Magic 8 Ball"
+msgstr "Répondre comme le Gourou"
+
+msgid "Put to sleep by a gesture, the rabbit wakes up when you press its head."
+msgstr "Endormi par un geste, le lapin se réveille d'un appui sur sa tête."
+
+msgid "Tell the temperature of the room"
+msgstr "Dire la température de la pièce"
+
+msgid "Room"
+msgstr "Pièce"
+
+msgid "Tell the temperature"
+msgstr "Dire la température"
+
+msgid "The rabbit tells the temperature of the room: listen."
+msgstr "Le lapin dit la température de la pièce : écoutez."
+
+msgid "Temperature sensor"
+msgstr "Capteur de température"
+
+msgid "The board of this rabbit has no temperature sensor."
+msgstr "La carte de ce lapin n'a pas de capteur de température."
+
+msgid "The temperature and the humidity of the room, measured by the rabbit every minute."
+msgstr "La température et l'humidité de la pièce, mesurées par le lapin chaque minute."
+
+msgid "Now"
+msgstr "Maintenant"
+
+msgid "Dry air"
+msgstr "Air sec"
+
+msgid "Pleasant air"
+msgstr "Air agréable"
+
+msgid "Humid air"
+msgstr "Air humide"
+
+msgid "The sensor does not answer. The rabbit tries again every minute."
+msgstr "Le capteur ne répond pas. Le lapin réessaie chaque minute."
+
+msgid "Period of the history"
+msgstr "Période de l'historique"
+
+msgid "24 hours"
+msgstr "24 heures"
+
+msgid "7 days"
+msgstr "7 jours"
+
+msgid "Over 24 hours: from %(low)s to %(high)s, humidity from %(humidity_low)s to %(humidity_high)s."
+msgstr "Sur 24 heures : de %(low)s à %(high)s, humidité de %(humidity_low)s à %(humidity_high)s."
+
+msgid "Over 7 days: from %(low)s to %(high)s, humidity from %(humidity_low)s to %(humidity_high)s."
+msgstr "Sur 7 jours : de %(low)s à %(high)s, humidité de %(humidity_low)s à %(humidity_high)s."
+
+msgid "The history fills up as the hours go by."
+msgstr "L'historique se remplit au fil des heures."
+
+msgid "Temperature"
+msgstr "Température"
+
+msgid "Humidity"
+msgstr "Humidité"
+
+msgid "too humid"
+msgstr "trop humide"
+
+msgid "too dry"
+msgstr "trop sec"
+
+msgid "Correct the temperature"
+msgstr "Corriger la température"
+
+msgid "The rabbit warms the air around it: its measure is already corrected. To be more accurate, wait until it has been on for %(minutes)s minutes, then type the temperature shown by a thermometer of the room."
+msgstr "Le lapin chauffe l'air autour de lui : sa mesure est déjà corrigée. Pour plus de précision, attendez qu'il soit allumé depuis %(minutes)s minutes, puis tapez la température que montre un thermomètre de la pièce."
+
+msgid "What temperature does your thermometer show?"
+msgstr "Quelle température indique votre thermomètre ?"
+
+msgid "And the humidity, if it shows it?"
+msgstr "Et l'humidité, s'il l'affiche ?"
+
+msgid "Apply the correction"
+msgstr "Corriger"
+
+msgid "Go back to the default setting?"
+msgstr "Revenir au réglage d'origine ?"
+
+msgid "The correction you typed is forgotten."
+msgstr "La correction tapée est oubliée."
+
+msgid "%(temperature)s, humidity %(points)s points"
+msgstr "%(temperature)s, humidité %(points)s points"
+
+msgid "Correction: %(offset)s (default setting)"
+msgstr "Correction : %(offset)s (réglage d'origine)"
+
+msgid "Correction: %(offset)s (set on %(date)s)"
+msgstr "Correction : %(offset)s (réglée le %(date)s)"
+
+msgid "Back to the default setting"
+msgstr "Revenir au réglage d'origine"
+
+msgid "Type the temperature that your thermometer shows."
+msgstr "Tapez la température qu'indique votre thermomètre."
+
+msgid "This temperature is too far from the one the rabbit measures (%(room)s). Check the figure you typed."
+msgstr "Cette température est trop loin de celle que mesure le lapin (%(room)s). Vérifiez le chiffre tapé."
+
+msgid "Type the temperature then."
+msgstr "Tapez la température à ce moment-là."
+
+msgid "Type a humidity between %(low)s and %(high)s %."
+msgstr "Tapez une humidité entre %(low)s et %(high)s %."
+
+msgid "This humidity is too far from the rabbit's measure. Check the figure."
+msgstr "Cette humidité est trop loin de la mesure du lapin. Vérifiez le chiffre."
+
+msgid "Type the temperature too: the humidity is corrected with it."
+msgstr "Tapez aussi la température : l'humidité se corrige avec elle."
+
+msgid "Type a number, such as %(example)s."
+msgstr "Tapez un nombre, comme %(example)s."
+
+msgid "The sensor does not answer: the correction needs a measure. Try again in a minute."
+msgstr "Le capteur ne répond pas : la correction a besoin d'une mesure. Réessayez dans une minute."
+
+msgid "Warn if the air is too dry or too humid"
+msgstr "Prévenir si l'air est trop sec ou trop humide"
+
+msgid "The rabbit says it aloud, once a day at most, when it is awake."
+msgstr "Le lapin le dit à voix haute, une fois par jour au plus, quand il est réveillé."
+
+msgid "The rabbit is preparing its sentence: it must be linked to the message server."
+msgstr "Le lapin prépare sa phrase : il faut qu'il soit relié au serveur de messages."
+
+msgid "Too dry below"
+msgstr "Trop sec en dessous de"
+
+msgid "Too humid above"
+msgstr "Trop humide au-dessus de"
+
+msgid "These thresholds do not work. Too dry: between %(dry_low)s and %(dry_high)s %. Too humid: between %(humid_low)s and %(humid_high)s %. Keep at least %(gap)s % between them."
+msgstr "Ces seuils ne conviennent pas. Trop sec : entre %(dry_low)s et %(dry_high)s %. Trop humide : entre %(humid_low)s et %(humid_high)s %. Laissez au moins %(gap)s % d'écart entre les deux."
+
+msgid "The sensor does not answer: the rabbit cannot tell the temperature now."
+msgstr "Le capteur ne répond pas : le lapin ne peut pas dire la température maintenant."
+
+msgid "The rabbit has just started: the measure will be right in about %(minutes)s minute."
+msgid_plural "The rabbit has just started: the measure will be right in about %(minutes)s minutes."
+msgstr[0] "Le lapin vient de démarrer : la mesure sera juste dans %(minutes)s minute environ."
+msgstr[1] "Le lapin vient de démarrer : la mesure sera juste dans %(minutes)s minutes environ."

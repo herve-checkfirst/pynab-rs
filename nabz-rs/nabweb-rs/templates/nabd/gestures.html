@@ -1,0 +1,52 @@
+{#- The card of the gestures, in the section Gestures of the Rabbit page (pages/gestures.rs): one
+    list per gesture, saved as soon as it changes (data-autosave). Each row says its gesture
+    (data-gesture), for the live trial of nabz.js. The pictograms are drawn with currentColor
+    (both themes, forced colours) and say nothing the text does not: hidden from screen readers. #}
+<div data-card="/nabd/gestures">
+  <svg class="pictogram-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <g id="pictogram-front">
+        <path d="M14 44 C14 30 17 22 24 22 C31 22 34 30 34 44 Z"/>
+        <path d="M20 23 C17 15 17 8 19 4 C22 8 22 16 22 22"/>
+        <path d="M28 23 C31 15 31 8 29 4 C26 8 26 16 26 22"/>
+        <circle cx="24" cy="30" r="1.6" class="pictogram-fill"/>
+      </g>
+      <g id="pictogram-side">
+        <path d="M16 44 C16 30 19 22 26 22 C33 22 36 30 36 44 Z"/>
+        <path d="M30 23 C33 15 37 9 40 6 C39 12 35 18 32 23"/>
+        <circle cx="17.5" cy="31" r="1.6" class="pictogram-fill"/>
+      </g>
+    </defs>
+  </svg>
+  <form action="/nabd/gestures" data-card-form>
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% for row in rows %}
+    <div class="setting gesture" data-gesture="{{ row.name }}">
+      <div class="gesture-name">
+        <svg class="pictogram" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+          {%- if row.picture == "left" %}<use href="#pictogram-front" transform="rotate(-22 24 44)"/><path class="pictogram-mark" d="M10 12 q-4 4 -5 10 m0 0 l-1 -5 m1 5 l4 -3"/>
+          {%- else if row.picture == "right" %}<use href="#pictogram-front" transform="rotate(22 24 44)"/><path class="pictogram-mark" d="M38 12 q4 4 5 10 m0 0 l1 -5 m-1 5 l-4 -3"/>
+          {%- else if row.picture == "towards" %}<circle class="pictogram-fill" cx="5" cy="22" r="2.5"/><use href="#pictogram-side" transform="rotate(-22 26 44)"/>
+          {%- else if row.picture == "away" %}<circle class="pictogram-fill" cx="5" cy="22" r="2.5"/><use href="#pictogram-side" transform="rotate(22 26 44)"/>
+          {%- else if row.picture == "tap" %}<use href="#pictogram-front"/><path class="pictogram-mark" d="M35 6 l-4 5 M39 11 l-5 2"/>
+          {%- else %}<use href="#pictogram-front"/><path class="pictogram-mark" d="M35 6 l-4 5 M39 11 l-5 2 M41 2 l-3 4 M45 8 l-4 1"/>
+          {%- endif %}
+        </svg>
+        <div>
+          <label for="gesture-{{ row.name }}">{{ row.label }}</label>
+          {% if let Some(note) = row.note %}<p class="note" id="gesture-{{ row.name }}-note">{{ note }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="field">
+        <select id="gesture-{{ row.name }}" name="{{ row.name }}"{% if row.note.is_some() %} aria-describedby="gesture-{{ row.name }}-note"{% endif %} data-autosave>
+          {% for choice in row.choices %}
+          <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    {% endfor %}
+    {% if sleep_chosen %}<p class="note intro" data-sleep-note>{{ lang.t("Put to sleep by a gesture, the rabbit wakes up when you press its head.") }}</p>{% endif %}
+  </form>
+</div>

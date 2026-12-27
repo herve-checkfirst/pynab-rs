@@ -262,10 +262,28 @@ impl World for RealRabbit {
             ..health::read_health(std::path::Path::new("/"))
         });
         // nabd-rs asked in parallel (2 s at most if it does not answer).
-        let (figures, supply) = tokio::join!(read, health::ask_supply(crate::nabd::ADDRESS));
+        let (figures, gestalt) = tokio::join!(read, nabclient::gestalt(crate::nabd::ADDRESS));
+        let supply = health::supply_of(&gestalt);
+        let room = crate::climate::climate_of(&gestalt);
         let mut figures = figures.unwrap_or_default();
         figures.clock_synchronized = Some(crate::services::clock::synchronized_since_boot());
         figures.supply = supply;
+        if let Some(reading) = room.reading() {
+            // Corrected by the database, as the alerts and the Rabbit page.
+            let correction = crate::climate::settings(&self.db)
+                .await
+                .map(|settings| settings.correction)
+                .unwrap_or_default();
+            figures.room = Some(health::RoomFigures {
+                reading: nabclient::climate::Reading::new(
+                    reading.board,
+                    correction,
+                    reading.settled,
+                    reading.age_s,
+                ),
+                fahrenheit: crate::climate::speech(&self.db).await.fahrenheit,
+            });
+        }
         let state = self.nabd_state.borrow().clone();
         health::format_health(&figures, &self.rabbit_name().await, state.as_deref())
     }

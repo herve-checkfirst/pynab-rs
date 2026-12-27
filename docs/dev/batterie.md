@@ -78,7 +78,17 @@ prend bien plus longtemps.
 - **Les essais à blanc des bascules** (`nabweb-rs/test-bascule.sh`, `nabz-wifi/test-bascule.sh`)
   et **la Garenne** (`./test-garenne.sh`, trois lapins sur un relais Nostr local) : à lancer quand
   on touche à ces parties.
-- **Le vrai lapin** : son, oreilles, LED, NFC, micro, Wi-Fi, Bluetooth.
+- **Le vrai lapin** : son, oreilles, LED, NFC, micro, Wi-Fi, Bluetooth, et les gestes de
+  l'accéléromètre : face au lapin, pencher le lapin vers votre gauche doit afficher « Pencher
+  vers votre gauche » dans la rubrique Gestes de la page Lapin (sinon, échanger `tilt_left` et
+  `tilt_right` dans la table `SHOWN` de `nabweb-rs/src/pages/gestures.rs`, et nulle part
+  ailleurs) ; « vers vous » et « loin de vous » de même ; un geste réglé fait son action au
+  repos, rien quand le lapin joue, et une seule fois pour deux tapes à quelques secondes.
+  Le capteur de la pièce : la rubrique Pièce montre une mesure (et « Le lapin vient de démarrer :
+  la mesure sera juste dans N minutes environ. » pendant les 45 minutes après le démarrage), la
+  correction tapée depuis un thermomètre change la mesure et le graphique, **Dire la
+  température** parle, `nabd_climate_reading` gagne une ligne par minute une fois la mesure
+  stable ; sur une carte sans capteur, une seule ligne, et le journal de nabd-rs le dit une fois.
 
 Une compilation à la fois sur la machine : la batterie, `build.sh` et la fabrication de l'image
 compilent dans le même dossier `target/` et le même volume `nabz-cargo`.

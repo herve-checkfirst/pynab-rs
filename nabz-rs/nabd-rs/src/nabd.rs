@@ -18,6 +18,12 @@
 //! while idle records until it is released (state "recording"), then the
 //! command understood goes to the services as an asr_event.
 //!
+//! Gestures of the accelerometer (hw/accel.rs): each goes to the services
+//! that asked for it as a gesture_event; one chosen on the Rabbit page of
+//! nabweb-rs (table nabd_gesture, read at start and at each config-update)
+//! is also done while idle: the services get the asr_event of the voice
+//! command of the same word.
+//!
 //! Microphone check (micro.rs, for the "Micro" page of nabweb-rs): a
 //! mic_test packet records a take while idle (state "recording"), measures
 //! it and answers the levels; mic_apply and mic_restore keep a setting.
@@ -40,6 +46,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::config::{Setting, Slot};
 use crate::hw::accel::Gesture;
 use crate::hw::{Hardware, Model, button, ears, leds};
 use crate::micro::{self, MicApply, MicTest, Micro};
@@ -89,6 +96,15 @@ const SURPRISE_POLL: Duration = Duration::from_millis(250);
 const NETWORK_GRACE: Duration = Duration::from_secs(60);
 /// During the grace period, the address is checked again this often.
 const NETWORK_RETRY: Duration = Duration::from_secs(5);
+/// At start, a setting not read yet (PostgreSQL may start after nabd-rs) is
+/// read again after this…
+const START_RETRY_FIRST: Duration = Duration::from_secs(5);
+/// … twice as long each time, this long at most.
+const START_RETRY_MAX: Duration = Duration::from_secs(60);
+/// After the action of a gesture, the gestures do nothing for this long:
+/// a tap repeated because nothing seems to happen yet (the answer of the
+/// service takes a few seconds) is not done twice.
+const GESTURE_REFRACTORY: Duration = Duration::from_secs(5);
 const DNS_SERVERS: [&str; 6] = [
     "1.1.1.1",
     "208.67.222.222",
@@ -574,6 +590,35 @@ struct Shared {
     /// A voice command is being listened to: cancelled when the button is
     /// released (even before the recording starts).
     listening: Option<CancellationToken>,
+    /// The action chosen for each gesture that does something, by name
+    /// (`nabclient::gestures`); none until the table is read.
+    gesture_actions: BTreeMap<&'static str, &'static str>,
+    /// When a gesture last did its action ([`GESTURE_REFRACTORY`]).
+    gesture_acted: Option<std::time::Instant>,
+}
+
+impl Shared {
+    /// Idle, the button not held for a voice command, no interactive
+    /// service: the rabbit may start something.
+    fn at_rest(&self) -> bool {
+        self.state == State::Idle && self.listening.is_none() && self.interactive.is_none()
+    }
+
+    /// The action to do for a gesture now: the one chosen for it, at rest
+    /// only (asleep, playing, recording, interactive, or the button held
+    /// for a voice command: none), and not within [`GESTURE_REFRACTORY`] of
+    /// the last one. Marked done.
+    fn gesture_action(&mut self, gesture: &str) -> Option<&'static str> {
+        let recent = self
+            .gesture_acted
+            .is_some_and(|acted| acted.elapsed() < GESTURE_REFRACTORY);
+        if !self.at_rest() || recent {
+            return None;
+        }
+        let action = self.gesture_actions.get(gesture).copied()?;
+        self.gesture_acted = Some(std::time::Instant::now());
+        Some(action)
+    }
 }
 
 pub struct Nabd {
@@ -600,6 +645,10 @@ pub struct Nabd {
     micro: Micro,
     /// The frames of the observers.
     visual: Arc<Visual>,
+    /// How many times each setting was read at its `config-update` (by
+    /// [`Slot`], in the order of [`Slot::ALL`]): a read at start that comes
+    /// later gives way ([`Nabd::read_at_start`]).
+    settings_read: Mutex<[u64; Slot::ALL.len()]>,
 }
 
 impl Nabd {
@@ -638,6 +687,8 @@ impl Nabd {
                 running: true,
                 ears_moved: None,
                 listening: None,
+                gesture_actions: BTreeMap::new(),
+                gesture_acted: None,
             }),
             idle_lock: AsyncMutex::new(()),
             wake: Notify::new(),
@@ -653,6 +704,7 @@ impl Nabd {
                 joined: Notify::new(),
                 started: AtomicBool::new(false),
             }),
+            settings_read: Mutex::new([0; Slot::ALL.len()]),
         })
     }
 
@@ -734,20 +786,108 @@ impl Nabd {
         self.check_network();
     }
 
-    /// Reads the colour of the heartbeat (at start, then at each
-    /// config-update of its slot); idle, the bottom LED pulses with it at
-    /// once, and the network is checked again, whose problem shows over it.
-    /// Unread (no database yet, a database not migrated), the colour stays.
-    pub async fn read_heartbeat(self: &Arc<Self>) -> Result<()> {
-        let colour = crate::config::heartbeat().await?;
-        if let Ok(mut current) = self.hw.heartbeat.write() {
-            *current = colour;
+    /// Uses a setting read. The colour of the heartbeat, idle: the bottom
+    /// LED pulses with it at once, and the network is checked again, whose
+    /// problem shows over it.
+    fn apply(self: &Arc<Self>, setting: Setting) {
+        match setting {
+            Setting::Locale(locale) => {
+                if let Ok(mut current) = self.hw.locale.write() {
+                    *current = locale;
+                }
+            }
+            Setting::Heartbeat(colour) => {
+                if let Ok(mut current) = self.hw.heartbeat.write() {
+                    *current = colour;
+                }
+                if self.state() == State::Idle {
+                    self.hw.leds.pulse(leds::BOTTOM, colour);
+                    self.check_network();
+                }
+            }
+            Setting::Gestures(rows) => self.set_gestures(&rows),
+            Setting::Climate(correction) => self.hw.climate.set_correction(correction),
         }
-        if self.state() == State::Idle {
-            self.hw.leds.pulse(leds::BOTTOM, colour);
-            self.check_network();
+    }
+
+    fn settings_read(&self) -> MutexGuard<'_, [u64; Slot::ALL.len()]> {
+        self.settings_read
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Uses the setting of `slot` read at its `config-update`.
+    fn updated(self: &Arc<Self>, slot: Slot, setting: Setting) {
+        let mut read = self.settings_read();
+        self.apply(setting);
+        read[slot as usize] += 1;
+    }
+
+    /// Reads the setting of `slot` again (its `config-update`). Unread (no
+    /// database yet, a database not migrated), what is known stays.
+    async fn read_setting(self: &Arc<Self>, slot: Slot) {
+        match crate::config::read(slot).await {
+            Ok(setting) => self.updated(slot, setting),
+            Err(error) => tracing::warn!(
+                slot = slot.name(),
+                error = format!("{error:#}"),
+                "setting not read"
+            ),
         }
-        Ok(())
+    }
+
+    /// Reads the setting of `slot` at start, until it is read: PostgreSQL
+    /// may start after nabd-rs, or be slow to. Again after
+    /// [`START_RETRY_FIRST`], twice as long each time up to
+    /// [`START_RETRY_MAX`]; the default meanwhile. Given up once a
+    /// `config-update` of the slot read it: what it read is newer.
+    pub async fn read_at_start(self: &Arc<Self>, slot: Slot) {
+        self.read_until_read(slot, || crate::config::read(slot), tokio::time::sleep)
+            .await;
+    }
+
+    /// [`Nabd::read_at_start`], the read and the pause given (the tests).
+    async fn read_until_read<R, P>(
+        self: &Arc<Self>,
+        slot: Slot,
+        mut read: impl FnMut() -> R,
+        mut pause: impl FnMut(Duration) -> P,
+    ) where
+        R: Future<Output = Result<Setting>>,
+        P: Future<Output = ()>,
+    {
+        let started = self.settings_read()[slot as usize];
+        let mut wait = START_RETRY_FIRST;
+        let mut told = false;
+        loop {
+            let result = read().await;
+            let error = {
+                // Applied under the lock: a config-update cannot come between.
+                let updated = self.settings_read();
+                if updated[slot as usize] != started {
+                    return;
+                }
+                match result {
+                    Ok(setting) => {
+                        self.apply(setting);
+                        return;
+                    }
+                    Err(error) => format!("{error:#}"),
+                }
+            };
+            // Told once it waits the longest; quietly before.
+            if wait < START_RETRY_MAX || told {
+                tracing::debug!(slot = slot.name(), error, "setting not read yet");
+            } else {
+                tracing::warn!(slot = slot.name(), error, "setting not read yet");
+                told = true;
+            }
+            pause(wait).await;
+            if self.settings_read()[slot as usize] != started {
+                return;
+            }
+            wait = (wait * 2).min(START_RETRY_MAX);
+        }
     }
 
     /// Checks the network in the background (up to 18 s without Internet);
@@ -1488,6 +1628,7 @@ impl Nabd {
             "leds": self.hw.leds.state().map(leds::Shown::to_json),
         });
         hardware["accelerometer"] = self.hw.accel.to_json();
+        hardware["climate"] = self.hw.climate.to_json();
         if let Some(supply) = self.hw.supply.now() {
             hardware["supply"] = supply.to_json();
         }
@@ -1584,27 +1725,25 @@ impl Nabd {
             );
             return;
         };
-        // nabz: the heartbeat of nabd, answered too.
-        if service == "nabd" && packet.get("slot") == Some(&json!("heartbeat")) {
-            if let Err(error) = self.read_heartbeat().await {
-                tracing::warn!(%error, "reading the heartbeat");
-            }
-            self.respond(Some(packet), status("ok"), connection);
+        // Only the slots of nabd are answered, once read again: the locale
+        // (as pynab), the heartbeat (nabz 1.9.1), the actions of the
+        // gestures and the correction of the room (nabz 1.12).
+        if service != "nabd" {
             return;
         }
-        // As pynab: only the locale of nabd is answered.
-        if service == "nabd" && packet.get("slot") == Some(&json!("locale")) {
-            match crate::config::locale().await {
-                Ok(locale) => {
-                    if let Ok(mut current) = self.hw.locale.write() {
-                        *current = locale;
-                    }
-                }
-                Err(error) => tracing::warn!(%error, "reading the locale"),
-            }
+        let Some(slot) = packet
+            .get("slot")
+            .and_then(Value::as_str)
+            .and_then(Slot::of)
+        else {
+            return;
+        };
+        self.read_setting(slot).await;
+        if slot == Slot::Locale {
+            // As pynab.
             self.hw.leds.pulse(leds::BOTTOM, self.hw.heartbeat());
-            self.respond(Some(packet), status("ok"), connection);
         }
+        self.respond(Some(packet), status("ok"), connection);
     }
 
     // ---- Hardware events.
@@ -1663,17 +1802,62 @@ impl Nabd {
     /// `gesture`, unless asleep (as the button wakes nothing up, gestures
     /// do nothing then). Upside down is answered by nabd-rs itself, asleep
     /// too.
+    ///
+    /// The action chosen for the gesture, if any, is done while idle only
+    /// (as a voice command: neither while something plays, nor while a
+    /// voice command is listened to, nor for an interactive service), and
+    /// not again within [`GESTURE_REFRACTORY`] of the last one: the services
+    /// get the asr_event of its word. Otherwise nothing is queued; the
+    /// gesture_event is sent all the same.
     pub fn gesture_event(self: &Arc<Self>, gesture: Gesture) {
         if gesture == Gesture::UpsideDown {
             return self.surprise();
         }
-        if self.state() == State::Asleep {
-            return;
-        }
+        let time = now();
+        let action = {
+            let mut shared = self.shared();
+            if shared.state == State::Asleep {
+                return;
+            }
+            shared.gesture_action(gesture.name())
+        };
         self.broadcast(
             "gesture",
-            &json!({"type": "gesture_event", "gesture": gesture.name(), "time": now()}),
+            &json!({"type": "gesture_event", "gesture": gesture.name(), "time": time}),
         );
+        let Some(action) = action else {
+            return;
+        };
+        let Some(nlu) = voice::nlu(action, &jiff::Zoned::now()) else {
+            return;
+        };
+        tracing::info!(gesture = gesture.name(), action, "gesture");
+        self.broadcast(
+            &voice::event_type(&nlu),
+            &json!({"type": "asr_event", "nlu": nlu, "time": time}),
+        );
+    }
+
+    /// The actions of the gestures, from the rows of the table: a gesture
+    /// or an action this version does not know (written by a newer one) is
+    /// left out.
+    fn set_gestures(&self, rows: &[(String, String)]) {
+        let actions = rows
+            .iter()
+            .filter_map(|(gesture, action)| {
+                let known =
+                    nabclient::gestures::gesture(gesture).zip(nabclient::gestures::action(action));
+                if known.is_none() {
+                    tracing::warn!(
+                        gesture = gesture.as_str(),
+                        action = action.as_str(),
+                        "gesture: unknown, ignored"
+                    );
+                }
+                known
+            })
+            .collect();
+        self.shared().gesture_actions = actions;
     }
 
     /// The surprise sound, if installed, once nothing plays: the rabbit
@@ -1929,7 +2113,7 @@ impl Nabd {
             // Under the idle lock: the worker may have started a packet.
             let _idle = self.idle_lock.lock().await;
             let mut shared = self.shared();
-            if shared.state != State::Idle || shared.listening.is_some() {
+            if !shared.at_rest() {
                 let state = shared.state;
                 drop(shared);
                 return refuse(state, None);
@@ -1999,7 +2183,7 @@ impl Nabd {
             // Under the idle lock: the worker may have started a packet.
             let _idle = self.idle_lock.lock().await;
             let mut shared = self.shared();
-            if shared.state != State::Idle || shared.listening.is_some() {
+            if !shared.at_rest() {
                 let state = shared.state;
                 drop(shared);
                 return refuse(state, None);
@@ -3746,6 +3930,247 @@ mod tests {
         Ok(())
     }
 
+    /// The asr_events a service got before the answer to `request_id`.
+    async fn asr_before(service: &mut Service, request_id: &str) -> Result<Vec<Value>> {
+        let mut asr = Vec::new();
+        loop {
+            let packet = service
+                .wait_for(|p| p["type"] == "asr_event" || p["request_id"] == request_id)
+                .await?;
+            if packet["type"] == "response" {
+                return Ok(asr);
+            }
+            asr.push(packet["nlu"].clone());
+        }
+    }
+
+    /// A gesture chosen on the Rabbit page does its action: after its
+    /// gesture_event, the asr_event of the voice command of the same word,
+    /// to the services of that word; a gesture without action, or with an
+    /// action or a name this version does not know, sends none.
+    #[tokio::test]
+    async fn gesture_actions_on_the_simulated_rabbit() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let rows = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(gesture, action)| ((*gesture).to_owned(), (*action).to_owned()))
+                .collect()
+        };
+        daemon.nabd.set_gestures(&rows(&[
+            ("tap", "heure"),
+            ("tilt_left", "meteo_demain"),
+            ("tilt_right", "temperature_de_demain"),
+            ("shake", "heure"),
+        ]));
+        let mut clock = Service::connect(&daemon).await?;
+        clock
+            .send(json!({"type": "mode", "mode": "idle", "events": ["asr/nabclockd", "asr/nabweatherd"], "request_id": "idle"}))
+            .await?;
+        clock.response("idle").await?;
+        let mut watcher = Service::connect(&daemon).await?;
+        watcher
+            .send(json!({"type": "mode", "mode": "idle", "events": ["gesture"], "request_id": "idle"}))
+            .await?;
+        watcher.response("idle").await?;
+
+        watcher
+            .send(json!({"type": "sim", "request_id": "t", "gesture": "tap"}))
+            .await?;
+        let event = watcher
+            .wait_for(|packet| packet["type"] == "gesture_event")
+            .await?;
+        assert_eq!(event["gesture"], "tap");
+        let asr = clock
+            .wait_for(|packet| packet["type"] == "asr_event")
+            .await?;
+        assert_eq!(asr["nlu"], json!({"intent": "nabclockd/clock"}), "{asr}");
+        assert_eq!(asr["time"], event["time"], "{asr}");
+        // Tapped again at once (nothing seems to happen yet): the gesture
+        // is sent, its action not done twice.
+        watcher
+            .send(json!({"type": "sim", "request_id": "t2", "gesture": "tap"}))
+            .await?;
+        let event = watcher
+            .wait_for(|packet| packet["type"] == "gesture_event")
+            .await?;
+        assert_eq!(event["gesture"], "tap");
+        clock
+            .send(json!({"type": "gestalt", "request_id": "t2"}))
+            .await?;
+        assert_eq!(asr_before(&mut clock, "t2").await?, Vec::<Value>::new());
+        // As if GESTURE_REFRACTORY had passed.
+        daemon.nabd.shared().gesture_acted = None;
+
+        watcher
+            .send(json!({"type": "sim", "request_id": "l", "gesture": "tilt_left"}))
+            .await?;
+        let asr = clock
+            .wait_for(|packet| packet["type"] == "asr_event")
+            .await?;
+        assert_eq!(asr["nlu"]["intent"], "nabweatherd/forecast", "{asr}");
+        let tomorrow = jiff::Zoned::now().date().tomorrow()?.to_string();
+        assert!(
+            asr["nlu"]["date"]
+                .as_str()
+                .is_some_and(|date| date.starts_with(&tomorrow)),
+            "{asr}"
+        );
+        // The watcher of the gestures asked for no asr_event.
+        watcher
+            .send(json!({"type": "gestalt", "request_id": "g"}))
+            .await?;
+        assert_eq!(asr_before(&mut watcher, "g").await?, Vec::<Value>::new());
+
+        // Without action (unknown, or none chosen): the gesture, nothing more.
+        for gesture in ["tilt_right", "double_tap"] {
+            watcher
+                .send(json!({"type": "sim", "request_id": gesture, "gesture": gesture}))
+                .await?;
+            let event = watcher
+                .wait_for(|packet| packet["type"] == "gesture_event")
+                .await?;
+            assert_eq!(event["gesture"], gesture);
+            clock
+                .send(json!({"type": "gestalt", "request_id": gesture}))
+                .await?;
+            assert_eq!(asr_before(&mut clock, gesture).await?, Vec::<Value>::new());
+        }
+
+        // Asleep: nothing at all.
+        clock
+            .send(json!({"type": "sleep", "request_id": "s"}))
+            .await?;
+        assert_eq!(clock.response("s").await?["status"], "ok");
+        // The sleep is queued: asleep once nabd says so.
+        while clock.state().await? != "asleep" {}
+        watcher
+            .send(json!({"type": "sim", "request_id": "z", "gesture": "tap"}))
+            .await?;
+        watcher.response("z").await?;
+        clock
+            .send(json!({"type": "gestalt", "request_id": "after"}))
+            .await?;
+        assert_eq!(asr_before(&mut clock, "after").await?, Vec::<Value>::new());
+        Ok(())
+    }
+
+    /// A gesture does its action while idle only, as a voice command.
+    #[test]
+    fn gesture_action_while_idle_only() {
+        let shared = |state: State| Shared {
+            state,
+            connections: BTreeMap::new(),
+            interactive: None,
+            queue: VecDeque::new(),
+            info: Vec::new(),
+            ears: [None; 2],
+            playing: None,
+            running: true,
+            ears_moved: None,
+            listening: None,
+            gesture_actions: BTreeMap::from([("tap", "heure")]),
+            gesture_acted: None,
+        };
+        assert_eq!(shared(State::Idle).gesture_action("tap"), Some("heure"));
+        assert_eq!(shared(State::Idle).gesture_action("double_tap"), None);
+        for busy in [
+            State::Asleep,
+            State::Playing,
+            State::Recording,
+            State::Interactive,
+        ] {
+            assert_eq!(shared(busy).gesture_action("tap"), None, "{busy:?}");
+        }
+        // The button held for a voice command, not recording yet.
+        let mut listening = shared(State::Idle);
+        listening.listening = Some(CancellationToken::new());
+        assert_eq!(listening.gesture_action("tap"), None);
+        // An interactive service, its state not set yet.
+        let mut interactive = shared(State::Idle);
+        let (commands, _) = mpsc::unbounded_channel();
+        interactive.interactive = Some(Interactive {
+            connection: 1,
+            events: Vec::new(),
+            commands,
+            cancel: CancellationToken::new(),
+        });
+        assert_eq!(interactive.gesture_action("tap"), None);
+        // Once done, not again within GESTURE_REFRACTORY.
+        let mut idle = shared(State::Idle);
+        assert_eq!(idle.gesture_action("tap"), Some("heure"));
+        assert_eq!(idle.gesture_action("tap"), None);
+        idle.gesture_acted = std::time::Instant::now().checked_sub(GESTURE_REFRACTORY);
+        assert_eq!(idle.gesture_action("tap"), Some("heure"));
+    }
+
+    /// At start, a setting is read until it is: 5 s, 10, 20… 60 at most,
+    /// never given up.
+    #[tokio::test]
+    async fn read_at_start_until_read() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let nabd = &daemon.nabd;
+        let mut failures = 7;
+        let mut pauses = Vec::new();
+        nabd.read_until_read(
+            Slot::Gestures,
+            || {
+                let read = if failures == 0 {
+                    Ok(Setting::Gestures(vec![("tap".into(), "heure".into())]))
+                } else {
+                    failures -= 1;
+                    Err(anyhow::anyhow!("connection to PostgreSQL"))
+                };
+                std::future::ready(read)
+            },
+            |wait| {
+                pauses.push(wait.as_secs());
+                std::future::ready(())
+            },
+        )
+        .await;
+        assert_eq!(pauses, [5, 10, 20, 40, 60, 60, 60]);
+        assert_eq!(nabd.shared().gesture_actions.get("tap"), Some(&"heure"));
+        Ok(())
+    }
+
+    /// A read at start slower than a `config-update` of the same slot does
+    /// not undo it; a failing one stops once the update read it.
+    #[tokio::test]
+    async fn read_at_start_gives_way() -> Result<()> {
+        let daemon = simulated_daemon().await?;
+        let nabd = &daemon.nabd;
+        let newer = || Setting::Gestures(vec![("tap".into(), "heure".into())]);
+        nabd.read_until_read(
+            Slot::Gestures,
+            || {
+                // The page saved meanwhile.
+                nabd.updated(Slot::Gestures, newer());
+                std::future::ready(Ok(Setting::Gestures(Vec::new())))
+            },
+            |_| std::future::ready(()),
+        )
+        .await;
+        assert_eq!(nabd.shared().gesture_actions.get("tap"), Some(&"heure"));
+        let mut reads = 0;
+        nabd.read_until_read(
+            Slot::Climate,
+            || {
+                reads += 1;
+                std::future::ready(Err(anyhow::anyhow!("connection to PostgreSQL")))
+            },
+            |_| {
+                nabd.updated(Slot::Climate, Setting::Climate(Default::default()));
+                std::future::ready(())
+            },
+        )
+        .await;
+        assert_eq!(reads, 1);
+        assert_eq!(Slot::of("climate"), Some(Slot::Climate));
+        assert_eq!(Slot::of("other"), None);
+        Ok(())
+    }
+
     /// A rabbit without an accelerometer: null in `gestalt`.
     #[tokio::test]
     async fn gestalt_without_an_accelerometer() -> Result<()> {
@@ -4403,6 +4828,80 @@ mod tests {
         assert!(
             told.last_drop_ago_s.is_some_and(|ago| near(ago, 20)) && near(told.watched_for_s, 30),
             "{told:?}"
+        );
+        Ok(())
+    }
+
+    /// `gestalt` tells of the room: null without a sensor (the recent
+    /// boards), the reading in the shape nabclient reads with one, the
+    /// correction of the config-update applied.
+    #[tokio::test]
+    async fn gestalt_tells_of_the_room() -> Result<()> {
+        use nabclient::climate::{Board, Climate};
+        let gestalt = json!({"type": "gestalt", "request_id": "pièce"});
+        let daemon = Daemon::start().await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        assert_eq!(answer["hardware"]["climate"], Value::Null, "{answer}");
+        assert_eq!(Climate::of_gestalt(&answer), Climate::NoSensor);
+        let board = Board {
+            temperature: 30.0,
+            humidity: 40.0,
+        };
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let hardware = Hardware {
+            climate: crate::hw::climate::ClimateSensor::measured(board, std::time::Instant::now()),
+            ..Hardware::for_tests(base.path())
+        };
+        let sensor = hardware.climate.clone();
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        let reading = *Climate::of_gestalt(&answer)
+            .reading()
+            .context("no reading in gestalt")?;
+        assert_eq!(reading.board, board);
+        assert!((reading.room.temperature - 22.3).abs() < 1e-9, "{answer}");
+        sensor.set_correction(nabclient::climate::Correction {
+            temperature_offset: -10.0,
+            humidity_offset: 0.0,
+        });
+        let answer = nabclient::request(&daemon.address.to_string(), &gestalt, PATIENCE).await?;
+        assert_eq!(
+            answer["hardware"]["climate"]["reading"]["temperature"],
+            20.0
+        );
+        Ok(())
+    }
+
+    /// The correction unread (no database here, or one not migrated: a
+    /// return to 1.11): the config-update is answered, the default
+    /// correction stays.
+    #[tokio::test]
+    async fn no_table_default_offset() -> Result<()> {
+        use nabclient::climate::{Board, Climate, DEFAULT_TEMPERATURE_OFFSET};
+        let board = Board {
+            temperature: 30.0,
+            humidity: 40.0,
+        };
+        let base = tempfile::tempdir()?;
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let hardware = Hardware {
+            climate: crate::hw::climate::ClimateSensor::measured(board, std::time::Instant::now()),
+            ..Hardware::for_tests(base.path())
+        };
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let address = daemon.address.to_string();
+        let update = json!({"type": "config-update", "service": "nabd", "slot": "climate", "request_id": "c"});
+        let answer = nabclient::request(&address, &update, PATIENCE).await?;
+        assert_eq!(answer["status"], "ok", "{answer}");
+        let gestalt = json!({"type": "gestalt", "request_id": "g"});
+        let answer = nabclient::request(&address, &gestalt, PATIENCE).await?;
+        let reading = *Climate::of_gestalt(&answer)
+            .reading()
+            .context("no reading in gestalt")?;
+        assert_eq!(
+            reading.correction.temperature_offset, DEFAULT_TEMPERATURE_OFFSET,
+            "{answer}"
         );
         Ok(())
     }

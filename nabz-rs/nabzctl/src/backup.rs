@@ -387,7 +387,7 @@ mod tests {
     /// A file that grows while it is saved is noticed.
     #[test]
     fn fichier_qui_grossit() -> Result<()> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let mut writer = Writer::new(File::create(folder.path().join("a.tar.gz"))?);
         assert!(writer.append("x", 3, 0o644, &b"abc"[..]).is_ok());
         let error = writer
@@ -442,7 +442,7 @@ mod tests {
     /// A folder writable by others is refused, unless sticky.
     #[test]
     fn dossier_de_la_sauvegarde() -> Result<()> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let system = System::dry_run(folder.path());
         let open = folder.path().join("ouvert");
         std::fs::create_dir(&open)?;

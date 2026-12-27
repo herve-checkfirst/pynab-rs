@@ -515,7 +515,7 @@ async fn render(app: &App, session: &Session, notices: Notices) -> Result<Respon
         )
         .await?;
     let mut phrases = phrases(&db).await?;
-    let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
+    let voices = app.voices_dir();
     let phones = phones(&db, card.lang, &mut phrases, &voices).await?;
     let enabled: bool = row.try_get(0)?;
     let problem: String = row.try_get(5)?;
@@ -632,21 +632,21 @@ impl Refusal {
             ),
             Refusal::Address(Typo::Digits(count)) => interpolate(
                 lang.ngettext(
-                    "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55.",
-                    "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:11:22:33:44:55.",
+                    "This address has %(count)s digit or letter instead of 12. Copy it again as the phone shows it, for example 00:00:5E:00:53:2A.",
+                    "This address has %(count)s digits or letters instead of 12. Copy it again as the phone shows it, for example 00:00:5E:00:53:2A.",
                     u64::try_from(*count).unwrap_or(u64::MAX),
                 ),
                 &[("count", count.to_string().as_str())],
             ),
             Refusal::Address(Typo::Character(character)) => interpolate(
-                lang.t("An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:11:22:33:44:55."),
+                lang.t("An address holds only digits and the letters A to F: “%(character)s” is not one of them (a letter O instead of a zero?). Copy it again as the phone shows it, for example 00:00:5E:00:53:2A."),
                 &[("character", shown_character(*character).as_str())],
             ),
             Refusal::Address(Typo::Shape) => lang
-                .t("This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:11:22:33:44:55.")
+                .t("This address does not look like a Bluetooth address. Copy it again as the phone shows it: 6 pairs of digits or letters, for example 00:00:5E:00:53:2A.")
                 .to_owned(),
             Refusal::Address(Typo::NotADevice) => lang
-                .t("This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:11:22:33:44:55.")
+                .t("This address belongs to no phone (all zeros or all F). Copy it again as the phone shows it, for example 00:00:5E:00:53:2A.")
                 .to_owned(),
             Refusal::Greeting => lang.t("Unknown greeting.").to_owned(),
             Refusal::Full => counted("%(count)s phones at most.", MAX_PHONES),
@@ -1139,7 +1139,7 @@ mod tests {
             Typo::NotADevice,
         ] {
             let message = Refusal::Address(typo).message(english);
-            assert!(message.contains("00:11:22:33:44:55"), "{message}");
+            assert!(message.contains("00:00:5E:00:53:2A"), "{message}");
         }
         assert!(
             Refusal::Address(Typo::Digits(10))

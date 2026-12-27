@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn lire_et_regler() -> Result<()> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let system = System::dry_run(folder.path());
         assert!(volume(&system, None).is_err(), "no tool");
         tool(folder.path(), "#!/bin/sh\necho \"${1:-35}\"\n", 0o755)?;
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn outil_modifiable_par_d_autres_refuse() -> Result<()> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let system = System::dry_run(folder.path());
         tool(folder.path(), "#!/bin/sh\necho 35\n", 0o777)?;
         let error = volume(&system, None).err().map(|e| e.to_string());

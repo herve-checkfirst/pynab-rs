@@ -171,7 +171,8 @@ session stop the backup cleanly (`pg_dump` included) and remove its temporary fi
 killed backup (SIGKILL, power cut) left (`.nabzctl-…`) is removed by the next one. The phones of the
 [Welcome home](accueil.md#privacy) go into it with their settings only, never their state
 nor its times: a backup carries nothing of the comings and goings; a restoration forgets any
-state too.
+state too. The history of the [room](interface-web.md#the-room) (table `nabd_climate_reading`) does
+not go into it either: it fills up again; its settings do.
 
 > **The archive holds the secrets of the rabbit**: the key and the password of the interface,
 > the tokens of Telegram, Mastodon and MQTT (in the database), the password of the Wi-Fi access

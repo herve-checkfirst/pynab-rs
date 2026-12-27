@@ -27,10 +27,10 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, backup, birthdays, books, choreographies, clock, eightball, externes, frequency, help,
-    home, login, mastodon, messages, micro, mqtt, nabblockly, nabz, podcasts, presence, radios,
-    restore, rfid, songs, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren,
-    weather,
+    applis, backup, birthdays, books, choreographies, climate, clock, eightball, externes,
+    frequency, gestures, help, home, login, mastodon, messages, micro, mqtt, nabblockly, nabz,
+    podcasts, presence, radios, restore, rfid, songs, ssh, ssh_access, system, system_update, tags,
+    telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -123,6 +123,11 @@ impl App {
             settings,
             auth,
         }
+    }
+
+    /// The folder of the prepared voices (`nabvoices::VOICES_DIR`).
+    pub fn voices_dir(&self) -> std::path::PathBuf {
+        self.settings.data_dir.join(nabvoices::VOICES_DIR)
     }
 
     /// Locale of the rabbit, which chooses the language of the pages.
@@ -318,6 +323,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/nabz/sounds", get(nabz::sounds))
         .route("/nabz/sounds/play", post(nabz::play))
         .route("/nabz/shutdown", get(nabz::shutdown))
+        // New in 1.12: what the gestures of the accelerometer do.
+        .route(
+            "/nabd/gestures",
+            get(gestures::settings).post(gestures::save),
+        )
+        // New in 1.12: the room (the temperature sensor of the board).
+        .route(
+            "/nabd/climate",
+            get(climate::settings)
+                .post(climate::save)
+                .put(climate::say_now),
+        )
         .route(
             "/nabclockd/settings",
             get(clock::settings).post(clock::save),
@@ -656,6 +673,27 @@ pub async fn refused_asleep(app: &App) -> Option<Response> {
     ))
 }
 
+/// Has the rabbit play `packet` now (a radio, a sound, the temperature of
+/// the room): no answer within `wait`, it is playing, and the page gets
+/// `played` (`status` added); a refusal of nabd, or nabd not reached, in
+/// everyday words (502). The rabbit asleep is checked before, if need be
+/// ([`refused_asleep`]).
+pub async fn play_now(app: &App, packet: Value, wait: Duration, played: Value) -> Response {
+    let answer = match app.nabd.request(packet, wait, false).await {
+        Ok(answer) => answer,
+        Err(crate::nabd::NabdError::Timeout(_)) => json!({"status": "ok"}),
+        Err(error) => {
+            let message = NabdRefusal::logged(&error).msgid;
+            return json_error(StatusCode::BAD_GATEWAY, page_lang(app).await.t(message));
+        }
+    };
+    if answer["status"] != "ok" {
+        tracing::warn!(%answer, "refused by nabd");
+        return json_error(StatusCode::BAD_GATEWAY, page_lang(app).await.t(REFUSED));
+    }
+    json_ok(played)
+}
+
 /// Why an action could not be asked to nabd, in everyday words (see
 /// `NabdRefusal::json`), the error written to the journal.
 pub fn nabd_failure(lang: Lang, error: &crate::nabd::NabdError) -> Value {
@@ -978,7 +1016,9 @@ pub mod tests {
         DELETE FROM nabtelegramd_config; DELETE FROM nabtelegramd_account; \
         DELETE FROM nabmastodond_config; \
         DELETE FROM nabsongd_config; DELETE FROM nabsongd_song; \
-        DELETE FROM nabradio_station;";
+        DELETE FROM nabradio_station; DELETE FROM nabd_gesture; \
+        DELETE FROM nabd_climate_reading; DELETE FROM nabd_climate; \
+        INSERT INTO nabd_climate (id) VALUES (1);";
 
     pub struct TestApp {
         pub app: Arc<App>,

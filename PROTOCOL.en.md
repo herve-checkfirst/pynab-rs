@@ -378,6 +378,19 @@ After a gesture of the accelerometer, nothing for 1 s. The ears turning and the 
 gesture. Without an accelerometer (a board that has none), no `gesture_event`; the answer to
 `gestalt` says so (see below).
 
+Since nabz 1.12, nabd-rs itself also does the action chosen for a gesture in the Gestures section
+of the Rabbit page (table `nabd_gesture`, read at start and at each `config-update` of the
+`"gestures"` slot): after the `gesture_event`, it sends the `asr_event` of the voice command of
+the chosen word (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`,
+`"taichi"`, `"dodo"`, `"dis_moi"`: `nabclient::gestures::ACTIONS`), the same one, with the same
+`"time"` as the gesture, to the services that ask for `"asr/<app>"`. The action `"climate"` is
+not a voice command: its `asr_event` has the intent `"nabz/climate"` (`"asr/nabz"`), and nabz
+tells the temperature of the room (see [The sensor of the room](#the-sensor-of-the-room)). Only
+while the rabbit is idle, as for the voice: nothing while it plays, listens to a voice command or
+a service is interactive, and nothing is queued. After an action, the gestures do none for 5 s (a
+gesture made again because the answer is slow to come does not do it twice); their
+`gesture_event` is sent all the same. At first, no gesture has an action.
+
 ## `time` field of events
 
 The `ears_event`, `ear_event`, `button_event`, `gesture_event` and `rfid_event` packets also carry a `"time"` slot: the time of the event, in seconds since 1 January 1970 (UTC), with a fractional part.
@@ -487,7 +500,8 @@ comes from a sound that is missing or cannot be decoded; nabd-rs's log names eac
 `shutdown` neither halts nor reboots it. On a real rabbit (ears, tag reader, TagTagTag or HiFiBerry
 sound card, or a rabbit overlay in the device tree, applied by the firmware even when a driver is
 missing), the simulation is refused: nabd-rs logs it as an error and runs on the real hardware, with
-`"simulated":false`.
+`"simulated":false`. Its sensor of the room always measures 30.0 °C and 35 % (see
+[The sensor of the room](#the-sensor-of-the-room)).
 
 Also specific to nabd-rs, on every rabbit, real or simulated:
 `"hardware":{…,"leds":[{"color":color,"pulse":pulse},…]}`, what nabd-rs has the five LEDs show,
@@ -497,6 +511,51 @@ nothing lights up). `color` is the colour as `rrggbb`, always six lowercase hexa
 colour (from black to the colour and back to black, in 4 s), `false` if it shows it steadily.
 It is the colour requested, not the one shown at a given moment of the pulse; an `info`
 animation, though, changes the colours at each of its steps.
+
+### The sensor of the room
+
+Specific to nabd-rs (nabz 1.12): `"hardware":{…,"climate":climate}`, the temperature and the
+humidity of the room, measured once a minute by the sensor of the board (a Si7020 or a Si7021 at
+address 0x40 of the I2C bus, looked for at start):
+
+```json
+"climate": null                       // no sensor (pynab's nabd: no field)
+"climate": {"reading": null}          // a sensor, no measure in the last 3 minutes
+"climate": {"reading": {
+  "temperature": 20.4, "humidity": 61.0,              // the room, corrected: what is shown
+  "board_temperature": 28.1, "board_humidity": 38.45, // the board, raw
+  "temperature_offset": -7.7, "humidity_offset": 0.0, // the correction applied
+  "settled": true, "age": 23}}                        // settled, age of the measure in seconds
+```
+
+The board is warmer than the room: the temperature of the room is that of the board plus
+`temperature_offset` (°C); the humidity of the room is that of the board, plus `humidity_offset`
+(points), worked out again at the temperature of the room with the same dew point (Magnus
+formula), bounded to 0–100 %. `temperature_offset` and `humidity_offset` are −7.7 and 0 until
+someone corrects them (table `nabd_climate`, Rabbit page, read again at the `config-update` of
+the `"climate"` slot). `settled` is `false` for the first 45 minutes after the Pi starts (the
+board still warms up: the correction does not hold). The values are rounded to the hundredth. An
+absurd measure is dropped: a temperature of the board outside −10 to 70 °C, a frame of zeros. The
+simulated rabbit has a sensor that always measures 30.0 °C and 35 % on the board, `settled` being
+`true`.
+
+nabz keeps the history (table `nabd_climate_reading`, a row a minute, the raw values of the
+board, 8 days), tells the temperature when asked (action `"climate"`, button of the Rabbit page)
+and, if they are on, the alerts "The air is too dry." or "too humid.". nabz and the Rabbit page
+correct the board themselves with the correction of the table: they do not depend on when
+nabd-rs read it again.
+
+### The `config-update` packet
+
+The `config-update` packet (`{"type":"config-update","service":"nabd","slot":slot}`) tells nabd
+that a setting changed in the database. nabd-rs reads again, depending on `slot`, `"locale"` (the
+language), `"heartbeat"` (the colour of the heartbeat, table `nabd_heartbeat`), `"gestures"` (the
+actions of the gestures, table `nabd_gesture`, see [`gesture_event`
+packets](#gesture_event-packets)) or `"climate"` (the correction of the sensor of the room, table
+`nabd_climate`, see [The sensor of the room](#the-sensor-of-the-room)), then answers `ok`; a
+setting that cannot be read keeps its value. It also reads these settings at start, until it
+can (PostgreSQL may start after it): 5 s after a failure, then twice as long each time, a minute
+at most.
 
 ## `mic_test`, `mic_apply` and `mic_restore` packets
 
@@ -723,13 +782,14 @@ The connection watches the rabbit until it closes. Responses:
 - `{"type":"response","request_id":request_id,"status":"error","class":"TooManyWatchers","message":message}`:
   8 connections watch already; the connection stays an ordinary one.
 
-A second `watch` on the same connection answers `ok` and changes nothing. A watching connection
-only watches: any other packet on it gets a `"MalformedPacket"` error ("This connection watches:
-only watch packets"), and the watching goes on; commands need another connection. Like every
-connection, it also receives the `state` packets, and the events it asked for before watching.
-It does not count in the `"connections"` of `gestalt`. An older nabd (nabd-rs before 1.11,
-pynab's nabd) does not know `watch`: it answers an error (`"MalformedPacket"`, "Packet of unknown
-type", for nabd-rs) and sends no `visual`.
+A second `watch` on the same connection answers `ok` and changes nothing. A watching connection only
+watches: any other packet on it gets a `"MalformedPacket"` error ("This connection watches: only
+watch packets"), and the watching goes on; commands need another connection. Like every connection,
+it also receives the `state` packets, and the events it asked for before watching: the Rabbit page
+of nabweb-rs asks for `"gesture"` (`mode` packet) before `watch`, to show the gesture recognised. It
+does not count in the `"connections"` of `gestalt`. An older nabd (nabd-rs before 1.11, pynab's
+nabd) does not know `watch`: it answers an error (`"MalformedPacket"`, "Packet of unknown type", for
+nabd-rs) and sends no `visual`.
 
 Sender: nabd
 

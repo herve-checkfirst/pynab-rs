@@ -54,7 +54,9 @@ sons ajoutés depuis l'archive des données (`sons-paquet.txt`), les scripts d'i
 Reproductible. Échoue sans la clé publique (`signature-versions.pub`). Le modèle des commandes
 vocales (`kws/modele/kws-v1.onnx` et `.json`, ou le dossier `MODELE_KWS`) est dans le dépôt depuis
 la 1.11, mais reste facultatif : sans lui, pas de `share/kws` dans l'archive (« paquet sans
-commandes vocales »), et la mise à jour garde le modèle déjà installé sur le lapin.
+commandes vocales »), et la mise à jour garde le modèle déjà installé sur le lapin. Avec lui, sa
+licence `LICENCE-MODELE.md` est obligatoire, à côté des deux fichiers : sans elle, la fabrication
+échoue.
 
 ### `installer-paquet.sh`
 

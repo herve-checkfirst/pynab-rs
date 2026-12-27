@@ -199,10 +199,18 @@ essai() {
   empreinte_fichiers "$r" > "$t/fichiers-avant"
 
   # 1. Sauvegarde. Alice est là à cet instant : son état et ses heures ne vont pas dans l'archive.
+  # L'historique de la pièce (1.12) non plus : la table, sans ses lignes.
   $admin -X -q -d pynab -c "UPDATE nabpresenced_phone SET state = 'present', state_at = now(), last_seen = now()"
+  $admin -X -q -d pynab -c "INSERT INTO nabd_climate_reading (at, board_temperature, board_humidity) VALUES (now(), 30.4, 35)"
   nabzctl backup "$t/sauvegarde$version.tar.gz" > "$t/sortie" 2>&1 || echec "backup : $(cat "$t/sortie")"
   $admin -X -q -d pynab -c "UPDATE nabpresenced_phone SET state = 'unknown', state_at = NULL, last_seen = NULL"
+  $admin -X -q -d pynab -c "DELETE FROM nabd_climate_reading"
   archive=$t/sauvegarde$version.tar.gz
+  tar -xzOf "$archive" database/pynab.sql > "$t/dump-pieces"
+  grep -q '^CREATE TABLE public.nabd_climate_reading' "$t/dump-pieces" ||
+    echec "historique de la pièce : table absente de l'archive"
+  ! grep -q '^COPY public.nabd_climate_reading' "$t/dump-pieces" ||
+    echec "historique de la pièce : lignes dans l'archive"
   tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
   grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N	f\$" "$t/telephone" ||
     echec "accueil au retour à la maison : état ou heures dans l'archive : $(cat "$t/telephone")"

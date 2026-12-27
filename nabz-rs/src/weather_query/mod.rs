@@ -58,12 +58,13 @@ pub enum Lang {
 
 impl Lang {
     /// The language of a locale of the rabbit (`nabd_config.locale`,
-    /// "fr_FR", "en_US"…): English for English, French for the others.
+    /// "fr_FR", "en_US"…): French for French, English for the others, as
+    /// its prepared voices (`nabvoices::is_french`).
     pub fn of_locale(locale: &str) -> Self {
-        if locale.starts_with("en") {
-            Lang::English
-        } else {
+        if nabvoices::is_french(locale) {
             Lang::French
+        } else {
+            Lang::English
         }
     }
 }
@@ -134,13 +135,7 @@ impl Rabbit {
 pub async fn rabbit(db: &Client) -> Rabbit {
     let mut rabbit = Rabbit::default();
     let read = async {
-        if let Some(row) = db
-            .query_opt("SELECT locale FROM nabd_config WHERE id = 1", &[])
-            .await?
-            && let Some(locale) = row.try_get::<_, Option<String>>(0)?
-        {
-            rabbit.lang = Lang::of_locale(&locale);
-        }
+        rabbit.lang = Lang::of_locale(&crate::db::locale(db).await?);
         if let Some(row) = db
             .query_opt(
                 "SELECT location, unit FROM nabweatherd_config WHERE id = 1",

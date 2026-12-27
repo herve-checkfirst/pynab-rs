@@ -12,8 +12,9 @@ use tokio_postgres::Client;
 use super::{Info, message_packet};
 use crate::nabd::{Event, Nabd};
 
-/// The unit of the temperatures in `nabweatherd_config.unit` (1: Celsius).
-pub const FAHRENHEIT: i32 = 2;
+/// `nabweatherd_config.unit` for temperatures in Fahrenheit (2; 1 is
+/// Celsius).
+pub use nabclient::climate::FAHRENHEIT;
 
 /// LED animations of nabweatherd, unchanged.
 const SUNNY: &str = r#"{"tempo":25,"colors":[{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"}]}"#;

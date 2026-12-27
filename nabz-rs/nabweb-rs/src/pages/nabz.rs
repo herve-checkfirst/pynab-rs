@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::app::{App, AppError, json_error, json_ok, page_lang};
 use crate::i18n::Lang;
-use crate::nabd::NabdError;
+use crate::nabd::{NabdError, Watched};
 use nabweb_settings::volume;
 
 const SOUND_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
@@ -368,24 +368,7 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
         "sequence": [{"audio": [sound]}],
         "expiration": expiration.to_string(),
     });
-    let answer = match app.nabd.request(packet, PLAY_WAIT, false).await {
-        Ok(answer) => answer,
-        // Still playing.
-        Err(NabdError::Timeout(_)) => json!({"status": "ok"}),
-        Err(error) => {
-            let message = crate::app::NabdRefusal::logged(&error).msgid;
-            return Ok(json_error(
-                StatusCode::BAD_GATEWAY,
-                page_lang(&app).await.t(message),
-            ));
-        }
-    };
-    if answer["status"] != "ok" {
-        tracing::warn!(%answer, "sound refused by nabd");
-        let message = page_lang(&app).await.t(crate::app::REFUSED);
-        return Ok(json_error(StatusCode::BAD_GATEWAY, message));
-    }
-    Ok(json_ok(json!({ "sound": sound })))
+    Ok(crate::app::play_now(&app, packet, PLAY_WAIT, json!({ "sound": sound })).await)
 }
 
 /// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state,
@@ -400,6 +383,9 @@ pub struct RabbitState {
     /// nabd answered.
     pub known: bool,
     pub asleep: bool,
+    /// Awake and doing nothing: a gesture does its action (the live trial
+    /// of the Gestures section).
+    pub idle: bool,
     /// It plays something (a radio, a podcast…): the Stop button shows.
     pub playing: bool,
     /// The state, translated ("Awake", "Asleep"…), or why it is unknown.
@@ -576,6 +562,7 @@ impl RabbitState {
                 return RabbitState {
                     known: false,
                     asleep: false,
+                    idle: false,
                     playing: false,
                     label: lang.t(label).to_owned(),
                     description: lang.t("The rabbit: its state is unknown.").to_owned(),
@@ -614,6 +601,7 @@ impl RabbitState {
         RabbitState {
             known: true,
             asleep,
+            idle: state == "idle",
             playing: state == "playing",
             label: lang.t(label).to_owned(),
             description: description(lang, asleep, drawn, silent),
@@ -624,13 +612,26 @@ impl RabbitState {
     }
 }
 
+/// nabd's answer to `gestalt`.
+pub async fn gestalt(app: &App) -> Result<Value, NabdError> {
+    app.nabd
+        .request(json!({"type": "gestalt"}), GESTALT_WAIT, false)
+        .await
+}
+
 /// The state of the rabbit, asked to nabd.
 pub async fn rabbit_state(app: &App, lang: Lang) -> RabbitState {
-    let gestalt = app
-        .nabd
-        .request(json!({"type": "gestalt"}), GESTALT_WAIT, false)
-        .await;
-    RabbitState::of(lang, gestalt)
+    RabbitState::of(lang, gestalt(app).await)
+}
+
+/// Does the rabbit have an accelerometer, from its `gestalt`? `null` (no
+/// chip) or absent (pynab's nabd, before nabz 1.11): no. nabd not
+/// answering: yes, so that the settings stay at hand.
+pub fn has_accelerometer(gestalt: &Result<Value, NabdError>) -> bool {
+    match gestalt {
+        Ok(gestalt) => !gestalt["hardware"]["accelerometer"].is_null(),
+        Err(_) => true,
+    }
 }
 
 /// GET: the state of the rabbit.
@@ -711,7 +712,9 @@ pub const LIVE_STREAMS: usize = 4;
 const LIVE_LIFETIME: Duration = Duration::from_secs(600);
 
 /// GET: an authenticated stream of `LiveState` (Server-Sent Events), from a
-/// `watch` connection to nabd-rs. It ends when nabd closes it or is silent
+/// `watch` connection to nabd-rs, and of the gestures of the accelerometer
+/// as events named `gesture` (`{"gesture": "tap"}`): the trial of the
+/// Gestures section. It ends when nabd closes it or is silent
 /// too long, after `LIVE_LIFETIME`, or when the server stops; closing the
 /// page closes the connection to nabd too. 503 when nabd does not know
 /// `watch` (pynab's nabd), or `LIVE_STREAMS` are already open.
@@ -733,15 +736,20 @@ pub async fn live(State(app): State<Arc<App>>) -> Response {
     let frames = futures_util::stream::unfold(
         (connection, held, app.stopping.subscribe()),
         move |(mut connection, held, mut stopping)| async move {
-            let frame = tokio::select! {
+            let watched = tokio::select! {
                 _ = stopping.wait_for(|stopped| *stopped) => return None,
                 () = tokio::time::sleep_until(ends) => return None,
-                frame = connection.visual() => frame,
+                watched = connection.watched() => watched,
             };
-            let frame = frame
+            let watched = watched
                 .inspect_err(|error| tracing::debug!(%error, "live: nabd"))
                 .ok()?;
-            let event = Event::default().json_data(LiveState::of(lang, frame));
+            let event = match watched {
+                Watched::Visual(frame) => Event::default().json_data(LiveState::of(lang, frame)),
+                Watched::Gesture(gesture) => Event::default()
+                    .event("gesture")
+                    .json_data(json!({ "gesture": gesture })),
+            };
             Some((event, (connection, held, stopping)))
         },
     );
@@ -933,12 +941,18 @@ mod tests {
                     );
                     let state = format!("{}\r\n", json!({"type": "state", "state": "idle"}));
                     let _ = writer.write_all(state.as_bytes()).await;
-                    let Ok(Some(line)) = lines.next_line().await else {
-                        return;
-                    };
-                    let packet: Value = serde_json::from_str(&line).unwrap_or_default();
-                    let ok = json!({"type": "response", "status": "ok", "request_id": packet["request_id"]});
-                    let _ = writer.write_all(format!("{ok}\r\n").as_bytes()).await;
+                    // Every packet answered ok, up to `watch` (`mode` first).
+                    loop {
+                        let Ok(Some(line)) = lines.next_line().await else {
+                            return;
+                        };
+                        let packet: Value = serde_json::from_str(&line).unwrap_or_default();
+                        let ok = json!({"type": "response", "status": "ok", "request_id": packet["request_id"]});
+                        let _ = writer.write_all(format!("{ok}\r\n").as_bytes()).await;
+                        if packet["type"] == "watch" {
+                            break;
+                        }
+                    }
                     let sending = async {
                         match watched {
                             Watched::OnceThenClose => {
@@ -999,6 +1013,12 @@ mod tests {
         let test = TestApp::new(|settings| settings.nabd = address)?;
         let response = test.get("/nabz/live").await?;
         assert_eq!(response.headers()["x-accel-buffering"], "no");
+        // The gestures asked for first: a connection that watches takes no
+        // other packet (PROTOCOL.md).
+        assert_eq!(
+            packets.recv().await.unwrap_or_default(),
+            json!({"type": "mode", "mode": "idle", "events": ["gesture"]})
+        );
         assert_eq!(packets.recv().await.unwrap_or_default()["type"], "watch");
         let mut body = response.into_body();
         let state = next_state(&mut body)
@@ -1026,6 +1046,47 @@ mod tests {
                 .await??
                 .is_none()
         );
+        Ok(())
+    }
+
+    /// The next event of a stream as sent: `event:` and `data:` lines.
+    async fn next_text(body: &mut axum::body::Body) -> anyhow::Result<Option<String>> {
+        use http_body_util::BodyExt;
+        let Some(frame) = body.frame().await.transpose()? else {
+            return Ok(None);
+        };
+        let data = frame.into_data().unwrap_or_default();
+        Ok(Some(std::str::from_utf8(&data)?.trim().to_owned()))
+    }
+
+    /// The gestures of nabd-rs reach the page as events named `gesture`,
+    /// between the states; one this version does not know is left out.
+    #[tokio::test]
+    async fn live_gestures() -> anyhow::Result<()> {
+        let (address, _) = scripted_nabd("idle", |packet| {
+            let mut answer =
+                vec![json!({"type":"response", "status":"ok", "request_id":packet["request_id"]})];
+            if packet["type"] == "watch" {
+                answer.extend([
+                    json!({"type": "gesture_event", "gesture": "nod", "time": 1.5}),
+                    json!({"type": "gesture_event", "gesture": "double_tap", "time": 2.5}),
+                    visual("idle", json!([null, null]), json!(null)),
+                ]);
+            }
+            answer
+        })
+        .await?;
+        let test = TestApp::new(|settings| settings.nabd = address)?;
+        let mut body = test.get("/nabz/live").await?.into_body();
+        let gesture = next_text(&mut body).await?.unwrap_or_default();
+        assert_eq!(
+            gesture.replace(": ", ":"),
+            "event:gesture\ndata:{\"gesture\":\"double_tap\"}"
+        );
+        let state = next_text(&mut body).await?.unwrap_or_default();
+        assert!(state.starts_with("data:"), "{state}");
+        assert!(state.contains("\"idle\":true"), "{state}");
+        test.app.stopping.send_replace(true);
         Ok(())
     }
 

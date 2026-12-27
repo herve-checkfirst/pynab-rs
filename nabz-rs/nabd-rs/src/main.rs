@@ -191,24 +191,6 @@ async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
         );
     }
     hw.leds.starting();
-    // PostgreSQL may start after nabd: try for a minute.
-    let locale = Arc::clone(&hw.locale);
-    tokio::spawn(async move {
-        for _ in 0..12 {
-            match config::locale().await {
-                Ok(found) => {
-                    if let Ok(mut current) = locale.write() {
-                        *current = found;
-                    }
-                    return;
-                }
-                Err(error) => tracing::debug!(%error, "locale not read yet"),
-            }
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-        tracing::warn!("locale not read, {} kept", config::DEFAULT_LOCALE);
-    });
-
     let listener = tokio::net::TcpListener::bind(nabd::ADDRESS)
         .await
         .with_context(|| format!("listening on {}", nabd::ADDRESS))?;
@@ -226,19 +208,14 @@ async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
     };
     let daemon = nabd::Nabd::new(hw, reader, model, kws, micro);
     tokio::spawn(Arc::clone(&daemon).idle_worker());
-    // The heartbeat chosen on the Rabbit page, as the locale above: for a
-    // minute, PostgreSQL may start after nabd. Violet until then.
-    let target = Arc::clone(&daemon);
-    tokio::spawn(async move {
-        for _ in 0..12 {
-            match target.read_heartbeat().await {
-                Ok(()) => return,
-                Err(error) => tracing::debug!(%error, "heartbeat not read yet"),
-            }
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-        tracing::warn!("heartbeat not read, violet kept");
-    });
+    // The settings chosen on the Rabbit page: the locale, the heartbeat,
+    // the actions of the gestures and the correction of the room, each read
+    // until it is (PostgreSQL may start after nabd-rs). French, violet, no
+    // action and the default correction until then.
+    for slot in config::Slot::ALL {
+        let target = Arc::clone(&daemon);
+        tokio::spawn(async move { target.read_at_start(slot).await });
+    }
     let target = Arc::clone(&daemon);
     tokio::spawn(async move {
         while let Some(event) = button_events.recv().await {

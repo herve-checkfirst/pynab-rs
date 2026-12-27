@@ -413,6 +413,20 @@ fn dry_run_path(caller: &str) -> String {
     }
 }
 
+/// A folder for a test (unit or integration). The first call sets the
+/// umask of the tests to 022, the one nabzctl has on the rabbit: a CI
+/// runner may start them with umask 000, and every folder they make would
+/// then be writable by others, which the backup and the restoration refuse.
+/// The nabzctl they start inherits it.
+#[doc(hidden)]
+pub fn test_folder() -> std::io::Result<tempfile::TempDir> {
+    static UMASK: std::sync::Once = std::sync::Once::new();
+    UMASK.call_once(|| {
+        rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
+    });
+    tempfile::tempdir()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,7 +596,7 @@ mod tests {
 
     #[test]
     fn place_libre() -> io::Result<()> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         assert!(free_space(&folder.path().join("absent/encore"))? > 0);
         assert_eq!(nearest(&folder.path().join("absent/encore")), folder.path());
         Ok(())

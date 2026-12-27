@@ -131,12 +131,12 @@ with a Bluetooth problem, the messages when the rabbit is enrolled and their las
 
 | Page (menu) | Address | Contents |
 |---|---|---|
-| Rabbit | `/` | The rabbit as it is: its drawing, which follows the rabbit live while the page is visible: the colour of its LEDs, pulsing as on the rabbit, and the movement of its ears (an ear whose position is not known stays still; with "reduce motion", the ears go straight to their place and the colours change at most once a second; if the connection to the rabbit is cut, the last drawing stays, with a message, until it comes back). With a rabbit still on pynab, or when four pages already follow the rabbit, the drawing is not followed: it shows the position of the ears and the chosen heartbeat, and it is refreshed when the page opens or becomes visible again, and after **Stop**, **Go to sleep** or **Wake up**. The page also shows its state, today's wake-up and bedtime, the volume, who is at home; the quick actions **Tai chi**, **Surprise**, **Tell the weather**, then **Go to sleep** or **Wake up** last (asleep, the rabbit switches its lights off). While the rabbit plays something (a radio, a podcast…), **Stop** shows first: it does what a press on its head does. After an action, a message says what to look at ("Here it goes: watch the rabbit dance."); if the rabbit is asleep, it says to wake it up first, as the rabbit does nothing while it sleeps. While Welcome home is off, a link leads to its settings. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone), the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds) and the **Lights**: the colour of the **heartbeat**, the bottom LED that pulses while the rabbit is at rest (violet by default, as the first Nabaztag and pynab; cyan, as the f-laurens fork that nabz comes from, blue, green, pink, white, or another colour). |
+| Rabbit | `/` | The rabbit as it is: its drawing, which follows the rabbit live while the page is visible: the colour of its LEDs, pulsing as on the rabbit, and the movement of its ears (an ear whose position is not known stays still; with "reduce motion", the ears go straight to their place and the colours change at most once a second; if the connection to the rabbit is cut, the last drawing stays, with a message, until it comes back). With a rabbit still on pynab, or when four pages already follow the rabbit, the drawing is not followed: it shows the position of the ears and the chosen heartbeat, and it is refreshed when the page opens or becomes visible again, and after **Stop**, **Go to sleep** or **Wake up**. The page also shows its state, today's wake-up and bedtime, the volume, who is at home, the temperature and the humidity of the **room** (if the board has a sensor); the quick actions **Tai chi**, **Surprise**, **Tell the weather**, **Tell the temperature** (if the board has a sensor), then **Go to sleep** or **Wake up** last (asleep, the rabbit switches its lights off). While the rabbit plays something (a radio, a podcast…), **Stop** shows first: it does what a press on its head does. After an action, a message says what to look at ("Here it goes: watch the rabbit dance."); if the rabbit is asleep, it says to wake it up first, as the rabbit does nothing while it sleeps. While Welcome home is off, a link leads to its settings. Then the **Clock** (hours, one set per day if needed, chime, sounds, time zone), the **Room** (see [below](#the-room)), the **Voice** (language, speaker volume, **bass and treble**, listening to the rabbit's sounds) and the **Lights**: the colour of the **heartbeat**, the bottom LED that pulses while the rabbit is at rest (violet by default, as the first Nabaztag and pynab; cyan, as the f-laurens fork that nabz comes from, blue, green, pink, white, or another colour), last the **Gestures** (see [below](#the-gestures)). |
 | Services | `/services/` | What the rabbit does by itself, by category: **House** (Welcome home, birthdays), **News** (weather, air quality, podcasts, radios, books), **Games and surprises** (tai chi, Surprise (moods), Magic 8 Ball, What's this song?, and the [applications](applications-tierces.md) delivered with nabz: the Sudoku), **Messages** (voice messages, Telegram, Mastodon, [Warren](garenne.md)). One row per service: its name, a summary, its state (on, off, needs attention) and, when the service has an on/off switch (Magic 8 Ball, Welcome home, Warren, What's this song?), the switch itself, visible without opening the row; a click elsewhere opens the row on its settings. |
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The webhook is set tag by tag, on the NFC tags page; the radios have their row in the Services page. |
-| System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), the **state** (name, address, Wi-Fi, system, nabd), the **hardware** (the supply voltage: OK, too low, or the number of voltage drops, over how long, and how long ago the last one was; the count starts again at each reboot of the rabbit or upgrade; tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation; **Hand this rabbit over…**, which forgets the Wi-Fi networks then shuts it down, see [Handing the rabbit over to someone else](wifi.md#handing-the-rabbit-over-to-someone-else)). |
+| System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), the **state** (name, address, Wi-Fi, system, nabd), the **hardware** (temperature sensor: Yes or No; the supply voltage: OK, too low, or the number of voltage drops, over how long, and how long ago the last one was; the count starts again at each reboot of the rabbit or upgrade; tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation; **Hand this rabbit over…**, which forgets the Wi-Fi networks then shuts it down, see [Handing the rabbit over to someone else](wifi.md#handing-the-rabbit-over-to-someone-else)). |
 | Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED at rest (the heartbeat, violet or the colour chosen on the Rabbit page; orange or red: a problem with the connection), the one of the nose while the Wi-Fi is set up (red, orange, green, see [Wi-Fi](wifi.md)), and the links to the documentation and the repository. |
 | History | `/history/` | The Nabaztag from 2003 to today, with its sources (at the bottom of the menu). |
 
@@ -204,6 +204,8 @@ New or redone pages and settings, each described separately:
   [Saying a phrase](accueil.md#saying-a-phrase)).
 - **MQTT and Home Assistant**: see [MQTT](mqtt.md).
 - **Bass and treble**: see below.
+- **Room**: see below.
+- **Gestures**: see below.
 - **nabblockly**: see below.
 - **Third-party applications**: see below.
 
@@ -216,6 +218,83 @@ even to the sound playing, and stays after a restart. The rabbit's sound card ha
 control: nabd-rs filters the sound, at a very low cost on the Pi Zero. Raising the bass or the
 treble first lowers the whole sound by the same amount (up to 6 dB), so that it does not clip:
 turn the volume up if needed.
+
+### The room
+
+**Rabbit** page, **Room** section (since 1.12): the temperature and the humidity of the room,
+measured every minute by the sensor of the rabbit's board (a Si7020 or a Si7021, on the boards
+that have one). A rabbit whose board has none says so in one line ("The board of this rabbit has
+no temperature sensor."), and nothing else; the top of the page then has neither the measure nor
+the **Tell the temperature** button.
+
+- **Now**: the temperature (one decimal) and the humidity (in %), then the word of the air:
+  **Dry air**, **Pleasant air** or **Humid air**, by the two thresholds of the alerts (whether
+  they are on or not). Just after the rabbit starts, the board still warms up: the page says in
+  how many minutes the measure will be right (45 minutes after the Pi starts). If the sensor has
+  not answered for 3 minutes: "The sensor does not answer. The rabbit tries again every minute."
+- **The history**, **24 hours** or **7 days**: the temperature at the top, the humidity below,
+  with the "too dry" and "too humid" bands in grey; hours of the time zone of the Clock. A gap
+  (rabbit switched off) cuts the line. Under the chart, a summary: "Over 24 hours: from 18.9 to
+  21.2 °C, humidity from 52 to 66 %." A measure a minute is kept for 8 days; the week shows the
+  mean of each quarter of an hour. Nothing is kept while the board warms up, nor until the clock
+  of the rabbit has been set by the network. The history is not in the backup.
+- **Correct the temperature**: the rabbit warms the air around it a little, so the measure of the
+  board is corrected from the start (−7.7 °C, to about 1 °C). To be more accurate, type the
+  temperature that a thermometer of the room shows ("19.5" or "19,5"), the rabbit switched on for
+  45 minutes at least, and, if it shows it, the humidity, then **Apply the correction**. Earlier,
+  the page refuses and says in how many minutes to try again. The correction holds for the
+  history too. "Correction: −7.7 °C (default setting)" or "(set on 12 January)" says where it
+  stands; **Back to the default setting** clears it, after a confirmation. A figure too far from
+  the rabbit's measure (a typo, most often) is refused, with the temperature the rabbit measures.
+  Each error shows under its field.
+- **Warn if the air is too dry or too humid** (off at first): the rabbit says it aloud ("The air
+  is too dry."), once a day at most, when it is awake, if the air has been beyond the threshold
+  for half an hour (a shower is not enough). Thresholds: **Too dry below** 30 % and **Too humid
+  above** 70 % at first, 10 points apart at least. The sentence is a voice prepared by the
+  message server: without it, the page says that the rabbit is preparing it, with a **Set up**
+  link to the message server, and it says nothing.
+
+**Tell the temperature** (at the top of the page, or a gesture): the rabbit says the temperature
+to the degree, with the sounds of the weather, then the word of the air ("The air is
+pleasant.") if its voice is ready. The unit is that of the weather: °F everywhere if you chose
+it for the weather. `/etat` on Telegram adds a line « Pièce : 20 °C, humidité 61 % ».
+
+Third-party services read the measure in nabd's `gestalt` packet (see
+[PROTOCOL.en.md](../../PROTOCOL.en.md#the-sensor-of-the-room)). The settings are in the database
+(table `nabd_climate`), hence in the backup; a simulated rabbit always measures 30.0 °C and 35 %
+on its board.
+
+### The gestures
+
+**Rabbit** page, **Gestures** section (since 1.12): tilt or tap the rabbit to ask it something,
+without the button or your voice. Six gestures, named for the person facing the rabbit: **Tilt it
+to your left**, **Tilt it to your right**, **Tilt it towards you**, **Tilt it away from you**
+(tilted a little, for a second, then stood up again), **Tap once** and **Tap twice** (a small tap
+on its head or its back, the rabbit standing still).
+
+For each one, a list: **Nothing** (at first, for all), **Tell the time**, **Tell today's weather**,
+**Tell tomorrow's weather**, **Tell the air quality**, **Play the radio (the first of the list)**,
+**Play a mood**, **Do the tai chi**, **Go to sleep**, **Answer like the Magic 8 Ball** or **Tell the
+temperature of the room**: the actions of the [voice commands](commandes-vocales.md), which work the
+same way (a place for the weather, a radio in the list…), and that of the Tell the temperature
+button (see [The room](#the-room)). The choice is saved at once. Two gestures may do the same thing.
+Put to sleep by a gesture, the rabbit wakes up when you press its head.
+
+The rabbit obeys a gesture when it is awake and doing nothing else, as for the voice: a gesture made
+while it plays a radio, speaks or listens does nothing, and is not kept for later. After an action,
+it waits 5 seconds before it obeys the next gesture: a double tap does the action once.
+
+**Try it**: while the page follows the rabbit live, the Try it box says the gesture recognised and
+what the rabbit did ("Recognised: Tap twice. Action: Play a mood."), or that no action is chosen, or
+that the rabbit was busy, with the time of the gesture in brackets. While the rabbit sleeps, a box
+says so instead; when the page cannot follow the rabbit (four pages already follow it), it says so
+too: the gestures work all the same. A rabbit whose board has no accelerometer says so, without
+lists. While no gesture does anything, the top of the page says that the rabbit can obey gestures,
+with a link to the section.
+
+The settings are in the database (table `nabd_gesture`), hence in the backup. nabd-rs does the
+action (see [PROTOCOL.en.md](../../PROTOCOL.en.md#gesture_event-packets)); a simulated rabbit
+makes the gestures with `nabzctl sim gesture tap` (see [nabzctl](nabzctl.md)).
 
 ## Advanced access (SSH)
 

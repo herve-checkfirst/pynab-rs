@@ -382,7 +382,7 @@ pub mod tests {
     }
 
     fn rabbit() -> Result<(tempfile::TempDir, System)> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let root = folder.path();
         let mut system = System::dry_run(root);
         system.programs.systemctl = fake_systemctl(root)?;

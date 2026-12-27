@@ -8,6 +8,8 @@ use tokio_postgres::Client;
 
 use crate::voice::Enrolment;
 
+/// The locale of a rabbit that has none (pynab's default).
+const DEFAULT_LOCALE: &str = "fr_FR";
 /// Through the local socket (user pynab, trusted locally).
 const POSTGRES: &str = "host=/var/run/postgresql user=pynab dbname=pynab";
 
@@ -36,6 +38,25 @@ pub async fn dedicated() -> Result<Client> {
         }
     });
     Ok(client)
+}
+
+/// The locale of the rabbit (`nabd_config.locale`); French without it, as
+/// pynab.
+pub async fn locale(db: &Client) -> Result<String, tokio_postgres::Error> {
+    let row = db
+        .query_opt("SELECT locale::text FROM nabd_config WHERE id = 1", &[])
+        .await?;
+    Ok(row
+        .map(|row| row.try_get::<_, Option<String>>(0))
+        .transpose()?
+        .flatten()
+        .unwrap_or_else(|| DEFAULT_LOCALE.to_owned()))
+}
+
+/// The rabbit speaks French ([`locale`], `nabvoices::is_french`): its
+/// prepared voices, its answers.
+pub async fn french(db: &Client) -> Result<bool, tokio_postgres::Error> {
+    Ok(nabvoices::is_french(&locale(db).await?))
 }
 
 /// Settings of the Messages card (enrolment on the message server); empty if

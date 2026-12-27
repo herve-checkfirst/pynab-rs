@@ -72,7 +72,7 @@
       <div class="setting">
         <div><label for="presenceAddress">{{ lang.t("Bluetooth address of the phone") }}</label></div>
         <div class="field stack">
-          <input type="text" id="presenceAddress" name="address" value="{{ notices.typed.address }}" maxlength="{{ max_address }}" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off" placeholder="00:11:22:33:44:55" class="data grow" aria-describedby="{% if notices.invalid(Field::Address) %}presenceAddError {% endif %}presenceAddressHelp"{% if notices.invalid(Field::Address) %} aria-invalid="true"{% endif %}>
+          <input type="text" id="presenceAddress" name="address" value="{{ notices.typed.address }}" maxlength="{{ max_address }}" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off" placeholder="00:00:5E:00:53:2A" class="data grow" aria-describedby="{% if notices.invalid(Field::Address) %}presenceAddError {% endif %}presenceAddressHelp"{% if notices.invalid(Field::Address) %} aria-invalid="true"{% endif %}>
           <p class="note" id="presenceAddressHelp">{{ lang.t("Where to find it: iPhone: Settings, General, About, Bluetooth. Android: Settings, About phone, Status (Bluetooth address).") }}</p>
         </div>
       </div>

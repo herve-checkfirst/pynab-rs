@@ -212,7 +212,8 @@ verifie "contenu systemd/nabweb-restore.service && tar -tzvf $archive nabz-0.2.0
   "restauration de la page Système dans l archive (unité, script exécutable)"
 verifie "contenu bin/nabzctl && contenu sbin/nabzctl && contenu systemd/nabzctl-reprise.service" \
   "nabzctl dans l archive : programme, son lanceur pour sbin, son unité de reprise"
-verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json" "modèle des commandes vocales dans l archive"
+verifie "contenu share/kws/kws.onnx && contenu share/kws/kws.json && contenu share/kws/LICENCE-MODELE.md" \
+  "modèle des commandes vocales dans l archive, avec sa licence"
 verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu share/nabz-wifi/bascule.sh && contenu share/nabz-wifi/nabz-wifi.conf" \
   "nabz-wifi dans l archive : binaire, unité, bascule.sh, configuration"
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-wifi/bascule.sh | grep -q '^-rwxr-xr-x'" "bascule.sh exécutable dans l archive"
@@ -985,8 +986,11 @@ verifie "[ \$(grep -nx 'systemctl stop nabz-bt.service' \$RACINE/appels | tail -
 
 # Sans modèle des commandes vocales (absent du dépôt public) : paquet sans share/kws, et la
 # mise à jour garde le modèle installé.
-mkdir sans-modele modele-incomplet
-touch modele-incomplet/kws-v1.onnx
+mkdir sans-modele modele-incomplet modele-sans-licence
+touch modele-incomplet/kws-v1.onnx modele-sans-licence/kws-v1.onnx modele-sans-licence/kws-v1.json
+refuse "SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub MODELE_KWS=$t/modele-sans-licence $P/fabriquer-paquet.sh 0.2.0 binaires essai 2>sortie" \
+  "fabriquer avec un modèle sans sa licence : refus"
+verifie "grep -q \"licence du modèle absente\" sortie" "message de la licence absente"
 refuse "SANS_DONNEES=1 CLE_PUBLIQUE=$t/cle.pub MODELE_KWS=$t/modele-incomplet $P/fabriquer-paquet.sh 0.2.0 binaires essai 2>sortie" \
   "fabriquer avec un modèle incomplet : refus"
 verifie "grep -q \"modèle des commandes vocales incomplet\" sortie" "message du modèle incomplet"

@@ -25,9 +25,12 @@ pub struct Health {
     pub wifi_quality: Option<u32>,
     /// The Pi signals a supply voltage too low (`rpi_volt` sensor of the kernel).
     pub under_voltage: Option<bool>,
-    /// What nabd-rs knows of the supply (filled by the caller, [`ask_supply`]): the drops
+    /// What nabd-rs knows of the supply (filled by the caller, [`supply_of`]): the drops
     /// it counted; the sensor alone only covers the last 2 s.
     pub supply: NabdSupply,
+    /// The room, from the sensor of the board (filled by the caller): `None` without a
+    /// sensor or a measure.
+    pub room: Option<RoomFigures>,
     pub hostname: Option<String>,
     /// The local address the rabbit reaches the network with.
     pub address: Option<IpAddr>,
@@ -50,6 +53,14 @@ pub struct Health {
     pub newer_release: Option<String>,
 }
 
+/// The room as /etat says it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RoomFigures {
+    pub reading: nabclient::climate::Reading,
+    /// In °F: the unit of the weather.
+    pub fahrenheit: bool,
+}
+
 /// What nabd-rs said of the supply.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum NabdSupply {
@@ -62,13 +73,12 @@ pub enum NabdSupply {
     Watched(Supply),
 }
 
-/// Asks nabd-rs (`gestalt`, on a connection of its own, 2 s at most) what it knows of
-/// the supply.
-pub async fn ask_supply(address: &str) -> NabdSupply {
-    let gestalt = serde_json::json!({"type": "gestalt", "request_id": "etat-alimentation"});
-    match nabclient::request(address, &gestalt, Duration::from_secs(2)).await {
+/// What nabd-rs knows of the supply, from its answer to `gestalt`
+/// ([`nabclient::gestalt`]).
+pub fn supply_of(gestalt: &anyhow::Result<serde_json::Value>) -> NabdSupply {
+    match gestalt {
         Ok(answer) => {
-            Supply::of_gestalt(&answer).map_or(NabdSupply::NotWatched, NabdSupply::Watched)
+            Supply::of_gestalt(answer).map_or(NabdSupply::NotWatched, NabdSupply::Watched)
         }
         Err(error) => {
             tracing::debug!("supply asked of nabd-rs: {error:#}");
@@ -388,6 +398,20 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
     if let Some(temperature) = health.temperature_c {
         lines.push(format!("Température : {temperature:.0} °C"));
     }
+    if let Some(room) = health.room {
+        let unit = if room.fahrenheit { "°F" } else { "°C" };
+        let temperature =
+            nabclient::climate::in_unit(room.reading.room.temperature, room.fahrenheit);
+        let settling = if room.reading.settled {
+            ""
+        } else {
+            " (le lapin vient de démarrer : pas encore juste)"
+        };
+        lines.push(format!(
+            "Pièce : {temperature:.0} {unit}, humidité {:.0} %{settling}",
+            room.reading.room.humidity
+        ));
+    }
     // Too low if either reading says so (read a moment apart); ours alone with pynab's
     // nabd.
     let low_now = match (health.supply, health.under_voltage) {
@@ -561,6 +585,52 @@ mod tests {
         ] {
             assert!(!text.contains(absent), "{absent} présent dans :\n{text}");
         }
+    }
+
+    /// The room, in the unit of the weather; said not yet right while the
+    /// board warms up; nothing without a sensor.
+    #[test]
+    fn the_room() {
+        use nabclient::climate::{Board, Correction, Reading};
+        let reading = |settled| {
+            Reading::new(
+                Board {
+                    temperature: 28.1,
+                    humidity: 38.45,
+                },
+                Correction::default(),
+                settled,
+                3,
+            )
+        };
+        let line = |room| {
+            format_health(
+                &Health {
+                    room,
+                    ..Health::default()
+                },
+                "Nabz",
+                None,
+            )
+        };
+        let celsius = line(Some(RoomFigures {
+            reading: reading(true),
+            fahrenheit: false,
+        }));
+        assert!(
+            celsius.contains("Pièce : 20 °C, humidité 61 %"),
+            "{celsius}"
+        );
+        assert!(!celsius.contains("pas encore juste"), "{celsius}");
+        let fahrenheit = line(Some(RoomFigures {
+            reading: reading(false),
+            fahrenheit: true,
+        }));
+        assert!(
+            fahrenheit.contains("Pièce : 69 °F, humidité 61 % (le lapin vient de démarrer"),
+            "{fahrenheit}"
+        );
+        assert!(!line(None).contains("Pièce"));
     }
 
     const GIB: u64 = 1 << 30;
@@ -757,15 +827,24 @@ mod tests {
             watched_for_s: 600,
         };
         let address = nabd(serde_json::json!({"supply": supply.to_json()})).await?;
-        assert_eq!(ask_supply(&address).await, NabdSupply::Watched(supply));
+        assert_eq!(
+            supply_of(&nabclient::gestalt(&address).await),
+            NabdSupply::Watched(supply)
+        );
         let address = nabd(serde_json::json!({"model": "2019"})).await?;
-        assert_eq!(ask_supply(&address).await, NabdSupply::NotWatched);
+        assert_eq!(
+            supply_of(&nabclient::gestalt(&address).await),
+            NabdSupply::NotWatched
+        );
         // A port nobody listens on (bound, then freed).
         let free = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await?
             .local_addr()?
             .to_string();
-        assert_eq!(ask_supply(&free).await, NabdSupply::NoAnswer);
+        assert_eq!(
+            supply_of(&nabclient::gestalt(&free).await),
+            NabdSupply::NoAnswer
+        );
         Ok(())
     }
 

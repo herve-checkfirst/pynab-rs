@@ -1,0 +1,94 @@
+{#- The card of the room, in the section Room of the Rabbit page (pages/climate.rs): the measure
+    of now, the history of the day and of the week (two charts drawn by the server, one shown at
+    a time by the choice above them, without a script: nabz.css), the correction and the alerts.
+    Without a sensor, one line. The charts are images whose summary says the same in words. A
+    refusal is shown under the field it is about, which says so (aria-invalid, aria-describedby). #}
+<div data-card="/nabd/climate">
+  {% if !sensor %}
+  <p class="note intro">{{ lang.t("The board of this rabbit has no temperature sensor.") }}</p>
+  {% else %}
+  <p class="note intro">{{ lang.t("The temperature and the humidity of the room, measured by the rabbit every minute.") }}</p>
+  <p class="alert bad" data-card-error role="alert" hidden></p>
+
+  <div class="setting">
+    <div>
+      <span class="label">{{ lang.t("Now") }}</span>
+      {% if let Some(warmup) = warmup %}<p class="note warn">{{ warmup }}</p>{% endif %}
+      {% if now.is_none() %}<p class="note bad">{{ lang.t("The sensor does not answer. The rabbit tries again every minute.") }}</p>{% endif %}
+    </div>
+    {% if let Some(now) = now %}
+    <div class="field climate-now">
+      <span class="value">{{ now.temperature }}</span>
+      <span class="value">{{ now.humidity }}</span>
+      <span class="word {{ now.class }}">{{ now.word }}</span>
+    </div>
+    {% else %}
+    <div class="field climate-now">
+      <span class="value" aria-hidden="true">— {{ unit }}</span><span class="value" aria-hidden="true">— %</span>
+      <span class="visually-hidden">{{ lang.t("unknown") }}</span>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="climate-history">
+    <div class="chart-tabs" role="radiogroup" aria-label="{{ lang.t("Period of the history") }}">
+      {% for chart in charts %}
+      <input type="radio" name="period" id="period-{{ chart.name }}" value="{{ chart.name }}"{% if loop.first %} checked{% endif %}><label for="period-{{ chart.name }}">{{ chart.label }}</label>
+      {% endfor %}
+    </div>
+    {% for chart in charts %}
+    <div class="chart" data-period="{{ chart.name }}">
+      {% if let Some(drawn) = chart.drawn %}
+      <svg viewBox="0 0 640 270" role="img" aria-labelledby="chart-{{ chart.name }}-summary" focusable="false">{{ drawn.svg }}</svg>
+      <p class="note" id="chart-{{ chart.name }}-summary">{{ drawn.summary }}</p>
+      {% else %}
+      <p class="note">{{ lang.t("The history fills up as the hours go by.") }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <form class="setting" action="/nabd/climate" data-card-form data-action="correct">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div>
+      <span class="label">{{ lang.t("Correct the temperature") }}</span>
+      <p class="note">{{ correct_note }}</p>
+    </div>
+    <div class="field stack">
+      <div class="field">
+        <label for="room-temperature">{{ lang.t("What temperature does your thermometer show?") }}</label>
+        <input id="room-temperature" name="temperature" class="input-small" type="text" inputmode="decimal" autocomplete="off" value="{{ typed.temperature }}" placeholder="{{ example }}"{% if self.invalid(Field::Temperature) %} aria-invalid="true" aria-describedby="room-temperature-error offset-state"{% else %} aria-describedby="offset-state"{% endif %}> <span>{{ unit }}</span>
+      </div>
+      {% if let Some(message) = self.message_at(Field::Temperature) %}<p class="alert bad" role="alert" id="room-temperature-error" data-card-message>{{ message.text }}</p>{% endif %}
+      <div class="field">
+        <label for="room-humidity">{{ lang.t("And the humidity, if it shows it?") }}</label>
+        <input id="room-humidity" name="humidity" class="input-small" type="text" inputmode="decimal" autocomplete="off" value="{{ typed.humidity }}"{% if self.invalid(Field::Humidity) %} aria-invalid="true" aria-describedby="room-humidity-error"{% endif %}> <span>%</span>
+      </div>
+      {% if let Some(message) = self.message_at(Field::Humidity) %}<p class="alert bad" role="alert" id="room-humidity-error" data-card-message>{{ message.text }}</p>{% endif %}
+      <button type="submit" class="btn primary">{{ lang.t("Apply the correction") }}</button>
+      <p class="note" id="offset-state">{{ correction }}</p>
+      <button type="button" class="btn small" data-action="reset" data-confirm="{{ lang.t("Go back to the default setting?") }}" data-confirm-note="{{ lang.t("The correction you typed is forgotten.") }}"{% if default_correction %} disabled{% endif %}>{{ lang.t("Back to the default setting") }}</button>
+    </div>
+  </form>
+
+  <form class="setting" action="/nabd/climate" data-card-form data-action="alerts">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div>
+      <span class="label">{{ lang.t("Warn if the air is too dry or too humid") }}</span>
+      <p class="note">{{ lang.t("The rabbit says it aloud, once a day at most, when it is awake.") }}</p>
+      {% if voices_missing %}<p class="note warn">{{ lang.t("The rabbit is preparing its sentence: it must be linked to the message server.") }} <a href="/services/#nabmessagesd">{{ lang.t("Set up") }}</a></p>{% endif %}
+    </div>
+    <div class="field stack">
+      <label class="switch"><input type="checkbox" name="alerts" data-bool{% if alerts %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Warn if the air is too dry or too humid") }}</span></label>
+      {% let thresholds_invalid = self.invalid(Field::Thresholds) %}
+      <div class="field"><label for="too-dry">{{ lang.t("Too dry below") }}</label><input id="too-dry" name="too_dry" class="input-small" type="number" min="{{ too_dry_range.0 }}" max="{{ too_dry_range.1 }}" step="1" required value="{{ too_dry }}"{% if thresholds_invalid %} aria-invalid="true" aria-describedby="thresholds-error"{% endif %}> <span>%</span></div>
+      <div class="field"><label for="too-humid">{{ lang.t("Too humid above") }}</label><input id="too-humid" name="too_humid" class="input-small" type="number" min="{{ too_humid_range.0 }}" max="{{ too_humid_range.1 }}" step="1" required value="{{ too_humid }}"{% if thresholds_invalid %} aria-invalid="true" aria-describedby="thresholds-error"{% endif %}> <span>%</span></div>
+      {% if let Some(message) = self.message_at(Field::Thresholds) %}<p class="alert bad" role="alert" id="thresholds-error" data-card-message>{{ message.text }}</p>{% endif %}
+      <div class="form-actions">
+        <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+        <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+</div>

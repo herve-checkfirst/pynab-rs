@@ -18,10 +18,9 @@ use axum::response::Response;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, json_ok, page_lang, refused_asleep};
+use crate::app::{App, AppError, html, json_error, page_lang, play_now, refused_asleep};
 use crate::auth::Session;
 use crate::i18n::{Lang, interpolate};
-use crate::nabd::NabdError;
 use crate::pages::podcasts::{MAX_URL, valid_url};
 use crate::pages::tags::TAGS_OBJECT;
 
@@ -273,28 +272,7 @@ pub async fn play(
         return Ok(refused);
     }
     let expiration = (jiff::Timestamp::now() + PLAY_EXPIRATION).to_string();
-    let answer = match app
-        .nabd
-        .request(radio_packet(&url, &expiration), PLAY_WAIT, false)
-        .await
-    {
-        Ok(answer) => answer,
-        // No answer within PLAY_WAIT: the radio is playing.
-        Err(NabdError::Timeout(_)) => json!({"status": "ok"}),
-        Err(error) => {
-            let message = crate::app::NabdRefusal::logged(&error).msgid;
-            return Ok(json_error(
-                StatusCode::BAD_GATEWAY,
-                page_lang(&app).await.t(message),
-            ));
-        }
-    };
-    if answer["status"] != "ok" {
-        tracing::warn!(%answer, "radio refused by nabd");
-        let message = page_lang(&app).await.t(crate::app::REFUSED);
-        return Ok(json_error(StatusCode::BAD_GATEWAY, message));
-    }
-    Ok(json_ok(json!({})))
+    Ok(play_now(&app, radio_packet(&url, &expiration), PLAY_WAIT, json!({})).await)
 }
 
 #[cfg(test)]

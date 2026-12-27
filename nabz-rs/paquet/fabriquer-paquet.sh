@@ -95,11 +95,16 @@ cp -R "$nabz_rs/nabweb-rs/static" "$p/share/nabweb/static"
 # Les résolveurs DNS des services tiers (publics, fixes) : leur /etc/resolv.conf, monté en
 # lecture seule par l'unité que nabz écrit (applis::SERVICE_RESOLVER).
 cp "$nabz_rs/nabweb-rs/applis-resolv.conf" "$p/share/applis/resolv.conf"
-# Les deux fichiers du modèle, ou aucun.
+# Les deux fichiers du modèle avec sa licence (CC BY-NC 4.0), ou aucun.
 if [ -f "$modele_kws/kws-v1.onnx" ] && [ -f "$modele_kws/kws-v1.json" ]; then
+  if [ ! -f "$modele_kws/LICENCE-MODELE.md" ]; then
+    echo "licence du modèle absente : $modele_kws/LICENCE-MODELE.md" >&2
+    exit 1
+  fi
   mkdir -p "$p/share/kws"
   cp "$modele_kws/kws-v1.onnx" "$p/share/kws/kws.onnx"
   cp "$modele_kws/kws-v1.json" "$p/share/kws/kws.json"
+  cp "$modele_kws/LICENCE-MODELE.md" "$p/share/kws/LICENCE-MODELE.md"
 elif [ -e "$modele_kws/kws-v1.onnx" ] || [ -e "$modele_kws/kws-v1.json" ]; then
   echo "modèle des commandes vocales incomplet dans $modele_kws (kws-v1.onnx et kws-v1.json)" >&2
   exit 1

@@ -32,13 +32,7 @@ const CHOREOGRAPHY: &str = "urn:x-chor:streaming";
 /// no longer read nor written. The default wish is in the language of the
 /// rabbit (French if its locale is unknown, as pynab).
 pub(crate) async fn read_wishes(db: &Client) -> Result<Vec<Wish>> {
-    let locale: String = db
-        .query_opt("SELECT locale::text FROM nabd_config WHERE id = 1", &[])
-        .await?
-        .map(|row| row.try_get(0))
-        .transpose()?
-        .unwrap_or_else(|| "fr_FR".to_owned());
-    let default_wish = nabvoices::default_wish(&locale);
+    let default_wish = nabvoices::default_wish(&crate::db::locale(db).await?);
     let rows = db
         .query(
             "SELECT month, day, name, wish FROM nabbirthdayd_birthday",

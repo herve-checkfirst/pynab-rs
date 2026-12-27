@@ -63,7 +63,7 @@ fn mode(path: &Path) -> Result<u32> {
 
 impl Rabbit {
     fn new() -> Result<Rabbit> {
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let root = folder.path();
         let mut system = System::dry_run(root);
         let at = root.display().to_string();

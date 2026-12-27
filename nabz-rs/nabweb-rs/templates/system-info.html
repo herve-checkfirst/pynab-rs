@@ -23,6 +23,9 @@
         <span class="label">{% if newer %}{{ page.lang.blocktrans("Version %(version)s is available", [("version", latest.as_str())]) }}{% else %}{{ page.lang.t("Up to date") }}{% endif %}</span>
         {% when Some(Release::Unknown(message)) %}
         <span class="label warn">{% if let Some(message) = message %}{{ message }}{% else %}{{ page.lang.t("The published versions cannot be read. Not connected to the internet?") }}{% endif %}</span>
+        {% when Some(Release::ToolMissing) %}
+        <span class="label warn">{{ page.lang.t(crate::pages::upgrade::TOOL_MISSING) }}</span>
+        <p class="note">{{ page.lang.t_html("How to reinstall: see <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/installation.md#installing' rel='noopener noreferrer'>the help on the installation</a>.") }}</p>
         {% when None %}
         <span class="label">{{ page.lang.t("Checking the published versions…") }}</span>
         {% endmatch %}
@@ -126,6 +129,7 @@
       <dt>{{ page.lang.t("Left ear") }}</dt><dd>{{ nabd.left_ear_status }}</dd>
       <dt>{{ page.lang.t("Right ear") }}</dt><dd>{{ nabd.right_ear_status }}</dd>
       <dt>{{ page.lang.t("RFID or NFC") }}</dt><dd class="text">{% if nabd.rfid %}<span class="ok">{{ page.lang.t("Yes") }}</span>{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
+      <dt>{{ page.lang.t("Temperature sensor") }}</dt><dd class="text">{% if nabd.climate %}<span class="ok">{{ page.lang.t("Yes") }}</span>{% else %}{{ page.lang.t("No") }}{% endif %}</dd>
       {% if let Some(supply) = nabd.supply %}<dt>{{ page.lang.t("Supply voltage") }}</dt><dd class="text"><span class="{{ supply.class }}">{{ supply.text }}</span></dd>{% endif %}
     </dl>
     {% endif %}

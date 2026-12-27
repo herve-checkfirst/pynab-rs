@@ -113,7 +113,7 @@ pub async fn section(
     enrolled: bool,
 ) -> Result<Section, AppError> {
     let zone = dates::rabbit_zone(&app.settings.timezone_file);
-    let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
+    let voices = app.voices_dir();
     let now = Timestamp::now();
     let rows = db
         .query(

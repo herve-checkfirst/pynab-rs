@@ -10,7 +10,6 @@
 //! now on the System page).
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Context;
 use askama::Template;
@@ -25,15 +24,14 @@ use crate::app::{App, AppError, Page, html, json_error, json_ok};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::{LANGUAGES, Lang};
+use crate::pages::climate;
 use crate::pages::clock::ClockConfig;
-use crate::pages::nabz::{RabbitState, rabbit_state};
+use crate::pages::gestures;
+use crate::pages::nabz::{self, RabbitState};
 use crate::services::{Category, Place, SERVICES, cards_of};
 
 /// The service whose row is on the Rabbit page.
 const CLOCK: &str = "nabclockd";
-/// nabd is told that the locale or the heartbeat changed; its answer is
-/// not needed.
-const CONFIG_UPDATE_WAIT: Duration = Duration::from_secs(2);
 
 /// A choice of the language list.
 pub struct LocaleChoice {
@@ -128,6 +126,14 @@ struct Index {
     /// is on.
     at_home: Option<String>,
     clock: CardPlace,
+    /// The rabbit has an accelerometer (or nabd does not say): the Gestures
+    /// section has its lists, else it says why not.
+    accelerometer: bool,
+    /// No gesture does anything yet: the state says that they can.
+    no_gesture: bool,
+    /// The measure of the room (`20,4 °C · 61 %`), none without a sensor:
+    /// then neither the measure nor the button that has it said.
+    room: Option<String>,
 }
 
 #[derive(Template)]
@@ -187,10 +193,7 @@ pub async fn save(
             ));
         };
         db::set_heartbeat(&*app.db.client().await?, &colour).await?;
-        let packet = json!({"type": "config-update", "service": "nabd", "slot": "heartbeat"});
-        if let Err(error) = app.nabd.request(packet, CONFIG_UPDATE_WAIT, false).await {
-            tracing::info!(%error, "heartbeat not sent to nabd");
-        }
+        app.nabd.config_update("heartbeat").await;
         heartbeat_saved = true;
     }
     if let Some(locale) = form.locale {
@@ -199,10 +202,7 @@ pub async fn save(
             return Ok(json_error(StatusCode::BAD_REQUEST, "locale: unknown"));
         }
         db::set_locale(&*app.db.client().await?, &locale).await?;
-        let packet = json!({"type": "config-update", "service": "nabd", "slot": "locale"});
-        if let Err(error) = app.nabd.request(packet, CONFIG_UPDATE_WAIT, false).await {
-            tracing::info!(%error, "locale not sent to nabd");
-        }
+        app.nabd.config_update("locale").await;
     }
     let locale = app.locale().await?;
     render_index(&app, &session, &locale, heartbeat_saved).await
@@ -276,12 +276,22 @@ async fn render_index(
             selected: *code == locale,
         })
         .collect();
-    let (clock, at_home, heartbeat) = {
+    let (clock, at_home, heartbeat, no_gesture, fahrenheit, correction) = {
         let db = app.db.client().await?;
         (
             ClockConfig::load(&db).await?,
             people_at_home(&db).await,
             db::heartbeat(&db).await?,
+            // Unreadable (a database not migrated yet): nothing said.
+            gestures::chosen(&db)
+                .await
+                .is_ok_and(|chosen| chosen.is_empty()),
+            climate::fahrenheit(&db).await,
+            // Unreadable: the default, as nabd-rs.
+            climate::room_settings(&db)
+                .await
+                .map(|settings| settings.correction)
+                .unwrap_or_default(),
         )
     };
     let heartbeats: Vec<HeartbeatChoice> = HEARTBEATS
@@ -296,7 +306,15 @@ async fn render_index(
     let now =
         jiff::Timestamp::now().to_zoned(crate::dates::rabbit_zone(&app.settings.timezone_file));
     let (wakeup, bedtime) = today_times(&clock, &now);
-    let state = rabbit_state(app, lang).await;
+    let gestalt = nabz::gestalt(app).await;
+    let accelerometer = nabz::has_accelerometer(&gestalt);
+    let room = climate::short(
+        lang,
+        &climate::climate_shown(&gestalt),
+        correction,
+        fahrenheit,
+    );
+    let state = RabbitState::of(lang, gestalt);
     let index = Index {
         state_json: serde_json::to_string(&state)?,
         state,
@@ -319,6 +337,9 @@ async fn render_index(
             .find(|service| service.name == CLOCK)
             .map(|service| CardPlace::of_service(lang, service.name, service.title))
             .context("the row of the clock")?,
+        accelerometer,
+        no_gesture,
+        room,
         page,
     };
     html(&index, locale)
@@ -483,7 +504,10 @@ mod tests {
             "{page}"
         );
         assert!(page.contains("Anglais des États-Unis"));
-        assert_eq!(cards_of_page(&page), ["/nabclockd/settings"]);
+        assert_eq!(
+            cards_of_page(&page),
+            ["/nabclockd/settings", "/nabd/climate", "/nabd/gestures"]
+        );
         assert!(
             page.contains("<a href=\"/\" aria-current=\"page\">Lapin</a>"),
             "{page}"
@@ -624,7 +648,8 @@ mod tests {
             .await?;
         assert_eq!(english.status(), StatusCode::OK);
         let page = body_text(english).await?;
-        assert!(!page.contains("alert"), "{page}");
+        // No refusal: the page keeps its notes, never an error.
+        assert!(!page.contains("role=\"alert\""), "{page}");
         assert_eq!(db::locale(&*test.app.db.client().await?).await?, "en_US");
         assert!(test.app.auth.check_password(PASSWORD.into()).await);
         Ok(())

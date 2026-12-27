@@ -183,9 +183,9 @@ help); **Detail for help** gives the technical cause:
 
 ### Where to find the Bluetooth address
 
-Twelve digits or letters from A to F, such as `00:11:22:33:44:55`. Copy it as the phone shows it:
+Twelve digits or letters from A to F, such as `00:00:5E:00:53:2A`. Copy it as the phone shows it:
 lower or upper case, separated by colons, dashes, dots or spaces, or not separated at all
-(`001122334455`); the row puts it back as `00:11:22:33:44:55`. The invisible characters a copy
+(`00005E00532A`); the row puts it back as `00:00:5E:00:53:2A`. The invisible characters a copy
 and paste sometimes adds are ignored; an address made only of zeros or of F belongs to no phone.
 
 - **iPhone**: Settings → General → About → **Bluetooth**.

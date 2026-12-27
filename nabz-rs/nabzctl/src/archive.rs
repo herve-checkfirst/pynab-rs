@@ -908,7 +908,7 @@ mod tests {
     #[test]
     fn dump_compresse() -> Result<()> {
         use std::io::Write;
-        let folder = tempfile::tempdir()?;
+        let folder = crate::system::test_folder()?;
         let path = folder.path().join("pynab.sql.gz");
         let mut gzip =
             flate2::write::GzEncoder::new(File::create(&path)?, flate2::Compression::fast());

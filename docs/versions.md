@@ -7,6 +7,63 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.12.0
+
+**Une action par geste** (nabz #8)
+
+- **Page Lapin**, nouvelle rubrique **Gestes** : pour chaque geste (pencher le lapin vers votre
+  gauche, vers votre droite, vers vous, loin de vous, le tapoter une fois, deux fois), une liste dit
+  ce qu'il fait : dire l'heure, la météo du jour ou de demain, la qualité de l'air, lancer la radio
+  (la première de la liste), jouer une humeur, faire le tai chi, dormir ou répondre comme le Gourou,
+  les mêmes actions que les commandes vocales, ou dire la température de la pièce. Au départ, aucun
+  geste ne fait rien. Chaque choix s'enregistre aussitôt. La rubrique montre en direct le geste
+  reconnu, et ce que le lapin a fait ; sans accéléromètre, elle le dit. Voir [Interface
+  web](interface-web.md#les-gestes).
+- **nabd-rs** fait l'action lui-même, quand le lapin est au repos : les services reçoivent
+  l'`asr_event` de la commande vocale du même mot. Un geste fait pendant que le lapin joue, écoute
+  ou dort ne fait rien, et rien n'est mis en attente ; dans les 5 secondes qui suivent une action,
+  un autre geste ne fait rien non plus (un double tapotement ne compte qu'une fois). Réglages dans
+  la table `nabd_gesture` (migration 0013), gardés par la sauvegarde. Voir
+  [PROTOCOL.md](../PROTOCOL.md#paquets-gesture_event).
+
+**La température et l'humidité de la pièce** (nabz #9)
+
+- **Page Lapin**, nouvelle rubrique **Pièce**, après l'Horloge : la température et l'humidité
+  mesurées chaque minute par le capteur de la carte (Si7020 ou Si7021), le mot de l'air (sec,
+  agréable, humide), l'historique sur 24 heures et 7 jours, la correction (la température d'un
+  thermomètre de la pièce et, s'il l'affiche, son humidité ; −7,7 °C d'origine) et des alertes
+  « trop sec » et « trop humide », éteintes au départ, dites à voix haute une fois par jour au
+  plus. Le haut de la page montre la mesure et le bouton **Dire la température** ; un geste peut
+  aussi la faire dire. Unité de la météo (°F si choisie). Une carte sans capteur le dit, en une
+  ligne. Voir [Interface web](interface-web.md#la-pièce).
+- **nabd-rs** lit la puce une fois par minute, sans gêner les oreilles ni l'accéléromètre ; son
+  chauffage reste coupé. Une mesure absurde (trame vide, température hors de −10 à 70 °C sur la
+  carte) est écartée. Au démarrage, il lit ses réglages jusqu'à y arriver : de 5 secondes en 5
+  secondes d'abord, puis de plus en plus espacés, une minute au plus. La mesure est dans la réponse
+  à `gestalt` (`hardware.climate`, `null` sans capteur). Voir
+  [PROTOCOL.md](../PROTOCOL.md#le-capteur-de-la-pièce).
+- **nabz** garde l'historique 8 jours (table `nabd_climate_reading`, migration 0014, hors de la
+  sauvegarde), dit les alertes, et `/etat` sur Telegram ajoute la ligne « Pièce ». Les phrases
+  de l'air sont des voix préparées par le serveur de messages. Page Système : « Capteur de
+  température : Oui / Non ».
+- **Page Lapin, correction** : pendant les 45 premières minutes, le lapin chauffe encore ; la page
+  refuse alors la température tapée et dit d'attendre. Chaque erreur s'affiche sous son champ. «
+  Revenir au réglage d'origine » demande une confirmation. Tant que les phrases des alertes ne sont
+  pas prêtes, un lien **Régler** mène au serveur de messages.
+
+**Corrections**
+
+- **Page Système** : quand l'outil de mise à jour ne peut pas être lancé, la page le dit en une
+  phrase (« Le lapin ne peut pas vérifier les versions publiées : son outil de mise à jour manque.
+  Réinstaller nabz le répare. ») avec un lien vers l'aide sur l'installation, au lieu de montrer
+  l'erreur brute ; le détail va au journal.
+- **Paquet** : la licence du modèle des commandes vocales (`LICENCE-MODELE.md`, CC BY-NC 4.0)
+  est installée avec lui, dans `share/kws`.
+- **Page Services, Accueil** : l'adresse Bluetooth d'exemple est `00:00:5E:00:53:2A`, une
+  adresse réservée à la documentation.
+- **Pour les contributeurs** : les tests de nabzctl ne dépendent plus du umask de la machine
+  (la CI de la forge les lançait avec umask 000, et 16 tests échouaient).
+
 ## 1.11.0
 
 **Un lapin dessiné qui suit le vrai** (nabz #6, #24, merci à sgillott)

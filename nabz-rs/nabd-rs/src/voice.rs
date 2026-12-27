@@ -325,7 +325,8 @@ pub fn parse_answer(output: &str) -> Result<Heard> {
 }
 
 /// The intent of a class, in pynab's names, and the day it is about (0:
-/// today, 1: tomorrow) for the weather.
+/// today, 1: tomorrow) for the weather. The classes, plus `climate`, are
+/// the actions of the gestures (`nabclient::gestures::ACTIONS`).
 fn intent(class: &str) -> Option<(&'static str, Option<i64>)> {
     Some(match class {
         "dis_moi" => ("nab8balld/8ball", None),
@@ -337,6 +338,8 @@ fn intent(class: &str) -> Option<(&'static str, Option<i64>)> {
         "radio" => ("nabradio/play", None),
         "surprise" => ("nabsurprised/surprise", None),
         "taichi" => ("nabtaichid/taichi", None),
+        // A gesture only (nabz 1.12): the temperature of the room, said by nabz.
+        "climate" => (nabclient::climate::INTENT, None),
         // "autre", "silence", and any class of a future model.
         _ => return None,
     })
@@ -349,7 +352,13 @@ pub fn understood(heard: &Heard, threshold: f32, now: &jiff::Zoned) -> Option<Ma
     if heard.probability < threshold {
         return None;
     }
-    let (intent, day) = intent(&heard.class)?;
+    nlu(&heard.class, now)
+}
+
+/// The `nlu` of the asr_event of a keyword (a class of the model, or the
+/// action of a gesture), None if it is not a command.
+pub fn nlu(word: &str, now: &jiff::Zoned) -> Option<Map<String, Value>> {
+    let (intent, day) = intent(word)?;
     let mut nlu = Map::from_iter([("intent".to_owned(), json!(intent))]);
     if let Some(days) = day {
         let date = now.date().checked_add(jiff::Span::new().days(days)).ok()?;
@@ -423,11 +432,27 @@ pub mod tests {
             ("radio", "nabradio/play"),
             ("surprise", "nabsurprised/surprise"),
             ("taichi", "nabtaichid/taichi"),
+            ("climate", nabclient::climate::INTENT),
         ] {
             assert_eq!(intent_of(class).as_deref(), Some(expected), "{class}");
         }
         for class in ["autre", "silence", "inconnu", ""] {
             assert_eq!(intent_of(class), None, "{class}");
+        }
+        Ok(())
+    }
+
+    /// Every action of a gesture is a command: the same `nlu` as the word.
+    #[test]
+    fn gesture_actions_are_commands() -> Result<()> {
+        let now = paris("2026-12-31T23:30")?;
+        for action in nabclient::gestures::ACTIONS {
+            assert!(nlu(action, &now).is_some(), "{action}");
+            assert_eq!(
+                nlu(action, &now),
+                understood(&heard(action, 0.9), THRESHOLD, &now),
+                "{action}"
+            );
         }
         Ok(())
     }

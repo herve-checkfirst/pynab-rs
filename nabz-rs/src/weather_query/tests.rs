@@ -980,8 +980,9 @@ fn locales() {
     assert_eq!(Lang::of_locale("en_US"), Lang::English);
     assert_eq!(Lang::of_locale("en_GB"), Lang::English);
     assert_eq!(Lang::of_locale("fr_FR"), Lang::French);
-    assert_eq!(Lang::of_locale("de_DE"), Lang::French);
-    assert_eq!(Lang::of_locale(""), Lang::French);
+    assert_eq!(Lang::of_locale("fr_BE"), Lang::French);
+    // Another language: English, as the prepared voices.
+    assert_eq!(Lang::of_locale("de_DE"), Lang::English);
 }
 
 /// The rabbit's settings, from a new database then as the cards write them.

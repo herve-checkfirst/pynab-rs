@@ -76,7 +76,17 @@ longer.
 - **The dry runs of the switchovers** (`nabweb-rs/test-bascule.sh`, `nabz-wifi/test-bascule.sh`)
   and **the Warren** (`./test-garenne.sh`, three rabbits on a local Nostr relay): to run when
   touching those parts.
-- **The real rabbit**: sound, ears, LEDs, NFC, microphone, Wi-Fi, Bluetooth.
+- **The real rabbit**: sound, ears, LEDs, NFC, microphone, Wi-Fi, Bluetooth, and the gestures
+  of the accelerometer: facing the rabbit, tilting the rabbit to your left must show "Tilt it to
+  your left" in the Gestures section of the Rabbit page (otherwise, swap `tilt_left` and
+  `tilt_right` in the table `SHOWN` of `nabweb-rs/src/pages/gestures.rs`, and nowhere else);
+  "towards you" and "away from you" likewise; a gesture set does its action while idle, nothing
+  while the rabbit plays, and only once for two taps a few seconds apart.
+  The sensor of the room: the Room section shows a measure (and "The rabbit has just started:
+  the measure will be right in about N minutes." for the 45 minutes after the start), the
+  correction typed from a thermometer changes the measure and the chart, **Tell the
+  temperature** speaks, `nabd_climate_reading` gains a row a minute once the measure is settled;
+  on a board without a sensor, a single line, and the journal of nabd-rs says so once.
 
 One build at a time on the machine: the battery, `build.sh` and the image build compile into the
 same `target/` folder and the same `nabz-cargo` volume.

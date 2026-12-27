@@ -240,6 +240,47 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--action); width
 .week input { font-size: var(--t-s); padding: 5px 6px; }
 .week .weekend { background: var(--action-soft); }
 
+/* The gestures (Rabbit page): a pictogram beside each name, drawn with currentColor so that it
+   follows the theme and the forced colours; it says nothing the text does not. */
+.gesture-name { display: flex; gap: 12px; align-items: flex-start; }
+.pictogram { width: 48px; height: 48px; flex: none; color: var(--ink-2); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pictogram .pictogram-fill { fill: currentColor; stroke: none; }
+.pictogram .pictogram-mark { stroke: var(--action); }
+.pictogram-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.alert .label { font-weight: 600; margin-bottom: 2px; }
+@media (forced-colors: active) {
+  .pictogram, .pictogram .pictogram-mark { stroke: CanvasText; }
+  .pictogram .pictogram-fill { fill: CanvasText; }
+}
+
+/* The room (Rabbit page): the measure of now, then the charts of the day and of the week drawn
+   by the server, one shown at a time by the radios above them (without a script; a browser
+   without :has shows both). The lines follow the theme; the bands beyond the thresholds of the
+   air are grey. */
+.climate-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; }
+.climate-now .value { font: 600 var(--t-xl)/1 var(--font-data); font-variant-numeric: tabular-nums; }
+.climate-now .word { font-weight: 600; }
+.chart-tabs { display: flex; gap: 6px; margin: 14px 0 8px; }
+.chart-tabs input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chart-tabs label { font: 600 var(--t-s)/1 var(--font-text); padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); cursor: pointer; }
+.chart-tabs input:checked + label { background: var(--ink); color: var(--bg); }
+.chart-tabs input:focus-visible + label { outline: 2px solid var(--action); outline-offset: 2px; }
+.climate-history:has(#period-day:checked) .chart[data-period="week"],
+.climate-history:has(#period-week:checked) .chart[data-period="day"] { display: none; }
+.chart { padding: 6px 0 14px; border-bottom: 1px solid var(--line); }
+.chart svg { width: 100%; height: auto; display: block; font: 11px var(--font-data); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis, .chart .legend { fill: var(--ink-2); }
+.chart .t { fill: none; stroke: var(--action); stroke-width: 2; stroke-linejoin: round; }
+.chart .h { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.chart .band { fill: var(--line); opacity: .55; }
+.input-small { width: 5.5em; }
+@media (forced-colors: active) {
+  .chart .t, .chart .h { stroke: CanvasText; }
+  .chart .axis, .chart .legend { fill: CanvasText; }
+  .chart-tabs input:checked + label { background: Highlight; color: HighlightText; }
+}
+
 /* ---------- Services: categories, one line per service ---------- */
 .category { margin-bottom: 32px; }
 .category > h2 { font: 600 var(--t-s)/1.2 var(--font-text); text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2); padding-bottom: 6px; border-bottom: 2px solid var(--line-strong); }
@@ -390,6 +431,7 @@ dialog .field { margin-top: 14px; }
   .status-panel { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; align-items: start; padding: 16px; }
   .status-title { font-size: var(--t-l); }
   .setting, dl.facts { grid-template-columns: minmax(0, 1fr); }
+  .gesture select { width: 100%; }
   dl.facts dt { padding-bottom: 0; border-bottom: 0; }
   .service-body { padding-left: 0; }
   /* The state of a service ("to check"…) under its name, the description whole. */

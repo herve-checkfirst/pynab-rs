@@ -224,7 +224,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             continue;
         };
         let text = wish_text(&row.name, &row.wish, default);
-        let voices = app.settings.data_dir.join(nabvoices::VOICES_DIR);
+        let voices = app.voices_dir();
         let ready = nabvoices::path(&voices, &text, Tone::Normal).exists();
         let age = age_at_next(month, day, row.year, today)
             .filter(|age| *age != 0)

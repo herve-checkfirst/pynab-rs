@@ -1,0 +1,345 @@
+//! The card of the gestures, a section of the Rabbit page (new in nabz
+//! 1.12): what each gesture of the accelerometer does, one list per
+//! gesture, "Nothing" at first. Kept in `nabd_gesture` (migration 0013),
+//! one row per gesture that does something; nabd-rs reads it again at the
+//! `config-update` sent after each save, and does the action (PROTOCOL.md,
+//! `gesture_event`). The page shows the gesture recognised live
+//! (`/nabz/live`, nabz.js).
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use askama::Template;
+use axum::Extension;
+use axum::extract::{Form, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use tokio_postgres::Client;
+
+use crate::app::{App, AppError, html, json_error};
+use crate::auth::Session;
+use crate::i18n::Lang;
+
+/// A gesture as the page shows it.
+pub struct Shown {
+    /// Its name in `gesture_event` (`nabclient::gestures::GESTURES`).
+    pub name: &'static str,
+    /// What the person does, facing the rabbit (msgid).
+    pub label: &'static str,
+    /// How, when the label does not say it all (msgid).
+    pub note: Option<&'static str>,
+    /// Its pictogram (`gestures.html`).
+    pub picture: &'static str,
+}
+
+/// The gestures, in the order of the page, named from the point of view of
+/// the person facing the rabbit: its right is your left, so `tilt_right`
+/// (nabd-rs names them as the chip sees them, `x` negative for `tilt_left`)
+/// is "Tilt it to your left". The one table to change if, on a real rabbit,
+/// tilting it to your left shows "Tilt it to your right": swap the names
+/// `tilt_left` and `tilt_right` here.
+pub const SHOWN: [Shown; 6] = [
+    Shown {
+        name: "tilt_right",
+        label: "Tilt it to your left",
+        note: None,
+        picture: "left",
+    },
+    Shown {
+        name: "tilt_left",
+        label: "Tilt it to your right",
+        note: None,
+        picture: "right",
+    },
+    Shown {
+        name: "tilt_forward",
+        label: "Tilt it towards you",
+        note: None,
+        picture: "towards",
+    },
+    Shown {
+        name: "tilt_back",
+        label: "Tilt it away from you",
+        note: None,
+        picture: "away",
+    },
+    Shown {
+        name: "tap",
+        label: "Tap once",
+        note: Some("A small tap on its head or its back, the rabbit standing still."),
+        picture: "tap",
+    },
+    Shown {
+        name: "double_tap",
+        label: "Tap twice",
+        note: Some("Two quick small taps."),
+        picture: "double",
+    },
+];
+
+/// What each action does, as the lists say it (msgid), in the order of
+/// `nabclient::gestures::ACTIONS`.
+pub const ACTION_LABELS: [(&str, &str); 10] = [
+    ("heure", "Tell the time"),
+    ("meteo", "Tell today's weather"),
+    ("meteo_demain", "Tell tomorrow's weather"),
+    ("pollution", "Tell the air quality"),
+    ("radio", "Play the radio (the first of the list)"),
+    ("surprise", "Play a mood"),
+    ("taichi", "Do the tai chi"),
+    ("dodo", "Go to sleep"),
+    ("dis_moi", "Answer like the Magic 8 Ball"),
+    ("climate", "Tell the temperature of the room"),
+];
+
+/// The action chosen for each gesture that does something: (gesture,
+/// action), as saved (an action of a newer version included).
+pub async fn chosen(db: &Client) -> Result<BTreeMap<String, String>, tokio_postgres::Error> {
+    let rows = db
+        .query("SELECT gesture, action FROM nabd_gesture", &[])
+        .await?;
+    rows.iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .collect()
+}
+
+/// A choice of a list.
+struct Choice {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+/// A row of the card: a gesture and its list.
+struct Row {
+    name: &'static str,
+    label: &'static str,
+    note: Option<&'static str>,
+    picture: &'static str,
+    choices: Vec<Choice>,
+}
+
+#[derive(Template)]
+#[template(path = "nabd/gestures.html")]
+struct Card {
+    lang: Lang,
+    csrf_token: String,
+    rows: Vec<Row>,
+    /// Put to sleep by a gesture: the card says how to wake it up.
+    sleep_chosen: bool,
+}
+
+fn rows(lang: Lang, chosen: &BTreeMap<String, String>) -> Vec<Row> {
+    SHOWN
+        .iter()
+        .map(|shown| {
+            let current = chosen.get(shown.name).map_or("", String::as_str);
+            // An action unknown here (a newer version): "Nothing", as nabd-rs.
+            let nothing = Choice {
+                value: "",
+                label: lang.t("Nothing"),
+                selected: nabclient::gestures::action(current).is_none(),
+            };
+            let actions = ACTION_LABELS.iter().map(|&(value, label)| Choice {
+                value,
+                label: lang.t(label),
+                selected: value == current,
+            });
+            Row {
+                name: shown.name,
+                label: lang.t(shown.label),
+                note: shown.note.map(|note| lang.t(note)),
+                picture: shown.picture,
+                choices: std::iter::once(nothing).chain(actions).collect(),
+            }
+        })
+        .collect()
+}
+
+async fn render(
+    app: &App,
+    session: &Session,
+    chosen: &BTreeMap<String, String>,
+) -> Result<Response, AppError> {
+    let card = app.card(session).await?;
+    let settings = Card {
+        lang: card.lang,
+        rows: rows(card.lang, chosen),
+        csrf_token: card.csrf_token,
+        sleep_chosen: chosen.values().any(|action| action == "dodo"),
+    };
+    html(&settings, &card.locale)
+}
+
+/// GET: the card.
+pub async fn settings(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+) -> Result<Response, AppError> {
+    let chosen = chosen(&*app.db.client().await?).await?;
+    render(&app, &session, &chosen).await
+}
+
+/// The actions of a form: a field per gesture, its action or "" for
+/// nothing; a gesture left out keeps its action. An error, saying why, for
+/// a gesture or an action that is not one.
+fn read_form(form: &HashMap<String, String>) -> Result<Vec<(&'static str, &str)>, String> {
+    let mut actions = Vec::new();
+    for (field, action) in form {
+        if field == "csrfmiddlewaretoken" {
+            continue;
+        }
+        let Some(gesture) = nabclient::gestures::gesture(field) else {
+            return Err(format!("{field}: not a gesture"));
+        };
+        if !action.is_empty() && nabclient::gestures::action(action).is_none() {
+            return Err(format!("{field}: not an action"));
+        }
+        actions.push((gesture, action.as_str()));
+    }
+    Ok(actions)
+}
+
+/// POST: the actions of the gestures of the form, then nabd-rs reads them
+/// again. Each list sends the whole form (`data-autosave`).
+pub async fn save(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Result<Response, AppError> {
+    let actions = match read_form(&form) {
+        Ok(actions) => actions,
+        Err(refusal) => return Ok(json_error(StatusCode::BAD_REQUEST, &refusal)),
+    };
+    let db = app.db.client().await?;
+    for (gesture, action) in actions {
+        if action.is_empty() {
+            db.execute("DELETE FROM nabd_gesture WHERE gesture = $1", &[&gesture])
+                .await?;
+        } else {
+            db.execute(
+                "INSERT INTO nabd_gesture (gesture, action) VALUES ($1, $2) \
+                 ON CONFLICT (gesture) DO UPDATE SET action = EXCLUDED.action",
+                &[&gesture, &action],
+            )
+            .await?;
+        }
+    }
+    app.nabd.config_update("gestures").await;
+    let chosen = chosen(&db).await?;
+    render(&app, &session, &chosen).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{TestApp, body_text};
+    use nabclient::gestures::{ACTIONS, GESTURES};
+
+    /// Every gesture sent by nabd-rs is on the page, once; every action has
+    /// its label, in the same order; every text has its French.
+    #[test]
+    fn every_gesture_and_action_shown() {
+        let mut names: Vec<&str> = SHOWN.iter().map(|shown| shown.name).collect();
+        names.sort_unstable();
+        let mut expected = GESTURES.to_vec();
+        expected.sort_unstable();
+        assert_eq!(names, expected);
+        assert_eq!(ACTION_LABELS.map(|(action, _)| action), ACTIONS);
+        let texts = SHOWN
+            .iter()
+            .flat_map(|shown| [Some(shown.label), shown.note])
+            .flatten()
+            .chain(ACTION_LABELS.iter().map(|(_, label)| *label))
+            .chain(["Nothing"]);
+        for text in texts {
+            assert_ne!(Lang::French.t(text), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn forms() {
+        let form = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let fields = form(&[
+            ("csrfmiddlewaretoken", "x"),
+            ("tap", "heure"),
+            ("tilt_back", ""),
+        ]);
+        let mut read = read_form(&fields).unwrap_or_default();
+        read.sort_unstable();
+        assert_eq!(read, [("tap", "heure"), ("tilt_back", "")]);
+        assert!(read_form(&form(&[("shake", "heure")])).is_err());
+        assert!(read_form(&form(&[("tap", "autre")])).is_err());
+        assert!(read_form(&form(&[("tap", "HEURE")])).is_err());
+        assert_eq!(read_form(&form(&[])), Ok(vec![]));
+    }
+
+    /// An action unknown here (saved by a newer version) shows "Nothing".
+    #[test]
+    fn unknown_action_shows_nothing() {
+        let chosen = BTreeMap::from([
+            ("tap".to_owned(), "temperature".to_owned()),
+            ("tilt_back".to_owned(), "radio".to_owned()),
+        ]);
+        let rows = rows(Lang::English, &chosen);
+        let selected = |name: &str| {
+            rows.iter()
+                .find(|row| row.name == name)
+                .and_then(|row| row.choices.iter().find(|choice| choice.selected))
+                .map(|choice| choice.value)
+        };
+        assert_eq!(selected("tap"), Some(""));
+        assert_eq!(selected("tilt_back"), Some("radio"));
+        assert_eq!(selected("double_tap"), Some(""));
+        for row in &rows {
+            assert_eq!(row.choices.iter().filter(|c| c.selected).count(), 1);
+        }
+    }
+
+    /// Nothing at first; a list saved, then cleared with "Nothing"; a
+    /// gesture or an action that is not one refused, nothing saved.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn card_postgres() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let card = body_text(test.get("/nabd/gestures").await?).await?;
+        assert_eq!(
+            card.matches("<option value=\"\" selected>").count(),
+            6,
+            "{card}"
+        );
+        let card = body_text(
+            test.post_form("/nabd/gestures", &[("tap", "heure"), ("tilt_back", "dodo")])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("<option value=\"heure\" selected>"), "{card}");
+        assert!(card.contains("<option value=\"dodo\" selected>"), "{card}");
+        assert!(card.contains("data-sleep-note"), "{card}");
+        let db = test.app.db.client().await?;
+        assert_eq!(
+            chosen(&db).await?,
+            BTreeMap::from([
+                ("tap".to_owned(), "heure".to_owned()),
+                ("tilt_back".to_owned(), "dodo".to_owned()),
+            ])
+        );
+        test.post_form("/nabd/gestures", &[("tilt_back", "")])
+            .await?;
+        assert_eq!(
+            chosen(&db).await?,
+            BTreeMap::from([("tap".to_owned(), "heure".to_owned())])
+        );
+        for refused in [[("shake", "heure")], [("tap", "temperature")]] {
+            let response = test.post_form("/nabd/gestures", &refused).await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(chosen(&db).await?.len(), 1);
+        Ok(())
+    }
+}

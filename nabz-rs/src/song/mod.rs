@@ -379,13 +379,7 @@ pub async fn keep(db: &Client, song: &shazam::Song) -> Result<()> {
 /// Says the answer with the voice of the message server; without one, a
 /// failure is the sound of a voice command not understood.
 async fn say(db: &Client, nabd: &Nabd, speaker: &Speaker, outcome: &Outcome) -> Result<()> {
-    let locale: Option<String> = db
-        .query_opt("SELECT locale::text FROM nabd_config WHERE id = 1", &[])
-        .await?
-        .map(|row| row.try_get(0))
-        .transpose()?
-        .flatten();
-    let french = nabvoices::is_french(locale.as_deref().unwrap_or("fr_FR"));
+    let french = crate::db::french(db).await?;
     let Some(text) = outcome.spoken(french) else {
         return Ok(());
     };
