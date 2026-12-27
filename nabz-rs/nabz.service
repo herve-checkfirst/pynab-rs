@@ -12,7 +12,11 @@ StartLimitIntervalSec=0
 Type=simple
 User=nabz
 Group=nabz
-ExecStart=/opt/nabz/bin/nabz run
+# SIGUSR1 (relire les réglages, envoyé par nabz-wifi et nabweb-rs avec systemctl kill) ignoré
+# jusqu'à ce que nabz installe le sien au début de run() : sur un Pi Zero, plusieurs secondes
+# après le démarrage, pendant lesquelles l'action par défaut le tuait (issue #26). L'ignorance
+# passe à travers exec, qui garde le PID : nabz reste le processus principal.
+ExecStart=/bin/sh -c 'trap "" USR1; exec /opt/nabz/bin/nabz run'
 Restart=always
 RestartSec=5
 # Durcissement : le démon traite des données d'Internet (Telegram, serveur de messages).

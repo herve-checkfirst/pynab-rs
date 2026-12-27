@@ -259,6 +259,19 @@ if [ -z "$unite" ]; then
   # systemd-remount-fs remonte / en écriture selon /etc/fstab : ce n'est pas un bug de nabz.
   dans mount -o remount,rw /
 fi
+# SIGUSR1 (relire les réglages) dès le démarrage de nabz, comme nabz-wifi quand le Wi-Fi est
+# connecté (issue #26) : nabz.service le fait ignorer jusqu'à ce que nabz installe le sien (le
+# faux nabz, sleep, n'en installe jamais). Le signal part une fois le programme lancé (exec
+# fait) : nabz ne redémarre pas, et le processus principal est bien lui, pas le shell de
+# l'unité (systemctl kill --kill-who=main).
+dans sh -euc 'systemctl stop nabz.service; systemctl reset-failed nabz.service 2> /dev/null || true
+  systemctl start nabz.service'
+pid=$(dans systemctl show -p MainPID --value nabz.service)
+for _ in $(seq 20); do [ "$(dans cat "/proc/$pid/comm")" = sleep ] && break; sleep 0.2; done
+dans systemctl kill --signal=SIGUSR1 --kill-who=main nabz.service
+sleep 2
+verifie "[ \"\$(dans cat /proc/$pid/comm)\" = sleep ] && [ \"\$(dans systemctl show -p MainPID --value nabz.service)\" = $pid ] && [ \"\$(dans systemctl show -p NRestarts --value nabz.service)\" = 0 ] && dans systemctl is-active --quiet nabz.service" \
+  "nabz : SIGUSR1 dès son démarrage (nabz-wifi), ni tué ni redémarré (NRestarts 0)"
 # Un service installé depuis une adresse (docs/applications-tierces.md) : l'unité que nabz écrit
 # (celle de l'exemple clignote, la même que nabweb-rs génère : test unites_de_l_exemple), ses
 # plages d'adresses IPv4 réécrites en entier (l'instantané les abrège, « 192.168/16 », pour

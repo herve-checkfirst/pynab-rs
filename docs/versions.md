@@ -7,6 +7,18 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.14.1
+
+**Corrections** (nabz #26)
+
+- nabz pouvait s'arrêter une fois au démarrage, quand le Wi-Fi annonçait sa connexion (ou après un
+  réglage enregistré à ce moment-là) ; il repartait 5 secondes plus tard. Sur un Pi Zero 2, cela
+  faisait revenir la mise à jour à l'ancienne version. nabz attend maintenant d'être prêt avant
+  d'écouter ces annonces.
+- Après un retour à l'ancienne version, le réglage du chien de garde
+  (`/etc/systemd/system.conf.d/nabz-chien-de-garde.conf`) restait, et le journal de la mise à jour
+  le signalait (« non retiré ») : il est maintenant retiré, puis remis s'il était là avant.
+
 ## 1.14.0
 
 **Des gestes à votre main**

@@ -7,6 +7,18 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.14.1
+
+**Fixes** (nabz #26)
+
+- nabz could stop once at startup, when the Wi-Fi announced its connection (or after a setting
+  saved at that moment); it started again 5 seconds later. On a Pi Zero 2, this sent the upgrade
+  back to the previous version. nabz now waits until it is ready before listening to these
+  announcements.
+- After going back to the previous version, the watchdog setting
+  (`/etc/systemd/system.conf.d/nabz-chien-de-garde.conf`) stayed, and the upgrade log reported it
+  ("non retiré"): it is now removed, then put back if it was there before.
+
 ## 1.14.0
 
 **Gestures to your hand**

@@ -259,6 +259,20 @@ verifie "contenu systemd/logrotate.timer.d/nabz.conf && contenu systemd/dpkg-db-
   "surcharges de logrotate.timer et dpkg-db-backup.timer dans l archive et la liste"
 verifie "contenu systemd/system.conf.d/nabz-chien-de-garde.conf && grep -qx /etc/systemd/system.conf.d/nabz-chien-de-garde.conf liste" \
   "chien de garde de systemd dans l archive et la liste (sauvegardé, retiré au retour)"
+# Chaque chemin de la liste, le retour arrière de nabz-upgrade peut le retirer : sous ses
+# PREFIXES, dans ses FICHIERS, ou un son ajouté (jusqu'à la 1.14.0, le chien de garde restait).
+eval "$(sed -n '/^PREFIXES="/,/"$/p; /^FICHIERS="/,/"$/p' "$P/nabz-upgrade")"
+hors_retour() {
+  while read -r chemin; do
+    retirable=non
+    for prefixe in $PREFIXES; do case $chemin in "$prefixe"?*) retirable=oui ;; esac; done
+    for fichier in $FICHIERS; do [ "$chemin" != "$fichier" ] || retirable=oui; done
+    case $chemin in /opt/nabz/donnees/nab*/sounds/*.mp3) retirable=oui ;; esac
+    [ $retirable = oui ] || echo "$chemin"
+  done < liste
+}
+verifie "[ -n \"\$PREFIXES\" ] && [ -n \"\$FICHIERS\" ] && [ -z \"\$(hors_retour)\" ]" \
+  "installer-paquet.sh --liste : chaque chemin retirable par le retour arrière (PREFIXES, FICHIERS, sons)"
 rm -rf "$deballe"
 verifie "sh -n $P/install.sh" "syntaxe de install.sh"
 verifie "sh -n $P/nabz-pilotes && sh -n $P/nabz-cle-secrete && sh -n $P/nabz-systeme" "syntaxe de nabz-pilotes, nabz-cle-secrete et nabz-systeme"
@@ -820,8 +834,8 @@ lapin
 touch "$RACINE/en-panne"
 refuse "$up installer" "services en panne : échec annoncé"
 verifie "revenu && tags_intacts" "services en panne : retour à la 0.1.0, tags retenus, noms et tone.json intacts"
-verifie "[ ! -e \$RACINE/etc/systemd/system/nabboot.service ] && [ ! -e \$RACINE/lib/systemd/system-shutdown/nabboot ]" \
-  "retour : fichiers nouveaux retirés"
+verifie "[ ! -e \$RACINE/etc/systemd/system/nabboot.service ] && [ ! -e \$RACINE/lib/systemd/system-shutdown/nabboot ] && [ ! -e \$RACINE/etc/systemd/system.conf.d/nabz-chien-de-garde.conf ] && ! journal | grep -q 'non retiré'" \
+  "retour : fichiers nouveaux retirés (chien de garde compris), aucun « non retiré » au journal"
 verifie "grep -q \"systemctl stop nabz-appli-sudoku.service\" \$RACINE/appels && [ ! -e \$RACINE/opt/nabz/applis ] && [ ! -e \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ ! -e \$RACINE/usr/local/sbin/nabweb-appli ]" \
   "retour : Sudoku arrêté puis retiré (absent de la 0.1.0)"
 verifie "potager_desactive" "retour à la 0.1.0 : service installé depuis une adresse arrêté et désactivé, gardé"
