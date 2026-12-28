@@ -93,6 +93,10 @@ async fn main() -> Result<()> {
     }
 }
 
+/// How long nabz waits for nabd-rs at its start (it opens the hardware,
+/// then listens).
+const NABD_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Events of nabd wanted by the services: the button, the ears (MQTT),
 /// every tag (each service picks its application; MQTT publishes them all;
 /// in 0.1.1 the tags of nabchor were missing here), the gestures (the
@@ -350,7 +354,11 @@ async fn run() -> Result<()> {
     let mut usr1 = signal(SignalKind::user_defined1())?;
     let mut term = signal(SignalKind::terminate())?;
     let (db, db_task) = db::connect().await?;
-    let (nabd, nabd_state, nabd_reader) = nabd::Nabd::connect(nabd::ADDRESS, SUBSCRIPTIONS).await?;
+    // nabd-rs, restarted just before nabz by an upgrade, listens only once
+    // its hardware is open: waited for, instead of a restart of nabz that
+    // the upgrade would take for a failure (issue #26).
+    let (nabd, nabd_state, nabd_reader) =
+        nabd::Nabd::connect_within(nabd::ADDRESS, SUBSCRIPTIONS, NABD_PATIENCE).await?;
     let nabd = Arc::new(nabd);
     let reload = Arc::new(watch::Sender::new(()));
     let scheduled_reload = Arc::new(watch::Sender::new(()));

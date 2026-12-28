@@ -7,6 +7,14 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.15.2
+
+**Fix** (nabz #26)
+
+- An upgrade could still go back to the old version on a Pi Zero 2: nabd-rs, restarted just
+  before nabz, opens the hardware before it listens, and nabz, which did not wait for it, stopped
+  once. nabz now waits up to 30 seconds for nabd-rs at its start.
+
 ## 1.15.1
 
 1.15.0 was not published: its build on GitHub stopped on a test of nabd-rs that did not

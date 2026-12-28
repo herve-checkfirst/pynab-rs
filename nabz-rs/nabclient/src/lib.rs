@@ -58,6 +58,8 @@ pub const SERVICE_SOUND: &str = "file:";
 const MAX_APPLI_NAME: usize = 31;
 /// Events kept for a service slow to read (the oldest are lost beyond).
 const EVENTS_CAPACITY: usize = 64;
+/// Between two tries of [`Nabd::connect_within`].
+const CONNECT_RETRY: Duration = Duration::from_millis(250);
 /// Packets of a [`Link`] waiting to be written.
 const OUTGOING_CAPACITY: usize = 16;
 /// A longer line from nabd ends the connection (nabd-rs answers in a few
@@ -194,6 +196,25 @@ impl Nabd {
         let (state_sender, state) = watch::channel(None);
         let (nabd, reader) = Nabd::connect_to(address, subscriptions, events, state_sender).await?;
         Ok((nabd, state, reader))
+    }
+
+    /// As `connect`, tried again every `CONNECT_RETRY` for `patience` at
+    /// most: a nabd restarted just before (an upgrade) opens the hardware
+    /// before it listens.
+    pub async fn connect_within(
+        address: &str,
+        subscriptions: &[&str],
+        patience: Duration,
+    ) -> Result<(Nabd, RabbitState, Reader)> {
+        let deadline = tokio::time::Instant::now() + patience;
+        loop {
+            match Nabd::connect(address, subscriptions).await {
+                Err(_) if tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(CONNECT_RETRY).await;
+                }
+                connected => return connected,
+            }
+        }
     }
 
     /// As `connect`, the events and the state going to channels kept by a
@@ -881,6 +902,38 @@ mod tests {
     /// The link subscribes at each connection, hands the events over,
     /// connects again after nabd goes away, and drops the packets sent
     /// meanwhile.
+    /// A nabd that listens a moment later is waited for; one that never
+    /// listens is given up after the patience.
+    #[tokio::test]
+    async fn connect_waits_for_nabd() -> Result<()> {
+        // A free address: bound, then let go.
+        let address = TcpListener::bind("127.0.0.1:0")
+            .await?
+            .local_addr()?
+            .to_string();
+        let late = {
+            let address = address.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                let listener = TcpListener::bind(&address).await?;
+                let (stream, _) = listener.accept().await?;
+                let mut lines = BufReader::new(stream).lines();
+                read_packet(&mut lines).await
+            })
+        };
+        Nabd::connect_within(&address, &["button"], Duration::from_secs(10)).await?;
+        assert_eq!(
+            late.await??,
+            json!({"type": "mode", "mode": "idle", "events": ["button"]})
+        );
+
+        let started = tokio::time::Instant::now();
+        let refused = Nabd::connect_within(&address, &[], Duration::from_millis(500)).await;
+        assert!(refused.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn link_connects_again() -> Result<()> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;

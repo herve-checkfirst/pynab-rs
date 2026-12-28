@@ -7,6 +7,14 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.15.2
+
+**Correction** (nabz #26)
+
+- Une mise à jour pouvait encore revenir à l'ancienne version sur un Pi Zero 2 : nabd-rs,
+  relancé juste avant nabz, ouvre le matériel avant d'écouter, et nabz, qui ne l'attendait pas,
+  s'arrêtait une fois. nabz attend maintenant nabd-rs jusqu'à 30 secondes à son démarrage.
+
 ## 1.15.1
 
 La 1.15.0 n'a pas été publiée : sa fabrication sur GitHub s'est arrêtée sur un test de
