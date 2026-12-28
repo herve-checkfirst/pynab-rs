@@ -7,6 +7,14 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.16.2
+
+**Radios**: the radios that send their AAC in ADTS frames of MPEG-2 (Catalunya Ràdio, Catalunya
+Informació and the other radios of the CCMA, among others) play at last: the rabbit only got
+scraps of them, then stopped. The symphonia decoder goes from 0.5 to 0.6.1, which knows all the
+variants of these frames. An HE-AAC radio is still played without its SBR part (a slightly
+muffled sound), as before.
+
 ## 1.16.1
 
 **NFC reader**: the st25r391x driver (our fork, branch nabz) gets four fixes, tried on a rabbit:

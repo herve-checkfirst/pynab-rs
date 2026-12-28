@@ -7,6 +7,14 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.16.2
+
+**Radios** : les radios qui envoient leur AAC en trames ADTS de MPEG-2 (Catalunya Ràdio, Catalunya
+Informació et les autres radios de la CCMA, entre autres) jouent enfin : le lapin n'en tirait que
+des bribes, puis s'arrêtait. Le décodeur symphonia passe de la 0.5 à la 0.6.1, qui reconnaît
+toutes les variantes de ces trames. Un HE-AAC reste joué sans sa partie SBR (son un peu étouffé),
+comme avant.
+
 ## 1.16.1
 
 **Lecteur NFC** : le pilote st25r391x (notre fork, branche nabz) reçoit quatre corrections, essayées

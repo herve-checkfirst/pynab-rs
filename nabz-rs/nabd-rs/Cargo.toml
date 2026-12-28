@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "1.16.1"
+version = "1.16.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"
@@ -34,9 +34,10 @@ serde_json.workspace = true
 # The names of the files of the cache of the sounds (hw/cache.rs).
 sha2.workspace = true
 # Besides mp3 and wav: the podcasts' episodes and the radios in AAC-LC (m4a,
-# ADTS), Ogg Vorbis or FLAC. Not Opus (symphonia 0.5 has no decoder for it), nor
-# HE-AAC (AAC-LC only).
+# ADTS of MPEG-4 or MPEG-2), Ogg Vorbis or FLAC. Not Opus (symphonia 0.6 has no
+# decoder for it); HE-AAC played without its SBR part (its AAC-LC core).
 symphonia = { workspace = true, features = ["aac", "flac", "isomp4", "ogg", "vorbis"] }
+symphonia-common.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-postgres.workspace = true
 tokio-util = { version = "0.7", default-features = false }

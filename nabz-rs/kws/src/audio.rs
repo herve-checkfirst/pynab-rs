@@ -8,12 +8,11 @@ use anyhow::{Context, Result, bail};
 use crate::features::SAMPLE_RATE;
 
 pub fn load(path: &Path) -> Result<Vec<f32>> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::DecoderOptions;
-    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
 
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
@@ -21,38 +20,39 @@ pub fn load(path: &Path) -> Result<Vec<f32>> {
     if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(extension);
     }
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             stream,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .with_context(|| format!("probing {}", path.display()))?;
-    let mut format = probed.format;
-    let Some(track) = format.default_track() else {
+    let Some(track) = format.default_track(TrackType::Audio) else {
         bail!("no audio track in {}", path.display())
     };
     let track_id = track.id;
-    let mut decoder =
-        symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
-    let mut rate = track.codec_params.sample_rate;
+    let Some(parameters) = track.codec_params.as_ref().and_then(|p| p.audio()) else {
+        bail!("no audio parameters in {}", path.display())
+    };
+    let mut rate = parameters.sample_rate;
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(parameters, &AudioDecoderOptions::default())?;
     let mut mono = Vec::new();
-    while let Ok(packet) = format.next_packet() {
-        if packet.track_id() != track_id {
+    let mut samples: Vec<f32> = Vec::new();
+    while let Ok(Some(packet)) = format.next_packet() {
+        if packet.track_id != track_id {
             continue;
         }
         let Ok(decoded) = decoder.decode(&packet) else {
             continue;
         };
-        let spec = *decoded.spec();
-        rate = rate.or(Some(spec.rate));
-        let channels = spec.channels.count().max(1);
-        let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        samples.copy_interleaved_ref(decoded);
+        let spec = decoded.spec();
+        rate = rate.or(Some(spec.rate()));
+        let channels = spec.channels().count().max(1);
+        decoded.copy_to_vec_interleaved(&mut samples);
         mono.extend(
             samples
-                .samples()
                 .chunks(channels)
                 .map(|frame| frame.iter().sum::<f32>() / channels as f32),
         );

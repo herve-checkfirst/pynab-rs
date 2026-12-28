@@ -119,8 +119,8 @@ queue and same states, choreographies (MTL and streaming), reading and writing o
 NTAG tags (T2T, NDEF).
 
 - **LEDs**: `ws281x-sys` (GPIO 13, DMA 12), cleanly released on shutdown.
-- **Sound**: mp3, wav, AAC-LC (m4a or ADTS), Ogg Vorbis (including the chained Ogg streams of
-  radios) and FLAC, decoded by symphonia (Rust), played by `aplay` on the `tagtagtagsound`
+- **Sound**: mp3, wav, AAC-LC (m4a or ADTS, of MPEG-4 or MPEG-2), Ogg Vorbis (including the
+  chained Ogg streams of radios) and FLAC, decoded by symphonia (Rust), played by `aplay` on the `tagtagtagsound`
   card; no ALAC, no Opus; HE-AAC is played without its SBR part (muffled sound, right
   duration). Decoding runs in a child process, nabd-rs itself (`nabd-rs decode`, hidden,
   internal), as `nobody`, with `no_new_privs` and an address space limited to 48 MiB; nabd-rs

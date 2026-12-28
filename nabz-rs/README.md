@@ -121,8 +121,8 @@ file d'attente et mêmes états, chorégraphies (MTL et streaming), lecture et �
 ST25TB et NTAG (T2T, NDEF).
 
 - **LED** : `ws281x-sys` (GPIO 13, DMA 12), libérées proprement à l'arrêt.
-- **Son** : mp3, wav, AAC-LC (m4a ou ADTS), Ogg Vorbis (y compris les flux Ogg enchaînés des
-  radios) et FLAC, décodés par symphonia (Rust), joués par `aplay` sur la carte
+- **Son** : mp3, wav, AAC-LC (m4a ou ADTS, de MPEG-4 ou de MPEG-2), Ogg Vorbis (y compris
+  les flux Ogg enchaînés des radios) et FLAC, décodés par symphonia (Rust), joués par `aplay` sur la carte
   `tagtagtagsound` ; ni ALAC, ni Opus ; le HE-AAC est joué sans sa partie SBR (son étouffé,
   durée juste). Le décodage tourne dans un processus enfant, nabd-rs lui-même (`nabd-rs
   decode`, caché, interne), en `nobody`, avec `no_new_privs` et un espace d'adressage limité à

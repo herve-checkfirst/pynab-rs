@@ -1,5 +1,6 @@
-//! Sound: mp3, wav, AAC-LC (m4a or ADTS), Ogg Vorbis or FLAC files, or
-//! radio streams (http), played by aplay on the rabbit's sound card (pynab:
+//! Sound: mp3, wav, AAC-LC (m4a or ADTS, of MPEG-4 or MPEG-2; HE-AAC by
+//! its AAC-LC core), Ogg Vorbis or FLAC files, or radio streams (http),
+//! played by aplay on the rabbit's sound card (pynab:
 //! nabd/sound_alsa.py). One sound at a time: starting a sound stops the
 //! current one.
 //!
@@ -46,11 +47,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use nabclient::phone::{self, Phone};
-use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
-use symphonia::core::codecs::Decoder;
-use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatReader, SeekMode, SeekTo};
+use symphonia::core::audio::GenericAudioBufferRef;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
+use symphonia::core::errors::{Error as SymphoniaError, SeekErrorKind};
+use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, ReadOnlySource};
+use symphonia::core::units::{Time, Timestamp};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -944,13 +947,6 @@ fn media_source(mut file: File) -> Result<Box<dyn MediaSource>> {
         Ok(()) => id3v2_length(&header),
         Err(_) => 0, // shorter than a header: let the decoder judge
     };
-    if header.starts_with(b"OggS") {
-        // Read as a stream: seekable, a chained Ogg file loses its first
-        // streams in symphonia 0.5 (the length probed moves past them).
-        // Nothing is seeked here.
-        file.rewind()?;
-        return Ok(Box::new(ReadOnlySource::new(file)));
-    }
     if start == 0 {
         file.rewind()?;
         return Ok(Box::new(file));
@@ -960,50 +956,90 @@ fn media_source(mut file: File) -> Result<Box<dyn MediaSource>> {
 }
 
 /// The decoder of the default track of a container, and its track.
-fn track_decoder(format: &dyn FormatReader) -> Result<(u32, Box<dyn Decoder>)> {
-    let track = format.default_track().context("no audio track")?;
-    let decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &Default::default())
-        .context("no decoder for the track")?;
+fn track_decoder(format: &dyn FormatReader) -> Result<(u32, Box<dyn AudioDecoder>)> {
+    let track = format
+        .default_track(TrackType::Audio)
+        .context("no audio track")?;
+    let parameters = track
+        .codec_params
+        .as_ref()
+        .and_then(|parameters| parameters.audio())
+        .context("no audio parameters for the track")?;
+    let codecs = symphonia::default::get_codecs();
+    // Not gapless: symphonia 0.6 trims an mp3 to its number of frames,
+    // only estimated without a Xing header (its end would be lost).
+    let options = AudioDecoderOptions::default().gapless(false);
+    let decoder = match codecs.make_audio_decoder(parameters, &options) {
+        Err(error @ SymphoniaError::Unsupported(_)) => match aac_lc_core(parameters) {
+            Some(core) => codecs.make_audio_decoder(&core, &options),
+            None => Err(error),
+        },
+        decoder => decoder,
+    }
+    .context("no decoder for the track")?;
     Ok((track.id, decoder))
+}
+
+/// The parameters of the AAC-LC core of an HE-AAC track (SBR, or SBR and
+/// PS, signalled in its configuration), that symphonia refuses: its core
+/// is played at half the rate, without the high frequencies (as symphonia
+/// 0.5 did). None for any other track.
+fn aac_lc_core(parameters: &AudioCodecParameters) -> Option<AudioCodecParameters> {
+    use symphonia_common::mpeg::audio::{AudioObjectType, AudioSpecificConfig};
+    if parameters.codec != CODEC_ID_AAC {
+        return None;
+    }
+    let config = AudioSpecificConfig::read(parameters.extra_data.as_deref()?).ok()?;
+    let core = config.sbr_present
+        && config.object_type == AudioObjectType::Lc
+        && config.samples == 1024
+        && config.channels.is_some();
+    core.then(|| {
+        // Without a configuration, the decoder takes AAC-LC of 1024
+        // samples a frame at this rate and with these channels.
+        let mut core = parameters.clone();
+        core.extra_data = None;
+        core.sample_rate = Some(config.sample_rate);
+        core.channels = config.channels;
+        core
+    })
 }
 
 /// A sound being decoded: its format (container) and the decoder of its
 /// track.
 struct Decoding {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn Decoder>,
+    decoder: Box<dyn AudioDecoder>,
     track_id: u32,
     /// After a seek: the packets that end before this timestamp are decoded
     /// (an mp3 frame needs the ones before it) but not played.
-    skip_until: u64,
+    skip_until: Timestamp,
 }
 
 impl Decoding {
     /// Opens a sound, its format found from its content (the extension
     /// only helps).
     fn open(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Decoding> {
+        use symphonia::core::formats::probe::Hint;
         use symphonia::core::io::MediaSourceStream;
-        use symphonia::core::probe::Hint;
 
         let stream = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
         if let Some(extension) = extension {
             hint.with_extension(extension);
         }
-        let probed = symphonia::default::get_probe().format(
+        let format = symphonia::default::get_probe().probe(
             &hint,
             stream,
-            &Default::default(),
-            &Default::default(),
+            Default::default(),
+            Default::default(),
         )?;
-        let format = probed.format;
         let (track_id, decoder) = track_decoder(format.as_ref())?;
         Ok(Decoding {
             format,
             decoder,
             track_id,
-            skip_until: 0,
+            skip_until: Timestamp::ZERO,
         })
     }
 
@@ -1012,7 +1048,7 @@ impl Decoding {
     /// bit rate, forward on a stream too); false if the sound ends before.
     fn skip_to(&mut self, seconds: f64) -> Result<bool> {
         let to = SeekTo::Time {
-            time: seconds.into(),
+            time: Time::try_from_secs_f64(seconds).context("start out of range")?,
             track_id: Some(self.track_id),
         };
         match self.format.seek(SeekMode::Accurate, to) {
@@ -1024,6 +1060,7 @@ impl Decoding {
             Err(SymphoniaError::IoError(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
                 Ok(false)
             }
+            Err(SymphoniaError::SeekError(SeekErrorKind::OutOfRange)) => Ok(false),
             Err(error) => Err(error).context("seeking"),
         }
     }
@@ -1036,39 +1073,50 @@ impl Decoding {
     }
 
     /// The next decoded audio, None at the end. A packet that does not
-    /// decode is skipped, up to MAX_DECODE_FAILURES in a row.
-    fn next(&mut self) -> Result<Option<AudioBufferRef<'_>>> {
+    /// read or decode is skipped, up to MAX_DECODE_FAILURES in a row.
+    fn next(&mut self) -> Result<Option<GenericAudioBufferRef<'_>>> {
         let mut failures = 0;
+        let mut failed = |error: SymphoniaError| {
+            failures += 1;
+            if failures >= MAX_DECODE_FAILURES {
+                Err(error).context("packets not decodable")
+            } else {
+                Ok(())
+            }
+        };
         loop {
             let packet = match self.format.next_packet() {
-                Ok(packet) => packet,
+                Ok(Some(packet)) => packet,
+                Ok(None) => return Ok(None),
                 Err(SymphoniaError::IoError(error))
                     if error.kind() == io::ErrorKind::UnexpectedEof =>
                 {
                     return Ok(None);
                 }
                 Err(SymphoniaError::ResetRequired) => {
+                    // A new stream (chained Ogg): its timestamps start again.
+                    self.skip_until = Timestamp::ZERO;
                     self.reset()?;
+                    continue;
+                }
+                // A damaged frame of a radio (ADTS): skipped.
+                Err(error @ SymphoniaError::DecodeError(_)) => {
+                    failed(error)?;
                     continue;
                 }
                 Err(error) => return Err(error).context("reading the container"),
             };
-            if packet.track_id() != self.track_id {
+            if packet.track_id != self.track_id {
                 continue;
             }
             // Decoded once (decoders keep state from packet to packet), the
             // buffer taken back with last_decoded: the borrow checker
             // refuses one returned from inside the loop.
             match self.decoder.decode(&packet).map(|_| ()) {
-                Ok(()) if packet.ts() + packet.dur() <= self.skip_until => {}
+                Ok(()) if packet.pts.saturating_add(packet.dur) <= self.skip_until => {}
                 Ok(()) => return Ok(Some(self.decoder.last_decoded())),
                 Err(SymphoniaError::ResetRequired) => self.reset()?,
-                Err(error) => {
-                    failures += 1;
-                    if failures >= MAX_DECODE_FAILURES {
-                        return Err(error).context("packets not decodable");
-                    }
-                }
+                Err(error) => failed(error)?,
             }
         }
     }
@@ -1077,24 +1125,19 @@ impl Decoding {
 /// Decodes to chunks of PCM (see the module), until the end.
 fn decode_to(decoding: &mut Decoding, output: &mut impl Write) -> Result<()> {
     // Reused from one packet to the next.
-    let mut samples: Option<SampleBuffer<i16>> = None;
+    let mut samples: Vec<i16> = Vec::new();
     let mut bytes = Vec::new();
     while let Some(decoded) = decoding.next()? {
         if decoded.frames() == 0 {
             continue;
         }
-        let spec = *decoded.spec();
+        let spec = decoded.spec();
         let format = Format {
-            rate: spec.rate,
-            channels: u32::try_from(spec.channels.count())?,
+            rate: spec.rate(),
+            channels: u32::try_from(spec.channels().count())?,
         };
-        let needed = decoded.capacity() * spec.channels.count();
-        let buffer = match &mut samples {
-            Some(buffer) if buffer.capacity() >= needed => buffer,
-            _ => samples.insert(SampleBuffer::new(decoded.capacity() as u64, spec)),
-        };
-        buffer.copy_interleaved_ref(decoded);
-        write_chunks(output, format, buffer.samples(), &mut bytes)?;
+        decoded.copy_to_vec_interleaved(&mut samples);
+        write_chunks(output, format, &samples, &mut bytes)?;
     }
     Ok(())
 }
@@ -1408,6 +1451,51 @@ pub mod tests {
         Ok(())
     }
 
+    /// ADTS of MPEG-2 (its ID bit set: 0xFFF9, as the Catalan radios send
+    /// it, at an address in .mp3), joined in the middle of a frame as a
+    /// radio is, one frame damaged: decoded as the ADTS of MPEG-4.
+    #[test]
+    fn adts_mpeg2() -> Result<()> {
+        let mut adts = std::fs::read(testdata("son.aac"))?;
+        let mut frames = Vec::new();
+        let mut start = 0;
+        while start + 7 <= adts.len() {
+            assert_eq!(adts[start..start + 2], [0xff, 0xf1]);
+            adts[start + 1] = 0xf9;
+            frames.push(start);
+            let length = (usize::from(adts[start + 3] & 0b11) << 11)
+                | (usize::from(adts[start + 4]) << 3)
+                | (usize::from(adts[start + 5]) >> 5);
+            start += length;
+        }
+        assert_eq!(start, adts.len());
+        // A forbidden frequency (index 15) in the header of a frame.
+        adts[frames[frames.len() / 2] + 2] |= 0b0011_1100;
+        let joined = adts[100..].to_vec();
+        let source = Box::new(ReadOnlySource::new(io::Cursor::new(joined)));
+        let formats = decoded_source(source, Some("mp3"))?;
+        assert_eq!(formats.len(), 1, "{formats:?}");
+        let (format, frames) = formats[0];
+        assert_eq!(format, MONO_16K);
+        assert!((2000..6000).contains(&frames), "{frames}");
+        Ok(())
+    }
+
+    /// An mp3 after another, the Xing header of the first one kept (its
+    /// number of frames then wrong): played to the end of the second one.
+    #[test]
+    fn mp3_joined_played_to_the_end() -> Result<()> {
+        let one = std::fs::read(testdata("son.mp3"))?;
+        let single: usize = decoded("son.mp3")?.iter().map(|(_, frames)| frames).sum();
+        let joined = [one.as_slice(), one.as_slice()].concat();
+        let file = tempfile::NamedTempFile::new()?;
+        std::fs::write(file.path(), joined)?;
+        let path = file.path().to_str().context("path")?;
+        let frames: usize = decoded_path(path)?.iter().map(|(_, frames)| frames).sum();
+        assert!(frames >= 2 * single - 1152, "{frames} < 2 × {single}");
+        Ok(())
+    }
+
     #[test]
     fn m4a_stereo_48k() -> Result<()> {
         let formats = decoded("stereo48k.m4a")?;
@@ -1542,14 +1630,14 @@ pub mod tests {
         Ok(())
     }
 
-    /// Opus has no decoder in symphonia 0.5: refused, never played as noise.
+    /// Opus has no decoder in symphonia (0.6): refused, never played as noise.
     #[test]
     fn opus_refused() {
         assert!(decoded("son.opus").is_err());
     }
 
-    /// HE-AAC (made by libfdk_aac, 48 kHz): symphonia 0.5 decodes its
-    /// AAC-LC core only, at half the rate, without the high frequencies
+    /// HE-AAC (made by libfdk_aac, 48 kHz): its AAC-LC core only
+    /// ([`aac_lc_core`]), at half the rate, without the high frequencies
     /// (SBR); the length stays right.
     #[test]
     fn he_aac_sans_sbr() -> Result<()> {
