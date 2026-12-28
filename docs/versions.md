@@ -7,6 +7,15 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.16.1
+
+**Lecteur NFC** : le pilote st25r391x (notre fork, branche nabz) reçoit quatre corrections, essayées
+sur un lapin : l'oscillateur du lecteur est jugé sur son état réel (plus les dizaines de « Failed
+to turn oscillator on » par heure dans le journal du noyau), les interruptions sont relues avant
+d'abandonner une attente, l'attente de la réponse d'un tag passe de 5 à 1 ms, et la parité est
+rétablie après une trame envoyée sans elle. Rien ne change dans l'interface ; la mise à jour
+recompile le pilote sur le lapin.
+
 ## 1.16.0
 
 **Les radios du monde entier et les radios favorites** : voir [Radios](radios.md).

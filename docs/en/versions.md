@@ -7,6 +7,15 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.16.1
+
+**NFC reader**: the st25r391x driver (our fork, branch nabz) gets four fixes, tried on a rabbit:
+the oscillator of the reader is judged by its real state (no more dozens of "Failed to turn
+oscillator on" an hour in the kernel log), the interrupts are read again before giving up a wait,
+the wait for a tag's answer goes from 5 to 1 ms, and the parity is turned back on after a frame
+sent without it. Nothing changes in the interface; the upgrade compiles the driver again on the
+rabbit.
+
 ## 1.16.0
 
 **The radios of the whole world and the favourite radios**: see [Radios](radios.md).
