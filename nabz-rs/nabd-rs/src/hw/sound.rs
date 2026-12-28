@@ -1711,6 +1711,12 @@ pub mod tests {
     #[tokio::test]
     async fn telephone_joue_comme_une_radio() -> Result<()> {
         let folder = tempfile::tempdir()?;
+        // As root (the release CI), the reader and the decoder run as nobody:
+        // they must be able to write their traces here.
+        std::fs::set_permissions(
+            folder.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o777),
+        )?;
         let base = folder.path().display();
         let decoder = format!(r#"echo "$@" > {base}/decodeur; cat > {base}/pcm; {ONE_CHUNK}"#);
         let reader = format!(r#"echo "$@" > {base}/lecteur; printf 'abcd'"#);

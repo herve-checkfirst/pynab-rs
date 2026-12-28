@@ -7,6 +7,12 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.15.1
+
+1.15.0 was not published: its build on GitHub stopped on a test of nabd-rs that did not
+pass as root. 1.15.1 holds all of 1.15.0 below, with this test fixed; nothing changes on the
+rabbit.
+
 ## 1.15.0
 
 **The Bluetooth speaker** (issue #4): see [Bluetooth speaker](enceinte-bluetooth.md).

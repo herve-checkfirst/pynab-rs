@@ -7,6 +7,12 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.15.1
+
+La 1.15.0 n'a pas été publiée : sa fabrication sur GitHub s'est arrêtée sur un test de
+nabd-rs qui ne passait pas en root. La 1.15.1 contient toute la 1.15.0 ci-dessous, avec ce test
+corrigé ; rien ne change sur le lapin.
+
 ## 1.15.0
 
 **L'enceinte Bluetooth** (issue #4) : voir [Enceinte Bluetooth](enceinte-bluetooth.md).
