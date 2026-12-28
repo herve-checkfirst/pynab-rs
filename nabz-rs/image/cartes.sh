@@ -32,10 +32,10 @@ carte() { # CARTE
       CARTE_DTB=bcm2708-rpi-zero-w.dtb
       CARTE_MICROCODES="/lib/firmware/brcm/brcmfmac43430-sdio.bin
         /lib/firmware/brcm/BCM43430A1.hcd"
-      # Raspberry Pi 1 et Zero (ARMv6, dépôt de Raspbian). Publiée le 2026-11-23 (noyau
-      # 6.18.60+rpt-rpi-v6), vérifiée le 2026-12-09.
+      # Raspberry Pi 1 et Zero (ARMv6, dépôt de Raspbian). DietPi 10.10.2, publiée le 2026-12-28
+      # (noyau 6.18.65+rpt-rpi-v6), vérifiée le 2026-12-29 (somme et signature GPG).
       DIETPI_IMAGE=DietPi_RPi1-ARMv6-Trixie.img.xz
-      DIETPI_SHA256_EPINGLEE=9cc2b7bb651a06cd6bcf60c9d76c1952fc25d8e562131b5a366f91a469e98f08
+      DIETPI_SHA256_EPINGLEE=1934898677e21e43910b2a8c329c0cbab8186400c3dc1600f370fbc6ed91d74c
       ;;
     zero2)
       CARTE_MODELE="Raspberry Pi Zero 2 W"
@@ -49,10 +49,10 @@ carte() { # CARTE
         /lib/firmware/brcm/BCM43430A1.raspberrypi,model-zero-2-w.hcd
         /lib/firmware/brcm/BCM43430B0.raspberrypi,model-zero-2-w.hcd"
       # Raspberry Pi 2, 3, 4 et Zero 2 W en 32 bits (ARMv7, Debian armhf ; la même base que
-      # l'image zero2 de Wulfaz/pynab). Publiée le 2026-11-23 (noyau 6.18.60+rpt-rpi-v7, seul
-      # noyau, kernel7.img), vérifiée le 2026-12-13 (somme et signature GPG).
+      # l'image zero2 de Wulfaz/pynab). DietPi 10.10.2, publiée le 2026-12-28 (noyau
+      # 6.18.65+rpt-rpi-v7, seul noyau, kernel7.img), vérifiée le 2026-12-29 (somme et signature GPG).
       DIETPI_IMAGE=DietPi_RPi2-ARMv7-Trixie.img.xz
-      DIETPI_SHA256_EPINGLEE=5e27cfb84dd912c92f7b82b23272dfd127fc8bfacb6d381455400d9c9bcbfec6
+      DIETPI_SHA256_EPINGLEE=e249f2b00a91d092a84d91a7ffb4fe6cadef18bf9dce25360439e5320891b16a
       ;;
     *)
       echo "carte : zero (Raspberry Pi Zero W) ou zero2 (Raspberry Pi Zero 2 W), pas « $1 »" >&2

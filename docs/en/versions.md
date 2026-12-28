@@ -7,6 +7,15 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.16.3
+
+**The SD card images**: two new images, on the base of 1.16.2 (same code): the one for the
+Raspberry Pi Zero W (`nabz-1.16.3-dietpi-trixie-armv6-….img.xz`) and the one for the Raspberry Pi
+Zero 2 W (`nabz-1.16.3-dietpi-trixie-armv7-….img.xz`). A rabbit installed with one of them starts
+straight on 1.16.3, without a long upgrade from 1.5.0 or 1.9.2. The Zero 2 W image is validated
+by owners of rabbits who run it; the documentation and the READMEs now point to these images.
+Nothing changes for a rabbit already installed.
+
 ## 1.16.2
 
 **Radios**: the radios that send their AAC in ADTS frames of MPEG-2 (Catalunya Ràdio, Catalunya

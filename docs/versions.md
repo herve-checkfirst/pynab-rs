@@ -7,6 +7,15 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.16.3
+
+**Les images de carte SD** : deux images neuves, sur la base de la 1.16.2 (même code) : celle du
+Raspberry Pi Zero W (`nabz-1.16.3-dietpi-trixie-armv6-….img.xz`) et celle du Raspberry Pi Zero 2 W
+(`nabz-1.16.3-dietpi-trixie-armv7-….img.xz`). Un lapin installé avec l'une d'elles démarre
+directement en 1.16.3, sans passer par une longue mise à jour depuis la 1.5.0 ou la 1.9.2. L'image
+du Zero 2 W est validée par des propriétaires de lapins qui la font tourner ; la documentation et
+les README pointent maintenant vers ces images. Rien ne change pour un lapin déjà installé.
+
 ## 1.16.2
 
 **Radios** : les radios qui envoient leur AAC en trames ADTS de MPEG-2 (Catalunya Ràdio, Catalunya

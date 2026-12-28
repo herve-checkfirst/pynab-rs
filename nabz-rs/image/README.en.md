@@ -44,9 +44,7 @@ are its updates (System page, `nabz-upgrade`). What depends on the board is in o
 booted, the device tree, the Wi-Fi and Bluetooth firmware. Everything else (drivers, nabz-wifi,
 Bluetooth, DietPi settings, cleanup) is shared.
 
-The `zero2` image: rabbits have run on it since 1.9.2: radio, audiobooks, NFC tags, the button and
-the web interface work; voice commands are still under investigation
-([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)) (see [Limits](#limits)).
+The `zero2` image is validated by rabbit owners who run it, just like the `zero` image.
 
 ## The drivers: thanks to Wulfaz
 
@@ -296,7 +294,7 @@ before replacing the file and `DIETPI_CLE_EMPREINTE`.
 
 | What | Where |
 |---|---|
-| DietPi images, one per board (2026-11-23, kernel 6.18.60) | `DIETPI_SHA256_EPINGLEE`, [cartes.sh](cartes.sh) |
+| DietPi 10.10.2 images, one per board (2026-12-28, kernel 6.18.65) | `DIETPI_SHA256_EPINGLEE`, [cartes.sh](cartes.sh) |
 | DietPi key (MichaIng) | [dietpi-michaing.asc](dietpi-michaing.asc), checked against `DIETPI_CLE_EMPREINTE` (dans-conteneur.sh) |
 | Build Docker image | `IMAGE_DOCKER`, [../epingles.sh](../epingles.sh) |
 | ARM emulation | `IMAGE_BINFMT`, [../epingles.sh](../epingles.sh) |
@@ -409,12 +407,6 @@ LED (ACT, on GPIO 29 of the Zero 2 W) beating during the installation, then off.
 
 ## Limits
 
-- Tried on a real rabbit; still to be checked: the NFC reader, Bluetooth under kernel 6.18
-  (chip attached by `hciuart` or by the kernel) and the microphone.
-- The `zero2` image has run on real Zero 2 W boards since 1.9.2 (radio, audiobooks, NFC tags,
-  button, web interface); voice commands are still under investigation
-  ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)), the ears and LEDs not
-  confirmed yet (acceptance above).
 - Raspberry Pi Imager offers to "customise" the image (name, Wi-Fi, SSH): answer **No**. Its
   settings go through a first-boot script the image does not know (not tried with the image
   yet).

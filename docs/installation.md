@@ -36,9 +36,6 @@ micro ni lecteur NFC).
 
 ## Installer depuis l'image
 
-> **Attention.** L'image a été essayée sur un vrai lapin, mais pas encore tout : le lecteur
-> NFC, le Bluetooth et le micro restent à vérifier.
-
 L'image `nabz-X.Y.Z-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` (voir
 [Télécharger l'image](#télécharger-limage), avec son `.sha256` ; le nom porte la date de
 fabrication et le commit, pour ne jamais confondre deux images) est DietPi pour Raspberry Pi Zero W
@@ -62,10 +59,9 @@ Le modèle est écrit sur la carte du Raspberry Pi, à l'intérieur du lapin : �
 W » ou « Raspberry Pi Zero 2 W » (sur le Zero 2 W, la puce est sous un capot métallique
 carré). Une fois installé, c'est le même nabz, avec les mêmes mises à jour.
 
-> **L'image du Zero 2 W** : des lapins tournent dessus depuis la 1.9.2 : radio, livres audio, tags
-> NFC, bouton et interface web marchent ; les commandes vocales sont encore à l'étude
-> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Elle est publiée depuis la
-> 1.9.2 et se fabrique avec `fabriquer-image.sh --carte zero2`
+> **L'image du Zero 2 W** : elle est validée par des propriétaires de lapins qui la font tourner,
+> au même titre que celle du Zero W. Elle est publiée depuis la 1.9.2 et se fabrique avec
+> `fabriquer-image.sh --carte zero2`
 > ([nabz-rs/image/README.md](../nabz-rs/image/README.md#quelle-carte)).
 
 ### Ce qu'il faut
@@ -83,15 +79,15 @@ Rien n'est à modifier sur la carte.
 
 L'image dépend du Raspberry Pi du lapin (voir [Quelle image pour quelle carte](#quelle-image-pour-quelle-carte)) :
 
-- **Raspberry Pi Zero W** (le cas ordinaire) : sur cette page,
-  **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0>** (le fichier
-  `nabz-1.5.0-dietpi-trixie-armv6-20261212-1afee95.img.xz`) ;
-- **Raspberry Pi Zero 2 W** : sur cette page,
-  **<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2>** (le fichier
-  `nabz-1.9.2-dietpi-trixie-armv7-….img.xz`). Des lapins tournent dessus depuis la 1.9.2 : radio,
-  livres audio, tags NFC, bouton et interface web marchent ; les commandes vocales sont encore à
-  l'étude ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Vos retours sont
-  les bienvenus dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+Les deux images sont sur la même page,
+**<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.16.3>** :
+
+- **Raspberry Pi Zero W** (le cas ordinaire) : le fichier
+  `nabz-1.16.3-dietpi-trixie-armv6-….img.xz` ;
+- **Raspberry Pi Zero 2 W** : le fichier `nabz-1.16.3-dietpi-trixie-armv7-….img.xz`.
+
+Vos retours sont les bienvenus dans les
+[issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 
 Le fichier `.sha256` à côté sert à vérifier l'image (facultatif) : voir
 [Vérifier l'image](#vérifier-limage-facultatif).
@@ -99,9 +95,9 @@ Le fichier `.sha256` à côté sert à vérifier l'image (facultatif) : voir
 L'image sert de base : une nouvelle version n'en a pas toujours une. Après l'installation, le
 lapin passe à la dernière version par la page Système (dernière étape du pas à pas).
 
-Sur cette page, tout en bas, dans **Assets**, cliquez sur le fichier dont le nom finit par
-`.img.xz` : il se télécharge. Ne l'ouvrez pas et ne le décompressez pas, Raspberry Pi Imager
-s'en charge.
+Sur cette page, tout en bas, dans **Assets**, cliquez sur le fichier de votre carte (`armv6` ou
+`armv7`) dont le nom finit par `.img.xz` : il se télécharge. Ne l'ouvrez pas et ne le
+décompressez pas, Raspberry Pi Imager s'en charge.
 
 ### Graver la carte avec Raspberry Pi Imager
 

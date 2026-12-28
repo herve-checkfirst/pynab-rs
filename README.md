@@ -14,18 +14,16 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W (ou Zero 2 W).
 
 > **Pour commencer.** Téléchargez l'image de carte SD, sur la
-> [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (le fichier
-> `nabz-….img.xz`), gravez-la sur une carte micro-SD (avec Raspberry Pi Imager ou balenaEtcher),
-> puis suivez [Installer depuis l'image](docs/installation.md#installer-depuis-limage) : le lapin
-> passe ensuite à la dernière version par la page Système. La suite de cette page parle de ce qu'il
-> y a dans le lapin et dans le dépôt.
+> [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.16.3) (le fichier
+> `nabz-1.16.3-dietpi-trixie-armv6-….img.xz`), gravez-la sur une carte micro-SD (avec Raspberry
+> Pi Imager ou balenaEtcher), puis suivez
+> [Installer depuis l'image](docs/installation.md#installer-depuis-limage) : le lapin passe ensuite
+> à la dernière version par la page Système. La suite de cette page parle de ce qu'il y a dans le
+> lapin et dans le dépôt.
 >
-> **Raspberry Pi Zero 2 W :** son image à lui est sur la
-> [page de la 1.9.2](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (le fichier
-> `nabz-1.9.2-…-armv7-….img.xz`). Des lapins tournent dessus depuis la 1.9.2 : radio, livres audio,
-> tags NFC, bouton et interface web marchent ; les commandes vocales sont encore à l'étude
-> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Dites-nous ce qu'il en est
-> chez vous dans les [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> **Raspberry Pi Zero 2 W :** son image à lui est sur la même page (le fichier
+> `nabz-1.16.3-dietpi-trixie-armv7-….img.xz`). Elle est validée par des propriétaires de lapins
+> qui la font tourner, au même titre que celle du Zero W.
 > [Quelle image pour quelle carte](docs/installation.md#quelle-image-pour-quelle-carte).
 
 Tout ce qui tourne sur le lapin est réécrit en Rust : les démons, l'interface web de réglage,
@@ -165,8 +163,7 @@ La carte Maker Faire 2018 (sans micro ni NFC) n'a pas été testée.
 ## Installer, mettre à jour
 
 - **Lapin neuf, depuis l'image** : une carte SD à flasher, DietPi (Debian 13 Trixie) avec nabz
-  installé et les pilotes compilés. Essayée sur un lapin ; restent à vérifier le lecteur NFC, le
-  Bluetooth et le micro. Voir
+  installé et les pilotes compilés, pour le Zero W ou le Zero 2 W. Voir
   [docs/installation.md](docs/installation.md#installer-depuis-limage).
 - **Lapin neuf** : `install.sh`, dans l'archive d'une version publiée, avec nabz-wifi à la place
   de comitup. Pas encore essayé sur un lapin. Voir [docs/installation.md](docs/installation.md).

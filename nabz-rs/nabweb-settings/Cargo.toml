@@ -1,6 +1,6 @@
 [package]
 name = "nabweb-settings"
-version = "1.16.2"
+version = "1.16.3"
 edition.workspace = true
 rust-version.workspace = true
 description = "Réglages de nabweb-rs partagés avec nabzctl et nabz : chemins, base de données, outil du volume, fuseau et règle du sommeil du lapin, adresses joignables sur Internet et adresses du lapin lui-même, secrets des automatisations, textes comparés sans accents, langues du catalogue LibriVox, règles des radios et de leur annuaire"

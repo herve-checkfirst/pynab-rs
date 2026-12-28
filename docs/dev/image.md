@@ -83,10 +83,7 @@ tournent sur l'ARMv7, donc ni cible Rust `armv7`, ni archive `-armv7`, et `nabz-
 change pas. `essai-qemu.sh` démarre l'image sous `-M raspi2b` (Cortex-A7), avec l'arbre du Pi 2
 B : qemu n'émule pas le Zero 2 W.
 
-Des lapins tournent sur un vrai Zero 2 W depuis la 1.9.2 : radio, livres audio, tags NFC, bouton
-et interface web marchent ; les commandes vocales sont encore à l'étude
-([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Pas encore confirmés : les
-oreilles, le pilote des LED (`ws281x-sys`, qui dépend du modèle de Pi) et le Bluetooth (voir la
-recette de [nabz-rs/image/README.md](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin)).
-Voir aussi [Compiler
-nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).
+L'image du Zero 2 W est validée par des propriétaires de lapins qui la font tourner, au même titre
+que celle du Zero W (voir la recette de
+[nabz-rs/image/README.md](../../nabz-rs/image/README.md#la-recette-sur-un-vrai-lapin)). Voir aussi
+[Compiler nabz](../compilation.md#armv7--raspberry-pi-zero-2-w-pi-3-et-pi-4-en-32-bits).

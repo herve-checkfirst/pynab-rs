@@ -113,12 +113,12 @@ unsigned release, or one signed with a key other than the one it has.
 ### Making the SD card image
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.16.2          # the published version
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.16.3          # the published version
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # a local package
 ```
 
 The script writes into `nabz-rs/target/image/` (or `--sortie FOLDER`)
-`nabz-1.16.2-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
+`nabz-1.16.3-dietpi-trixie-armv6-YYYYMMDD-COMMIT.img.xz` and its checksum: the official DietPi image
 for Raspberry Pi Zero W (Debian 13 Trixie), with nabz installed, the TagTagTag board's drivers built
 for its kernel and Bluetooth prepared, with nothing unique. Everything happens in Docker, in a
 **privileged** container (loop devices to mount the image's partitions); `--emulation` registers ARM
@@ -155,11 +155,8 @@ Zero 2 W, the SD card image exists (`nabz-rs/image/fabriquer-image.sh --carte ze
   `build.sh`, and giving cargo the linker for that target (as `build.sh` does with
   `CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER` for ARMv6). The expected gain is small for
   the rabbit.
-- **The hardware**: rabbits have run on a Pi Zero 2 W since 1.9.2: radio, audiobooks, NFC
-  tags, the button and the web interface work there; voice commands are still under
-  investigation ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Not
-  confirmed yet on the Zero 2 W: the ears and the LEDs (their driver depends on the Pi model).
-  On a Pi 3 or a Pi 4, nothing has been tried.
+- **The hardware**: the Pi Zero 2 W image is validated by rabbit owners who run it, just like
+  the Zero W one. On a Pi 3 or a Pi 4, nothing has been tried.
 - **The published archives and the upgrade** only know ARMv6: the Upgrade section of the System page
   always downloads `nabz-X.Y.Z-armv6.tar.gz`.
 

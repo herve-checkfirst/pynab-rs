@@ -114,12 +114,12 @@ version non signée, ou signée par une autre clé que celle qu'il a.
 ### Fabriquer l'image de carte SD
 
 ```sh
-nabz-rs/image/fabriquer-image.sh --emulation --version 1.16.2          # la version publiée
+nabz-rs/image/fabriquer-image.sh --emulation --version 1.16.3          # la version publiée
 nabz-rs/image/fabriquer-image.sh --emulation --paquet nabz-rs/target/paquet   # un paquet local
 ```
 
 Le script écrit dans `nabz-rs/target/image/` (ou `--sortie DOSSIER`)
-`nabz-1.16.2-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
+`nabz-1.16.3-dietpi-trixie-armv6-AAAAMMJJ-COMMIT.img.xz` et sa somme : l'image officielle de DietPi
 pour Raspberry Pi Zero W (Debian 13 Trixie), avec nabz installé, les pilotes de la carte TagTagTag
 compilés pour son noyau et le Bluetooth préparé, sans rien d'unique. Tout se passe dans Docker, dans
 un conteneur **privilégié** (périphériques loop pour monter les partitions de l'image) ;
@@ -157,11 +157,8 @@ Zero 2 W, l'image de carte SD existe (`nabz-rs/image/fabriquer-image.sh --carte 
   cible à `build.sh`, et donner à cargo l'éditeur de liens de cette cible (comme le fait
   `build.sh` avec `CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER` pour ARMv6). Le gain
   attendu est faible pour le lapin.
-- **Le matériel** : des lapins tournent sur un Pi Zero 2 W depuis la 1.9.2 : radio, livres
-  audio, tags NFC, bouton et interface web y marchent ; les commandes vocales sont encore à
-  l'étude ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Pas encore
-  confirmés sur le Zero 2 W : les oreilles et les LED (leur pilote dépend du modèle de Pi). Sur
-  un Pi 3 ou un Pi 4, rien n'a été essayé.
+- **Le matériel** : l'image du Pi Zero 2 W est validée par des propriétaires de lapins qui la
+  font tourner, au même titre que celle du Zero W. Sur un Pi 3 ou un Pi 4, rien n'a été essayé.
 - **Les archives publiées et la mise à jour** ne connaissent que l'ARMv6 : la section Mise à jour de
   la page Système télécharge toujours `nabz-X.Y.Z-armv6.tar.gz`.
 

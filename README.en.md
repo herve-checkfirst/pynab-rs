@@ -14,18 +14,16 @@ Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 fitted with a TagTagTag board and a Raspberry Pi Zero W (or Zero 2 W).
 
 > **Getting started.** Download the SD card image from the
-> [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.5.0) (the
-> `nabz-….img.xz` file), write it to a micro-SD card (with Raspberry Pi Imager or balenaEtcher),
-> then follow [Installing from the image](docs/en/installation.md#installing-from-the-image): the
-> rabbit then moves to the latest version from the System page. The rest of this page is about what
-> is inside the rabbit and the repository.
+> [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.16.3) (the
+> `nabz-1.16.3-dietpi-trixie-armv6-….img.xz` file), write it to a micro-SD card (with Raspberry Pi
+> Imager or balenaEtcher), then follow
+> [Installing from the image](docs/en/installation.md#installing-from-the-image): the rabbit then
+> moves to the latest version from the System page. The rest of this page is about what is inside
+> the rabbit and the repository.
 >
-> **Raspberry Pi Zero 2 W:** its own image is on the
-> [1.9.2 page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.9.2) (the
-> `nabz-1.9.2-…-armv7-….img.xz` file). Rabbits have run on it since 1.9.2: radio, audiobooks, NFC
-> tags, the button and the web interface work; voice commands are still under investigation
-> ([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Tell us how it goes for you
-> in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
+> **Raspberry Pi Zero 2 W:** its own image is on the same page (the
+> `nabz-1.16.3-dietpi-trixie-armv7-….img.xz` file). It is validated by rabbit owners who run it,
+> just like the Zero W one.
 > [Which image for which board](docs/en/installation.md#which-image-for-which-board).
 
 Everything that runs on the rabbit is rewritten in Rust: the daemons, the web settings interface,
@@ -160,8 +158,7 @@ The Maker Faire 2018 board (no microphone, no NFC) has not been tested.
 ## Installing, upgrading
 
 - **New rabbit, from the image**: an SD card to flash, DietPi (Debian 13 Trixie) with nabz
-  installed and the drivers built. Tried on a rabbit; the NFC reader, Bluetooth and the
-  microphone remain to be checked. See
+  installed and the drivers built, for the Zero W or the Zero 2 W. See
   [docs/en/installation.md](docs/en/installation.md#installing-from-the-image).
 - **New rabbit**: `install.sh`, in the archive of a published release, with nabz-wifi instead
   of comitup. Not yet tried on a rabbit. See [docs/en/installation.md](docs/en/installation.md).

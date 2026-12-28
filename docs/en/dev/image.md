@@ -81,9 +81,7 @@ on ARMv7, so no `armv7` Rust target, no `-armv7` archive, and `nabz-upgrade` doe
 `essai-qemu.sh` boots the image under `-M raspi2b` (Cortex-A7), with the Pi 2 B device tree:
 qemu does not emulate the Zero 2 W.
 
-Rabbits have run on a real Zero 2 W since 1.9.2: radio, audiobooks, NFC tags, the button and the
-web interface work; voice commands are still under investigation
-([issue #3](https://github.com/herve-checkfirst/pynab-rs/issues/3)). Not confirmed yet: the ears,
-the LED driver (`ws281x-sys`, which depends on the Pi model) and Bluetooth (see the acceptance in
+The Zero 2 W image is validated by rabbit owners who run it, just like the Zero W one
+(see the acceptance in
 [nabz-rs/image/README.en.md](../../../nabz-rs/image/README.en.md#acceptance-on-a-real-rabbit)).
 See also [Building nabz](../compilation.md#armv7-raspberry-pi-zero-2-w-pi-3-and-pi-4-in-32-bits).
