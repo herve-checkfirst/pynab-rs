@@ -33,7 +33,7 @@ pub(crate) mod profile;
 mod relay;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
@@ -131,17 +131,24 @@ struct Shared {
     publications: broadcast::Sender<Publication>,
     clients: watch::Sender<Clients>,
     replaceables: watch::Sender<Vec<Replaceable>>,
-    connected: Arc<AtomicUsize>,
     /// The key of the rabbit, for the relays that ask it (NIP-42).
     keys: watch::Sender<Option<Keys>>,
     budget: Budget,
     links: Mutex<Links>,
 }
 
+/// A link running.
+struct Running {
+    url: RelayUrl,
+    /// Raised by the link while its relay is connected.
+    connected: Arc<AtomicBool>,
+    _task: Aborting,
+}
+
 /// The links running, and the numbers handed out.
 #[derive(Default)]
 struct Links {
-    running: Vec<(RelayUrl, Aborting)>,
+    running: Vec<Running>,
     /// The generation of the last client made.
     generation: u64,
     /// The number of the last link (for the logs).
@@ -172,7 +179,6 @@ impl Hub {
             publications,
             clients: watch::channel(Clients::new()).0,
             replaceables: watch::channel(Vec::new()).0,
-            connected: Arc::new(AtomicUsize::new(0)),
             keys: watch::channel(None).0,
             budget: Budget::default(),
             links: Mutex::new(Links::default()),
@@ -242,14 +248,29 @@ impl Hub {
         self.0.budget.clone()
     }
 
-    /// How many relays are connected now.
+    /// How many relays are connected now (of every service).
     #[cfg(test)]
     pub fn connected(&self) -> usize {
-        self.0.connected.load(Ordering::Relaxed)
+        self.0.connected(|_| true)
+    }
+
+    /// How many of `relays` are connected now (those of one service: a
+    /// relay of another one says nothing of it).
+    pub fn connected_to(&self, relays: &[RelayUrl]) -> usize {
+        self.0.connected(|url| relays.contains(url))
     }
 }
 
 impl Shared {
+    /// How many relays connected now are `counted`.
+    fn connected(&self, counted: impl Fn(&RelayUrl) -> bool) -> usize {
+        lock(&self.links)
+            .running
+            .iter()
+            .filter(|link| link.connected.load(Ordering::Relaxed) && counted(&link.url))
+            .count()
+    }
+
     /// Runs a link for each relay asked, and only for them: at most
     /// [`MAX_RELAYS`], the clients taken in the order of their [`rank`]
     /// (the same relays whatever the order they started in).
@@ -275,12 +296,13 @@ impl Shared {
             tracing::warn!(dropped, "nostr hub: relays beyond the {MAX_RELAYS} kept");
         }
         let mut links = lock(&self.links);
-        links.running.retain(|(url, _)| wanted.contains(url));
+        links.running.retain(|link| wanted.contains(&link.url));
         for url in wanted {
-            if links.running.iter().any(|(running, _)| *running == url) {
+            if links.running.iter().any(|link| link.url == url) {
                 continue;
             }
             links.number += 1;
+            let connected = Arc::new(AtomicBool::new(false));
             let link = relay::Link {
                 number: links.number,
                 url: url.clone(),
@@ -288,12 +310,14 @@ impl Shared {
                 publications: self.publications.subscribe(),
                 clients: self.clients.subscribe(),
                 replaceables: self.replaceables.subscribe(),
-                connected: Arc::clone(&self.connected),
+                connected: Arc::clone(&connected),
                 keys: self.keys.subscribe(),
             };
-            links
-                .running
-                .push((url, Aborting(tokio::spawn(link.run()))));
+            links.running.push(Running {
+                url,
+                connected,
+                _task: Aborting(tokio::spawn(link.run())),
+            });
         }
     }
 }
@@ -428,7 +452,7 @@ impl Client {
 
     /// How many relays the hub has connected now (of every service).
     pub fn connected(&self) -> usize {
-        self.shared.connected.load(Ordering::Relaxed)
+        self.shared.connected(|_| true)
     }
 }
 

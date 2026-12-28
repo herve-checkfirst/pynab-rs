@@ -39,7 +39,7 @@ IMAGES_LOCALES="nabz-voix:local nabz-voix-socle nabz-essai-systemd"
 # Les scripts vérifiés par shellcheck : en entier, puis seulement les avertissements.
 SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-systeme paquet/nabz-netplan
 paquet/nabz-cle-secrete paquet/nabz-volume paquet/signer-version.sh nabweb-rs/nabweb-ssh nabz-bt/activer-bluetooth.sh
-batterie.sh"
+nabz-bt/essai-enceinte.sh nabz-bt/enceinte.sh batterie.sh"
 SCRIPTS_AVERTISSEMENTS="paquet/nabz-upgrade nabweb-rs/test-web.sh nabzctl/test-sauvegarde.sh
 paquet/test-paquet.sh image/test-attente-reseau.sh nabd-rs/test-simule.sh"
 

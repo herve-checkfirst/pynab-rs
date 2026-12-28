@@ -34,6 +34,12 @@ nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabz-wifi access-point
 nabweb ALL=(root) NOPASSWD: /bin/systemctl enable --now nabblockly.service
 nabweb ALL=(root) NOPASSWD: /bin/systemctl disable --now nabblockly.service
 nabweb ALL=(root) NOPASSWD: /bin/systemctl restart nabblockly.service
+# Enceinte Bluetooth (ligne de la page Services, src/pages/speaker.rs) : l'allumer
+# (nabz-enceinte-allumer.service : enceinte.sh allumer, qui installe BlueALSA au premier
+# allumage ; rien ne vient du navigateur), l'éteindre (et plus au démarrage). Le reste
+# (appairer, oublier un téléphone) passe par D-Bus, sans sudo (nabz-enceinte-dbus.conf).
+nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabz-enceinte-allumer.service
+nabweb ALL=(root) NOPASSWD: /bin/systemctl disable --now nabz-enceinte-bluetoothd.service
 # Fuseau horaire (ligne Horloge de la page Lapin) : sur l'entrée standard, vérifié par l'outil.
 nabweb ALL=(root) NOPASSWD: /usr/local/sbin/nabweb-timezone ""
 # Applications tierces (lignes des pages Services et Connexions, src/pages/applis.rs) : démarrer ou arrêter,

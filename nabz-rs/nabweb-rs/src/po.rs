@@ -2,7 +2,8 @@
 //! translated messages, without the fuzzy, obsolete (`#~`) and untranslated
 //! ones. A message with a context (`msgctxt`) is keyed as gettext does:
 //! `context\u{4}msgid` (see `context_key`). Used by `build.rs` (catalogs
-//! embedded at compile time) and by its tests.
+//! embedded at compile time), by its tests and by those of nabz (the rows
+//! named in its alerts, `main.rs`).
 
 /// Key of a message with a context, as in compiled catalogs.
 pub fn context_key(context: &str, msgid: &str) -> String {
@@ -274,7 +275,12 @@ msgstr "Dernier""#;
 
     #[test]
     fn reads_every_catalog_of_the_repository() -> Result<(), String> {
-        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Also run by nabz, which reads these catalogs in its tests (main.rs).
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let crate_dir = match env!("CARGO_PKG_NAME") {
+            "nabweb-rs" => manifest.to_path_buf(),
+            _ => manifest.join("nabweb-rs"),
+        };
         let mut count = 0;
         for catalog in crate::catalogs::FRENCH_CATALOGS {
             let path = crate_dir.join(catalog);

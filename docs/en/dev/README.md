@@ -18,6 +18,7 @@ rabbit owners is in [docs/en/](../README.md). To propose a change, start with
 | [Publishing a release](publier.md) | For maintainers: number, notes, package, upgrade, signature. |
 | [Deploying by hand](deployer-a-la-main.md) | Installing nabz piece by piece on a rabbit, setting up PostgreSQL. |
 | [Audiobooks from LibriVox](livres-audio.md) | Design note (1.13): finding a book, listening with a tag, resuming where it was closed. |
+| [The Bluetooth speaker](enceinte-bluetooth.md) | Design (not shipped yet): the rabbit as a phone's speaker, the options, Welcome home, security, the decisions; and [its trial on a real rabbit](essai-enceinte-bluetooth.md). |
 
 Elsewhere in the repository:
 

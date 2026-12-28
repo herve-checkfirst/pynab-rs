@@ -1,9 +1,12 @@
 //! Which addresses can be reached on the Internet, shared by nabweb-rs
 //! (the publications of the third-party applications) and nabz (the
 //! podcasts): the addresses given by a third party must not lead to the
-//! rabbit or to the local network (no request forgery).
+//! rabbit or to the local network (no request forgery). And those of the
+//! rabbit itself ([`is_the_rabbit`]), which an address given by its owner
+//! (a webhook, a radio, often on the local network) must not lead to
+//! either.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 /// The IPv4 address an IPv6 one carries, as the network delivers it:
 /// mapped (`::ffff:a.b.c.d`), translated (`::ffff:0:a.b.c.d`), NAT64
@@ -57,6 +60,56 @@ pub fn is_public(address: IpAddr) -> bool {
     }
 }
 
+/// Whether an address is the rabbit itself, or its link only: the loopback,
+/// the unspecified address (the rabbit for most systems), a link-local one
+/// (169.254/16, fe80::/10), or an address of one of its interfaces (its
+/// address on the local network, or a public one in IPv6: [`is_own`]).
+/// Mapped and translated IPv4 addresses are judged as IPv4. The one rule
+/// of nabz (the webhooks) and of nabweb-rs (the radios, the publications).
+pub fn is_the_rabbit(address: IpAddr) -> bool {
+    is_rabbit_or_link(address) || is_own(address)
+}
+
+/// Whether the host of a URL (as `Url::host_str` gives it, an IPv6
+/// address between brackets) is the rabbit itself: none, `localhost`, or
+/// an address [`is_the_rabbit`]. A name goes through the resolver instead.
+pub fn is_rabbit_host(host: &str) -> bool {
+    let unbracketed = host.trim_start_matches('[').trim_end_matches(']');
+    host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || unbracketed.parse::<IpAddr>().is_ok_and(is_the_rabbit)
+}
+
+/// The loopback, the unspecified address, the link-local ranges (IPv4,
+/// IPv6, and IPv4 within IPv6), the deprecated IPv4-compatible ::/96.
+fn is_rabbit_or_link(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified() || v4.is_link_local(),
+        IpAddr::V6(v6) => match embedded_ipv4(v6) {
+            Some(v4) => is_rabbit_or_link(IpAddr::V4(v4)),
+            None => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.segments()[0] & 0xffc0 == 0xfe80
+                    || v6.segments()[..6] == [0; 6]
+            }
+        },
+    }
+}
+
+/// Whether `address` (or the IPv4 address it carries) is one of the
+/// rabbit's own: the system lets a socket be bound to it (an address of
+/// another machine cannot be: `EADDRNOTAVAIL`). Asked of the system at each
+/// check, without reading its interfaces: they change (DHCP, Wi-Fi).
+fn is_own(address: IpAddr) -> bool {
+    let bindable = |address: IpAddr| UdpSocket::bind(SocketAddr::new(address, 0)).is_ok();
+    let carried = match address {
+        IpAddr::V6(v6) => embedded_ipv4(v6).map(IpAddr::V4),
+        IpAddr::V4(_) => None,
+    };
+    bindable(address) || carried.is_some_and(bindable)
+}
+
 fn is_public_v4(v4: Ipv4Addr) -> bool {
     let [a, b, c, _] = v4.octets();
     !(v4.is_unspecified()
@@ -79,6 +132,69 @@ fn is_public_v4(v4: Ipv4Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rabbit_itself() {
+        let v4 = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+        let v6 = |segments: [u16; 8]| IpAddr::V6(Ipv6Addr::from(segments));
+        for rabbit in [
+            v4(127, 0, 0, 1),
+            v4(127, 1, 2, 3),
+            v4(0, 0, 0, 0),
+            v6([0, 0, 0, 0, 0, 0, 0, 1]),
+            v6([0; 8]),
+            v6([0, 0, 0, 0, 0, 0xffff, 0x7f00, 1]),
+            // Its link only.
+            v4(169, 254, 1, 1),
+            v6([0xfe80, 0, 0, 0, 0, 0, 0, 1]),
+            v6([0, 0, 0, 0, 0, 0xffff, 0xa9fe, 0x0101]),
+        ] {
+            assert!(is_the_rabbit(rabbit), "{rabbit}");
+        }
+        // The local network is allowed (n8n, Home Assistant at home).
+        for other in [
+            v4(192, 0, 2, 10),
+            v4(10, 0, 0, 2),
+            v6([0xfd00, 0, 0, 0, 0, 0, 0, 1]),
+            v6([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]),
+        ] {
+            assert!(!is_the_rabbit(other), "{other}");
+        }
+    }
+
+    /// An address of the machine itself is found by binding a socket to it
+    /// (127.0.0.1 is one on any machine); a documentation address is not.
+    #[test]
+    fn bindable_addresses_are_the_rabbit() {
+        assert!(is_own(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert!(is_own(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped())));
+        assert!(!is_own(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10))));
+    }
+
+    #[test]
+    fn hosts_of_the_rabbit() {
+        for host in [
+            "",
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "[::1]",
+            "[::ffff:127.0.0.1]",
+            "0.0.0.0",
+            "169.254.1.1",
+            "[fe80::1]",
+        ] {
+            assert!(is_rabbit_host(host), "{host}");
+        }
+        for host in [
+            "192.0.2.10",
+            "[2001:db8::1]",
+            "n8n.example.org",
+            "localhost.example.org",
+        ] {
+            assert!(!is_rabbit_host(host), "{host}");
+        }
+    }
 
     #[test]
     fn adresses_publiques() {

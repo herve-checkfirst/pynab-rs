@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::actions::Radio;
 use crate::choreographies::Library;
+use crate::commands::remote::{Request, Unit};
 use crate::commands::{
     CLOCK_NOT_SET, NOT_ENROLLED, SCHEDULE_USAGE, refused, scheduled_list, warning,
 };
@@ -50,6 +51,17 @@ pub(crate) struct FakeRabbit {
     pub clock_unset: bool,
     /// Who asked for a song (`/morceau`).
     pub songs: Vec<String>,
+    /// nabd says the rabbit is asleep.
+    pub asleep: bool,
+
+    /// The other rabbits of the family: (key, name).
+    pub family: Vec<(String, String)>,
+    /// The gifts sent, and to whom.
+    pub gifts: Vec<(Gift, Option<String>)>,
+    /// The box « Aide à distance ».
+    pub remote_help_on: bool,
+    /// What the remote help did, and for whom.
+    pub remote_helps: Vec<(Request, String)>,
 }
 
 /// The time zone of the fake rabbit.
@@ -100,11 +112,15 @@ impl World for FakeRabbit {
     async fn radios(&mut self) -> Result<Vec<Radio>, String> {
         Ok(self.radios.clone())
     }
+    fn asleep(&self) -> bool {
+        self.asleep
+    }
     async fn send_nabd(&mut self, packet: Value) {
         self.nabd.push(packet);
     }
-    async fn override_schedule(&mut self, asleep: bool) {
+    async fn sleep_now(&mut self, asleep: bool) {
         self.overrides.push(asleep);
+        self.nabd.push(crate::actions::sleep_packet(asleep));
     }
     async fn say_weather(&mut self) -> Result<(), String> {
         if !self.weather_place {
@@ -216,6 +232,26 @@ impl World for FakeRabbit {
     }
     async fn listen_song(&mut self, asked_by: &str) -> Result<(), String> {
         self.songs.push(asked_by.to_owned());
+        Ok(())
+    }
+    async fn family(&mut self) -> Result<Vec<(String, String)>, String> {
+        Ok(self.family.clone())
+    }
+    async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String> {
+        if self.warren_off {
+            return Err("La Garenne n'est pas encore prête.".to_owned());
+        }
+        self.gifts.push((gift.clone(), to.map(str::to_owned)));
+        Ok(())
+    }
+    async fn remote_help_on(&mut self) -> bool {
+        self.remote_help_on
+    }
+    async fn remote_help(&mut self, request: Request, asked_by: &str) -> Result<(), String> {
+        if !self.remote_help_on {
+            return Err(crate::commands::REMOTE_HELP_OFF.to_owned());
+        }
+        self.remote_helps.push((request, asked_by.to_owned()));
         Ok(())
     }
 }
@@ -969,4 +1005,315 @@ fn warning_of_the_day_before() {
          pas encore prête (le serveur de messages ne l'a pas encore faite). Si elle manque \
          encore à l'heure, je ferai seulement sonner un carillon."
     );
+}
+
+/// Two rabbits in the family: Tom's, and one without a name.
+fn family() -> Vec<(String, String)> {
+    vec![
+        ("a".repeat(64), "Lapin de Tom".to_owned()),
+        ("b".repeat(64), String::new()),
+    ]
+}
+
+/// A library with one saved choreography, « Fête » (`fete`).
+fn library() -> anyhow::Result<(tempfile::TempDir, Library)> {
+    let directory = tempfile::tempdir()?;
+    let folder = directory.path().join(nabchor::LIBRARY);
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("fete.chor"), [0, 1, 10, 1, 0])?;
+    let model = r#"{"title": "Fête", "choreography": {"tempo_ms": 100, "steps": [{"ticks": 1}]}}"#;
+    std::fs::write(folder.join("fete.json"), model)?;
+    let library = Library::at(directory.path());
+    Ok((directory, library))
+}
+
+#[tokio::test]
+async fn thinking_of_a_rabbit_of_the_family() {
+    let mut test = Test::new();
+    // No family yet.
+    let alone = test.send(LEA, false, "/pense").await;
+    assert_eq!(alone.as_deref(), Some(crate::commands::NO_FAMILY));
+    test.rabbit.family = family();
+    let list = test.send(LEA, false, "/pense").await.unwrap_or_default();
+    assert!(
+        list.starts_with("À quel lapin ?")
+            && list.contains("1. Lapin de Tom\n2. un lapin sans nom\n3. Toute la famille"),
+        "{list}"
+    );
+    let sent = test.send(LEA, false, "1").await.unwrap_or_default();
+    assert!(
+        sent.starts_with("💗 C'est envoyé à Lapin de Tom."),
+        "{sent}"
+    );
+    // By name, and to all.
+    test.send(LEA, false, "/pense tom").await;
+    let all = test.send(LEA, false, "/pense 3").await.unwrap_or_default();
+    assert!(all.contains("toute la famille"), "{all}");
+    let tom = Some("a".repeat(64));
+    assert_eq!(
+        test.rabbit.gifts,
+        [
+            (Gift::Thinking, tom.clone()),
+            (Gift::Thinking, tom),
+            (Gift::Thinking, None)
+        ]
+    );
+    // A name of no rabbit: the list again, nothing sent.
+    let unknown = test
+        .send(LEA, false, "/pense lea")
+        .await
+        .unwrap_or_default();
+    assert!(
+        unknown.starts_with("Je ne trouve pas « lea »."),
+        "{unknown}"
+    );
+    // Tom's rabbit left the family since the list.
+    test.send(LEA, false, "/pense").await;
+    test.rabbit.family.remove(0);
+    let gone = test.send(LEA, false, "1").await;
+    assert_eq!(
+        gone.as_deref(),
+        Some("Ce lapin n'est plus dans la famille.")
+    );
+    // The warren not running.
+    test.rabbit.warren_off = true;
+    let off = test.send(LEA, false, "/pense 2").await;
+    assert_eq!(off.as_deref(), Some("La Garenne n'est pas encore prête."));
+    assert_eq!(test.rabbit.gifts.len(), 3);
+    // Never said aloud: these are commands.
+    assert!(test.rabbit.said.is_empty());
+}
+
+#[tokio::test]
+async fn dance_given_in_two_steps() -> anyhow::Result<()> {
+    let mut test = Test::new();
+    test.rabbit.family = family();
+    // No choreography saved.
+    let none = test.send(LEA, false, "/fairedanser").await;
+    assert_eq!(none.as_deref(), Some(crate::commands::NO_CHOREOGRAPHY));
+    let (_directory, library) = library()?;
+    test.rabbit.choreographies = library;
+    let which = test
+        .send(LEA, false, "/fairedanser")
+        .await
+        .unwrap_or_default();
+    assert!(
+        which.starts_with("Quelle chorégraphie envoyer ?") && which.contains("1. Fête"),
+        "{which}"
+    );
+    let whom = test.send(LEA, false, "1").await.unwrap_or_default();
+    assert!(
+        whom.starts_with("Quel lapin la danse ?") && whom.contains("3. Toute la famille"),
+        "{whom}"
+    );
+    let sent = test.send(LEA, false, "3").await.unwrap_or_default();
+    assert!(
+        sent.starts_with("💃 C'est envoyé à toute la famille."),
+        "{sent}"
+    );
+    assert_eq!(test.rabbit.gifts, [(Gift::Dance("fete".to_owned()), None)]);
+    // By name in one go, then a number; this rabbit does not dance.
+    test.send(LEA, false, "/fairedanser fête").await;
+    test.send(LEA, false, "2").await;
+    assert_eq!(test.rabbit.gifts.len(), 2);
+    assert!(test.rabbit.nabd.is_empty());
+    // No family: not even the choreographies.
+    test.rabbit.family.clear();
+    let alone = test.send(LEA, false, "/fairedanser").await;
+    assert_eq!(alone.as_deref(), Some(crate::commands::NO_FAMILY));
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_help_only_ticked_and_for_the_role() {
+    let mut test = Test::new();
+    // The role first: who may not restart the rabbit learns nothing more.
+    for command in ["/mettreajour", "/relancer"] {
+        let refused = test.send(TOM, false, command).await.unwrap_or_default();
+        assert!(refused.contains("réservée"), "{command} {refused}");
+    }
+    // The box not ticked.
+    for command in ["/mettreajour", "/relancer", "/relancer 2"] {
+        let off = test.send(LEA, true, command).await;
+        assert_eq!(
+            off.as_deref(),
+            Some(crate::commands::REMOTE_HELP_OFF),
+            "{command}"
+        );
+    }
+    // The help of an admin speaks of it; the help of the others, not.
+    let help = test.send(LEA, true, "/aide").await.unwrap_or_default();
+    assert!(help.contains("/mettreajour"), "{help}");
+    let help = test.send(TOM, false, "/aide").await.unwrap_or_default();
+    assert!(!help.contains("/mettreajour"), "{help}");
+    assert!(test.rabbit.remote_helps.is_empty());
+}
+
+#[tokio::test]
+async fn remote_upgrade_confirmed_by_yes() {
+    let mut test = Test::new();
+    test.rabbit.remote_help_on = true;
+    let asked = test
+        .send(LEA, true, "/mettreajour")
+        .await
+        .unwrap_or_default();
+    assert!(
+        asked.starts_with("Vraiment mettre à jour le lapin ?") && asked.contains("OUI"),
+        "{asked}"
+    );
+    let no = test.send(LEA, true, "non").await;
+    assert_eq!(no.as_deref(), Some("D'accord, pas de mise à jour."));
+    test.send(LEA, true, "/mettreajour").await;
+    let done = test.send(LEA, true, "OUI").await.unwrap_or_default();
+    assert!(done.starts_with("La mise à jour commence"), "{done}");
+    assert_eq!(test.rabbit.remote_helps.len(), 1);
+    assert_eq!(test.rabbit.remote_helps[0].0, Request::Upgrade);
+    // Never a packet to nabd: no reboot, no shut-down.
+    assert!(test.rabbit.nabd.is_empty());
+    // The box unticked between the question and the « oui ».
+    test.send(LEA, true, "/mettreajour").await;
+    test.rabbit.remote_help_on = false;
+    let late = test.send(LEA, true, "OUI").await;
+    assert_eq!(late.as_deref(), Some(crate::commands::REMOTE_HELP_OFF));
+    // The role taken away between the question and the « oui ».
+    test.rabbit.remote_help_on = true;
+    test.send(LEA, true, "/mettreajour").await;
+    test.send(LEA, false, "OUI").await;
+    assert_eq!(test.rabbit.remote_helps.len(), 1);
+}
+
+#[tokio::test]
+async fn remote_restart_asks_yes() {
+    let mut test = Test::new();
+    test.rabbit.remote_help_on = true;
+    let list = test.send(LEA, true, "/relancer").await.unwrap_or_default();
+    assert!(
+        list.starts_with("Quel service relancer ?")
+            && list.contains("1. nabz (services : météo, Garenne…)")
+            && list.contains("4. nabz-bt (le Bluetooth)"),
+        "{list}"
+    );
+    // A number asks « OUI » first: nothing is done yet.
+    let asked = test.send(LEA, true, "2").await.unwrap_or_default();
+    assert!(
+        asked.starts_with("Vraiment relancer nabd-rs (lumières, oreilles, sons) ?")
+            && asked.contains("OUI"),
+        "{asked}"
+    );
+    assert!(test.rabbit.remote_helps.is_empty());
+    let done = test.send(LEA, true, "oui").await;
+    assert_eq!(
+        done.as_deref(),
+        Some("Je relance nabd-rs (lumières, oreilles, sons) dans quelques secondes.")
+    );
+    let no = test.send(LEA, true, "/relancer 3").await;
+    assert!(no.is_some_and(|asked| asked.contains("OUI")));
+    let no = test.send(LEA, true, "NON").await;
+    assert_eq!(no.as_deref(), Some("D'accord, je ne relance rien."));
+    let nabz = test.send(LEA, true, "/relancer 1").await;
+    assert!(nabz.is_some_and(|asked| asked.starts_with("Vraiment relancer nabz")));
+    let nabz = test.send(LEA, true, "OUI").await.unwrap_or_default();
+    assert!(
+        nabz.contains("je ne réponds plus pendant une minute"),
+        "{nabz}"
+    );
+    assert_eq!(
+        test.rabbit
+            .remote_helps
+            .iter()
+            .map(|(request, _)| *request)
+            .collect::<Vec<_>>(),
+        [Request::Restart(Unit::NabdRs), Request::Restart(Unit::Nabz)]
+    );
+    // nabz restarted: the relays give the same « OUI » again to a new desk,
+    // which asked nothing. Nothing is restarted twice.
+    test.desk = Desk::new(Channel::Nostr);
+    let replayed = test.send(LEA, true, "OUI").await;
+    assert_eq!(
+        replayed.as_deref(),
+        Some("Demande expirée, recommence la commande.")
+    );
+    // The box unticked between the question and the « oui ».
+    test.send(LEA, true, "/relancer 2").await;
+    test.rabbit.remote_help_on = false;
+    let late = test.send(LEA, true, "OUI").await;
+    assert_eq!(late.as_deref(), Some(crate::commands::REMOTE_HELP_OFF));
+    assert_eq!(test.rabbit.remote_helps.len(), 2);
+    // Neither a shell nor a unit outside the list.
+    test.rabbit.remote_help_on = true;
+    let other = test
+        .send(LEA, true, "/relancer postgresql")
+        .await
+        .unwrap_or_default();
+    assert!(
+        other.starts_with("Je ne trouve pas « postgresql »."),
+        "{other}"
+    );
+    let other = test
+        .send(LEA, true, "/relancer 5")
+        .await
+        .unwrap_or_default();
+    assert!(other.starts_with("Je ne trouve pas"), "{other}");
+    // An old list, the role taken away since: nothing.
+    test.send(LEA, true, "/relancer").await;
+    assert_eq!(test.send(LEA, false, "3").await, None);
+    // The role taken away between the question and the « oui ».
+    test.send(LEA, true, "/relancer 3").await;
+    test.send(LEA, false, "OUI").await;
+    assert_eq!(test.rabbit.remote_helps.len(), 2);
+}
+
+/// Asleep, what plays is refused at once, by the command, its argument or
+/// a button shown before (nabd would keep it until it expires, unplayed);
+/// what is written, and the wake-up, still work.
+#[tokio::test]
+async fn asleep_refuses_what_plays() -> anyhow::Result<()> {
+    let mut test = Test::new();
+    let (_directory, library) = library()?;
+    test.rabbit.choreographies = library;
+    test.rabbit.podcasts = vec![(3, "Pompon".to_owned())];
+    test.rabbit.asleep = true;
+    for text in [
+        "/podcast",
+        "/podcast pompon",
+        "/danse",
+        "/danse fete",
+        "/taichi",
+        "/humeur",
+        "/meteo",
+        "/radio",
+        "/radio fip",
+    ] {
+        assert_eq!(
+            test.send(LEA, false, text).await.as_deref(),
+            Some(ASLEEP),
+            "{text}"
+        );
+    }
+    for action in [
+        Action::Podcast(3),
+        Action::Dance("fete".to_owned()),
+        Action::Radio(2),
+    ] {
+        let reply = test
+            .desk
+            .handle(&mut test.rabbit, &LEA, false, Input::Action(&action))
+            .await
+            .map(|reply| reply.nostr_text());
+        assert_eq!(reply.as_deref(), Some(ASLEEP), "{action:?}");
+    }
+    assert!(test.rabbit.nabd.is_empty());
+    assert_eq!(test.rabbit.weather_said, 0);
+    // Written, not played.
+    let written = test
+        .send(LEA, false, "/meteo Moscou")
+        .await
+        .unwrap_or_default();
+    assert!(written.starts_with("La météo de « Moscou »."), "{written}");
+    assert_eq!(
+        test.send(LEA, false, "/reveiller").await.as_deref(),
+        Some("Le lapin se réveille. ☀️")
+    );
+    assert_eq!(test.rabbit.nabd, vec![json!({"type": "wakeup"})]);
+    Ok(())
 }

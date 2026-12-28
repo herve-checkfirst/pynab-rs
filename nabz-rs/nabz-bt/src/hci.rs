@@ -17,6 +17,14 @@ pub const SUCCESS: u8 = 0x00;
 /// Nobody answered the page: the phone is not in range.
 pub const PAGE_TIMEOUT: u8 = 0x04;
 
+/// Write_Scan_Enable / Read_Scan_Enable: nothing (neither visible nor
+/// connectable), inquiry scan (visible: answers the searches of devices
+/// around), page scan (connectable: answers the calls of devices that know
+/// its address).
+pub const NO_SCAN: u8 = 0x00;
+pub const INQUIRY_SCAN: u8 = 0x01;
+pub const PAGE_SCAN: u8 = 0x02;
+
 /// Page Scan Repetition Mode given with each request: how often the chip
 /// may expect the phone to listen. R1 (0x01: at least every 1.28 s, what a
 /// phone in standby does) makes the chip change its train of frequencies
@@ -29,8 +37,12 @@ pub const PAGE_SCAN_REPETITION: u8 = 0x01;
 /// A command, with its opcode (OGF << 10 | OCF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
-    /// Neither discoverable nor connectable with 0 (Write_Scan_Enable).
+    /// Neither discoverable nor connectable with 0, connectable only with
+    /// [`PAGE_SCAN`] (Write_Scan_Enable).
     WriteScanEnable(u8),
+    /// What the chip scans for now (Read_Scan_Enable): its Command
+    /// Complete carries it after the status.
+    ReadScanEnable,
     /// How long a page lasts, in slots of 0.625 ms (Write_Page_Timeout).
     WritePageTimeout(u16),
     /// Asks a device for its name (Remote_Name_Request): it pages it first.
@@ -43,6 +55,7 @@ impl Command {
         // OGF 0x01 (link control), 0x03 (controller and baseband).
         match self {
             Command::WriteScanEnable(_) => 0x0c1a,
+            Command::ReadScanEnable => 0x0c19,
             Command::WritePageTimeout(_) => 0x0c18,
             Command::RemoteNameRequest(_) => 0x0419,
             Command::RemoteNameRequestCancel(_) => 0x041a,
@@ -53,6 +66,7 @@ impl Command {
     pub fn encode(self) -> Vec<u8> {
         let parameters: Vec<u8> = match self {
             Command::WriteScanEnable(scan) => vec![scan],
+            Command::ReadScanEnable => Vec::new(),
             Command::WritePageTimeout(slots) => slots.to_le_bytes().to_vec(),
             Command::RemoteNameRequest(address) => {
                 let mut parameters = address.to_wire().to_vec();
@@ -76,10 +90,12 @@ impl Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// A command is done; `status` is the first return parameter (absent
-    /// for a few commands).
+    /// for a few commands), `value` the one after it (the scan of
+    /// Read_Scan_Enable).
     CommandComplete {
         opcode: u16,
         status: Option<u8>,
+        value: Option<u8>,
     },
     /// A command was accepted (status 0) or refused; its result comes later.
     CommandStatus {
@@ -132,6 +148,7 @@ impl Event {
                 Event::CommandComplete {
                     opcode: u16::from_le_bytes([*low, *high]),
                     status: rest.first().copied(),
+                    value: rest.get(1).copied(),
                 }
             }
             COMMAND_STATUS => {
@@ -172,6 +189,11 @@ pub mod tests {
             Command::WriteScanEnable(0).encode(),
             [0x01, 0x1a, 0x0c, 0x01, 0x00]
         );
+        assert_eq!(
+            Command::WriteScanEnable(PAGE_SCAN).encode(),
+            [0x01, 0x1a, 0x0c, 0x01, 0x02]
+        );
+        assert_eq!(Command::ReadScanEnable.encode(), [0x01, 0x19, 0x0c, 0x00]);
         // 3200 slots: 2 s.
         assert_eq!(
             Command::WritePageTimeout(3200).encode(),
@@ -206,14 +228,25 @@ pub mod tests {
             Event::decode(&[0x04, 0x0e, 0x04, 0x01, 0x1a, 0x0c, 0x00]),
             Ok(Event::CommandComplete {
                 opcode: 0x0c1a,
-                status: Some(0)
+                status: Some(0),
+                value: None
             })
         );
         assert_eq!(
             Event::decode(&[0x04, 0x0e, 0x03, 0x01, 0x00, 0x00]),
             Ok(Event::CommandComplete {
                 opcode: 0,
-                status: None
+                status: None,
+                value: None
+            })
+        );
+        // Read_Scan_Enable: inquiry and page scan (3).
+        assert_eq!(
+            Event::decode(&[0x04, 0x0e, 0x05, 0x01, 0x19, 0x0c, 0x00, 0x03]),
+            Ok(Event::CommandComplete {
+                opcode: 0x0c19,
+                status: Some(0),
+                value: Some(INQUIRY_SCAN | PAGE_SCAN)
             })
         );
         assert_eq!(

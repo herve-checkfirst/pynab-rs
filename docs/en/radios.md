@@ -19,6 +19,21 @@ In the web interface, **Services** page, **News** category, **Radio** row:
 The rabbit keeps 30 radios at most; two radios can have neither the same name nor the same
 address.
 
+Before adding the radio, the rabbit tries its address (10 seconds at most): it refuses an address
+that does not give a sound it can play (a web page, a playlist, an image), saying to paste the
+address of the live stream, and an address it cannot reach (a typo, a radio off the air), saying to
+check it or to try again later. It reads only the start of the answer, without listening to the
+radio. A radio on another machine of the house is accepted; an address of the rabbit itself is not.
+A small SHOUTcast radio, whose server answers "ICY 200 OK", is accepted too. A name or an address
+already in the list is refused at once, without a try. After a refusal, the name and the address
+typed stay in the form, to correct them.
+
+**Rename**, next to a radio, puts its name in the form: change it, then click **Save the name** (or
+**Do not change**). The address does not change, and the NFC tags of the radio keep playing it. To
+change the address: first rename the old radio (for instance "FIP old"), add the new one under the
+right name, then remove the old one (list full: remove it first). Its NFC tags are to be made again
+with the new one.
+
 **Remove**, next to a radio, opens a window that asks "Remove this radio?" and warns that its NFC
 tags will then play the failure sound; **Remove**, in the window, removes the radio.
 
@@ -50,7 +65,7 @@ If the rabbit stays silent after **Listen**, the address is probably not that of
   take a few seconds to start. Nothing happens while the rabbit sleeps: the page says to wake it
   up first. **Stop**, in the same row, stops the radio.
 - **By Telegram**: `/radio`, then the radio's button, or straight away `/radio fip` (see
-  [Telegram](telegram.md#the-radio)).
+  [Telegram](telegram.md#the-radio)). If the rabbit sleeps, the bot says so and starts nothing.
 - **By voice**: hold the button on the head, say "radio", then let go: the rabbit plays the
   **first radio of the list** (the one added first). Without a radio, it plays the failure
   sound. See [Voice commands](commandes-vocales.md).

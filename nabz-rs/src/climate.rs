@@ -20,6 +20,9 @@
 //!   has not changed), nor while its voice is not ready, nor before the
 //!   network set the clock (its hours, and so the sleep of the rabbit, are
 //!   not known). Kept in memory: a restart of nabz may say an alert again.
+//!   Since 1.15, an alert said is also told ([`crate::happenings`]) to the
+//!   webhook of the automations (`room_alert`) and to the people of the
+//!   warren row who receive the alerts (`crate::people::alerts`).
 //!
 //! The rabbit also tells the room when asked (the action `climate` of a
 //! gesture, whose asr_event has the intent [`nabclient::climate::INTENT`]):
@@ -47,6 +50,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio_postgres::Client;
 
+use crate::happenings::{Happening, Happenings};
 use crate::nabd::{Event, Nabd, next_event};
 use crate::weather_query::Lang;
 
@@ -288,6 +292,7 @@ pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     state: watch::Receiver<Option<String>>,
+    happenings: Happenings,
 ) -> Result<()> {
     let mut events = nabd.events();
     let mut ticks = tokio::time::interval(PERIOD);
@@ -295,7 +300,7 @@ pub async fn run(
     let mut watch = RoomWatch::default();
     loop {
         tokio::select! {
-            _ = ticks.tick() => watch.minute(&db, &nabd, &state).await,
+            _ = ticks.tick() => watch.minute(&db, &nabd, &state, &happenings).await,
             event = next_event(&mut events) => match event {
                 Some(Event::Asr { intent, .. }) if intent == INTENT => {
                     crate::actions::say_climate(&db, &nabd).await;
@@ -316,7 +321,15 @@ struct RoomWatch {
 }
 
 impl RoomWatch {
-    async fn minute(&mut self, db: &Client, nabd: &Nabd, state: &watch::Receiver<Option<String>>) {
+    /// The measure of the minute; an alert said is told (`happenings`) to
+    /// the webhook of the automations and to the people alerted.
+    async fn minute(
+        &mut self,
+        db: &Client,
+        nabd: &Nabd,
+        state: &watch::Receiver<Option<String>>,
+        happenings: &Happenings,
+    ) {
         let climate = ask(crate::nabd::ADDRESS).await;
         let Some(reading) = climate.reading().filter(|reading| reading.settled) else {
             return;
@@ -361,19 +374,23 @@ impl RoomWatch {
             clock_set,
             can_say,
         );
-        let Some(text) = alert.and_then(|air| air.alert(speech.french)) else {
+        let Some(air) = alert else {
+            return;
+        };
+        let Some(text) = air.alert(speech.french) else {
             return;
         };
         let Some(resource) = nabvoices::ready(&folder, text, Tone::Normal) else {
             return;
         };
-        tracing::info!(air = ?alert, "room: alert said");
+        tracing::info!(?air, "room: alert said");
         let packet = nabclient::command(
             vec![resource],
             &crate::services::expires_in(SAID_WITHIN_MINUTES),
         );
-        if let Err(error) = nabd.send(&packet).await {
-            tracing::warn!(error = format!("{error:#}"), "room: alert not sent");
+        match nabd.send(&packet).await {
+            Ok(()) => happenings.tell(Happening::RoomAlert(air)),
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "room: alert not sent"),
         }
     }
 }

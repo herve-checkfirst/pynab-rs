@@ -18,6 +18,7 @@ par [Contribuer](../../CONTRIBUTING.md).
 | [Publier une version](publier.md) | Pour les mainteneurs : numéro, notes, paquet, mise à jour, signature. |
 | [Déployer à la main](deployer-a-la-main.md) | Poser nabz pièce par pièce sur un lapin, régler PostgreSQL. |
 | [Les livres audio de LibriVox](livres-audio.md) | Note de conception (1.13) : chercher un livre, l'écouter avec un tag, reprendre là où on l'a refermé. |
+| [L'enceinte Bluetooth](enceinte-bluetooth.md) | Conception (pas encore livrée) : le lapin comme enceinte d'un téléphone, les options, l'accueil, la sécurité, les décisions ; et [son essai sur un vrai lapin](essai-enceinte-bluetooth.md). |
 
 Ailleurs dans le dépôt :
 

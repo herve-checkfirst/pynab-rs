@@ -358,4 +358,4 @@ pub async fn warned(db: &Client, id: i32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

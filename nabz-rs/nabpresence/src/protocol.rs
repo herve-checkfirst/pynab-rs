@@ -2,9 +2,14 @@
 //! nabz, mode 0660; only nabz asks). One connection per question, one line
 //! each way, ASCII, ending with `\n`:
 //!
-//! - question: `probe AA:BB:CC:DD:EE:01`
-//! - answer: `present`, `absent`, or `error <key>` (keys of
-//!   [`Failure::key`], and `request` for a question not understood).
+//! - question: `probe 00:00:5E:00:53:01` (Welcome home); answer:
+//!   `present`, `absent`, or `error <key>` (keys of [`Failure::key`], and
+//!   `request` for a question not understood);
+//! - question: `hide` (the Bluetooth speaker, new in 1.15): the chip is set
+//!   invisible to the devices around (no inquiry scan), connectable only
+//!   while the speaker is on ([`SPEAKER_ON`]), then read back; answer:
+//!   `hidden`, `visible` (read back, it still answers inquiries), or
+//!   `error <key>`.
 //!
 //! An `error` is never an absence: the client keeps what it knew.
 
@@ -14,6 +19,26 @@ use crate::address::Address;
 
 /// The socket, made by systemd (nabz-bt.socket).
 pub const SOCKET: &str = "/run/nabz-bt.sock";
+/// The folder made by the unit of bluetoothd of the speaker
+/// (`RuntimeDirectory=nabz-enceinte` of nabz-enceinte-bluetoothd.service),
+/// only while it runs: then bluetoothd decides whether the rabbit is
+/// connectable, and nabz-bt no longer makes it unreachable before a
+/// question. Only root can make it in /run.
+pub const SPEAKER_ON: &str = "/run/nabz-enceinte";
+/// The pairing window of the speaker, in seconds: opened by the card of
+/// nabweb-rs, closed by nabz (bluetoothd closes it by itself after 180 s,
+/// `DiscoverableTimeout` of enceinte.conf, if nabz does not).
+pub const SPEAKER_WINDOW_S: u64 = 120;
+/// The phones paired with the speaker at most: a fifth one is refused (by
+/// the agent of nabz; the card offers no window then).
+pub const SPEAKER_PHONES: usize = 4;
+/// The Bluetooth controller of the rabbit in BlueZ, and the prefix of its
+/// phones (`/org/bluez/hci0/dev_XX_XX_XX_XX_XX_XX`): the speaker of nabz
+/// and its card in nabweb-rs.
+pub const SPEAKER_ADAPTER: &str = "/org/bluez/hci0";
+pub const SPEAKER_DEVICE_PREFIX: &str = "/org/bluez/hci0/dev_";
+/// The question that hides the rabbit (the speaker), `\n` included.
+pub const HIDE: &str = "hide\n";
 /// Longest line read, `\n` included (a question is 24 bytes).
 pub const MAX_LINE: usize = 64;
 /// The least time nabz-bt keeps between the end of a call and the start of
@@ -82,15 +107,34 @@ pub fn question(address: Address) -> String {
     format!("probe {address}\n")
 }
 
-/// The address of a question (the line without its `\n`).
-pub fn parse_question(line: &str) -> Option<Address> {
-    line.strip_prefix("probe ")?.parse().ok()
+/// What nabz asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Question {
+    /// Is this phone in range?
+    Probe(Address),
+    /// Invisible to the devices around (see the module).
+    Hide,
 }
 
-/// An answer: an outcome, or a question not understood.
+/// The question of a line (without its `\n`).
+pub fn parse_question(line: &str) -> Option<Question> {
+    if line == HIDE.trim_end() {
+        return Some(Question::Hide);
+    }
+    line.strip_prefix("probe ")?
+        .parse()
+        .ok()
+        .map(Question::Probe)
+}
+
+/// An answer: an outcome, the end of `hide`, or a question not understood.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     Outcome(Outcome),
+    /// `hide` done and read back.
+    Hidden,
+    /// `hide` done, but the chip, read back, still answers inquiries.
+    Visible,
     BadRequest,
 }
 
@@ -101,6 +145,8 @@ impl Answer {
             Answer::Outcome(Outcome::Present) => "present\n".to_owned(),
             Answer::Outcome(Outcome::Absent) => "absent\n".to_owned(),
             Answer::Outcome(Outcome::Failed(failure)) => format!("error {}\n", failure.key()),
+            Answer::Hidden => "hidden\n".to_owned(),
+            Answer::Visible => "visible\n".to_owned(),
             Answer::BadRequest => "error request\n".to_owned(),
         }
     }
@@ -110,6 +156,8 @@ impl Answer {
         match line {
             "present" => Some(Answer::Outcome(Outcome::Present)),
             "absent" => Some(Answer::Outcome(Outcome::Absent)),
+            "hidden" => Some(Answer::Hidden),
+            "visible" => Some(Answer::Visible),
             "error request" => Some(Answer::BadRequest),
             _ => line
                 .strip_prefix("error ")
@@ -125,23 +173,31 @@ mod tests {
 
     #[test]
     fn questions() {
-        let address = "aa:bb:cc:dd:ee:01".parse::<Address>().ok();
+        let address = "00:00:5e:00:53:01".parse::<Address>().ok();
         let line = address.map(question);
-        assert_eq!(line.as_deref(), Some("probe AA:BB:CC:DD:EE:01\n"));
-        assert_eq!(parse_question("probe AA:BB:CC:DD:EE:01"), address);
+        assert_eq!(line.as_deref(), Some("probe 00:00:5E:00:53:01\n"));
+        assert_eq!(
+            parse_question("probe 00:00:5E:00:53:01"),
+            address.map(Question::Probe)
+        );
+        assert_eq!(parse_question("hide"), Some(Question::Hide));
         for refused in [
             "",
             "probe",
             "probe ",
-            "PROBE AA:BB:CC:DD:EE:01",
-            "probe  AA:BB:CC:DD:EE:01",
-            "probe AA:BB:CC:DD:EE:01 ",
-            "probe AA:BB:CC:DD:EE:01;reboot",
+            "PROBE 00:00:5E:00:53:01",
+            "probe  00:00:5E:00:53:01",
+            "probe 00:00:5E:00:53:01 ",
+            "probe 00:00:5E:00:53:01;reboot",
             "probe 00:00:00:00:00:00",
+            "hide ",
+            "HIDE",
+            "hide 00:00:5E:00:53:01",
         ] {
             assert_eq!(parse_question(refused), None, "{refused:?}");
         }
         assert!(question(Address::from_wire([1, 2, 3, 4, 5, 6])).len() <= MAX_LINE);
+        assert!(HIDE.len() <= MAX_LINE);
     }
 
     #[test]
@@ -150,6 +206,8 @@ mod tests {
             Answer::Outcome(Outcome::Present),
             Answer::Outcome(Outcome::Absent),
             Answer::BadRequest,
+            Answer::Hidden,
+            Answer::Visible,
         ];
         answers.extend(Failure::ALL.map(|failure| Answer::Outcome(Outcome::Failed(failure))));
         for answer in answers {

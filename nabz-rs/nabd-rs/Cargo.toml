@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "1.14.1"
+version = "1.15.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"
@@ -27,7 +27,7 @@ nabtags = { path = "../nabtags" }
 # fs: the flags of the files opened by nabd.rs (also needed when nabd-rs is
 # built alone); thread: no_new_privs of the decoder of the sounds; pipe: the
 # size of the pipe to aplay.
-rustix = { workspace = true, features = ["fs", "process", "system", "thread"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "system", "thread"] }
 # The FFT of the signatures of the song recognition (signature.rs), as kws.
 rustfft = { version = "6", default-features = false }
 serde_json.workspace = true

@@ -276,7 +276,7 @@ une sauvegarde de [nabzctl](nabzctl.md#sauvegarde-et-restauration) :
 3. Sur le lapin neuf, restaurez la sauvegarde :
 
    ```sh
-   scp lapin.tar.gz root@nabaztag-123.local:/root/   # depuis votre ordinateur
+   scp -O lapin.tar.gz root@nabaztag-123.local:/root/   # depuis votre ordinateur (-O : le lapin n'a pas de sftp-server)
    nabzctl restore /root/lapin.tar.gz                # sur le lapin, en root
    ```
 

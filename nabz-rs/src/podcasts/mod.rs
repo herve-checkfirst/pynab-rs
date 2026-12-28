@@ -20,7 +20,6 @@ use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_postgres::Client;
@@ -274,12 +273,6 @@ async fn download(
     if is_text(content_type) {
         return Err(Failure::new(Problem::NotAudio, content_type));
     }
-    if response
-        .content_length()
-        .is_some_and(|length| length > room)
-    {
-        return Err(Failure::new(Problem::TooLarge, "announced length"));
-    }
     let partial = path.with_extension("part");
     let written = async {
         let file = tokio::fs::File::create(&partial)
@@ -288,33 +281,26 @@ async fn download(
         // Large writes: one call off the async loop per 256 KiB, not per
         // chunk of the network.
         let mut file = tokio::io::BufWriter::with_capacity(256 * 1024, file);
-        let mut size: u64 = 0;
         let mut head: Vec<u8> = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| Failure::http(Problem::EpisodeUnreachable, error))?
-        {
-            size = size.saturating_add(chunk.len() as u64);
-            if size > room {
-                return Err(Failure::new(Problem::TooLarge, "downloaded length"));
-            }
+        nabhttp::copy_limited(&mut response, room, &mut file, |chunk| {
             if head.len() < HEAD_BYTES {
                 head.extend(chunk.iter().take(HEAD_BYTES - head.len()));
             }
-            file.write_all(&chunk)
-                .await
-                .map_err(|error| Failure::new(Problem::Storage, error))?;
-        }
+        })
+        .await
+        .map_err(|error| match error {
+            nabhttp::CopyError::Body(crate::http::BodyError::TooLarge) => {
+                Failure::new(Problem::TooLarge, "length")
+            }
+            nabhttp::CopyError::Body(error) => Failure::new(Problem::EpisodeUnreachable, error),
+            nabhttp::CopyError::Write(error) => Failure::new(Problem::Storage, error),
+        })?;
         if is_ogg_opus(&head) {
             return Err(Failure::new(Problem::Opus, "OpusHead"));
         }
         if !is_audio(&head) {
             return Err(Failure::new(Problem::NotAudio, "start of the file"));
         }
-        file.flush()
-            .await
-            .map_err(|error| Failure::new(Problem::Storage, error))?;
         file.get_ref()
             .sync_all()
             .await
@@ -632,7 +618,7 @@ async fn listened(db: &Client, feed: i32, mark: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn played_episodes() {

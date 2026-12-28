@@ -184,6 +184,7 @@ async fn answer_published_on_the_relays_of_the_person() -> Result<()> {
     let mut postbox = Postbox::with_any_relay(keys, at, Budget::default());
     let person = Person {
         admin: false,
+        alerts: false,
         format: Format::Nip17,
     };
     postbox.set_people(
@@ -260,6 +261,7 @@ fn admitted_as_it_arrives() -> Result<()> {
             lea.public_key(),
             Person {
                 admin: false,
+                alerts: false,
                 format: Format::Nip17,
             },
         )]),
@@ -355,6 +357,7 @@ fn warning_skipped_for_a_key_removed() {
     let mut postbox = Postbox::new(me, 1_800_000_000, Budget::default());
     let person = Person {
         admin: false,
+        alerts: false,
         format: Format::Nip17,
     };
     postbox.set_people(BTreeMap::from([(lea.public_key(), person)]), 1_800_000_000);
@@ -369,4 +372,39 @@ fn warning_skipped_for_a_key_removed() {
         None
     );
     assert_eq!(warned(&postbox, "nostr:xyz"), None);
+}
+
+/// An alert goes to the people who receive the alerts only, and only if it
+/// is ticked in the row (a person allowed without the box: nothing).
+#[test]
+fn alerts_to_the_people_who_receive_them() {
+    let (lea, tom) = (Keys::generate().public_key(), Keys::generate().public_key());
+    let person = |alerts| Person {
+        admin: false,
+        alerts,
+        format: Format::Nip17,
+    };
+    let mut settings = Settings {
+        enabled: true,
+        speak_messages: false,
+        relays: Vec::new(),
+        people: BTreeMap::from([(lea, person(true)), (tom, person(false))]),
+        ticked: Ticked {
+            upgrade: true,
+            failure: false,
+            room: true,
+        },
+        alerted_release: String::new(),
+    };
+    assert_eq!(
+        settings.alerted(&Alert::Release("1.15.0".to_owned())),
+        [lea]
+    );
+    assert!(settings.alerted(&Alert::Failing(vec!["Météo"])).is_empty());
+    settings.people.insert(lea, person(false));
+    assert!(
+        settings
+            .alerted(&Alert::Release("1.15.0".to_owned()))
+            .is_empty()
+    );
 }

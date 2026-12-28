@@ -75,7 +75,7 @@ for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
   cp "$binaires/$binaire" "$p/bin/"
 done
-cp "$ici/nabz-upgrade" "$ici/nabz-systeme" "$p/bin/"
+cp "$ici/nabz-upgrade" "$ici/nabz-systeme" "$ici/nabz-aide-distance" "$p/bin/"
 # Le crochet d'apt qui note la mise à jour du système disponible (nabz-systeme noter).
 cp "$ici/apt-nabz-systeme.conf" "$p/apt/80nabz-systeme"
 # Chaque application tierce : son dossier (/opt/nabz/applis/<nom> : manifeste et programme) et
@@ -119,12 +119,19 @@ cp "$nabz_rs/nabz.service" "$nabz_rs/nabd-rs/nabd-rs.service" "$nabz_rs/nabd-rs/
   "$nabz_rs/nabweb-rs/nabweb.service" "$nabz_rs/nabweb-rs/nabweb.socket" \
   "$nabz_rs/nabweb-rs/nabweb-upgrade.service" "$nabz_rs/nabweb-rs/nabweb-restore.service" \
   "$nabz_rs/nabweb-rs/nabweb-systeme.service" "$nabz_rs/nabweb-rs/nabweb-hand-over.service" \
-  "$ici/nabz-upgrade-reprise.service" \
+  "$ici/nabz-upgrade-reprise.service" "$ici/nabz-aide-distance.path" "$ici/nabz-aide-distance.service" \
   "$nabz_rs/nabz-wifi/nabz-wifi.service" "$nabz_rs/nabzctl/nabzctl-reprise.service" \
-  "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" "$p/systemd/"
+  "$nabz_rs/nabz-bt/nabz-bt.socket" "$nabz_rs/nabz-bt/nabz-bt.service" \
+  "$nabz_rs/nabz-bt/nabz-enceinte-bluetoothd.service" \
+  "$nabz_rs/nabz-bt/nabz-enceinte-bluealsa.service" \
+  "$nabz_rs/nabz-bt/nabz-enceinte-allumer.service" "$p/systemd/"
 # Présence Bluetooth (accueil au retour à la maison) : le script lancé à la main, une fois, pour
 # préparer le Bluetooth, et la règle udev qu'il pose ; jamais lancé par l'installation.
 cp "$nabz_rs/nabz-bt/activer-bluetooth.sh" "$nabz_rs/nabz-bt/99-nabz-serial1.rules" "$p/share/nabz-bt/"
+# L'enceinte Bluetooth (éteinte par défaut, allumée depuis la page Services) : son script, la
+# configuration de son bluetoothd et sa politique D-Bus.
+cp "$nabz_rs/nabz-bt/enceinte.sh" "$nabz_rs/nabz-bt/enceinte.conf" \
+  "$nabz_rs/nabz-bt/nabz-enceinte-dbus.conf" "$p/share/nabz-bt/"
 # NabBlockly a déménagé avec les données : la surcharge de son unité (celle de pynab).
 mkdir -p "$p/systemd/nabblockly.service.d"
 cp "$ici/nabblockly-nabz.conf" "$p/systemd/nabblockly.service.d/nabz.conf"
@@ -175,7 +182,7 @@ echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
 chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-pilotes/nabz-pilotes" \
   "$p/share/nabz-wifi/bascule.sh" \
-  "$p/share/nabz-bt/activer-bluetooth.sh" \
+  "$p/share/nabz-bt/activer-bluetooth.sh" "$p/share/nabz-bt/enceinte.sh" \
   "$p"/applis/*/nabz-*
 (cd "$p" && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z |
   xargs -0 sha256sum > SHA256SUMS)

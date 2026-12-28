@@ -111,11 +111,18 @@ impl Callback {
             Callback::Tone(None) => "tone:cancel".to_owned(),
             Callback::Tone(Some(tone)) => format!("tone:{}", tone.as_str()),
             Callback::Confirm(None) => "confirm:cancel".to_owned(),
+            // `/relancer` is of Nostr only: its « OUI » is never a button.
+            Callback::Confirm(Some(Power::Restart(_))) => String::new(),
             Callback::Confirm(Some(power)) => format!("confirm:{}", power.command().name()),
             Callback::Dance(name) => format!("chor:{name}"),
             Callback::Podcast(id) => format!("pod:{id}"),
             Callback::Radio(id) => format!("radio:{id}"),
             Callback::Unschedule(id) => format!("unsched:{id}"),
+            // Commands of Nostr only (`Command::offered`): never a button.
+            Callback::Think(_)
+            | Callback::DanceFor(_)
+            | Callback::GiveDance(..)
+            | Callback::Restart(_) => String::new(),
         }
     }
 }
@@ -175,15 +182,6 @@ pub fn code_pending(expected: &str, expires: Option<Timestamp>, now: Timestamp) 
     !expected.is_empty() && expires.is_some_and(|expires| now < expires)
 }
 
-/// Comparison in constant time: the code is a secret.
-fn same_secret(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |difference, (x, y)| difference | (x ^ y))
-            == 0
-}
-
 /// The entered code is the pending pairing code, not expired.
 pub fn code_matches(
     entered: &str,
@@ -191,7 +189,8 @@ pub fn code_matches(
     expires: Option<Timestamp>,
     now: Timestamp,
 ) -> bool {
-    code_pending(expected, expires, now) && same_secret(&normalize_code(entered), expected)
+    code_pending(expected, expires, now)
+        && crate::services::same_secret(&normalize_code(entered), expected)
 }
 
 #[cfg(test)]

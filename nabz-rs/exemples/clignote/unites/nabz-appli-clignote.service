@@ -42,6 +42,7 @@ PrivateUsers=yes
 InaccessiblePaths=-/run/postgresql -/var/run/postgresql
 InaccessiblePaths=-/run/avahi-daemon -/var/run/avahi-daemon
 InaccessiblePaths=-/run/dbus -/var/run/dbus
+InaccessiblePaths=-/run/nabz
 TimeoutStopSec=10s
 # IP: the Internet in IPv4 only; neither the rabbit itself (nabd: its Unix
 # socket, /run/nabd-applis.sock) nor the local network.

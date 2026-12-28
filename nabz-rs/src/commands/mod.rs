@@ -11,10 +11,12 @@
 //! - [`desk`]: the conversations and what each command does;
 //! - [`world`]: the rabbit as the commands see it (a trait, and the real one);
 //! - [`health`]: the figures of `/etat`;
+//! - [`remote`]: the remote help (`/mettreajour`, `/relancer`);
 //! - [`when`]: the day and the hour of `/programmer`.
 
 pub mod desk;
 pub mod health;
+pub mod remote;
 pub mod when;
 pub mod world;
 
@@ -67,11 +69,18 @@ pub enum Command {
     Mood,
     Weather,
     Dance,
+    /// « Je pense à toi » to a rabbit of the family (1.15).
+    Think,
+    /// A choreography of this rabbit, danced by a rabbit of the family (1.15).
+    GiveDance,
     Podcast,
     Radio,
     Song,
     Reboot,
     Shutdown,
+    /// The remote help (1.15): the upgrade, a service restarted.
+    Upgrade,
+    Restart,
 }
 
 /// A command as people see it: its French name, its description in the
@@ -101,7 +110,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 18] = [
+    pub const ALL: [Entry; 22] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -156,6 +165,18 @@ impl Command {
             "/danse : une de mes chorégraphies (/danse 2, ou son titre)",
         ),
         entry(
+            Command::Think,
+            "pense",
+            "",
+            "/pense : un « je pense à toi » à un lapin de la famille (/pense Mamie)",
+        ),
+        entry(
+            Command::GiveDance,
+            "fairedanser",
+            "",
+            "/fairedanser : une de mes chorégraphies, dansée par un lapin de la famille",
+        ),
+        entry(
             Command::Podcast,
             "podcast",
             "Le dernier épisode d'un de mes podcasts",
@@ -180,6 +201,14 @@ impl Command {
             "/redemarrer, /eteindre",
         ),
         entry(Command::Shutdown, "eteindre", "Éteindre le lapin", ""),
+        entry(
+            Command::Upgrade,
+            "mettreajour",
+            "",
+            "/mettreajour, /relancer : l'aide à distance, si elle est permise sur le lapin \
+             (sa mise à jour, relancer un de ses services)",
+        ),
+        entry(Command::Restart, "relancer", "", ""),
         entry(Command::Help, "aide", "Ce que je sais faire", ""),
         entry(Command::Start, "start", "", ""),
     ];
@@ -205,15 +234,46 @@ impl Command {
     /// Reserved, on Nostr, to the people who may reboot and shut down the
     /// rabbit (Telegram has one level: every account may).
     pub fn reserved(self) -> bool {
-        matches!(self, Command::Health | Command::Reboot | Command::Shutdown)
+        matches!(
+            self,
+            Command::Health
+                | Command::Reboot
+                | Command::Shutdown
+                | Command::Upgrade
+                | Command::Restart
+        )
+    }
+
+    /// Does it need the rabbit awake? What it plays (or listens to) would
+    /// wait in nabd's queue until it expires, unplayed: refused asleep
+    /// ([`world::ASLEEP`]). `/meteo` with a city or a day is written.
+    pub fn needs_awake(self, argument: &str) -> bool {
+        match self {
+            Command::Taichi
+            | Command::Mood
+            | Command::Dance
+            | Command::Podcast
+            | Command::Radio
+            | Command::Song => true,
+            Command::Weather => argument.trim().is_empty(),
+            _ => false,
+        }
     }
 
     /// Does `channel` offer this command to a person (`admin`: who may
     /// reboot and shut down the rabbit)?
     pub fn offered(self, channel: Channel, admin: bool) -> bool {
         match channel {
-            // The ears belong to the warren, which Telegram does not reach.
-            Channel::Telegram => self != Command::Ears,
+            // The ears and the gifts belong to the warren, the remote help
+            // to its people: Nostr only.
+            Channel::Telegram => !matches!(
+                self,
+                Command::Ears
+                    | Command::Think
+                    | Command::GiveDance
+                    | Command::Upgrade
+                    | Command::Restart
+            ),
             // The answer of a song comes later, written to Telegram only.
             Channel::Nostr => {
                 !matches!(self, Command::Start | Command::Song) && (admin || !self.reserved())
@@ -222,19 +282,35 @@ impl Command {
     }
 }
 
-/// A reboot or a shut-down, asked by `/redemarrer` or `/eteindre`.
+/// What a « OUI » confirms: a reboot or a shut-down (`/redemarrer`,
+/// `/eteindre`), an upgrade or the restart of a service (`/mettreajour`,
+/// `/relancer`: the remote help). In memory only: a « OUI » replayed after
+/// nabz restarted is « Demande expirée ».
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Power {
     Reboot,
     Shutdown,
+    Upgrade,
+    Restart(remote::Unit),
+}
+
+/// What a confirmed [`Power`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerDone {
+    /// nabd's `shutdown` packet, of this mode.
+    Nabd(&'static str),
+    /// The remote help.
+    Remote(remote::Request),
 }
 
 impl Power {
-    /// The power of a command, if it is one.
+    /// The power of a command, if it is one by itself (`/relancer` needs
+    /// its service: Nostr only, never a button).
     pub fn of(command: Command) -> Option<Power> {
         match command {
             Command::Reboot => Some(Power::Reboot),
             Command::Shutdown => Some(Power::Shutdown),
+            Command::Upgrade => Some(Power::Upgrade),
             _ => None,
         }
     }
@@ -243,41 +319,69 @@ impl Power {
         match self {
             Power::Reboot => Command::Reboot,
             Power::Shutdown => Command::Shutdown,
+            Power::Upgrade => Command::Upgrade,
+            Power::Restart(_) => Command::Restart,
         }
     }
 
-    /// The verb of the question and of the button (« Vraiment éteindre le
-    /// lapin ? »).
+    /// The verb of the button (« Oui, éteindre »).
     pub fn verb(self) -> &'static str {
         match self {
             Power::Reboot => "redémarrer",
             Power::Shutdown => "éteindre",
+            Power::Upgrade => "mettre à jour",
+            Power::Restart(_) => "relancer",
         }
     }
 
-    /// What the question adds.
-    pub fn warning(self) -> &'static str {
+    /// The question (« Vraiment éteindre le lapin ? », and what it adds).
+    pub fn question(self) -> String {
         match self {
-            Power::Reboot => "",
-            Power::Shutdown => {
-                "\nUne fois éteint, il faudra le débrancher et le rebrancher pour le rallumer."
-            }
+            Power::Reboot => "Vraiment redémarrer le lapin ?".to_owned(),
+            Power::Shutdown => "Vraiment éteindre le lapin ?\nUne fois éteint, il faudra le \
+                               débrancher et le rebrancher pour le rallumer."
+                .to_owned(),
+            Power::Upgrade => "Vraiment mettre à jour le lapin ?\nLa mise à jour prend de 5 à 30 \
+                               minutes ; si elle échoue, le lapin revient tout seul à sa version \
+                               d'avant."
+                .to_owned(),
+            Power::Restart(unit) => format!("Vraiment relancer {} ?", unit.label()),
         }
     }
 
-    /// The mode of nabd's `shutdown` packet.
-    pub fn nabd_mode(self) -> &'static str {
+    /// What it does once confirmed.
+    pub fn done(self) -> PowerDone {
         match self {
-            Power::Reboot => "reboot",
-            Power::Shutdown => "shutdown",
+            Power::Reboot => PowerDone::Nabd("reboot"),
+            Power::Shutdown => PowerDone::Nabd("shutdown"),
+            Power::Upgrade => PowerDone::Remote(remote::Request::Upgrade),
+            Power::Restart(unit) => PowerDone::Remote(remote::Request::Restart(unit)),
         }
     }
 
     /// The answer once confirmed.
-    pub fn answer(self) -> &'static str {
+    pub fn answer(self) -> String {
         match self {
-            Power::Reboot => "Le lapin redémarre, il revient dans 2 à 3 minutes.",
-            Power::Shutdown => "Le lapin s'éteint. Bonne nuit ! 💤",
+            Power::Reboot => "Le lapin redémarre, il revient dans 2 à 3 minutes.".to_owned(),
+            Power::Shutdown => "Le lapin s'éteint. Bonne nuit ! 💤".to_owned(),
+            Power::Upgrade => "La mise à jour commence. Le lapin ne répond plus pendant qu'il \
+                               installe ; envoie /etat dans une demi-heure pour voir sa version."
+                .to_owned(),
+            Power::Restart(remote::Unit::Nabz) => "Je relance nabz dans quelques secondes : je \
+                                                   ne réponds plus pendant une minute."
+                .to_owned(),
+            Power::Restart(unit) => {
+                format!("Je relance {} dans quelques secondes.", unit.label())
+            }
+        }
+    }
+
+    /// The answer to « NON ».
+    pub fn declined(self) -> &'static str {
+        match self {
+            Power::Reboot | Power::Shutdown => "D'accord, je reste allumé.",
+            Power::Upgrade => "D'accord, pas de mise à jour.",
+            Power::Restart(_) => "D'accord, je ne relance rien.",
         }
     }
 }
@@ -383,6 +487,39 @@ pub enum Action {
     Radio(i32),
     /// A scheduled message to cancel (its id).
     Unschedule(i32),
+    /// « Je pense à toi » to this member of the family (its key, in
+    /// hexadecimal; None: every other member). Nostr only, as the four
+    /// that follow.
+    Think(Option<String>),
+    /// The saved choreography to send (its name): the member comes next.
+    DanceFor(String),
+    /// The saved choreography `.0` to send to the member `.1` (None: every
+    /// other member).
+    GiveDance(String, Option<String>),
+    /// The service to restart (the remote help).
+    Restart(remote::Unit),
+}
+
+impl Action {
+    /// The command it belongs to, when the channel or the role decides
+    /// (an old list, a forged button: checked again). None: checked by the
+    /// question it answers (a recipient, a tone, a « OUI »), or open to
+    /// all with its command.
+    pub fn command(&self) -> Option<Command> {
+        match self {
+            Action::Command(command) => Some(*command),
+            Action::Think(_) => Some(Command::Think),
+            Action::DanceFor(_) | Action::GiveDance(..) => Some(Command::GiveDance),
+            Action::Restart(_) => Some(Command::Restart),
+            Action::Recipient(_)
+            | Action::Confirm(_)
+            | Action::Tone(_)
+            | Action::Dance(_)
+            | Action::Podcast(_)
+            | Action::Radio(_)
+            | Action::Unschedule(_) => None,
+        }
+    }
 }
 
 /// A choice of an answer: its label, and what it does.
@@ -485,12 +622,38 @@ fn rows<T>(items: &[T], choice: impl Fn(&T) -> (&str, Action)) -> Vec<Vec<Choice
         .collect()
 }
 
-/// The saved choreographies: (name, title), one per row.
-pub fn dance_choices(saved: &[(String, String)]) -> Vec<Vec<Choice>> {
+/// The saved choreographies: (name, title), one per row; `action` makes
+/// the action of each from its name (`Action::Dance`: played here).
+pub fn dance_choices(
+    saved: &[(String, String)],
+    action: impl Fn(String) -> Action,
+) -> Vec<Vec<Choice>> {
     rows(saved, |(name, title)| {
-        (title.as_str(), Action::Dance(name.clone()))
+        (title.as_str(), action(name.clone()))
     })
 }
+
+/// No choreography saved (`/danse`, `/fairedanser`).
+pub const NO_CHOREOGRAPHY: &str = "Aucune chorégraphie enregistrée : compose-en dans la page \
+     Chorégraphies de l'interface du lapin.";
+
+/// A gift to a rabbit of the family (`/pense`, `/fairedanser`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gift {
+    /// « Je pense à toi ».
+    Thinking,
+    /// The saved choreography of this name.
+    Dance(String),
+}
+
+/// The rabbit has no family yet (`/pense`, `/fairedanser`).
+pub const NO_FAMILY: &str = "Ce lapin n'a pas encore de famille : marie-le à un autre lapin \
+     dans la ligne Garenne de son interface.";
+
+/// The switch « Permettre l'aide à distance » of the rabbit is off.
+pub const REMOTE_HELP_OFF: &str = "L'aide à distance n'est pas activée sur ce lapin : \
+     demande à quelqu'un sur place d'allumer « Permettre l'aide à distance » dans la ligne \
+     Garenne de l'interface du lapin.";
 
 /// The podcasts with an episode: (feed id, name), one per row.
 pub fn podcast_choices(feeds: &[(i32, String)]) -> Vec<Vec<Choice>> {
@@ -501,6 +664,38 @@ pub fn podcast_choices(feeds: &[(i32, String)]) -> Vec<Vec<Choice>> {
 pub fn radio_choices(radios: &[crate::actions::Radio]) -> Vec<Vec<Choice>> {
     rows(radios, |radio| {
         (radio.name.as_str(), Action::Radio(radio.id))
+    })
+}
+
+/// The other rabbits of the family: (key in hexadecimal, name), one per
+/// row, then the whole family; `action` makes the action of each (None:
+/// the whole family).
+pub fn member_choices(
+    family: &[(String, String)],
+    action: impl Fn(Option<String>) -> Action,
+) -> Vec<Vec<Choice>> {
+    let mut rows = rows(family, |(key, name)| {
+        let name = if name.is_empty() {
+            UNNAMED
+        } else {
+            name.as_str()
+        };
+        (name, action(Some(key.clone())))
+    });
+    rows.push(vec![Choice {
+        label: "Toute la famille".to_owned(),
+        action: action(None),
+    }]);
+    rows
+}
+
+/// A rabbit of the family without a name.
+pub const UNNAMED: &str = "un lapin sans nom";
+
+/// The services the remote help may restart, one per row.
+pub fn unit_choices() -> Vec<Vec<Choice>> {
+    rows(&remote::Unit::ALL, |unit| {
+        (unit.label(), Action::Restart(*unit))
     })
 }
 
@@ -703,10 +898,29 @@ mod tests {
     fn two_levels_on_nostr_one_on_telegram() {
         for command in [Command::Health, Command::Reboot, Command::Shutdown] {
             assert!(command.offered(Channel::Telegram, false), "{command:?}");
+        }
+        for command in [
+            Command::Health,
+            Command::Reboot,
+            Command::Shutdown,
+            Command::Upgrade,
+            Command::Restart,
+        ] {
             assert!(!command.offered(Channel::Nostr, false), "{command:?}");
             assert!(command.offered(Channel::Nostr, true), "{command:?}");
         }
-        assert!(!Command::Ears.offered(Channel::Telegram, true));
+        // The warren and the remote help: Nostr only.
+        for command in [
+            Command::Ears,
+            Command::Think,
+            Command::GiveDance,
+            Command::Upgrade,
+            Command::Restart,
+        ] {
+            assert!(!command.offered(Channel::Telegram, true), "{command:?}");
+        }
+        assert!(Command::Think.offered(Channel::Nostr, false));
+        assert!(Command::GiveDance.offered(Channel::Nostr, false));
         assert!(Command::Ears.offered(Channel::Nostr, false));
         assert!(!Command::Start.offered(Channel::Nostr, true));
         assert!(Command::Radio.offered(Channel::Telegram, true));
@@ -725,14 +939,24 @@ mod tests {
         let telegram = help(Channel::Telegram, "Nabz", true);
         assert!(telegram.contains("/radio") && !telegram.contains("/oreilles"));
         assert!(telegram.contains("/morceau") && !admin.contains("/morceau"));
-        // The same lines on both channels, the ears and the songs aside.
+        assert!(family.contains("/pense") && family.contains("/fairedanser"));
+        assert!(!family.contains("/mettreajour") && admin.contains("/mettreajour"));
+        assert!(!telegram.contains("/pense") && !telegram.contains("/relancer"));
+        // The same lines on both channels, those of one channel aside.
         let common = |help: &str| -> Vec<String> {
             help.lines()
                 .skip(1)
                 .filter(|line| {
                     line.starts_with('/')
-                        && !line.starts_with("/oreilles")
-                        && !line.starts_with("/morceau")
+                        && ![
+                            "/oreilles",
+                            "/morceau",
+                            "/pense",
+                            "/fairedanser",
+                            "/mettreajour",
+                        ]
+                        .iter()
+                        .any(|start| line.starts_with(start))
                 })
                 .map(str::to_owned)
                 .collect()
@@ -747,10 +971,22 @@ mod tests {
             assert_eq!(Command::from_name(entry.name), Some(entry.command));
             assert_eq!(entry.command.name(), entry.name);
         }
-        for power in [Power::Reboot, Power::Shutdown] {
+        for power in [Power::Reboot, Power::Shutdown, Power::Upgrade] {
             assert_eq!(Power::of(power.command()), Some(power));
         }
         assert_eq!(Power::of(Command::Taichi), None);
+    }
+
+    /// The bot names the switch of the warren row as the card shows it.
+    #[test]
+    fn remote_help_off_names_the_switch() {
+        let catalog =
+            include_str!("../../nabweb-rs/locale/nabweb-rs/fr_FR/LC_MESSAGES/nabweb-rs.po");
+        let switch = "Permettre l'aide à distance";
+        assert!(catalog.contains(&format!(
+            "msgid \"Allow the remote help\"\nmsgstr \"{switch}\""
+        )));
+        assert!(REMOTE_HELP_OFF.contains(&format!("« {switch} »")));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Météo-France, as nabz (the forecasts, the weather of elsewhere) and
 //! nabweb-rs (the search of the Weather card) call it: its token, its
 //! search of places, the name of a place, and answers read up to a size
-//! limit (the rabbit's memory is small).
+//! limit (crate nabhttp: the rabbit's memory is small).
 //!
 //! The HTTP client is the caller's (its TLS), made by [`client`] or not;
 //! the address of the service too (a fake one in the tests).
@@ -18,8 +18,9 @@ pub const API: &str = "https://webservice.meteofrance.com";
 /// meteofrance-api 1.4.0 used by pynab (`meteofrance_api/const.py`).
 pub const TOKEN: &str = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__";
 
-/// Largest answer accepted: a forecast of 15 days is about 35 KiB.
-pub const MAX_JSON_BYTES: usize = 256 * 1024;
+/// Largest answer accepted (that of nabhttp): a forecast of 15 days is
+/// about 35 KiB.
+pub use nabhttp::MAX_JSON_BYTES;
 
 /// Longest wait for an answer.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -92,7 +93,7 @@ pub async fn get_as<T: DeserializeOwned>(
     path: &str,
     query: &[(&str, &str)],
 ) -> Result<T, Error> {
-    let mut response = http
+    let response = http
         .get(format!("{api}/{path}"))
         .query(&[("token", TOKEN)])
         .query(query)
@@ -102,28 +103,17 @@ pub async fn get_as<T: DeserializeOwned>(
     if !response.status().is_success() {
         return Err(Error::Status(response.status().as_u16()));
     }
-    let body = read_limited(&mut response, MAX_JSON_BYTES).await?;
-    serde_json::from_slice(&body).map_err(|_| Error::Invalid)
+    Ok(nabhttp::json_limited(response).await?)
 }
 
-/// The whole body, at most `max` bytes (a length announced beyond is
-/// refused before reading), in a buffer of the length announced.
-async fn read_limited(response: &mut reqwest::Response, max: usize) -> Result<Vec<u8>, Error> {
-    let announced = match response.content_length() {
-        Some(length) => usize::try_from(length)
-            .ok()
-            .filter(|length| *length <= max)
-            .ok_or(Error::TooLarge)?,
-        None => 0,
-    };
-    let mut body = Vec::with_capacity(announced);
-    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Interrupted)? {
-        if body.len() + chunk.len() > max {
-            return Err(Error::TooLarge);
+impl From<nabhttp::BodyError> for Error {
+    fn from(error: nabhttp::BodyError) -> Self {
+        match error {
+            nabhttp::BodyError::TooLarge => Error::TooLarge,
+            nabhttp::BodyError::Interrupted => Error::Interrupted,
+            nabhttp::BodyError::Invalid => Error::Invalid,
         }
-        body.extend_from_slice(&chunk);
     }
-    Ok(body)
 }
 
 /// The places Météo-France finds for `search`, in its order (the closest
@@ -338,33 +328,15 @@ mod tests {
         }
     }
 
-    /// Too large, whether announced or not (chunked).
+    /// Too large: refused (the limit itself is tested in nabhttp).
     #[tokio::test]
     async fn large_answers_are_refused() -> anyhow::Result<()> {
-        let http = reqwest::Client::new();
         let big = vec![b' '; MAX_JSON_BYTES + 1];
         let (api, _) = serve(ok(&big)).await?;
         assert_eq!(
-            get(&http, &api, "forecast", &[]).await,
+            get(&reqwest::Client::new(), &api, "forecast", &[]).await,
             Err(Error::TooLarge)
         );
-        let mut chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
-        for part in big.chunks(16 * 1024) {
-            chunked.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
-            chunked.extend_from_slice(part);
-            chunked.extend_from_slice(b"\r\n");
-        }
-        chunked.extend_from_slice(b"0\r\n\r\n");
-        let (api, _) = serve(chunked).await?;
-        assert_eq!(
-            get(&http, &api, "forecast", &[]).await,
-            Err(Error::TooLarge)
-        );
-        // Just under the limit: read.
-        let mut fits = vec![b' '; MAX_JSON_BYTES - 2];
-        fits.extend_from_slice(b"[]");
-        let (api, _) = serve(ok(&fits)).await?;
-        assert_eq!(get(&http, &api, "places", &[]).await, Ok(json!([])));
         Ok(())
     }
 }

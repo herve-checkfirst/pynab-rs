@@ -13,8 +13,9 @@ use nostr::nips::nip44;
 use nostr::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Ephemeral (relays forward it, never store it): the wink, the only
-/// message that is not a state.
+/// Ephemeral (relays forward it, never store it): the wink, and since 1.15
+/// the gifts of a family (« je pense à toi », a choreography), the only
+/// messages that are not a state. A rabbit away, or asleep, misses them.
 pub const KIND_SIGNAL: u16 = 20934;
 /// Replaceable (relays keep the last one of each author): the state of a
 /// member, its ears and the members it knows, published at each change
@@ -38,6 +39,16 @@ pub const MAX_EAR: u8 = 16;
 /// envelope of a family holds at most [`MAX_MEMBERS`] of them.
 pub const MAX_CIPHERTEXT: usize = 8 * 1024;
 const MAX_ENVELOPE: usize = MAX_MEMBERS * (MAX_CIPHERTEXT + 80);
+/// The longest clear content of a signal sent (a choreography): once
+/// padded and encrypted (NIP-44), it stays under [`MAX_CIPHERTEXT`], the
+/// most a rabbit opens (test `largest_gift_opened`).
+pub const MAX_SIGNAL: usize = 5000;
+/// The longest choreography given to a member (1.15): a gift dances one
+/// minute at most, the time its command lives for nabd.
+pub const GIFT_MAX_MS: u64 = 60 * 1000;
+/// A rabbit plays one gift (« Je pense à toi » or a choreography) of each
+/// member this often at most (s); the wink is free, as in 1.14.
+pub const GIFT_EVERY_SECS: u64 = 60;
 /// Departures kept in the members (so that a late message of the one who
 /// left does not bring them back), then forgotten.
 pub const TOMBSTONE_SECS: u64 = 30 * 24 * 3600;
@@ -241,13 +252,35 @@ impl Members {
     }
 }
 
-/// A live message between the members (kind [`KIND_SIGNAL`]): only the
-/// wink; the ears and the members travel in the state.
+/// A live message between the members (kind [`KIND_SIGNAL`]); the ears and
+/// the members travel in the state. A rabbit before 1.15 knows the wink
+/// only: it opens a gift, cannot read it, and drops it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Signal {
-    /// The head was pressed.
+    /// The head was pressed (to every other member).
     Wink,
+    /// « Je pense à toi » (1.15): a little animation and a sound.
+    Thinking,
+    /// A choreography of the sender, to play (1.15).
+    Dance { choreography: nabchor::Choreography },
+}
+
+impl Signal {
+    /// Its clear content, if it is not longer than [`MAX_SIGNAL`] (a
+    /// choreography of hundreds of steps is not sent), nor a dance longer
+    /// than [`GIFT_MAX_MS`] (refused by the rabbits of 1.15).
+    pub fn clear(&self) -> Option<String> {
+        if self.too_long() {
+            return None;
+        }
+        to_json(self).ok().filter(|clear| clear.len() <= MAX_SIGNAL)
+    }
+
+    /// A dance longer than [`GIFT_MAX_MS`].
+    pub fn too_long(&self) -> bool {
+        matches!(self, Signal::Dance { choreography } if choreography.duration_ms() > GIFT_MAX_MS)
+    }
 }
 
 /// The state of a member (kind [`KIND_STATE`]), published again at each
@@ -415,6 +448,42 @@ mod tests {
             message.len()
         );
         Ok(())
+    }
+
+    /// The longest signal sent ([`MAX_SIGNAL`], of characters that take
+    /// the most of the padding) is opened by every member: its ciphertext
+    /// stays under [`MAX_CIPHERTEXT`].
+    #[test]
+    fn largest_gift_opened() -> anyhow::Result<()> {
+        let (alice, bob) = (Keys::generate(), Keys::generate());
+        let clear = "é".repeat(MAX_SIGNAL / 2);
+        assert_eq!(clear.len(), MAX_SIGNAL);
+        let (content, tags) = seal(&alice, &[bob.public_key()], &clear)?;
+        let sent = EventBuilder::new(kind(KIND_SIGNAL), content)
+            .tags(tags)
+            .finalize(&alice)?;
+        assert!(worth_reading(&sent));
+        assert_eq!(open(&bob, &sent).as_deref(), Some(clear.as_str()));
+        Ok(())
+    }
+
+    #[test]
+    fn gifts_on_the_wire() {
+        assert_eq!(
+            to_json(Signal::Thinking).unwrap_or_default(),
+            r#"{"v":1,"type":"thinking"}"#
+        );
+        let dance =
+            r#"{"v":1,"type":"dance","choreography":{"tempo_ms":100,"steps":[{"ticks":3}]}}"#;
+        let read = from_json::<Signal>(dance);
+        assert!(
+            matches!(read, Some(Signal::Dance { ref choreography }) if choreography.steps.len() == 1)
+        );
+        // A choreography that is not one: refused.
+        assert_eq!(
+            from_json::<Signal>(r#"{"v":1,"type":"dance","choreography":{"steps":[]}}"#),
+            None
+        );
     }
 
     #[test]

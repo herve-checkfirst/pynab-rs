@@ -15,8 +15,9 @@
 //! subscribes, says `online`, sends the discovery and the state.
 //!
 //! nabz listens to `B/+/set` only; every command is one of a closed list
-//! (`topics::Command`), checked before anything reaches nabd: no payload is
-//! ever relayed as it is. See `topics` for the topics.
+//! (`crate::control`, shared with the HTTP address of the automations),
+//! checked before anything reaches nabd: no payload is ever relayed as it
+//! is. See `topics` for the topics.
 
 pub mod topics;
 
@@ -28,16 +29,15 @@ use rumqttc::{
     AsyncClient, Event as MqttEvent, EventLoop, LastWill, MqttOptions, Outgoing, Packet, QoS,
     Transport,
 };
-use serde_json::json;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::Instant;
 use tokio_postgres::Client;
 
 use crate::choreographies::Library;
-use crate::messages::{SAY_QUEUE, Speaker};
-use crate::nabd::{Event, Nabd};
+use crate::control::{Command, Control};
+use crate::nabd::Event;
 use crate::services::wait_or_reload;
-use topics::{Command, MAX_BASE_TOPIC, MAX_DISCOVERY_PREFIX, Publication, Side, Topics};
+use topics::{MAX_BASE_TOPIC, MAX_DISCOVERY_PREFIX, Publication, Topics};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(30);
 /// Waits between two connection attempts: doubled from the first to the
@@ -55,7 +55,6 @@ const REQUESTS: usize = 32;
 const SELECTS_EVERY: Duration = Duration::from_secs(300);
 /// At a clean disconnection: `offline` and DISCONNECT sent within this.
 const CLOSING: Duration = Duration::from_secs(3);
-const EXPIRATION_MINUTES: i64 = 10;
 
 /// The card MQTT.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -106,16 +105,17 @@ async fn settings(db: &Client) -> Result<Settings> {
 /// Who the rabbit is on MQTT, derived from /etc/machine-id (never published
 /// as it is) or, without it, from the host name.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Identity {
+pub struct Identity {
     /// `nabz_<12 hex>`: the client id and the device of Home Assistant.
     device_id: String,
-    host: String,
-    /// The secret the tag identifiers are derived from.
-    tag_salt: String,
+    pub host: String,
+    /// The secret the tag identifiers are derived from (the webhook of the
+    /// automations sends the same identifiers).
+    pub tag_salt: String,
 }
 
 impl Identity {
-    fn read() -> Identity {
+    pub fn read() -> Identity {
         let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
         let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
         Identity::of(machine.trim(), host.trim())
@@ -294,14 +294,9 @@ async fn drive(mut eventloop: EventLoop, session: mpsc::Sender<Message>) {
 }
 
 /// Runs until nabz stops: connected while the card says so.
-pub async fn run(
-    db: Arc<Client>,
-    nabd: Arc<Nabd>,
-    nabd_state: watch::Receiver<Option<String>>,
-    speaker: Speaker,
-    mut reload: watch::Receiver<()>,
-) -> Result<()> {
+pub async fn run(control: Control, mut reload: watch::Receiver<()>) -> Result<()> {
     let identity = Identity::read();
+    let db = Arc::clone(&control.db);
     loop {
         let settings = match settings(&db).await {
             Ok(settings) => settings,
@@ -329,13 +324,10 @@ pub async fn run(
         let (messages_sender, messages) = mpsc::channel(REQUESTS);
         let connection = tokio::spawn(drive(eventloop, messages_sender));
         let session = Session {
-            db: Arc::clone(&db),
-            nabd: Arc::clone(&nabd),
-            nabd_state: nabd_state.clone(),
+            control: control.clone(),
             topics,
             settings: settings.clone(),
             name: identity.host.clone(),
-            speaker: speaker.clone(),
         };
         // The session handles the reloads itself, between two messages: a
         // command is never cut in the middle.
@@ -349,15 +341,12 @@ pub async fn run(
 }
 
 struct Session {
-    db: Arc<Client>,
-    nabd: Arc<Nabd>,
-    nabd_state: watch::Receiver<Option<String>>,
+    /// The rabbit, its database and the texts to say.
+    control: Control,
     topics: Topics,
     settings: Settings,
     /// Name of the device in Home Assistant (the host name).
     name: String,
-    /// The texts to say, one after the other.
-    speaker: Speaker,
 }
 
 impl Session {
@@ -369,7 +358,7 @@ impl Session {
         mut messages: mpsc::Receiver<Message>,
         reload: &mut watch::Receiver<()>,
     ) -> Result<()> {
-        let mut events = self.nabd.events();
+        let mut events = self.control.nabd.events();
         let mut online = false;
         let mut choreographies: Vec<String> = Vec::new();
         let mut podcasts: Vec<String> = Vec::new();
@@ -408,7 +397,7 @@ impl Session {
                     changed?;
                     // Another card saved: the same settings keep the
                     // connection.
-                    match settings(&self.db).await {
+                    match settings(&self.control.db).await {
                         Ok(new) if new == self.settings => {}
                         _ => return Ok(()),
                     }
@@ -418,7 +407,7 @@ impl Session {
                         Library::default().saved().await.into_iter().map(|(name, _)| name).collect();
                     // The feeds unreadable for a while: the select stays
                     // as it was rather than disappear.
-                    let episodes: Vec<String> = match crate::actions::podcasts(&self.db).await {
+                    let episodes: Vec<String> = match crate::actions::podcasts(&self.control.db).await {
                         Ok(feeds) => feeds.into_iter().map(|(_, name)| name).collect(),
                         Err(_) => podcasts.clone(),
                     };
@@ -492,7 +481,7 @@ impl Session {
             tracing::warn!(%error, "MQTT: online");
         }
         self.discover(client, choreographies, podcasts);
-        let state = self.nabd_state.borrow().clone();
+        let state = self.control.state.borrow().clone();
         if let Some(state) = state {
             self.publish_all(client, &self.topics.publications(&Event::State(state)));
         }
@@ -519,74 +508,20 @@ impl Session {
         );
     }
 
+    /// Does the command (crate::control, the same as for the HTTP address
+    /// of the automations); the position of an ear asked is its new state
+    /// (nabd tells only the ears moved by hand).
     async fn perform(&self, client: &AsyncClient, command: Command) {
-        tracing::info!(?command, "MQTT command");
-        let expiration = crate::services::expires_in(EXPIRATION_MINUTES);
-        let library = Library::default();
-        let packet = match command {
-            Command::Sleep(asleep) => {
-                crate::actions::override_schedule(&self.db, asleep).await;
-                Some(crate::actions::sleep_packet(asleep))
-            }
-            Command::Ear(side, position) => {
-                // nabd moves the ears in the idle state only, and tells only
-                // the ears moved by hand: the position asked is the new
-                // state, if the rabbit is idle.
-                let idle = self.nabd_state.borrow().as_deref() == Some("idle");
-                if idle {
-                    self.publish_all(client, &[self.topics.ear_state(side, position)]);
-                    Some(match side {
-                        Side::Left => json!({"type": "ears", "left": position}),
-                        Side::Right => json!({"type": "ears", "right": position}),
-                    })
-                } else {
-                    tracing::warn!("MQTT: the ears move only when the rabbit is idle");
-                    None
-                }
-            }
-            Command::Choreography(name) => {
-                let packet = crate::actions::dance(&library, &name, &expiration).await;
-                if packet.is_none() {
-                    tracing::warn!(name, "MQTT: no saved choreography of this name");
-                }
-                packet
-            }
-            Command::Taichi => Some(crate::actions::taichi(&library, &expiration).await),
-            Command::Mood => Some(crate::actions::mood(&library, &expiration).await),
-            Command::Weather => {
-                if let Err(refusal) = crate::actions::say_weather(&self.db, &self.nabd).await {
-                    tracing::warn!(?refusal, "MQTT: weather");
-                }
-                None
-            }
-            Command::Reboot if self.settings.allow_reboot => {
-                Some(crate::actions::shutdown_packet("reboot"))
-            }
-            Command::Reboot => {
-                tracing::warn!("MQTT: reboot not allowed by the MQTT row");
-                None
-            }
-            Command::Podcast(name) => crate::actions::podcast_named(&self.db, &name, &expiration)
-                .await
-                .inspect_err(|refusal| tracing::warn!(?refusal, name, "MQTT: podcast"))
-                .ok(),
-            Command::Say(text) => {
-                self.say(text);
-                None
-            }
+        let ear = match command {
+            Command::Ear(side, position) => Some((side, position)),
+            _ => None,
         };
-        if let Some(packet) = packet
-            && let Err(error) = self.nabd.send(&packet).await
-        {
-            tracing::error!(%error, "MQTT: sending to nabd");
-        }
-    }
-
-    /// Says a text with the voice of the message server (the rabbit must be
-    /// enrolled), after the texts waiting; beyond them, not said.
-    fn say(&self, text: String) {
-        if self.speaker.say(text).is_err() {
-            tracing::warn!("MQTT: {SAY_QUEUE} texts already wait to be said, this one is not");
+        let done = self
+            .control
+            .perform("MQTT", command, self.settings.allow_reboot)
+            .await;
+        if let (Ok(()), Some((side, position))) = (done, ear) {
+            self.publish_all(client, &[self.topics.ear_state(side, position)]);
         }
     }
 }

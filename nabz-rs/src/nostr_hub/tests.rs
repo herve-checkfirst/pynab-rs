@@ -387,7 +387,7 @@ async fn relays_asked_are_shared_and_bounded() -> Result<()> {
     let running: Vec<RelayUrl> = lock(&hub.0.links)
         .running
         .iter()
-        .map(|(url, _)| url.clone())
+        .map(|link| link.url.clone())
         .collect();
     assert_eq!(running.len(), MAX_RELAYS);
     warren.set_relays(Vec::new());
@@ -400,7 +400,7 @@ fn running(hub: &Hub) -> Vec<RelayUrl> {
     lock(&hub.0.links)
         .running
         .iter()
-        .map(|(url, _)| url.clone())
+        .map(|link| link.url.clone())
         .collect()
 }
 

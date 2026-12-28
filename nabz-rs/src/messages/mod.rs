@@ -4,9 +4,10 @@
 //! downloads the ready messages, says them and confirms the delivery. The
 //! card (nabweb-rs): "Check now" or a new interval reset `next_poll` and
 //! send SIGUSR1 to nabz (systemctl kill). A server with a [`doorbell`]
-//! rings the rabbit as soon as a message is ready: it polls at once. The
-//! texts said on demand (MQTT, the people, the weather of elsewhere) wait
-//! their turn in the [`Speaker`].
+//! rings the rabbit as soon as a message is ready: it polls at once, and
+//! the regular poll, a fallback then, is spaced out ([`next_interval`]).
+//! The texts said on demand (MQTT, the people, the weather of elsewhere)
+//! wait their turn in the [`Speaker`].
 
 mod doorbell;
 pub mod prepare;
@@ -93,6 +94,9 @@ pub async fn run(
     let mut doorbell = doorbell::Follower::default();
     let mut rings = doorbell::rings();
     let mut last_poll = None;
+    // The last poll failed: the message it found may have rung (its audio
+    // not there yet), the next regular poll says nothing of the doorbell.
+    let mut last_failed = false;
     loop {
         let settings = settings(&db).await?;
         doorbell.follow(&hub, &http, &settings.enrolment);
@@ -101,6 +105,8 @@ pub async fn run(
             wait_or_reload(&mut reload, None).await?;
             continue;
         };
+        // Woken by the doorbell, not by the time of a regular poll.
+        let mut rung = false;
         if due > now {
             let wait = crate::services::time_until(due, now);
             tokio::select! {
@@ -108,16 +114,28 @@ pub async fn run(
                     reloaded?;
                     continue;
                 }
-                () = doorbell::rung(&mut rings, last_poll) => {}
+                () = doorbell::rung(&mut rings, last_poll) => rung = true,
             }
         }
         // This poll answers the rings heard so far.
         rings.mark_unchanged();
         last_poll = Some(tokio::time::Instant::now());
-        let error = poll(&db, &nabd, &http, &settings.enrolment).await;
-        if let Some(error) = &error {
+        let polled = poll(
+            &db,
+            &nabd,
+            &http,
+            &settings.enrolment,
+            &data_path(RECEIVED_DIR),
+        )
+        .await;
+        if let Err(error) = &polled {
             tracing::warn!(%error, "message server");
         }
+        if !rung && !last_failed && polled.as_ref().is_ok_and(|delivered| *delivered > 0) {
+            doorbell.missed(&hub);
+        }
+        last_failed = polled.is_err();
+        let interval = next_interval(settings.interval, doorbell.trusted(&hub), polled.is_err());
         // Next poll one interval later, unless the card changed next_poll
         // meanwhile ("Check now"). Only these fields: the card may save the
         // others at any time.
@@ -127,9 +145,9 @@ pub async fn run(
              WHERE id = 1",
             &[
                 &now,
-                &error.unwrap_or_default(),
+                &polled.err().unwrap_or_default(),
                 &settings.next_poll,
-                &(Timestamp::now() + settings.interval),
+                &(Timestamp::now() + interval),
             ],
         )
         .await?;
@@ -140,20 +158,36 @@ pub async fn run(
     }
 }
 
-/// One poll; returns the error to show on the card, if any.
+/// The interval to the next regular poll: that of the card, spaced out to
+/// [`nabvoices::DOORBELL_POLL_MINUTES`] while the doorbell is `trusted`
+/// ([`doorbell::Follower::trusted`]), unless this poll `failed` (a message
+/// whose audio is not there yet, a server away: tried again soon).
+fn next_interval(card: SignedDuration, trusted: bool, failed: bool) -> SignedDuration {
+    if trusted && !failed {
+        card.max(SignedDuration::from_mins(i64::from(
+            nabvoices::DOORBELL_POLL_MINUTES,
+        )))
+    } else {
+        card
+    }
+}
+
+/// One poll, the messages downloaded into `folder` ([`RECEIVED_DIR`]);
+/// returns how many messages it said (not those said before, only
+/// acknowledged now), or the error to show on the card.
 async fn poll(
     db: &Client,
     nabd: &Nabd,
     http: &reqwest::Client,
     enrolment: &Enrolment,
-) -> Option<String> {
-    let result: Result<(), String> = async {
+    folder: &Path,
+) -> Result<usize, String> {
+    let result: Result<usize, String> = async {
         let mut messages = voice::fetch_messages(http, enrolment)
             .await
             .map_err(|error| error.to_string())?;
         messages.truncate(MAX_MESSAGES_PER_POLL);
-        let folder = data_path(RECEIVED_DIR);
-        tokio::fs::create_dir_all(&folder)
+        tokio::fs::create_dir_all(folder)
             .await
             .map_err(|error| error.to_string())?;
         for message in &messages {
@@ -162,6 +196,7 @@ async fn poll(
                 .await
                 .map_err(|error| error.to_string())?;
         }
+        let mut said_now = 0;
         for message in &messages {
             // Already said but not acknowledged (server unreachable last
             // time): acknowledge only, never say a message twice.
@@ -189,16 +224,17 @@ async fn poll(
                 )
                 .await
                 .map_err(|error| error.to_string())?;
+                said_now += 1;
             }
             voice::acknowledge(http, enrolment, message.id)
                 .await
                 .map_err(|error| error.to_string())?;
             tracing::info!(id = message.id, "message delivered");
         }
-        Ok(())
+        Ok(said_now)
     }
     .await;
-    result.err().map(|error| error.chars().take(300).collect())
+    result.map_err(|error| error.chars().take(300).collect())
 }
 
 /// The resource of `<file>.mp3` of [`RECEIVED_DIR`], for nabd.
@@ -419,21 +455,19 @@ pub fn remove_old_files(folder: &Path, now: SystemTime) {
 mod tests {
     use super::*;
 
-    /// Serves these JSON bodies, one per connection, in order; returns the
-    /// URL and the count of requests served.
-    async fn serve_states(
-        bodies: Vec<&'static str>,
-    ) -> Result<(String, Arc<std::sync::atomic::AtomicUsize>)> {
+    /// A fake message server: answers each request with `answer` (given
+    /// its first line, `GET /api/v1/messages HTTP/1.1`); returns its URL and
+    /// the first lines of the requests served.
+    async fn serve(
+        answer: impl Fn(&str) -> Vec<u8> + Send + 'static,
+    ) -> Result<(String, Arc<std::sync::Mutex<Vec<String>>>)> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}", listener.local_addr()?);
-        let served = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = Arc::clone(&served);
+        let served = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let lines = Arc::clone(&served);
         tokio::spawn(async move {
-            for body in bodies.iter().cycle() {
-                let Ok((mut socket, _)) = listener.accept().await else {
-                    return;
-                };
+            while let Ok((mut socket, _)) = listener.accept().await {
                 let mut request = Vec::new();
                 let mut byte = [0; 1];
                 while !request.ends_with(b"\r\n\r\n") {
@@ -442,16 +476,49 @@ mod tests {
                         _ => break,
                     }
                 }
-                let answer = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(answer.as_bytes()).await;
+                let head = String::from_utf8_lossy(&request).into_owned();
+                // The body (an acknowledgement: `{}`), read before closing.
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())?
+                    })
+                    .unwrap_or(0);
+                let mut body = vec![0; length.min(1024)];
+                let _ = socket.read_exact(&mut body).await;
+                let line = head.lines().next().unwrap_or_default().to_owned();
+                let _ = socket.write_all(&answer(&line)).await;
                 let _ = socket.shutdown().await;
-                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut lines) = lines.lock() {
+                    lines.push(line);
+                }
             }
         });
         Ok((url, served))
+    }
+
+    /// An answer 200 with this JSON body.
+    fn json_answer(body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    /// Serves these JSON bodies, one per request, in order and again;
+    /// returns the URL and the requests served.
+    async fn serve_states(
+        bodies: Vec<&'static str>,
+    ) -> Result<(String, Arc<std::sync::Mutex<Vec<String>>>)> {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        serve(move |_| {
+            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            json_answer(bodies[index % bodies.len()])
+        })
+        .await
     }
 
     fn enrolment(url: &str) -> Enrolment {
@@ -539,7 +606,7 @@ mod tests {
         assert_eq!(result, Synthesized::TooLong);
         assert!(start.elapsed() >= Duration::from_secs(1));
         // Read at the start and at the end of the wait.
-        assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(served.lock().map(|lines| lines.len()).unwrap_or(0), 2);
         Ok(())
     }
 
@@ -606,5 +673,99 @@ mod tests {
             .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
             .unwrap_or_default();
         assert_eq!(left, vec![std::ffi::OsString::from(".gitkeep")]);
+    }
+
+    /// The regular poll, spaced out while the doorbell is trusted (never
+    /// more often than the card says), as set otherwise or after a failed
+    /// poll (tried again soon).
+    #[test]
+    fn regular_poll_spaced_out_with_the_doorbell() {
+        let spaced = SignedDuration::from_mins(i64::from(nabvoices::DOORBELL_POLL_MINUTES));
+        let minute = SignedDuration::from_mins(1);
+        let day = SignedDuration::from_hours(24);
+        assert_eq!(next_interval(minute, true, false), spaced);
+        assert_eq!(next_interval(day, true, false), day);
+        assert_eq!(next_interval(minute, false, false), minute);
+        assert_eq!(next_interval(minute, true, true), minute);
+    }
+
+    /// The message 5 of the fake server, from Pom.
+    const MESSAGE_5: &str = r#"{"messages": [{"id": 5, "texte": "Coucou", "de": "Pom"}]}"#;
+    const AUDIO: &[u8] = b"ID3 un message";
+
+    /// The polls a ring causes, against a fake server and a fake nabd: a
+    /// ring with no message says nothing; a message whose audio is not
+    /// there yet is not said (an error, tried again); then it is said once
+    /// (breaths, expiration a day later: a rabbit asleep says it at its
+    /// waking, as before), and a second ring for the same message (or the
+    /// server listing it again, its acknowledgement lost) says nothing more.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn polls_of_the_doorbell_postgres() -> Result<()> {
+        use crate::scheduled::tests::{fake_nabd, packets};
+        use std::sync::atomic::{AtomicU8, Ordering};
+        let db = crate::testdb::scratch_database("nabz_messages_sonnette").await?;
+        let (nabd, mut fake) = fake_nabd().await?;
+        // 0: no message; 1: message 5 listed, its audio not there; 2: there.
+        let stage = Arc::new(AtomicU8::new(0));
+        let at = Arc::clone(&stage);
+        let (url, served) = serve(move |line| match (at.load(Ordering::Relaxed), line) {
+            (0, line) if line.starts_with("GET /api/v1/messages ") => {
+                json_answer(r#"{"messages": []}"#)
+            }
+            (_, line) if line.starts_with("GET /api/v1/messages ") => json_answer(MESSAGE_5),
+            (2, line) if line.starts_with("GET /api/v1/messages/5/audio ") => {
+                let mut answer =
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", AUDIO.len())
+                        .into_bytes();
+                answer.extend_from_slice(AUDIO);
+                answer
+            }
+            (_, line) if line.starts_with("POST /api/v1/messages/5/remis ") => json_answer("{}"),
+            _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        })
+        .await?;
+        let (http, enrolment) = (voice::http_client()?, enrolment(&url));
+        let folder = tempfile::tempdir()?;
+        let poll = || poll(&db, &nabd, &http, &enrolment, folder.path());
+        let quiet = Duration::from_millis(300);
+
+        assert_eq!(poll().await, Ok(0));
+        assert!(packets(&mut fake, quiet).await.is_empty());
+
+        stage.store(1, Ordering::Relaxed);
+        assert!(poll().await.is_err());
+        assert!(packets(&mut fake, quiet).await.is_empty());
+        let none: Option<tokio_postgres::Row> = db
+            .query_opt("SELECT 1 FROM nabmessagesd_received", &[])
+            .await?;
+        assert!(none.is_none());
+
+        stage.store(2, Ordering::Relaxed);
+        let before = Timestamp::now();
+        assert_eq!(poll().await, Ok(1));
+        let said = packets(&mut fake, quiet).await;
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(
+            said[0]["body"][0]["audio"],
+            json!(["nabmessagesd/received/5.mp3"])
+        );
+        let expiration: Timestamp = said[0]["expiration"].as_str().unwrap_or_default().parse()?;
+        assert!(expiration >= before + MESSAGE_EXPIRATION - SignedDuration::from_secs(1));
+        assert_eq!(std::fs::read(folder.path().join("5.mp3"))?, AUDIO);
+
+        assert_eq!(poll().await, Ok(0));
+        assert!(packets(&mut fake, quiet).await.is_empty());
+        let acknowledged = served
+            .lock()
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter(|line| line.starts_with("POST /api/v1/messages/5/remis "))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(acknowledged, 2);
+        Ok(())
     }
 }

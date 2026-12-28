@@ -19,7 +19,7 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les vingt et un services (onze de pynab, dix ajoutés)
+- **Plus de Python sur le lapin.** Les vingt-trois services (onze de pynab, douze ajoutés)
   tournent dans un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web
   est `nabweb-rs`.
 - **Une interface web ouverte, comme avec pynab**, que l'on peut protéger par un mot de passe
@@ -49,6 +49,7 @@ mémoire totale moins mémoire disponible).
 | Tags NFC | Les applications des tags, dont « Éteindre le lapin », et les tags non inscriptibles que le lapin retient par leur identifiant. | [Tags NFC](tags-nfc.md) |
 | Livres interactifs | Un livre laissé en cours reprend au début du chapitre où on l'a laissé. | [Tags NFC](tags-nfc.md#les-livres-interactifs) |
 | MQTT et Home Assistant | Le lapin sur un broker MQTT : Home Assistant le découvre, montre son état, son bouton et ses tags, et le pilote. | [MQTT](mqtt.md) |
+| Automatisations | n8n, Node-RED, Home Assistant sans MQTT, Make… : le lapin envoie ses événements, signés, à un webhook, et obéit aux mêmes commandes que MQTT par une adresse protégée par un jeton. | [Automatisations](automatisations.md) |
 | Chorégraphies | Composer dans l'interface web une danse des LED et des oreilles, l'enregistrer, et la faire jouer aux services, à un tag NFC, par Telegram ou par Home Assistant (MQTT). | [Chorégraphies](choregraphies.md) |
 | Telegram | Piloter le lapin depuis Telegram : état de santé, messages, coucher, réveil, tai chi, redémarrage… | [Telegram](telegram.md) |
 | Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
@@ -60,6 +61,7 @@ mémoire totale moins mémoire disponible).
 | Quel est ce morceau ? | Expérimental : à la demande, le lapin écoute 10 secondes et dit le titre et l'artiste du morceau qui passe (reconnu par Shazam, qui ne reçoit qu'une empreinte du son) ; un historique dans l'interface. | [Quel est ce morceau ?](morceau.md) |
 | Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |
 | Accueil au retour à la maison | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil au retour à la maison](accueil.md) |
+| Enceinte Bluetooth | Un téléphone appairé joue sa musique par le lapin ; les alertes et le réveil attendent la fin, l'heure du coucher l'arrête. Éteinte par défaut. | [Enceinte Bluetooth](enceinte-bluetooth.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
 | Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Flasher l'image de nabz sur une carte SD, installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
@@ -74,11 +76,11 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les vingt et un services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les vingt-trois services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |
-| `nabz-bt` | La présence des téléphones par Bluetooth ([Accueil au retour à la maison](accueil.md)), démarré à la demande, seul à toucher la puce. |
+| `nabz-bt` | La présence des téléphones par Bluetooth ([Accueil au retour à la maison](accueil.md)), démarré à la demande, seul à parler à la puce par HCI ; il cache aussi le lapin après l'appairage d'un téléphone ([Enceinte Bluetooth](enceinte-bluetooth.md)). |
 | `nabz-upgrade` | La mise à jour depuis les versions publiées. |
 | `nabzctl` | L'[administration en ligne de commande](nabzctl.md), sauvegarde et restauration comprises. |
 | `nabz-sudoku` | Le [Sudoku](sudoku.md), première [application tierce](applications-tierces.md), arrêté par défaut. |

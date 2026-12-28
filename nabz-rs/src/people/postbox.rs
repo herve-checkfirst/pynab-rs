@@ -25,6 +25,8 @@ pub const ANSWERS_PER_MINUTE: u32 = 10;
 pub struct Person {
     /// May reboot and shut down the rabbit (and read its health).
     pub admin: bool,
+    /// « Reçoit les alertes » (1.15): the rabbit writes her its alerts.
+    pub alerts: bool,
     /// How she last wrote (the answers are written the same way).
     pub format: Format,
 }
@@ -271,6 +273,7 @@ mod tests {
     fn person(admin: bool) -> Person {
         Person {
             admin,
+            alerts: false,
             format: Format::Nip17,
         }
     }

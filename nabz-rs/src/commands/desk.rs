@@ -16,10 +16,10 @@ use jiff::{SignedDuration, Timestamp};
 use nabvoices::{MAX_TEXT, Refusal, Tone};
 
 use super::when::{self, Read};
-use super::world::Said;
+use super::world::{ASLEEP, Said};
 use super::{
-    Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, PENDING_VALIDITY, Parsed, Power,
-    Recipient, Reply, World,
+    Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, Gift, NO_CHOREOGRAPHY, NO_FAMILY,
+    PENDING_VALIDITY, Parsed, Power, PowerDone, REMOTE_HELP_OFF, Recipient, Reply, UNNAMED, World,
 };
 use crate::actions;
 
@@ -307,11 +307,15 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
         admin: bool,
         action: &Action,
     ) -> Option<Reply> {
+        // An old list, the role taken away since; a forged button: nothing.
+        if action
+            .command()
+            .is_some_and(|command| !command.offered(self.channel, admin))
+        {
+            return None;
+        }
         Some(match action {
             Action::Command(command) => {
-                if !command.offered(self.channel, admin) {
-                    return None;
-                }
                 self.conversations.remove(person);
                 self.run(world, person, admin, *command, "").await
             }
@@ -322,6 +326,12 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Action::Podcast(feed) => podcast(world, *feed).await,
             Action::Radio(id) => radio(world, *id).await,
             Action::Unschedule(id) => self.unschedule(world, person, *id).await,
+            Action::Think(to) => gift(world, &Gift::Thinking, to.as_deref()).await,
+            Action::DanceFor(name) => dance_to(world, name).await,
+            Action::GiveDance(name, to) => {
+                gift(world, &Gift::Dance(name.clone()), to.as_deref()).await
+            }
+            Action::Restart(unit) => self.ask_power(world, person, Power::Restart(*unit)),
         })
     }
 
@@ -333,6 +343,9 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
         command: Command,
         argument: &str,
     ) -> Reply {
+        if command.needs_awake(argument) && world.asleep() {
+            return Reply::text(ASLEEP);
+        }
         match command {
             Command::Start | Command::Help => self.help(world, admin).await,
             Command::Health => Reply::text(world.health_text().await),
@@ -357,13 +370,11 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 ),
             },
             Command::Sleep => {
-                world.override_schedule(true).await;
-                world.send_nabd(actions::sleep_packet(true)).await;
+                world.sleep_now(true).await;
                 Reply::text("Le lapin va dormir. 😴")
             }
             Command::WakeUp => {
-                world.override_schedule(false).await;
-                world.send_nabd(actions::sleep_packet(false)).await;
+                world.sleep_now(false).await;
                 Reply::text("Le lapin se réveille. ☀️")
             }
             Command::Taichi => {
@@ -380,15 +391,38 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Command::Dance => {
                 let saved = world.choreographies().saved().await;
                 if saved.is_empty() {
-                    return Reply::text(
-                        "Aucune chorégraphie enregistrée : compose-en dans la page \
-                         Chorégraphies de l'interface du lapin.",
-                    );
+                    return Reply::text(NO_CHOREOGRAPHY);
                 }
-                let choices = super::dance_choices(&saved);
+                let choices = super::dance_choices(&saved, Action::Dance);
                 match pick(&choices, argument) {
                     Some(Action::Dance(name)) => dance(world, &name).await,
                     _ => list(argument, "Quelle chorégraphie ?", choices),
+                }
+            }
+            Command::Think => match family(world).await {
+                Ok(family) => {
+                    let choices = super::member_choices(&family, Action::Think);
+                    match pick(&choices, argument) {
+                        Some(Action::Think(to)) => {
+                            gift(world, &Gift::Thinking, to.as_deref()).await
+                        }
+                        _ => list(argument, "À quel lapin ?", choices),
+                    }
+                }
+                Err(reply) => reply,
+            },
+            Command::GiveDance => {
+                if let Err(reply) = family(world).await {
+                    return reply;
+                }
+                let saved = world.choreographies().saved().await;
+                if saved.is_empty() {
+                    return Reply::text(NO_CHOREOGRAPHY);
+                }
+                let choices = super::dance_choices(&saved, Action::DanceFor);
+                match pick(&choices, argument) {
+                    Some(Action::DanceFor(name)) => dance_to(world, &name).await,
+                    _ => list(argument, "Quelle chorégraphie envoyer ?", choices),
                 }
             }
             Command::Podcast => match world.podcasts().await {
@@ -427,6 +461,18 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             },
             Command::Reboot => self.ask_power(world, person, Power::Reboot),
             Command::Shutdown => self.ask_power(world, person, Power::Shutdown),
+            Command::Upgrade if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
+            Command::Upgrade => self.ask_power(world, person, Power::Upgrade),
+            Command::Restart if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
+            Command::Restart => {
+                let choices = super::unit_choices();
+                match pick(&choices, argument) {
+                    Some(Action::Restart(unit)) => {
+                        self.ask_power(world, person, Power::Restart(unit))
+                    }
+                    _ => list(argument, "Quel service relancer ?", choices),
+                }
+            }
         }
     }
 
@@ -437,7 +483,8 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
         )
     }
 
-    /// Asks the person to confirm a reboot or a shut-down.
+    /// Asks the person to confirm a reboot, a shut-down, an upgrade or a
+    /// restart.
     fn ask_power<W: World>(&mut self, world: &W, person: &K, power: Power) -> Reply {
         self.conversations.insert(
             person.clone(),
@@ -446,10 +493,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 valid_until: world.now() + CONFIRM_VALIDITY,
             },
         );
-        Reply::with(
-            format!("Vraiment {} le lapin ?{}", power.verb(), power.warning()),
-            Choices::Confirm(power),
-        )
+        Reply::with(power.question(), Choices::Confirm(power))
     }
 
     /// A "yes" counts only for the question just asked of this person, not
@@ -463,7 +507,10 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
     ) -> Reply {
         let state = self.conversations.remove(person);
         let Some(power) = answer else {
-            return Reply::text("D'accord, je reste allumé.");
+            return Reply::text(match state {
+                Some(Conversation::Confirming { power, .. }) => power.declined(),
+                _ => Power::Reboot.declined(),
+            });
         };
         let confirmed = matches!(
             state,
@@ -473,11 +520,21 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
         if !confirmed || !power.command().offered(self.channel, admin) {
             return Reply::text("Demande expirée, recommence la commande.");
         }
-        tracing::info!(mode = power.nabd_mode(), "power asked");
-        world
-            .send_nabd(actions::shutdown_packet(power.nabd_mode()))
-            .await;
-        Reply::text(power.answer())
+        match power.done() {
+            PowerDone::Nabd(mode) => {
+                tracing::info!(mode, "power asked");
+                world.send_nabd(actions::shutdown_packet(mode)).await;
+                Reply::text(power.answer())
+            }
+            // The remote help, checked again (the box may have been
+            // unticked since the question).
+            PowerDone::Remote(request) => {
+                match world.remote_help(request, &self.asked_by(person)).await {
+                    Ok(()) => Reply::text(power.answer()),
+                    Err(why) => Reply::text(why),
+                }
+            }
+        }
     }
 
     /// A text of a person that is no command (Nostr): a wink, then the
@@ -765,11 +822,67 @@ fn list(argument: &str, question: &str, choices: Vec<Vec<Choice>>) -> Reply {
     Reply::with(text, Choices::List(choices))
 }
 
+/// The other rabbits of the family; Err: the answer (none yet, or not
+/// readable).
+async fn family<W: World>(world: &mut W) -> Result<Vec<(String, String)>, Reply> {
+    match world.family().await {
+        Ok(family) if family.is_empty() => Err(Reply::text(NO_FAMILY)),
+        Ok(family) => Ok(family),
+        Err(why) => Err(Reply::text(why)),
+    }
+}
+
+/// The choreography `name` is chosen: to which rabbit of the family?
+async fn dance_to<W: World>(world: &mut W, name: &str) -> Reply {
+    match family(world).await {
+        Ok(family) => Reply::with(
+            "Quel lapin la danse ?",
+            Choices::List(super::member_choices(&family, |to| {
+                Action::GiveDance(name.to_owned(), to)
+            })),
+        ),
+        Err(reply) => reply,
+    }
+}
+
+/// Sends `gift` to the member `to` (her key; None: every other member).
+async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
+    let family = match family(world).await {
+        Ok(family) => family,
+        Err(reply) => return reply,
+    };
+    let whom = match to {
+        None => "toute la famille".to_owned(),
+        Some(key) => match family.iter().find(|(member, _)| member == key) {
+            Some((_, name)) if name.is_empty() => UNNAMED.to_owned(),
+            Some((_, name)) => name.clone(),
+            None => return Reply::text("Ce lapin n'est plus dans la famille."),
+        },
+    };
+    Reply::text(match world.give(gift, to).await {
+        Ok(()) => match gift {
+            Gift::Thinking => format!(
+                "💗 C'est envoyé à {whom}. Un lapin qui dort, pas connecté ou pas encore en 1.15 \
+                 ne le verra pas."
+            ),
+            Gift::Dance(_) => format!(
+                "💃 C'est envoyé à {whom}. Un lapin qui dort, pas connecté ou pas encore en 1.15 \
+                 ne la dansera pas."
+            ),
+        },
+        Err(why) => why,
+    })
+}
+
 /// Too many texts wait to be said (the queue of the voice is full).
 const BUSY: &str = "Le lapin en dit déjà d'autres : réessaie dans un moment.";
 
-/// Plays a saved choreography.
+/// Plays a saved choreography; refused asleep (a button shown before the
+/// rabbit fell asleep), as [`podcast`] and [`radio`].
 async fn dance<W: World>(world: &mut W, name: &str) -> Reply {
+    if world.asleep() {
+        return Reply::text(ASLEEP);
+    }
     let expiration = expiration(world);
     let Some(packet) = actions::dance(world.choreographies(), name, &expiration).await else {
         return Reply::text("Cette chorégraphie n'existe plus.");
@@ -778,8 +891,11 @@ async fn dance<W: World>(world: &mut W, name: &str) -> Reply {
     Reply::text("En piste ! 💃")
 }
 
-/// Plays the latest episode of a podcast.
+/// Plays the latest episode of a podcast; refused asleep (a button).
 async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
+    if world.asleep() {
+        return Reply::text(ASLEEP);
+    }
     let expiration = expiration(world);
     match world.podcast(feed, &expiration).await {
         Ok(packet) => {
@@ -790,8 +906,11 @@ async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
     }
 }
 
-/// Plays a radio of the list.
+/// Plays a radio of the list; refused asleep (a button).
 async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
+    if world.asleep() {
+        return Reply::text(ASLEEP);
+    }
     let radios = match world.radios().await {
         Ok(radios) => radios,
         Err(why) => return Reply::text(why),

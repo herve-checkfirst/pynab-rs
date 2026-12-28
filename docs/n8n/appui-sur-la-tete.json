@@ -1,0 +1,167 @@
+{
+  "name": "Un double-clic sur la tête du lapin allume la lampe",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nabaztag",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "5e2a7b3f-8c2e-4d66-8b1f-000000000001",
+      "name": "Événement du lapin",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5e2a7b3f-8c2e-4d66-8b1f-0000000000ff"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.headers['x-nabz-timestamp'] + '.' + JSON.stringify($json.body) }}",
+        "dataPropertyName": "attendue",
+        "secret": "COLLEZ_ICI_LE_SECRET_DU_LAPIN",
+        "encoding": "hex"
+      },
+      "id": "5e2a7b3f-8c2e-4d66-8b1f-000000000002",
+      "name": "Signature attendue",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "9d0b5c1e-0000-4000-8000-000000000011",
+              "leftValue": "={{ 'sha256=' + $json.attendue }}",
+              "rightValue": "={{ $json.headers['x-nabz-signature'] }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "9d0b5c1e-0000-4000-8000-000000000012",
+              "leftValue": "={{ Math.abs(Date.now() / 1000 - Number($json.headers['x-nabz-timestamp'])) }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            },
+            {
+              "id": "9d0b5c1e-0000-4000-8000-000000000013",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "button",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "9d0b5c1e-0000-4000-8000-000000000014",
+              "leftValue": "={{ $json.body.value }}",
+              "rightValue": "double_click",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5e2a7b3f-8c2e-4d66-8b1f-000000000003",
+      "name": "Du lapin, double-clic ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://homeassistant.local:8123/api/services/light/toggle",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer COLLEZ_ICI_LE_JETON_DE_HOME_ASSISTANT"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"entity_id\": \"light.salon\"}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "5e2a7b3f-8c2e-4d66-8b1f-000000000004",
+      "name": "Allumer ou éteindre la lampe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Événement du lapin": {
+      "main": [
+        [
+          {
+            "node": "Signature attendue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature attendue": {
+      "main": [
+        [
+          {
+            "node": "Du lapin, double-clic ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Du lapin, double-clic ?": {
+      "main": [
+        [
+          {
+            "node": "Allumer ou éteindre la lampe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

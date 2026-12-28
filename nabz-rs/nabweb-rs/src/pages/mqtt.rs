@@ -91,8 +91,9 @@ async fn config(db: &Client) -> Result<Config, AppError> {
 }
 
 /// A broker on the local network (or the rabbit itself): its name ends in
-/// .local or .lan, has no dot, or is a private or loopback address.
-fn local_host(host: &str) -> bool {
+/// .local or .lan, has no dot, or is a private or loopback address (the
+/// webhook of the automations too).
+pub(crate) fn local_host(host: &str) -> bool {
     if let Ok(address) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
         return match address {
             std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),

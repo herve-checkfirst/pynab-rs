@@ -100,12 +100,9 @@ pub fn shutdown_obeyed(since_start: Duration) -> bool {
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
     let started = tokio::time::Instant::now();
     let mut events = nabd.events();
-    // No redirection: a webhook could send the request to nabz's own
-    // interface (http://127.0.0.1/…) or to the local network.
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+    // Never the rabbit itself (its own interface, http://127.0.0.1/…), by
+    // a name, an address or a redirection; the local network is allowed.
+    let http = crate::http::to_the_owner(Duration::from_secs(10))?;
     while let Some(event) = nabd::next_event(&mut events).await {
         let (app, uid, data) = match event {
             Event::Rfid { app, uid, data } => (app, uid, data),
@@ -171,6 +168,10 @@ pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>) -> Result<()> {
                     continue;
                 };
                 let host = url_host(&url);
+                if reqwest::Url::parse(&url).is_ok_and(|url| crate::http::is_rabbit_literal(&url)) {
+                    tracing::warn!(host, "webhook to the rabbit itself: not called");
+                    continue;
+                }
                 tracing::info!(host, "webhook");
                 match http.get(&url).send().await {
                     Ok(response) => {

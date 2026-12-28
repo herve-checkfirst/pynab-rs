@@ -1032,21 +1032,18 @@ mod tests {
 
     /// A fake nabz-upgrade, a VERSION and a log.
     fn tools(directory: &Path, verifier: &str) -> anyhow::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         let tool = directory.join("nabz-upgrade");
-        std::fs::write(&tool, format!("#!/bin/sh\n{verifier}\n"))?;
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))?;
+        crate::fake_tools::executable(&tool, &format!("#!/bin/sh\n{verifier}\n"))?;
         std::fs::write(directory.join("VERSION"), "0.1.0\n")?;
         std::fs::write(
             directory.join("upgrade.log"),
             "Mise à jour\nTéléchargement de la version 0.2.0 - 2/7\n",
         )?;
         let sudo = directory.join("fake-sudo");
-        std::fs::write(
+        crate::fake_tools::executable(
             &sudo,
             "#!/bin/sh\necho \"sudo: a password is required\" >&2\nexit 1\n",
         )?;
-        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755))?;
         Ok(())
     }
 

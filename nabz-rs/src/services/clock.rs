@@ -352,6 +352,7 @@ pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     state: watch::Receiver<Option<String>>,
+    bedtime: Arc<crate::speaker::Bedtime>,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let mut events = nabd.events();
@@ -370,6 +371,9 @@ pub async fn run(
     // "the rabbit just went idle".
     let mut ignore_next_idle = false;
     let mut last_idle: Option<SystemTime> = None;
+    // The music of a phone at night just ended (the Bluetooth speaker): a
+    // sleep decided now is silent, as the rabbit was before the music.
+    let mut after_night = false;
     loop {
         let settings = read_settings(&db).await?;
         let now = super::local_now();
@@ -384,10 +388,16 @@ pub async fn run(
             for action in actions {
                 match action {
                     Action::ClearOverride => set_override(&db, None).await?,
+                    // Awake for a phone at night (the Bluetooth speaker): the
+                    // clock decides again when the music ends (night_over).
+                    Action::Sleep if bedtime.night() => {}
                     Action::Sleep => {
+                        // The music of a phone stops (the Bluetooth speaker).
+                        bedtime.ring();
                         let idle_for = last_idle.and_then(|idle| idle.elapsed().ok());
                         // Not right after boot (idle for less than a second).
                         if settings.play_sounds
+                            && !after_night
                             && idle_for.is_some_and(|idle| idle > Duration::from_secs(1))
                         {
                             ignore_next_idle = true;
@@ -417,19 +427,25 @@ pub async fn run(
             tracing::warn!("clock not synchronized: no chime or sleep for now");
             warned = true;
         }
+        after_night = false;
         let wait = Duration::from_secs(u64::try_from(60 - now.second()).unwrap_or(60));
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             changed = reload.changed() => changed?,
+            () = bedtime.night_over() => after_night = true,
             event = nabd::next_event(&mut events) => match event {
                 None => return Ok(()),
                 Some(Event::State(state)) if state != "playing" => {
                     let asleep_now = state == "asleep";
-                    let (external, still_requested) = follow_external_change(
-                        last_reported,
-                        asleep_now,
-                        pending_request(requested, Instant::now()),
-                    );
+                    // Woken for a phone at night: asked by nabz, not by
+                    // someone else.
+                    let requested_now = if bedtime.night() {
+                        Some(asleep_now)
+                    } else {
+                        pending_request(requested, Instant::now())
+                    };
+                    let (external, still_requested) =
+                        follow_external_change(last_reported, asleep_now, requested_now);
                     if let Some(value) = external {
                         tracing::info!(asleep = value, "sleep or wakeup asked by another client: kept");
                         set_override(&db, Some(value)).await?;
@@ -697,6 +713,40 @@ mod tests {
     /// The override saved after an external sleep: no wakeup at the next
     /// minute, while the schedule says awake; at the scheduled bedtime, the
     /// override is cleared and the schedule rules again.
+    /// A phone played at night past the wake-up time (the Bluetooth
+    /// speaker): woken by nabz (night), not by someone else; at 7:00 the
+    /// rabbit is already awake, nothing; the music ends at 7:30: the speaker
+    /// sends no sleep, the clock decides again: awake, nothing either, and
+    /// no override written. At night, the clock puts it back to sleep.
+    #[test]
+    fn lever_pendant_la_musique_de_nuit() {
+        let s = settings((7, 0), (22, 0));
+        // 6:50, woken for the phone: asked (Bedtime::night).
+        assert_eq!(
+            follow_external_change(Some(true), false, Some(false)),
+            (None, None)
+        );
+        // Awake already: no wakeup (only the chime of the hour).
+        assert_eq!(
+            decide(&s, (7, 0), Weekday::Monday, Some(false), None),
+            [Action::Chime(7)]
+        );
+        assert_eq!(
+            decide(&s, (7, 30), Weekday::Monday, Some(false), None),
+            [Action::ResetLastChime]
+        );
+        // Nothing changes on the rabbit: nothing to take for another's.
+        assert_eq!(
+            follow_external_change(Some(false), false, None),
+            (None, None)
+        );
+        // The same music ended at 2:00: the clock's own sleep.
+        assert_eq!(
+            decide(&s, (2, 0), Weekday::Tuesday, Some(false), None),
+            [Action::Sleep]
+        );
+    }
+
     #[test]
     fn external_sleep_overrides_schedule() {
         let mut s = settings((7, 0), (22, 0));

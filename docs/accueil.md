@@ -115,6 +115,10 @@ Le script, que l'on peut relancer sans risque (il ne refait que ce qui manque) :
 Après le redémarrage, `hciconfig hci0` montre la puce. Elle n'est allumée (`UP RUNNING`) qu'à la
 première demande du lapin, jamais visible (`ISCAN`) ni joignable (`PSCAN`).
 
+**Avec l'[enceinte Bluetooth](enceinte-bluetooth.md) allumée**, `bluetoothd` tourne : le lapin
+reste joignable (`PSCAN`) des téléphones appairés, et `nabz-bt` ne touche plus au balayage avant
+ses demandes. Il reste invisible (`ISCAN` éteint) hors de la fenêtre d'appairage.
+
 ## Régler l'accueil
 
 Dans l'interface web, page **Services**, rubrique **Maison**, ligne **Accueil au retour à la
@@ -319,7 +323,10 @@ Les allées et venues d'un foyer ne doivent pas devenir un historique de ses hab
   un client déjà reparti.
 - À chaque demande, il remet la puce ni visible ni joignable (`Write Scan Enable` à 0) et la
   durée d'appel à 2 s.
-- `bluetoothd` est masqué : pas d'appairage, pas de service Bluetooth offert aux alentours.
+- `bluetoothd` est masqué : pas d'appairage, pas de service Bluetooth offert aux alentours. Sauf
+  [enceinte Bluetooth](enceinte-bluetooth.md) allumée : elle a son propre `bluetoothd`, et `nabz-bt`
+  ne remet plus la puce injoignable (elle reste joignable des téléphones appairés, jamais
+  visible hors de la fenêtre d'appairage).
 - Le nom d'un téléphone n'est jamais copié au-delà du tampon de lecture, effacé aussitôt.
 
 ## Défaire

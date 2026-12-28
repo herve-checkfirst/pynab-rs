@@ -1,17 +1,18 @@
-//! Bounded reading of HTTP answers: a server of the Internet must not fill
-//! the rabbit's memory (Pi Zero W: 512 MB for everything). And a client for
-//! addresses given by a third party, which reaches the Internet only.
+//! Bounded reading of HTTP answers (crate nabhttp): a server of the Internet
+//! must not fill the rabbit's memory (Pi Zero W: 512 MB for everything).
+//! A client for addresses given by a third party, which reaches the
+//! Internet only; and one for the webhooks given by the owner, which never
+//! reach the rabbit itself.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-// The same rule as nabweb-rs, for the addresses given by a third party.
-use nabweb_settings::address::is_public;
+// The same rules as nabweb-rs, for the addresses given by a third party
+// and for those of the rabbit itself.
+use nabweb_settings::address::{is_public, is_rabbit_host, is_the_rabbit};
 
-use serde::de::DeserializeOwned;
-
-/// Largest JSON answer accepted.
-pub const MAX_JSON_BYTES: usize = 256 * 1024;
+// The bounded reading, shared with nabweb-rs and meteofrance.
+pub use nabhttp::{BodyError, json_limited, read_limited, read_prefix};
 
 /// The address of the project, for those who see its traffic (LibriVox)
 /// or its devices (Home Assistant).
@@ -26,55 +27,6 @@ pub const USER_AGENT: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/herve-checkfirst/pynab-rs)"
 );
-
-#[derive(Debug, thiserror::Error)]
-pub enum BodyError {
-    #[error("answer too large")]
-    TooLarge,
-    /// The URL is left out of the error: it may hold a secret.
-    #[error("download interrupted")]
-    Interrupted,
-    #[error("unexpected answer")]
-    Invalid,
-}
-
-/// Reads the whole body, at most `max` bytes.
-pub async fn read_limited(
-    response: &mut reqwest::Response,
-    max: usize,
-) -> Result<Vec<u8>, BodyError> {
-    if response
-        .content_length()
-        .is_some_and(|length| usize::try_from(length).map_or(true, |length| length > max))
-    {
-        return Err(BodyError::TooLarge);
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| BodyError::Interrupted)? {
-        if body.len() + chunk.len() > max {
-            return Err(BodyError::TooLarge);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
-/// The start of the body, at most `max` bytes; the rest is not read (the
-/// latest episode of a long feed is at its start).
-pub async fn read_prefix(
-    response: &mut reqwest::Response,
-    max: usize,
-) -> Result<Vec<u8>, BodyError> {
-    let mut body = Vec::new();
-    while body.len() < max {
-        let Some(chunk) = response.chunk().await.map_err(|_| BodyError::Interrupted)? else {
-            break;
-        };
-        let room = max - body.len();
-        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-    }
-    Ok(body)
-}
 
 /// An address of the rabbit's own network (or of the rabbit itself), which
 /// an address given by a third party must not reach.
@@ -105,16 +57,26 @@ pub fn is_local_literal(url: &reqwest::Url) -> bool {
     host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip))
 }
 
-/// Resolves names to public addresses only: a name with any address of the
-/// local network is refused (whatever order the server gives them in).
-struct PublicResolver;
+/// Whether the host of a URL is the rabbit itself: none, `localhost`, or
+/// one of its addresses (the rule of the card, `is_rabbit_host`; another
+/// name goes through GuardedResolver instead).
+pub fn is_rabbit_literal(url: &reqwest::Url) -> bool {
+    is_rabbit_host(url.host_str().unwrap_or_default())
+}
 
-impl reqwest::dns::Resolve for PublicResolver {
+/// Resolves names to the addresses `allowed` only: a name with any other
+/// address is refused (whatever order the server gives them in).
+struct GuardedResolver {
+    allowed: fn(IpAddr) -> bool,
+}
+
+impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let allowed = self.allowed;
         Box::pin(async move {
             let addresses: Vec<SocketAddr> =
                 tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            if addresses.iter().any(|address| !is_public(address.ip())) {
+            if addresses.iter().any(|address| !allowed(address.ip())) {
                 return Err(Box::new(LocalAddress) as Box<dyn std::error::Error + Send + Sync>);
             }
             let addresses: reqwest::dns::Addrs = Box::new(addresses.into_iter());
@@ -132,7 +94,7 @@ const MAX_REDIRECTIONS: usize = 5;
 /// with is_local_literal: a literal address is not resolved).
 pub fn internet_only() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
-        .dns_resolver(Arc::new(PublicResolver))
+        .dns_resolver(Arc::new(GuardedResolver { allowed: is_public }))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= MAX_REDIRECTIONS {
                 attempt.error("too many redirections")
@@ -145,12 +107,21 @@ pub fn internet_only() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
-/// Reads a JSON answer of at most MAX_JSON_BYTES.
-pub async fn json_limited<T: DeserializeOwned>(
-    mut response: reqwest::Response,
-) -> Result<T, BodyError> {
-    let body = read_limited(&mut response, MAX_JSON_BYTES).await?;
-    serde_json::from_slice(&body).map_err(|_| BodyError::Invalid)
+/// A client for the webhooks given by the owner (a tag, the automations):
+/// the local network is allowed (Home Assistant, n8n at home), the rabbit
+/// itself never (its loopback, its link-local addresses, its address on
+/// the local network: `is_the_rabbit`, the rule of nabweb-rs too), by name
+/// or by address (the caller checks a literal one with is_rabbit_literal);
+/// no redirection, which could lead there too.
+/// Each request ends within `timeout`.
+pub fn to_the_owner(timeout: std::time::Duration) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .dns_resolver(Arc::new(GuardedResolver {
+            allowed: |address| !is_the_rabbit(address),
+        }))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
 }
 
 #[cfg(test)]
@@ -206,31 +177,6 @@ pub(crate) mod tests {
         Ok(url)
     }
 
-    async fn get(url: &str) -> anyhow::Result<reqwest::Response> {
-        Ok(reqwest::Client::new().get(url).send().await?)
-    }
-
-    #[tokio::test]
-    async fn small_answers_are_read() -> anyhow::Result<()> {
-        let url = serve(br#"{"id": 3}"#.to_vec(), false).await?;
-        let answer: serde_json::Value = json_limited(get(&url).await?).await?;
-        assert_eq!(answer["id"], 3);
-        Ok(())
-    }
-
-    /// The start of a long answer, without error.
-    #[tokio::test]
-    async fn prefixes_are_read() -> anyhow::Result<()> {
-        for chunked in [false, true] {
-            let url = serve(vec![b'x'; 100_000], chunked).await?;
-            let mut response = get(&url).await?;
-            assert_eq!(read_prefix(&mut response, 1000).await?.len(), 1000);
-        }
-        let url = serve(b"court".to_vec(), false).await?;
-        assert_eq!(read_prefix(&mut get(&url).await?, 1000).await?, b"court");
-        Ok(())
-    }
-
     #[test]
     fn the_user_agent_names_the_project() {
         assert!(USER_AGENT.starts_with(concat!("nabz/", env!("CARGO_PKG_VERSION"), " ")));
@@ -269,15 +215,36 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// The client of the webhooks refuses the rabbit itself, by name or by
+    /// address.
     #[tokio::test]
-    async fn large_answers_are_refused() -> anyhow::Result<()> {
-        for chunked in [false, true] {
-            let url = serve(vec![b' '; MAX_JSON_BYTES + 1], chunked).await?;
-            let mut response = get(&url).await?;
-            let result = read_limited(&mut response, MAX_JSON_BYTES).await;
-            assert!(
-                matches!(result, Err(BodyError::TooLarge)),
-                "chunked: {chunked}, {result:?}"
+    async fn the_owner_never_reaches_the_rabbit() -> anyhow::Result<()> {
+        let client = to_the_owner(std::time::Duration::from_secs(5))?;
+        let refused = client.get("http://localhost:9/").send().await;
+        assert!(
+            refused.as_ref().is_err_and(|error| is_local_address(error)),
+            "{refused:?}"
+        );
+        for (url, rabbit) in [
+            ("http://127.0.0.1/api/command", true),
+            ("http://[::1]:8080/", true),
+            ("http://0.0.0.0/", true),
+            ("http://localhost:1880/", true),
+            // Every writing of the loopback (normalised by Url), its link.
+            ("http://[::ffff:127.0.0.1]/", true),
+            ("http://127.1/", true),
+            ("http://0x7f.0.0.1/", true),
+            ("http://2130706433/", true),
+            ("http://[::ffff:0:7f00:1]/", true),
+            ("http://169.254.1.1/", true),
+            ("http://[fe80::1]/", true),
+            ("http://192.0.2.10:5678/webhook/x", false),
+            ("https://n8n.example.org/webhook/x", false),
+        ] {
+            assert_eq!(
+                is_rabbit_literal(&reqwest::Url::parse(url)?),
+                rabbit,
+                "{url}"
             );
         }
         Ok(())

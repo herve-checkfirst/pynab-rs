@@ -1,0 +1,17 @@
+# Allume l'enceinte Bluetooth de nabz (docs/enceinte-bluetooth.md), lancé par la ligne
+# « Enceinte Bluetooth » de la page Services, par sudo : règle « systemctl start --no-block
+# nabz-enceinte-allumer.service » de nabweb.sudoers, sans aucun argument venu du navigateur.
+# enceinte.sh allumer vérifie que le Bluetooth de nabz est préparé, installe BlueALSA
+# (bluez-alsa-utils) au premier allumage, ses unités masquées avant, puis active et démarre
+# nabz-enceinte-bluetoothd.service. Journal : /var/lib/nabz/enceinte.log (sa dernière ligne, un
+# code, est lue par la page). En root : apt et systemctl.
+[Unit]
+Description=Nabaztag Bluetooth speaker: turn on (from the web interface)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/nabz/share/nabz-bt/enceinte.sh allumer
+TimeoutStartSec=30min

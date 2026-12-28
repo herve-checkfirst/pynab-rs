@@ -22,8 +22,12 @@
 //! with the beginning of her key, a line every ten minutes at most.
 //!
 //! The day before a message a person scheduled (`/programmer`), if its
-//! voice is not ready, the service warns her ([`Session::warn`]).
+//! voice is not ready, the service warns her ([`Session::warn`]). Since
+//! 1.15 it also writes the alerts of the rabbit ([`alerts`]) to the people
+//! whose box « Reçoit les alertes » is ticked, and looks for a new version
+//! of nabz for them ([`RELEASE_EVERY`]).
 
+pub mod alerts;
 pub mod postbox;
 
 use std::collections::BTreeMap;
@@ -33,18 +37,20 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use nostr::prelude::*;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio_postgres::Client;
 use zeroize::Zeroizing;
 
 use crate::commands::desk::Input;
 use crate::commands::world::{Common, RealRabbit};
 use crate::commands::{Channel, Desk, WARN_EVERY};
+use crate::happenings::{Happening, Happenings};
 use crate::nabd::Nabd;
 use crate::nostr_hub::letters::{Format, KIND_ENCRYPTED_DM, KIND_GIFT_WRAP, MAX_WRAP, People};
 use crate::nostr_hub::profile::KIND_MESSAGE_RELAYS;
 use crate::nostr_hub::{self, Admit, Hub, Incoming, RelayUrl, now};
 use crate::services::{clock, data_path, wait_or_reload};
+use alerts::{Alert, Pending, Ticked};
 use postbox::{Person, Postbox};
 
 /// The clock of the service: events lost, the clock gone back.
@@ -63,6 +69,13 @@ const STRANGERS_NAMED: usize = 8;
 /// The characters of the key of a stranger in the log (`npub1` and seven
 /// more): enough to know her again, not her whole key.
 const STRANGER_KEY_CHARS: usize = 12;
+/// A new version of nabz is looked for this often, for the people alerted
+/// (`nabz-upgrade verifier` asks GitHub once a day at most,
+/// `commands::health::newer_release`)…
+const RELEASE_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// … the first time this long after the service starts (not at the boot
+/// of the rabbit, when everything starts).
+const RELEASE_FIRST: Duration = Duration::from_secs(600);
 
 /// The log of the messages of strangers: who wrote to the rabbit without
 /// being allowed (to allow her, or not). A new key is named at once, so
@@ -130,6 +143,10 @@ struct Settings {
     speak_messages: bool,
     relays: Vec<RelayUrl>,
     people: BTreeMap<PublicKey, Person>,
+    /// The alerts ticked in the row.
+    ticked: Ticked,
+    /// The last version told (never twice).
+    alerted_release: String,
 }
 
 impl Settings {
@@ -137,18 +154,32 @@ impl Settings {
     fn active(&self) -> bool {
         self.enabled && !self.people.is_empty()
     }
+
+    /// The people `alert` goes to: those who receive the alerts, if it is
+    /// ticked.
+    fn alerted(&self, alert: &Alert) -> Vec<PublicKey> {
+        if !alert.ticked(self.ticked) {
+            return Vec::new();
+        }
+        self.people
+            .iter()
+            .filter(|(_, person)| person.alerts)
+            .map(|(key, _)| *key)
+            .collect()
+    }
 }
 
 async fn settings(db: &Client) -> Result<Settings> {
     let row = db
         .query_one(
-            "SELECT enabled, speak_messages FROM nabwarrend_config WHERE id = 1",
+            "SELECT enabled, speak_messages, alert_upgrade, alert_failure, alert_room, \
+             alerted_release FROM nabwarrend_config WHERE id = 1",
             &[],
         )
         .await?;
     let people = db
         .query(
-            "SELECT public_key, admin, dm_format FROM nabwarrend_human",
+            "SELECT public_key, admin, dm_format, alerts FROM nabwarrend_human",
             &[],
         )
         .await?
@@ -160,6 +191,7 @@ async fn settings(db: &Client) -> Result<Settings> {
                 key,
                 Person {
                     admin: row.try_get(1).ok()?,
+                    alerts: row.try_get(3).ok()?,
                     format,
                 },
             ))
@@ -170,6 +202,12 @@ async fn settings(db: &Client) -> Result<Settings> {
         speak_messages: row.try_get(1)?,
         relays: crate::warren::relays(db).await?,
         people,
+        ticked: Ticked {
+            upgrade: row.try_get(2)?,
+            failure: row.try_get(3)?,
+            room: row.try_get(4)?,
+        },
+        alerted_release: row.try_get(5)?,
     })
 }
 
@@ -182,6 +220,8 @@ struct Session {
     /// The relays are asked again for the stored events at this time.
     ask_again_at: Option<Instant>,
     strangers: StrangerLog,
+    /// The alerts waiting for a relay.
+    pending: Pending,
 }
 
 impl Session {
@@ -200,6 +240,7 @@ impl Session {
             settings,
             ask_again_at: None,
             strangers: StrangerLog::default(),
+            pending: Pending::default(),
         }
     }
 
@@ -317,6 +358,69 @@ impl Session {
         }
     }
 
+    /// Writes `alert` to the people who receive it; with no relay
+    /// connected, it waits ([`Pending`]). A version told is kept, not to
+    /// tell it again.
+    async fn alert(&mut self, alert: Alert) {
+        let people = self.settings.alerted(&alert);
+        let Some(text) = alert.text().filter(|_| !people.is_empty()) else {
+            return;
+        };
+        if self.nostr.connected() == 0 {
+            tracing::info!("people: no relay, the alert waits");
+            self.pending.push(alert, Instant::now());
+            return;
+        }
+        let text = Zeroizing::new(text);
+        let sent = people
+            .iter()
+            .filter(|person| self.send(person, &text))
+            .count();
+        tracing::info!(sent, "people: alert sent");
+        if let Alert::Release(version) = alert {
+            // Not kept, the version is told again after a restart of nabz
+            // only: the messages go on.
+            if let Err(error) = self
+                .world
+                .db
+                .execute(
+                    "UPDATE nabwarrend_config SET alerted_release = $1 WHERE id = 1",
+                    &[&version],
+                )
+                .await
+            {
+                tracing::warn!(%error, "people: release told not kept");
+            }
+            self.settings.alerted_release = version;
+        }
+    }
+
+    /// Looks for a new version of nabz, for the people alerted: told once.
+    async fn look_for_release(&mut self) -> Result<()> {
+        let wanted = Alert::Release(String::new());
+        if self.settings.alerted(&wanted).is_empty() {
+            return Ok(());
+        }
+        let newer = tokio::task::spawn_blocking(crate::commands::health::newer_release).await?;
+        match newer {
+            Some(version) if version != self.settings.alerted_release => {
+                self.alert(Alert::Release(version)).await;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The alerts that waited for a relay, once one is connected.
+    async fn send_pending(&mut self) {
+        if self.pending.is_empty() || self.nostr.connected() == 0 {
+            return;
+        }
+        for alert in self.pending.take(Instant::now()) {
+            self.alert(alert).await;
+        }
+    }
+
     fn tick(&mut self, started: u64) {
         // The clock went back before the start: the subscriptions with it.
         let now = now();
@@ -338,12 +442,16 @@ impl Session {
     async fn run(
         &mut self,
         desk: &mut Desk<PublicKey>,
+        raised: &mut broadcast::Receiver<Happening>,
         reload: &mut watch::Receiver<()>,
     ) -> Result<()> {
         let started = now();
         let mut tick = tokio::time::interval(TICK);
         let mut warn = tokio::time::interval(WARN_EVERY);
         warn.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut release =
+            tokio::time::interval_at(tokio::time::Instant::now() + RELEASE_FIRST, RELEASE_EVERY);
+        release.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let voices = data_path(nabvoices::VOICES_DIR);
         loop {
             tokio::select! {
@@ -352,7 +460,23 @@ impl Session {
                     Some(Incoming::Ready(_)) => {}
                     None => bail!("relays stopped"),
                 },
-                _ = tick.tick() => self.tick(started),
+                happening = raised.recv() => match happening {
+                    Ok(happening) => {
+                        if let Some(alert) = Alert::of(happening) {
+                            self.alert(alert).await;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(lost)) => {
+                        tracing::warn!(lost, "people: alerts lost");
+                    }
+                    // The sender lives in `Shared`: never closed.
+                    Err(broadcast::error::RecvError::Closed) => bail!("happenings: closed"),
+                },
+                _ = tick.tick() => {
+                    self.tick(started);
+                    self.send_pending().await;
+                }
+                _ = release.tick() => self.look_for_release().await?,
                 _ = warn.tick() => self.warn(&voices).await,
                 changed = reload.changed() => {
                     changed?;
@@ -368,15 +492,16 @@ impl Session {
 }
 
 /// The service: idle while the warren row is off or nobody is allowed;
-/// else reads the messages of the people allowed and answers them. The
-/// conversations outlive a session (the row switched off and on), not
-/// nabz.
+/// else reads the messages of the people allowed and answers them, and
+/// writes them the alerts among the `happenings`. The conversations outlive a
+/// session (the row switched off and on), not nabz.
 pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     nabd_state: watch::Receiver<Option<String>>,
     hub: Hub,
     common: Common,
+    happenings: Happenings,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let mut desk = Desk::new(Channel::Nostr);
@@ -407,7 +532,8 @@ pub async fn run(
         let postbox = &session.postbox;
         desk.retain(|key| postbox.is_allowed(key));
         tracing::info!(people = session.settings.people.len(), "people started");
-        session.run(&mut desk, &mut reload).await?;
+        let mut raised = happenings.subscribe();
+        session.run(&mut desk, &mut raised, &mut reload).await?;
         tracing::info!("people stopped");
     }
 }

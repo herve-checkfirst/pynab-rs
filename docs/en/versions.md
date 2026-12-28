@@ -7,6 +7,108 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.15.0
+
+**The Bluetooth speaker** (issue #4): see [Bluetooth speaker](enceinte-bluetooth.md).
+
+- A paired phone plays its music through the rabbit, as through a Bluetooth speaker: the sound
+  goes through nabd-rs, like a radio (bass and treble, **Stop**, a click on the head, which also
+  pauses the phone); the phone's volume applies. Alerts and the alarm wait for the end of the
+  music; bedtime stops it; during sleep, a phone that starts the music again wakes the rabbit for
+  the time of the music.
+- A **Bluetooth speaker** row in the Services page, House section, off by default: **Turn on**
+  (BlueALSA is installed the first time), **Pair a phone** (the rabbit visible for 2 minutes, the
+  bottom LED blue, a sound once done), the list of paired phones (4 at most) with **Forget**, **Turn
+  off**. The Bluetooth name is the rabbit's, "Nabaztag" by default; the name a phone gives is shown
+  on the page only, never written in a log.
+- The rabbit becomes **invisible** again after every pairing window: `nabz-bt` checks it with the
+  chip (a fault seen in the trial: visible while BlueZ said otherwise). Welcome home and the
+  speaker work together.
+- Protocol: the `bluetooth:` resource of nabd-rs ([PROTOCOL.en.md](../../PROTOCOL.en.md)), the
+  `hide` question of `nabz-bt`.
+
+**Automations** (n8n, Node-RED, Home Assistant without MQTT, Make…)
+
+- **Connections page**, new **Automations** row: the rabbit sends its events to the address of a
+  webhook (press on the head, NFC tags, gestures, return home, alerts of the room, falling asleep
+  and waking up), in JSON, each one signed (HMAC-SHA256, with the time, to refuse a sending
+  replayed more than 5 minutes later, and an identifier to drop a duplicate); one sending per
+  event, within 5 seconds, never tried again. Saving an address, or allowing the commands, turns
+  the row on. See [Automations](automatisations.md).
+- New address of the rabbit, `POST /api/command`, protected by a token (shown once, can be made
+  again), off at first: the same commands as MQTT (sleep, ears, choreography, podcast, tai chi,
+  mood, weather, say a text, reboot if the row allows it), answers in JSON, 30 requests per minute
+  at most with the token (wrong tokens do not hold up the right one), for nginx only.
+- Two n8n workflows to import (announce an important e-mail, a double click on the head that turns
+  a lamp on) and a curl example.
+- The commands of MQTT and of the address are read and done by the same code
+  (`nabz-rs/src/control.rs`); the log now names only the command, never the text to say.
+- The webhook of the automations and that of the NFC tags never call the rabbit itself (`localhost`,
+  `127.0.0.1`, its address on the home network, the link-local ones), by a name or by an address:
+  the same rule as the check of the radios.
+- Settings in the `nabautomationsd_config` table (migration 0019), kept by the backup. Going back
+  to 1.14 is possible: it does not read this table.
+
+**Nostr: the rabbit writes, the family gives gifts, the remote help**
+
+- **The alerts**: the rabbit writes by itself, in a private message, to the allowed people whose
+  box **Receives the alerts** is ticked (unticked by default): a new version of nabz, a service
+  that keeps stopping (named by its row of the Services page), the air of the room too dry or too
+  humid, when the rabbit says it. Each one is ticked in the Warren row, and is sent once per
+  event. See [The Warren](garenne.md#the-alerts).
+- **Gifts in the family**: `/pense` sends a "thinking of you" (a sound, the nose beating in
+  pink) to a rabbit of the family or to all; `/fairedanser` sends them a choreography to dance (a
+  minute at most). A rabbit plays at most one gift per member of the family and per minute; a
+  rabbit asleep, not connected or not yet on 1.15 does not see them.
+- **The remote help**, off by default: the switch **Allow the remote help** of the Warren row lets
+  the people who can restart the rabbit start its upgrade (`/mettreajour`) and restart one of its
+  services (`/relancer`), each confirmed by OUI (YES), nothing else; the row shows the last five
+  actions. See [The remote help](garenne.md#the-remote-help).
+- `/etat` also gives the installation date of the version of nabz.
+- **Driving the rabbit from the house** (a script, Home Assistant) without opening a port, with a
+  separate key: see [The Warren](garenne.md#driving-the-rabbit-from-the-house-without-an-open-port).
+- For development: migration 0018 (`nabwarrend_help`, columns of alerts and help); going back to
+  1.14.1 leaves it in place and only reports it. New units `nabz-aide-distance.path` and
+  `.service`.
+
+**Radios**
+
+- **Radio** row of the Services page: **Rename**, next to a radio, changes its name; its address
+  stays, and its NFC tags still play it. See [Radios](radios.md#adding-a-radio).
+- A radio added is tried first (10 seconds at most, the headers only): an address that does not
+  give a sound (a web page, a playlist) is refused, saying to paste the address of the live
+  stream; so is an address that cannot be reached. A radio on another machine of the house is
+  accepted, an address of the rabbit itself is not; a SHOUTcast radio ("ICY 200 OK") is too. A
+  name or an address already in the list is refused before the try, and a refusal keeps what was
+  typed (a renaming refused stays a renaming).
+- Telegram and Nostr: `/radio`, `/podcast`, `/danse`, `/taichi`, `/humeur` and `/meteo` alone,
+  while the rabbit sleeps, answer "Le lapin dort : réveille-le d'abord (/reveiller)." (The rabbit
+  is asleep: wake it up first), as `/morceau` and the page do; before, the bot said "En direct !"
+  (Live!) or "C'est parti !" (Here we go!) and nothing played. MQTT and the address of the
+  automations refuse the same way (code `asleep`).
+- "Sleep" by Telegram, Nostr, MQTT or the address of the automations stops the music of a phone
+  at once, as the voice does.
+
+**Messages**
+
+- When the message server has a doorbell, the regular check is only a fallback,
+  at most once every 15 minutes; the rabbit also checks at each connection to a relay of the
+  doorbell, and goes back to its interval if a message comes without a ring
+  ([The doorbell](messages.md#the-doorbell)).
+
+**Fixes**
+
+- **nabd-rs**: just after an `ears` packet, the state of the rabbit (`gestalt`) said "position
+  unknown" for about 1.5 s; it now gives the position the ears are going to, and "unknown" only
+  when nabd-rs does not know it (an ear moved by hand, homing). See
+  [PROTOCOL.en.md](../../PROTOCOL.en.md#gestalt-test-config-update-and-shutdown-packets).
+- **nabd-rs**: an MP3 that starts with a large ID3v2 tag (a cover of 8 KB) is played, from a file
+  as from a stream (radio, podcast); test added (pynab stayed silent, PR #505).
+- For developers: the bounded reading of an HTTP answer (so many bytes at most) exists only once,
+  in the `nabhttp` crate, for nabz, nabweb-rs and `meteofrance`; a test of nabweb-rs that
+  sometimes failed ("Text file busy") no longer does: its fake tools are written by another
+  process.
+
 ## 1.14.1
 
 **Fixes** (nabz #26)

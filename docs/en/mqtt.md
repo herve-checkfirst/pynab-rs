@@ -6,6 +6,9 @@ The rabbit can join an MQTT broker, for example Home Assistant's Mosquitto. Home
 then discovers it by itself, as a "Nabaztag" device: it shows its state, its button and its
 NFC tags, and can drive it from a dashboard or an automation.
 
+Without an MQTT broker, n8n, Node-RED or a webhook of Home Assistant receive the events of the
+rabbit and send it the same commands by HTTP: see [Automations](automatisations.md).
+
 [Back to contents](README.md)
 
 ## Setting up the connection
@@ -38,11 +41,11 @@ With Home Assistant's MQTT integration, the device appears by itself, with:
 | Entity | Type | What it does |
 |---|---|---|
 | État (State) | sensor | `idle`, `asleep`, `playing`... |
-| Sommeil (Sleep) | switch | Puts the rabbit to sleep or wakes it up, whatever the schedule, until the next planned change. |
+| Sommeil (Sleep) | switch | Puts the rabbit to sleep or wakes it up, whatever the schedule, until the next planned change; putting it to sleep also stops the music of a phone. |
 | Oreille gauche, Oreille droite (Left ear, Right ear) | numbers 0 to 16 | Position the ears, when the rabbit is idle (neither asleep nor busy). |
 | Chorégraphie (Choreography) | select | Plays a saved choreography (see [Choreographies](choregraphies.md)). |
 | Podcast | select | Plays the latest episode of a podcast (see [Podcasts](podcasts.md)); only the podcasts that have an episode, and no select if none has one. The list is updated within 5 minutes, or at reconnection; if the database cannot be read for a while, the list stays as it was. |
-| Tai chi, Humeur, Météo (Tai chi, Mood, Weather) | buttons | Like the Telegram commands. |
+| Tai chi, Humeur, Météo (Tai chi, Mood, Weather) | buttons | Like the Telegram commands. While the rabbit sleeps, these buttons, Choreography and Podcast do nothing: wake the rabbit first. |
 | Redémarrer (Restart) | button | Restarts the rabbit; only if the MQTT row allows it. |
 | Dire (Say) | text | Has the rabbit say a text, with the voice of the [message server](messages.md) (the rabbit must be enrolled on it). The texts are said one after the other, with those of the [people of the Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit) and the weather of elsewhere: four at most wait for their turn (beyond, the text is not said), and a text that has waited for more than ten minutes is no longer said. |
 | Bouton (Button) | event | `click`, `double_click`, `click_and_hold`. |
@@ -84,4 +87,5 @@ mosquitto_pub -h broker -u … -P … -t nabz/nabaztag-3f9a1c/say/set -m "Le dî
 - The connection starts from scratch every time: no command waits for the rabbit on the broker
   while it is off.
 
-The technical details are in `nabz-rs/src/mqtt/`.
+The technical details are in `nabz-rs/src/mqtt/`; the commands, shared with the address of the
+[automations](automatisations.md), in `nabz-rs/src/control.rs`.

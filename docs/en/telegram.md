@@ -114,7 +114,12 @@ A text that is not a command, sent outside of writing a message, shows the help.
 `/dormir` and `/reveiller` override the bedtime and wake-up schedule of the Clock (Rabbit page),
 like the "dodo" (sleep) NFC tag: the rabbit stays asleep (or awake) until the schedule catches up
 with its state. Otherwise, the clock would immediately undo an order given outside the
-schedule.
+schedule. `/dormir` also stops the music of a phone ([Bluetooth speaker](enceinte-bluetooth.md)).
+
+While the rabbit sleeps, what plays (`/taichi`, `/humeur`, `/meteo` alone, `/danse`, `/podcast`,
+`/radio`, `/morceau`, and their buttons) answers "Le lapin dort : réveille-le d'abord
+(/reveiller)." (The rabbit is asleep: wake it up first) and starts nothing (1.15); `/meteo`
+followed by a city or a day still answers in writing.
 
 ### The dance
 
@@ -251,7 +256,10 @@ an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any mo
 of the list, by its name (see [Radios](radios.md)). The rabbit plays it as a tag does, and the bot
 answers "En direct ! 📻" (Live!). With no radio, the bot says to add one in the Radio row of the
 Services page; a radio removed since the buttons were shown gives "Cette radio n'existe plus."
-(This radio no longer exists.)
+(This radio no longer exists.) If the rabbit sleeps, the bot answers "Le lapin dort : réveille-le
+d'abord (/reveiller)." (The rabbit is asleep: wake it up first), as for `/morceau` and the Listen
+button of the page, and starts nothing (before 1.15, it answered "En direct !" though the radio
+did not play).
 
 ### What's this song?
 

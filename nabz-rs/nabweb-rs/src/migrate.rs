@@ -163,6 +163,20 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "climate_steady",
         sql: include_str!("../migrations/0017_climate_steady.sql"),
     },
+    // The alerts to the people of the warren and the remote help, on Nostr
+    // (new in 1.15).
+    Migration {
+        version: 18,
+        name: "nostr_help",
+        sql: include_str!("../migrations/0018_nostr_help.sql"),
+    },
+    // The automations, both ways: the webhook of the events, the HTTP
+    // address of the commands (new in 1.15).
+    Migration {
+        version: 19,
+        name: "automations",
+        sql: include_str!("../migrations/0019_automations.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -954,7 +968,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         let created = tables(&db).await?;
@@ -971,6 +987,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabd_climate_reading"));
         assert!(created.contains("nablibrivox_chapter"));
         assert!(created.contains("nabd_gesture_tuning"));
+        assert!(created.contains("nabautomationsd_config"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1150,7 +1167,8 @@ pub(crate) mod tests {
              DROP TABLE nabd_climate_reading; \
              DROP TABLE nablibrivox_config; DROP TABLE nablibrivox_book; \
              DROP TABLE nablibrivox_chapter; DROP TABLE nablibrivox_library; \
-             DROP TABLE nabd_gesture_tuning",
+             DROP TABLE nabd_gesture_tuning; DROP TABLE nabwarrend_help; \
+             DROP TABLE nabautomationsd_config",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1195,7 +1213,9 @@ pub(crate) mod tests {
                     "climate",
                     "librivox",
                     "gesture_tuning",
-                    "climate_steady"
+                    "climate_steady",
+                    "nostr_help",
+                    "automations"
                 ]
             }
         );
@@ -1232,6 +1252,7 @@ pub(crate) mod tests {
             "nablibrivox_library",
             "nablibrivox_chapter",
             "nabd_gesture_tuning",
+            "nabautomationsd_config",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1240,6 +1261,7 @@ pub(crate) mod tests {
             "nabwarrend_member",
             "nabwarrend_human",
             "nabwarrend_relay",
+            "nabwarrend_help",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1278,7 +1300,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1333,7 +1357,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         let tom: i32 = db
@@ -1562,7 +1588,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         let row = db
@@ -1599,7 +1627,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         let row = db
@@ -1640,7 +1670,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         let count: i64 = db
@@ -1675,7 +1707,14 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_piece", 13).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["climate", "librivox", "gesture_tuning", "climate_steady"])
+            applied(&[
+                "climate",
+                "librivox",
+                "gesture_tuning",
+                "climate_steady",
+                "nostr_help",
+                "automations"
+            ])
         );
         let row = db
             .query_one(
@@ -1717,7 +1756,7 @@ pub(crate) mod tests {
     /// A 1.13 (migrations 1 to 15) gets the tuning of the gestures, one
     /// row with the setting of origin, which nabclient::gestures reads so,
     /// and the steady temperature of the room; a 1.13 put back on the
-    /// database keeps working (the unknown migrations 16 and 17 are only
+    /// database keeps working (the unknown migrations 16 to 19 are only
     /// told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -1725,7 +1764,12 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_reglage_gestes", 15).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["gesture_tuning", "climate_steady"])
+            applied(&[
+                "gesture_tuning",
+                "climate_steady",
+                "nostr_help",
+                "automations"
+            ])
         );
         let row = db
             .query_one(
@@ -1755,9 +1799,110 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_13 = &MIGRATIONS[..15];
-        let applied_now: BTreeSet<i32> = (1..=17).collect();
+        let applied_now: BTreeSet<i32> = (1..=19).collect();
         assert!(pending(release_1_13, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_13, &applied_now), [16, 17]);
+        assert_eq!(
+            unknown_versions(release_1_13, &applied_now),
+            [16, 17, 18, 19]
+        );
+        Ok(())
+    }
+
+    /// A 1.14 (migrations 1 to 17) gets the alerts and the remote help:
+    /// nobody alerted, every alert ticked, the remote help off; a 1.14 put
+    /// back on the database keeps working (the unknown migrations 18 and
+    /// 19 are only told) and adds people as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn alertes_et_aide_de_la_1_15_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_aide", 17).await?;
+        db.execute(
+            "INSERT INTO nabwarrend_human (name, public_key) VALUES ('Léa', repeat('a', 64))",
+            &[],
+        )
+        .await?;
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["nostr_help", "automations"])
+        );
+        let row = db
+            .query_one(
+                "SELECT alert_upgrade, alert_failure, alert_room, alerted_release, remote_help \
+                 FROM nabwarrend_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert!(
+            row.try_get::<_, bool>(0)?
+                && row.try_get::<_, bool>(1)?
+                && row.try_get::<_, bool>(2)?
+        );
+        assert_eq!(row.try_get::<_, String>(3)?, "");
+        assert!(!row.try_get::<_, bool>(4)?);
+        // As a 1.14 adds a person: not alerted.
+        db.execute(
+            "INSERT INTO nabwarrend_human (name, public_key) VALUES ('Tom', repeat('b', 64))",
+            &[],
+        )
+        .await?;
+        let alerted: i64 = db
+            .query_one("SELECT count(*) FROM nabwarrend_human WHERE alerts", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(alerted, 0);
+        db.execute(
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'upgrade')",
+            &[],
+        )
+        .await?;
+        for refused in [
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'shell')",
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'nabz ')",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        let release_1_14 = &MIGRATIONS[..17];
+        let applied_now: BTreeSet<i32> = (1..=19).collect();
+        assert!(pending(release_1_14, &applied_now).is_empty());
+        assert_eq!(unknown_versions(release_1_14, &applied_now), [18, 19]);
+        Ok(())
+    }
+
+    /// A 1.14 (migrations 1 to 17) gets the row of the automations, all of
+    /// it off; gone back to 1.14.1, the database keeps working (the unknown
+    /// migrations 18 and 19 are only told).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn automatisations_de_la_1_14_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_automatisations", 17).await?;
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["nostr_help", "automations"])
+        );
+        let row = db
+            .query_one(
+                "SELECT enabled, webhook_url, webhook_secret, commands, token_hash, allow_reboot \
+                 FROM nabautomationsd_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert!(!row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, String>(1)?, "");
+        assert_eq!(row.try_get::<_, String>(2)?, "");
+        assert!(!row.try_get::<_, bool>(3)?);
+        assert_eq!(row.try_get::<_, String>(4)?, "");
+        assert!(!row.try_get::<_, bool>(5)?);
+        for refused in [
+            "INSERT INTO nabautomationsd_config (id) VALUES (2)",
+            "UPDATE nabautomationsd_config SET commands = NULL",
+            "UPDATE nabautomationsd_config SET token_hash = repeat('a', 65)",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        let release_1_14 = &MIGRATIONS[..17];
+        let applied_now: BTreeSet<i32> = (1..=19).collect();
+        assert!(pending(release_1_14, &applied_now).is_empty());
+        assert_eq!(unknown_versions(release_1_14, &applied_now), [18, 19]);
         Ok(())
     }
 
@@ -1785,7 +1930,9 @@ pub(crate) mod tests {
                 "climate",
                 "librivox",
                 "gesture_tuning",
-                "climate_steady"
+                "climate_steady",
+                "nostr_help",
+                "automations"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

@@ -891,9 +891,9 @@ mod tests {
             std::fs::create_dir_all(directory.join(folder))?;
         }
         let dir = directory.display();
-        std::fs::write(
+        crate::fake_tools::executable(
             &places.systemctl,
-            format!(
+            &format!(
                 "#!/bin/sh\n\
                  echo \"$*\" >> '{dir}/systemctl.log'\n\
                  [ -e '{dir}/fail-'\"$1\" ] && {{ echo \"$1 failed\" >&2; exit 1; }}\n\
@@ -909,7 +909,6 @@ mod tests {
                  exit 0\n"
             ),
         )?;
-        std::fs::set_permissions(&places.systemctl, std::fs::Permissions::from_mode(0o755))?;
         Ok(places)
     }
 
@@ -1574,11 +1573,10 @@ mod tests {
         // The file PostgreSQL names comes first.
         let named = directory.path().join("ailleurs.conf");
         std::fs::write(&named, "local all all trust\n")?;
-        std::fs::write(
+        crate::fake_tools::executable(
             &places.runuser,
-            format!("#!/bin/sh\necho '{}'\n", named.display()),
+            &format!("#!/bin/sh\necho '{}'\n", named.display()),
         )?;
-        std::fs::set_permissions(&places.runuser, std::fs::Permissions::from_mode(0o755))?;
         assert!(request(&places, "install_from_address", "yes").is_err());
         Ok(())
     }

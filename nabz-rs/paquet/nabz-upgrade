@@ -470,6 +470,7 @@ restaurer() {
   sauvegarde=$1
   applis_arreter
   bluetooth_arreter
+  aide_arreter
   ramener "$sauvegarde/remplaces"
   while read -r chemin; do
     case $chemin in "$DONNEES_PYNAB"/*) continue ;; esac
@@ -493,6 +494,7 @@ restaurer() {
   fi
   $SYSTEMCTL daemon-reload
   bluetooth_relancer
+  aide_relancer
   restauree=$(version_installee)
   if plus_recente 1.2.0 "$restauree"; then
     applis_externes_desactiver
@@ -503,9 +505,12 @@ restaurer() {
 # changent ; la socket relancée ensuite (restart : un .socket changé s'applique) si la version
 # remise la connaît et qu'elle est activée (activer-bluetooth.sh). Remise une version qui ne la
 # connaît pas, elle reste arrêtée : le lien de son activation (sockets.target.wants) reste, sans
-# effet, pour une mise à jour suivante.
+# effet, pour une mise à jour suivante. De même pour l'enceinte Bluetooth (1.15), allumée depuis
+# la page Services : son bluetoothd (BlueALSA le suit) arrêté, relancé si la version remise la
+# connaît et qu'elle était allumée.
 bluetooth_arreter() {
   $SYSTEMCTL stop nabz-bt.socket nabz-bt.service 2>/dev/null || true
+  $SYSTEMCTL stop nabz-enceinte-bluetoothd.service 2>/dev/null || true
 }
 
 bluetooth_relancer() {
@@ -513,6 +518,29 @@ bluetooth_relancer() {
     $SYSTEMCTL is-enabled --quiet nabz-bt.socket 2>/dev/null; then
     $SYSTEMCTL restart --no-block nabz-bt.socket || true
   fi
+  if [ -e "$RACINE/etc/systemd/system/nabz-enceinte-bluetoothd.service" ] &&
+    $SYSTEMCTL is-enabled --quiet nabz-enceinte-bluetoothd.service 2>/dev/null; then
+    $SYSTEMCTL start --no-block nabz-enceinte-bluetoothd.service || true
+  fi
+  # Remise une version sans l'enceinte : son activation (multi-user.target.wants) et la
+  # politique D-Bus posée par enceinte.sh partent avec elle.
+  if [ ! -e "$RACINE/etc/systemd/system/nabz-enceinte-bluetoothd.service" ]; then
+    $SYSTEMCTL disable nabz-enceinte-bluetoothd.service 2>/dev/null || true
+    rm -f "$RACINE/etc/dbus-1/system.d/nabz-enceinte.conf"
+  fi
+}
+
+# L'aide à distance (1.15) : désarmée avant que ses fichiers changent (disable --now : son lien
+# de paths.target.wants part), réarmée si la version remise la connaît (une 1.15 ou après).
+aide_arreter() {
+  $SYSTEMCTL disable --now nabz-aide-distance.path 2>/dev/null || true
+  $SYSTEMCTL stop nabz-aide-distance.service 2>/dev/null || true
+}
+
+aide_relancer() {
+  [ -e "$RACINE/etc/systemd/system/nabz-aide-distance.path" ] || return 0
+  $SYSTEMCTL enable nabz-aide-distance.path || true
+  $SYSTEMCTL start --no-block nabz-aide-distance.path || true
 }
 
 # Les applications installées depuis une adresse (/opt/nabz-applis, docs/applications-tierces.md)

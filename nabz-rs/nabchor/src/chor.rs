@@ -39,7 +39,7 @@ const ALWAYS: u8 = 255;
 /// Bytes of the tempo at the head: the loop goes back to just after it.
 const HEAD: i16 = 3;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Choreography {
     /// Length of a tick, ms: 10 to 2550, by 10 (the format counts tens of ms).
@@ -47,7 +47,7 @@ pub struct Choreography {
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     /// Length of the step, in ticks (1 to 255).
@@ -59,7 +59,7 @@ pub struct Step {
 }
 
 /// The LEDs a step sets (None: unchanged).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Leds {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,7 +114,7 @@ impl TryFrom<String> for Light {
 }
 
 /// The ears a step moves (None: unchanged).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ears {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,7 +123,7 @@ pub struct Ears {
     pub right: Option<Ear>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ear {
     /// 0 to 16 (0: upright).

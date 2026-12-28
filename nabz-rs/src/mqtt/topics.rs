@@ -1,6 +1,7 @@
 //! What nabz says and hears on MQTT, without the network: the topics, the
-//! commands (a closed list, checked before anything reaches nabd), the
-//! Home Assistant discovery and the publications of nabd's events.
+//! commands (a closed list, checked before anything reaches nabd: their
+//! values are read by `crate::control`), the Home Assistant discovery and
+//! the publications of nabd's events.
 //!
 //! Under the base topic B (`nabz/<host name>-<6 hex>` unless set in the
 //! card):
@@ -18,60 +19,19 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::control::{self, Command, EAR_MAX, MAX_SAY, Side};
 use crate::nabd::Event;
 
 /// Longest payload of a command; longer ones are ignored (a text of
 /// MAX_SAY characters takes up to 4 × 255 bytes).
 pub const MAX_PAYLOAD: usize = 1024;
-/// Longest text to say (the `text` entity of Home Assistant allows 255).
-pub const MAX_SAY: usize = 255;
-/// Highest position of an ear.
-pub const EAR_MAX: u8 = 16;
 /// Longest base topic and discovery prefix (columns of nabmqttd_config,
 /// migration 0002_mqtt; the card checks the same bounds).
 pub const MAX_BASE_TOPIC: usize = 128;
 pub const MAX_DISCOVERY_PREFIX: usize = 64;
 /// Events of the head button that Home Assistant sees (down and up are
-/// not).
-const BUTTON_EVENTS: [&str; 3] = ["click", "double_click", "click_and_hold"];
-
-/// Which ear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Left,
-    Right,
-}
-
-impl Side {
-    const ALL: [Side; 2] = [Side::Left, Side::Right];
-
-    /// Its key in the topics and the discovery.
-    fn key(self) -> &'static str {
-        match self {
-            Side::Left => "ear_left",
-            Side::Right => "ear_right",
-        }
-    }
-}
-
-/// A command received on `B/<name>/set`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
-    /// ON: sleep now; OFF: wake up now.
-    Sleep(bool),
-    Ear(Side, u8),
-    /// Plays the saved choreography of this name.
-    Choreography(String),
-    Taichi,
-    Mood,
-    Weather,
-    /// Only if the card allows it.
-    Reboot,
-    /// Says this text (voice of the message server).
-    Say(String),
-    /// Plays the latest episode of the podcast of this name.
-    Podcast(String),
-}
+/// not); the webhook of the automations sends the same.
+pub const BUTTON_EVENTS: [&str; 3] = ["click", "double_click", "click_and_hold"];
 
 /// A message to publish.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +82,12 @@ pub fn digest(parts: &[&str], length: usize) -> String {
         .collect()
 }
 
+/// The identifier of a tag outside the rabbit (MQTT, the webhook of the
+/// automations): derived from its uid and the rabbit's secret `salt`.
+pub fn tag_id(salt: &str, uid: &str) -> String {
+    digest(&["nabz-tag", salt, uid], 16)
+}
+
 impl Topics {
     pub fn at(&self, path: &str) -> String {
         format!("{}/{path}", self.base)
@@ -157,7 +123,7 @@ impl Topics {
     /// rabbit's secret, stable for Home Assistant's automations, but never
     /// the uid itself (a badge put on the nose could be cloned from it).
     pub fn tag_id(&self, uid: &str) -> String {
-        digest(&["nabz-tag", &self.tag_salt, uid], 16)
+        tag_id(&self.tag_salt, uid)
     }
 
     /// The command of a message, if it is one: its topic is `B/<name>/set`,
@@ -171,30 +137,7 @@ impl Topics {
             .strip_prefix(&self.base)?
             .strip_prefix('/')?
             .strip_suffix("/set")?;
-        let text = std::str::from_utf8(payload).ok()?.trim();
-        let press = text == "PRESS";
-        if let Some(side) = Side::ALL.into_iter().find(|side| side.key() == name) {
-            return ear(text).map(|position| Command::Ear(side, position));
-        }
-        match name {
-            "sleep" => match text {
-                "ON" => Some(Command::Sleep(true)),
-                "OFF" => Some(Command::Sleep(false)),
-                _ => None,
-            },
-            "choreography" => {
-                nabchor::valid_name(text).then(|| Command::Choreography(text.to_owned()))
-            }
-            "taichi" if press => Some(Command::Taichi),
-            "mood" if press => Some(Command::Mood),
-            "weather" if press => Some(Command::Weather),
-            "reboot" if press => Some(Command::Reboot),
-            "say" => sayable(text).map(Command::Say),
-            "podcast" => {
-                nabtags::valid_podcast_name(text).then(|| Command::Podcast(text.to_owned()))
-            }
-            _ => None,
-        }
+        control::parse(name, std::str::from_utf8(payload).ok()?)
     }
 
     /// The device and its entities for Home Assistant (device discovery,
@@ -363,21 +306,6 @@ impl Topics {
     }
 }
 
-/// An ear position: an integer 0-16 (Home Assistant may write `8.0`).
-fn ear(text: &str) -> Option<u8> {
-    let value: f64 = text.parse().ok()?;
-    let in_range = value.fract() == 0.0 && (0.0..=f64::from(EAR_MAX)).contains(&value);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    in_range.then_some(value as u8)
-}
-
-/// A text to say: 1 to MAX_SAY characters, without control characters.
-fn sayable(text: &str) -> Option<String> {
-    let length = text.chars().count();
-    ((1..=MAX_SAY).contains(&length) && !text.chars().any(char::is_control))
-        .then(|| text.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,6 +319,7 @@ mod tests {
         }
     }
 
+    /// The commands of the topics (their values: control.rs).
     #[test]
     fn commands() {
         let t = topics();
@@ -424,45 +353,6 @@ mod tests {
         assert_eq!(
             command("nabz/lapin/say/set", &long),
             Some(Command::Say(long.clone()))
-        );
-    }
-
-    /// The positions of the ears, as Home Assistant or a person writes them.
-    #[test]
-    fn ear_positions() {
-        let t = topics();
-        let ear = |payload: &str| t.command("nabz/lapin/ear_left/set", payload.as_bytes(), false);
-        for (payload, position) in [
-            ("8", 8),
-            ("8.0", 8),
-            (" 8 ", 8),
-            ("+8", 8),
-            ("1e1", 10),
-            ("-0", 0),
-            ("16", 16),
-        ] {
-            assert_eq!(
-                ear(payload),
-                Some(Command::Ear(Side::Left, position)),
-                "{payload}"
-            );
-        }
-        for payload in [
-            "17",
-            "-1",
-            "8.5",
-            "NaN",
-            "inf",
-            "0x8",
-            "",
-            "1e-400x",
-            "16.0000001",
-        ] {
-            assert_eq!(ear(payload), None, "{payload}");
-        }
-        assert_eq!(
-            t.command("nabz/lapin/ear_right/set", b"3", false),
-            Some(Command::Ear(Side::Right, 3))
         );
     }
 

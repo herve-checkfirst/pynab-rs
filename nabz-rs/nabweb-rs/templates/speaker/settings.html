@@ -1,0 +1,75 @@
+{#- The card of the Bluetooth speaker (pages/speaker.rs): turn on and off, the pairing window,
+    the paired phones and Forget (buttons sent with the form, nabz.js: data-action, data-id).
+    Loaded again by itself while its state is about to change (data-card-refresh); the sentence
+    of its state (data-card-said) is announced by nabz.js when it changes, and so are the end of
+    the window (data-said-paired, data-said-none) and a phone paired (data-phones). #}
+<details class="service" id="nabspeaker" data-card="/nabspeaker/settings"{% if let Some(seconds) = refresh %} data-card-refresh="{{ seconds }}"{% endif %}{% if let Some(sentence) = said %} data-card-said="{{ sentence }}"{% if said_bad %} data-card-said-bad{% endif %}{% endif %}>
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Bluetooth speaker") }}</span><span class="summary-text">{{ lang.t("A phone plays its music through the rabbit") }}</span></span>
+    {% match power %}{% when Power::On %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% when Power::Off %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% when Power::TurningOn %}<span class="tag">{{ lang.pt("speaker", "turning on…") }}</span>{% when Power::Broken %}<span class="tag bad">{{ lang.pt("speaker", "broken") }}</span>{% when Power::Missing %}<span class="tag">{{ lang.pt("speaker", "missing") }}</span>{% when Power::Unknown %}<span class="tag">{{ lang.pt("speaker", "unknown") }}</span>{% endmatch %}
+  </summary>
+  <form class="service-body" action="/nabspeaker/settings">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <p class="note intro">{{ lang.t("A phone paired with the rabbit plays its music through it, as through a Bluetooth speaker. Alerts and the alarm wait for the end of the music; bedtime stops it.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if let Some(failure) = failure %}<p class="alert bad">{{ lang.t(failure.message()) }}</p>{% endif %}
+    {% match power %}
+    {% when Power::Missing %}
+    <p class="note">{{ lang.t("The speaker is not installed on this rabbit: update nabz first (System page).") }}</p>
+    {% when Power::Unknown %}
+    <p class="note bad">{{ lang.t("The state of the speaker cannot be read.") }}</p>
+    {% when Power::TurningOn %}
+    {%- if let Some(sentence) = said %}<p class="note">{{ sentence }}</p>{% endif %}
+    {% when Power::Off %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("The first time, the rabbit installs what it needs from the Internet: it takes a few minutes.") }}</p></div>
+      <div class="field"><button type="button" class="btn primary" data-action="on">{{ lang.t("Turn on") }}</button></div>
+    </div>
+    {% when Power::Broken %}
+    {%- if failure.is_none() %}<p class="alert bad">{{ lang.t("The speaker does not start. Restart the rabbit (System page), then try again.") }}</p>{% endif %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("Try to turn it on again.") }}</p></div>
+      <div class="field"><button type="button" class="btn primary" data-action="on">{{ lang.t("Turn on") }}</button></div>
+    </div>
+    {% when Power::On %}
+    {% match bluetooth %}
+    {% when None %}
+    {%- if let Some(sentence) = said %}<p class="note bad">{{ sentence }}</p>{% endif %}
+    {% when Some(bluetooth) %}
+    {% if bluetooth.discoverable %}
+    {%- if let Some(sentence) = said %}<p class="alert ok" data-said-paired="{{ lang.t("Phone paired: %(name)s.") }}" data-said-none="{{ lang.t("No phone paired: try again with the phone in hand.") }}">{{ sentence }}</p>{% endif %}
+    {% else %}
+    <p class="note">{{ lang.blocktrans("Name of the rabbit in the Bluetooth settings of the phones: “%(name)s”.", [("name", bluetooth.name.as_str())]) }}</p>
+    {% endif %}
+    {%- if can_pair %}
+    <div class="setting">
+      <div><p class="note">{{ lang.blocktrans("Keep the phone in hand: the rabbit is visible for %(minutes)s minutes and keeps the first phone that pairs.", [("minutes", window_minutes.as_str())]) }}</p></div>
+      <div class="field"><button type="button" class="btn primary" data-action="pair">{{ lang.t("Pair a phone") }}</button></div>
+    </div>
+    {%- endif %}
+    {%- if full %}
+    <p class="note">{{ lang.t("Four phones are paired, the most the rabbit keeps: forget one to pair another.") }}</p>
+    {%- endif %}
+    <h4>{{ lang.t("Paired phones") }}</h4>
+    <ul class="lines" data-phones>
+      {% for phone in bluetooth.phones %}
+      <li>
+        <span class="grow"><strong>{{ phone.name }}</strong>{% if phone.connected %} <span class="tag ok">{{ lang.t("connected") }}</span>{% endif %}</span>
+        <button type="button" class="btn small danger" data-action="forget" data-id="{{ phone.path }}" data-name="{{ phone.name }}" data-confirm="{{ lang.t("Forget this phone?") }}" data-confirm-note="{{ lang.t("To play through the rabbit again, it will have to be paired again.") }}">{{ lang.t("Forget") }}<span class="visually-hidden"> {{ phone.name }}</span></button>
+      </li>
+      {% else %}
+      <li class="empty">{{ lang.t("No phone paired yet.") }}</li>
+      {% endfor %}
+    </ul>
+    {% endmatch %}
+    {% endmatch %}
+    {%- if power.can_turn_off() %}
+    <div class="setting">
+      <div><p class="note">{{ lang.t("Off, the speaker no longer receives the phones, also after a restart. The paired phones stay in the list.") }}</p></div>
+      <div class="field"><button type="button" class="btn" data-action="off">{{ lang.t("Turn off") }}</button></div>
+    </div>
+    {%- endif %}
+  </form>
+</details>

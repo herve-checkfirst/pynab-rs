@@ -26,7 +26,7 @@ Tous sont des événements Nostr signés (NIP-01).
 | kind | Nature | Signé par | Tags | Contenu |
 |---|---|---|---|---|
 | 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
-| 20934 | éphémère : **clin d'œil** | un membre | `p` de chaque destinataire | enveloppe |
+| 20934 | éphémère : **clin d'œil**, et depuis la 1.15 **« je pense à toi »** et **chorégraphie** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
 | 1059 | message d'une personne (NIP-17), et réponse du lapin | une clé jetable (NIP-59) | `p` du destinataire | sceau chiffré |
 | 4 | message d'une personne (NIP-04, Damus), et réponse du lapin | l'auteur | `p` du destinataire | texte chiffré (NIP-04) |
@@ -46,7 +46,9 @@ privée, nom local, même en `wss://`).
 Il n'y a **qu'un canal** pour les oreilles et les membres : l'état. Un lapin le publie à chaque
 mouvement de ses oreilles et à chaque changement des membres qu'il connaît ; les relais gardent
 le dernier de chaque lapin, et un lapin qui revient en ligne le lit. L'événement éphémère ne sert
-qu'au clin d'œil.
+qu'au clin d'œil et, depuis la 1.15, aux cadeaux d'une personne autorisée (`/pense`,
+`/fairedanser`) : pour toute la famille, ou pour un seul membre (le seul `p` et la seule entrée de
+l'enveloppe sont alors les siens).
 
 L'**enveloppe** chiffre un même contenu pour toute la famille en un seul événement : un objet
 JSON qui associe à la clé publique (hexadécimale) de chaque destinataire le chiffré NIP-44 v2 de
@@ -58,6 +60,15 @@ Le contenu en clair est du JSON, avec `"v": 1` :
 - état : `{"v":1,"ears":[4,12],"ears_at":…,"members":[…]}` (`ears` vaut `null` tant qu'aucune
   oreille n'a bougé ; `ears_at` en millisecondes) ;
 - clin d'œil : `{"v":1,"type":"wink"}` ;
+- « je pense à toi » (1.15) : `{"v":1,"type":"thinking"}` ;
+- chorégraphie (1.15) : `{"v":1,"type":"dance","choreography":{"tempo_ms":100,"steps":[…]}}`,
+  le modèle de la page Chorégraphies, 5000 octets au plus en clair (le lapin qui l'envoie refuse
+  au-delà), vérifié à la réception comme une chorégraphie de la page (tempo, nombre de pas,
+  valeurs), et d'une minute au plus (`GIFT_MAX_MS` ; refusée au-delà, à l'envoi comme à la
+  réception). Le lapin qui le reçoit le joue une fois, avec une expiration d'une minute : endormi
+  ou occupé, il l'oublie. Il joue un cadeau (« je pense à toi » ou chorégraphie) par minute et par
+  membre au plus (`GIFT_EVERY_SECS`), le clin d'œil toujours : les autres sont refusés (débit). Un lapin 1.14 ou plus ancien ouvre ces deux messages, ne sait pas les lire
+  et les jette ;
 - membres : `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 au plus : les présents,
   puis les départs les plus récents.
 
@@ -146,7 +157,7 @@ Un événement est pris s'il passe, dans l'ordre (les contrôles bon marché d'a
 2. l'auteur annoncé : un membre présent pour un état ou un clin d'œil, la clé du code pour un
    appairage ; un inconnu ne coûte aucune vérification de signature ;
 3. les doublons (le même événement reçu de plusieurs relais, ou rejoué) ;
-4. l'âge : un clin d'œil ou un appairage daté de moins de 120 s (ou de 30 s dans le futur) ; un
+4. l'âge : un clin d'œil (ou un cadeau) ou un appairage daté de moins de 120 s (ou de 30 s dans le futur) ; un
    état, quel que soit son âge, mais pas du futur ;
 5. le débit : 30 événements par minute et par auteur, 256 auteurs par minute au plus ; les
    enveloppes des messages des personnes (clé jetable) à part : 60 par minute au plus ;

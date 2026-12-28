@@ -18,7 +18,7 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The twenty-one services (eleven from pynab, ten added) run in
+- **No more Python on the rabbit.** The twenty-three services (eleven from pynab, twelve added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
 - **An open web interface, as with pynab**, which an optional password set on the **System**
@@ -48,6 +48,7 @@ available memory).
 | NFC tags | The tag applications, including "Shut down the rabbit", and the non-writable tags that the rabbit remembers by their identifier. | [NFC tags](tags-nfc.md) |
 | Interactive books | A book left unfinished resumes at the start of the chapter it was left in. | [NFC tags](tags-nfc.md#interactive-books) |
 | MQTT and Home Assistant | The rabbit on an MQTT broker: Home Assistant discovers it, shows its state, its button and its tags, and controls it. | [MQTT](mqtt.md) |
+| Automations | n8n, Node-RED, Home Assistant without MQTT, Make…: the rabbit sends its events, signed, to a webhook, and obeys the same commands as MQTT through an address protected by a token. | [Automations](automatisations.md) |
 | Choreographies | Compose a dance of the LEDs and ears in the web interface, save it, and have it played by the services, an NFC tag, Telegram or Home Assistant (MQTT). | [Choreographies](choregraphies.md) |
 | Telegram | Control the rabbit from Telegram: health status, messages, sleep, wake-up, tai chi, restart… | [Telegram](telegram.md) |
 | Voice commands | Hold the button, say a keyword, and the rabbit acts. | [Voice commands](commandes-vocales.md) |
@@ -59,6 +60,7 @@ available memory).
 | What's this song? | Experimental: on request, the rabbit listens for 10 seconds and says the title and the artist of the song playing (recognised by Shazam, which only gets a fingerprint of the sound); a history in the interface. | [What's this song?](morceau.md) |
 | Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |
 | Welcome home | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome home](accueil.md) |
+| Bluetooth speaker | A paired phone plays its music through the rabbit; alerts and the alarm wait for the end, bedtime stops it. Off by default. | [Bluetooth speaker](enceinte-bluetooth.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
 | Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
 | Installation | Flash the nabz image on an SD card, install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
@@ -73,11 +75,11 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The twenty-one services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The twenty-three services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |
-| `nabz-bt` | The presence of the phones over Bluetooth ([Welcome home](accueil.md)), started on demand, the only one to touch the chip. |
+| `nabz-bt` | The presence of the phones over Bluetooth ([Welcome home](accueil.md)), started on demand, the only one to speak HCI to the chip; it also hides the rabbit after a phone is paired ([Bluetooth speaker](enceinte-bluetooth.md)). |
 | `nabz-upgrade` | Upgrading from the published versions. |
 | `nabzctl` | The [administration from the command line](nabzctl.md), backup and restoration included. |
 | `nabz-sudoku` | The [Sudoku](sudoku.md), first [third-party application](applications-tierces.md), stopped by default. |

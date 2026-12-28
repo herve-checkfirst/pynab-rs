@@ -1,0 +1,46 @@
+# BlueALSA pour l'enceinte Bluetooth de nabz (docs/enceinte-bluetooth.md) : reçoit la musique d'un
+# téléphone (A2DP, codec SBC) et la donne, décodée, à nabd-rs (bluealsa-cli open, ressource
+# « bluetooth: » de PROTOCOL.md) ; rien ne va directement à la carte son. Démarré et arrêté avec
+# nabz-enceinte-bluetoothd.service (Wants, BindsTo) ; pas de section [Install]. Les unités du
+# paquet bluez-alsa-utils (bluealsa.service, bluealsa-aplay.service) restent masquées
+# (enceinte.sh allumer, avant l'installation).
+[Unit]
+Description=Nabaztag Bluetooth speaker (BlueALSA)
+BindsTo=nabz-enceinte-bluetoothd.service
+After=nabz-enceinte-bluetoothd.service
+
+[Service]
+Type=dbus
+BusName=org.bluealsa
+ExecStart=/usr/bin/bluealsa -p a2dp-sink
+Restart=on-failure
+# Les démons écrivent l'adresse d'un téléphone (ou le chemin dev_XX_… qui la contient) dans
+# leurs erreurs et avertissements : rien sous « critique » dans le journal. Les messages de
+# systemd sur l'unité restent (systemctl status). Pour un diagnostic, le temps de le faire :
+# « systemctl edit » et LogLevelMax=debug (docs/dev/enceinte-bluetooth.md).
+LogLevelMax=crit
+RestartSec=10
+StateDirectory=bluealsa
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=32M
+TasksMax=16

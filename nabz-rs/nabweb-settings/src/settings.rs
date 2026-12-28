@@ -65,6 +65,12 @@ pub struct Settings {
     /// (no variable: tests only). The privileged commands keep
     /// `/bin/systemctl`, the path of the sudo rules.
     pub systemctl: PathBuf,
+    /// `busctl`, for the Bluetooth speaker: its phones, its pairing window
+    /// (no variable: tests only).
+    pub busctl: PathBuf,
+    /// Log of the last turning on of the Bluetooth speaker, written by
+    /// `enceinte.sh allumer` (no variable: tests only).
+    pub speaker_log: PathBuf,
     /// Folders of the third-party applications delivered with nabz,
     /// `<name>/manifeste.json` (no variable: tests only; see the module
     /// `applis` of nabweb-rs).
@@ -115,6 +121,8 @@ impl Default for Settings {
             restore_log: PathBuf::from("/var/lib/nabz/nabz-restore.log"),
             install_stage: PathBuf::from("/boot/dietpi/.install_stage"),
             systemctl: PathBuf::from("/bin/systemctl"),
+            busctl: PathBuf::from("/usr/bin/busctl"),
+            speaker_log: PathBuf::from("/var/lib/nabz/enceinte.log"),
             applis_dir: PathBuf::from(crate::NABZ_APPLIS_DIR),
             external: crate::ExternalPaths::default(),
             nabd: "127.0.0.1:10543".to_owned(),

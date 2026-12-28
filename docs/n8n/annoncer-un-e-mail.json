@@ -1,0 +1,111 @@
+{
+  "name": "Le lapin annonce un e-mail important",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "nothing",
+        "options": {}
+      },
+      "id": "3c1f6a2e-7b1d-4c55-9a0e-000000000001",
+      "name": "Nouvel e-mail",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "9d0b5c1e-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.subject }}",
+              "rightValue": "important",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "id": "3c1f6a2e-7b1d-4c55-9a0e-000000000002",
+      "name": "Important ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        330,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://nabaztag.local/api/command",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer COLLEZ_ICI_LE_JETON_DU_LAPIN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ command: 'say', value: Array.from(('Un e-mail important de ' + $json.from + ' : ' + $json.subject).replace(/[\\u0000-\\u001f\\u007f]+/g, ' ')).slice(0, 255).join('') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "3c1f6a2e-7b1d-4c55-9a0e-000000000003",
+      "name": "Dire au lapin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Nouvel e-mail": {
+      "main": [
+        [
+          {
+            "node": "Important ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Important ?": {
+      "main": [
+        [
+          {
+            "node": "Dire au lapin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

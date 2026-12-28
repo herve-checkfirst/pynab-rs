@@ -108,6 +108,10 @@ The script, safe to run again (it only does what is missing):
 After the restart, `hciconfig hci0` shows the chip. It is only powered on (`UP RUNNING`) at the
 rabbit's first question, never visible (`ISCAN`) nor connectable (`PSCAN`).
 
+**With the [Bluetooth speaker](enceinte-bluetooth.md) on**, `bluetoothd` runs: the rabbit stays
+connectable (`PSCAN`) by the paired phones, and `nabz-bt` no longer touches the scan before its
+questions. It stays invisible (`ISCAN` off) outside the pairing window.
+
 ## Setting the welcome
 
 In the web interface, **Services** page, **House** category, **Welcome home** row. The switch of
@@ -305,7 +309,10 @@ The comings and goings of a household must not become a history of its habits.
   gone.
 - At each question, it sets the chip neither visible nor connectable again (`Write Scan Enable`
   0) and the call timeout to 2 s.
-- `bluetoothd` is masked: no pairing, no Bluetooth service offered around.
+- `bluetoothd` is masked: no pairing, no Bluetooth service offered around. Except with the
+  [Bluetooth speaker](enceinte-bluetooth.md) on: it has its own `bluetoothd`, and `nabz-bt` no
+  longer sets the chip unconnectable (it stays connectable by the paired phones, never visible
+  outside the pairing window).
 - A phone's name is never copied beyond the read buffer, wiped at once.
 
 ## Undoing

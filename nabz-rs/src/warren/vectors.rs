@@ -212,6 +212,7 @@ fn scenario(recorded: Option<&Value>) -> Result<Value> {
             cast.lea.public_key(),
             Person {
                 admin: false,
+                alerts: false,
                 format: Format::Nip17,
             },
         )]),

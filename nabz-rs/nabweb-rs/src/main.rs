@@ -12,6 +12,8 @@ mod commands;
 mod dates;
 mod db;
 mod externes;
+#[cfg(test)]
+mod fake_tools;
 mod fetch;
 mod files;
 mod http;

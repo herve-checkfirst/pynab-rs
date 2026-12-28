@@ -34,6 +34,8 @@ const CODE_MINUTES: i32 = 10;
 pub const MAX_HUMANS: usize = 16;
 /// The words of a print of a key (33 bits).
 const PRINT_WORDS: usize = 3;
+/// The last actions of the remote help shown (nabz keeps 20).
+const HELPED_SHOWN: i64 = 5;
 
 fn words() -> &'static [&'static str] {
     static WORDS_LIST: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -135,6 +137,29 @@ pub struct Human {
     /// « Can restart and shut down the rabbit » (/etat, /redemarrer,
     /// /eteindre): off by default.
     admin: bool,
+    /// « Receives the alerts » (1.15): off by default.
+    alerts: bool,
+}
+
+/// An action of the remote help (1.15), written by nabz: when, who, what.
+pub struct Helped {
+    when: String,
+    person: String,
+    what: String,
+}
+
+/// What the remote help did (`nabwarrend_help.action`), told to the person.
+/// The words are those of the CHECK of the table (migration 0018); a word
+/// it did not know, by its name.
+fn helped_text(lang: Lang, action: &str) -> String {
+    match action {
+        "upgrade" => lang.t("Upgrade started").to_owned(),
+        "nabz" => lang.t("Services restarted").to_owned(),
+        "nabd-rs" => lang.t("Lights, ears and sounds restarted").to_owned(),
+        "nabweb" => lang.t("Web interface restarted").to_owned(),
+        "nabz-bt" => lang.t("Bluetooth restarted").to_owned(),
+        service => interpolate(lang.t("%(service)s restarted"), &[("service", service)]),
+    }
 }
 
 /// A member of the family (the other rabbits).
@@ -158,6 +183,14 @@ struct Card {
     enabled: bool,
     name: String,
     speak_messages: bool,
+    /// The alerts sent to the people who receive them (1.15).
+    alert_upgrade: bool,
+    alert_failure: bool,
+    alert_room: bool,
+    /// The remote help (1.15): off by default.
+    remote_help: bool,
+    /// Its last actions, the latest first.
+    helped: Vec<Helped>,
     /// The key of the rabbit (empty until nabz made it), and its print.
     npub: String,
     print: String,
@@ -249,7 +282,8 @@ async fn render(
         .query_one(
             "SELECT enabled, name, speak_messages, public_key, pairing_role, pairing_code, \
              GREATEST(0, ceil(extract(epoch FROM pairing_expires - now()) / 60))::integer, \
-             pairing_state, leave_requested, relays_connected, waiting_clock \
+             pairing_state, leave_requested, relays_connected, waiting_clock, \
+             alert_upgrade, alert_failure, alert_room, remote_help \
              FROM nabwarrend_config WHERE id = 1",
             &[],
         )
@@ -275,7 +309,7 @@ async fn render(
         .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
     let humans = db
         .query(
-            "SELECT id, name, public_key, admin FROM nabwarrend_human ORDER BY name",
+            "SELECT id, name, public_key, admin, alerts FROM nabwarrend_human ORDER BY name",
             &[],
         )
         .await?
@@ -286,6 +320,7 @@ async fn render(
                 name: row.try_get(1)?,
                 npub: npub(row.try_get(2)?).unwrap_or_default(),
                 admin: row.try_get(3)?,
+                alerts: row.try_get(4)?,
             })
         })
         .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
@@ -297,6 +332,27 @@ async fn render(
             Ok(Relay {
                 id: row.try_get(0)?,
                 url: row.try_get(1)?,
+            })
+        })
+        .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
+    let zone = crate::dates::rabbit_zone(&app.settings.timezone_file);
+    let helped = db
+        .query(
+            "SELECT done_at, person, action FROM nabwarrend_help ORDER BY id DESC LIMIT $1",
+            &[&HELPED_SHOWN],
+        )
+        .await?
+        .iter()
+        .map(|row| {
+            let at: jiff::Timestamp = row.try_get(0)?;
+            Ok(Helped {
+                when: crate::dates::format(
+                    card.lang,
+                    at.to_zoned(zone.clone()).datetime(),
+                    "j F, H:i",
+                ),
+                person: row.try_get(1)?,
+                what: helped_text(card.lang, row.try_get(2)?),
             })
         })
         .collect::<Result<Vec<_>, tokio_postgres::Error>>()?;
@@ -320,6 +376,11 @@ async fn render(
             enabled: row.try_get(0)?,
             name: row.try_get(1)?,
             speak_messages: row.try_get(2)?,
+            alert_upgrade: row.try_get(11)?,
+            alert_failure: row.try_get(12)?,
+            alert_room: row.try_get(13)?,
+            remote_help: row.try_get(14)?,
+            helped,
             npub: npub(&own).unwrap_or_default(),
             print: print(&own).unwrap_or_default(),
             waiting_clock: row.try_get(10)?,
@@ -475,13 +536,19 @@ async fn apply_action(
             if !name.is_empty() && !valid_name(&name) {
                 return Ok(Err(Refusal::Name));
             }
+            let ticked = |name: &str| field(name) == "on";
             db.execute(
-                "UPDATE nabwarrend_config SET enabled = $1, name = $2, speak_messages = $3 \
+                "UPDATE nabwarrend_config SET enabled = $1, name = $2, speak_messages = $3, \
+                 alert_upgrade = $4, alert_failure = $5, alert_room = $6, remote_help = $7 \
                  WHERE id = 1",
                 &[
-                    &(field("enabled") == "on"),
+                    &ticked("enabled"),
                     &name,
-                    &(field("speak_messages") == "on"),
+                    &ticked("speak_messages"),
+                    &ticked("alert_upgrade"),
+                    &ticked("alert_failure"),
+                    &ticked("alert_room"),
+                    &ticked("remote_help"),
                 ],
             )
             .await?;
@@ -551,13 +618,19 @@ async fn apply_action(
             )
             .await?;
         }
-        "set_admin" => {
+        // The two boxes of a person, a closed list of columns.
+        action @ ("set_admin" | "set_alerts") => {
             let Ok(id) = id() else {
                 return Ok(Err(Refusal::InvalidValue));
             };
+            let column = if action == "set_admin" {
+                "admin"
+            } else {
+                "alerts"
+            };
             db.execute(
-                "UPDATE nabwarrend_human SET admin = $1 WHERE id = $2",
-                &[&(field("admin") == "on"), &id],
+                &format!("UPDATE nabwarrend_human SET {column} = $1 WHERE id = $2"),
+                &[&(field(column) == "on"), &id],
             )
             .await?;
         }
@@ -722,6 +795,30 @@ mod tests {
     }
 
     #[test]
+    fn remote_help_told() {
+        let english = Lang::of_locale("en_US");
+        let french = Lang::of_locale("fr_FR");
+        assert_eq!(helped_text(english, "upgrade"), "Upgrade started");
+        assert_eq!(helped_text(french, "upgrade"), "Mise à jour lancée");
+        assert_eq!(
+            helped_text(french, "nabd-rs"),
+            "Lumières, oreilles et sons relancés"
+        );
+        // Each word of the table said simply, translated: never the unit.
+        let migration = include_str!("../../migrations/0018_nostr_help.sql");
+        let words = migration
+            .split_once("'^(")
+            .and_then(|(_, rest)| rest.split_once(")$'"))
+            .map_or("", |(words, _)| words);
+        assert_eq!(words.split('|').count(), 5, "{words}");
+        for word in words.split('|') {
+            let told = helped_text(english, word);
+            assert!(!told.contains(word), "{word}: {told}");
+            assert_ne!(helped_text(french, word), told, "{word}");
+        }
+    }
+
+    #[test]
     fn refusals_and_news_translated() {
         let english = Lang::of_locale("en_US");
         assert_eq!(Refusal::FullRelays.message(english), "8 relays at most.");
@@ -755,6 +852,11 @@ mod tests {
             enabled: true,
             name: String::new(),
             speak_messages: false,
+            alert_upgrade: true,
+            alert_failure: true,
+            alert_room: true,
+            remote_help: false,
+            helped: Vec::new(),
             npub: String::new(),
             print: String::new(),
             waiting_clock: false,
@@ -802,6 +904,54 @@ mod tests {
         Ok(())
     }
 
+    /// The alerts and the remote help save themselves, as the other
+    /// switches of the row, in a group named for screen readers; the row
+    /// off, they are hidden and kept as they are when the row is saved.
+    #[test]
+    fn alerts_and_remote_help_only_row_on() -> anyhow::Result<()> {
+        let on = row("none", "", false, Answer::Other)?;
+        assert!(
+            on.contains(r#"role="group" aria-labelledby="warrenAlerts""#),
+            "{on}"
+        );
+        for name in [
+            "alert_upgrade",
+            "alert_failure",
+            "alert_room",
+            "remote_help",
+        ] {
+            assert!(
+                on.contains(&format!(r#"name="{name}" data-autosave"#)),
+                "{name}"
+            );
+        }
+        let mut off = card("none", "", false, Answer::Other);
+        off.enabled = false;
+        let off = off.render()?;
+        let note = "Turn on the Warren row to receive the alerts and allow the remote help.";
+        assert!(off.contains(note) && crate::i18n::has_french(note));
+        assert!(!off.contains("warrenAlerts") && !off.contains("Allow the remote help"));
+        // Ticked (alerts), unticked (remote help): only the ticked ones sent.
+        for name in ["alert_upgrade", "alert_failure", "alert_room"] {
+            assert!(
+                off.contains(&format!(
+                    r#"<input type="hidden" name="{name}" value="on">"#
+                )),
+                "{name}"
+            );
+        }
+        assert!(!off.contains(r#"name="remote_help""#));
+        for msgid in [
+            "Alerts to send",
+            "When a new version of nabz comes out",
+            "When a service of the rabbit keeps stopping",
+            "When the air of the room is too dry or too humid (Room row)",
+        ] {
+            assert!(crate::i18n::has_french(msgid), "{msgid}");
+        }
+        Ok(())
+    }
+
     /// A lasting state (the code shown, the news of a pairing, the leave
     /// asked) is the message of the card only when it answers the action
     /// just done: after another action (a relay added, the switch), the
@@ -836,7 +986,14 @@ mod tests {
         assert_eq!(Answer::of_action("propose"), Answer::Pairing);
         assert_eq!(Answer::of_action("accept"), Answer::Pairing);
         assert_eq!(Answer::of_action("leave"), Answer::Leave);
-        for action in ["settings", "cancel", "add_relay", "set_admin", ""] {
+        for action in [
+            "settings",
+            "cancel",
+            "add_relay",
+            "set_admin",
+            "set_alerts",
+            "",
+        ] {
             assert_eq!(Answer::of_action(action), Answer::Other, "{action}");
         }
         Ok(())
@@ -1020,6 +1177,70 @@ mod tests {
         let untick = [("action", "set_admin"), ("id", id.as_str())];
         body_text(test.post_form(CARD, &untick).await?).await?;
         assert!(!admin().await?);
+        // Her other box, the alerts (1.15): the same, and alone.
+        let alerts = || async {
+            db.query_one("SELECT alerts FROM nabwarrend_human WHERE id = $1", &[&lea])
+                .await?
+                .try_get::<_, bool>(0)
+        };
+        assert!(!alerts().await?);
+        assert!(card.contains("Reçoit les alertes"), "{card}");
+        let tick = [
+            ("action", "set_alerts"),
+            ("id", id.as_str()),
+            ("alerts", "on"),
+        ];
+        body_text(test.post_form(CARD, &tick).await?).await?;
+        assert!(alerts().await? && !admin().await?);
+        let untick = [("action", "set_alerts"), ("id", id.as_str())];
+        body_text(test.post_form(CARD, &untick).await?).await?;
+        assert!(!alerts().await?);
+        // The alerts ticked and the remote help off by default; the
+        // settings saved change them all, the remote help shown once done.
+        let boxes = || async {
+            let row = db
+                .query_one(
+                    "SELECT alert_upgrade, alert_failure, alert_room, remote_help \
+                     FROM nabwarrend_config",
+                    &[],
+                )
+                .await?;
+            Ok::<_, tokio_postgres::Error>([
+                row.try_get::<_, bool>(0)?,
+                row.try_get(1)?,
+                row.try_get(2)?,
+                row.try_get(3)?,
+            ])
+        };
+        // The settings saved above, without these boxes (a browser sends
+        // nothing for a box unticked): all off. Their defaults (alerts
+        // ticked, remote help off) are those of migrate.rs.
+        assert_eq!(boxes().await?, [false; 4]);
+        assert!(!card.contains("Dernières aides"), "{card}");
+        body_text(
+            post(&[
+                ("action", "settings"),
+                ("enabled", "on"),
+                ("name", "Lapin de Léa"),
+                ("alert_room", "on"),
+                ("remote_help", "on"),
+            ])
+            .await?,
+        )
+        .await?;
+        assert_eq!(boxes().await?, [false, false, true, true]);
+        db.batch_execute(
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Tom', 'upgrade'), \
+             ('Tom', 'nabd-rs')",
+        )
+        .await?;
+        let card = body_text(post(&[("action", "cancel")]).await?).await?;
+        let upgrade = card.find("Mise à jour lancée (Tom)");
+        let restart = card.find("Lumières, oreilles et sons relancés (Tom)");
+        assert!(
+            restart.is_some() && upgrade.is_some() && restart < upgrade,
+            "{card}"
+        );
         // Removed, her messages not said yet go with her (her said ones
         // and the card's stay).
         let key: String = db

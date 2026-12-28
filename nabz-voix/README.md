@@ -157,6 +157,15 @@ relevé de plus. Les lapins la prennent seuls : au démarrage puis chaque jour, 
 clé (`PUT /api/v1/nostr`) et reçoivent celle du serveur et ses relais. Un lapin plus ancien, ou
 un serveur sans sonnette, s'en passe : le relevé régulier reste le secours.
 
+Depuis nabz 1.15, tant que la sonnette marche, le lapin espace cette relève de secours (une fois
+toutes les 15 minutes au plus souvent, au lieu de chaque minute par défaut) : moins de requêtes
+pour le serveur, mais un coup de sonnette perdu coûte alors jusqu'à 15 minutes. Le lapin relève
+aussi à chaque connexion à un relais de la sonnette, et revient à son intervalle dès qu'une
+relève trouve un message qu'aucun coup de sonnette n'a annoncé : un relais que le serveur ne
+joint plus se rattrape seul. Rien ne change côté serveur, ni dans l'événement : il reste vide
+(rien à chiffrer : il ne dit que « va voir », sans identifiant de message ni texte), et un
+lapin 1.14 continue de l'entendre.
+
 Pour l'activer, deux relais au plus dans `config.yaml` :
 
 ```

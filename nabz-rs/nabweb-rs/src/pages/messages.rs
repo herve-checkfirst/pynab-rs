@@ -12,7 +12,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
-use nabvoices::{MAX_TEXT, Tone};
+use nabvoices::{DOORBELL_POLL_MINUTES, MAX_TEXT, Tone};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
@@ -459,6 +459,8 @@ struct Settings {
     rabbit_name_max_length: usize,
     poll_minutes_min: i32,
     poll_minutes_max: i32,
+    /// Under the interval: with a doorbell, the poll is only a fallback.
+    doorbell_note: Html,
     all_rabbits: &'static str,
     tones: [Tone; 3],
     code_min_length: usize,
@@ -480,6 +482,15 @@ impl Settings {
             .as_ref()
             .is_some_and(|reply| reply.place == Place::Send)
     }
+}
+
+/// The note under the interval: with a doorbell (nabz, messages/doorbell.rs),
+/// the messages come at once and the poll is only a fallback, spaced out.
+fn doorbell_note(lang: Lang) -> Html {
+    lang.blocktrans(
+        "If the message server rings the rabbit (its doorbell), messages come at once; checking is then only a fallback, at most once every %(minutes)s minutes.",
+        [("minutes", DOORBELL_POLL_MINUTES.to_string().as_str())],
+    )
 }
 
 /// Whether `recipient` (the field kept) is none of the options: every
@@ -570,6 +581,7 @@ async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response
         rabbit_name_max_length: RABBIT_NAME_MAX_LENGTH,
         poll_minutes_min: *POLL_MINUTES.start(),
         poll_minutes_max: *POLL_MINUTES.end(),
+        doorbell_note: doorbell_note(lang),
         all_rabbits: ALL_RABBITS,
         tones: Tone::ALL,
         code_min_length: CODE_MIN_LENGTH,
@@ -1136,6 +1148,7 @@ mod tests {
                 rabbit_name_max_length: RABBIT_NAME_MAX_LENGTH,
                 poll_minutes_min: 1,
                 poll_minutes_max: 1440,
+                doorbell_note: Html::default(),
                 all_rabbits: ALL_RABBITS,
                 tones: Tone::ALL,
                 code_min_length: CODE_MIN_LENGTH,

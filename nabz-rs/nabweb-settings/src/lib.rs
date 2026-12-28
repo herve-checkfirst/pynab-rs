@@ -6,12 +6,14 @@
 //! reading of files, shared with nabz: the time zone of the rabbit
 //! ([`rabbit_zone`]). Also shared with nabz, the rule of the sleep of the
 //! rabbit ([`sleep`]), which addresses can be reached on the Internet
-//! ([`address`]), texts compared without case nor accents ([`text`]), and
-//! the languages of the LibriVox catalogue ([`librivox`]).
+//! and which are the rabbit itself ([`address`]), texts compared without
+//! case nor accents ([`text`]), the languages of the LibriVox catalogue
+//! ([`librivox`]), and the secrets of the automations ([`secret`]).
 
 pub mod address;
 mod external;
 pub mod librivox;
+pub mod secret;
 mod settings;
 pub mod sleep;
 pub mod text;

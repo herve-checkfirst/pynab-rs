@@ -55,6 +55,19 @@ accepter de code : il doit d'abord la quitter.
   autres, avec un petit son. Un lapin qui dort ou qui est occupé les bouge à son réveil. Un
   lapin rallumé reprend la dernière position connue de la famille.
 - **Le clin d'œil** : un appui sur la tête d'un lapin fait clignoter les autres en rose.
+- **« Je pense à toi »** (1.15) : une personne autorisée envoie `/pense` (voir
+  [plus bas](#les-personnes-autorisées-à-écrire-au-lapin)) ; le lapin choisi, ou toute la
+  famille, joue un petit son et fait battre son nez en rose.
+- **Faire danser un autre lapin** (1.15) : `/fairedanser` envoie une chorégraphie enregistrée de
+  ce lapin (page Chorégraphies) à un lapin de la famille, ou à tous : ils la dansent. Une
+  chorégraphie d'une minute et de quelques dizaines de pas au plus (sinon : « Cette chorégraphie
+  est trop longue pour être envoyée »).
+
+Ces deux cadeaux sont **éphémères** : un lapin qui dort, qui est occupé plus d'une minute ou
+qui n'est pas connecté à ce moment ne les voit pas, et ne les garde pas pour son réveil. Un
+lapin encore en 1.14 ou avant les ignore aussi. Un lapin joue **un cadeau par minute** de chaque
+lapin de la famille au plus : les autres de la même minute sont ignorés (le clin d'œil, lui,
+passe toujours).
 - **Quitter la famille** : bouton de la ligne, après confirmation. Les autres lapins sont
   prévenus (un son d'adieu) et restent mariés entre eux. Si le lapin n'est pas connecté, le
   départ se fait dès qu'il l'est.
@@ -109,7 +122,10 @@ Ce que le lapin fait d'un message :
 | `/message texte` | Un message vocal pour un lapin (ligne Messages) : le lapin demande quel lapin le dira, puis sur quel ton ; `/message` seul demande d'abord le texte. |
 | `/programmer demain 9h texte` | Un message que ce lapin dira plus tard, au jour et à l'heure dits ; il demande le ton (1.8, comme sur [Telegram](telegram.md#faire-dire-un-message-plus-tard-18)). |
 | `/programmes` | Les messages que la personne a programmés et pas encore dits, numérotés : « Réponds par son numéro pour l'annuler. » (1.8). |
-| `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin, le redémarrer, l'éteindre. |
+| `/pense` | « Je pense à toi » à un lapin de la famille (1.15) : le lapin envoie la liste numérotée de la famille, « Toute la famille » en dernier ; `/pense Tom` le choisit tout de suite. |
+| `/fairedanser` | Une chorégraphie de ce lapin, dansée par un lapin de la famille (1.15) : le lapin demande laquelle, puis à quel lapin. |
+| `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin (version de nabz et date de son installation, mémoire, température, services…), le redémarrer, l'éteindre. |
+| `/mettreajour`, `/relancer` | L'[aide à distance](#laide-à-distance) (1.15) : seulement si l'interrupteur **Permettre l'aide à distance** du lapin est allumé, et pour une personne qui peut redémarrer le lapin. |
 | Une autre commande (`/xyz`) | « Je ne connais pas cette commande », avec un rappel de `/aide`. Elle n'est pas lue à voix haute. |
 | Tout autre texte | Un clin d'œil rose ; puis le texte est lu à voix haute si **Les lire à voix haute** est coché (coupé à 280 caractères). Au premier texte de chaque personne depuis le démarrage du lapin, il répond « Je le dis à voix haute. /aide pour mes commandes. » (ou « Clin d'œil ! /aide pour mes commandes. » s'il ne le lit pas) ; ensuite, pas de réponse, sauf si le texte ne peut pas être lu (voir plus bas). |
 
@@ -119,7 +135,8 @@ La liste de `/programmes` aussi : « 2 » annule le deuxième message (« Messag
 dirai pas. »), et un autre numéro ensuite est un texte ; pour en annuler un autre, renvoyez
 `/programmes`. Chaque personne ne voit et n'annule que ses messages ; la ligne Messages de
 l'interface web les voit tous (« Nostr : Léa »).
-Pour **redémarrer ou éteindre**, il demande de **répondre OUI dans les deux minutes** ; seule la
+Pour **redémarrer, éteindre, mettre à jour ou relancer un service**, il demande de **répondre
+OUI dans les deux minutes** ; seule la
 personne qui a demandé peut confirmer, « non » annule, et tout autre texte reçoit « Réponds OUI
 ou NON. ». Ces conversations restent dans la mémoire du lapin, jamais en base : un lapin
 redémarré les oublie.
@@ -162,6 +179,106 @@ Chaque clé est nommée une fois par dix minutes au plus, huit clés au plus dan
 `others` compte les messages d'inconnus ignorés depuis la ligne précédente. Jamais le texte.
 Un message NIP-04 (Damus) d'une personne qui n'est pas dans la liste n'arrive pas jusque-là :
 écarté dès son arrivée, il ne laisse aucune ligne.
+
+## Les alertes
+
+Depuis la 1.15, le lapin peut **écrire lui-même** aux personnes autorisées quand quelque chose
+ne va pas, en message privé, comme ses réponses. Rien ne part par défaut : allumez **Reçoit les
+alertes** sur la ligne de chaque personne qui doit les recevoir. Dans les réglages de la ligne
+(allumée), **Alertes à envoyer** choisit lesquelles (les trois sont allumées par défaut ; comme
+les autres interrupteurs de la ligne, chacun s'enregistre dès qu'on le touche) :
+
+| Alerte | Message |
+|---|---|
+| Quand une nouvelle version de nabz sort | « 🆕 Une nouvelle version de nabz est disponible : 1.16.0. Pour l'installer : page Système de l'interface du lapin. » Le lapin regarde toutes les six heures ; chaque version n'est annoncée qu'une fois. |
+| Quand un service du lapin s'arrête sans cesse | « ⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça dure, redémarre le lapin (ou /relancer 1 si l'aide à distance est activée). » : trois arrêts en trente minutes. Une fois par série d'arrêts. Le service est nommé par la ligne qui le règle, comme sur la page Services. |
+| Quand l'air de la pièce est trop sec ou trop humide (ligne Pièce) | « 🌡️ Pièce : L'air est trop sec. », en même temps que l'alerte que dit le lapin : seulement si **Prévenir si l'air est trop sec ou trop humide** est coché ([La pièce](interface-web.md#la-pièce)). |
+
+Chaque alerte part une fois. Le texte dit le nécessaire, jamais un chiffre de la pièce ni une
+adresse. Si aucun relais n'est connecté, l'alerte attend une heure au plus (huit alertes au
+plus) ; un lapin redémarré entre-temps l'oublie. Au retour d'un relais, les services tombés
+entre-temps partent dans un seul message (« Les lignes « Météo » et « Mastodon » du lapin
+s'arrêtent sans cesse… »). Le lapin éteint ou planté n'écrit rien, et si c'est le service des
+messages lui-même qui tombe, aucune alerte ne part : les alertes ne remplacent pas un vrai
+système de surveillance.
+
+## L'aide à distance
+
+Pour un proche qui aide de loin, par exemple pour le lapin d'un parent. **Désactivée par
+défaut** : sur le lapin du parent, quelqu'un sur place allume **Permettre l'aide à distance**
+dans les réglages de la ligne Garenne (allumée). Ensuite, les personnes dont la case **Peut redémarrer et éteindre
+le lapin** est cochée peuvent, par message privé :
+
+- `/etat` : voir l'état du lapin (version et date de la dernière installation, mémoire,
+  température, services…), comme avant ;
+- `/mettreajour` : lancer sa mise à jour, la même que le bouton de la page Système. Le lapin
+  demande de répondre **OUI** dans les deux minutes (« La mise à jour prend de 5 à 30 minutes ;
+  si elle échoue, le lapin revient tout seul à sa version d'avant. ») ;
+- `/relancer` : relancer un de ses services, au choix dans une liste fermée : nabz (les
+  services : météo, Garenne…), nabd-rs (lumières, oreilles, sons), nabweb (l'interface web),
+  nabz-bt (le Bluetooth). Le lapin demande aussi de répondre **OUI** dans les deux minutes
+  (« Vraiment relancer nabd-rs (lumières, oreilles, sons) ? »). Relancer nabz coupe aussi la
+  conversation une minute.
+
+**Rien d'autre** : ni commande du système, ni fichier, ni réglage. Interrupteur éteint, ces
+commandes répondent « L'aide à distance n'est pas activée sur ce lapin… », même au milieu d'une
+question (l'interrupteur est vérifié au moment de l'action).
+
+Chaque action est **journalisée** : le journal de nabz (`journalctl -u nabz | grep "remote
+help"`, sans nom ni clé), celui du script de root (`journalctl -u nabz-aide-distance` : ce qu'il
+a fait ou refusé, « demande refusée », « trop ancienne ») et la ligne Garenne du lapin, qui
+montre les cinq dernières (« 28 décembre, 10:15 : Mise à jour lancée (Tom) », « Lumières,
+oreilles et sons relancés (Tom) »). Le lapin ne le dit pas à voix haute : une mise à
+jour ou un service relancé couperait sa phrase.
+
+Comment ça marche : nabz n'a aucun droit sur le système. Il écrit un seul mot (`upgrade`, ou le
+nom du service) dans `/run/nabz/aide-distance` (en mémoire : jamais sur la carte SD ni dans une
+sauvegarde) ; une unité systemd de root (`nabz-aide-distance.path`) le voit, et le script
+`/opt/nabz/bin/nabz-aide-distance` sort d'abord la demande du dossier de nabz (renommée dans
+`/run`, à root : nabz ne peut plus la changer), vérifie que c'est un fichier ordinaire de moins
+de deux minutes, lit ce mot, le compare à sa liste fermée, efface le fichier, puis lance
+`nabweb-upgrade.service` (la mise à jour de la page Système) ou relance le service. Tout autre
+contenu est ignoré ; le script est arrêté s'il dure plus de 30 secondes.
+
+## Piloter le lapin depuis la maison, sans port ouvert
+
+Pour les bricoleurs : cette section suppose un script et l'outil nak.
+
+Un script, ou Home Assistant, peut piloter le lapin avec les mêmes messages privés : rien à
+ouvrir sur la box, le lapin va lui-même chercher ses messages chez les relais. Les commandes
+existantes suffisent : `/oreilles 4 12`, `/dormir`, `/reveiller`, `/taichi`, `/humeur`,
+`/danse 2`, `/radio fip`, `/podcast 1`, `/meteo`, `/pense`, ou un texte à dire à voix haute.
+
+1. Créez une **clé à part** pour la maison, jamais la vôtre : par exemple avec
+   [nak](https://github.com/fiatjaf/nak), `nak key generate` (la clé secrète, en hexadécimal),
+   puis `nak key public <clé secrète>` (la clé publique). Gardez la clé secrète dans un fichier
+   lisible par le seul script.
+2. Sur le lapin, ajoutez cette clé publique aux **Personnes autorisées** (nom : « Maison »), sans
+   cocher **Peut redémarrer et éteindre le lapin** : une clé volée ne pourrait alors que ce que
+   fait une personne sans la case (oreilles, danses, radio, textes dits à voix haute, cadeaux à
+   la famille), jamais redémarrer, éteindre ou mettre à jour le lapin.
+3. Le script envoie un message privé au lapin. Avec nak, en NIP-04 (le plus simple), à un des
+   relais de la ligne Garenne :
+
+```sh
+#!/bin/sh
+# Fait bouger les oreilles du lapin. Exemple : les clés et le relais sont FACTICES.
+set -eu
+CLE=$(cat /etc/maison/nabz.cle)       # clé secrète de la maison (hexadécimal), jamais dans le script
+LAPIN=0000000000000000000000000000000000000000000000000000000000000001  # clé du lapin (hex, factice)
+RELAIS=wss://relay.example.org
+CHIFFRE=$(nak encrypt --nip04 --sec "$CLE" -p "$LAPIN" "/oreilles 4 12")
+nak event --sec "$CLE" -k 4 -p "$LAPIN" -c "$CHIFFRE" "$RELAIS"
+```
+
+`nak key public`, `nak decode npub1…` (pour passer la clé du lapin, `npub1…`, en hexadécimal) et
+les options de `nak encrypt` peuvent varier d'une version de nak à l'autre : voir `nak --help`.
+Dans Home Assistant, un `shell_command` appelle ce script. Le lapin répond par un message privé
+que le script peut ignorer.
+
+Les règles de toutes les personnes s'appliquent : six messages par minute au plus, un message de
+plus de dix minutes ignoré (un relais qui le rejouerait n'y peut rien), une seule fois chaque
+message, tant que nabz ne redémarre pas.
 
 ## Les relais
 

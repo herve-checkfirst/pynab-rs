@@ -156,6 +156,14 @@ rabbits take it up by themselves: at start-up and then every day, they give thei
 (`PUT /api/v1/nostr`) and receive the server's key and its relays. An older rabbit, or a server
 without a doorbell, does without: the regular poll remains the fallback.
 
+Since nabz 1.15, while the doorbell works, the rabbit spaces out this fallback poll (once every
+15 minutes at most often, instead of every minute by default): fewer requests for the server,
+but a lost ring then costs up to 15 minutes. The rabbit also polls at each connection to a relay
+of the doorbell, and goes back to its interval as soon as a poll finds a message no ring
+announced: a relay the server no longer reaches catches up by itself. Nothing changes on the
+server, nor in the event: it stays empty (nothing to encrypt: it only says "go and look", with
+no message id nor text), and a 1.14 rabbit still hears it.
+
 To enable it, at most two relays in `config.yaml`:
 
 ```

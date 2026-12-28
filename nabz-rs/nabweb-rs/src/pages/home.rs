@@ -675,6 +675,7 @@ mod tests {
             cards_of_page(&connections),
             [
                 "/nabmqttd/settings",
+                "/nabautomationsd/settings",
                 "/nabiftttd/settings",
                 "/nabblockly/settings",
                 "/services/externes",

@@ -2,11 +2,11 @@
 
 # nabz-rs : les démons du Nabaztag en Rust
 
-Espace de travail Cargo de dix-huit crates :
+Espace de travail Cargo de dix-neuf crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `nabz` (racine) | `nabz` | Les 20 services (11 de pynab, 9 ajoutés), dans un seul processus. |
+| `nabz` (racine) | `nabz` | Les services de la page Services, dans un seul processus. |
 | `nabd-rs` | `nabd-rs` | Le démon matériel : LED, oreilles, bouton, son, lecteur NFC, commandes vocales, et le [protocole nabd](../PROTOCOL.md). |
 | `kws` | `nabz-kws` | La reconnaissance de mots-clés (tract) : entraînement sur le serveur, écoute sur le lapin ; voir [kws/README.md](kws/README.md). |
 | `nabweb-rs` | `nabweb-rs` | L'interface web (à la place de Django) et le schéma de la base (`nabweb-rs migrate`) : voir [nabweb-rs/README.md](nabweb-rs/README.md). |
@@ -17,6 +17,7 @@ Espace de travail Cargo de dix-huit crates :
 | `nabzctl` | `nabzctl` | L'administration du lapin en ligne de commande, à la place de pynab_cli : paquets du protocole (par `nabclient`, ou depuis un PC par `ssh -W`), services, journaux, volume, sauvegarde et restauration (base, dossiers écrits par les services, réglages) ; voir [docs/nabzctl.md](../docs/nabzctl.md) et [nabzctl](#nabzctl) plus bas. |
 | `nabweb-settings` | | Les réglages de nabweb-rs que nabzctl partage, sans entrées-sorties : chemins, base de données, outil du volume. |
 | `meteofrance` | | Météo-France pour nabz et nabweb-rs : le jeton, la recherche des lieux, des réponses bornées en taille. |
+| `nabhttp` | | La lecture bornée d'une réponse HTTP, commune à nabz, nabweb-rs et `meteofrance` : au plus tant d'octets, une longueur annoncée au-delà refusée avant de lire, erreurs sans l'adresse. |
 | `applis/sudoku` | `nabz-sudoku` | Le [Sudoku](../docs/sudoku.md), première [application tierce](../docs/applications-tierces.md) : générateur et solveur écrits pour nabz, page web embarquée, le lapin joue avec. |
 | `exemples/clignote` | `nabz-clignote` | Le service d'exemple d'une [application tierce](../docs/applications-tierces.md#publier-une-application) installée depuis une adresse : reste en `idle` et, à un double appui sur la tête, envoie une commande dont la chorégraphie fait clignoter les LED en jaune pendant 3 s (pas une info : nabd les montre à tour de rôle) ; son unité, telle que nabz l'écrit, dans `unites/` ; publié par `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | Le Bluetooth de l'accueil au retour à la maison : petit démon, seul à toucher la puce (Remote Name Request sur une socket HCI brute, durée d'appel 2 s, une demande à la fois, espacées), démarré par sa socket sous un utilisateur dynamique avec `CAP_NET_RAW` seul ; `nabz-bt up`, lancé en root par systemd juste avant, allume le contrôleur ; voir [docs/accueil.md](../docs/accueil.md). |

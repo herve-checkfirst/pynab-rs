@@ -3,7 +3,8 @@
     marries them, the people allowed to write to the rabbit, the relays. On or off from the switch
     of its row, sent as a browser does ("on", or absent), as Welcome home. A lasting state (the
     code, the leave asked) is the message of the card only when it answers the action just done
-    (warren.rs, Answer). #}
+    (warren.rs, Answer). Since 1.15: the alerts sent to the people who receive them, and the
+    remote help (off by default) with its last actions. #}
 <div class="service-row" id="nabwarrend" data-card="/nabwarrend/settings">
 <label class="switch row-switch"><input type="checkbox" name="enabled" form="nabwarrend-form" data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Move the ears together with a family of rabbits") }}</span></label>
 <details class="service">
@@ -87,10 +88,10 @@
     {% endif %}
 
     <h4>{{ lang.t("People allowed to write to the rabbit") }}</h4>
-    <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. The rabbit answers: /aide lists its commands (ears, weather, dance…); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored. Tick the box of a person to let her also see the state of the rabbit (/etat), restart it and shut it down.") }}</p>
+    <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. The rabbit answers: /aide lists its commands (ears, weather, dance…); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored. Tick the box of a person to let her also see the state of the rabbit (/etat), restart it and shut it down.") }} {{ lang.t("Turn on “Receives the alerts” on the line of a person to have the rabbit write to her when something goes wrong (the alerts are chosen below).") }}</p>
     <div class="scroll">
       <table class="table">
-        <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th>{{ lang.t("Can restart and shut down the rabbit") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
+        <thead><tr><th>{{ lang.t("Name") }}</th><th>{{ lang.t("Nostr key") }}</th><th>{{ lang.t("Can restart and shut down the rabbit") }}</th><th>{{ lang.t("Receives the alerts") }}</th><th><span class="visually-hidden">{{ lang.t("Actions") }}</span></th></tr></thead>
         <tbody>
           {% for human in humans %}
           <tr>
@@ -101,10 +102,15 @@
               <input type="hidden" name="id" value="{{ human.id }}">
               <label class="switch"><input type="checkbox" name="admin" data-autosave{% if human.admin %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.blocktrans("%(name)s can restart and shut down the rabbit", [("name", human.name.as_str())]) }}</span></label>
             </form></td>
+            <td><form action="/nabwarrend/settings" data-card-form data-action="set_alerts">
+              <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+              <input type="hidden" name="id" value="{{ human.id }}">
+              <label class="switch"><input type="checkbox" name="alerts" data-autosave{% if human.alerts %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.blocktrans("%(name)s receives the alerts", [("name", human.name.as_str())]) }}</span></label>
+            </form></td>
             <td><button type="button" class="link-button" data-action="remove_human" data-id="{{ human.id }}" data-confirm="{{ lang.t("Remove this person?") }}" data-confirm-note="{{ lang.t("Their scheduled messages not said yet are deleted with them.") }}">{{ lang.t("Remove") }}</button></td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="note">{{ lang.t("Nobody yet.") }}</td></tr>
+          <tr><td colspan="5" class="note">{{ lang.t("Nobody yet.") }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -131,6 +137,35 @@
         <div><span class="label">{{ lang.t("Messages of the allowed people") }}</span><p class="note">{{ lang.t("With the voice of the message server (Messages row): the text goes to that server to be spoken.") }}</p></div>
         <div class="field"><label class="switch"><input type="checkbox" name="speak_messages"{% if speak_messages %} checked{% endif %}><span class="track"></span>{{ lang.t("Read them aloud") }}</label></div>
       </div>
+      {% if enabled %}
+      <div class="setting">
+        <div><span class="label" id="warrenAlerts">{{ lang.t("Alerts to send") }}</span><p class="note">{{ lang.t("Written in a private message to the people who receive the alerts, once per event.") }}</p></div>
+        <div class="field stack" role="group" aria-labelledby="warrenAlerts">
+          <label class="switch"><input type="checkbox" name="alert_upgrade" data-autosave{% if alert_upgrade %} checked{% endif %}><span class="track"></span>{{ lang.t("When a new version of nabz comes out") }}</label>
+          <label class="switch"><input type="checkbox" name="alert_failure" data-autosave{% if alert_failure %} checked{% endif %}><span class="track"></span>{{ lang.t("When a service of the rabbit keeps stopping") }}</label>
+          <label class="switch"><input type="checkbox" name="alert_room" data-autosave{% if alert_room %} checked{% endif %}><span class="track"></span>{{ lang.t("When the air of the room is too dry or too humid (Room row)") }}</label>
+        </div>
+      </div>
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Remote help") }}</span><p class="note">{{ lang.t("For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour) and restart one of its services (/relancer), by private message. Nothing else: neither files nor settings.") }}</p></div>
+        <div class="field"><label class="switch"><input type="checkbox" name="remote_help" data-autosave{% if remote_help %} checked{% endif %}><span class="track"></span>{{ lang.t("Allow the remote help") }}</label></div>
+      </div>
+      {% if !helped.is_empty() %}
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Last remote help") }}</span></div>
+        <div class="field stack">
+          {% for help in helped %}<span>{{ lang.blocktrans("%(when)s: %(what)s (%(person)s)", [("when", help.when.as_str()), ("what", help.what.as_str()), ("person", help.person.as_str())]) }}</span>{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="note">{{ lang.t("Turn on the Warren row to receive the alerts and allow the remote help.") }}</p>
+      {# Kept as they are when the row is saved off. #}
+      {% if alert_upgrade %}<input type="hidden" name="alert_upgrade" value="on">{% endif %}
+      {% if alert_failure %}<input type="hidden" name="alert_failure" value="on">{% endif %}
+      {% if alert_room %}<input type="hidden" name="alert_room" value="on">{% endif %}
+      {% if remote_help %}<input type="hidden" name="remote_help" value="on">{% endif %}
+      {% endif %}
       <div class="form-actions">
         <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
         <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>

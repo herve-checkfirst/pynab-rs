@@ -472,16 +472,14 @@ mod database_tests {
 
     /// A fake sudo: logs its arguments in `calls`, the standard input of
     /// the time zone tool in `timezone-input`.
-    fn fake_sudo(directory: &Path) -> std::io::Result<String> {
-        use std::os::unix::fs::PermissionsExt;
+    fn fake_sudo(directory: &Path) -> anyhow::Result<String> {
         let script = directory.join("fake-sudo");
         let body = format!(
             "#!/bin/sh\necho \"$*\" >> {dir}/calls\n\
              [ \"$1\" = {TIMEZONE_TOOL} ] && cat > {dir}/timezone-input\nexit 0\n",
             dir = directory.display()
         );
-        std::fs::write(&script, body)?;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        crate::fake_tools::executable(&script, &body)?;
         Ok(script.to_string_lossy().into_owned())
     }
 

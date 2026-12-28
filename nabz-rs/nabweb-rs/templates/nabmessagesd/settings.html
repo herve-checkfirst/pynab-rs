@@ -31,8 +31,9 @@
       <div class="setting">
         <div><label for="messagesInterval">{{ lang.t("Check every (minutes)") }}</label></div>
         <div class="field">
-          <input type="number" min="{{ poll_minutes_min }}" max="{{ poll_minutes_max }}" class="short" id="messagesInterval" name="poll_minutes" value="{{ config.poll_minutes }}">
+          <input type="number" min="{{ poll_minutes_min }}" max="{{ poll_minutes_max }}" class="short" id="messagesInterval" name="poll_minutes" value="{{ config.poll_minutes }}" aria-describedby="messagesIntervalNote">
         </div>
+        <p class="note" id="messagesIntervalNote">{{ doorbell_note }}</p>
       </div>
       <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Save") }}</button></div>
     </form>

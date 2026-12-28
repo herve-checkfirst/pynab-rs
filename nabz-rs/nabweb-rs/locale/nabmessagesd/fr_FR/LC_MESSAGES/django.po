@@ -31,6 +31,10 @@ msgstr "Dernière relève : %(when)s."
 msgid "Check every (minutes)"
 msgstr "Relever toutes les (minutes)"
 
+#, python-format
+msgid "If the message server rings the rabbit (its doorbell), messages come at once; checking is then only a fallback, at most once every %(minutes)s minutes."
+msgstr "Si le serveur de messages prévient le lapin (sa sonnette), les messages arrivent aussitôt ; la relève ne sert alors qu'en secours, au plus une fois toutes les %(minutes)s minutes."
+
 msgid "Last messages"
 msgstr "Derniers messages"
 

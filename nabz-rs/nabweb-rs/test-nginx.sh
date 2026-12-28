@@ -14,7 +14,8 @@
 # plus longtemps que le délai par défaut (60 s) ; la sauvegarde (/system-info/backup) va à
 # nabweb-rs sans tampon, attendue 20 min, et une archive coupée (un faux nabweb-rs en Perl, derrière
 # le faux nabweb-rs de nginx, ferme sa réponse par morceaux avant la fin) arrive coupée au client ;
-# la restauration (/system-info/restore) prend 200 Mio, sans tampon, les autres chemins 2 Mio.
+# la restauration (/system-info/restore) prend 200 Mio, sans tampon, les autres chemins 2 Mio ;
+# l'adresse des automatisations (/api/command) va à la socket de nabz, sans le cookie, 4 Kio au plus.
 #
 #   nabz-rs/nabweb-rs/test-nginx.sh
 set -eu
@@ -70,8 +71,16 @@ http {
       return 200 "pas de redirection interne";
     }
   }
+  # Le faux nabz : l'adresse des automatisations.
+  server {
+    listen unix:/run/nabz/automatisations.sock;
+    location / {
+      return 200 "nabz $request_method $request_uri cookie=[$http_cookie] auth=[$http_authorization]";
+    }
+  }
 }
 CONF
+mkdir -p /run/nabz
 # Répond en HTTP/1.1 par morceaux « archive- », puis « complete » et la fin ; pour une adresse
 # qui contient « coupe », ferme la connexion après le premier morceau (nabzctl en échec).
 cat > /faux-sauvegarde.pl <<'PERL'
@@ -93,7 +102,7 @@ perl /faux-sauvegarde.pl &
 nginx -t -q
 nginx
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S /run/nabz-appli-essai.sock ] && break; sleep 0.2; done
-chmod 666 /run/*.sock
+chmod 666 /run/*.sock /run/nabz/*.sock
 reussis=0
 # demande ATTENDU DESCRIPTION CURL… : la réponse (en-têtes, corps, puis code et redirection)
 # contient ATTENDU.
@@ -144,6 +153,18 @@ demande "nabweb /applis/Essai/ [200" "nom invalide : pas une application" -b nab
 demande "[404" "/applis-session interne" $a/applis-session
 demande "nabweb /services/externes [200" "installation depuis une adresse : vers nabweb-rs" \
   -b nabweb_session=bon -X POST -d 'action=check' $a/services/externes
+# L'adresse des automatisations : à nabz, sans session, le jeton transmis, jamais le cookie ; un
+# corps de plus de 4 Kio refusé par nginx ; le reste de /api/ à nabweb-rs.
+demande "nabz POST /api/command cookie=[] auth=[Bearer jeton] [200" "automatisations : vers nabz, sans cookie" \
+  -b nabweb_session=bon -H 'Authorization: Bearer jeton' -X POST -d '{"command":"taichi"}' $a/api/command
+head -c 5000 /dev/zero | tr '\0' a > /tmp/grand
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary @/tmp/grand "$a/api/command")
+if [ "$code" = 413 ]; then
+  reussis=$((reussis + 1)); echo "ok   automatisations : 5000 octets refusés (4 Kio au plus)"
+else
+  echo "ÉCHEC automatisations : code $code pour 5000 octets (413 attendu)"; exit 1
+fi
+demande "nabweb /api/autre [200" "automatisations : une autre adresse de /api/ à nabweb-rs" $a/api/autre
 if nginx -T 2>/dev/null | sed -n '/location = \/services\/externes/,/}/p' | grep -q 'proxy_read_timeout 240s;'; then
   reussis=$((reussis + 1)); echo "ok   installation depuis une adresse : attendue 240 s"
 else

@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
-use nabpresence::protocol::{Answer, Failure, MAX_LINE, Outcome, parse_question};
+use nabpresence::protocol::{Answer, Failure, MAX_LINE, Outcome, Question, parse_question};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::link::Link;
@@ -128,20 +128,46 @@ fn read_question<C: Client>(client: &mut C) -> io::Result<Vec<u8>> {
 }
 
 /// Reads the question of `client`, probes (the chip opened by `open`, after
-/// the spacing, unless the client left), and writes the answer.
+/// the spacing, unless the client left) or hides the rabbit (no call: no
+/// spacing), and writes the answer. `speaker_on`: whether the speaker runs
+/// now (see [`probe`]).
 pub fn answer<C: Client, H: Chip>(
     client: &mut C,
     open: impl FnOnce() -> Result<H, Failure>,
     spacing: &mut Spacing,
+    speaker_on: bool,
 ) -> io::Result<Next> {
     let line = read_question(client)?;
     let question = std::str::from_utf8(&line)
         .ok()
         .and_then(|line| line.strip_suffix('\n'))
         .and_then(parse_question);
-    let Some(address) = question else {
-        client.write_all(Answer::BadRequest.line().as_bytes())?;
-        return Ok(Next::Continue);
+    let address = match question {
+        Some(Question::Probe(address)) => address,
+        Some(Question::Hide) => {
+            let (answer, next) = match open() {
+                Ok(mut chip) => {
+                    let answer = probe::hide(&mut chip, speaker_on);
+                    let next = if chip.powered_off() {
+                        Next::PoweredOff
+                    } else {
+                        Next::Continue
+                    };
+                    (answer, next)
+                }
+                Err(failure) => (Answer::Outcome(Outcome::Failed(failure)), Next::Continue),
+            };
+            if answer == Answer::Visible {
+                // Nothing of a phone here: only the state of the chip.
+                tracing::warn!("Bluetooth controller still visible after hiding it");
+            }
+            client.write_all(answer.line().as_bytes())?;
+            return Ok(next);
+        }
+        None => {
+            client.write_all(Answer::BadRequest.line().as_bytes())?;
+            return Ok(Next::Continue);
+        }
     };
     std::thread::sleep(spacing.wait(Instant::now()));
     if !client.present() {
@@ -150,7 +176,7 @@ pub fn answer<C: Client, H: Chip>(
     }
     let (outcome, next) = match open() {
         Ok(mut chip) => {
-            let outcome = probe::probe(&mut chip, address);
+            let outcome = probe::probe(&mut chip, address, speaker_on);
             spacing.called(Instant::now());
             let next = if chip.powered_off() {
                 Next::PoweredOff
@@ -168,10 +194,11 @@ pub fn answer<C: Client, H: Chip>(
 }
 
 /// Answers the connections of `listener` until none came for `idle`, or the
-/// controller was found off.
+/// controller was found off. `speaker_on` is asked at each question.
 pub fn serve<H: Chip>(
     listener: &UnixListener,
     mut open: impl FnMut() -> Result<H, Failure>,
+    speaker_on: impl Fn() -> bool,
     idle: Duration,
 ) -> io::Result<()> {
     listener.set_nonblocking(true)?;
@@ -199,7 +226,7 @@ pub fn serve<H: Chip>(
         let served = stream
             .set_nonblocking(false)
             .and_then(|()| stream.set_write_timeout(Some(CLIENT_WAIT)))
-            .and_then(|()| answer(&mut stream, &mut open, &mut spacing));
+            .and_then(|()| answer(&mut stream, &mut open, &mut spacing, speaker_on()));
         match served {
             Ok(Next::Continue) => {}
             Ok(Next::Worked) => worked = true,
@@ -219,8 +246,9 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+    use crate::hci;
     use crate::hci::tests::name_complete;
-    use crate::probe::tests::{FakeChip, alice, chip, status};
+    use crate::probe::tests::{FakeChip, alice, chip, complete, scan_read, status};
 
     impl Chip for FakeChip {
         fn powered_off(&self) -> bool {
@@ -264,13 +292,22 @@ mod tests {
         gone: bool,
         open: impl FnOnce() -> Result<FakeChip, Failure>,
     ) -> (String, Next) {
+        ask_with(question, gone, open, false)
+    }
+
+    fn ask_with(
+        question: &[u8],
+        gone: bool,
+        open: impl FnOnce() -> Result<FakeChip, Failure>,
+        speaker_on: bool,
+    ) -> (String, Next) {
         let mut client = FakeClient {
             question: Cursor::new(question.to_vec()),
             answer: Vec::new(),
             gone,
         };
         let mut spacing = Spacing::default();
-        let next = answer(&mut client, open, &mut spacing).unwrap_or(Next::Continue);
+        let next = answer(&mut client, open, &mut spacing, speaker_on).unwrap_or(Next::Continue);
         (String::from_utf8(client.answer).unwrap_or_default(), next)
     }
 
@@ -304,6 +341,49 @@ mod tests {
             });
             assert_eq!(answer, "error request\n", "{question:?}");
         }
+    }
+
+    /// `hide`: written, read back, answered; a chip still visible is said,
+    /// never taken for hidden.
+    #[test]
+    fn hide_answers() {
+        let reads = |scan: u8| {
+            move || {
+                Ok(FakeChip {
+                    answers: std::collections::VecDeque::from([
+                        vec![complete(0x0c1a, 0)],
+                        vec![scan_read(scan)],
+                    ]),
+                    ..FakeChip::default()
+                })
+            }
+        };
+        assert_eq!(
+            ask_with(b"hide\n", false, reads(hci::PAGE_SCAN), true),
+            ("hidden\n".to_owned(), Next::Continue)
+        );
+        assert_eq!(
+            ask_with(b"hide\n", false, reads(hci::NO_SCAN), false).0,
+            "hidden\n"
+        );
+        assert_eq!(
+            ask_with(
+                b"hide\n",
+                false,
+                reads(hci::INQUIRY_SCAN | hci::PAGE_SCAN),
+                true
+            )
+            .0,
+            "visible\n"
+        );
+        assert_eq!(
+            ask_with(b"hide\n", false, || Err(Failure::NoController), true).0,
+            "error no-controller\n"
+        );
+        assert_eq!(
+            ask_with(b"hide now\n", false, reads(hci::PAGE_SCAN), true).0,
+            "error request\n"
+        );
     }
 
     #[test]
@@ -382,7 +462,12 @@ mod tests {
             }
             Ok(answers)
         });
-        serve(&listener, || Ok(present()), Duration::from_millis(500))?;
+        serve(
+            &listener,
+            || Ok(present()),
+            || false,
+            Duration::from_millis(500),
+        )?;
         let answers = clients.join().map_err(|_| io::ErrorKind::Other)??;
         assert_eq!(answers, ["present\n", "error request\n"]);
         std::fs::remove_dir_all(&folder)

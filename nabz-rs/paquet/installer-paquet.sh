@@ -776,4 +776,10 @@ sync
 $SYSTEMCTL daemon-reload
 $SYSTEMCTL enable nabz-upgrade-reprise.service
 $SYSTEMCTL enable nabzctl-reprise.service
+# L'aide à distance (nabz-aide-distance.path) : toujours armée ; seule la case de la ligne
+# Garenne laisse nabz écrire une demande. Démarrée tout de suite si systemd tourne (sinon, au
+# prochain démarrage : une image en préparation).
+$SYSTEMCTL enable nabz-aide-distance.path
+$SYSTEMCTL start --no-block nabz-aide-distance.path ||
+  echo "aide à distance armée au prochain démarrage du lapin" >&2
 echo "nabz $(tr -d ' \r\n' < "$paquet/VERSION") installé"

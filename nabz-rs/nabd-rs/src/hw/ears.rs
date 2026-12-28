@@ -243,23 +243,42 @@ impl Driver {
     }
 
     /// Positions for a status, without waiting for a move to end (up to
-    /// about 6 s for a sleep or a wakeup): the last known positions while a
+    /// about 6 s for a sleep or a wakeup): where the ears go
+    /// ([`Driver::known_positions`]) while an estimated move lasts, while a
     /// command holds the ears (a "." blocks until the motors stop), or when
-    /// the query does not answer at once (its own "." waits for a move
-    /// started by `go`, which holds nothing).
+    /// the query does not answer at once (the driver takes it only once
+    /// the motor stopped, which may be after the estimate); otherwise, the
+    /// driver's answer.
     pub async fn positions_now(&self) -> (Option<u8>, Option<u8>) {
-        if matches!(self.inner.files.try_lock(), Err(TryLockError::WouldBlock)) {
-            return self.last_positions();
+        let moving = {
+            let now = Instant::now();
+            lock(&self.inner.ears)
+                .iter()
+                .any(|ear| ear.motion.is_some_and(|motion| motion.end > now))
+        };
+        if moving || matches!(self.inner.files.try_lock(), Err(TryLockError::WouldBlock)) {
+            return self.known_positions();
         }
         tokio::time::timeout(2 * ANSWER_TIMEOUT, self.positions())
             .await
-            .unwrap_or_else(|_| self.last_positions())
+            .unwrap_or_else(|_| self.known_positions())
     }
 
     /// The positions last answered by the driver.
     fn last_positions(&self) -> (Option<u8>, Option<u8>) {
         let ears = lock(&self.inner.ears);
         (ears[LEFT].position, ears[RIGHT].position)
+    }
+
+    /// The positions known without asking the driver: the target of the
+    /// estimate, that is of the last command accepted (where the ear is, or
+    /// will be at the end of the move under way), or the last answer at
+    /// rest. Unknown without an estimate (moved by hand, found again by
+    /// "#", broken): never an old answer, which a move made out of date.
+    fn known_positions(&self) -> (Option<u8>, Option<u8>) {
+        let ears = lock(&self.inner.ears);
+        let target = |ear: usize| ears[ear].motion.map(|motion| motion.target);
+        (target(LEFT), target(RIGHT))
     }
 
     /// Positions, running a detection if needed (after a move by hand).
@@ -430,7 +449,8 @@ impl Ears {
         }
     }
 
-    /// Positions for a status, without waiting for a move to end.
+    /// Positions for a status, without waiting for a move to end: where
+    /// the ears go while they move.
     pub async fn positions_now(&self) -> (Option<u8>, Option<u8>) {
         match &self.motors {
             Motors::Driver(driver) => driver.positions_now().await,
@@ -1052,6 +1072,36 @@ mod tests {
         let answer = tokio::time::timeout(Duration::from_millis(50), ears.positions_now()).await;
         drop(held);
         assert_eq!(answer.ok(), Some((Some(3), Some(12))));
+    }
+
+    /// Just after a command (an `ears` packet), the status gives where the
+    /// ears go, at once and without asking the driver, even if it answered
+    /// "unknown" on the way; after the move too while the ears are held,
+    /// not the answer of before the move. Moved by hand: unknown.
+    #[tokio::test(start_paused = true)]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "the lock held stands for a command in progress"
+    )]
+    async fn positions_now_give_where_the_ears_go() -> std::io::Result<()> {
+        let device = tempfile::NamedTempFile::new()?;
+        let driver = driver([Some(device.reopen()?), sink()], [Some(0), Some(0)]);
+        Driver::write(&driver.inner, &[(LEFT, vec![b'>', 10])]);
+        let answer = tokio::time::timeout(Duration::from_millis(1), driver.positions_now()).await;
+        assert_eq!(answer.ok(), Some((Some(10), Some(0))));
+        assert_eq!(std::fs::read(device.path())?, [b'>', 10], "no query");
+        driver.inner.received(LEFT, 0xFF, &hand());
+        assert_eq!(driver.positions_now().await, (Some(10), Some(0)));
+        tokio::time::advance(Duration::from_millis(3000)).await;
+        let held = lock(&driver.inner.files);
+        let answer = tokio::time::timeout(Duration::from_millis(1), driver.positions_now()).await;
+        assert_eq!(answer.ok(), Some((Some(10), Some(0))));
+        assert_eq!(driver.last_positions(), (None, Some(0)));
+        driver.inner.received(LEFT, b'm', &hand());
+        let answer = tokio::time::timeout(Duration::from_millis(1), driver.positions_now()).await;
+        drop(held);
+        assert_eq!(answer.ok(), Some((None, Some(0))));
+        Ok(())
     }
 
     /// Without a move, and with a poisoned lock: the positions, at once.

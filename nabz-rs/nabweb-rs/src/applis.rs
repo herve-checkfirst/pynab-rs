@@ -446,6 +446,9 @@ pub struct Units {
 /// of the local network. So is the system bus of D-Bus (`/run/dbus`):
 /// avahi-daemon, NetworkManager and others answer there. The dynamic user
 /// does not need it (systemd resolves it through nss-systemd, by varlink).
+/// So is the folder of nabz (`/run/nabz`): the address of the automations,
+/// for nginx only (nabz checks the users too: the folder is made again at
+/// each start of nabz, which an application started before does not see).
 const SANDBOX: &str = "\
 DynamicUser=yes
 UMask=0077
@@ -474,6 +477,7 @@ PrivateUsers=yes
 InaccessiblePaths=-/run/postgresql -/var/run/postgresql
 InaccessiblePaths=-/run/avahi-daemon -/var/run/avahi-daemon
 InaccessiblePaths=-/run/dbus -/var/run/dbus
+InaccessiblePaths=-/run/nabz
 TimeoutStopSec=10s
 ";
 
@@ -488,6 +492,11 @@ pub const NO_AVAHI: &str = "InaccessiblePaths=-/run/avahi-daemon -/var/run/avahi
 /// The line of [`SANDBOX`] that hides the system bus of D-Bus: required in
 /// every unit of an application ([`check_units`]).
 pub const NO_DBUS: &str = "InaccessiblePaths=-/run/dbus -/var/run/dbus";
+
+/// The line of [`SANDBOX`] that hides the folder of nabz (the socket of the
+/// automations): required in every unit of an application
+/// ([`check_units`]).
+pub const NO_NABZ: &str = "InaccessiblePaths=-/run/nabz";
 
 /// The IPv4 ranges of the local network a service may not reach: 10/8,
 /// 172.16/12, 192.168/16 (RFC 1918) and the shared space 100.64/10 (RFC
@@ -652,6 +661,7 @@ pub fn check_units(
         NO_POSTGRESQL,
         NO_AVAHI,
         NO_DBUS,
+        NO_NABZ,
     ] {
         missing(service, line)?;
     }
@@ -1039,6 +1049,8 @@ pub mod tests {
             (NO_POSTGRESQL, ""),
             (NO_AVAHI, ""),
             (NO_DBUS, ""),
+            (NO_NABZ, ""),
+            (NO_NABZ, "InaccessiblePaths=-/run/nabz/automatisations.sock"),
             (NO_DBUS, "InaccessiblePaths=-/run/dbus/system_bus_socket"),
             (NO_AVAHI, "InaccessiblePaths=-/run/avahi-daemon"),
             (NO_AVAHI, "InaccessiblePaths=-/var/run/avahi-daemon/socket"),
@@ -1126,8 +1138,8 @@ pub mod tests {
         };
         assert!(check_units(&sudoku, &manifest, program, &looping).is_err());
         // Neither the socket of PostgreSQL, nor that of avahi-daemon, nor
-        // the system bus.
-        for hidden in [NO_POSTGRESQL, NO_AVAHI, NO_DBUS] {
+        // the system bus, nor the folder of nabz.
+        for hidden in [NO_POSTGRESQL, NO_AVAHI, NO_DBUS, NO_NABZ] {
             let open = Units {
                 service: units.service.replace(hidden, ""),
                 ..units.clone()

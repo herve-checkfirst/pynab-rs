@@ -203,15 +203,13 @@ mod tests {
         let _listener = std::os::unix::net::UnixListener::bind(&socket)?;
         // A fake sudo: allows everything but the volume tool.
         let sudo = root.join("sudo");
-        std::fs::write(
+        crate::fake_tools::executable(
             &sudo,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$*\" in *{}*) exit 1;; esac\nexit 0\n",
                 volume::TOOL
             ),
         )?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755))?;
         let (nabd, _packets) = fake_nabd(
             "idle",
             Some(serde_json::json!({"type": "response", "state": "idle"})),

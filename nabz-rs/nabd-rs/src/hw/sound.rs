@@ -23,6 +23,14 @@
 //! counted: a command stopped says where (PROTOCOL.md, `"position"`). The
 //! sounds to keep (slot `"cache"`) are read through [`super::cache`].
 //!
+//! The music of a phone (the Bluetooth speaker, 1.15): a resource
+//! `bluetooth:RATE:CHANNELS:PCM` ([`Phone`]), where BlueALSA gives the PCM
+//! already decoded. `bluealsa-cli open PCM`, as nobody, writes it raw
+//! (S16_LE) on its output, the decoder (`nabd-rs decode --raw RATE
+//! CHANNELS`) cuts it into chunks without symphonia; the rest is that of a
+//! radio. After [`PHONE_SILENCE`] without a byte (a phone paused, gone), the
+//! decoder ends: the queue of nabd-rs never stays blocked.
+//!
 //! On the simulated hardware, the real decoder, and instead of aplay a sink
 //! (`nabd-rs sink`, hidden) that reads the PCM at the pace of the sound and
 //! throws it away: commands last as long as their sounds.
@@ -37,6 +45,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
+use nabclient::phone::{self, Phone};
 use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
 use symphonia::core::codecs::Decoder;
 use symphonia::core::errors::Error as SymphoniaError;
@@ -82,6 +91,12 @@ const HEADER: usize = 12;
 /// takes from its pipe only a little ahead of the sound played.
 const SINK_PIECE: usize = 4096;
 
+/// The decoder of a phone ends after this long without a byte.
+pub const PHONE_SILENCE: Duration = Duration::from_secs(10);
+/// What the decoder of a phone reads at a time, at most: 4096 frames of
+/// stereo (93 ms at 44.1 kHz), the delay it adds.
+const RAW_PIECE: usize = 4096 * 2 * 2;
+
 /// Interval of the checks of a child's end, while `stop` may kill it.
 const WAIT_STEP: Duration = Duration::from_millis(10);
 
@@ -95,11 +110,13 @@ pub enum Outcome {
     Failed,
 }
 
-/// Command lines of the decoder and of the player, its device included
-/// (the tests use fakes).
+/// Command lines of the decoder, of the player, its device included, and
+/// of the reader of a phone's PCM (the tests use fakes).
 struct Programs {
     decoder: Vec<String>,
     player: Vec<String>,
+    /// `bluealsa-cli`: `open PCM` is added.
+    phone: Vec<String>,
     /// Log each sound, since the sink plays it without a sound.
     simulated: bool,
 }
@@ -116,6 +133,7 @@ impl Default for Programs {
         Programs {
             decoder: command_line(&[SELF]),
             player: command_line(&["aplay", "-q", "-D", DEVICE]),
+            phone: command_line(&["bluealsa-cli"]),
             simulated: false,
         }
     }
@@ -133,6 +151,7 @@ impl Programs {
         Programs {
             decoder: command_line(&[exe]),
             player: command_line(&[exe, "sink"]),
+            phone: command_line(&["bluealsa-cli"]),
             simulated: true,
         }
     }
@@ -196,10 +215,21 @@ pub struct Listened {
     pub position: Position,
 }
 
-/// curl reading a radio stream; stopped and reaped when dropped.
-struct Curl(Child);
+/// What a log may say of `location`: the music of a phone as its prefix
+/// alone (the path of its PCM holds the address of the phone).
+fn loggable(location: &str) -> &str {
+    if location.starts_with(phone::PREFIX) {
+        phone::PREFIX
+    } else {
+        location
+    }
+}
 
-impl Drop for Curl {
+/// The program that feeds the decoder (curl reading a radio stream,
+/// bluealsa-cli the PCM of a phone); stopped and reaped when dropped.
+struct Feeder(Child);
+
+impl Drop for Feeder {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -360,11 +390,11 @@ fn read_chunk(input: &mut impl Read, bytes: &mut Vec<u8>) -> Result<Option<Forma
     Ok(Some(format))
 }
 
-/// What feeds the decoder besides a file: curl for a stream, or the reader
-/// of a sound being downloaded into the cache.
+/// What feeds the decoder besides a file: curl for a stream (bluealsa-cli
+/// for a phone), or the reader of a sound being downloaded into the cache.
 enum Feed {
     Nothing,
-    Stream(Curl),
+    Stream(Feeder),
     Cache(std::thread::JoinHandle<Result<()>>),
 }
 
@@ -394,7 +424,19 @@ fn decoder_input(
     location: &str,
     cache: Option<(&Cache, Option<&str>)>,
     playback: &Arc<Playback>,
+    programs: &Programs,
 ) -> Result<(Stdio, Feed)> {
+    if let Some(phone) = Phone::parse(location) {
+        let (program, arguments) = programs.phone.split_first().context("no reader of PCM")?;
+        let mut reader = Command::new(program);
+        reader.args(arguments).args(["open", &phone.pcm]);
+        // Its errors may name the PCM (the address of the phone): not kept.
+        let mut reader = unprivileged(reader.stdout(Stdio::piped()).stderr(Stdio::null()))
+            .spawn()
+            .context("bluealsa-cli")?;
+        let output = reader.stdout.take().context("bluealsa-cli output")?;
+        return Ok((Stdio::from(output), Feed::Stream(Feeder(reader))));
+    }
     if !is_stream(location) {
         return Ok((Stdio::from(open_file(location)?), Feed::Nothing));
     }
@@ -416,7 +458,7 @@ fn decoder_input(
         .spawn()
         .context("curl")?;
     let output = curl.stdout.take().context("curl output")?;
-    Ok((Stdio::from(output), Feed::Stream(Curl(curl))))
+    Ok((Stdio::from(output), Feed::Stream(Feeder(curl))))
 }
 
 fn open_file(location: impl AsRef<std::path::Path>) -> Result<File> {
@@ -444,7 +486,13 @@ fn spawn_decoder(
     let (program, arguments) = programs.decoder.split_first().context("no decoder")?;
     let mut command = Command::new(program);
     command.arg0("nabd-rs").args(arguments).arg("decode");
-    if let Some(extension) = extension(location) {
+    if let Some(phone) = Phone::parse(location) {
+        command.args([
+            "--raw",
+            &phone.rate.to_string(),
+            &phone.channels.to_string(),
+        ]);
+    } else if let Some(extension) = extension(location) {
         command.args(["--extension", extension]);
     }
     if !start.is_zero() {
@@ -589,7 +637,7 @@ fn play_blocking(
         .cache
         .as_ref()
         .map(|(cache, preload)| (cache.as_ref(), preload.as_deref()));
-    let (input, feed) = decoder_input(location, cache, playback)?;
+    let (input, feed) = decoder_input(location, cache, playback, programs)?;
     let mut decoder = spawn_decoder(programs, location, job.start, input)?;
     let output = decoder.stdout.take().context("decoder output")?;
     *lock(&playback.decoder) = Some(decoder);
@@ -622,10 +670,26 @@ impl Sound {
             programs: Arc::new(Programs {
                 decoder: command_line(decoder),
                 player: command_line(player),
+                phone: command_line(&["false"]),
                 simulated: false,
             }),
             tone: ToneSetting::default(),
             cache: None,
+        }
+    }
+
+    /// The same player, with another reader of a phone's PCM (a fake).
+    #[cfg(test)]
+    pub fn with_phone_reader(self, reader: &[&str]) -> Sound {
+        let programs = Programs {
+            decoder: self.programs.decoder.clone(),
+            player: self.programs.player.clone(),
+            phone: command_line(reader),
+            simulated: self.programs.simulated,
+        };
+        Sound {
+            programs: Arc::new(programs),
+            ..self
         }
     }
 
@@ -674,7 +738,7 @@ impl Sound {
     fn launch(&self, location: &str, start: Duration, options: &Options) -> Arc<Playback> {
         self.stop();
         if self.programs.simulated {
-            tracing::info!(location, "sound (simulated)");
+            tracing::info!(location = loggable(location), "sound (simulated)");
         }
         let (done_sender, done) = watch::channel(None);
         let playback = Arc::new(Playback {
@@ -705,7 +769,11 @@ impl Sound {
                 let outcome = if player.stopped() {
                     Outcome::Stopped
                 } else if let Err(error) = result {
-                    tracing::warn!(error = format!("{error:#}"), job.location, "sound");
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        location = loggable(&job.location),
+                        "sound"
+                    );
                     Outcome::Failed
                 } else {
                     Outcome::Played
@@ -1069,6 +1137,73 @@ pub fn decode(extension: Option<&str>, start: Option<f64>) -> Result<()> {
     decode_to(&mut decoding, &mut output)
 }
 
+/// `nabd-rs decode --raw RATE CHANNELS`: the PCM of a phone (S16_LE, from
+/// bluealsa-cli) on its standard input, cut into chunks on its standard
+/// output, until its end or [`PHONE_SILENCE`] without a byte; confined
+/// first.
+pub fn decode_raw(rate: u32, channels: u32) -> Result<()> {
+    ensure!(
+        phone::RATES.contains(&rate) && (1..=2).contains(&channels),
+        "unsupported format: {rate} Hz, {channels} channels"
+    );
+    confine()?;
+    let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let mut output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    raw_to(
+        &mut input,
+        &mut output,
+        Format { rate, channels },
+        PHONE_SILENCE,
+    )
+}
+
+/// [`decode_raw`] on any input that can be waited on: whole frames only
+/// (an odd byte waits for the next read), the end of the input or
+/// `silence` without a byte end it.
+fn raw_to(
+    input: &mut (impl Read + AsFd),
+    output: &mut impl Write,
+    format: Format,
+    silence: Duration,
+) -> Result<()> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let frame = 2 * format.channels as usize;
+    let wait = Timespec::try_from(silence).context("silence")?;
+    let mut buffer = vec![0u8; RAW_PIECE];
+    let mut filled = 0;
+    let mut samples = Vec::new();
+    let mut bytes = Vec::new();
+    loop {
+        let mut fds = [PollFd::new(&*input, PollFlags::IN)];
+        match poll(&mut fds, Some(&wait)) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(errno) => return Err(io::Error::from(errno)).context("waiting for the phone"),
+        }
+        let read = match input.read(&mut buffer[filled..]) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error).context("reading the phone"),
+        };
+        filled += read;
+        let whole = filled / frame * frame;
+        if whole == 0 {
+            continue;
+        }
+        samples.clear();
+        samples.extend(
+            buffer[..whole]
+                .chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]])),
+        );
+        write_chunks(output, format, &samples, &mut bytes)?;
+        buffer.copy_within(whole..filled, 0);
+        filled -= whole;
+    }
+}
+
 /// How long `bytes` of S16_LE samples take to play at `format`.
 fn playing_time(bytes: u64, format: Format) -> Duration {
     let per_second = 2 * u64::from(format.rate) * u64::from(format.channels);
@@ -1138,6 +1273,74 @@ pub mod tests {
             arguments[arguments.len() - 2..],
             ["--", "http://radio/stream?a=[1]"]
         );
+    }
+
+    /// The music of a phone (its address in the path of the PCM) is never
+    /// logged but as its prefix; other sounds as they are.
+    #[test]
+    fn pas_d_adresse_dans_le_journal() {
+        let pcm = "/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source";
+        let resource = format!("bluetooth:44100:2:{pcm}");
+        let said = loggable(&resource);
+        assert!(
+            !said.contains("dev_") && !said.contains("00_00_5E"),
+            "{said}"
+        );
+        assert_eq!(said, "bluetooth:");
+        assert_eq!(loggable("http://radio/stream"), "http://radio/stream");
+        // Not a file, not a stream.
+        assert!(!is_stream(&format!("bluetooth:44100:2:{pcm}")));
+    }
+
+    /// The PCM of a phone, in pieces that cut frames: whole frames only in
+    /// each chunk, all of them at the end.
+    #[test]
+    fn telephone_en_morceaux() -> Result<()> {
+        let (mut reader, mut writer) = io::pipe()?;
+        let format = Format {
+            rate: 44_100,
+            channels: 2,
+        };
+        let writing = std::thread::spawn(move || -> io::Result<()> {
+            writer.write_all(&[1, 0, 2])?;
+            std::thread::sleep(Duration::from_millis(20));
+            writer.write_all(&[0, 3, 0, 4, 0, 9])
+        });
+        let mut output = Vec::new();
+        raw_to(&mut reader, &mut output, format, Duration::from_secs(5))?;
+        writing.join().map_err(|_| anyhow::anyhow!("writer"))??;
+        let mut chunks = output.as_slice();
+        let mut bytes = Vec::new();
+        let mut all = Vec::new();
+        while let Some(read) = read_chunk(&mut chunks, &mut bytes)? {
+            assert_eq!(read, format);
+            all.extend_from_slice(&bytes);
+        }
+        // Two frames; the odd byte at the end is no frame.
+        assert_eq!(all, [1, 0, 2, 0, 3, 0, 4, 0]);
+        Ok(())
+    }
+
+    /// A phone paused (its PCM open, no byte): the decoder ends after the
+    /// silence, the queue of nabd-rs goes on.
+    #[test]
+    fn telephone_muet_fin() -> Result<()> {
+        let (mut reader, writer) = io::pipe()?;
+        let started = Instant::now();
+        let mut output = Vec::new();
+        raw_to(
+            &mut reader,
+            &mut output,
+            Format {
+                rate: 44_100,
+                channels: 2,
+            },
+            Duration::from_millis(100),
+        )?;
+        assert!(started.elapsed() >= Duration::from_millis(100));
+        assert!(output.is_empty());
+        drop(writer);
+        Ok(())
     }
 
     #[test]
@@ -1261,6 +1464,60 @@ pub mod tests {
         let formats = decoded_path(&path.to_string_lossy())?;
         assert_eq!(formats.len(), 1, "{formats:?}");
         assert!((3000..6000).contains(&formats[0].1), "{formats:?}");
+        Ok(())
+    }
+
+    /// An mp3 whose ID3v2 tag (2.3) holds a cover of `cover` bytes: a
+    /// "JPEG" of pseudo-random bytes, false mp3 sync words among them (a
+    /// decoder that looks for the first frame in the tag finds them).
+    fn mp3_with_cover(cover: usize) -> Result<Vec<u8>> {
+        let sound = std::fs::read(testdata("son.mp3"))?;
+        let header: [u8; 10] = sound[..10].try_into()?;
+        let audio = &sound[usize::try_from(id3v2_length(&header))?..];
+        let mut image = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        let mut seed = 0x2545_F491_u32;
+        while image.len() < cover {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            image.extend_from_slice(&seed.to_be_bytes()[..2]);
+            if image.len() % 512 == 0 {
+                image.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x64]);
+            }
+        }
+        let mut frame = b"\0image/jpeg\0\x03\0".to_vec();
+        frame.extend_from_slice(&image);
+        let mut frames = b"APIC".to_vec();
+        frames.extend_from_slice(&u32::try_from(frame.len())?.to_be_bytes());
+        frames.extend_from_slice(&[0, 0]);
+        frames.extend_from_slice(&frame);
+        let size = u32::try_from(frames.len())?;
+        let mut tagged = b"ID3\x03\x00\x00".to_vec();
+        tagged.extend([21, 14, 7, 0].map(|shift| ((size >> shift) & 0x7F) as u8));
+        tagged.extend_from_slice(&frames);
+        tagged.extend_from_slice(audio);
+        Ok(tagged)
+    }
+
+    /// An mp3 after an ID3v2 tag of more than 4 KiB (a cover of 8 KiB) is
+    /// played, from a file and from a pipe (a radio, a podcast) alike:
+    /// pynab stayed silent (pynab PR #505).
+    #[test]
+    fn mp3_apres_une_grande_pochette() -> Result<()> {
+        let tagged = mp3_with_cover(8 * 1024)?;
+        let header: [u8; 10] = tagged[..10].try_into()?;
+        assert!(id3v2_length(&header) > 8 * 1024);
+        let expected = decoded("son.mp3")?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("pochette.mp3");
+        std::fs::write(&path, &tagged)?;
+        assert_eq!(decoded_path(&path.to_string_lossy())?, expected, "file");
+        let (reader, mut writer) = io::pipe()?;
+        let feeder = std::thread::spawn(move || writer.write_all(&tagged));
+        let pipe = File::from(std::os::fd::OwnedFd::from(reader));
+        // The error of the decoder first: a decoder that stops early closes
+        // the pipe, and the feeder then only says « Broken pipe ».
+        let streamed = decoded_source(media_source(pipe)?, None)?;
+        feeder.join().map_err(|_| anyhow::anyhow!("feeder"))??;
+        assert_eq!(streamed, expected, "pipe");
         Ok(())
     }
 
@@ -1446,6 +1703,35 @@ pub mod tests {
                 .play_list(&[missing.to_string_lossy().into_owned()], None)
                 .await
         );
+        Ok(())
+    }
+
+    /// The music of a phone: bluealsa-cli opens its PCM, the decoder takes
+    /// it raw at its format, aplay plays it.
+    #[tokio::test]
+    async fn telephone_joue_comme_une_radio() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let base = folder.path().display();
+        let decoder = format!(r#"echo "$@" > {base}/decodeur; cat > {base}/pcm; {ONE_CHUNK}"#);
+        let reader = format!(r#"echo "$@" > {base}/lecteur; printf 'abcd'"#);
+        let player = shell("cat > /dev/null");
+        let sound =
+            Sound::with_programs(&shell(&decoder), &player).with_phone_reader(&shell(&reader));
+        let resource = "bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source";
+        assert!(sound.play_list(&[resource.to_owned()], None).await);
+        assert_eq!(
+            std::fs::read_to_string(folder.path().join("lecteur"))?.trim(),
+            "open /org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.path().join("decodeur"))?.trim(),
+            "decode --raw 44100 2"
+        );
+        assert_eq!(std::fs::read(folder.path().join("pcm"))?, b"abcd");
+        // bluealsa-cli missing: the sound fails, nothing hangs.
+        let sound = Sound::with_programs(&shell(&decoder), &player)
+            .with_phone_reader(&["/nonexistent/bluealsa-cli"]);
+        assert!(!sound.play_list(&[resource.to_owned()], None).await);
         Ok(())
     }
 

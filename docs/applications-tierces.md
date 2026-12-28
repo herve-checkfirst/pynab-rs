@@ -217,6 +217,8 @@ démarre) :
   hors de portée, qui donnerait les noms et les adresses du réseau local ;
 - `InaccessiblePaths=-/run/dbus -/var/run/dbus` : le bus système D-Bus hors de portée
   (avahi-daemon, NetworkManager… y répondent) ; l'utilisateur dynamique n'en dépend pas ;
+- `InaccessiblePaths=-/run/nabz` : le dossier de nabz hors de portée, avec la socket de
+  l'adresse des automatisations, réservée à nginx ;
 - un plafond `MemoryMax`, `TimeoutStopSec=10s` ;
 - `Restart=no` : un arrêt pour inactivité est une sortie normale, et un programme qui échoue tout
   de suite n'est pas relancé en boucle ; la socket le relance à la requête suivante.

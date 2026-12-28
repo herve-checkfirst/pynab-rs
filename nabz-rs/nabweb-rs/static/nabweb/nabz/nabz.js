@@ -496,7 +496,9 @@
   //   [data-shown-when="f=v"]    shown only while the field f is v (a fieldset hidden so is
   //                               also disabled: its fields are not sent);
   //   img[data-picture-of="f"]   shows data-picture-src, its {} replaced by the value of f;
-  //   [data-count-of="f"]        the number of characters of the field f.
+  //   [data-count-of="f"]        the number of characters of the field f;
+  //   [data-card-refresh="s"]    on the card: loaded again every s seconds while it says so
+  //                               (followCard).
   // The two rules of fields (shown-when, picture-of) also hold in an element [data-fields].
   // A refusal in JSON shows its message in [data-card-error], or in a toast.
 
@@ -665,6 +667,8 @@
   // a choice sent, which, accepted and without a message of its own in the new card, says
   // "Saved.".
   function sendCard(card, method, url, body, button, options) {
+    // Replaced meanwhile (loaded again while a confirmation was asked): its new self.
+    if (!card.isConnected) card = document.querySelector('[data-card="' + CSS.escape(card.getAttribute('data-card')) + '"]') || card;
     var saving = Boolean(options && options.saving);
     var error = card.querySelector('[data-card-error]');
     if (error) error.hidden = true;
@@ -676,6 +680,7 @@
         return response.text().then(function (html) {
           var fresh = replaceCard(card, html, origin);
           if (saving && response.ok && !cardMessage(fresh)) notify(pageText('saved'));
+          else if (!cardMessage(fresh)) announce(card, fresh);
         });
       }
       return acceptedAnswer(response);
@@ -690,12 +695,64 @@
   // Loads a card (again: Reset, its button `origin`).
   function loadCard(card, origin) {
     return request('GET', card.getAttribute('data-card')).then(accepted).then(function (response) {
-      return response.text().then(function (html) { replaceCard(card, html, origin); });
+      return response.text().then(function (html) { return replaceCard(card, html, origin); });
     }).catch(function (failure) {
       var slot = card.querySelector('.summary-text') || card;
       slot.textContent = failure.message;
       slot.classList.add('bad');
     });
+  }
+
+  // Whether someone is typing in `card`, or answering a confirmation (its <dialog> is outside
+  // the card): a card loaded again would take that away. A button or a <summary> with the focus
+  // is no reason to wait: the focus comes back to the same control of the new card.
+  function inUse(card) {
+    var active = document.activeElement;
+    return Boolean(document.querySelector('dialog[open]')) || (card.contains(active) &&
+      active.matches('input:not([type="checkbox"]):not([type="radio"]), select, textarea'));
+  }
+
+  // Says in a toast (read by screen readers) what changed between `card` and its new self
+  // `fresh`: the end of a pairing window ([data-said-paired] and [data-said-none] on the window,
+  // the phones in [data-phones], each by its [data-id] and [data-name]), else the sentence of
+  // the state of the card ([data-card-said], a failure with [data-card-said-bad]) if it changed.
+  function announce(card, fresh) {
+    var opened = card.querySelector('[data-said-paired]');
+    var phones = fresh.querySelector('[data-phones]');
+    if (opened && phones && !fresh.querySelector('[data-said-paired]')) {
+      var known = Array.prototype.map.call(card.querySelectorAll('[data-phones] [data-id]'), function (phone) {
+        return phone.getAttribute('data-id');
+      });
+      var paired = Array.prototype.filter.call(phones.querySelectorAll('[data-id]'), function (phone) {
+        return known.indexOf(phone.getAttribute('data-id')) < 0;
+      })[0];
+      notify(paired ? opened.getAttribute('data-said-paired').replace('%(name)s', paired.getAttribute('data-name'))
+        : opened.getAttribute('data-said-none'));
+      return;
+    }
+    var said = fresh.getAttribute('data-card-said');
+    if (said && said !== card.getAttribute('data-card-said')) notify(said, fresh.hasAttribute('data-card-said-bad'));
+  }
+
+  // A card that says a state about to change by itself ([data-card-refresh]="seconds": the
+  // Bluetooth speaker being turned on, its pairing window) is loaded again after that long,
+  // while it says so, the focus kept on the same control, and what changed said (announce);
+  // never under the hands of someone typing in it or confirming (inUse), nor in a hidden tab:
+  // tried again later.
+  function followCard(card) {
+    var seconds = Number(card.getAttribute('data-card-refresh'));
+    if (!(seconds > 0)) return;
+    setTimeout(function again() {
+      if (!card.isConnected) return;
+      if (document.hidden || inUse(card)) {
+        setTimeout(again, seconds * 1000);
+        return;
+      }
+      var focused = card.contains(document.activeElement) ? document.activeElement : null;
+      loadCard(card, focused).then(function (fresh) {
+        if (fresh && fresh !== card) announce(card, fresh);
+      });
+    }, seconds * 1000);
   }
 
   var anchorOpened = false;
@@ -713,6 +770,7 @@
     card.querySelectorAll('[data-check-url]').forEach(function (element) {
       checkCard(card, element.getAttribute('data-check-url'));
     });
+    followCard(card);
     // #nabpresenced (or #nabpresenced&nabz=dark) opens the Welcome home row, once.
     var row = rowOf(card);
     if (!anchorOpened && card.id && location.hash.split('&')[0] === '#' + card.id && row) {
@@ -850,12 +908,14 @@
     if (event.target.hasAttribute('data-place-search')) searchPlaces(card, event.target);
   });
 
-  // The edit button of a list (birthdays): fills the form with its record (data-fill, JSON of
-  // the fields), and shows what only an edition shows ([data-editing]).
+  // The edit button of a list (birthdays, radios): fills the form with its record (data-fill,
+  // JSON of the fields), and shows what only an edition shows ([data-editing]); a form hidden
+  // (the radios, their list full: nothing to add) shows to edit.
   function fillForm(card, button) {
     var record = JSON.parse(button.getAttribute('data-fill'));
     var form = card.querySelector('form[data-fills]');
     if (!form) return;
+    form.hidden = false;
     Object.keys(record).forEach(function (name) {
       var value = String(record[name]);
       form.querySelectorAll('[name="' + name + '"]').forEach(function (field) {

@@ -27,10 +27,10 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, backup, birthdays, books, choreographies, climate, clock, eightball, externes,
-    frequency, gestures, help, home, librivox, login, mastodon, messages, micro, mqtt, nabblockly,
-    nabz, podcasts, presence, radios, restore, rfid, songs, ssh, ssh_access, system, system_update,
-    tags, telegram, upgrade, warren, weather,
+    applis, automations, backup, birthdays, books, choreographies, climate, clock, eightball,
+    externes, frequency, gestures, help, home, librivox, login, mastodon, messages, micro, mqtt,
+    nabblockly, nabz, podcasts, presence, radios, restore, rfid, songs, speaker, ssh, ssh_access,
+    system, system_update, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -477,6 +477,11 @@ pub fn router(app: Arc<App>) -> Router {
             "/nabpresenced/settings",
             get(presence::settings).post(presence::save),
         )
+        // New in 1.15: the Bluetooth speaker.
+        .route(
+            "/nabspeaker/settings",
+            get(speaker::settings).post(speaker::act),
+        )
         // New in nabz: the warren (families of rabbits through Nostr).
         .route(
             "/nabwarrend/settings",
@@ -484,6 +489,11 @@ pub fn router(app: Arc<App>) -> Router {
         )
         // New in nabweb-rs: MQTT and Home Assistant.
         .route("/nabmqttd/settings", get(mqtt::settings).post(mqtt::save))
+        // New in nabz 1.15: the automations (webhook, HTTP address).
+        .route(
+            "/nabautomationsd/settings",
+            get(automations::settings).post(automations::save),
+        )
         .route(
             "/nabtelegramd/settings",
             get(telegram::settings).post(telegram::save),
@@ -1041,7 +1051,8 @@ pub mod tests {
         INSERT INTO nabd_climate (id) VALUES (1); \
         DELETE FROM nablibrivox_config; DELETE FROM nablibrivox_library; \
         DELETE FROM nablibrivox_book; \
-        DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1);";
+        DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1); \
+        DELETE FROM nabautomationsd_config;";
 
     pub struct TestApp {
         pub app: Arc<App>,

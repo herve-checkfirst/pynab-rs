@@ -291,6 +291,7 @@ async fn garenne_relais_local() -> Result<()> {
             lea.public_key(),
             Person {
                 admin: false,
+                alerts: false,
                 format: Format::Nip17,
             },
         )]),

@@ -1,18 +1,22 @@
 //! Downloading a publication of a third-party application
-//! (`crate::externes`) from the address given in the interface: HTTPS
-//! only, redirections included (five at most); never an address of the
-//! rabbit itself (loopback, or one of its interfaces: [`is_own`]) nor a
-//! link-local one, and none of the local
+//! (`crate::externes`) from the address given in the interface, and
+//! checking the address of a radio ([`Fetcher::radio`], which takes
+//! `http://` and the local network too). HTTPS only, redirections
+//! included (five at most); never an address of the
+//! rabbit itself (loopback, link-local, or one of its interfaces:
+//! `nabweb_settings::address::is_the_rabbit`), and none of the local
 //! network unless the setting allows it (checked on every name resolved and
 //! every address written as such, so that a name resolved again, or a
 //! redirection, cannot lead there: no request forgery towards the local
 //! network); sizes and durations bounded; no proxy. A failure to connect
 //! says nothing of why (refused, timed out…): the page cannot be used to
-//! probe the ports of the local network.
+//! probe the ports of the local network. The radio alone tells an address
+//! that answers (but not with a sound) from one that does not, for the
+//! owner signed in only (the card of the radios).
 
 use std::net::{IpAddr, SocketAddr};
 
-use nabweb_settings::address::{embedded_ipv4, is_public};
+use nabweb_settings::address::{is_public, is_the_rabbit};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +28,8 @@ use crate::externes::{
 
 /// Longest wait for a connection, and for each file.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for the headers of a radio (the form waits for them).
+const RADIO_TIMEOUT: Duration = Duration::from_secs(10);
 const FILE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_REDIRECTIONS: usize = 5;
 
@@ -67,42 +73,12 @@ impl std::fmt::Display for FetchError {
 
 impl std::error::Error for FetchError {}
 
-/// The rabbit itself, or its link only: the loopback, the unspecified
-/// address, the link-local ranges (IPv4, IPv6, and IPv4 within IPv6).
-fn is_rabbit_or_link(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified() || v4.is_link_local(),
-        IpAddr::V6(v6) => match embedded_ipv4(v6) {
-            Some(v4) => is_rabbit_or_link(IpAddr::V4(v4)),
-            None => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.segments()[0] & 0xffc0 == 0xfe80
-                    || v6.segments()[..6] == [0; 6]
-            }
-        },
-    }
-}
-
 /// Whether a download may go to `address`: a public one, or, if the
-/// setting allows the local network, any but the rabbit and the link-local
-/// ones. Never an address of the rabbit's interfaces ([`is_own`]): its
-/// address on the local network, or a public one (IPv6).
+/// setting allows the local network, any; never the rabbit itself (its
+/// loopback, its link-local addresses, its address on the local network
+/// or a public one in IPv6: `is_the_rabbit`, the rule of nabz too).
 pub fn allowed(address: IpAddr, allow_private: bool) -> bool {
-    (is_public(address) || (allow_private && !is_rabbit_or_link(address))) && !is_own(address)
-}
-
-/// Whether `address` (or the IPv4 address it carries) is one of the
-/// rabbit's own: the system lets a socket be bound to it (an address of
-/// another machine cannot be: `EADDRNOTAVAIL`). Asked of the system at each
-/// check, without reading its interfaces: they change (DHCP, Wi-Fi).
-fn is_own(address: IpAddr) -> bool {
-    let bindable = |address: IpAddr| std::net::UdpSocket::bind(SocketAddr::new(address, 0)).is_ok();
-    let carried = match address {
-        IpAddr::V6(v6) => embedded_ipv4(v6).map(IpAddr::V4),
-        IpAddr::V4(_) => None,
-    };
-    bindable(address) || carried.is_some_and(bindable)
+    (is_public(address) || allow_private) && !is_the_rabbit(address)
 }
 
 /// The folder of a publication, from the address given: the folder
@@ -234,6 +210,58 @@ impl Fetcher {
         }
     }
 
+    /// For the address of a radio, which the rabbit will play: `http://`
+    /// too, the local network allowed (a radio of the house), never the
+    /// rabbit itself nor a link-local address.
+    pub fn radio() -> Fetcher {
+        Fetcher {
+            policy: Policy {
+                allow_private: true,
+                loopback: false,
+            },
+            https: false,
+        }
+    }
+
+    /// The same, the loopback allowed: the servers of the tests listen on
+    /// 127.0.0.1.
+    #[cfg(test)]
+    pub fn with_loopback(mut self) -> Fetcher {
+        self.policy.loopback = true;
+        self
+    }
+
+    /// The type of content (`Content-Type`, None if not said) that `url`
+    /// answers, a success, within RADIO_TIMEOUT. Only the headers are
+    /// read: a radio never ends. An answer that is not HTTP/1.x (a
+    /// SHOUTcast server: `ICY 200 OK`, which the rabbit plays) says no type.
+    pub async fn content_type(self, url: &Url) -> Result<Option<String>, FetchError> {
+        check_literal(url, self.policy)?;
+        let client = self.client()?;
+        let response = match tokio::time::timeout(RADIO_TIMEOUT, client.get(url.clone()).send())
+            .await
+            .map_err(|_| FetchError::Unreachable("no answer".to_owned()))?
+        {
+            Ok(response) => response,
+            Err(error) if not_http(&error) => {
+                tracing::info!("radio: an answer that is not HTTP (SHOUTcast?), type unknown");
+                return Ok(None);
+            }
+            Err(error) => return Err(reason(error)),
+        };
+        if !response.status().is_success() {
+            return Err(FetchError::Status(
+                "radio".to_owned(),
+                response.status().as_u16(),
+            ));
+        }
+        Ok(response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned))
+    }
+
     fn client(self) -> Result<reqwest::Client, FetchError> {
         let (https, policy) = (self.https, self.policy);
         let redirections = reqwest::redirect::Policy::custom(move |attempt| {
@@ -302,6 +330,23 @@ async fn get(
         })
 }
 
+/// Whether the server answered, but not in HTTP/1.x (hyper could not read
+/// its status line, as `ICY 200 OK`): a connection refused, timed out or
+/// closed without a word is not one.
+fn not_http(error: &reqwest::Error) -> bool {
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if cause
+            .downcast_ref::<hyper::Error>()
+            .is_some_and(hyper::Error::is_parse)
+        {
+            return true;
+        }
+        source = cause.source();
+    }
+    false
+}
+
 /// Our refusal, if the error of reqwest carries one (resolver,
 /// redirection), else the error and its causes, without the address.
 fn reason(error: reqwest::Error) -> FetchError {
@@ -337,12 +382,12 @@ mod tests {
     #[test]
     fn adresses_du_lapin() {
         let v4 = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
-        assert!(is_own(v4(127, 0, 0, 1)));
-        assert!(is_own(IpAddr::V6(Ipv6Addr::from([
+        assert!(is_the_rabbit(v4(127, 0, 0, 1)));
+        assert!(is_the_rabbit(IpAddr::V6(Ipv6Addr::from([
             0, 0, 0, 0, 0, 0xffff, 0x7f00, 1
         ]))));
         for other in [v4(192, 0, 2, 1), v4(198, 51, 100, 7), v4(1, 1, 1, 1)] {
-            assert!(!is_own(other), "{other}");
+            assert!(!is_the_rabbit(other), "{other}");
         }
         // The address of this machine on its network, if it has one (the
         // system chooses it for a route; nothing is sent).
@@ -355,7 +400,7 @@ mod tests {
         if let Ok(local) = local
             && !local.is_unspecified()
         {
-            assert!(is_own(local), "{local}");
+            assert!(is_the_rabbit(local), "{local}");
             assert!(!allowed(local, true), "{local}");
             assert!(!allowed(local, false), "{local}");
         }
@@ -541,6 +586,81 @@ mod tests {
         fetcher
             .fetch(&Url::parse(address).map_err(|_| FetchError::Address)?)
             .await
+    }
+
+    /// A server that answers `answer` to the first connection, then
+    /// closes it: its address.
+    async fn raw_server(answer: &'static [u8]) -> anyhow::Result<std::net::SocketAddr> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket.write_all(answer).await;
+            }
+        });
+        Ok(address)
+    }
+
+    /// A SHOUTcast radio (`ICY 200 OK`) answers without a type; a server
+    /// that closes without a word, or nothing listening, is unreachable.
+    #[tokio::test]
+    async fn icy_radio_says_no_type() -> anyhow::Result<()> {
+        let radio = Fetcher::radio().with_loopback();
+        let icy = raw_server(b"ICY 200 OK\r\ncontent-type: audio/mpeg\r\n\r\n").await?;
+        let answered = radio
+            .content_type(&Url::parse(&format!("http://{icy}/"))?)
+            .await;
+        assert_eq!(answered, Ok(None));
+        let silent = raw_server(b"").await?;
+        let closed = radio
+            .content_type(&Url::parse(&format!("http://{silent}/"))?)
+            .await;
+        assert!(
+            matches!(closed, Err(FetchError::Unreachable(_))),
+            "{closed:?}"
+        );
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+        let refused = radio
+            .content_type(&Url::parse(&format!("http://{nobody}/"))?)
+            .await;
+        assert!(
+            matches!(refused, Err(FetchError::Unreachable(_))),
+            "{refused:?}"
+        );
+        Ok(())
+    }
+
+    /// The radio is never the rabbit itself: the loopback (written or by
+    /// name) and the link-local addresses are refused before any request.
+    #[tokio::test]
+    async fn radio_never_the_rabbit() -> anyhow::Result<()> {
+        let served = raw_server(b"HTTP/1.1 200 OK\r\ncontent-type: audio/mpeg\r\n\r\n").await?;
+        let port = served.port();
+        for address in [
+            format!("http://127.0.0.1:{port}/"),
+            format!("http://[::1]:{port}/"),
+            "http://169.254.0.1/".to_owned(),
+            "http://[fe80::1]/".to_owned(),
+        ] {
+            let refused = Fetcher::radio().content_type(&Url::parse(&address)?).await;
+            assert!(
+                matches!(refused, Err(FetchError::Private(_))),
+                "{address}: {refused:?}"
+            );
+        }
+        let by_name = Fetcher::radio()
+            .content_type(&Url::parse(&format!("http://localhost:{port}/"))?)
+            .await;
+        assert_eq!(by_name, Err(FetchError::Private("localhost".to_owned())));
+        let allowed = Fetcher::radio()
+            .with_loopback()
+            .content_type(&Url::parse(&format!("http://127.0.0.1:{port}/"))?)
+            .await;
+        assert_eq!(allowed, Ok(Some("audio/mpeg".to_owned())));
+        Ok(())
     }
 
     #[tokio::test]

@@ -9,12 +9,24 @@ use crate::choreographies::{self, Library, Usage};
 use crate::nabd::Nabd;
 
 /// Sleep or wake up now, whatever the schedule of the clock says: the
-/// override holds until the next scheduled change, as the sleep tag (send
-/// `sleep_packet` after it).
-pub async fn override_schedule(db: &Client, asleep: bool) {
+/// override holds until the next scheduled change, as the sleep tag.
+async fn override_schedule(db: &Client, asleep: bool) {
     if let Err(error) = crate::services::clock::set_override(db, Some(asleep)).await {
         tracing::error!(%error, "clock override");
     }
+}
+
+/// Sleep (true) or wake up now, the same on every channel (Telegram,
+/// Nostr, MQTT, the address of the automations): the override of the
+/// schedule, and at sleep the music of a phone stopped at once (the
+/// Bluetooth speaker), as the voice and the Clock tag do. The packet to
+/// send to nabd.
+pub async fn sleep_now(db: &Client, bedtime: &crate::speaker::Bedtime, asleep: bool) -> Value {
+    override_schedule(db, asleep).await;
+    if asleep {
+        bedtime.ring();
+    }
+    sleep_packet(asleep)
 }
 
 pub fn sleep_packet(asleep: bool) -> Value {

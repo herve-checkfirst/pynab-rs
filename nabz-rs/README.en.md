@@ -2,11 +2,11 @@
 
 # nabz-rs: the Nabaztag daemons in Rust
 
-Cargo workspace of eighteen crates:
+Cargo workspace of nineteen crates:
 
 | Crate | Binary | Role |
 |---|---|---|
-| `nabz` (root) | `nabz` | The 20 services (11 from pynab, 9 added), in a single process. |
+| `nabz` (root) | `nabz` | The services of the Services page, in a single process. |
 | `nabd-rs` | `nabd-rs` | The hardware daemon: LEDs, ears, button, sound, NFC reader, voice commands, and the [nabd protocol](../PROTOCOL.en.md). |
 | `kws` | `nabz-kws` | Keyword spotting (tract): training on the server, listening on the rabbit; see [kws/README.en.md](kws/README.en.md). |
 | `nabweb-rs` | `nabweb-rs` | The web interface (replacing Django) and the database schema (`nabweb-rs migrate`): see [nabweb-rs/README.en.md](nabweb-rs/README.en.md). |
@@ -17,6 +17,7 @@ Cargo workspace of eighteen crates:
 | `nabzctl` | `nabzctl` | The administration of the rabbit from the command line, in place of pynab_cli: packets of the protocol (through `nabclient`, or from a PC through `ssh -W`), services, logs, volume, backup and restoration (database, folders written by the services, settings); see [docs/en/nabzctl.md](../docs/en/nabzctl.md) and [nabzctl](#nabzctl) below. |
 | `nabweb-settings` | | The settings of nabweb-rs that nabzctl shares, without input nor output: paths, database, volume tool. |
 | `meteofrance` | | Météo-France for nabz and nabweb-rs: the token, the search of places, answers bounded in size. |
+| `nabhttp` | | The bounded reading of an HTTP answer, shared by nabz, nabweb-rs and `meteofrance`: at most so many bytes, a length announced beyond refused before reading, errors without the address. |
 | `applis/sudoku` | `nabz-sudoku` | The [Sudoku](../docs/en/sudoku.md), first [third-party application](../docs/en/applications-tierces.md): generator and solver written for nabz, embedded web page, the rabbit plays along. |
 | `exemples/clignote` | `nabz-clignote` | The example service of a [third-party application](../docs/en/applications-tierces.md#publishing-an-application) installed from an address: stays `idle` and, at a double press on the head, sends a command whose choreography makes the LEDs blink yellow for 3 s (not an info: nabd shows those in turn); its unit, as nabz writes it, in `unites/`; published by `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | The Bluetooth of Welcome home: a small daemon, the only one to touch the chip (Remote Name Request on a raw HCI socket, call timeout 2 s, one question at a time, spaced), started by its socket under a dynamic user with `CAP_NET_RAW` only; `nabz-bt up`, run as root by systemd just before, powers the controller on; see [docs/en/accueil.md](../docs/en/accueil.md). |

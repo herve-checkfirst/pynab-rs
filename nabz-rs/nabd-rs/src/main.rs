@@ -82,6 +82,10 @@ enum Top {
         /// Where to start, in seconds from the start of the sound.
         #[arg(long)]
         start: Option<f64>,
+        /// The music of a phone: raw S16_LE at RATE and CHANNELS (from
+        /// bluealsa-cli), cut into chunks without decoding.
+        #[arg(long, num_args = 2, value_names = ["RATE", "CHANNELS"], conflicts_with_all = ["extension", "start"])]
+        raw: Option<Vec<u32>>,
     },
     /// Reads raw S16_LE samples from standard input at the pace they would
     /// play, and discards them: stands in for aplay on the simulated
@@ -157,7 +161,15 @@ fn main() -> Result<()> {
         Top::Test(Test::Sound { file }) => runtime()?.block_on(test_sound(&file)),
         Top::Test(Test::Button) => runtime()?.block_on(test_button()),
         Top::Test(Test::Nfc) => runtime()?.block_on(nfc::test()),
-        Top::Decode { extension, start } => hw::sound::decode(extension.as_deref(), start),
+        Top::Decode {
+            raw: Some(format), ..
+        } => match format[..] {
+            [rate, channels] => hw::sound::decode_raw(rate, channels),
+            _ => anyhow::bail!("--raw RATE CHANNELS"),
+        },
+        Top::Decode {
+            extension, start, ..
+        } => hw::sound::decode(extension.as_deref(), start),
         Top::Sink { rate, channels, .. } => hw::sound::sink(rate, channels),
     }
 }

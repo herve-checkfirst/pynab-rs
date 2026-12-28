@@ -266,7 +266,7 @@ moves to the image (Debian 13 Trixie, PostgreSQL 17) with its settings and data 
 3. On the new rabbit, restore the backup:
 
    ```sh
-   scp lapin.tar.gz root@nabaztag-123.local:/root/   # from your computer
+   scp -O lapin.tar.gz root@nabaztag-123.local:/root/   # from your computer (-O: the rabbit has no sftp-server)
    nabzctl restore /root/lapin.tar.gz                # on the rabbit, as root
    ```
 

@@ -657,6 +657,21 @@ mod tests {
         bot.handle(&button(42, "radio:9")).await;
         assert_eq!(bot.telegram.replies[4], "Cette radio n'existe plus.");
         assert!(help().contains("/radio"));
+        // Asleep: refused at once, by the command, its argument or a
+        // button shown before; nothing sent to nabd.
+        bot.world.asleep = true;
+        for update in [
+            text(42, "/radio"),
+            text(42, "/radio fip"),
+            button(42, "radio:2"),
+        ] {
+            bot.handle(&update).await;
+            assert_eq!(
+                bot.telegram.replies.last().map(String::as_str),
+                Some(crate::commands::world::ASLEEP)
+            );
+        }
+        assert_eq!(bot.world.nabd.len(), 2);
     }
 
     /// The ears are the warren's (Nostr): on Telegram, /oreilles is a text,

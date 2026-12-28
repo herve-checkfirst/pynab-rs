@@ -215,6 +215,8 @@ disables.
   (mDNS) out of reach, as it would give the names and addresses of the local network;
 - `InaccessiblePaths=-/run/dbus -/var/run/dbus`: the D-Bus system bus out of reach
   (avahi-daemon, NetworkManager… answer there); the dynamic user does not depend on it;
+- `InaccessiblePaths=-/run/nabz`: the folder of nabz out of reach, with the socket of the
+  address of the automations, kept for nginx;
 - a `MemoryMax` cap, `TimeoutStopSec=10s`;
 - `Restart=no`: stopping when idle is a normal exit, and a program that fails at once is not
   restarted in a loop; the socket starts it again at the next request.

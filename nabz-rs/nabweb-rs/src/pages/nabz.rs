@@ -1777,11 +1777,9 @@ mod tests {
     }
 
     /// A fake sudo for nabz-volume ($1): prints the volume given, or 35.
-    fn fake_sudo(directory: &Path) -> std::io::Result<String> {
-        use std::os::unix::fs::PermissionsExt;
+    fn fake_sudo(directory: &Path) -> anyhow::Result<String> {
         let script = directory.join("fake-sudo");
-        std::fs::write(&script, "#!/bin/sh\necho \"${2:-35}\"\n")?;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        crate::fake_tools::executable(&script, "#!/bin/sh\necho \"${2:-35}\"\n")?;
         Ok(script.to_string_lossy().into_owned())
     }
 

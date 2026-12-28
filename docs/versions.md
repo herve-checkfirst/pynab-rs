@@ -7,6 +7,111 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.15.0
+
+**L'enceinte Bluetooth** (issue #4) : voir [Enceinte Bluetooth](enceinte-bluetooth.md).
+
+- Un téléphone appairé joue sa musique par le lapin, comme par une enceinte Bluetooth : le son
+  passe par nabd-rs, comme une radio (graves et aigus, **Arrêter**, clic sur la tête, qui met
+  aussi le téléphone en pause) ; le volume du téléphone s'applique. Les alertes et le réveil
+  attendent la fin de la musique ; l'heure du coucher l'arrête ; pendant le sommeil, un téléphone
+  qui relance la musique réveille le lapin le temps de la musique.
+- Une ligne **Enceinte Bluetooth** dans la page Services, rubrique Maison, éteinte par défaut :
+  **Allumer** (BlueALSA s'installe la première fois), **Appairer un téléphone** (le lapin visible
+  2 minutes, la LED du bas bleue, un son quand c'est fait), la liste des téléphones appairés (4 au
+  plus) avec **Oublier**, **Éteindre**. Le nom Bluetooth est celui du lapin, « Nabaztag » par
+  défaut ; le nom que donne un téléphone n'est affiché que sur la page, jamais écrit dans un
+  journal.
+- Le lapin redevient **invisible** après chaque fenêtre d'appairage : `nabz-bt` le vérifie auprès
+  de la puce (défaut vu à l'essai : visible alors que BlueZ disait le contraire). L'accueil au
+  retour à la maison et l'enceinte marchent ensemble.
+- Protocole : la ressource `bluetooth:` de nabd-rs ([PROTOCOL.md](../PROTOCOL.md)), la question
+  `hide` de `nabz-bt`.
+
+**Automatisations** (n8n, Node-RED, Home Assistant sans MQTT, Make…)
+
+- **Page Connexions**, nouvelle ligne **Automatisations** : le lapin envoie ses événements à
+  l'adresse d'un webhook (appui sur la tête, tags NFC, gestes, retour à la maison, alertes de la
+  pièce, endormissement et réveil), en JSON, chacun signé (HMAC-SHA256, avec l'heure, pour refuser
+  un envoi rejoué plus de 5 minutes après, et un identifiant pour écarter un doublon) ; un envoi
+  par événement, dans les 5 secondes, sans nouvelle tentative. Enregistrer une adresse, ou
+  permettre les commandes, allume la ligne. Voir [Automatisations](automatisations.md).
+- Nouvelle adresse du lapin, `POST /api/command`, protégée par un jeton (montré une seule fois,
+  régénérable), éteinte au départ : les mêmes commandes que MQTT (dormir, oreilles, chorégraphie,
+  podcast, tai chi, humeur, météo, dire un texte, redémarrer si la ligne l'autorise), des réponses
+  en JSON, 30 requêtes par minute au plus avec le jeton (de mauvais jetons ne bloquent pas le bon),
+  pour nginx seulement.
+- Deux workflows n8n à importer (annoncer un e-mail important, un double-clic sur la tête qui
+  allume une lampe) et un exemple curl.
+- Les commandes de MQTT et de l'adresse sont lues et faites par le même code
+  (`nabz-rs/src/control.rs`) ; le journal ne nomme plus que la commande, jamais le texte à dire.
+- Le webhook des automatisations et celui des tags NFC n'appellent jamais le lapin lui-même
+  (`localhost`, `127.0.0.1`, son adresse sur le réseau de la maison, le lien local), par un nom
+  comme par une adresse : la même règle que l'essai des radios.
+- Réglages dans la table `nabautomationsd_config` (migration 0019), gardés par la sauvegarde.
+  Retour à la 1.14 possible : elle ne lit pas cette table.
+
+**Nostr : le lapin écrit, la famille se fait des cadeaux, l'aide à distance**
+
+- **Les alertes** : le lapin écrit lui-même, en message privé, aux personnes autorisées dont la
+  case **Reçoit les alertes** est cochée (décochée par défaut) : une nouvelle version de nabz,
+  un service qui s'arrête sans cesse (nommé par sa ligne de la page Services), l'air de la pièce
+  trop sec ou trop humide, quand le lapin le dit. Chacune se coche dans la ligne Garenne, et part
+  une fois par événement. Voir [La Garenne](garenne.md#les-alertes).
+- **Des cadeaux dans la famille** : `/pense` envoie un « je pense à toi » (un son, le nez qui
+  bat en rose) à un lapin de la famille ou à tous ; `/fairedanser` leur envoie une chorégraphie
+  à danser (une minute au plus). Un lapin joue au plus un cadeau par membre de la famille et par
+  minute ; un lapin qui dort, pas connecté ou pas encore en 1.15 ne les voit pas.
+- **L'aide à distance**, désactivée par défaut : l'interrupteur **Permettre l'aide à distance**
+  de la ligne Garenne permet aux personnes qui peuvent redémarrer le lapin de lancer sa mise à jour
+  (`/mettreajour`) et de relancer un de ses services (`/relancer`), chacun confirmé par OUI, rien
+  d'autre ; la ligne
+  montre les cinq dernières actions. Voir [L'aide à distance](garenne.md#laide-à-distance).
+- `/etat` donne aussi la date d'installation de la version de nabz.
+- **Piloter le lapin depuis la maison** (un script, Home Assistant) sans ouvrir de port, avec
+  une clé à part : voir [La Garenne](garenne.md#piloter-le-lapin-depuis-la-maison-sans-port-ouvert).
+- Pour le développement : migration 0018 (`nabwarrend_help`, colonnes d'alertes et d'aide) ; un
+  retour à la 1.14.1 la laisse en place et la signale seulement. Nouvelles unités
+  `nabz-aide-distance.path` et `.service`.
+
+**Radios**
+
+- Ligne **Radio** de la page Services : **Renommer**, à côté d'une radio, change son nom ; son
+  adresse reste, et ses tags NFC la jouent toujours. Voir [Radios](radios.md#ajouter-une-radio).
+- Une radio ajoutée est d'abord essayée (10 secondes au plus, les en-têtes seulement) : une adresse
+  qui ne donne pas un son (une page web, une liste de lecture) est refusée, en disant de coller
+  l'adresse du direct ; une adresse injoignable aussi. Une radio d'une autre machine de la maison
+  est acceptée, une adresse du lapin lui-même non ; une radio SHOUTcast (« ICY 200 OK ») aussi.
+  Un nom ou une adresse déjà dans la liste est refusé avant l'essai, et un refus garde ce qui a
+  été tapé (un renommage refusé reste un renommage).
+- Telegram et Nostr : `/radio`, `/podcast`, `/danse`, `/taichi`, `/humeur` et `/meteo` seul,
+  pendant le sommeil, répondent « Le lapin dort : réveille-le d'abord (/reveiller). », comme
+  `/morceau` et la page ; avant, le bot disait « En direct ! » ou « C'est parti ! » et rien ne
+  jouait. MQTT et l'adresse des automatisations refusent de même (code `asleep`).
+- « Dormir » par Telegram, Nostr, MQTT ou l'adresse des automatisations arrête aussitôt la
+  musique d'un téléphone, comme la voix.
+
+**Messages**
+
+- Quand le serveur de messages a une sonnette, la relève régulière n'est plus qu'un
+  secours, au plus une fois toutes les 15 minutes ; le lapin relève aussi à chaque connexion à un
+  relais de la sonnette, et revient à son intervalle si un message arrive sans coup de sonnette
+  ([La sonnette](messages.md#la-sonnette)).
+
+**Corrections**
+
+- **nabd-rs** : juste après un paquet `ears`, l'état du lapin (`gestalt`) donnait « position
+  unknown » environ 1,5 s ; il donne maintenant la position où vont les oreilles, et « unknown »
+  seulement quand nabd-rs ne la connaît pas (oreille bougée à la main, recalage). Voir
+  [PROTOCOL.md](../PROTOCOL.md#paquets-gestalt-test-config-update-et-shutdown).
+- **nabd-rs** : un MP3 qui commence par une grande balise ID3v2 (une pochette de 8 Ko) est joué,
+  depuis un fichier comme depuis un flux (radio, podcast) ; test ajouté (pynab restait muet, PR
+  #505).
+- Pour les développeurs : la lecture bornée d'une réponse HTTP (au plus tant d'octets) n'existe plus
+  qu'une fois, dans la crate `nabhttp`, pour nabz, nabweb-rs et `meteofrance` ; un test de
+  nabweb-rs qui échouait parfois (« Text file busy ») ne l'est plus : ses faux outils sont écrits
+  par un autre processus.
+
 ## 1.14.1
 
 **Corrections** (nabz #26)

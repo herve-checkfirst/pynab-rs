@@ -163,6 +163,8 @@ If the resource ends with `"*"` or `"*.suffix"`, the sound is picked at random f
 
 A third-party service can also play **its own sounds** (nabd-rs only): the resource `"file:<path>"` names a file of its folder `$STATE_DIRECTORY/sons/`, `<path>` being relative to that folder (`"file:message-12.mp3"`, `"file:2026/a.mp3"`). See [The sounds of a third-party service](#the-sounds-of-a-third-party-service).
 
+Specific to nabd-rs (nabz 1.15), the music of a phone, for the [Bluetooth speaker](docs/en/enceinte-bluetooth.md): the resource `"bluetooth:<RATE>:<CHANNELS>:<PCM>"`, for instance `"bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"`, names the PCM of a phone in BlueALSA, already decoded (S16_LE). `<RATE>` is a rate of the SBC codec (16000, 32000, 44100 or 48000), `<CHANNELS>` 1 or 2, `<PCM>` a D-Bus path of BlueALSA (`/org/bluealsa/…`, letters, digits, `_` and `/`, 128 characters at most). nabd-rs reads it with `bluealsa-cli open <PCM>`, as the user `nobody`, and plays it like a radio (bass and treble, **Stop**, a click on the head); the sound ends after 10 seconds without data (a phone paused or gone). Refused as a sound not found on the socket of the third-party services. nabz sends it, in a `message` packet without expiration, which it cancels when the phone stops.
+
 `choreography` can be:
 - a list of resources pointing to choreographies, with the same mechanism as sounds, in the `choreographies` directories of the various applications.
 - `"urn:x-chor:streaming"` for the streaming choreography with a random palette.
@@ -544,6 +546,14 @@ than a second late can). Without a sensor, or while it cannot be read, there is 
 The count starts again with nabd-rs (an upgrade, a reboot); the kernel journal
 (`journalctl -k`, "Undervoltage detected!") keeps the earlier drops when the journal is kept
 from one boot to the next, as on the nabz image.
+
+Also specific to nabd-rs: `"left_ear_status"` and `"right_ear_status"` (`"ok (position=N)"`,
+`"ok (position unknown)"` or `"broken"`, as in pynab) do not wait for the end of a move of the
+ears: during a move (an `ears` packet, going to sleep), they give the target position, where the
+ear will stop; outside a move, the driver's answer. `"ok (position unknown)"` means that nabd-rs
+does not know it: an ear moved by hand, or finding its position again (start-up, homing), never an
+ear merely on its way (1.15; before, about 1.5 s of `unknown` after an `ears` packet). The
+simulated rabbit (`--simulated`) gives, during a move, the notch the ear is passing.
 
 Also specific to nabd-rs: `"hardware":{…,"accelerometer":accelerometer}`, `null` without an
 accelerometer, else `{"gravity":[x,y,z]}`: the gravity the chip sees, averaged over the last

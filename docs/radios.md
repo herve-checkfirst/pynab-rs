@@ -20,6 +20,21 @@ Dans l'interface web, page **Services**, rubrique **Infos**, ligne **Radio** :
 
 Le lapin garde 30 radios au plus ; deux radios ne peuvent avoir ni le même nom, ni la même adresse.
 
+Avant d'ajouter la radio, le lapin essaie son adresse (10 secondes au plus) : il refuse une adresse
+qui ne donne pas un son qu'il sait jouer (une page web, une liste de lecture, une image), en disant
+de coller l'adresse du direct, et une adresse qu'il n'arrive pas à joindre (une faute de frappe, une
+radio arrêtée), en disant de la vérifier ou de réessayer plus tard. Il ne lit que le début de la
+réponse, sans écouter la radio. Une radio d'une autre machine de la maison est acceptée ; une
+adresse du lapin lui-même, non. Une petite radio SHOUTcast, dont le serveur répond « ICY 200 OK »,
+est acceptée aussi. Un nom ou une adresse déjà dans la liste est refusé tout de suite, sans essai.
+Après un refus, le nom et l'adresse tapés restent dans le formulaire, pour les corriger.
+
+**Renommer**, à côté d'une radio, met son nom dans le formulaire : changez-le, puis cliquez sur
+**Enregistrer le nom** (ou **Ne pas modifier**). L'adresse ne change pas, et les tags NFC de la
+radio continuent de la jouer. Pour changer d'adresse : renommez d'abord l'ancienne radio (par
+exemple « FIP ancienne »), ajoutez la nouvelle sous le bon nom, puis retirez l'ancienne (liste
+pleine : retirez-la d'abord). Ses tags NFC sont à refaire avec la nouvelle.
+
 **Retirer**, à côté d'une radio, ouvre une fenêtre qui demande « Retirer cette radio ? » et
 prévient que ses tags NFC joueront alors le son d'échec ; **Retirer**, dans la fenêtre, retire la
 radio.
@@ -52,7 +67,7 @@ Si le lapin reste muet après **Écouter**, l'adresse n'est sans doute pas celle
   peut mettre quelques secondes à démarrer. Rien ne se passe si le lapin dort : la page dit de le
   réveiller d'abord. **Arrêter**, dans la même ligne, arrête la radio.
 - **Par Telegram** : `/radio`, puis le bouton de la radio, ou directement `/radio fip` (voir
-  [Telegram](telegram.md#la-radio)).
+  [Telegram](telegram.md#la-radio)). Si le lapin dort, le bot le dit et ne lance rien.
 - **À la voix** : gardez le doigt sur le bouton de la tête, dites « radio », puis lâchez : le lapin
   joue la **première radio de la liste** (la plus anciennement ajoutée). Sans radio, il joue le
   son d'échec. Voir [Commandes vocales](commandes-vocales.md).

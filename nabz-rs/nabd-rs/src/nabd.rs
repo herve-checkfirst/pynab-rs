@@ -3329,6 +3329,63 @@ mod tests {
         Ok(())
     }
 
+    /// The music of a phone (the Bluetooth speaker) is a message like a
+    /// radio: an alert sent meanwhile waits for its end; cancelled (the
+    /// bedtime, a phone paused), the alert plays at once.
+    #[tokio::test]
+    async fn alerte_attend_la_musique_d_un_telephone() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let mut hardware = Hardware::for_tests(&base.path().join("donnees"));
+        // Half a second of 44.1 kHz stereo, then the end of the PCM; or a
+        // phone that sends nothing (paused) for long.
+        let reader = base.path().join("lecteur");
+        std::fs::write(
+            &reader,
+            "#!/bin/sh\nif [ -e \"$0.muet\" ]; then sleep 30; else head -c 88200 /dev/zero; fi\n",
+        )?;
+        std::fs::set_permissions(&reader, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        hardware.sound = hardware
+            .sound
+            .simulated_at(&crate::hw::sound::tests::nabd_rs()?)
+            .with_phone_reader(&[&reader.to_string_lossy()]);
+        let micro = crate::micro::tests::fake(base.path(), 64_000, crate::micro::tests::MEASURE)?;
+        let daemon = Daemon::start_on(hardware, Model::default(), None, micro, base).await?;
+        let mut service = Service::connect(&daemon).await?;
+        let music = |id: &str| {
+            json!({
+                "type": "message",
+                "request_id": id,
+                "body": [{"audio": ["bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"]}],
+            })
+        };
+        let alert = |id: &str| json!({"type": "command", "request_id": id, "sequence": [{}]});
+        let started = std::time::Instant::now();
+        service.send(music("musique")).await?;
+        service.send(alert("alerte")).await?;
+        assert_eq!(service.response("musique").await?["status"], "ok");
+        assert!(started.elapsed() >= Duration::from_millis(400));
+        assert_eq!(service.response("alerte").await?["status"], "ok");
+        // A phone paused: cancelled, the alert follows at once.
+        std::fs::write(base_reader_muted(&reader), "")?;
+        service.send(music("pause")).await?;
+        service.send(alert("ensuite")).await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let cancelled = std::time::Instant::now();
+        service
+            .send(json!({"type": "cancel", "request_id": "pause"}))
+            .await?;
+        assert_eq!(service.response("pause").await?["status"], "canceled");
+        assert_eq!(service.response("ensuite").await?["status"], "ok");
+        assert!(cancelled.elapsed() < Duration::from_secs(5));
+        Ok(())
+    }
+
+    fn base_reader_muted(reader: &std::path::Path) -> std::path::PathBuf {
+        let mut muted = reader.as_os_str().to_owned();
+        muted.push(".muet");
+        muted.into()
+    }
+
     #[tokio::test]
     async fn info_repond_pendant_une_lecture_en_file() -> Result<()> {
         let daemon = Daemon::start().await?;

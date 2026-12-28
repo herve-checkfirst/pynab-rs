@@ -13,6 +13,8 @@ use tokio::sync::watch;
 use tokio_postgres::Client;
 
 use super::health;
+use super::remote::{self, Request};
+use super::{Gift, REMOTE_HELP_OFF};
 use crate::actions::{PodcastRefusal, Radio, WeatherRefusal};
 use crate::choreographies::Library;
 use crate::db::enrolment;
@@ -20,8 +22,9 @@ use crate::messages::Speaker;
 use crate::nabd::Nabd;
 use crate::scheduled::{self, Scheduled};
 use crate::voice::{self, Enrolment};
-use crate::warren::AskedEars;
 use crate::warren::family::Effect;
+use crate::warren::protocol::Signal;
+use crate::warren::{Ask, Asks};
 use crate::weather_query::{self, Answer, WeatherQueries};
 
 /// What became of a text to say.
@@ -58,11 +61,13 @@ pub trait World {
     async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String>;
     /// The radios of the list.
     async fn radios(&mut self) -> Result<Vec<Radio>, String>;
+    /// Is the rabbit asleep (as nabd says)? What it would play is refused
+    /// then ([`ASLEEP`], `Command::needs_awake`).
+    fn asleep(&self) -> bool;
     async fn send_nabd(&mut self, packet: Value);
-    /// Overrides the sleep schedule of the clock (true: stay asleep) until
-    /// the schedule agrees, as the sleep tag does: otherwise the clock
-    /// undoes a sleep or a wakeup ordered outside the schedule.
-    async fn override_schedule(&mut self, asleep: bool);
+    /// Sleeps (true) or wakes up now, as every channel does
+    /// ([`crate::actions::sleep_now`]).
+    async fn sleep_now(&mut self, asleep: bool);
     /// Asks the weather service to say the forecast of today, then of
     /// tomorrow, as the voice commands do; Err: why it cannot (no place).
     async fn say_weather(&mut self) -> Result<(), String>;
@@ -106,7 +111,32 @@ pub trait World {
     /// Has the rabbit listen to the song around it, for `asked_by` (the
     /// answer is written to them later: Telegram only); Err: why not.
     async fn listen_song(&mut self, asked_by: &str) -> Result<(), String>;
+    /// The other rabbits of the family: (key in hexadecimal, name), by
+    /// name; Err: why not.
+    async fn family(&mut self) -> Result<Vec<(String, String)>, String>;
+    /// Sends `gift` to the member `to` (her key in hexadecimal; None: every
+    /// other member), through the warren; Err: why not.
+    async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String>;
+    /// Is the box « Aide à distance » of the warren row ticked?
+    async fn remote_help_on(&mut self) -> bool;
+    /// The remote help does `request` for `asked_by` (checked again, kept
+    /// in the row, written for root, `commands::remote`); Err: why not.
+    async fn remote_help(&mut self, request: Request, asked_by: &str) -> Result<(), String>;
 }
+
+/// The answer to what the rabbit does not do asleep (`/radio`, `/podcast`,
+/// `/morceau`…: `Command::needs_awake`).
+pub const ASLEEP: &str = "Le lapin dort : réveille-le d'abord (/reveiller).";
+
+/// The warren is not running (its row off, the clock not set yet).
+const WARREN_NOT_READY: &str = "La Garenne n'est pas encore prête : réessaie dans un moment.";
+/// The rabbits of the family could not be read.
+const FAMILY_UNREADABLE: &str = "Je n'arrive pas à lire la famille du lapin : réessaie plus tard.";
+/// The remote help could not be asked of root.
+const REMOTE_HELP_FAILED: &str =
+    "Je n'arrive pas à transmettre la demande : réessaie plus tard, ou redémarre le lapin.";
+/// The actions of the remote help kept for the row.
+const REMOTE_HELP_KEPT: i64 = 20;
 
 /// The table of the scheduled messages could not be read or written.
 const SCHEDULED_UNREADABLE: &str =
@@ -115,12 +145,13 @@ const SCHEDULED_UNREADABLE: &str =
 /// What the real rabbits of the channels have in common, made once by
 /// `main.rs`: the texts to say (one queue for nabz), the questions to
 /// Météo-France (their places kept a day, their limit of 10 an hour), the
-/// ears asked of the warren, the reload of the services. Cheap to clone.
+/// asks of the warren (ears, gifts), the reload of the services. Cheap to
+/// clone.
 #[derive(Debug, Clone)]
 pub struct Common {
     pub speaker: Speaker,
     pub weather: Arc<WeatherQueries>,
-    pub ears: AskedEars,
+    pub asks: Asks,
     /// The reload of the two services that prepare the voice of a
     /// scheduled message and say it: a message scheduled or cancelled by
     /// a command is read again by them alone (SIGUSR1, sent by the cards,
@@ -129,6 +160,8 @@ pub struct Common {
     pub scheduled_changed: Arc<watch::Sender<()>>,
     /// The requests of `/morceau`, for the song recognition.
     pub songs: crate::song::Requests,
+    /// Rung by `/dormir`: the music of a phone stops (the Bluetooth speaker).
+    pub bedtime: Arc<crate::speaker::Bedtime>,
 }
 
 /// The real rabbit.
@@ -217,14 +250,19 @@ impl World for RealRabbit {
             .map_err(|_| "Je n'arrive pas à lire les radios du lapin.".to_owned())
     }
 
+    fn asleep(&self) -> bool {
+        self.nabd_state.borrow().as_deref() == Some("asleep")
+    }
+
     async fn send_nabd(&mut self, packet: Value) {
         if let Err(error) = self.nabd.send(&packet).await {
             tracing::error!(%error, "sending to nabd");
         }
     }
 
-    async fn override_schedule(&mut self, asleep: bool) {
-        crate::actions::override_schedule(&self.db, asleep).await;
+    async fn sleep_now(&mut self, asleep: bool) {
+        let packet = crate::actions::sleep_now(&self.db, &self.common.bedtime, asleep).await;
+        self.send_nabd(packet).await;
     }
 
     async fn say_weather(&mut self) -> Result<(), String> {
@@ -308,10 +346,10 @@ impl World for RealRabbit {
     }
 
     fn move_ears(&mut self, left: u8, right: u8) -> Result<(), String> {
-        if self.common.ears.ask(left, right) {
+        if self.common.asks.ask(Ask::Ears(left, right)) {
             Ok(())
         } else {
-            Err("La Garenne n'est pas encore prête : réessaie dans un moment.".to_owned())
+            Err(WARREN_NOT_READY.to_owned())
         }
     }
 
@@ -415,12 +453,125 @@ impl World for RealRabbit {
                 );
             }
         }
-        if self.nabd_state.borrow().as_deref() == Some("asleep") {
-            return Err("Le lapin dort : réveille-le d'abord (/reveiller).".to_owned());
-        }
         self.common
             .songs
             .ask(chat_id)
             .map_err(|_| "Le lapin écoute déjà un morceau : réessaie dans une minute.".to_owned())
+    }
+
+    async fn family(&mut self) -> Result<Vec<(String, String)>, String> {
+        crate::warren::family(&self.db)
+            .await
+            .map(|family| {
+                family
+                    .into_iter()
+                    .map(|(key, name)| (key.to_hex(), name))
+                    .collect()
+            })
+            .map_err(|error| {
+                tracing::warn!(error = format!("{error:#}"), "reading the family");
+                FAMILY_UNREADABLE.to_owned()
+            })
+    }
+
+    async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String> {
+        let signal = match gift {
+            Gift::Thinking => Signal::Thinking,
+            Gift::Dance(name) => match self.choreographies.model(name).await {
+                Some(choreography) => Signal::Dance { choreography },
+                None => return Err("Cette chorégraphie n'existe plus.".to_owned()),
+            },
+        };
+        if signal.clear().is_none() {
+            return Err(
+                "Cette chorégraphie est trop longue pour être envoyée : une minute et quelques \
+                 dizaines de pas au plus."
+                    .to_owned(),
+            );
+        }
+        let to = match to {
+            Some(key) => Some(
+                nostr::prelude::PublicKey::from_hex(key)
+                    .map_err(|_| "Ce lapin n'est plus dans la famille.".to_owned())?,
+            ),
+            None => None,
+        };
+        if self.common.asks.ask(Ask::Gift(signal, to)) {
+            Ok(())
+        } else {
+            Err(WARREN_NOT_READY.to_owned())
+        }
+    }
+
+    async fn remote_help_on(&mut self) -> bool {
+        match self
+            .db
+            .query_one(
+                "SELECT remote_help FROM nabwarrend_config WHERE id = 1",
+                &[],
+            )
+            .await
+        {
+            Ok(row) => row.try_get(0).unwrap_or(false),
+            Err(error) => {
+                tracing::warn!(%error, "reading the remote help");
+                false
+            }
+        }
+    }
+
+    async fn remote_help(&mut self, request: Request, asked_by: &str) -> Result<(), String> {
+        if !self.remote_help_on().await {
+            return Err(REMOTE_HELP_OFF.to_owned());
+        }
+        // The name of the person, for the row: never her key.
+        let key = asked_by
+            .strip_prefix(nabvoices::ASKED_BY_NOSTR)
+            .unwrap_or_default();
+        let person: String = match self
+            .db
+            .query_opt(
+                "SELECT name FROM nabwarrend_human WHERE public_key = $1 AND admin",
+                &[&key],
+            )
+            .await
+        {
+            Ok(Some(row)) => row.try_get(0).map_err(|_| REMOTE_HELP_FAILED.to_owned())?,
+            // Removed, or no longer allowed to restart the rabbit, meanwhile.
+            Ok(None) => return Err("Demande expirée, recommence la commande.".to_owned()),
+            Err(error) => {
+                tracing::warn!(%error, "remote help: reading the person");
+                return Err(REMOTE_HELP_FAILED.to_owned());
+            }
+        };
+        let path = std::path::Path::new(remote::REQUEST);
+        let written = tokio::task::spawn_blocking(move || remote::write(path, request)).await;
+        if let Err(error) = written
+            .map_err(std::io::Error::other)
+            .and_then(|written| written)
+        {
+            tracing::error!(%error, "remote help: request not written");
+            return Err(REMOTE_HELP_FAILED.to_owned());
+        }
+        tracing::info!(action = request.word(), "remote help asked");
+        let kept = async {
+            self.db
+                .execute(
+                    "INSERT INTO nabwarrend_help (person, action) VALUES ($1, $2)",
+                    &[&person, &request.word()],
+                )
+                .await?;
+            self.db
+                .execute(
+                    "DELETE FROM nabwarrend_help WHERE id NOT IN \
+                     (SELECT id FROM nabwarrend_help ORDER BY id DESC LIMIT $1)",
+                    &[&REMOTE_HELP_KEPT],
+                )
+                .await
+        };
+        if let Err(error) = kept.await {
+            tracing::warn!(%error, "remote help: not kept for the row");
+        }
+        Ok(())
     }
 }

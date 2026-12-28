@@ -1,0 +1,80 @@
+{#- The row Automations (new in nabz 1.15, pages/automations.rs): n8n, Node-RED, Home Assistant
+    without MQTT, Make… both ways. On or off from the switch of its row, which saves the whole
+    form, sent as a browser does ("on", or absent), as MQTT; a new address, or the commands allowed,
+    switch it on too. A refused address is shown again as typed. The secret and the token are shown
+    only in the answer of the action that made them (data-card-message): never again. #}
+<div class="service-row" id="nabautomationsd" data-card="/nabautomationsd/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nabautomationsd-form" data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Link the rabbit to an automation") }}</span></label>
+<details class="service">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Automations") }}</span><span class="summary-text">{% if webhook_host.is_empty() %}{% if config.commands %}{{ lang.t("Driven by an automation") }}{% else %}{{ lang.t("No automation yet") }}{% endif %}{% else %}{{ webhook_host }}{% endif %}</span></span>
+    {% if config.enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <form id="nabautomationsd-form" class="service-body" action="/nabautomationsd/settings" data-card-form>
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <p class="note intro">{{ lang.t("The rabbit works with an automation tool (n8n, Node-RED, Home Assistant, Make…): it tells it what happens (button, NFC tags, gestures, a return home, the alerts of the room, falling asleep and waking up), and the automation can drive it (sleep, ears, weather, say a text…).") }} {{ lang.t_html("Step by step: <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/automatisations.md' rel='noopener noreferrer'>the guide of the automations<span class='visually-hidden'> (opens in a new tab)</span></a>.") }}</p>
+    {% if let Some(error) = error %}<p class="alert bad" id="automationsUrlError" role="alert" data-card-message>{{ error }}</p>{% endif %}
+    {% if made.secret.is_some() || made.token.is_some() %}
+    <div class="alert ok" role="status" data-card-message>
+      <p>{% if made.secret.is_some() && made.token.is_some() %}{{ lang.t("Copy them now into the automation: the rabbit will never show them again.") }}{% else %}{{ lang.t("Copy it now into the automation: the rabbit will never show it again.") }}{% endif %}</p>
+      {% if let Some(secret) = made.secret %}
+      <p><span class="label">{{ lang.t("Secret (proves that the sends come from the rabbit)") }}</span> <span class="data">{{ secret }}</span> <button type="button" class="btn small" data-copy="{{ secret }}" data-text-copied="{{ lang.t("Secret copied.") }}" data-text-copy-failed="{{ lang.t("Could not copy: select the secret and copy it by hand.") }}">{{ lang.t("Copy") }}</button></p>
+      {% endif %}
+      {% if let Some(token) = made.token %}
+      <p><span class="label">{{ lang.t("Token") }}</span> <span class="data">{{ token }}</span> <button type="button" class="btn small" data-copy="{{ token }}" data-text-copied="{{ lang.t("Token copied.") }}" data-text-copy-failed="{{ lang.t("Could not copy: select the token and copy it by hand.") }}">{{ lang.t("Copy") }}</button></p>
+      {% endif %}
+    </div>
+    {% else if saved %}<p class="alert ok" role="status" data-card-message>{{ lang.t("Saved: the rabbit applies these settings.") }}</p>{% endif %}
+    {% if clear_text_warning %}<p class="alert warn">{{ lang.t("Without https, the events go in clear text: fine on the local network, not to a server on the Internet.") }}</p>{% endif %}
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+
+    <h4>{{ lang.t("From the rabbit to the automation") }}</h4>
+    <div class="setting">
+      <div>
+        <label for="automationsUrl">{{ lang.t("Address where the rabbit sends its events (webhook)") }}</label>
+        <p class="note">{{ lang.t("In n8n: the node Webhook, method POST, its “Production URL”. Empty: the rabbit sends nothing.") }}</p>
+      </div>
+      <div class="field"><input type="url" id="automationsUrl" name="webhook_url" value="{{ config.webhook_url }}"{% if error.is_some() %} aria-invalid="true" aria-describedby="automationsUrlError"{% endif %} placeholder="https://n8n.example.org/webhook/…" autocomplete="off" maxlength="2048" class="data grow"></div>
+    </div>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Secret (proves that the sends come from the rabbit)") }}</span>
+        <p class="note">{% if config.has_secret %}{{ lang.t("Each event is signed with this secret, so that the automation knows it comes from the rabbit. A new secret replaces the old one at once: copy it into the automation again.") }}{% else %}{{ lang.t("Made by the rabbit when you save an address, and shown once.") }}{% endif %}</p>
+      </div>
+      <div class="field">{% if config.has_secret %}<button type="button" class="btn" data-action="new_secret">{{ lang.t("New secret") }}</button>{% endif %}</div>
+    </div>
+
+    <h4>{{ lang.t("From the automation to the rabbit") }}</h4>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Let the automation drive the rabbit") }}</span>
+        <p class="note">{{ lang.t("Off: the address of the rabbit refuses every command.") }}</p>
+      </div>
+      <div class="field"><label class="switch"><input type="checkbox" name="commands"{% if config.commands %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Let the automation drive the rabbit") }}</span></label></div>
+    </div>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Address to call") }}</span>
+        <p class="note">{{ lang.t("The automation sends its commands there with the token (see the guide), from the home network only.") }}</p>
+      </div>
+      <div class="field"><span class="data">{{ command_url }}</span><button type="button" class="btn small" data-copy="{{ command_url }}" data-text-copied="{{ lang.t("Address copied.") }}" data-text-copy-failed="{{ lang.t("Could not copy: select the address and copy it by hand.") }}">{{ lang.t("Copy") }}</button></div>
+    </div>
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Token") }}</span>
+        <p class="note">{% if config.has_token %}{{ lang.t("The automation gives it with each command. A new token replaces the old one at once: the old one no longer works.") }}{% else %}{{ lang.t("Made by the rabbit when you let the automation drive it, and shown once.") }}{% endif %}</p>
+      </div>
+      <div class="field">{% if config.has_token %}<button type="button" class="btn" data-action="new_token">{{ lang.t("New token") }}</button>{% endif %}</div>
+    </div>
+    <div class="setting">
+      <div><span class="label">{{ lang.t("Allow the reboot by the automation") }}</span></div>
+      <div class="field"><label class="switch"><input type="checkbox" name="allow_reboot"{% if config.allow_reboot %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Allow the reboot by the automation") }}</span></label></div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+      <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
+    </div>
+  </form>
+</details>
+</div>

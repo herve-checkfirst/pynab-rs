@@ -10,7 +10,6 @@ use nabvoices::Tone;
 use nostr::prelude::PublicKey;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
 
 use crate::http::{self, BodyError};
 use crate::nostr_hub::RelayUrl;
@@ -294,29 +293,17 @@ pub async fn download_audio(
             .map_err(|error| VoiceError::Unreachable(kind(&error)))?,
         )
         .await?;
-        if response
-            .content_length()
-            .is_some_and(|length| length > MAX_AUDIO_BYTES)
-        {
-            return Err(TOO_LARGE);
-        }
         let file = tokio::fs::File::create(&temporary.0)
             .await
             .map_err(|_| NOT_WRITTEN)?;
         let mut file = tokio::io::BufWriter::with_capacity(AUDIO_WRITE_BUFFER, file);
-        let mut size: u64 = 0;
-        while let Some(chunk) = response
-            .chunk()
+        nabhttp::copy_limited(&mut response, MAX_AUDIO_BYTES, &mut file, |_| {})
             .await
-            .map_err(|_| VoiceError::from(BodyError::Interrupted))?
-        {
-            size = size.saturating_add(chunk.len() as u64);
-            if size > MAX_AUDIO_BYTES {
-                return Err(TOO_LARGE);
-            }
-            file.write_all(&chunk).await.map_err(|_| NOT_WRITTEN)?;
-        }
-        file.flush().await.map_err(|_| NOT_WRITTEN)?;
+            .map_err(|error| match error {
+                nabhttp::CopyError::Body(BodyError::TooLarge) => TOO_LARGE,
+                nabhttp::CopyError::Body(error) => VoiceError::from(error),
+                nabhttp::CopyError::Write(_) => NOT_WRITTEN,
+            })?;
         drop(file);
         tokio::fs::rename(&temporary.0, path)
             .await
@@ -461,6 +448,7 @@ pub async fn register_doorbell(
 mod tests {
     use super::*;
     use nostr::prelude::Keys;
+    use tokio::io::AsyncWriteExt;
 
     fn body(tone: Tone) -> serde_json::Value {
         serde_json::to_value(NewMessage {

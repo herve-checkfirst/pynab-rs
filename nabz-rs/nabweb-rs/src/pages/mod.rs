@@ -2,6 +2,7 @@
 //! per family of twin cards).
 
 pub mod applis;
+pub mod automations;
 pub mod backup;
 pub mod birthdays;
 pub mod books;
@@ -29,6 +30,7 @@ pub mod restore;
 pub mod rfid;
 pub mod scheduled;
 pub mod songs;
+pub mod speaker;
 pub mod ssh;
 pub mod ssh_access;
 pub mod system;

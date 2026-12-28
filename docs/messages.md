@@ -47,7 +47,8 @@ technique (code HTTP, message du serveur) va dans le journal de nabweb-rs, pas d
 ## Recevoir des messages
 
 Une fois inscrit, le lapin relève ses messages à intervalle régulier : chaque minute par défaut,
-réglable dans la ligne (« Relever toutes les (minutes) », de 1 à 1440), puis **Enregistrer**.
+réglable dans la ligne (« Relever toutes les (minutes) », de 1 à 1440), puis **Enregistrer** ;
+moins souvent quand le serveur a une [sonnette](#la-sonnette).
 **Relever maintenant** relève tout de suite. La ligne indique la dernière relève (« Dernière
 relève : … ») et, s'il y en a eu une, l'erreur rencontrée.
 
@@ -97,6 +98,19 @@ coûte que l'attente de la relève suivante).
 - La sonnette sert aussi aux textes que le lapin fait dire par le serveur (MQTT, texte écrit au
   lapin par une personne sur Nostr, météo d'ailleurs) : le lapin regarde toutes les 5 secondes
   si la voix d'un texte est prête, et tout de suite au coup de sonnette.
+- **Tant que la sonnette marche, la relève régulière n'est qu'un secours** : au plus une fois
+  toutes les 15 minutes (ou à l'intervalle de la ligne, s'il est plus long), ce que rappelle la
+  ligne sous « Relever toutes les (minutes) ». Le lapin revient à l'intervalle de la ligne quand
+  aucun relais de la sonnette n'est joint, après une relève en erreur (la voix d'un message pas encore là, le
+  serveur injoignable), ou quand une relève régulière trouve un message que la sonnette n'a pas
+  annoncé (un relais que le serveur ne joint plus) ; il espace de nouveau au coup de sonnette
+  suivant.
+- À chaque connexion à un relais de la sonnette (au démarrage, ou quand le relais revient), le
+  lapin relève une fois, au plus une fois par minute : les coups de sonnette perdus pendant
+  l'absence sont rattrapés.
+- Un coup de sonnette ancien, rejoué (le même par deux relais), mal signé, d'un autre auteur,
+  pour un autre lapin, ou qui n'est pas vide, est écarté sans relève. Deux coups de sonnette pour
+  le même message ne le font pas dire deux fois. Le journal ne donne jamais une clé ni un texte.
 - Un serveur sans sonnette (plus ancien, ou qui ne l'a pas activée) : le lapin relève seulement,
   sans erreur affichée.
 
@@ -242,7 +256,7 @@ lapin ne relève plus de messages. Pour revenir, il faut un nouveau code.
 | « Liste des lapins indisponible : … » | Le serveur ne répond pas, ou refuse : réessayez plus tard (bouton **Réessayer**) ; si cela recommence, demandez à son administrateur. Le détail est dans le journal de nabweb-rs. |
 | Un message envoyé n'est pas dit. | La parole est-elle prête sur le serveur ? Le lapin destinataire dort-il ? Regardez la dernière relève et son erreur sur sa ligne Messages. |
 | Un message programmé n'est qu'un carillon. | Sa voix n'était pas prête : le serveur de messages répondait-il depuis la programmation ? Regardez la dernière relève et son erreur. |
-| Un message n'est dit qu'à la relève suivante. | Le serveur n'a pas de sonnette, ou ses relais sont injoignables : le journal de nabz dit « messages: doorbell on » quand le lapin l'écoute. |
+| Un message n'est dit qu'à la relève suivante. | Le serveur n'a pas de sonnette, ou ses relais sont injoignables : le journal de nabz dit « messages: doorbell on » quand le lapin l'écoute, et « messages: a message came without a ring » quand une relève a trouvé un message que la sonnette n'a pas annoncé. **Relever maintenant** le fait venir tout de suite. |
 
 Le code du service est dans `nabz-rs/src/messages/` (la sonnette : `doorbell.rs`) et
 `nabz-rs/src/voice.rs`, celui des messages programmés dans `nabz-rs/src/scheduled/`, celui de la

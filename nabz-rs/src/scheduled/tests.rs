@@ -175,7 +175,7 @@ fn sleeps_until_the_next_time() {
 }
 
 /// A connection to a fake nabd, and the fake's side of it.
-async fn fake_nabd() -> Result<(Nabd, BufReader<tokio::net::TcpStream>)> {
+pub(crate) async fn fake_nabd() -> Result<(Nabd, BufReader<tokio::net::TcpStream>)> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?.to_string();
     let (connected, accepted) = tokio::join!(Nabd::connect(&address, &[]), listener.accept());
@@ -184,7 +184,10 @@ async fn fake_nabd() -> Result<(Nabd, BufReader<tokio::net::TcpStream>)> {
 }
 
 /// The packets sent to the fake nabd within `wait`.
-async fn packets(fake: &mut BufReader<tokio::net::TcpStream>, wait: Duration) -> Vec<Value> {
+pub(crate) async fn packets(
+    fake: &mut BufReader<tokio::net::TcpStream>,
+    wait: Duration,
+) -> Vec<Value> {
     let mut packets = Vec::new();
     let mut line = String::new();
     while let Ok(Ok(read)) = tokio::time::timeout(wait, fake.read_line(&mut line)).await {

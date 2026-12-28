@@ -620,14 +620,9 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use axum::http::header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN};
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    fn executable(path: &Path, script: &str) -> anyhow::Result<()> {
-        std::fs::write(path, script)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
-        Ok(())
-    }
+    use crate::fake_tools::executable;
 
     /// The interface with its settings in `directory`, and a fake sudo
     /// that writes the request of the tool (its first line) to

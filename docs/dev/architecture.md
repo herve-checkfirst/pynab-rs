@@ -28,6 +28,10 @@ navigateur ──HTTP :80──▶ nginx ──/run/nabweb.sock──▶ nabweb-
                      enfants : arecord et nabz-kws, décodeur du son et curl (nobody)
 
 nabz ──/run/nabz-bt.sock──▶ nabz-bt (Bluetooth)
+nabz ──D-Bus──▶ bluetoothd et BlueALSA de l'enceinte (root, seulement allumée)
+nabz ──/run/nabz/aide-distance──▶ nabz-aide-distance (root, liste fermée)
+nabz ──HTTP(S)──▶ webhook des automatisations (jamais le lapin)
+nginx ──/api/command──▶ /run/nabz/automatisations.sock ──▶ nabz (jeton)
 ```
 
 nabd-rs lit aussi la langue du lapin dans PostgreSQL. Chaque flèche est décrite plus bas.
@@ -39,13 +43,17 @@ nabd-rs lit aussi la langue du lapin dans PostgreSQL. Chaque flèche est décrit
 | `nabd-rs` | `nabd-rs.service` | root | Le matériel et le [protocole nabd](../../PROTOCOL.md). |
 | `nabd-rs boot` | `nabboot.service`, `nabboot.shutdown` | root | Les LED au démarrage et à l'arrêt, le choix du pilote du lecteur NFC. |
 | `nabz-kws` | aucune (enfant de nabd-rs) | celui de nabd-rs | La reconnaissance des mots-clés, le temps d'une écoute. |
-| `nabz` | `nabz.service` | `nabz` | Les vingt et un services, dans un processus. |
+| `nabz` | `nabz.service` | `nabz` | Les vingt-trois services, dans un processus. |
 | `nabweb-rs` | `nabweb.socket`, `nabweb.service` | `nabweb` | L'interface web et le schéma de la base. |
 | nginx | `nginx.service` (Debian) | `www-data` | Le port 80 : fichiers statiques, interface, applications tierces. |
 | `nabz-wifi` | `nabz-wifi.service` | root | Le Wi-Fi : réseaux connus, sinon point d'accès et portail. |
 | `nabz-bt` | `nabz-bt.socket`, `nabz-bt.service` | dynamique (`DynamicUser`) | La présence des téléphones par Bluetooth. |
 | `nabz-upgrade` | `nabweb-upgrade.service`, `nabz-upgrade-reprise.service` | root | La mise à jour, et sa reprise au démarrage. |
 | `nabzctl` | `nabzctl-reprise.service` (reprise seule) | root | L'administration en ligne de commande. |
+| `nabz-aide-distance` (sh) | `nabz-aide-distance.path`, `.service` | root | L'aide à distance : la mise à jour, ou relancer un service, à la demande de nabz. |
+| bluetoothd (BlueZ) | `nabz-enceinte-bluetoothd.service` | root | L'enceinte Bluetooth, éteinte par défaut ; sa politique D-Bus, `nabz-enceinte-dbus.conf`. |
+| BlueALSA | `nabz-enceinte-bluealsa.service` | root | La musique du téléphone, décodée, pour nabd-rs ; liée à bluetoothd. |
+| `enceinte.sh allumer` | `nabz-enceinte-allumer.service` | root | Allume l'enceinte (installe BlueALSA la première fois), par sudo depuis la page Services. |
 | NabBlockly | `nabblockly.service` | `nabz` | La programmation par blocs (Erlang), port 8080, arrêtée par défaut. |
 | applications tierces | `nabz-appli-<nom>.socket`, `.service` | dynamique | Les programmes ajoutés ([applications tierces](../applications-tierces.md)). |
 | PostgreSQL | `postgresql.service` (Debian) | `postgres` | La base `pynab` : les réglages. |
@@ -53,7 +61,8 @@ nabd-rs lit aussi la langue du lapin dans PostgreSQL. Chaque flèche est décrit
 Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.service`,
 `nabz-rs/nabweb-rs/nabweb.{socket,service}` et `nabweb-upgrade.service`,
 `nabz-rs/nabz-wifi/nabz-wifi.service`, `nabz-rs/nabz-bt/nabz-bt.{socket,service}`,
-`nabz-rs/paquet/nabz-upgrade-reprise.service`, `nabz-rs/nabzctl/nabzctl-reprise.service`,
+`nabz-rs/nabz-bt/nabz-enceinte-*.service`, `nabz-rs/paquet/nabz-upgrade-reprise.service`,
+`nabz-rs/paquet/nabz-aide-distance.{path,service}`, `nabz-rs/nabzctl/nabzctl-reprise.service`,
 `nabz-rs/image/nabblockly.service`, `nabz-rs/applis/<nom>/`.
 
 ### nabd-rs : le matériel
@@ -79,7 +88,25 @@ Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.se
 - **SIGUSR1** : relit les réglages de tous ses services (`nabz-rs/src/main.rs`). C'est
   nabweb-rs qui l'envoie, après chaque enregistrement.
 - Demande à nabz-bt si un téléphone répond, par `/run/nabz-bt.sock` (root:nabz, 0660 :
-  `nabz-bt.socket`).
+  `nabz-bt.socket`) ; pour l'enceinte Bluetooth, lui demande aussi de cacher le lapin (`hide`).
+- L'enceinte Bluetooth (`nabz-rs/src/speaker`) : connectée au bus système D-Bus (`zbus`,
+  politique `nabz-enceinte-dbus.conf`) ; ne parle à BlueZ et à BlueALSA que lorsqu'ils sont là
+  (l'enceinte allumée).
+- **Adresse des automatisations** (`nabz-rs/src/automations/api.rs`) : nabz écoute sur
+  `/run/nabz/automatisations.sock` (`RuntimeDirectory=nabz` de `nabz.service`) ; nginx y passe
+  `POST /api/command` sans session de l'interface (`nginx-site.conf`, corps de 4 Kio au plus,
+  cookie retiré). La socket est ouverte à tous pour que nginx l'atteigne : nabz n'accepte que
+  www-data, root et lui-même (`SO_PEERCRED`), puis vérifie le jeton (son empreinte SHA-256 en
+  base), 30 requêtes par minute au plus. Éteinte par défaut.
+- **Webhook des automatisations** (`nabz-rs/src/automations/webhook.rs`) : envoie les événements,
+  signés (HMAC-SHA256), à l'adresse de la ligne Automatisations ; une machine de la maison est
+  permise, le lapin lui-même jamais, par un nom comme par une adresse, sans redirection
+  (`nabz-rs/src/http.rs`, `to_the_owner`).
+- **Aide à distance** (`nabz-rs/src/commands/remote.rs`) : nabz écrit un seul mot dans
+  `/run/nabz/aide-distance` (un tmpfs, jamais sauvegardé) ; `nabz-aide-distance.path` lance
+  l'unité root, qui sort la demande du dossier de nabz avant de la lire et la compare à une liste
+  fermée (`nabz-rs/paquet/nabz-aide-distance` : `upgrade`, ou relancer nabz, nabd-rs, nabweb,
+  nabz-bt). C'est la frontière la plus sensible : nabz lit Internet (Nostr).
 - Système en lecture seule sauf ses dossiers (`ReadWritePaths` de `nabz.service`).
 - Les anniversaires (`nabz-rs/src/birthdays/`) attendent l'heure du réseau, et la dernière
   chanson faite (`played`, dans `schedule.rs`) n'est gardée qu'en mémoire, pas en base : une
@@ -153,6 +180,10 @@ Les unités sont dans le dépôt : `nabz-rs/nabz.service`, `nabz-rs/nabd-rs/*.se
 | nabweb-rs | nabz | SIGUSR1, par `sudo systemctl kill` |
 | nabweb-rs | root | sudo, règles de `nabz-rs/nabweb-rs/*.sudoers` |
 | nabz | nabz-bt | `/run/nabz-bt.sock` |
+| nginx | nabz | `/run/nabz/automatisations.sock` (`POST /api/command`, jeton) |
+| nabz | webhook des automatisations | HTTP ou HTTPS, jamais le lapin |
+| nabz | bluetoothd, BlueALSA | bus système D-Bus (`nabz-enceinte-dbus.conf`) |
+| nabz | `nabz-aide-distance` (root) | le fichier `/run/nabz/aide-distance` |
 | nabd-rs | nabz-kws, décodeur, curl | processus enfants |
 
 Depuis un PC, `nabzctl --host` passe par `ssh -W 127.0.0.1:10543` : le port de nabd n'est
@@ -191,6 +222,8 @@ les données étaient dans `/opt/pynab` : voir
 | `nabz-wifi` | NetworkManager, systemd, port 80 du portail, dnsmasq. |
 | `nabz-upgrade`, `nabzctl` | Poser des fichiers système, arrêter et démarrer les services. |
 | `nabz-bt up` | Allumer le contrôleur Bluetooth (le démon, lui, n'a que `CAP_NET_RAW`). |
+| `nabz-aide-distance` | La mise à jour et `systemctl try-restart`, sur un mot d'une liste fermée. |
+| bluetoothd, BlueALSA, `enceinte.sh` | L'enceinte Bluetooth : la puce, apt au premier allumage, la politique D-Bus. |
 | les outils sudo | Une action chacun, sur des mots vérifiés (voir [sécurité](securite.md)). |
 
 Sans root : `nabz` (`nabz`), `nabweb-rs` (`nabweb`), NabBlockly (`nabz`), nginx (`www-data`

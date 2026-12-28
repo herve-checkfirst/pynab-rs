@@ -1,0 +1,57 @@
+#!/bin/sh
+# L'aide à distance (nouveau en 1.15, docs/garenne.md) : ce que demande, par message privé
+# Nostr, une personne qui peut redémarrer le lapin, quand l'interrupteur « Permettre l'aide à
+# distance » de la ligne Garenne est allumé. nabz tourne sans privilèges : il écrit la demande,
+# un mot, dans /run/nabz/aide-distance (src/commands/remote.rs ; un tmpfs, jamais dans une
+# sauvegarde) ; nabz-aide-distance.path la voit et lance nabz-aide-distance.service, en root,
+# qui lance ce script. Installé en /opt/nabz/bin/nabz-aide-distance.
+#
+# La demande vient d'un programme qui lit Internet : elle n'est qu'un mot, comparé à une liste
+# fermée. D'abord, elle sort du dossier de nabz : renommée (rename(2) déplace un lien lui-même,
+# jamais sa cible) en /run/nabz-aide-distance.lue, dans /run, à root. nabz ne peut plus la
+# changer pendant les vérifications ni pendant la lecture. Un lien, ce qui n'est pas un fichier
+# ordinaire (un dossier, une FIFO) ou une demande de plus de deux minutes sont seulement
+# effacés ; sinon, la première ligne des 64 premiers octets est lue, puis la demande effacée.
+# Puis, cinq secondes plus tard (la réponse à la personne part d'abord) :
+#  - upgrade : la mise à jour de la page Système (nabweb-upgrade.service : nabz-upgrade
+#    installer, un verrou n'en laisse passer qu'une) ;
+#  - nabz, nabd-rs, nabweb, nabz-bt : systemctl try-restart de ce service (un service arrêté
+#    le reste).
+# Rien d'autre : ni commande, ni fichier, ni réglage. Variables pour les essais : RACINE (un
+# dossier à la place de /), SYSTEMCTL (à la place de systemctl), ATTENTE (secondes).
+set -eu
+
+DEMANDE=${RACINE:-}/run/nabz/aide-distance
+LUE=${RACINE:-}/run/nabz-aide-distance.lue
+SYSTEMCTL=${SYSTEMCTL:-/bin/systemctl}
+ATTENTE=${ATTENTE:-5}
+
+rm -rf "$LUE"
+mv -fT "$DEMANDE" "$LUE" 2>/dev/null || exit 0
+if [ -L "$LUE" ] || [ ! -f "$LUE" ]; then
+  rm -rf "$LUE"
+  echo "aide à distance : demande refusée (pas un fichier ordinaire)" >&2
+  exit 0
+fi
+if [ -n "$(find "$LUE" -mmin +2)" ]; then
+  rm -f "$LUE"
+  echo "aide à distance : demande trop ancienne, ignorée" >&2
+  exit 0
+fi
+mot=$(head -c 64 "$LUE" | head -n 1)
+rm -f "$LUE"
+case $mot in
+  upgrade)
+    echo "aide à distance : mise à jour"
+    sleep "$ATTENTE"
+    $SYSTEMCTL start --no-block nabweb-upgrade.service
+    ;;
+  nabz|nabd-rs|nabweb|nabz-bt)
+    echo "aide à distance : $mot relancé"
+    sleep "$ATTENTE"
+    $SYSTEMCTL try-restart --no-block "$mot.service"
+    ;;
+  *)
+    echo "aide à distance : demande inconnue, ignorée" >&2
+    ;;
+esac

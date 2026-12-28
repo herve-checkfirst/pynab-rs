@@ -169,7 +169,6 @@ mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_text};
     use crate::auth::tests::PASSWORD;
-    use std::os::unix::fs::PermissionsExt;
 
     /// Without database (French), a fake systemctl: Dropbear known as on
     /// the rabbit (a SysV script: generated, enabled by is-enabled), the
@@ -180,9 +179,7 @@ mod tests {
         let dir = directory.path().display();
         let executable = |name: &str, script: String| -> anyhow::Result<()> {
             let path = directory.path().join(name);
-            std::fs::write(&path, script)?;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-            Ok(())
+            crate::fake_tools::executable(&path, &script)
         };
         executable(
             "systemctl",

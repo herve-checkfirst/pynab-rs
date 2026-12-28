@@ -12,7 +12,8 @@
 /// Category of the Services page (« rubrique »), in the order of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
-    /// The people of the house: Welcome home, the birthdays.
+    /// The people of the house: Welcome home, the Bluetooth speaker, the
+    /// birthdays.
     Home,
     /// What the rabbit tells: weather, air quality, podcasts, radios, books,
     /// audio books.
@@ -80,11 +81,17 @@ const fn service(
 }
 
 /// Every service, in the order of the cards on their page.
-pub const SERVICES: [Service; 21] = [
+pub const SERVICES: [Service; 23] = [
     service("nabclockd", "Clock", Place::Rabbit, Some("Clock")),
     service(
         "nabpresenced",
         "Welcome home",
+        Place::Services(Category::Home),
+        None,
+    ),
+    service(
+        "nabspeaker",
+        "Bluetooth speaker",
         Place::Services(Category::Home),
         None,
     ),
@@ -184,6 +191,7 @@ pub const SERVICES: [Service; 21] = [
         Place::Connections,
         None,
     ),
+    service("nabautomationsd", "Automations", Place::Connections, None),
     service(
         "nabiftttd",
         "If This Then That",
@@ -224,7 +232,7 @@ mod tests {
         assert_eq!(names(Place::Rabbit), ["nabclockd"]);
         assert_eq!(
             names(Place::Services(Category::Home)),
-            ["nabpresenced", "nabbirthdayd"]
+            ["nabpresenced", "nabspeaker", "nabbirthdayd"]
         );
         assert_eq!(
             names(Place::Services(Category::News)),
@@ -247,7 +255,7 @@ mod tests {
         );
         assert_eq!(
             names(Place::Connections),
-            ["nabmqttd", "nabiftttd", "nabblockly"]
+            ["nabmqttd", "nabautomationsd", "nabiftttd", "nabblockly"]
         );
         assert_eq!(names(Place::Tags), ["nabwebhook"]);
     }
@@ -282,6 +290,29 @@ mod tests {
         for service in SERVICES.iter().filter(|s| s.place != Place::Tags) {
             let route = format!("\"/{}/settings\"", service.name);
             assert!(routes.contains(&route), "{route}");
+        }
+        Ok(())
+    }
+
+    /// The docs that count the services say how many rows this table has
+    /// (in words, FR and EN): a new service changes them too.
+    #[test]
+    fn docs_count_the_services() -> std::io::Result<()> {
+        assert_eq!(
+            SERVICES.len(),
+            23,
+            "write the new count here and in the docs"
+        );
+        let (french, english) = ("vingt-trois services", "twenty-three services");
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        for (doc, words) in [
+            ("README.md", french),
+            ("dev/architecture.md", french),
+            ("en/README.md", english),
+            ("en/dev/architecture.md", english),
+        ] {
+            let text = std::fs::read_to_string(docs.join(doc))?;
+            assert!(text.contains(words), "docs/{doc}: « {words} »");
         }
         Ok(())
     }

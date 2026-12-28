@@ -39,6 +39,10 @@ pub const MAX_SCHEDULED_EACH: usize = 10;
 /// How far ahead a message may be scheduled, at most: a year (366 days,
 /// for a leap year). Later, it is more likely a mistake than a wish.
 pub const SCHEDULED_AHEAD: SignedDuration = SignedDuration::from_hours(366 * 24);
+/// While the message server rings the rabbit (its doorbell, Messages
+/// service), the regular poll is only a fallback: at most once in this many
+/// minutes, or at the interval of the card if longer. Shown on the card.
+pub const DOORBELL_POLL_MINUTES: i32 = 15;
 
 /// Replaced by the name in a wish or a phrase of the welcome.
 pub const PLACEHOLDER: &str = "{prénom}";

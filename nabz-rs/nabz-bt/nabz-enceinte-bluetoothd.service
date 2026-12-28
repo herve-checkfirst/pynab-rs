@@ -1,0 +1,65 @@
+# bluetoothd pour l'enceinte Bluetooth de nabz (docs/enceinte-bluetooth.md) : le lapin reçoit la
+# musique d'un téléphone appairé. Éteinte par défaut ; la ligne « Enceinte Bluetooth » de la page
+# Services l'allume (nabz-enceinte-allumer.service, qui installe BlueALSA au premier allumage,
+# puis « systemctl enable --now ») et l'éteint (« systemctl disable --now », nabweb.sudoers).
+# bluetooth.service, le bluetoothd de Debian, reste masqué (activer-bluetooth.sh) : celui-ci a sa
+# configuration (enceinte.conf) et seulement les greffons d'une enceinte.
+#
+# /run/nabz-enceinte (RuntimeDirectory) dit à nabz-bt que l'enceinte est allumée : ses questions
+# de présence (Accueil au retour à la maison) laissent alors le lapin joignable des téléphones
+# appairés ; systemd l'efface à l'arrêt.
+#
+# Greffons retirés (-P) : input et hog (claviers et souris, la faille CVE-2023-45866), network,
+# sap, midi, battery, deviceinfo, hostname (le nom vient de nabz), autopair, wiimote, sixaxis,
+# admin, le Bluetooth LE Audio (bap à gmap), asha, neard. Un nom inconnu de cette version de
+# BlueZ est ignoré.
+[Unit]
+Description=Nabaztag Bluetooth speaker (bluetoothd)
+Requires=dbus.service
+After=dbus.service hciuart.service
+Wants=nabz-enceinte-bluealsa.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=org.bluez
+# La politique D-Bus de nabz (qui parle à bluetoothd et à BlueALSA), reposée à chaque démarrage
+# (« + » : en root, hors des restrictions de l'unité, qui ne laissent pas écrire dans /etc).
+ExecStartPre=+/opt/nabz/share/nabz-bt/enceinte.sh preparer
+ExecStart=/usr/libexec/bluetooth/bluetoothd -n -f /opt/nabz/share/nabz-bt/enceinte.conf -P input,hog,network,sap,midi,battery,deviceinfo,hostname,autopair,wiimote,sixaxis,admin,bap,bass,vcp,mcp,micp,csip,ccp,tmap,gmap,asha,neard
+Restart=on-failure
+# Les démons écrivent l'adresse d'un téléphone (ou le chemin dev_XX_… qui la contient) dans
+# leurs erreurs et avertissements : rien sous « critique » dans le journal. Les messages de
+# systemd sur l'unité restent (systemctl status). Pour un diagnostic, le temps de le faire :
+# « systemctl edit » et LogLevelMax=debug (docs/dev/enceinte-bluetooth.md).
+LogLevelMax=crit
+RestartSec=10
+RuntimeDirectory=nabz-enceinte
+RuntimeDirectoryMode=0755
+# Les durcissements du bluetooth.service de Debian, et un peu plus.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+StateDirectory=bluetooth
+StateDirectoryMode=0700
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH AF_NETLINK
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=32M
+TasksMax=8
+
+[Install]
+WantedBy=multi-user.target

@@ -46,7 +46,8 @@ message of the server) goes to the log of nabweb-rs, not to the page.
 ## Receiving messages
 
 Once enrolled, the rabbit checks its messages at regular intervals: every minute by
-default, adjustable in the row ("Check every (minutes)", from 1 to 1440), then **Save**.
+default, adjustable in the row ("Check every (minutes)", from 1 to 1440), then **Save**;
+less often when the server has a [doorbell](#the-doorbell).
 **Check now** checks right away. The row shows the last check ("Last check: ...") and, if
 there was one, the error encountered.
 
@@ -95,6 +96,18 @@ the next check).
 - The doorbell also serves the texts the server voices for the rabbit (MQTT, a text written to
   the rabbit by a person on Nostr, weather elsewhere): the rabbit looks every 5 seconds whether
   the voice of a text is ready, and at once on a ring.
+- **While the doorbell works, the regular check is only a fallback**: at most once every 15
+  minutes (or at the interval of the row, if longer), as the row recalls under "Check every
+  (minutes)". The rabbit goes back to the interval of the row when no relay of the doorbell is
+  reached, after a check in error (the voice of a message not there yet, the server
+  unreachable), or when a regular check finds a message the doorbell did not announce (a relay
+  the server no longer reaches); it spaces out again at the next ring.
+- At each connection to a relay of the doorbell (at start-up, or when the relay comes back),
+  the rabbit checks once, at most once a minute: the rings lost while it was away are caught
+  up.
+- A ring that is old, replayed (the same one through two relays), badly signed, from another
+  author, for another rabbit, or not empty, is set aside without a check. Two rings for the
+  same message do not have it said twice. The log never gives a key nor a text.
 - A server without a doorbell (older, or that did not enable it): the rabbit only checks, with
   no error shown.
 
@@ -236,7 +249,7 @@ rabbit no longer checks for messages. To come back, a new code is needed.
 | "Rabbit list unavailable: ..." | The server does not answer, or refuses: try again later (**Try again** button); if it happens again, ask its administrator. The detail is in the log of nabweb-rs. |
 | A message sent is not said. | Is the speech ready on the server? Is the recipient rabbit asleep? Look at the last check and its error in its Messages row. |
 | A scheduled message is only a chime. | Its voice was not ready: did the message server answer since it was scheduled? Look at the last check and its error. |
-| A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it. |
+| A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it, and "messages: a message came without a ring" when a check found a message the doorbell did not announce. **Check now** brings it at once. |
 
 The service's code is in `nabz-rs/src/messages/` (the doorbell: `doorbell.rs`) and
 `nabz-rs/src/voice.rs`, the scheduled messages' in `nabz-rs/src/scheduled/`, the row's in

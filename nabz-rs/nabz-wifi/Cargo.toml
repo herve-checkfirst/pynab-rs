@@ -1,6 +1,6 @@
 [package]
 name = "nabz-wifi"
-version = "1.14.1"
+version = "1.15.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Wi-Fi du Nabaztag : réseaux connus, sinon point d'accès et portail captif (remplace comitup)"
@@ -24,9 +24,8 @@ tokio = { workspace = true, features = ["process"] }
 tower.workspace = true
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["ansi"] }
-# NetworkManager over D-Bus, in pure Rust (no libdbus), on the tokio runtime.
-# 5.x: zbus 6 needs Rust 1.89, above the rust-version of the workspace.
-zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+# NetworkManager over D-Bus (the workspace's zbus).
+zbus.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

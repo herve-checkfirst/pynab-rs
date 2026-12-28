@@ -20,6 +20,9 @@
 //!   card asks for it for this phone ([`phrases`]): prepared in advance, a
 //!   return asks nothing of the server.
 //! - Sleep while everyone is away (off by default): see [`sleep`].
+//! - Each return after the absence of the card is told to the webhook of
+//!   the automations, if its row sends the events (`welcome_home`, without
+//!   the phone nor the person).
 //!
 //! Privacy: nothing of a person (first name, address, id) nor of the comings
 //! and goings (greeting played, phrase said, sleep asked) is ever logged, at
@@ -54,6 +57,7 @@ use tokio::time::Instant;
 use tokio_postgres::Client;
 
 use crate::choreographies::Library;
+use crate::happenings::{Happening, Happenings};
 use crate::nabd::Nabd;
 use crate::services::{self, clock, wait_or_reload};
 use household::{Change, Household};
@@ -168,9 +172,15 @@ impl LocalTime {
     }
 }
 
+/// Is a return after `away` a return home, after the absence of the card
+/// (the automations hear it, quiet hours or not)?
+pub fn back_after_absence(settings: &Settings, away: Duration) -> bool {
+    away >= settings.absence
+}
+
 /// Is a return after `away`, at `time`, greeted?
 pub fn greets(settings: &Settings, away: Duration, time: LocalTime) -> bool {
-    away >= settings.absence && !time.quiet(settings.quiet)
+    back_after_absence(settings, away) && !time.quiet(settings.quiet)
 }
 
 /// What the service needs of the rabbit (a fake one in tests).
@@ -473,14 +483,19 @@ impl Service {
 }
 
 /// Follows the phones of the card until nabz stops.
-pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, reload: watch::Receiver<()>) -> Result<()> {
+pub async fn run(
+    db: Arc<Client>,
+    nabd: Arc<Nabd>,
+    reload: watch::Receiver<()>,
+    happenings: Happenings,
+) -> Result<()> {
     let rabbit = RealRabbit {
         nabd,
         library: Library::default(),
         socket: PathBuf::from(SOCKET),
         voices: services::data_path(nabvoices::VOICES_DIR),
     };
-    run_with(&db, &rabbit, reload, fastrand::Rng::new()).await
+    run_with(&db, &rabbit, reload, fastrand::Rng::new(), &happenings).await
 }
 
 async fn run_with<R: Rabbit>(
@@ -488,6 +503,7 @@ async fn run_with<R: Rabbit>(
     rabbit: &R,
     mut reload: watch::Receiver<()>,
     random: fastrand::Rng,
+    happenings: &Happenings,
 ) -> Result<()> {
     let mut service = Service::new(random, welcome_sleep(db).await?);
     loop {
@@ -561,6 +577,13 @@ async fn run_with<R: Rabbit>(
                 service.write_state(db, id, state, now).await?;
             }
             let time = rabbit.local_time();
+            // The automations hear every return after the absence of the
+            // card, quiet hours or not (they choose what to do then).
+            if let Change::Arrived { away } = change
+                && back_after_absence(&settings, away)
+            {
+                happenings.tell(Happening::WelcomeHome);
+            }
             if let Change::Arrived { away } = change
                 && greets(&settings, away, time)
                 && service.greeting_allowed(db).await?

@@ -6,6 +6,9 @@ Le lapin peut rejoindre un broker MQTT, par exemple le Mosquitto de Home Assista
 Assistant le découvre alors tout seul, comme un appareil « Nabaztag » : il montre son état, son
 bouton et ses tags NFC, et peut le piloter depuis un tableau de bord ou une automatisation.
 
+Sans broker MQTT, n8n, Node-RED ou un webhook de Home Assistant reçoivent les événements du lapin
+et lui envoient les mêmes commandes par HTTP : voir [Automatisations](automatisations.md).
+
 [Retour au sommaire](README.md)
 
 ## Régler la connexion
@@ -38,11 +41,11 @@ Avec l'intégration MQTT de Home Assistant, l'appareil apparaît de lui-même, a
 | Entité | Type | Ce qu'elle fait |
 |---|---|---|
 | État | capteur | `idle`, `asleep`, `playing`… |
-| Sommeil | interrupteur | Endort ou réveille le lapin, quel que soit l'horaire, jusqu'au prochain changement prévu. |
+| Sommeil | interrupteur | Endort ou réveille le lapin, quel que soit l'horaire, jusqu'au prochain changement prévu ; l'endormir arrête aussi la musique d'un téléphone. |
 | Oreille gauche, oreille droite | nombres 0 à 16 | Placent les oreilles, quand le lapin est au repos (pas endormi ni occupé). |
 | Chorégraphie | liste | Joue une chorégraphie enregistrée (voir [Chorégraphies](choregraphies.md)). |
 | Podcast | liste | Joue le dernier épisode d'un podcast (voir [Podcasts](podcasts.md)) ; seulement les podcasts qui ont un épisode, et pas de liste s'il n'y en a aucun. La liste est mise à jour dans les 5 minutes, ou à la reconnexion ; si la base ne peut pas être lue un moment, elle reste telle quelle. |
-| Tai chi, Humeur, Météo | boutons | Comme les commandes de Telegram. |
+| Tai chi, Humeur, Météo | boutons | Comme les commandes de Telegram. Pendant le sommeil, ces boutons, Chorégraphie et Podcast ne font rien : réveillez d'abord le lapin. |
 | Redémarrer | bouton | Redémarre le lapin ; seulement si la ligne MQTT l'autorise. |
 | Dire | texte | Fait dire un texte au lapin, avec la voix du [serveur de messages](messages.md) (le lapin doit y être inscrit). Les textes sont dits l'un après l'autre, avec ceux des [personnes de la Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin) et la météo d'ailleurs : quatre au plus attendent leur tour (au-delà, le texte n'est pas dit), et un texte qui attend depuis plus de dix minutes n'est plus dit. |
 | Bouton | événement | `click`, `double_click`, `click_and_hold`. |
@@ -84,4 +87,5 @@ mosquitto_pub -h broker -u … -P … -t nabz/nabaztag-3f9a1c/say/set -m "Le dî
 - La connexion repart de zéro à chaque fois : aucune commande n'attend le lapin sur le broker
   pendant qu'il est éteint.
 
-Le détail technique est dans `nabz-rs/src/mqtt/`.
+Le détail technique est dans `nabz-rs/src/mqtt/` ; les commandes, partagées avec l'adresse des
+[automatisations](automatisations.md), dans `nabz-rs/src/control.rs`.

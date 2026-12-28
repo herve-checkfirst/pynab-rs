@@ -164,6 +164,8 @@ Si la ressource se termine par `"*"` ou `"*.suffixe"`, le son est choisi au hasa
 
 Un service tiers peut aussi jouer **ses propres sons** (nabd-rs seulement) : la ressource `"file:<chemin>"` désigne un fichier de son dossier `$STATE_DIRECTORY/sons/`, `<chemin>` étant relatif à ce dossier (`"file:message-12.mp3"`, `"file:2026/a.mp3"`). Voir [Les sons d'un service tiers](#les-sons-dun-service-tiers).
 
+Propre à nabd-rs (nabz 1.15), la musique d'un téléphone, pour l'[enceinte Bluetooth](docs/enceinte-bluetooth.md) : la ressource `"bluetooth:<TAUX>:<CANAUX>:<PCM>"`, par exemple `"bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"`, désigne le PCM d'un téléphone chez BlueALSA, déjà décodé (S16_LE). `<TAUX>` est un taux du codec SBC (16000, 32000, 44100 ou 48000), `<CANAUX>` 1 ou 2, `<PCM>` un chemin D-Bus de BlueALSA (`/org/bluealsa/…`, lettres, chiffres, `_` et `/`, 128 caractères au plus). nabd-rs le lit par `bluealsa-cli open <PCM>`, sous l'utilisateur `nobody`, et le joue comme une radio (graves et aigus, **Arrêter**, clic sur la tête) ; le son finit après 10 secondes sans données (un téléphone en pause ou parti). Refusée comme un son introuvable sur la socket des services tiers. C'est nabz qui l'envoie, dans un paquet `message` sans expiration, qu'il annule quand le téléphone s'arrête.
+
 `choreography` peut être :
 - une liste de ressources vers les chorégraphies sur le même mécanisme que les sons, dans les répertoires `choreographies` des différentes applications.
 - `"urn:x-chor:streaming"` pour la chorégraphie de streaming avec palette aléatoire.
@@ -546,6 +548,15 @@ plus d'une seconde le peut). Sans capteur, ou tant qu'il ne se lit pas, il n'y a
 `"supply"`. Le compte repart avec nabd-rs (une mise à jour, un redémarrage) ; le journal du noyau
 (`journalctl -k`, « Undervoltage detected! ») garde les baisses précédentes quand le journal est
 gardé d'un démarrage à l'autre, comme sur l'image de nabz.
+
+Propre à nabd-rs aussi : `"left_ear_status"` et `"right_ear_status"` (`"ok (position=N)"`,
+`"ok (position unknown)"` ou `"broken"`, comme pynab) n'attendent pas la fin d'un mouvement des
+oreilles : pendant un mouvement (un paquet `ears`, un coucher), ils donnent la position visée, où
+l'oreille s'arrêtera ; hors mouvement, la réponse du pilote. `"ok (position unknown)"` veut dire
+que nabd-rs ne la connaît pas : une oreille bougée à la main, ou qui retrouve sa position
+(démarrage, recalage), jamais une oreille simplement en route (1.15 ; avant, environ 1,5 s
+d'`unknown` après un paquet `ears`). Le lapin simulé (`--simulated`), lui, donne pendant un
+mouvement l'encoche que l'oreille passe.
 
 Propre à nabd-rs aussi : `"hardware":{…,"accelerometer":accelerometer}`, `null` sans
 accéléromètre, sinon `{"gravity":[x,y,z]}` : la pesanteur vue par la puce, moyenne des

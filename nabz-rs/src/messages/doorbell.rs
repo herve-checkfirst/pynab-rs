@@ -12,8 +12,17 @@
 //! most one poll every [`POLL_GAP`]) and the announcements being waited
 //! for (the texts of [`super::Speaker`]). The regular poll stays the fallback: a ring lost
 //! (relay away, older server) costs a delay, nothing more.
+//!
+//! While the doorbell is heard, the regular poll is spaced out to
+//! [`nabvoices::DOORBELL_POLL_MINUTES`] at most often ([`Follower::trusted`]):
+//! not while no relay is connected, nor after a regular poll found a message
+//! the doorbell did not ring for ([`Follower::missed`]), until the next ring.
+//! Each time a relay of the doorbell hears its subscription again (a
+//! connection), the messages are polled once (at most every [`BACK_GAP`]):
+//! the rings lost while it was away are caught up.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use nostr::prelude::*;
@@ -21,7 +30,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::nostr_hub::gate::Gate;
-use crate::nostr_hub::{Aborting, Admit, Client, Hub, Incoming, Subscriptions, now};
+use crate::nostr_hub::{Aborting, Admit, Client, Hub, Incoming, RelayUrl, Subscriptions, now};
 use crate::voice::{self, Doorbell, Enrolment};
 
 /// The kind of a ring: ephemeral (never stored by the relays), empty.
@@ -32,6 +41,10 @@ const RENEW: Duration = Duration::from_secs(24 * 3600);
 const RETRY: Duration = Duration::from_secs(3600);
 /// On rings, the messages are polled at most once in this time.
 pub const POLL_GAP: Duration = Duration::from_secs(5);
+/// A relay that hears the subscription again (at each connection) wakes a
+/// poll at most this often: a relay that repeats it polls no more often than
+/// the shortest interval of the card.
+const BACK_GAP: Duration = Duration::from_secs(60);
 /// The name of the client of the hub.
 const CLIENT: &str = "doorbell";
 /// The id of the subscription (`doorbell:rings` on the relays).
@@ -81,10 +94,22 @@ fn addressed_to(event: &Event, rabbit: &str) -> bool {
     recipients.next() == Some(Some(rabbit)) && recipients.next().is_none()
 }
 
+/// What the listener heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    /// A ring of the server, checked.
+    Ring,
+    /// A relay has the subscription again (it was away, or just connected):
+    /// a ring may have been lost meanwhile.
+    Back,
+}
+
 /// The client `doorbell` of the hub, on the relays of a doorbell.
 struct Listener {
     client: Client,
     gate: Gate,
+    /// When the last [`Heard::Back`] was given.
+    back: Option<Instant>,
 }
 
 impl Listener {
@@ -101,19 +126,50 @@ impl Listener {
         Listener {
             client,
             gate: Gate::new(hub.budget()),
+            back: None,
         }
     }
 
-    /// The next ring that passes the gate (age, replay, signature); None:
-    /// the client was replaced.
-    async fn ring(&mut self) -> Option<()> {
+    /// The next ring that passes the gate (age, replay, signature), or the
+    /// subscription heard again by a relay (at most every [`BACK_GAP`]);
+    /// None: the client was replaced.
+    async fn heard(&mut self) -> Option<Heard> {
         loop {
-            if let Incoming::Event(event) = self.client.recv().await?
-                && self.gate.admit(&event, now(), true, 1).is_ok()
-            {
-                return Some(());
+            match self.client.recv().await? {
+                Incoming::Event(event) => {
+                    if self.gate.admit(&event, now(), true, 1).is_ok() {
+                        return Some(Heard::Ring);
+                    }
+                }
+                Incoming::Ready(_) => {
+                    if self.back.is_none_or(|back| back.elapsed() >= BACK_GAP) {
+                        self.back = Some(Instant::now());
+                        return Some(Heard::Back);
+                    }
+                }
             }
         }
+    }
+}
+
+/// The state of a doorbell, for the poll ([`Follower::trusted`]).
+#[derive(Debug, Default)]
+struct Health {
+    /// The relays of the doorbell listened to (none: not listened to).
+    relays: Mutex<Vec<RelayUrl>>,
+    /// A regular poll found a message no ring announced (reset at a ring).
+    missed: AtomicBool,
+}
+
+impl Health {
+    fn listened_on(&self, relays: Option<Vec<RelayUrl>>) {
+        *self.relays.lock().unwrap_or_else(PoisonError::into_inner) = relays.unwrap_or_default();
+    }
+
+    /// How many relays of the doorbell are connected now (those of the
+    /// other services say nothing of the doorbell).
+    fn connected(&self, hub: &Hub) -> usize {
+        hub.connected_to(&self.relays.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -125,6 +181,7 @@ async fn run(
     rabbit: PublicKey,
     http: reqwest::Client,
     enrolment: Enrolment,
+    health: Arc<Health>,
     ring: impl Fn(),
 ) {
     let mut listening: Option<(Doorbell, Listener)> = None;
@@ -153,29 +210,42 @@ async fn run(
                 RETRY
             }
         };
-        listen(&mut listening, Instant::now() + wait, &ring).await;
+        listen(&mut listening, &health, Instant::now() + wait, &ring).await;
     }
 }
 
-/// Calls `ring` at each ring heard until `deadline`. A client replaced
-/// (another one of the same name in the hub) is let go: the doorbell is
-/// asked again [`RETRY`] after, not at the `deadline` of a day.
+/// Calls `ring` at each ring heard until `deadline` (and when a relay hears
+/// the subscription again). A client replaced (another one of the same
+/// name in the hub) is let go: the doorbell is asked again [`RETRY`]
+/// after, not at the `deadline` of a day.
 async fn listen(
     listening: &mut Option<(Doorbell, Listener)>,
+    health: &Health,
     mut deadline: Instant,
     ring: &impl Fn(),
 ) {
     loop {
+        health.listened_on(
+            listening
+                .as_ref()
+                .map(|(doorbell, _)| doorbell.relays.clone()),
+        );
         let Some((_, listener)) = listening.as_mut() else {
             tokio::time::sleep_until(deadline).await;
             return;
         };
         let heard = tokio::select! {
-            heard = listener.ring() => heard,
+            heard = listener.heard() => heard,
             () = tokio::time::sleep_until(deadline) => return,
         };
         match heard {
-            Some(()) => ring(),
+            Some(Heard::Ring) => {
+                if health.missed.swap(false, Ordering::Relaxed) {
+                    tracing::info!("messages: doorbell heard again, regular poll spaced out");
+                }
+                ring();
+            }
+            Some(Heard::Back) => ring(),
             None => {
                 tracing::info!("messages: doorbell client replaced");
                 *listening = None;
@@ -192,6 +262,8 @@ pub struct Follower {
     /// The server and the token of the doorbell running.
     server: Option<(String, String)>,
     task: Option<Aborting>,
+    /// The state of the doorbell running (a new one for each).
+    health: Arc<Health>,
 }
 
 impl Follower {
@@ -204,6 +276,7 @@ impl Follower {
         }
         self.task = None;
         self.server = wanted;
+        self.health = Arc::default();
         // Without its key (said by main.rs), the rabbit only polls.
         let (Some(_), Some(keys)) = (&self.server, hub.keys()) else {
             return;
@@ -213,10 +286,30 @@ impl Follower {
             keys.public_key(),
             http.clone(),
             enrolment.clone(),
+            Arc::clone(&self.health),
             || {
                 RINGS.send_replace(());
             },
         ))));
+    }
+
+    /// Can the regular poll be spaced out? The doorbell is listened to, a
+    /// relay of the doorbell is connected, and no regular poll found a
+    /// message it did not ring for since its last ring.
+    pub fn trusted(&self, hub: &Hub) -> bool {
+        self.task.is_some()
+            && !self.health.missed.load(Ordering::Relaxed)
+            && self.health.connected(hub) > 0
+    }
+
+    /// A regular poll found a message: if the doorbell was trusted, it
+    /// missed it (relay away, server unable to ring), and the poll goes
+    /// back to the interval of the card until the next ring.
+    pub fn missed(&self, hub: &Hub) {
+        if self.trusted(hub) {
+            self.health.missed.store(true, Ordering::Relaxed);
+            tracing::info!("messages: a message came without a ring, regular poll as set");
+        }
     }
 }
 
@@ -227,9 +320,9 @@ mod tests {
     use anyhow::{Context, Result, ensure};
 
     use super::*;
+    use crate::nostr_hub::Budget;
     use crate::nostr_hub::gate::{COSTLY_BURST, MAX_PER_MINUTE};
     use crate::nostr_hub::tests::FakeRelay;
-    use crate::nostr_hub::{Budget, RelayUrl};
 
     /// The vector signed by the message server in Python (nabz-voix).
     const VECTOR: &str = include_str!("../../../nabz-voix/tests/vecteur-sonnette.json");
@@ -323,16 +416,17 @@ mod tests {
         ] {
             relay.say.send(refused)?;
         }
-        let quiet = tokio::time::timeout(Duration::from_millis(500), listener.ring()).await;
+        let quiet = tokio::time::timeout(Duration::from_millis(500), listener.heard()).await;
         assert!(quiet.is_err(), "woken by a ring refused");
         let good = ring_of(&server, rabbit.public_key())?;
         relay.say.send(event_message(&good))?;
-        tokio::time::timeout(Duration::from_secs(10), listener.ring())
+        let heard = tokio::time::timeout(Duration::from_secs(10), listener.heard())
             .await?
             .context("replaced")?;
+        assert_eq!(heard, Heard::Ring);
         // The same ring again (another relay, a replay): nothing.
         relay.say.send(event_message(&good))?;
-        let again = tokio::time::timeout(Duration::from_millis(500), listener.ring()).await;
+        let again = tokio::time::timeout(Duration::from_millis(500), listener.heard()).await;
         assert!(again.is_err(), "woken twice by one ring");
         Ok(())
     }
@@ -372,16 +466,23 @@ mod tests {
         tokio::time::pause();
         let hub = Hub::new()?;
         let (rabbit, server) = (Keys::generate().public_key(), Keys::generate().public_key());
+        let nowhere = RelayUrl::parse("ws://127.0.0.1:9").context("url")?;
         let doorbell = Doorbell {
             server,
-            relays: Vec::new(),
+            relays: vec![nowhere.clone()],
         };
         let listener = Listener::new(&hub, rabbit, &doorbell);
         let mut listening = Some((doorbell, listener));
         let _other = hub.client(CLIENT, Arc::new(|_: &Event| false));
         let start = Instant::now();
-        listen(&mut listening, start + RENEW, &|| unreachable!("rung")).await;
+        let health = Health::default();
+        health.listened_on(Some(vec![nowhere]));
+        listen(&mut listening, &health, start + RENEW, &|| {
+            unreachable!("rung")
+        })
+        .await;
         assert!(listening.is_none());
+        assert!(health.relays.lock().is_ok_and(|relays| relays.is_empty()));
         let waited = start.elapsed();
         assert!(
             waited >= RETRY && waited < RETRY + Duration::from_secs(1),
@@ -428,6 +529,7 @@ mod tests {
             rabbit.public_key(),
             voice::http_client()?,
             enrolment(&url),
+            Arc::default(),
             move || {
                 counted.fetch_add(1, Ordering::Relaxed);
             },
@@ -457,6 +559,7 @@ mod tests {
             Keys::generate().public_key(),
             voice::http_client()?,
             enrolment(&url),
+            Arc::default(),
             || unreachable!("rung"),
         ));
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -516,6 +619,113 @@ mod tests {
         assert!(follower.task.is_some());
         follower.follow(&hub, &http, &Enrolment::default());
         assert!(follower.task.is_none() && follower.server.is_none());
+        Ok(())
+    }
+
+    /// A relay that hears the subscription again (EOSE, at each
+    /// connection) wakes a poll, but at most once every BACK_GAP: a relay
+    /// that repeats it costs no more polls.
+    #[tokio::test]
+    async fn a_relay_back_wakes_one_poll() -> Result<()> {
+        let mut relay = FakeRelay::start(usize::MAX).await?;
+        let hub = Hub::new()?;
+        let (rabbit, server) = (Keys::generate(), Keys::generate());
+        let doorbell = Doorbell {
+            server: server.public_key(),
+            relays: vec![relay.url.clone()],
+        };
+        let mut listener = Listener::new(&hub, rabbit.public_key(), &doorbell);
+        listening(&mut relay, rabbit.public_key(), server.public_key()).await?;
+        let back = format!(r#"["EOSE","{CLIENT}:{SUBSCRIPTION}"]"#);
+        relay.say.send(back.clone())?;
+        let heard = tokio::time::timeout(Duration::from_secs(10), listener.heard())
+            .await?
+            .context("replaced")?;
+        assert_eq!(heard, Heard::Back);
+        relay.say.send(back)?;
+        let again = tokio::time::timeout(Duration::from_millis(500), listener.heard()).await;
+        assert!(again.is_err(), "woken twice within BACK_GAP");
+        // A ring still passes.
+        relay
+            .say
+            .send(event_message(&ring_of(&server, rabbit.public_key())?))?;
+        let heard = tokio::time::timeout(Duration::from_secs(10), listener.heard())
+            .await?
+            .context("replaced")?;
+        assert_eq!(heard, Heard::Ring);
+        Ok(())
+    }
+
+    /// Waits (10 s at most) until the doorbell followed is trusted or not.
+    async fn until_trusted(follower: &Follower, hub: &Hub, trusted: bool) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while follower.trusted(hub) != trusted {
+            ensure!(Instant::now() < deadline, "never trusted = {trusted}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok(())
+    }
+
+    /// The regular poll is spaced out only while the doorbell is heard: its
+    /// relay connected; not after a message came without a ring, until the
+    /// next ring.
+    #[tokio::test]
+    async fn trust_follows_the_rings() -> Result<()> {
+        let mut relay = FakeRelay::start(usize::MAX).await?;
+        let hub = Hub::new()?;
+        let (rabbit, server) = (Keys::generate(), Keys::generate());
+        hub.set_keys(&rabbit);
+        let url = doorbell_server(&server, &relay.url).await?;
+        let mut follower = Follower::default();
+        assert!(!follower.trusted(&hub));
+        follower.follow(&hub, &voice::http_client()?, &enrolment(&url));
+        listening(&mut relay, rabbit.public_key(), server.public_key()).await?;
+        until_trusted(&follower, &hub, true).await?;
+        follower.missed(&hub);
+        assert!(!follower.trusted(&hub));
+        relay
+            .say
+            .send(event_message(&ring_of(&server, rabbit.public_key())?))?;
+        until_trusted(&follower, &hub, true).await?;
+        Ok(())
+    }
+
+    /// The relay of the doorbell unreachable: the doorbell is listened to,
+    /// but none of its relays is connected (only one of another service);
+    /// the regular poll stays as set.
+    #[tokio::test]
+    async fn relay_unreachable_poll_as_set() -> Result<()> {
+        let hub = Hub::new()?;
+        let warren_relay = FakeRelay::start(usize::MAX).await?;
+        let warren = hub.client("warren", Arc::new(|_: &Event| true));
+        warren.set_relays(vec![warren_relay.url.clone()]);
+        let (rabbit, server) = (Keys::generate(), Keys::generate());
+        hub.set_keys(&rabbit);
+        let nowhere = RelayUrl::parse("ws://127.0.0.1:9").context("url")?;
+        let url = doorbell_server(&server, &nowhere).await?;
+        let mut follower = Follower::default();
+        follower.follow(&hub, &voice::http_client()?, &enrolment(&url));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while follower
+            .health
+            .relays
+            .lock()
+            .is_ok_and(|relays| relays.is_empty())
+        {
+            ensure!(Instant::now() < deadline, "doorbell never listened to");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while hub.connected() == 0 {
+            ensure!(
+                Instant::now() < deadline,
+                "the relay of the warren never connected"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(hub.connected(), 1);
+        assert!(!follower.trusted(&hub));
         Ok(())
     }
 }

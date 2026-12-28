@@ -94,6 +94,16 @@ pub fn time_until(when: Timestamp, now: Timestamp) -> Duration {
     Duration::try_from(when.duration_since(now)).unwrap_or_default()
 }
 
+/// Comparison in constant time, for secrets (a pairing code, the token of
+/// the automations): the time taken says nothing of where they differ.
+pub fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |difference, (x, y)| difference | (x ^ y))
+            == 0
+}
+
 /// A service, as `main` starts it: runs until an error.
 pub type Service = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 
@@ -102,22 +112,33 @@ pub type Service = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 pub const RESTART_PAUSE: Duration = Duration::from_secs(30);
 pub const RESTART_PAUSE_MAX: Duration = Duration::from_secs(30 * 60);
 
+/// A service that failed this many times within [`FAILING_WINDOW`] keeps
+/// failing: [`supervise`] says so once.
+pub const FAILING_TIMES: usize = 3;
+pub const FAILING_WINDOW: Duration = Duration::from_secs(30 * 60);
+
 /// Runs a service for good: when it fails or stops, the error is logged
 /// and the service started again (`start`) after a pause, `first` then
 /// doubled up to `max`; back to `first` once it has run for longer than
 /// `max`. The other services go on: one failing service (settings missing,
 /// a server out of reach) never stops the rabbit. A panic is not caught:
 /// it stops nabz (`panic = "abort"`), which systemd starts again.
+/// `failing` is called once the service failed [`FAILING_TIMES`] within
+/// [`FAILING_WINDOW`] (the alert of the people), once until it runs for
+/// longer than `max` again.
 pub async fn supervise<F>(
     name: &'static str,
     mut start: F,
     first: Duration,
     max: Duration,
+    failing: impl Fn(&'static str),
 ) -> Infallible
 where
     F: FnMut() -> Service,
 {
     let mut pause = first;
+    let mut failures: Vec<tokio::time::Instant> = Vec::new();
+    let mut told = false;
     loop {
         let started = tokio::time::Instant::now();
         match start().await {
@@ -132,6 +153,14 @@ where
         }
         if started.elapsed() > max {
             pause = first;
+            failures.clear();
+            told = false;
+        }
+        let now = tokio::time::Instant::now();
+        failures.retain(|at| now.duration_since(*at) < FAILING_WINDOW);
+        failures.push(now);
+        if failures.len() >= FAILING_TIMES && !std::mem::replace(&mut told, true) {
+            failing(name);
         }
         tracing::warn!(service = name, "restarting in {} s", pause.as_secs());
         tokio::time::sleep(pause).await;
@@ -200,6 +229,7 @@ mod tests {
             },
             Duration::from_secs(10),
             Duration::from_secs(40),
+            |_| {},
         ));
         let count = Arc::clone(&healthy);
         services.spawn(supervise(
@@ -215,6 +245,7 @@ mod tests {
             },
             Duration::from_secs(10),
             Duration::from_secs(40),
+            |_| {},
         ));
         tokio::time::sleep(Duration::from_millis(100_500)).await;
         // Started at 0, 10, 30 and 70 s (pauses of 10, 20, 40, 40 s).
@@ -222,6 +253,39 @@ mod tests {
         assert_eq!(healthy.load(Ordering::SeqCst), 100);
         // The supervisors never end.
         assert!(services.try_join_next().is_none());
+        services.abort_all();
+    }
+
+    /// A service that keeps failing is told once; one that fails now and
+    /// then, never.
+    #[tokio::test(start_paused = true)]
+    async fn a_service_that_keeps_failing_told_once() {
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut services = tokio::task::JoinSet::new();
+        for (name, runs) in [
+            ("failing", Duration::ZERO),
+            ("now and then", Duration::from_secs(50)),
+        ] {
+            let told = Arc::clone(&told);
+            services.spawn(supervise(
+                name,
+                move || {
+                    Box::pin(async move {
+                        tokio::time::sleep(runs).await;
+                        anyhow::bail!("out of reach")
+                    })
+                },
+                Duration::from_secs(10),
+                Duration::from_secs(40),
+                move |name| told.lock().map(|mut told| told.push(name)).unwrap_or(()),
+            ));
+        }
+        // An hour: the first fails every 40 s, the second runs 50 s first.
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        assert_eq!(
+            told.lock().map(|told| told.clone()).unwrap_or_default(),
+            ["failing"]
+        );
         services.abort_all();
     }
 
@@ -243,6 +307,7 @@ mod tests {
             },
             Duration::from_secs(10),
             Duration::from_secs(40),
+            |_| {},
         ));
         tokio::time::sleep(Duration::from_millis(3_500)).await;
         supervisor.abort();

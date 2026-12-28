@@ -34,6 +34,22 @@ pub const NABBLOCKLY_START: &[&str] = &["/bin/systemctl", "enable", "--now", "na
 pub const NABBLOCKLY_STOP: &[&str] = &["/bin/systemctl", "disable", "--now", "nabblockly.service"];
 /// nabblockly card: restarts nabblockly.
 pub const NABBLOCKLY_RESTART: &[&str] = &["/bin/systemctl", "restart", "nabblockly.service"];
+/// Bluetooth speaker card: turns it on (`nabz-enceinte-allumer.service`,
+/// which installs BlueALSA the first time, then enables its bluetoothd).
+pub const SPEAKER_ON: &[&str] = &[
+    "/bin/systemctl",
+    "start",
+    "--no-block",
+    "nabz-enceinte-allumer.service",
+];
+/// Bluetooth speaker card: turns it off, and no longer at boot (BlueALSA
+/// follows its bluetoothd).
+pub const SPEAKER_OFF: &[&str] = &[
+    "/bin/systemctl",
+    "disable",
+    "--now",
+    "nabz-enceinte-bluetoothd.service",
+];
 /// The tool of the third-party applications and of SSH (cards of the
 /// Services, Connections and System pages): the line `ACTION ARGUMENT` read
 /// on its standard input (the rule takes no argument), then what the

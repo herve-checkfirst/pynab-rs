@@ -12,6 +12,7 @@
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use nabpresence::protocol::SPEAKER_ON;
 use nabz_bt::link::{DEVICE, Link};
 use nabz_bt::server::{IDLE_EXIT, serve};
 
@@ -60,7 +61,10 @@ fn run() -> Result<()> {
         .context("the socket of systemd (LISTEN_FDS)")?
         .context("no socket from systemd: nabz-bt is started by nabz-bt.socket")?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "nabz-bt started");
-    serve(&listener, Link::open, IDLE_EXIT).context("socket of nabz-bt")?;
+    // The folder of the unit of the speaker's bluetoothd: only root makes
+    // it, only while it runs.
+    let speaker_on = || std::path::Path::new(SPEAKER_ON).is_dir();
+    serve(&listener, Link::open, speaker_on, IDLE_EXIT).context("socket of nabz-bt")?;
     tracing::info!("stopping");
     Ok(())
 }

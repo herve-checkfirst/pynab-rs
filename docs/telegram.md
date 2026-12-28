@@ -116,6 +116,12 @@ Un texte qui n'est pas une commande, envoyé hors de l'écriture d'un message, a
 `/dormir` et `/reveiller` passent outre l'horaire de coucher et de réveil de l'Horloge (page Lapin),
 comme le tag NFC « dodo » : le lapin reste endormi (ou éveillé) jusqu'à ce que l'horaire
 rejoigne son état. Sans cela, l'horloge défairait aussitôt l'ordre donné hors de l'horaire.
+`/dormir` arrête aussi la musique d'un téléphone ([enceinte Bluetooth](enceinte-bluetooth.md)).
+
+Pendant le sommeil, ce qui joue (`/taichi`, `/humeur`, `/meteo` seul, `/danse`, `/podcast`,
+`/radio`, `/morceau`, et leurs boutons) répond « Le lapin dort : réveille-le d'abord
+(/reveiller). » et ne lance rien (1.15) ; `/meteo` suivi d'une ville ou d'un jour répond toujours
+par écrit.
 
 ### La danse
 
@@ -240,7 +246,10 @@ podcast sans épisode « Ce podcast n'a plus d'épisode. »
 `/radio` (ou le bouton Radio) répond « Quelle radio ? » avec un bouton par radio de la liste,
 par son nom (voir [Radios](radios.md)). Le lapin la joue comme un tag, et le bot répond « En
 direct ! 📻 ». Sans radio, le bot dit d'en ajouter une dans la ligne Radio de la page Services ;
-une radio retirée depuis l'affichage des boutons donne « Cette radio n'existe plus. »
+une radio retirée depuis l'affichage des boutons donne « Cette radio n'existe plus. » Si le lapin
+dort, le bot répond « Le lapin dort : réveille-le d'abord (/reveiller). », comme pour `/morceau` et
+le bouton Écouter de la page, et ne lance rien (avant la 1.15, il répondait « En direct ! » sans
+que la radio joue).
 
 ### Quel est ce morceau ?
 

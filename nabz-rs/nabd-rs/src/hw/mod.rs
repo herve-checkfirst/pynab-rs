@@ -409,6 +409,15 @@ impl Hardware {
         if resource.starts_with("http://") || resource.starts_with("https://") {
             return Some(resource.to_owned());
         }
+        // The music of a phone: nabz only (never a third-party service),
+        // its path checked strictly (it goes to bluealsa-cli).
+        if resource.starts_with(nabclient::phone::PREFIX) {
+            let phone = sounds.is_none() && nabclient::phone::Phone::parse(resource).is_some();
+            if !phone {
+                tracing::warn!("music of a phone refused");
+            }
+            return phone.then(|| resource.to_owned());
+        }
         let found = match resource.strip_prefix(nabclient::SERVICE_SOUND) {
             Some(path) => sounds.and_then(|sounds| crate::resources::service_sound(sounds, path)),
             None => self.find("sounds", resource),
@@ -451,6 +460,23 @@ impl Hardware {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The music of a phone: played for nabz, refused to a third-party
+    /// service, and refused malformed (its path goes on a command line).
+    #[tokio::test]
+    async fn musique_d_un_telephone_pour_nabz_seulement() -> anyhow::Result<()> {
+        let data = tempfile::tempdir()?;
+        let hw = Hardware::for_tests(data.path());
+        let phone = "bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source";
+        assert_eq!(hw.sound_location(phone, None).as_deref(), Some(phone));
+        assert_eq!(
+            hw.sound_location(&format!("  {phone}"), None).as_deref(),
+            Some(phone)
+        );
+        assert_eq!(hw.sound_location(phone, Some(data.path())), None);
+        assert_eq!(hw.sound_location("bluetooth:44100:2:/tmp/x", None), None);
+        Ok(())
+    }
 
     /// Simulated only when asked, and never over a device, a sound card or
     /// an overlay of a real rabbit.

@@ -1,7 +1,10 @@
-//! One question to the chip: is this phone in range?
+//! The questions to the chip: is this phone in range ([`probe`])? and hide
+//! the rabbit from the devices around ([`hide`], the Bluetooth speaker).
 //!
 //! Each time, the controller is set again (cheap, without radio): neither
-//! discoverable nor connectable (scan 0), call (page) timeout 2 s. Then a
+//! discoverable nor connectable (scan 0) while the speaker is off (with it
+//! on, bluetoothd decides: the rabbit stays connectable for the phones
+//! paired), call (page) timeout 2 s. Then a
 //! Remote Name Request: the chip calls the phone; a phone in range answers
 //! with its name (a classic address answers even without pairing), else
 //! the call times out. Measured on the rabbit: 0.2 to 1.3 s for a phone at
@@ -12,7 +15,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use nabpresence::Address;
-use nabpresence::protocol::{Failure, Outcome};
+use nabpresence::protocol::{Answer, Failure, Outcome};
 
 use crate::hci::{self, Command, Event};
 
@@ -101,25 +104,55 @@ fn send<H: Hci>(hci: &mut H, command: Command) -> Result<(), Failure> {
 }
 
 /// Sends `command` and waits for its Command Complete; any status other
-/// than success is a failure of the controller.
-fn command<H: Hci>(hci: &mut H, command: Command) -> Result<(), Failure> {
+/// than success is a failure of the controller. The return parameter after
+/// the status, if any.
+fn command<H: Hci>(hci: &mut H, command: Command) -> Result<Option<u8>, Failure> {
     send(hci, command)?;
     let opcode = command.opcode();
     let status = wait_for(hci, COMMAND_WAIT, |event| match event {
         Event::CommandComplete {
             opcode: done,
-            status,
-        } if done == opcode => status,
+            status: Some(status),
+            value,
+        } if done == opcode => Some((status, value)),
         // Refused before it ran.
         Event::CommandStatus {
             opcode: done,
             status,
-        } if done == opcode => Some(status),
+        } if done == opcode => Some((status, None)),
         _ => None,
     })?;
     match status {
-        Waited::Found(hci::SUCCESS) => Ok(()),
+        Waited::Found((hci::SUCCESS, value)) => Ok(value),
         Waited::Found(_) | Waited::TimedOut => Err(Failure::Controller),
+    }
+}
+
+/// What the chip should scan for outside a pairing window: nothing while
+/// the speaker is off, page scan only (connectable, invisible) while it
+/// is on.
+pub fn scan_wanted(speaker_on: bool) -> u8 {
+    if speaker_on {
+        hci::PAGE_SCAN
+    } else {
+        hci::NO_SCAN
+    }
+}
+
+/// Hides the rabbit from the devices around: Write_Scan_Enable with
+/// [`scan_wanted`], then Read_Scan_Enable, so that a chip left visible
+/// (inquiry scan) after a pairing window is seen, not assumed (measured on
+/// the rabbit: bluetoothd said "not discoverable" while the chip still
+/// answered the searches).
+pub fn hide<H: Hci>(hci: &mut H, speaker_on: bool) -> Answer {
+    let wanted = scan_wanted(speaker_on);
+    let read = command(hci, Command::WriteScanEnable(wanted))
+        .and_then(|_| command(hci, Command::ReadScanEnable));
+    match read {
+        Ok(Some(scan)) if scan == wanted => Answer::Hidden,
+        Ok(Some(scan)) if scan & hci::INQUIRY_SCAN != 0 => Answer::Visible,
+        Ok(_) => Answer::Outcome(Outcome::Failed(Failure::Controller)),
+        Err(failure) => Answer::Outcome(Outcome::Failed(failure)),
     }
 }
 
@@ -151,14 +184,22 @@ enum Start {
 }
 
 /// Is the phone at `address` in range? The controller is set first (scan
-/// off, call timeout); after [`NAME_WAIT`] without an answer, the request
-/// is cancelled.
-pub fn probe<H: Hci>(hci: &mut H, address: Address) -> Outcome {
-    request_name(hci, address).unwrap_or_else(Outcome::Failed)
+/// off unless the speaker is on, call timeout); after [`NAME_WAIT`]
+/// without an answer, the request is cancelled.
+pub fn probe<H: Hci>(hci: &mut H, address: Address, speaker_on: bool) -> Outcome {
+    request_name(hci, address, speaker_on).unwrap_or_else(Outcome::Failed)
 }
 
-fn request_name<H: Hci>(hci: &mut H, address: Address) -> Result<Outcome, Failure> {
-    command(hci, Command::WriteScanEnable(0))?;
+fn request_name<H: Hci>(
+    hci: &mut H,
+    address: Address,
+    speaker_on: bool,
+) -> Result<Outcome, Failure> {
+    // With the speaker on, a scan 0 would cut the phones that come back
+    // (and close a pairing window): bluetoothd owns the scan then.
+    if !speaker_on {
+        command(hci, Command::WriteScanEnable(hci::NO_SCAN))?;
+    }
     command(hci, Command::WritePageTimeout(PAGE_TIMEOUT_SLOTS))?;
     let request = Command::RemoteNameRequest(address);
     send(hci, request)?;
@@ -235,6 +276,11 @@ pub mod tests {
         vec![0x04, 0x0e, 0x04, 0x01, low, high, status]
     }
 
+    /// The Command Complete of Read_Scan_Enable.
+    pub fn scan_read(scan: u8) -> Vec<u8> {
+        vec![0x04, 0x0e, 0x05, 0x01, 0x19, 0x0c, 0x00, scan]
+    }
+
     pub fn status(opcode: u16, status: u8) -> Vec<u8> {
         let [low, high] = opcode.to_le_bytes();
         vec![0x04, 0x0f, 0x04, status, 0x01, low, high]
@@ -263,7 +309,7 @@ pub mod tests {
             status(0x0419, 0),
             name_complete(0, alice(), b"iPhone de Alice"),
         ]);
-        assert_eq!(probe(&mut chip, alice()), Outcome::Present);
+        assert_eq!(probe(&mut chip, alice(), false), Outcome::Present);
         // Scan off, call timeout 2 s, then the request; nothing else.
         assert_eq!(
             chip.sent,
@@ -281,7 +327,7 @@ pub mod tests {
             status(0x0419, 0),
             name_complete(hci::PAGE_TIMEOUT, alice(), b""),
         ]);
-        assert_eq!(probe(&mut chip, alice()), Outcome::Absent);
+        assert_eq!(probe(&mut chip, alice(), false), Outcome::Absent);
     }
 
     #[test]
@@ -295,7 +341,7 @@ pub mod tests {
             name_complete(0, bruno, b"Bruno"),
             name_complete(hci::PAGE_TIMEOUT, alice(), b""),
         ]);
-        assert_eq!(probe(&mut chip, alice()), Outcome::Absent);
+        assert_eq!(probe(&mut chip, alice(), false), Outcome::Absent);
     }
 
     #[test]
@@ -303,7 +349,7 @@ pub mod tests {
         // The request refused (command disallowed: the chip is busy).
         let mut refused = chip(vec![status(0x0419, 0x0c)]);
         assert_eq!(
-            probe(&mut refused, alice()),
+            probe(&mut refused, alice(), false),
             Outcome::Failed(Failure::Controller)
         );
         // A setting refused: no request sent.
@@ -312,14 +358,14 @@ pub mod tests {
             ..FakeChip::default()
         };
         assert_eq!(
-            probe(&mut setting, alice()),
+            probe(&mut setting, alice(), false),
             Outcome::Failed(Failure::Controller)
         );
         assert_eq!(setting.sent.len(), 1);
         // The chip does not answer a command.
         let mut silent = FakeChip::default();
         assert_eq!(
-            probe(&mut silent, alice()),
+            probe(&mut silent, alice(), false),
             Outcome::Failed(Failure::Controller)
         );
         // The socket breaks; the controller is off or gone.
@@ -332,12 +378,12 @@ pub mod tests {
                 broken: Some(errno),
                 ..FakeChip::default()
             };
-            assert_eq!(probe(&mut broken, alice()), Outcome::Failed(failure));
+            assert_eq!(probe(&mut broken, alice(), false), Outcome::Failed(failure));
         }
         // The call answered, the name exchange failed (LMP response timeout).
         let mut remote = chip(vec![status(0x0419, 0), name_complete(0x22, alice(), b"")]);
         assert_eq!(
-            probe(&mut remote, alice()),
+            probe(&mut remote, alice(), false),
             Outcome::Failed(Failure::Remote)
         );
     }
@@ -351,7 +397,7 @@ pub mod tests {
             let mut after = vec![complete(0x041a, 0)];
             after.extend(end);
             chip.answers.push_back(after);
-            let outcome = probe(&mut chip, alice());
+            let outcome = probe(&mut chip, alice(), false);
             assert_eq!(
                 chip.sent.last(),
                 Some(&Command::RemoteNameRequestCancel(alice()).encode())
@@ -383,9 +429,109 @@ pub mod tests {
         assert!(call + Duration::from_millis(400) <= nabpresence::protocol::ORDINARY_CALL);
     }
 
+    /// The speaker on: the scan is left to bluetoothd (a scan 0 would make
+    /// the rabbit unreachable for the phones paired, and close a pairing
+    /// window); the call timeout is still set.
+    #[test]
+    fn the_speaker_on_keeps_the_scan() {
+        let mut chip = FakeChip {
+            answers: VecDeque::from([
+                vec![complete(0x0c18, 0)],
+                vec![status(0x0419, 0), name_complete(0, alice(), b"Alice")],
+            ]),
+            ..FakeChip::default()
+        };
+        assert_eq!(probe(&mut chip, alice(), true), Outcome::Present);
+        assert_eq!(
+            chip.sent,
+            [
+                Command::WritePageTimeout(3200).encode(),
+                Command::RemoteNameRequest(alice()).encode(),
+            ]
+        );
+        assert!(
+            !chip
+                .sent
+                .iter()
+                .any(|packet| packet.starts_with(&[0x01, 0x1a, 0x0c]))
+        );
+    }
+
+    /// A chip that takes Write_Scan_Enable, then reads back `scan`.
+    fn reads_back(scan: u8) -> FakeChip {
+        FakeChip {
+            answers: VecDeque::from([vec![complete(0x0c1a, 0)], vec![scan_read(scan)]]),
+            ..FakeChip::default()
+        }
+    }
+
+    /// Hidden after a pairing window: connectable only (page scan) with the
+    /// speaker on, nothing with it off; read back every time.
+    #[test]
+    fn hidden_and_read_back() {
+        let mut on = reads_back(hci::PAGE_SCAN);
+        assert_eq!(hide(&mut on, true), Answer::Hidden);
+        assert_eq!(
+            on.sent,
+            [
+                Command::WriteScanEnable(hci::PAGE_SCAN).encode(),
+                Command::ReadScanEnable.encode(),
+            ]
+        );
+        let mut off = reads_back(hci::NO_SCAN);
+        assert_eq!(hide(&mut off, false), Answer::Hidden);
+        assert_eq!(off.sent[0], Command::WriteScanEnable(hci::NO_SCAN).encode());
+    }
+
+    /// The fault measured on the rabbit: the chip still answers the
+    /// searches (inquiry scan) once written: never taken for hidden.
+    #[test]
+    fn still_visible_is_said() {
+        for scan in [hci::INQUIRY_SCAN | hci::PAGE_SCAN, hci::INQUIRY_SCAN] {
+            assert_eq!(hide(&mut reads_back(scan), true), Answer::Visible, "{scan}");
+            assert_eq!(
+                hide(&mut reads_back(scan), false),
+                Answer::Visible,
+                "{scan}"
+            );
+        }
+        // Unreachable when it should be connectable: not visible, still a
+        // fault; connectable when the speaker is off: the same.
+        assert_eq!(
+            hide(&mut reads_back(hci::NO_SCAN), true),
+            Answer::Outcome(Outcome::Failed(Failure::Controller))
+        );
+        assert_eq!(
+            hide(&mut reads_back(hci::PAGE_SCAN), false),
+            Answer::Outcome(Outcome::Failed(Failure::Controller))
+        );
+        // No value read, the write refused, no answer: faults.
+        let mut empty = FakeChip {
+            answers: VecDeque::from([vec![complete(0x0c1a, 0)], vec![complete(0x0c19, 0)]]),
+            ..FakeChip::default()
+        };
+        assert_eq!(
+            hide(&mut empty, true),
+            Answer::Outcome(Outcome::Failed(Failure::Controller))
+        );
+        let mut refused = FakeChip {
+            answers: VecDeque::from([vec![complete(0x0c1a, 0x0c)]]),
+            ..FakeChip::default()
+        };
+        assert_eq!(
+            hide(&mut refused, true),
+            Answer::Outcome(Outcome::Failed(Failure::Controller))
+        );
+        assert_eq!(refused.sent.len(), 1, "no read after a refused write");
+        assert_eq!(
+            hide(&mut FakeChip::default(), true),
+            Answer::Outcome(Outcome::Failed(Failure::Controller))
+        );
+    }
+
     #[test]
     fn the_end_before_its_status() {
         let mut chip = chip(vec![name_complete(0, alice(), b"Alice")]);
-        assert_eq!(probe(&mut chip, alice()), Outcome::Present);
+        assert_eq!(probe(&mut chip, alice(), false), Outcome::Present);
     }
 }

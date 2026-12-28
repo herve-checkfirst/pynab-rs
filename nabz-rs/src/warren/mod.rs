@@ -12,7 +12,8 @@
 //! The relays, the gate of the events and the key of the rabbit are the
 //! Nostr hub's (`crate::nostr_hub`, shared with the other services). The
 //! messages of the people allowed in the row are read by `crate::people`
-//! (since 1.7), which sends here the ears they ask. This module runs the
+//! (since 1.7), which sends here the ears they ask, and since 1.15 their
+//! gifts to the family ([`Ask`]). This module runs the
 //! warren: the settings of the row (tables nabwarrend_*, migration
 //! 0006_warren of nabweb-rs), its client of the hub, the profile of the
 //! rabbit while somebody is allowed, and the gestures of the rabbit (ears
@@ -54,19 +55,29 @@ const CLOCK_JUMP: Duration = Duration::from_secs(60);
 /// asked again for them after this long.
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 
-/// The ears asked and not yet moved by the warren: beyond, the oldest go.
-const EARS_ASKED: usize = 4;
+/// The asks not yet done by the warren: beyond, the oldest go.
+const ASKS: usize = 4;
 
-/// The ears asked by the people allowed (`crate::people`), for the warren:
-/// moved as by hand, while a session of the warren runs (its row on, the
-/// clock set). One for nabz, made by `main.rs`; cheap to clone.
+/// What a person allowed (`crate::people`) asks of the warren.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// The ears to these positions, as if moved by hand (the family
+    /// follows).
+    Ears(u8, u8),
+    /// A gift to a member (None: to every other member).
+    Gift(protocol::Signal, Option<PublicKey>),
+}
+
+/// The asks of the people allowed (`crate::people`), for the warren: done
+/// while a session of the warren runs (its row on, the clock set). One for
+/// nabz, made by `main.rs`; cheap to clone.
 #[derive(Debug, Clone)]
-pub struct AskedEars {
-    asked: broadcast::Sender<(u8, u8)>,
+pub struct Asks {
+    asked: broadcast::Sender<Ask>,
     listened: Arc<AtomicBool>,
 }
 
-/// The ears are heard while this lives (a session of the warren).
+/// The asks are heard while this lives (a session of the warren).
 struct Listening(Arc<AtomicBool>);
 
 impl Drop for Listening {
@@ -75,22 +86,21 @@ impl Drop for Listening {
     }
 }
 
-impl AskedEars {
-    pub fn new() -> AskedEars {
-        AskedEars {
-            asked: broadcast::channel(EARS_ASKED).0,
+impl Asks {
+    pub fn new() -> Asks {
+        Asks {
+            asked: broadcast::channel(ASKS).0,
             listened: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// Asks the ears at these positions; false if no session of the
-    /// warren hears them.
-    pub fn ask(&self, left: u8, right: u8) -> bool {
-        self.listened.load(Ordering::Relaxed) && self.asked.send((left, right)).is_ok()
+    /// Asks `ask`; false if no session of the warren hears it.
+    pub fn ask(&self, ask: Ask) -> bool {
+        self.listened.load(Ordering::Relaxed) && self.asked.send(ask).is_ok()
     }
 
-    /// The ears asked from now on, heard while the guard lives.
-    fn listen(&self) -> (broadcast::Receiver<(u8, u8)>, Listening) {
+    /// The asks from now on, heard while the guard lives.
+    fn listen(&self) -> (broadcast::Receiver<Ask>, Listening) {
         let asked = self.asked.subscribe();
         self.listened.store(true, Ordering::Relaxed);
         (asked, Listening(Arc::clone(&self.listened)))
@@ -222,6 +232,27 @@ async fn load_members(db: &Client) -> Result<Members> {
         );
     }
     Ok(members)
+}
+
+/// The other rabbits of the family, as saved (key, name), by name: those a
+/// person may send a gift to (`crate::commands`).
+pub async fn family(db: &Client) -> Result<Vec<(PublicKey, String)>> {
+    let own: String = db
+        .query_one("SELECT public_key FROM nabwarrend_config WHERE id = 1", &[])
+        .await?
+        .try_get(0)?;
+    let members = load_members(db).await?;
+    let mut family: Vec<(PublicKey, String)> = match PublicKey::from_hex(&own) {
+        Ok(me) => members
+            .others(&me)
+            .into_iter()
+            .filter_map(|key| Some((key, members.get(&key)?.name.clone())))
+            .collect(),
+        // No key yet: the warren never ran, no family.
+        Err(_) => Vec::new(),
+    };
+    family.sort_by(|(a, x), (b, y)| (x, a).cmp(&(y, b)));
+    Ok(family)
 }
 
 async fn save_members(db: &Client, members: &Members) -> Result<()> {
@@ -602,9 +633,12 @@ impl Session {
         Ok(())
     }
 
-    /// The ears asked by a person allowed (`crate::people`).
-    async fn ears_asked(&mut self, (left, right): (u8, u8)) -> Result<()> {
-        let output = self.family.ears_asked(left, right, now_ms());
+    /// What a person allowed asked (`crate::people`).
+    async fn asked(&mut self, ask: Ask) -> Result<()> {
+        let output = match ask {
+            Ask::Ears(left, right) => self.family.ears_asked(left, right, now_ms()),
+            Ask::Gift(signal, to) => self.family.give(&signal, to, now()),
+        };
         self.apply(output).await
     }
 
@@ -629,7 +663,7 @@ impl Session {
     async fn run(
         &mut self,
         events: &mut broadcast::Receiver<NabdEvent>,
-        ears: &mut broadcast::Receiver<(u8, u8)>,
+        asks: &mut broadcast::Receiver<Ask>,
         reload: &mut watch::Receiver<()>,
     ) -> Result<()> {
         let mut tick = tokio::time::interval(TICK);
@@ -650,12 +684,12 @@ impl Session {
                     let Some(event) = event else { bail!("nabd stopped") };
                     self.gesture(event).await?;
                 }
-                asked = ears.recv() => match asked {
-                    Ok(asked) => self.ears_asked(asked).await?,
+                asked = asks.recv() => match asked {
+                    Ok(asked) => self.asked(asked).await?,
                     // Asked too often: the last ones only.
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    // The sender lives in `AskedEars`: never closed.
-                    Err(broadcast::error::RecvError::Closed) => bail!("ears asked: closed"),
+                    // The sender lives in `Asks`: never closed.
+                    Err(broadcast::error::RecvError::Closed) => bail!("asks: closed"),
                 },
                 derived = self.derived.recv() => {
                     // The sender lives in the session: never None.
@@ -678,13 +712,13 @@ impl Session {
 }
 
 /// The service: idle while the row disables it; else connected to the
-/// relays of the row with the key of the rabbit. `ears`: the ears asked by
-/// the people allowed (`crate::people`), heard during a session only.
+/// relays of the row with the key of the rabbit. `asks`: what the people
+/// allowed ask (`crate::people`), heard during a session only.
 pub async fn run(
     db: Arc<Client>,
     nabd: Arc<Nabd>,
     hub: Hub,
-    ears: AskedEars,
+    asks: Asks,
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     loop {
@@ -719,10 +753,10 @@ pub async fn run(
             members = session.family.members().present_count(),
             "warren started"
         );
-        // The gestures and the ears asked from now on (none made while
-        // the warren was off).
+        // The gestures and the asks from now on (none made while the
+        // warren was off).
         let mut events = nabd.events();
-        let (mut asked, _listening) = ears.listen();
+        let (mut asked, _listening) = asks.listen();
         session.run(&mut events, &mut asked, &mut reload).await?;
         db.execute(
             "UPDATE nabwarrend_config SET relays_connected = 0 WHERE id = 1",
@@ -739,18 +773,21 @@ mod tests {
 
     use crate::nostr_hub::Aborting;
 
-    /// The ears asked by a person are heard during a session of the warren
-    /// only: before it, and after it, they are refused (the person told so).
+    /// What a person asks is heard during a session of the warren only:
+    /// before it, and after it, it is refused (the person told so).
     #[test]
-    fn ears_asked_heard_during_a_session_only() {
-        let ears = AskedEars::new();
-        assert!(!ears.ask(4, 12));
+    fn asks_heard_during_a_session_only() {
+        let asks = Asks::new();
+        assert!(!asks.ask(Ask::Ears(4, 12)));
         {
-            let (mut asked, _listening) = ears.listen();
-            assert!(ears.clone().ask(4, 12));
-            assert_eq!(asked.try_recv(), Ok((4, 12)));
+            let (mut asked, _listening) = asks.listen();
+            assert!(asks.clone().ask(Ask::Ears(4, 12)));
+            assert_eq!(asked.try_recv(), Ok(Ask::Ears(4, 12)));
+            let gift = Ask::Gift(protocol::Signal::Thinking, None);
+            assert!(asks.ask(gift.clone()));
+            assert_eq!(asked.try_recv(), Ok(gift));
         }
-        assert!(!ears.ask(0, 16));
+        assert!(!asks.ask(Ask::Gift(protocol::Signal::Thinking, None)));
     }
 
     /// The settings of a row: `name`, somebody allowed or not.
@@ -925,6 +962,15 @@ mod tests {
         );
         save_members(&db, &fewer).await?;
         assert_eq!(load_members(&db).await?, fewer);
+        // The family a gift may go to (1.15): none before the key of the
+        // rabbit, then the others present, never the rabbit itself.
+        assert!(family(&db).await?.is_empty());
+        let own = keys.public_key().to_hex();
+        db.execute("UPDATE nabwarrend_config SET public_key = $1", &[&own])
+            .await?;
+        assert_eq!(family(&db).await?, [(other, "Bao".to_owned())]);
+        db.execute("UPDATE nabwarrend_config SET public_key = ''", &[])
+            .await?;
         db.execute(
             "UPDATE nabwarrend_config SET pairing_role = 'accept', \
              pairing_code = 'carotte-lune-violon-tambour', pairing_expires = now() + interval '10 minutes' WHERE id = 1",

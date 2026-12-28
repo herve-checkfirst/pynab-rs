@@ -121,6 +121,19 @@ impl Library {
         self.resource(name, false).await
     }
 
+    /// The model of the saved choreography `name` (what the page composed),
+    /// to send it to another rabbit (the warren); None if it is not saved,
+    /// or not valid.
+    pub async fn model(&self, name: &str) -> Option<nabchor::Choreography> {
+        if !valid_name(name) {
+            return None;
+        }
+        let text = tokio::fs::read_to_string(self.folder().join(format!("{name}.json")))
+            .await
+            .ok()?;
+        Saved::parse(&text).map(|saved| saved.choreography)
+    }
+
     /// The saved choreographies, as the page lists them: (name, title), by
     /// title; models that are not valid, or without their file, left out.
     pub async fn saved(&self) -> Vec<(String, String)> {
@@ -274,6 +287,18 @@ mod tests {
         );
         assert_eq!(library.named("fete;x").await, None);
         assert_eq!(library.named("orpheline").await, None);
+        Ok(())
+    }
+
+    /// The model sent to another rabbit: only a saved one, valid.
+    #[tokio::test]
+    async fn model_to_send() -> anyhow::Result<()> {
+        let (_directory, library) = library()?;
+        let model = library.model("fete").await;
+        assert_eq!(model.map(|model| model.steps.len()), Some(1));
+        for refused in ["orpheline", "cassee", "absente", "../fete", "vide"] {
+            assert!(library.model(refused).await.is_none(), "{refused}");
+        }
         Ok(())
     }
 }

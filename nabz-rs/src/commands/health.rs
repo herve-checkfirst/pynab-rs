@@ -49,6 +49,9 @@ pub struct Health {
     /// Version of nabz installed (`/opt/nabz/VERSION`, written by its
     /// installation).
     pub nabz_version: Option<String>,
+    /// How long ago it was installed (the date of `/opt/nabz/VERSION`), in
+    /// seconds: the last upgrade (1.15, for the remote help).
+    pub nabz_installed_ago_s: Option<u64>,
     /// A newer version of nabz published (`nabz-upgrade verifier`).
     pub newer_release: Option<String>,
 }
@@ -316,6 +319,12 @@ pub fn read_health(root: &Path) -> Health {
         dietpi_update: read(root, "run/dietpi/.update_available").filter(|text| !text.is_empty()),
         apt_updates: read(root, "run/dietpi/.apt_updates").and_then(|text| text.parse().ok()),
         nabz_version: read(root, NABZ_VERSION).filter(|text| !text.is_empty()),
+        // A date in the future (a clock not set yet): none.
+        nabz_installed_ago_s: fs::metadata(root.join(NABZ_VERSION))
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .map(|ago| ago.as_secs()),
         ..Health::default()
     }
 }
@@ -490,7 +499,11 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
             .as_ref()
             .map(|newer| format!(" ({newer} disponible)"))
             .unwrap_or_default();
-        lines.push(format!("nabz : {version}{newer}"));
+        let installed = health
+            .nabz_installed_ago_s
+            .map(|ago| format!(", installée il y a {}", span_text(ago)))
+            .unwrap_or_default();
+        lines.push(format!("nabz : {version}{installed}{newer}"));
     }
     lines.join("\n")
 }
@@ -549,6 +562,7 @@ mod tests {
             Some("Raspberry Pi Zero 2 W Rev 1.0")
         );
         assert_eq!(health.nabz_version.as_deref(), Some("0.2.0"));
+        assert!(health.nabz_installed_ago_s.is_some_and(|ago| ago < 60));
         assert_eq!(health.wifi_quality, Some(90));
         assert_eq!(health.dietpi_version.as_deref(), Some("9.20.2"));
         assert_eq!(health.dietpi_update, None);
@@ -848,6 +862,7 @@ mod tests {
             clock_synchronized: Some(false),
             failed_services: Some(vec!["nabz-bt.service".to_owned(), "x.timer".to_owned()]),
             nabz_version: Some("1.8.0".to_owned()),
+            nabz_installed_ago_s: Some(3 * 86_400 + 7200),
             newer_release: Some("1.8.1".to_owned()),
             ..Health::default()
         };
@@ -857,7 +872,7 @@ mod tests {
             "Alimentation : tension trop basse",
             "Heure : pas synchronisée",
             "Services en panne : nabz-bt, x.timer",
-            "nabz : 1.8.0 (1.8.1 disponible)",
+            "nabz : 1.8.0, installée il y a 3 j 2 h (1.8.1 disponible)",
         ] {
             assert!(text.contains(expected), "{expected} absent de :\n{text}");
         }

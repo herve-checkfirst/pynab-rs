@@ -803,6 +803,15 @@ msgstr "%(count)s radios au plus."
 msgid "This radio is no longer in the list: reload the page."
 msgstr "Cette radio n'est plus dans la liste : rechargez la page."
 
+msgid "This address does not give a sound the rabbit can play (perhaps a web page or a playlist): paste the address of the live radio, which often ends with .mp3 or .aac."
+msgstr "Cette adresse ne donne pas un son que le lapin sait jouer (c'est peut-être une page web ou une liste de lecture) : collez l'adresse de la radio en direct, qui finit souvent par .mp3 ou .aac."
+
+msgid "The rabbit cannot reach this address: check it, or try again later."
+msgstr "Le lapin n'arrive pas à joindre cette adresse : vérifiez-la, ou réessayez plus tard."
+
+msgid "Save the name"
+msgstr "Enregistrer le nom"
+
 # Problèmes de la dernière consultation d'un podcast (codes écrits par nabz).
 msgid "The feed could not be downloaded."
 msgstr "Le flux n'a pas pu être téléchargé."
@@ -3235,3 +3244,272 @@ msgid "%(count)s book in the library."
 msgid_plural "%(count)s books in the library."
 msgstr[0] "%(count)s livre dans la bibliothèque."
 msgstr[1] "%(count)s livres dans la bibliothèque."
+
+# Bluetooth speaker row (pages/speaker.rs, templates/speaker/settings.html). "Forget" and "The
+# Bluetooth of the rabbit is not installed…" are above.
+msgid "Bluetooth speaker"
+msgstr "Enceinte Bluetooth"
+
+msgid "A phone plays its music through the rabbit"
+msgstr "Un téléphone joue sa musique par le lapin"
+
+msgid "A phone paired with the rabbit plays its music through it, as through a Bluetooth speaker. Alerts and the alarm wait for the end of the music; bedtime stops it."
+msgstr "Un téléphone appairé avec le lapin joue sa musique par lui, comme par une enceinte Bluetooth. Les alertes et le réveil attendent la fin de la musique ; l'heure du coucher l'arrête."
+
+msgid "The Bluetooth of the rabbit does not answer. Restart the rabbit (System page), then try again."
+msgstr "Le Bluetooth du lapin ne répond pas. Redémarrez le lapin (page Système), puis réessayez."
+
+msgid "The system of this rabbit is too old for the speaker: it needs Raspbian 13 (Trixie). Ask the person who installed the rabbit for help."
+msgstr "Le système de ce lapin est trop ancien pour l'enceinte : il lui faut Raspbian 13 (Trixie). Demandez de l'aide à la personne qui a installé le lapin."
+
+msgid "The rabbit could not install what the speaker needs. Check that it is connected to the Internet, then try again."
+msgstr "Le lapin n'a pas pu installer ce qu'il faut à l'enceinte. Vérifiez qu'il est connecté à Internet, puis réessayez."
+
+msgid "The speaker does not start. Restart the rabbit (System page), then try again."
+msgstr "L'enceinte ne démarre pas. Redémarrez le lapin (page Système), puis réessayez."
+
+msgid "The speaker is not installed on this rabbit: update nabz first (System page)."
+msgstr "L'enceinte n'est pas installée sur ce lapin : mettez d'abord nabz à jour (page Système)."
+
+msgid "The state of the speaker cannot be read."
+msgstr "L'état de l'enceinte ne peut pas être lu."
+
+msgid "Turning on… The first time, the rabbit installs what it needs from the Internet: it takes a few minutes."
+msgstr "Allumage… La première fois, le lapin installe ce qu'il lui faut depuis Internet : cela prend quelques minutes."
+
+msgid "The first time, the rabbit installs what it needs from the Internet: it takes a few minutes."
+msgstr "La première fois, le lapin installe ce qu'il lui faut depuis Internet : cela prend quelques minutes."
+
+msgid "Turn on"
+msgstr "Allumer"
+
+msgctxt "speaker"
+msgid "turning on…"
+msgstr "allumage…"
+
+msgctxt "speaker"
+msgid "broken"
+msgstr "en panne"
+
+msgctxt "speaker"
+msgid "missing"
+msgstr "absente"
+
+msgctxt "speaker"
+msgid "unknown"
+msgstr "inconnu"
+
+msgid "The speaker is on."
+msgstr "L'enceinte est allumée."
+
+msgid "The speaker is off."
+msgstr "L'enceinte est éteinte."
+
+msgid "Phone paired: %(name)s."
+msgstr "Téléphone appairé : %(name)s."
+
+msgid "No phone paired: try again with the phone in hand."
+msgstr "Aucun téléphone ne s'est appairé : recommencez avec le téléphone en main."
+
+msgid "The speaker could not be turned on (or off). Restart the rabbit (System page), then try again."
+msgstr "L'enceinte n'a pas pu être allumée (ou éteinte). Redémarrez le lapin (page Système), puis réessayez."
+
+msgid "Turn off"
+msgstr "Éteindre"
+
+msgid "Try to turn it on again."
+msgstr "Essayez de la rallumer."
+
+msgid "The Bluetooth of the rabbit does not answer for now: this row tries again by itself. If it lasts more than two minutes, restart the rabbit (System page)."
+msgstr "Le Bluetooth du lapin ne répond pas pour l'instant : cette ligne réessaie toute seule. Si cela dure plus de deux minutes, redémarrez le lapin (page Système)."
+
+msgid "Pairing open for %(minutes)s minutes: on the phone, open the Bluetooth settings and choose “%(name)s”. The bottom LED of the rabbit is blue meanwhile; a sound says when it is done."
+msgstr "Appairage ouvert pendant %(minutes)s minutes : sur le téléphone, ouvrez les réglages Bluetooth et choisissez « %(name)s ». La LED du bas du lapin est bleue pendant ce temps ; un son dit que c'est fait."
+
+msgid "Name of the rabbit in the Bluetooth settings of the phones: “%(name)s”."
+msgstr "Nom du lapin dans les réglages Bluetooth des téléphones : « %(name)s »."
+
+msgid "Keep the phone in hand: the rabbit is visible for %(minutes)s minutes and keeps the first phone that pairs."
+msgstr "Gardez le téléphone en main : le lapin est visible pendant %(minutes)s minutes et garde le premier téléphone qui s'appaire."
+
+msgid "Pair a phone"
+msgstr "Appairer un téléphone"
+
+msgid "Four phones are paired, the most the rabbit keeps: forget one to pair another."
+msgstr "Quatre téléphones sont appairés, le plus que le lapin garde : oubliez-en un pour en appairer un autre."
+
+msgid "Paired phones"
+msgstr "Téléphones appairés"
+
+msgid "connected"
+msgstr "connecté"
+
+msgid "Forget this phone?"
+msgstr "Oublier ce téléphone ?"
+
+msgid "To play through the rabbit again, it will have to be paired again."
+msgstr "Pour jouer à nouveau par le lapin, il faudra l'appairer à nouveau."
+
+msgid "No phone paired yet."
+msgstr "Aucun téléphone appairé pour l'instant."
+
+msgid "Off, the speaker no longer receives the phones, also after a restart. The paired phones stay in the list."
+msgstr "Éteinte, l'enceinte ne reçoit plus les téléphones, même après un redémarrage. Les téléphones appairés restent dans la liste."
+
+msgid "The Bluetooth of the rabbit did not answer. Try again in a moment."
+msgstr "Le Bluetooth du lapin n'a pas répondu. Réessayez dans un instant."
+
+# Warren row, alerts and remote help (1.15, templates/nabwarrend/settings.html).
+msgid "Turn on “Receives the alerts” on the line of a person to have the rabbit write to her when something goes wrong (the alerts are chosen below)."
+msgstr "Allumez « Reçoit les alertes » sur la ligne d'une personne pour que le lapin lui écrive quand quelque chose ne va pas (les alertes se choisissent plus bas)."
+
+msgid "Receives the alerts"
+msgstr "Reçoit les alertes"
+
+msgid "%(name)s receives the alerts"
+msgstr "%(name)s reçoit les alertes"
+
+msgid "Alerts to send"
+msgstr "Alertes à envoyer"
+
+msgid "Written in a private message to the people who receive the alerts, once per event."
+msgstr "Écrites en message privé aux personnes qui reçoivent les alertes, une fois par événement."
+
+msgid "When a new version of nabz comes out"
+msgstr "Quand une nouvelle version de nabz sort"
+
+msgid "When a service of the rabbit keeps stopping"
+msgstr "Quand un service du lapin s'arrête sans cesse"
+
+msgid "When the air of the room is too dry or too humid (Room row)"
+msgstr "Quand l'air de la pièce est trop sec ou trop humide (ligne Pièce)"
+
+msgid "Remote help"
+msgstr "Aide à distance"
+
+msgid "For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour) and restart one of its services (/relancer), by private message. Nothing else: neither files nor settings."
+msgstr "Pour un proche qui aide de loin. Allumée, les personnes qui peuvent redémarrer le lapin peuvent aussi lancer sa mise à jour (/mettreajour) et relancer un de ses services (/relancer), par message privé. Rien d'autre : ni fichiers ni réglages."
+
+msgid "Allow the remote help"
+msgstr "Permettre l'aide à distance"
+
+msgid "Last remote help"
+msgstr "Dernières aides à distance"
+
+msgid "%(when)s: %(what)s (%(person)s)"
+msgstr "%(when)s : %(what)s (%(person)s)"
+
+msgid "Upgrade started"
+msgstr "Mise à jour lancée"
+
+msgid "%(service)s restarted"
+msgstr "%(service)s relancé"
+
+msgid "Lights, ears and sounds restarted"
+msgstr "Lumières, oreilles et sons relancés"
+
+msgid "Web interface restarted"
+msgstr "Interface web relancée"
+
+msgid "Bluetooth restarted"
+msgstr "Bluetooth relancé"
+
+msgid "Services restarted"
+msgstr "Services relancés"
+
+msgid "Turn on the Warren row to receive the alerts and allow the remote help."
+msgstr "Allumez la ligne Garenne pour recevoir les alertes et permettre l'aide à distance."
+
+# Ligne Automatisations (nouveau en 1.15) : n8n, Node-RED, Home Assistant sans MQTT, Make…
+msgid "Automations"
+msgstr "Automatisations"
+
+msgid "Link the rabbit to an automation"
+msgstr "Relier le lapin à une automatisation"
+
+msgid "Driven by an automation"
+msgstr "Pilotée par une automatisation"
+
+msgid "No automation yet"
+msgstr "Pas encore d'automatisation"
+
+msgid "The rabbit works with an automation tool (n8n, Node-RED, Home Assistant, Make…): it tells it what happens (button, NFC tags, gestures, a return home, the alerts of the room, falling asleep and waking up), and the automation can drive it (sleep, ears, weather, say a text…)."
+msgstr "Le lapin travaille avec un outil d'automatisation (n8n, Node-RED, Home Assistant, Make…) : il lui dit ce qui se passe (bouton, tags NFC, gestes, un retour à la maison, les alertes de la pièce, l'endormissement et le réveil), et l'automatisation peut le piloter (dormir, oreilles, météo, dire un texte…)."
+
+msgid "Step by step: <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/automatisations.md' rel='noopener noreferrer'>the guide of the automations<span class='visually-hidden'> (opens in a new tab)</span></a>."
+msgstr "Pas à pas : <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/automatisations.md' rel='noopener noreferrer'>le guide des automatisations<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
+
+msgid "Copy it now into the automation: the rabbit will never show it again."
+msgstr "Copiez-le maintenant dans l'automatisation : le lapin ne le montrera plus jamais."
+
+msgid "Copy them now into the automation: the rabbit will never show them again."
+msgstr "Copiez-les maintenant dans l'automatisation : le lapin ne les montrera plus jamais."
+
+msgid "Secret (proves that the sends come from the rabbit)"
+msgstr "Secret (prouve que les envois viennent du lapin)"
+
+msgid "Secret copied."
+msgstr "Secret copié."
+
+msgid "Could not copy: select the secret and copy it by hand."
+msgstr "Copie impossible : sélectionnez le secret et copiez-le à la main."
+
+msgid "Token copied."
+msgstr "Jeton copié."
+
+msgid "Could not copy: select the token and copy it by hand."
+msgstr "Copie impossible : sélectionnez le jeton et copiez-le à la main."
+
+msgid "Without https, the events go in clear text: fine on the local network, not to a server on the Internet."
+msgstr "Sans https, les événements passent en clair : bien sur le réseau local, pas vers un serveur d'Internet."
+
+msgid "From the rabbit to the automation"
+msgstr "Du lapin vers l'automatisation"
+
+msgid "Address where the rabbit sends its events (webhook)"
+msgstr "Adresse où le lapin envoie ses événements (webhook)"
+
+msgid "In n8n: the node Webhook, method POST, its “Production URL”. Empty: the rabbit sends nothing."
+msgstr "Dans n8n : le nœud Webhook, méthode POST, son « Production URL ». Vide : le lapin n'envoie rien."
+
+msgid "Each event is signed with this secret, so that the automation knows it comes from the rabbit. A new secret replaces the old one at once: copy it into the automation again."
+msgstr "Chaque événement est signé avec ce secret : l'automatisation sait ainsi qu'il vient du lapin. Un nouveau secret remplace l'ancien aussitôt : recopiez-le dans l'automatisation."
+
+msgid "Made by the rabbit when you save an address, and shown once."
+msgstr "Fait par le lapin quand vous enregistrez une adresse, et montré une seule fois."
+
+msgid "New secret"
+msgstr "Nouveau secret"
+
+msgid "From the automation to the rabbit"
+msgstr "De l'automatisation vers le lapin"
+
+msgid "Let the automation drive the rabbit"
+msgstr "Laisser l'automatisation piloter le lapin"
+
+msgid "Off: the address of the rabbit refuses every command."
+msgstr "Éteint : l'adresse du lapin refuse toutes les commandes."
+
+msgid "The automation sends its commands there with the token (see the guide), from the home network only."
+msgstr "L'automatisation y envoie ses commandes avec le jeton (voir le guide), depuis le réseau de la maison seulement."
+
+msgid "Address copied."
+msgstr "Adresse copiée."
+
+msgid "Could not copy: select the address and copy it by hand."
+msgstr "Copie impossible : sélectionnez l'adresse et copiez-la à la main."
+
+msgid "The automation gives it with each command. A new token replaces the old one at once: the old one no longer works."
+msgstr "L'automatisation le donne avec chaque commande. Un nouveau jeton remplace l'ancien aussitôt : l'ancien ne marche plus."
+
+msgid "Made by the rabbit when you let the automation drive it, and shown once."
+msgstr "Fait par le lapin quand vous laissez l'automatisation le piloter, et montré une seule fois."
+
+msgid "New token"
+msgstr "Nouveau jeton"
+
+msgid "Allow the reboot by the automation"
+msgstr "Autoriser le redémarrage par l'automatisation"
+
+msgid "This address is not valid: paste the full address given by the automation, which starts with http:// or https:// (not the address of the rabbit itself)."
+msgstr "Cette adresse n'est pas valable : collez l'adresse complète donnée par l'automatisation, qui commence par http:// ou https:// (pas l'adresse du lapin lui-même)."

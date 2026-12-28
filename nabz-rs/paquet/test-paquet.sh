@@ -219,6 +219,10 @@ verifie "contenu bin/nabz-wifi && contenu systemd/nabz-wifi.service && contenu s
 verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-wifi/bascule.sh | grep -q '^-rwxr-xr-x'" "bascule.sh exécutable dans l archive"
 verifie "contenu bin/nabz-bt && contenu systemd/nabz-bt.socket && contenu systemd/nabz-bt.service && contenu share/nabz-bt/99-nabz-serial1.rules && tar -tzvf $archive nabz-0.2.0/share/nabz-bt/activer-bluetooth.sh | grep -q '^-rwxr-xr-x'" \
   "nabz-bt dans l archive : binaire, unités, activer-bluetooth.sh (exécutable) et sa règle udev"
+verifie "contenu systemd/nabz-enceinte-bluetoothd.service && contenu systemd/nabz-enceinte-bluealsa.service && contenu systemd/nabz-enceinte-allumer.service && contenu share/nabz-bt/enceinte.conf && contenu share/nabz-bt/nabz-enceinte-dbus.conf && tar -tzvf $archive nabz-0.2.0/share/nabz-bt/enceinte.sh | grep -q '^-rwxr-xr-x'" \
+  "enceinte Bluetooth dans l archive : unités, enceinte.sh (exécutable), configuration, politique D-Bus"
+verifie "! tar -tzf $archive | grep -q essai-enceinte" \
+  "le script d essai de l enceinte Bluetooth n est pas dans l archive (docs/dev/essai-enceinte-bluetooth.md)"
 verifie "contenu applis/sudoku/manifeste.json && contenu systemd/nabz-appli-sudoku.socket && contenu systemd/nabz-appli-sudoku.service && contenu sbin/nabweb-appli" \
   "Sudoku dans l archive : manifeste, unités, outil sudo"
 verifie "tar -tzvf $archive nabz-0.2.0/applis/sudoku/nabz-sudoku | grep -q '^-rwxr-xr-x'" "programme du Sudoku exécutable dans l archive"
@@ -619,6 +623,8 @@ verifie "grep -qx migrate \$RACINE/appels" "nabweb-rs migrate lancé"
 verifie "grep -q \"systemctl enable nabz-upgrade-reprise.service\" \$RACINE/appels" "unité de reprise activée"
 verifie "grep -q \"systemctl enable nabzctl-reprise.service\" \$RACINE/appels && [ -f \$RACINE/etc/systemd/system/nabzctl-reprise.service ]" \
   "unité de reprise des restaurations de nabzctl posée et activée"
+verifie "grep -q \"systemctl enable nabz-aide-distance.path\" \$RACINE/appels && [ -f \$RACINE/etc/systemd/system/nabz-aide-distance.service ] && [ -x \$RACINE/opt/nabz/bin/nabz-aide-distance ]" \
+  "aide à distance : unités posées, chemin activé, script exécutable"
 verifie "[ \"\$(stat -c %a \$RACINE/run/nabz-upgrade.lock)\" = 600 ]" "verrou des mises à jour à root seul (0600)"
 verifie "[ -x \$RACINE/opt/nabz/applis/sudoku/nabz-sudoku ] && [ -f \$RACINE/opt/nabz/applis/sudoku/manifeste.json ] && [ -f \$RACINE/etc/systemd/system/nabz-appli-sudoku.socket ] && [ -x \$RACINE/usr/local/sbin/nabweb-appli ]" \
   "Sudoku installé : dossier, programme, unités, outil sudo"
@@ -963,7 +969,7 @@ verifie "grep -E \"systemctl (restart|reload|stop) \" \$RACINE/appels | tail -n 
   "nabz-wifi redémarré en dernier, après nginx"
 verifie "[ \$(grep -c \"is-active --quiet nabz-wifi.service\" \$RACINE/appels) -eq 3 ] && grep -q \"show -p NRestarts --value nabz-wifi.service\" \$RACINE/appels" \
   "nabz-wifi compté dans le contrôle (trois mesures, NRestarts)"
-verifie "! grep -E \"enable|disable|comitup\" \$RACINE/appels | grep -v -e \"is-enabled\" -e \"enable nabz-upgrade-reprise.service\" -e \"enable nabzctl-reprise.service\"" \
+verifie "! grep -E \"enable|disable|comitup\" \$RACINE/appels | grep -v -e \"is-enabled\" -e \"enable nabz-upgrade-reprise.service\" -e \"enable nabzctl-reprise.service\" -e \"nabz-aide-distance.path\"" \
   "nabz-wifi activé : ni activation, ni désactivation, comitup pas touché"
 lapin_wifi
 touch "$RACINE/en-panne"
@@ -973,11 +979,26 @@ verifie "revenu && grep -qx ancien-wifi \$RACINE/opt/nabz/bin/nabz-wifi && grep 
 verifie "[ \$(grep -c \"restart nabz-wifi.service\" \$RACINE/appels) -eq 2 ]" "retour : nabz-wifi redémarré (nouvelle version, puis ancienne)"
 lapin
 touch "$RACINE/en-panne"
+# La politique D-Bus que enceinte.sh pose hors du paquet (enceinte allumée en 1.15).
+mkdir -p "$RACINE/etc/dbus-1/system.d" && echo politique > "$RACINE/etc/dbus-1/system.d/nabz-enceinte.conf"
 refuse "$up installer" "comitup en place, services en panne : échec"
 verifie "revenu && [ ! -e \$RACINE/etc/nabz-wifi.conf ] && [ ! -e \$RACINE/etc/systemd/system/nabz-wifi.service ] && [ ! -e \$RACINE/opt/nabz/bin/nabz-wifi ] && ! grep -q \"restart nabz-wifi\" \$RACINE/appels" \
   "retour sous comitup : fichiers de nabz-wifi retirés, configuration posée retirée, rien redémarré"
 verifie "[ ! -e \$RACINE/opt/nabz/bin/nabz-bt ] && [ ! -e \$RACINE/etc/systemd/system/nabz-bt.socket ] && [ ! -e \$RACINE/opt/nabz/share/nabz-bt ] && grep -qx \"systemctl stop nabz-bt.socket nabz-bt.service\" \$RACINE/appels && ! grep -q \"start nabz-bt\" \$RACINE/appels" \
   "retour à une version sans nabz-bt : socket et service arrêtés, fichiers retirés, rien relancé"
+verifie "grep -qx \"systemctl stop nabz-enceinte-bluetoothd.service\" \$RACINE/appels && ! grep -q \"start --no-block nabz-enceinte\" \$RACINE/appels" \
+  "retour à une version sans enceinte Bluetooth : son bluetoothd arrêté, rien relancé"
+verifie "grep -qx \"systemctl disable nabz-enceinte-bluetoothd.service\" \$RACINE/appels && [ ! -e \$RACINE/etc/dbus-1/system.d/nabz-enceinte.conf ]" \
+  "retour à une version sans enceinte Bluetooth : son activation et sa politique D-Bus retirées"
+verifie "[ \"\$(grep aide-distance \$RACINE/appels | tail -n 2)\" = \"\$(printf 'systemctl disable --now nabz-aide-distance.path\\nsystemctl stop nabz-aide-distance.service')\" ] && [ ! -e \$RACINE/etc/systemd/system/nabz-aide-distance.path ]" \
+  "retour à une version sans aide à distance : désarmée (disable --now), pas réarmée"
+# Retour à une 1.15 (son aide à distance) : réarmée.
+lapin
+echo ancienne-aide > "$RACINE/etc/systemd/system/nabz-aide-distance.path"
+touch "$RACINE/en-panne"
+refuse "$up installer" "aide à distance en place, services en panne : échec"
+verifie "revenu && grep -qx ancienne-aide \$RACINE/etc/systemd/system/nabz-aide-distance.path && [ \"\$(grep aide-distance \$RACINE/appels | tail -n 2)\" = \"\$(printf 'systemctl enable nabz-aide-distance.path\\nsystemctl start --no-block nabz-aide-distance.path')\" ]" \
+  "retour à une version avec l'aide à distance : réarmée"
 # Retour à une version qui a nabz-bt, sa socket activée (activer-bluetooth.sh) : relancée.
 lapin
 echo ancien-bt > "$RACINE/opt/nabz/bin/nabz-bt"
@@ -1236,7 +1257,7 @@ verifie "journal | grep -q \"NabBlockly : /opt/pynab encore écrit dans .*/nabbl
   "NabBlockly : /opt/pynab écrit dans la release ou dans son unité, signalé au journal"
 verifie "journal | grep -e \"arrêtés pendant\" -e \"déménagé :\" | head -n 1 | grep -qx \"arrêtés pendant le déménagement : nabz.service nabweb.socket nabweb.service nabblockly.service\"" \
   "nabz, nabweb (socket et service) et NabBlockly arrêtés avant le premier déménagement"
-verifie "relances && ! grep -q \"start --no-block nabz\" \$RACINE/appels" \
+verifie "relances && ! grep \"start --no-block nabz\" \$RACINE/appels | grep -qv nabz-aide-distance.path" \
   "socket de nabweb relancée, NabBlockly confié à une relance différée ; nabz laissé à l étape 6"
 verifie "nabblockly_demarre /opt/nabz/donnees/nabblockly" \
   "NabBlockly relancé après la mise à jour, depuis son nouveau dossier (unité surchargée chargée)"
@@ -1794,6 +1815,88 @@ lapin_bt
 printf '#!/bin/sh\necho "hold ok installed"\n' > "$t/bt/outils/dpkg-query"
 verifie "activer && ! grep -q apt-get \$B/appels" "activer-bluetooth.sh : paquets bloqués (hold) vus comme installés"
 printf '#!/bin/sh\n[ -e "$NABZ_ESSAI_RACINE/paquets-installes" ] && echo "install ok installed"\n' > "$t/bt/outils/dpkg-query"
+
+# enceinte.sh à blanc (NABZ_ESSAI_RACINE) : refus sans le Bluetooth de nabz préparé ou sans puce,
+# rien d'installé ; refus d'un système sans bluez-alsa-utils, rien de masqué ; sinon les unités de
+# BlueALSA masquées avant l'installation, puis l'enceinte activée et démarrée, « fini » en dernière
+# ligne du journal ; rallumée, rien d'installé à nouveau, mais les unités de BlueALSA arrêtées et
+# masquées si elles ne le sont pas (paquet installé à la main) ; apt en panne : « échec
+# installation » ; un échec imprévu (systemctl mask) : « échec demarrage » ; preparer pose la
+# politique D-Bus (une fois) et fait relire le bus.
+rm -rf "$t/enc" && mkdir -p "$t/enc/outils" "$t/enc/share"
+cp "$t/bt/outils/apt-get" "$t/bt/outils/dpkg-query" "$t/enc/outils/"
+cp /depot/nabz-rs/nabz-bt/enceinte.sh /depot/nabz-rs/nabz-bt/nabz-enceinte-dbus.conf "$t/enc/share/"
+E=$t/enc/racine
+cat > "$t/enc/outils/systemctl" <<'FIN'
+#!/bin/sh
+echo "systemctl $*" >> "$NABZ_ESSAI_RACINE/appels"
+case $* in
+  "is-enabled nabz-bt.socket") [ -e "$NABZ_ESSAI_RACINE/socket-activee" ] ;;
+  mask*) [ ! -e "$NABZ_ESSAI_RACINE/mask-en-panne" ] ;;
+esac
+FIN
+cat > "$t/enc/outils/apt-cache" <<'FIN'
+#!/bin/sh
+[ -e "$NABZ_ESSAI_RACINE/sans-bluealsa" ] && echo "  Candidate: (none)" && exit 0
+echo "  Candidate: 4.3.1-3"
+FIN
+printf '#!/bin/sh\necho "busctl $*" >> "$NABZ_ESSAI_RACINE/appels"\n' > "$t/enc/outils/busctl"
+chmod 755 "$t/enc/outils"/*
+lapin_enceinte() {
+  rm -rf "$E"
+  mkdir -p "$E/etc/systemd/system" "$E/sys/class/bluetooth/hci0"
+  ln -s /dev/null "$E/etc/systemd/system/bluetooth.service"
+  touch "$E/socket-activee"
+}
+enceinte() {
+  NABZ_ESSAI_RACINE=$E NABZ_ESSAI_PATH=$t/enc/outils sh "$t/enc/share/enceinte.sh" "$@" > "$t/enc/sortie" 2>&1
+}
+code_enceinte() { tail -n 1 "$E/var/lib/nabz/enceinte.log"; }
+lapin_enceinte
+verifie "enceinte allumer && [ \"\$(code_enceinte)\" = fini ] && [ \$(stat -c %a \$E/var/lib/nabz/enceinte.log) = 644 ]" \
+  "enceinte.sh allumer : réussi, « fini » en dernière ligne du journal (lisible par l'interface)"
+verifie "grep -E 'mask|apt-get|enable --now' \$E/appels | tr '\\n' ' ' | grep -q '^apt-get update -q -o DPkg::Lock::Timeout=300 systemctl mask bluealsa.service systemctl mask bluealsa-aplay.service apt-get install .*bluez-alsa-utils systemctl enable --now nabz-enceinte-bluetoothd.service'" \
+  "enceinte.sh allumer : unités de BlueALSA masquées avant l'installation, puis l'enceinte activée et démarrée"
+: > "$E/appels"
+verifie "enceinte allumer && ! grep -q apt-get \$E/appels && grep -qx 'systemctl enable --now nabz-enceinte-bluetoothd.service' \$E/appels" \
+  "enceinte.sh allumer : rallumée, rien d'installé à nouveau"
+verifie "grep -qx 'systemctl stop bluealsa.service' \$E/appels && grep -qx 'systemctl mask bluealsa-aplay.service' \$E/appels" \
+  "enceinte.sh allumer : paquet déjà installé, ses unités pas masquées : arrêtées et masquées"
+ln -s /dev/null "$E/etc/systemd/system/bluealsa.service"
+ln -s /dev/null "$E/etc/systemd/system/bluealsa-aplay.service"
+: > "$E/appels"
+verifie "enceinte allumer && ! grep -qE 'stop bluealsa|mask' \$E/appels" \
+  "enceinte.sh allumer : unités de BlueALSA déjà masquées, rien de refait"
+lapin_enceinte
+touch "$E/mask-en-panne"
+refuse "enceinte allumer" "enceinte.sh allumer : systemctl mask en échec : refus"
+verifie "[ \"\$(code_enceinte)\" = 'échec demarrage' ] && ! grep -q 'enable --now' \$E/appels" \
+  "enceinte.sh allumer : échec imprévu noté « échec demarrage » (la page le dit)"
+lapin_enceinte
+rm "$E/socket-activee"
+refuse "enceinte allumer" "enceinte.sh allumer : Bluetooth de nabz pas préparé : refus"
+verifie "[ \"\$(code_enceinte)\" = 'échec bluetooth' ] && ! grep -qE 'apt-get|enable --now' \$E/appels" \
+  "enceinte.sh allumer : « échec bluetooth », rien d'installé ni d'activé"
+lapin_enceinte
+rmdir "$E/sys/class/bluetooth/hci0"
+refuse "enceinte allumer" "enceinte.sh allumer : pas de puce : refus"
+verifie "[ \"\$(code_enceinte)\" = 'échec puce' ]" "enceinte.sh allumer : « échec puce »"
+lapin_enceinte
+touch "$E/sans-bluealsa"
+refuse "enceinte allumer" "enceinte.sh allumer : système sans bluez-alsa-utils : refus"
+verifie "[ \"\$(code_enceinte)\" = 'échec systeme' ] && ! grep -qE 'mask|apt-get install|enable --now' \$E/appels" \
+  "enceinte.sh allumer : « échec systeme », rien de masqué, installé ni activé"
+lapin_enceinte
+touch "$E/apt-en-panne"
+refuse "enceinte allumer" "enceinte.sh allumer : apt en panne : refus"
+verifie "[ \"\$(code_enceinte)\" = 'échec installation' ] && ! grep -q 'enable --now' \$E/appels" \
+  "enceinte.sh allumer : « échec installation », rien d'activé"
+lapin_enceinte
+verifie "enceinte preparer && cmp -s \$E/etc/dbus-1/system.d/nabz-enceinte.conf /depot/nabz-rs/nabz-bt/nabz-enceinte-dbus.conf && [ \$(stat -c %a \$E/etc/dbus-1/system.d/nabz-enceinte.conf) = 644 ] && grep -q ReloadConfig \$E/appels" \
+  "enceinte.sh preparer : politique D-Bus posée (0644), bus relu"
+: > "$E/appels"
+verifie "enceinte preparer && ! grep -q busctl \$E/appels" "enceinte.sh preparer : politique déjà là, rien de refait"
+refuse "enceinte eteindre" "enceinte.sh : commande inconnue refusée"
 
 # nabz-pilotes à blanc (NABZ_ESSAI_RACINE, faux make, dpkg-query et git dans NABZ_ESSAI_PATH) :
 # crochet des en-têtes qui compile chaque pilote de pilotes.txt présent dans /opt et pose la
@@ -2650,5 +2753,44 @@ git -C "$d" rm -q donnees/nabd/choreographies/b.chor
 touch "$d/donnees/nabd/machine-10.$((19 + 1)).30.40"
 deposer
 refuse "sh $d/outils/export-public.sh $t/public3 >/dev/null 2>sortie" "export : nom de fichier avec motif refusé"
+
+# L'aide à distance (nabz-aide-distance) : un mot de sa liste fermée, rien d'autre ; la demande
+# toujours effacée, sortie d'abord du dossier de nabz (/run/nabz) vers /run, à root.
+aide=$t/aide
+demande=$aide/run/nabz/aide-distance
+lue=$aide/run/nabz-aide-distance.lue
+mkdir -p "${demande%/*}"
+aide_distance() { RACINE=$aide SYSTEMCTL=echo ATTENTE=0 timeout 5 sh "$P/nabz-aide-distance" > "$aide/appel" 2>&1; }
+echo upgrade > "$demande"
+verifie "aide_distance && grep -qx 'start --no-block nabweb-upgrade.service' $aide/appel && [ ! -e $demande ] && [ ! -e $lue ]" \
+  "aide à distance : la mise à jour de la page Système, la demande effacée"
+echo nabd-rs > "$demande"
+verifie "aide_distance && grep -qx 'try-restart --no-block nabd-rs.service' $aide/appel" \
+  "aide à distance : un service relancé (try-restart)"
+for mot in 'nabz; reboot' '../etc' 'NABZ' 'upgrade upgrade' ''; do
+  printf '%s\n' "$mot" > "$demande"
+  verifie "aide_distance && ! grep -q -e start -e restart $aide/appel && [ ! -e $demande ]" \
+    "aide à distance : « $mot » ignoré, effacé"
+done
+printf 'nabz\nupgrade\n' > "$demande"
+verifie "aide_distance && grep -qx 'try-restart --no-block nabz.service' $aide/appel && ! grep -q upgrade $aide/appel" \
+  "aide à distance : deux lignes, la première seule"
+printf 'nabz\r\n' > "$demande"
+verifie "aide_distance && ! grep -q restart $aide/appel" "aide à distance : fin de ligne CRLF, rien lancé"
+echo nabz > "$aide/cible" && ln -s "$aide/cible" "$demande"
+verifie "aide_distance && ! grep -q restart $aide/appel && [ ! -e $demande ] && [ ! -e $lue ] && [ ! -L $lue ] && grep -qx nabz $aide/cible" \
+  "aide à distance : un lien sorti du dossier de nabz et effacé, sa cible ni lue ni touchée"
+mkfifo "$demande"
+verifie "aide_distance && ! grep -q restart $aide/appel && [ ! -e $demande ] && [ ! -e $lue ]" \
+  "aide à distance : une FIFO ne bloque pas, effacée"
+mkdir "$demande" && echo nabz > "$demande/dedans"
+verifie "aide_distance && ! grep -q restart $aide/appel && [ ! -e $demande ] && [ ! -e $lue ]" \
+  "aide à distance : un dossier effacé (l'aide à distance ne reste pas bloquée)"
+echo nabz > "$demande" && touch -d '-10 minutes' "$demande"
+verifie "aide_distance && ! grep -q restart $aide/appel && [ ! -e $demande ]" \
+  "aide à distance : une demande de plus de deux minutes ignorée"
+verifie "aide_distance && [ ! -s $aide/appel ]" "aide à distance : rien à faire sans demande"
+verifie "grep -qx 'TimeoutStartSec=30s' $P/nabz-aide-distance.service && grep -qx 'NoNewPrivileges=yes' $P/nabz-aide-distance.service" \
+  "aide à distance : un délai maximal, sans privilège nouveau"
 
 echo "$reussis vérifications réussies"

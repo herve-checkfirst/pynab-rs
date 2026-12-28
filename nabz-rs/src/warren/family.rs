@@ -58,6 +58,10 @@ pub enum Effect {
     Ears { left: u8, right: u8, sound: bool },
     /// A pink wink of the lights.
     Wink,
+    /// « Je pense à toi » from a member: a soft animation, a sound.
+    Thinking,
+    /// A choreography sent by a member (checked), to play.
+    Dance(nabchor::Choreography),
     /// The wedding: melody, pink lights, ears in phase.
     Ceremony,
     /// Someone left the family (or this rabbit did).
@@ -119,6 +123,9 @@ pub struct Family {
     last_state: u64,
     /// The request of the side that accepts is sent again this often (s).
     join_every: u64,
+    /// When the last gift of each member was played (s): one each
+    /// [`protocol::GIFT_EVERY_SECS`].
+    gifts: BTreeMap<PublicKey, u64>,
 }
 
 fn ms(now: u64) -> u64 {
@@ -152,6 +159,7 @@ impl Family {
             started: now,
             last_state,
             join_every: JOIN_EVERY_SECS,
+            gifts: BTreeMap::new(),
         };
         if !family.members.is_present(&me) {
             family.set_own(true, ms(now));
@@ -278,16 +286,15 @@ impl Family {
             .ok()
     }
 
-    /// A signal to the other members.
-    fn signal(&self, signal: Signal, now: u64, output: &mut Output) {
-        let others = self.others();
-        if others.is_empty() {
+    /// A signal to `recipients` (members of the family).
+    fn signal(&self, signal: &Signal, recipients: &[PublicKey], now: u64, output: &mut Output) {
+        if recipients.is_empty() {
             return;
         }
-        let Ok(clear) = protocol::to_json(signal) else {
+        let Some(clear) = signal.clear() else {
             return;
         };
-        let Ok((content, tags)) = protocol::seal(&self.keys, &others, &clear) else {
+        let Ok((content, tags)) = protocol::seal(&self.keys, recipients, &clear) else {
             return;
         };
         output
@@ -374,7 +381,21 @@ impl Family {
     /// The head was pressed.
     pub fn pressed(&mut self, now_ms: u64) -> Output {
         let mut output = Output::default();
-        self.signal(Signal::Wink, now_ms / 1000, &mut output);
+        self.signal(&Signal::Wink, &self.others(), now_ms / 1000, &mut output);
+        output
+    }
+
+    /// A gift asked by a person allowed in the row (`crate::people`): to
+    /// the member `to`, or to every other member (None). Nothing for a key
+    /// that is not in the family, nor for a signal too long
+    /// ([`Signal::clear`]).
+    pub fn give(&mut self, signal: &Signal, to: Option<PublicKey>, now: u64) -> Output {
+        let mut output = Output::default();
+        let mut recipients = self.others();
+        if let Some(to) = to {
+            recipients.retain(|member| *member == to);
+        }
+        self.signal(signal, &recipients, now, &mut output);
         output
     }
 
@@ -496,7 +517,7 @@ impl Family {
             return output;
         }
         let result = match kind {
-            KIND_SIGNAL => self.on_signal(event, &mut output),
+            KIND_SIGNAL => self.on_signal(event, now, &mut output),
             KIND_STATE => self.on_state(event, now, &mut output),
             KIND_PAIRING => self.on_pairing(event, now, &mut output),
             _ => Err(Refusal::Unreadable),
@@ -590,11 +611,33 @@ impl Family {
         output.effects.push(Effect::Ears { left, right, sound });
     }
 
-    fn on_signal(&mut self, event: &Event, output: &mut Output) -> Result<(), Refusal> {
+    /// A signal of a member: a wink, or a gift (one a minute of each
+    /// member, a dance of one minute at most).
+    fn on_signal(&mut self, event: &Event, now: u64, output: &mut Output) -> Result<(), Refusal> {
         let clear = protocol::open(&self.keys, event).ok_or(Refusal::Unreadable)?;
-        match protocol::from_json::<Signal>(&clear).ok_or(Refusal::Unreadable)? {
-            Signal::Wink => output.effects.push(Effect::Wink),
+        let signal = protocol::from_json::<Signal>(&clear).ok_or(Refusal::Unreadable)?;
+        if signal.too_long() {
+            return Err(Refusal::Unreadable);
         }
+        let effect = match signal {
+            Signal::Wink => Effect::Wink,
+            Signal::Thinking => Effect::Thinking,
+            Signal::Dance { choreography } => {
+                choreography.check().map_err(|_| Refusal::Unreadable)?;
+                Effect::Dance(choreography)
+            }
+        };
+        if !matches!(effect, Effect::Wink) {
+            // A clock gone back does not hold the next gift.
+            let last = self.gifts.get(&event.pubkey).copied();
+            if last.is_some_and(|last| {
+                (last..last.saturating_add(protocol::GIFT_EVERY_SECS)).contains(&now)
+            }) {
+                return Err(Refusal::Flood);
+            }
+            self.gifts.insert(event.pubkey, now);
+        }
+        output.effects.push(effect);
         Ok(())
     }
 
@@ -979,6 +1022,167 @@ mod tests {
         assert_eq!(
             carol.tick(NOW + CODE_SECS).pairing_end,
             Some(PairingEnd::Expired)
+        );
+        Ok(())
+    }
+
+    /// A small choreography: the nose pink, then off.
+    fn little_dance() -> nabchor::Choreography {
+        serde_json::from_value(serde_json::json!({
+            "tempo_ms": 100,
+            "steps": [{"ticks": 5, "leds": {"nose": "#ff4fa3"}}, {"ticks": 5, "leds": {"nose": "off"}}]
+        }))
+        .unwrap_or_else(|_| unreachable!())
+    }
+
+    /// The p tags of `event`.
+    fn recipients(event: &Event) -> Vec<PublicKey> {
+        event.tags.public_keys().collect()
+    }
+
+    /// « Je pense à toi » to one member reaches her alone (her key only in
+    /// the event); to the family, every other member; to a key out of the
+    /// family, nothing is published.
+    #[test]
+    fn gift_to_one_member_or_to_all() -> anyhow::Result<()> {
+        let (mut anis, mut bao, mut carol) = (rabbit("Anis"), rabbit("Bao"), rabbit("Carol"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let answer = marry(&mut bao, &mut carol, "pomme-lune-violon-tambour", NOW + 60)?;
+        deliver(&mut anis, &state(&answer)?, NOW + 60);
+        let to_bao = anis.give(&Signal::Thinking, Some(bao.public_key()), NOW + 61);
+        assert_eq!(to_bao.publish.len(), 1);
+        assert_eq!(recipients(&to_bao.publish[0]), vec![bao.public_key()]);
+        assert_eq!(
+            deliver(&mut bao, &to_bao.publish, NOW + 61).effects,
+            vec![Effect::Thinking]
+        );
+        // Carol has no part of it (a relay that sends it anyway).
+        let got = deliver(&mut carol, &to_bao.publish, NOW + 61);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Unreadable]);
+        let to_all = anis.give(&Signal::Thinking, None, NOW + 62);
+        let mut all = recipients(&to_all.publish[0]);
+        all.sort_unstable();
+        assert_eq!(all, anis.others());
+        let stranger = Keys::generate().public_key();
+        assert!(
+            anis.give(&Signal::Thinking, Some(stranger), NOW + 63)
+                .publish
+                .is_empty()
+        );
+        assert!(
+            rabbit("Seul")
+                .give(&Signal::Thinking, None, NOW)
+                .publish
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    /// A choreography sent is played once, checked first; replayed, too
+    /// old, or too long to send, it is not.
+    #[test]
+    fn choreography_sent_played_once() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let dance = Signal::Dance {
+            choreography: little_dance(),
+        };
+        let sent = anis.give(&dance, Some(bao.public_key()), NOW + 1);
+        assert_eq!(
+            deliver(&mut bao, &sent.publish, NOW + 1).effects,
+            vec![Effect::Dance(little_dance())]
+        );
+        // The same event from a second relay, or replayed: once.
+        let again = deliver(&mut bao, &sent.publish, NOW + 2);
+        assert!(again.effects.is_empty());
+        assert_eq!(again.refused, vec![Refusal::Seen]);
+        // An old gift kept by a relay and given later: refused.
+        let old = anis.give(&dance, Some(bao.public_key()), NOW + 3);
+        let late = deliver(&mut bao, &old.publish, NOW + 3 + WINDOW_PAST_SECS + 5);
+        assert_eq!(late.refused, vec![Refusal::Stale]);
+        // A choreography a member could not have made (a tempo of 5 ms).
+        let mut wrong = little_dance();
+        wrong.tempo_ms = 5;
+        let (content, tags) = protocol::seal(
+            &anis.keys,
+            &[bao.public_key()],
+            &protocol::to_json(Signal::Dance {
+                choreography: wrong,
+            })?,
+        )?;
+        let forged = EventBuilder::new(protocol::kind(KIND_SIGNAL), content)
+            .tags(tags)
+            .custom_created_at(Timestamp::from_secs(NOW + 4))
+            .finalize(&anis.keys)?;
+        let got = deliver(&mut bao, &[forged], NOW + 4);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Unreadable]);
+        // Too long to send: nothing goes.
+        let mut long = little_dance();
+        long.steps = vec![long.steps[0].clone(); nabchor::chor::MAX_STEPS];
+        let long = Signal::Dance { choreography: long };
+        assert!(long.clear().is_none());
+        assert!(anis.give(&long, None, NOW + 5).publish.is_empty());
+        Ok(())
+    }
+
+    /// One gift a minute of each member is played, the wink always; a
+    /// dance of more than a minute, never.
+    #[test]
+    fn gifts_limited_per_member() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let to_bao = Some(bao.public_key());
+        // Three minutes (two steps of 90 ticks of one second): refused,
+        // and it does not count as the gift of the minute.
+        let mut long = little_dance();
+        long.tempo_ms = 1000;
+        long.steps[0].ticks = 90;
+        long.steps[1].ticks = 90;
+        long.check()?;
+        let long = Signal::Dance { choreography: long };
+        assert!(long.clear().is_none());
+        assert!(anis.give(&long, to_bao, NOW + 1).publish.is_empty());
+        // Sent anyway (a rabbit of another program): refused.
+        let (content, tags) =
+            protocol::seal(&anis.keys, &[bao.public_key()], &protocol::to_json(long)?)?;
+        let forged = EventBuilder::new(protocol::kind(KIND_SIGNAL), content)
+            .tags(tags)
+            .custom_created_at(Timestamp::from_secs(NOW + 1))
+            .finalize(&anis.keys)?;
+        let got = deliver(&mut bao, &[forged], NOW + 1);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Unreadable]);
+        let first = anis.give(&Signal::Thinking, to_bao, NOW + 2);
+        assert_eq!(
+            deliver(&mut bao, &first.publish, NOW + 2).effects,
+            vec![Effect::Thinking]
+        );
+        let second = anis.give(&Signal::Thinking, to_bao, NOW + 30);
+        let got = deliver(&mut bao, &second.publish, NOW + 30);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Flood]);
+        let dance = Signal::Dance {
+            choreography: little_dance(),
+        };
+        let got = deliver(
+            &mut bao,
+            &anis.give(&dance, to_bao, NOW + 31).publish,
+            NOW + 31,
+        );
+        assert_eq!(got.refused, vec![Refusal::Flood]);
+        // The wink is free.
+        let wink = anis.pressed(ms(NOW + 32));
+        assert_eq!(
+            deliver(&mut bao, &wink.publish, NOW + 32).effects,
+            vec![Effect::Wink]
+        );
+        // A minute later, a gift again.
+        let later = anis.give(&dance, to_bao, NOW + 62);
+        assert_eq!(
+            deliver(&mut bao, &later.publish, NOW + 62).effects,
+            vec![Effect::Dance(little_dance())]
         );
         Ok(())
     }

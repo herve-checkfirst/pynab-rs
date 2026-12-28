@@ -42,6 +42,14 @@ ReadWritePaths=/opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 ReadWritePaths=-/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
 # Clé du lapin sur Nostr (Garenne et autres services), créée au démarrage de nabz (même « - »).
 ReadWritePaths=-/opt/nabz/donnees/nabwarrend/etat
+# La socket de l'adresse des automatisations (/run/nabz/automatisations.sock, src/automations/api.rs) :
+# nginx (www-data) y passe POST /api/command (nginx-site.conf). Le dossier, à nabz, est refait à
+# chaque démarrage ; ouvert à tous pour que nginx l'atteigne : nabz vérifie l'utilisateur (nginx,
+# root ou lui-même) à chaque connexion, et le jeton à chaque requête.
+# La demande de l'aide à distance (/run/nabz/aide-distance, src/commands/remote.rs) y est écrite
+# aussi : nabz-aide-distance.path la voit, root la sort du dossier avant de la lire.
+RuntimeDirectory=nabz
+RuntimeDirectoryMode=0755
 
 [Install]
 WantedBy=multi-user.target

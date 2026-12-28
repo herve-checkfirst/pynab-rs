@@ -1,0 +1,12 @@
+# L'aide à distance (nouveau en 1.15) : la demande que nabz écrit dans son dossier de /run
+# (RuntimeDirectory=nabz, src/commands/remote.rs) lance
+# nabz-aide-distance.service, en root (voir /opt/nabz/bin/nabz-aide-distance). Posée et activée
+# par installer-paquet.sh.
+[Unit]
+Description=Nabaztag: remote help asked by nabz (Nostr)
+
+[Path]
+PathExists=/run/nabz/aide-distance
+
+[Install]
+WantedBy=paths.target

@@ -343,8 +343,9 @@ async fn run_loop_postgres() -> Result<()> {
         done: tokio::sync::Notify::new(),
     };
     let (_reload_sender, reload) = watch::channel(());
+    let happenings = Happenings::default();
     tokio::select! {
-        result = run_with(&db, &rabbit, reload, fastrand::Rng::with_seed(3)) => {
+        result = run_with(&db, &rabbit, reload, fastrand::Rng::with_seed(3), &happenings) => {
             anyhow::bail!("the service stopped: {result:?}")
         }
         () = rabbit.done.notified() => {}
@@ -462,6 +463,8 @@ impl Rabbit for Returning {
 struct Returns {
     /// The greetings, in the order of the returns.
     sent: Vec<Value>,
+    /// The returns told to the automations.
+    welcomed: usize,
     logs: String,
     /// The files of the folder of the voices, before and after.
     files_before: Vec<String>,
@@ -523,8 +526,10 @@ async fn two_phones_back(database: &str) -> Result<Returns> {
     }
     let files_before = files(rabbit.voices())?;
     let (_reload_sender, reload) = watch::channel(());
+    let happenings = Happenings::default();
+    let mut heard = happenings.subscribe();
     tokio::select! {
-        result = run_with(&db, &rabbit, reload, fastrand::Rng::with_seed(5)) => {
+        result = run_with(&db, &rabbit, reload, fastrand::Rng::with_seed(5), &happenings) => {
             anyhow::bail!("the service stopped: {result:?}")
         }
         () = rabbit.done.notified() => {}
@@ -535,8 +540,14 @@ async fn two_phones_back(database: &str) -> Result<Returns> {
         .map(|sent| sent.clone())
         .unwrap_or_default();
     let logs = String::from_utf8(logs.0.lock().map(|l| l.clone()).unwrap_or_default())?;
+    let mut welcomed = 0;
+    while let Ok(happening) = heard.try_recv() {
+        assert_eq!(happening, Happening::WelcomeHome);
+        welcomed += 1;
+    }
     Ok(Returns {
         sent,
+        welcomed,
         logs,
         files_before,
         files_after: files(rabbit.voices())?,
@@ -576,6 +587,8 @@ async fn two_phones_back_each_their_phrase_postgres() -> Result<()> {
 async fn arrival_asks_nothing_of_the_voice_server_postgres() -> Result<()> {
     let returns = two_phones_back("nabz_presence_no_server").await?;
     assert_eq!(returns.sent.len(), HOUSEHOLD.len());
+    // Each return told to the automations too, nothing more.
+    assert_eq!(returns.welcomed, HOUSEHOLD.len());
     assert_eq!(returns.files_after, returns.files_before);
     for (name, code) in [
         ("mod.rs", include_str!("mod.rs")),

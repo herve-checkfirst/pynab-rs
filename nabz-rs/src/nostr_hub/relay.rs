@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -104,7 +104,8 @@ pub(super) struct Link {
     pub publications: broadcast::Receiver<Publication>,
     pub clients: watch::Receiver<Clients>,
     pub replaceables: watch::Receiver<Vec<Replaceable>>,
-    pub connected: Arc<AtomicUsize>,
+    /// Raised while the relay is connected.
+    pub connected: Arc<AtomicBool>,
     pub keys: watch::Receiver<Option<Keys>>,
 }
 
@@ -154,7 +155,7 @@ impl Link {
         .await
         .context("handshake timeout")?
         .context("WebSocket")?;
-        self.connected.fetch_add(1, Ordering::Relaxed);
+        self.connected.store(true, Ordering::Relaxed);
         let _connected = Connected(Arc::clone(&self.connected));
         // Subscriptions and replaceables at once, then the publications.
         let mut sent = Sent::new();
@@ -420,12 +421,12 @@ async fn sleep_until(deadline: Option<Instant>) {
     }
 }
 
-/// Counts the connection while it lives.
-struct Connected(Arc<AtomicUsize>);
+/// Keeps the flag of the connection raised while it lives.
+struct Connected(Arc<AtomicBool>);
 
 impl Drop for Connected {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
+        self.0.store(false, Ordering::Relaxed);
     }
 }
 

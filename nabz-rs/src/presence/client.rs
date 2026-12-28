@@ -1,11 +1,12 @@
 //! The client of nabz-bt: one question per connection on its socket
-//! (`nabpresence::protocol`).
+//! (`nabpresence::protocol`): Welcome home asks whether a phone is in
+//! range, the Bluetooth speaker hides the rabbit.
 
 use std::io::ErrorKind;
 use std::path::Path;
 
 use nabpresence::Address;
-use nabpresence::protocol::{ANSWER_WAIT, Answer, MAX_LINE, Outcome, question};
+use nabpresence::protocol::{ANSWER_WAIT, Answer, HIDE, MAX_LINE, Outcome, question};
 use nabpresence::status::Problem;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -22,11 +23,29 @@ fn connection_problem(kind: ErrorKind) -> Problem {
 
 /// Asks nabz-bt, on its socket at `socket`, whether `address` answers.
 pub async fn ask_daemon(socket: &Path, address: Address) -> Result<Outcome, Problem> {
+    match exchange(socket, &question(address)).await? {
+        Answer::Outcome(outcome) => Ok(outcome),
+        Answer::Hidden | Answer::Visible | Answer::BadRequest => Err(Problem::NoAnswer),
+    }
+}
+
+/// Asks nabz-bt, on its socket at `socket`, to hide the rabbit (the
+/// speaker): `Hidden`, `Visible` (read back, still visible), or the failure
+/// of the chip.
+pub async fn hide(socket: &Path) -> Result<Answer, Problem> {
+    match exchange(socket, HIDE).await? {
+        Answer::BadRequest => Err(Problem::NoAnswer),
+        answer => Ok(answer),
+    }
+}
+
+/// One question, its answer.
+async fn exchange(socket: &Path, line: &str) -> Result<Answer, Problem> {
     let mut stream = UnixStream::connect(socket)
         .await
         .map_err(|error| connection_problem(error.kind()))?;
     let exchange = async {
-        stream.write_all(question(address).as_bytes()).await?;
+        stream.write_all(line.as_bytes()).await?;
         let mut line = Vec::new();
         (&mut stream)
             .take(MAX_LINE as u64)
@@ -38,14 +57,11 @@ pub async fn ask_daemon(socket: &Path, address: Address) -> Result<Outcome, Prob
         .await
         .map_err(|_| Problem::NoAnswer)?
         .map_err(|_| Problem::NoAnswer)?;
-    let answer = std::str::from_utf8(&line)
+    std::str::from_utf8(&line)
         .ok()
         .and_then(|line| line.strip_suffix('\n'))
-        .and_then(Answer::parse);
-    match answer {
-        Some(Answer::Outcome(outcome)) => Ok(outcome),
-        Some(Answer::BadRequest) | None => Err(Problem::NoAnswer),
-    }
+        .and_then(Answer::parse)
+        .ok_or(Problem::NoAnswer)
 }
 
 #[cfg(test)]
@@ -81,6 +97,7 @@ mod tests {
                 Ok(Outcome::Failed(Failure::NoController)),
             ),
             ("error request\n", Err(Problem::NoAnswer)),
+            ("hidden\n", Err(Problem::NoAnswer)),
             ("present", Err(Problem::NoAnswer)),
             ("peut-être\n", Err(Problem::NoAnswer)),
         ] {
@@ -89,6 +106,22 @@ mod tests {
             let daemon = tokio::spawn(fake_daemon(listener, answer));
             assert_eq!(ask_daemon(&socket, alice).await, expected, "{answer:?}");
             assert_eq!(daemon.await??, "probe AA:BB:CC:DD:EE:01\n");
+        }
+        // The speaker's question, and its answers.
+        for (answer, expected) in [
+            ("hidden\n", Ok(Answer::Hidden)),
+            ("visible\n", Ok(Answer::Visible)),
+            (
+                "error controller\n",
+                Ok(Answer::Outcome(Outcome::Failed(Failure::Controller))),
+            ),
+            ("error request\n", Err(Problem::NoAnswer)),
+        ] {
+            let _ = std::fs::remove_file(&socket);
+            let listener = UnixListener::bind(&socket)?;
+            let daemon = tokio::spawn(fake_daemon(listener, answer));
+            assert_eq!(hide(&socket).await, expected, "{answer:?}");
+            assert_eq!(daemon.await??, "hide\n");
         }
         // The socket is there, nobody listens (service stopped).
         let _ = std::fs::remove_file(&socket);

@@ -26,7 +26,7 @@ All are signed Nostr events (NIP-01).
 | kind | Nature | Signed by | Tags | Content |
 |---|---|---|---|---|
 | 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
-| 20934 | ephemeral: **wink** | a member | `p` of each recipient | envelope |
+| 20934 | ephemeral: **wink**, and since 1.15 **"thinking of you"** and **choreography** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
 | 1059 | message of a person (NIP-17), and answer of the rabbit | a throwaway key (NIP-59) | `p` of the recipient | encrypted seal |
 | 4 | message of a person (NIP-04, Damus), and answer of the rabbit | the author | `p` of the recipient | encrypted text (NIP-04) |
@@ -45,7 +45,9 @@ neither the family nor a relay of the house (`ws://`, private address, local nam
 
 The ears and the members have **one channel**: the state. A rabbit publishes it each time its
 ears move and each time the members it knows change; the relays keep the last one of each rabbit,
-and a rabbit back online reads it. The ephemeral event only carries the wink.
+and a rabbit back online reads it. The ephemeral event only carries the wink and, since 1.15, the
+gifts of an allowed person (`/pense`, `/fairedanser`): for the whole family, or for one member
+(the only `p` and the only entry of the envelope are then hers).
 
 The **envelope** encrypts one content for the whole family in a single event: a JSON object that
 maps the public key (hexadecimal) of each recipient to the NIP-44 v2 ciphertext from the author
@@ -57,6 +59,14 @@ The clear content is JSON, with `"v": 1`:
 - state: `{"v":1,"ears":[4,12],"ears_at":…,"members":[…]}` (`ears` is `null` until an ear has
   moved; `ears_at` in milliseconds);
 - wink: `{"v":1,"type":"wink"}`;
+- "thinking of you" (1.15): `{"v":1,"type":"thinking"}`;
+- choreography (1.15): `{"v":1,"type":"dance","choreography":{"tempo_ms":100,"steps":[…]}}`, the
+  model of the Choreographies page, 5000 bytes at most in clear (the sending rabbit refuses
+  beyond), checked on reception as a choreography of the page (tempo, number of steps, values).
+  It lasts one minute at most (`GIFT_MAX_MS`; refused beyond, when sent as when received). The
+  receiving rabbit plays it once, with an expiration of one minute: asleep or busy, it forgets
+  it. It plays one gift ("thinking of you" or choreography) a minute per member at most
+  (`GIFT_EVERY_SECS`), the wink always: the others are refused (rate). A rabbit on 1.14 or older opens these two messages, cannot read them and drops them;
 - members: `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 at most: the present ones,
   then the latest departures.
 
@@ -145,7 +155,7 @@ An event is taken if it passes, in this order (the cheap checks first):
 2. the announced author: a present member for a state or a wink, the key of the code for a
    pairing; a stranger costs no signature check;
 3. duplicates (the same event from several relays, or replayed);
-4. age: a wink or a pairing made less than 120 s ago (or 30 s in the future); a state, whatever
+4. age: a wink (or a gift) or a pairing made less than 120 s ago (or 30 s in the future); a state, whatever
    its age, but not from the future;
 5. rate: 30 events a minute per author, 256 authors a minute at most; the wraps of the messages of
    people (throwaway keys) apart: 60 a minute at most;

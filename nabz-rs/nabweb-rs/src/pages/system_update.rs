@@ -373,7 +373,6 @@ mod tests {
     use super::*;
     use crate::app::tests::{TestApp, body_json};
     use axum::body::Body;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     const TARGET: &str = "6.18.65+rpt-rpi-v6";
@@ -586,8 +585,7 @@ mod tests {
     /// A fake `nabz-systeme`, whose every command runs `answer`.
     fn tools(directory: &Path, answer: &str) -> anyhow::Result<()> {
         let tool = directory.join("nabz-systeme");
-        std::fs::write(&tool, format!("#!/bin/sh\n{answer}\n"))?;
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))?;
+        crate::fake_tools::executable(&tool, &format!("#!/bin/sh\n{answer}\n"))?;
         Ok(())
     }
 
