@@ -9,6 +9,10 @@
     <p class="note">{{ page.lang.t("What it does right now, its hours, the room it is in, its voice and the gestures it obeys.") }}</p>
   </div>
 
+  {%- if offers_waiting %}
+  <p class="alert info">{% if rfid_reader %}{{ page.lang.t("The family shared something with this rabbit, to put on a tag.") }}{% else %}{{ page.lang.t("The family shared something with this rabbit.") }}{% endif %} <a href="/rfid/#offers">{{ page.lang.t("Open the NFC tags page") }}</a></p>
+  {%- endif %}
+
   <div class="status-panel" id="rabbit-status" data-state="{{ state_json }}" style="--heartbeat: {{ heartbeat }}">
     {% let rabbit_label = state.description.as_str() %}
     {% include "rabbit.html" %}

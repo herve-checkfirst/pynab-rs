@@ -13,6 +13,7 @@ use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use nabtags::valid_url;
 use serde_json::{Map, Value, json};
 use tokio_postgres::Client;
 
@@ -20,7 +21,6 @@ use crate::app::{App, AppError, html, json_error, page_lang};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
-use crate::pages::podcasts::valid_url;
 
 pub const IN_LOCAL_DB: &str = "DATA_IN_LOCAL_DB";
 
@@ -296,10 +296,37 @@ pub async fn radio_rfid_serialize(
             done()
         });
     };
-    ensure(&db, &RADIO).await?;
-    // The address of the radio and the tag in one statement, the radio
-    // locked (FOR SHARE): a radio removed meanwhile is never written on a
-    // tag, and a removal that comes after waits, then removes this tag too.
+    if !set_radio_tag(&db, uid, id).await? {
+        let message = page_lang(&app)
+            .await
+            .t("This radio is no longer in the list: reload the page.");
+        return Ok(json_error(StatusCode::NOT_FOUND, message));
+    }
+    Ok(done())
+}
+
+/// The radio of the list the tag `uid` plays, if it plays one (found by
+/// its address).
+pub(crate) async fn radio_of_tag(db: &Client, uid: &str) -> Result<Option<i32>, AppError> {
+    let uid = uid.to_owned();
+    let url = value_of(db, &RADIO, Some(&uid)).await?;
+    Ok(db
+        .query_opt(
+            "SELECT id FROM nabradio_station WHERE url = $1",
+            &[&url.trim()],
+        )
+        .await?
+        .map(|row| row.try_get(0))
+        .transpose()?)
+}
+
+/// The tag `uid` plays the radio `id` of the list (its address kept under
+/// the UID); false if the radio is no longer in the list. The address of
+/// the radio and the tag in one statement, the radio locked (FOR SHARE): a
+/// radio removed meanwhile is never written on a tag, and a removal that
+/// comes after waits, then removes this tag too.
+pub(crate) async fn set_radio_tag(db: &Client, uid: &str, id: i32) -> Result<bool, AppError> {
+    ensure(db, &RADIO).await?;
     let written = db
         .execute(
             &format!(
@@ -308,16 +335,10 @@ pub async fn radio_rfid_serialize(
                  FROM (SELECT url FROM nabradio_station WHERE id = $2 FOR SHARE) station \
                  WHERE nabradio_config.id = 1"
             ),
-            &[uid, &id],
+            &[&uid, &id],
         )
         .await?;
-    if written == 0 {
-        let message = page_lang(&app)
-            .await
-            .t("This radio is no longer in the list: reload the page.");
-        return Ok(json_error(StatusCode::NOT_FOUND, message));
-    }
-    Ok(done())
+    Ok(written > 0)
 }
 
 #[derive(Template)]

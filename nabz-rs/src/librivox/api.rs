@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use serde_json::Value;
-use tokio::time::Instant;
+
+use crate::services::copy::PacedClient;
 
 /// The API, in production.
 const BASE: &str = "https://librivox.org/api/feed/";
@@ -86,12 +87,11 @@ pub struct Contents {
     pub readers: Vec<String>,
 }
 
-/// The client of the API, and when it last asked.
+/// The client of the API (the pause between two requests:
+/// `services::copy::PacedClient`).
 pub struct Api {
-    http: reqwest::Client,
+    http: PacedClient,
     base: String,
-    pause: Duration,
-    last: Option<Instant>,
 }
 
 impl Api {
@@ -102,34 +102,26 @@ impl Api {
     /// The API at `base` (a fake one in the tests), `pause` between two
     /// requests.
     pub fn at(base: &str, pause: Duration) -> reqwest::Result<Api> {
+        let http = reqwest::Client::builder()
+            .user_agent(crate::http::USER_AGENT)
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()?;
         Ok(Api {
-            http: reqwest::Client::builder()
-                .user_agent(crate::http::USER_AGENT)
-                .timeout(TIMEOUT)
-                .redirect(reqwest::redirect::Policy::limited(3))
-                .build()?,
+            http: PacedClient::new(http, pause),
             base: base.to_owned(),
-            pause,
-            last: None,
         })
     }
 
     /// The JSON answer of `query`, after the pause and away from midnight.
     async fn get(&mut self, query: &str) -> Result<Value, ApiError> {
-        if let Some(last) = self.last {
-            tokio::time::sleep_until(last + self.pause).await;
-        }
         tokio::time::sleep(midnight_wait(Timestamp::now())).await;
-        let answer = self.http.get(format!("{}{query}", self.base)).send().await;
-        self.last = Some(Instant::now());
-        let mut response =
-            answer.map_err(|error| ApiError::Unreachable(error.without_url().to_string()))?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(ApiError::NotFound);
-        }
-        if !response.status().is_success() {
-            return Err(ApiError::Unreachable(response.status().to_string()));
-        }
+        let mut response = self
+            .http
+            .get(&format!("{}{query}", self.base))
+            .await
+            .map_err(|error| ApiError::Unreachable(error.detail))?
+            .ok_or(ApiError::NotFound)?;
         let body = crate::http::read_limited(&mut response, MAX_ANSWER_BYTES)
             .await
             .map_err(|error| match error {
@@ -199,28 +191,21 @@ fn count(value: &Value) -> Option<i32> {
         .filter(|count| *count >= 0)
 }
 
-/// A text kept: trimmed, at most `max` characters, without control
-/// characters nor invisible ones (nabtags::invisible).
+/// A text kept: `nabtags::clean_label` (without invisible characters, the
+/// blanks and control characters made single spaces, at most `max`
+/// characters); empty if nothing is left.
 fn text(value: &Value, max: usize) -> String {
-    value
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control() && !nabtags::invisible(*c))
-        .take(max)
-        .collect()
+    nabtags::clean_label(value.as_str().unwrap_or_default(), max).unwrap_or_default()
 }
 
-/// An address of the web, http or https as asked, short and without
-/// spaces; a literal address of the local network is not one.
+/// An address of the web (`nabtags::valid_url`), https only if asked; a
+/// literal address of the local network is not one.
 fn address(value: &Value, https_only: bool) -> Option<String> {
     let url = value.as_str()?.trim();
-    let scheme = url.starts_with("https://") || (!https_only && url.starts_with("http://"));
-    let clean = url.chars().count() <= MAX_TEXT
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace());
+    let scheme = !https_only || url.starts_with("https://");
     let parsed = reqwest::Url::parse(url).ok()?;
-    (scheme && clean && !crate::http::is_local_literal(&parsed)).then(|| url.to_owned())
+    (scheme && nabtags::valid_url(url) && !crate::http::is_local_literal(&parsed))
+        .then(|| url.to_owned())
 }
 
 fn parse_book(book: &Value) -> Option<CatalogBook> {
@@ -332,7 +317,7 @@ pub(crate) mod tests {
              "genres": [{"name": "Action & Adventure Fiction"}, {"name": "Historical Fiction"}]},
             {"id": "x", "title": "Sans numéro"},
             {"id": "77", "title": "  ", "language": "French"},
-            {"id": "78", "title": "Fables\u{202E}", "language": "French",
+            {"id": "78", "title": "Fables\u{202E}\n\tchoisies", "language": "French",
              "url_librivox": "javascript:alert(1)"}
         ]})
     }
@@ -358,8 +343,9 @@ pub(crate) mod tests {
                 url: "https://librivox.org/le-comte-1/".to_owned(),
             }
         );
-        // The invisible character and the address of a script are left out.
-        assert_eq!(books[2].title, "Fables");
+        // The invisible character and the address of a script are left out,
+        // the blanks made one space.
+        assert_eq!(books[2].title, "Fables choisies");
         assert_eq!(books[2].url, "");
         assert_eq!(books[2].authors, "");
         assert_eq!(parse_books(&json!({"error": "x"})), Err(ApiError::Unusable));

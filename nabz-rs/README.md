@@ -55,7 +55,10 @@ mode point d'accès.
   (sommeil, tai chi, humeur, danse, météo, podcast, extinction).
 - Ceux de pynab : **nabclockd** (coucher, réveil, carillon), **nabweatherd** (météo),
   **nabairqualityd** (qualité de l'air), **nabtaichid** (tai chi), **nabsurprised** (humeurs),
-  **nabradio** (ligne Radio et tags NFC), **nabwebhook** et **nabiftttd** (tags NFC),
+  **nabradio** (ligne Radio et tags NFC ; en 1.16, les favorites et **l'annuaire des radios du
+  monde** : `src/radio_directory.rs`, copie de l'annuaire IPRD un pays à la fois, une fois par
+  mois, tables `nabradio_directory_config` et `nabradio_directory`, cherchée par la page Trouver
+  une radio : voir `docs/radios.md`), **nabwebhook** et **nabiftttd** (tags NFC),
   **nab8balld** (Gourou),
   **nabbookd** (livres interactifs, avec signets : un livre laissé reprend au début de son
   chapitre, table `nabbookd_bookmark` par livre et par voix de 64 caractères au plus, pynab
@@ -100,7 +103,7 @@ celle d'aujourd'hui) ; tai chi et humeurs sont planifiés au démarrage même sa
 aqicn.org est interrogé en HTTPS ; le Gourou rend la main après 10 s si le bouton n'est
 pas relâché ; `/dormir` et `/reveiller` du bot passent outre l'horaire de l'horloge, comme le tag
 dodo ; la radio répond à la commande vocale « radio » (`nabradio/play`, absente de pynab) en
-jouant la première radio de la liste (ligne Radio de la page Services), et le son d'échec
+jouant la première radio de la liste (ligne Radio de la page Services : une favorite d'abord), et le son d'échec
 sans radio. Météo
 (pynab #371, #442, #292) : une description du ciel inconnue se rabat sur le pictogramme de
 Météo-France (`p14bisj`…), sinon le jour et la température sont dits sans le ciel ; la pluie

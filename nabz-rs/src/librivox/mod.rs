@@ -17,12 +17,11 @@
 //! Tables of migration 0015_librivox of nabweb-rs: nablibrivox_config,
 //! nablibrivox_book (the catalogue), nablibrivox_library and
 //! nablibrivox_chapter. A problem of the copy is written on the row as a
-//! code (`Problem::code`), which nabweb-rs translates.
+//! code (`services::copy::Problem::code`), which nabweb-rs translates.
 
 pub mod api;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
 use jiff::{SignedDuration, Timestamp};
@@ -33,49 +32,22 @@ use api::{Api, ApiError, CatalogBook, Contents, PAGE};
 use nabweb_settings::librivox::{kept_languages, languages_column};
 use nabweb_settings::text::search_words;
 
-use crate::services::{data_path, wait_or_reload};
+use crate::services::copy::{
+    self, MIN_FREE_BYTES, Next, Problem, UPDATE_SECONDS, midnight_utc, next_update,
+};
 
-/// After a failure (no network, LibriVox away, SD card full), the next try
-/// (or at the next change of a card).
-const RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
-/// Free space left on the SD card by the catalogue (the rule of the
-/// podcasts: what the system needs).
-const MIN_FREE_BYTES: u64 = 100 * 1024 * 1024;
-/// A request of the Listen button is served within this delay, or dropped.
-const PLAY_REQUEST_VALIDITY: &str = "1 minute";
 /// The week between two updates of the catalogue.
 const UPDATE_EVERY: SignedDuration = SignedDuration::from_hours(7 * 24);
-/// The update starts at a time drawn in this part of the day (seconds
-/// after midnight UTC): never at midnight.
-const UPDATE_SECONDS: std::ops::Range<i64> = 600..85_800;
+/// A request of the Listen button is served within this delay, or dropped.
+const PLAY_REQUEST_VALIDITY: &str = "1 minute";
+/// The row of the copy (`copy::failed`).
+const TABLE: &str = "nablibrivox_config";
 
-/// The problem met by the copy of the catalogue. Its code is written on
-/// the row (column `copy_error`), which translates it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Problem {
-    /// LibriVox could not be reached (no network, an error of its own).
-    Unreachable,
-    /// LibriVox answered something that is not its catalogue.
-    Unusable,
-    /// The SD card is too full.
-    Storage,
-}
-
-impl Problem {
-    /// The code written on the row (msgids in nabweb-rs, pages/librivox.rs).
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Unreachable => "unreachable",
-            Self::Unusable => "unusable",
-            Self::Storage => "storage",
-        }
-    }
-
-    fn of(error: &ApiError) -> Problem {
-        match error {
-            ApiError::Unusable => Problem::Unusable,
-            ApiError::NotFound | ApiError::Unreachable(_) => Problem::Unreachable,
-        }
+/// The problem of the copy for an error of the API.
+fn problem_of(error: &ApiError) -> Problem {
+    match error {
+        ApiError::Unusable => Problem::Unusable,
+        ApiError::NotFound | ApiError::Unreachable(_) => Problem::Unreachable,
     }
 }
 
@@ -122,7 +94,7 @@ impl Config {
 
 /// What the copy of the catalogue has to do now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Copy {
+enum CopyStep {
     /// Start a copy: the whole catalogue (`since` None), or the books
     /// catalogued since this date.
     Start { since: Option<Timestamp> },
@@ -140,63 +112,40 @@ enum Copy {
 /// the languages change (even during a copy); a copy under way goes on;
 /// then a weekly update, asking the books catalogued since midnight UTC of
 /// the day of the last copy.
-fn copy_now(config: &Config, now: Timestamp) -> Copy {
+fn copy_now(config: &Config, now: Timestamp) -> CopyStep {
     if config.copy_languages != config.languages {
-        return Copy::Start { since: None };
+        return CopyStep::Start { since: None };
     }
     if let (Some(offset), Some(started)) = (config.copy_offset, config.copy_started_at) {
-        return Copy::Page {
+        return CopyStep::Page {
             offset: usize::try_from(offset).unwrap_or(0),
             since: config.copy_since,
             started,
         };
     }
     match (config.copied_at, config.next_update_at) {
-        (Some(_), Some(next)) if now < next => Copy::WaitUntil(next),
-        (Some(copied), _) => Copy::Start {
+        (Some(_), Some(next)) if now < next => CopyStep::WaitUntil(next),
+        (Some(copied), _) => CopyStep::Start {
             since: Some(midnight_utc(copied)),
         },
-        (None, _) => Copy::Start { since: None },
+        (None, _) => CopyStep::Start { since: None },
     }
-}
-
-/// Midnight UTC of the day of `moment`.
-fn midnight_utc(moment: Timestamp) -> Timestamp {
-    let second = moment.as_second();
-    Timestamp::from_second(second - second.rem_euclid(86_400)).unwrap_or(moment)
-}
-
-/// The next update: a week after the copy `started`, at `second` of that
-/// day (UTC), drawn in UPDATE_SECONDS.
-fn next_update(started: Timestamp, second: i64) -> Timestamp {
-    let second = second.clamp(UPDATE_SECONDS.start, UPDATE_SECONDS.end - 1);
-    midnight_utc(started + UPDATE_EVERY) + SignedDuration::from_secs(second)
-}
-
-/// What the service does after a step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Next {
-    /// The next request at once (after the pause of the API).
-    Again,
-    /// Nothing to do until this delay (None: until a card changes).
-    Wait(Option<Duration>),
-    /// A failure: try again after RETRY_AFTER.
-    Failed,
 }
 
 /// Runs until nabz stops: the chapters of the books added, then the copy
 /// of the catalogue, while the service is on.
-pub async fn run(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Result<()> {
-    let mut api = Api::new()?;
-    let folder = data_path("");
-    loop {
-        let free = crate::podcasts::free_bytes(&folder).await;
-        let wait = match step(&db, &mut api, free, Timestamp::now()).await? {
-            Next::Again => continue,
-            Next::Wait(delay) => delay,
-            Next::Failed => Some(RETRY_AFTER),
-        };
-        wait_or_reload(&mut reload, wait).await?;
+pub async fn run(db: Arc<Client>, reload: watch::Receiver<()>) -> Result<()> {
+    copy::run(&db, reload, Api::new()?).await
+}
+
+impl copy::Copier for Api {
+    fn step(
+        &mut self,
+        db: &Client,
+        free: u64,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Next>> + Send {
+        step(db, self, free, now)
     }
 }
 
@@ -205,7 +154,7 @@ pub async fn run(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Result<()>
 async fn step(db: &Client, api: &mut Api, free: u64, now: Timestamp) -> Result<Next> {
     let config = Config::read(db).await?;
     if !config.enabled {
-        return Ok(Next::Wait(None));
+        return Ok(Next::Idle);
     }
     if let Some(row) = db
         .query_opt(
@@ -218,15 +167,13 @@ async fn step(db: &Client, api: &mut Api, free: u64, now: Timestamp) -> Result<N
         return fetch_contents(db, api, row.try_get(0)?).await;
     }
     let (offset, since, started) = match copy_now(&config, now) {
-        Copy::WaitUntil(next) => {
-            return Ok(Next::Wait(Some(crate::services::time_until(next, now))));
-        }
-        Copy::Page {
+        CopyStep::WaitUntil(next) => return Ok(Next::Until(next)),
+        CopyStep::Page {
             offset,
             since,
             started,
         } => (offset, since, started),
-        Copy::Start { since } => {
+        CopyStep::Start { since } => {
             db.execute(
                 "UPDATE nablibrivox_config SET copy_offset = 0, copy_started_at = $1, \
                  copy_since = $2, copy_languages = $3, copy_error = '' WHERE id = 1",
@@ -237,11 +184,11 @@ async fn step(db: &Client, api: &mut Api, free: u64, now: Timestamp) -> Result<N
         }
     };
     if free < MIN_FREE_BYTES {
-        return failed(db, Problem::Storage, "SD card too full").await;
+        return copy::failed(db, TABLE, "librivox", Problem::Storage, "SD card too full").await;
     }
     let (given, books) = match api.books(offset, since).await {
         Ok(page) => page,
-        Err(error) => return failed(db, Problem::of(&error), error).await,
+        Err(error) => return copy::failed(db, TABLE, "librivox", problem_of(&error), error).await,
     };
     let languages: Vec<&str> = config.languages.split(',').collect();
     for book in books
@@ -267,7 +214,7 @@ async fn step(db: &Client, api: &mut Api, free: u64, now: Timestamp) -> Result<N
         )
         .await?;
     }
-    let next = next_update(started, fastrand::i64(UPDATE_SECONDS));
+    let next = next_update(started, UPDATE_EVERY, fastrand::i64(UPDATE_SECONDS));
     db.execute(
         "UPDATE nablibrivox_config SET copy_offset = NULL, copy_since = NULL, \
          copied_at = $1, next_update_at = $2, copy_error = '' WHERE id = 1",
@@ -279,21 +226,6 @@ async fn step(db: &Client, api: &mut Api, free: u64, now: Timestamp) -> Result<N
         "librivox: catalogue copied, next update at {next}"
     );
     Ok(Next::Again)
-}
-
-/// The problem written on the row, and the log.
-async fn failed(db: &Client, problem: Problem, detail: impl std::fmt::Display) -> Result<Next> {
-    tracing::warn!(
-        problem = problem.code(),
-        detail = detail.to_string(),
-        "librivox: copy of the catalogue"
-    );
-    db.execute(
-        "UPDATE nablibrivox_config SET copy_error = $1 WHERE id = 1",
-        &[&problem.code()],
-    )
-    .await?;
-    Ok(Next::Failed)
 }
 
 /// A book of the catalogue, written or updated, with its words to search.
@@ -531,6 +463,7 @@ pub async fn chapter_ended(db: &Client, id: i32, chapter: i32, played: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn voix_de_la_reprise() {
@@ -572,17 +505,17 @@ mod tests {
             languages: "French".to_owned(),
             ..Config::default()
         };
-        assert_eq!(copy_now(&new, now), Copy::Start { since: None });
+        assert_eq!(copy_now(&new, now), CopyStep::Start { since: None });
         // Copied: nothing until the update, then the books since midnight
         // UTC of the day of the last copy.
         let done = copied("French");
         assert_eq!(
             copy_now(&done, now),
-            Copy::WaitUntil(at("2026-12-28T09:00:00Z"))
+            CopyStep::WaitUntil(at("2026-12-28T09:00:00Z"))
         );
         assert_eq!(
             copy_now(&done, at("2026-12-28T09:00:00Z")),
-            Copy::Start {
+            CopyStep::Start {
                 since: Some(at("2026-12-21T00:00:00Z"))
             }
         );
@@ -591,7 +524,7 @@ mod tests {
         other.languages = "French,English".to_owned();
         other.copy_offset = Some(500);
         other.copy_started_at = Some(now);
-        assert_eq!(copy_now(&other, now), Copy::Start { since: None });
+        assert_eq!(copy_now(&other, now), CopyStep::Start { since: None });
         // A copy cut (the rabbit restarted): it goes on where it was.
         let mut cut = copied("French");
         cut.copy_offset = Some(1500);
@@ -599,7 +532,7 @@ mod tests {
         cut.copy_since = Some(at("2026-12-21T00:00:00Z"));
         assert_eq!(
             copy_now(&cut, now),
-            Copy::Page {
+            CopyStep::Page {
                 offset: 1500,
                 since: Some(at("2026-12-21T00:00:00Z")),
                 started: at("2026-12-26T09:58:00Z"),
@@ -611,11 +544,20 @@ mod tests {
     #[test]
     fn updates_once_a_week() {
         let started = at("2026-12-21T23:59:30Z");
-        assert_eq!(next_update(started, 3600), at("2026-12-28T01:00:00Z"));
-        assert_eq!(next_update(started, 0), at("2026-12-28T00:10:00Z"));
-        assert_eq!(next_update(started, 86_399), at("2026-12-28T23:49:59Z"));
+        assert_eq!(
+            next_update(started, UPDATE_EVERY, 3600),
+            at("2026-12-28T01:00:00Z")
+        );
+        assert_eq!(
+            next_update(started, UPDATE_EVERY, 0),
+            at("2026-12-28T00:10:00Z")
+        );
+        assert_eq!(
+            next_update(started, UPDATE_EVERY, 86_399),
+            at("2026-12-28T23:49:59Z")
+        );
         for _ in 0..100 {
-            let next = next_update(started, fastrand::i64(UPDATE_SECONDS));
+            let next = next_update(started, UPDATE_EVERY, fastrand::i64(UPDATE_SECONDS));
             assert_eq!(api::midnight_wait(next), Duration::ZERO, "{next}");
         }
     }
@@ -734,7 +676,7 @@ mod tests {
         // Nothing more until the update.
         assert!(matches!(
             step(&db, &mut api, full, now).await?,
-            Next::Wait(Some(_))
+            Next::Until(_)
         ));
         Ok(())
     }
@@ -859,7 +801,7 @@ mod tests {
         // The service off: nothing asked, nothing read.
         db.execute("UPDATE nablibrivox_config SET enabled = false", &[])
             .await?;
-        assert_eq!(step(&db, &mut api, full, now).await?, Next::Wait(None));
+        assert_eq!(step(&db, &mut api, full, now).await?, Next::Idle);
         Ok(())
     }
 }

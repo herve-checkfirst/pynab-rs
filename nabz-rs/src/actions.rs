@@ -86,11 +86,13 @@ pub struct Radio {
     pub stream: String,
 }
 
-/// The radios of the list, in the order they were added.
+/// The radios of the list: the favourites first (the star of the card,
+/// 1.16), then in the order they were added. The first is the radio of the
+/// voice and of the gesture « radio ».
 pub async fn radios(db: &Client) -> Result<Vec<Radio>, tokio_postgres::Error> {
     let rows = db
         .query(
-            "SELECT id, name, url FROM nabradio_station ORDER BY id",
+            "SELECT id, name, url FROM nabradio_station ORDER BY favorite DESC, id",
             &[],
         )
         .await
@@ -268,7 +270,8 @@ mod tests {
         Ok(())
     }
 
-    /// The radios of the list, in the order they were added.
+    /// The radios of the list, in the order they were added; the
+    /// favourites first, in that order too.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn radios_postgres() -> anyhow::Result<()> {
@@ -285,6 +288,18 @@ mod tests {
             .map(|radio| radio.name)
             .collect();
         assert_eq!(names, ["Jazz", "FIP"]);
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url, favorite) VALUES \
+             ('Rock', 'https://rock.example/live.mp3', true); \
+             UPDATE nabradio_station SET favorite = true WHERE name = 'FIP'",
+        )
+        .await?;
+        let names: Vec<String> = radios(&db)
+            .await?
+            .into_iter()
+            .map(|radio| radio.name)
+            .collect();
+        assert_eq!(names, ["FIP", "Rock", "Jazz"]);
         Ok(())
     }
 }

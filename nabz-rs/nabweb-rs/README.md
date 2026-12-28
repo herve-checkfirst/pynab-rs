@@ -108,7 +108,7 @@ vérifie la règle.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | La section « Accès avancé (SSH) » de la page Système, repliée : mot de passe de root et de dietpi, clés publiques. L'outil root `nabweb-ssh` (installé dans `/usr/local/sbin`, quatre actions permises par sa règle sudo) lit tout sur son entrée standard et revérifie la forme ; rien n'est journalisé. Avec un mot de passe sur l'interface, il est redemandé. |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, tags radio, webhook), `radios` (ligne Radio), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne), `speaker` (ligne Enceinte Bluetooth), `automations` (ligne Automatisations). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, tags radio, webhook), `radios` (ligne Radio), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne), `speaker` (ligne Enceinte Bluetooth), `automations` (ligne Automatisations), `offers` (partage d'un tag dans la Garenne, page Tags NFC). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
@@ -235,7 +235,12 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   sans la chaleur du lapin), `0018_nostr_help.sql` (colonnes des alertes dans `nabwarrend_human`
   et `nabwarrend_config`, la case de l'aide à distance, et table `nabwarrend_help`, ses
   dernières actions), `0019_automations.sql` (table `nabautomationsd_config`, avec sa ligne
-  unique, la ligne Automatisations), tables nommées
+  unique, la ligne Automatisations), `0020_radio_directory.sql` (colonne
+  `nabradio_station.favorite`, les radios favorites, et tables `nabradio_directory_config`, avec
+  sa ligne unique, et `nabradio_directory`, l'annuaire des radios copié par nabz),
+  `0021_tag_offers.sql` (table `nabwarrend_offer`, ce que la famille partage, et colonnes
+  `share_*` de `nabwarrend_config`, le bouton « Partager avec la famille », et colonne
+  `nabpodcastd_feed.elsewhere`, un podcast reçu de la famille), tables nommées
   `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
@@ -393,7 +398,7 @@ Phase 3 (faite) : le reste de l'interface.
 
 | Page | Routes |
 |---|---|
-| Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST ; nouveaux : `/rfid/remember`, `/rfid/forget` POST (voir « Tags retenus » ci-dessous) |
+| Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST ; nouveaux : `/rfid/remember`, `/rfid/forget` POST (voir « Tags retenus » ci-dessous) ; nabz 1.16, le partage d'un tag dans la Garenne (`src/pages/offers.rs`) : `/rfid/offers/accept` POST (`id`, et `uid`, `picture` du tag lu ; `name` quand le nom est pris : réponse `taken` avec un nom proposé), `/rfid/offers/decline` POST (`id`), table `nabwarrend_offer` (écrite par nabz) ; `/rfid/share` POST (`type`, `ref`, `to`) et GET (`state`, `message`), colonnes `share_request`, `share_asked`, `share_state` de `nabwarrend_config`, puis SIGUSR1 ; `/rfid/read` donne aussi `shareable` |
 | Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST ; nouveaux : `/system-info/password` POST (mot de passe de l'interface, section Accès), `/system-info/backup` POST (voir « Sauvegarde » ci-dessous) |
 | Mise à jour (refaite) | `/upgrade/` GET (depuis nabz 1.4 : 301 vers `/system-info/#upgrade`, la section Mise à jour de la page Système) ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) ; `/upgrade/system` GET (progression), POST (lance `nabweb-systeme.service`, la mise à jour du système du lapin, depuis nabz 1.10.0) |
 | Aide | `/help/`, `/help/weather`, `/help/airquality` |

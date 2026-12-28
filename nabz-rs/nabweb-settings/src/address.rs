@@ -1,10 +1,11 @@
 //! Which addresses can be reached on the Internet, shared by nabweb-rs
-//! (the publications of the third-party applications) and nabz (the
-//! podcasts): the addresses given by a third party must not lead to the
-//! rabbit or to the local network (no request forgery). And those of the
-//! rabbit itself ([`is_the_rabbit`]), which an address given by its owner
-//! (a webhook, a radio, often on the local network) must not lead to
-//! either.
+//! (the publications of the third-party applications, the radios typed or
+//! from elsewhere: [`allowed`]) and nabz (the podcasts, the webhooks): the
+//! addresses given by a third party must not lead to the rabbit or to the
+//! local network (no request forgery); nor those sent by another rabbit of
+//! the warren ([`leads_home`], [`is_local_host`]). And those of the rabbit
+//! itself ([`is_the_rabbit`]), which an address given by its owner (a
+//! webhook, a radio, often on the local network) must not lead to either.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
@@ -71,13 +72,59 @@ pub fn is_the_rabbit(address: IpAddr) -> bool {
 }
 
 /// Whether the host of a URL (as `Url::host_str` gives it, an IPv6
-/// address between brackets) is the rabbit itself: none, `localhost`, or
-/// an address [`is_the_rabbit`]. A name goes through the resolver instead.
+/// address between brackets) is the rabbit itself: none, `localhost`
+/// ([`is_localhost`]), or an address [`is_the_rabbit`]. A name goes through
+/// the resolver instead.
 pub fn is_rabbit_host(host: &str) -> bool {
-    let unbracketed = host.trim_start_matches('[').trim_end_matches(']');
-    host.is_empty()
-        || host.eq_ignore_ascii_case("localhost")
-        || unbracketed.parse::<IpAddr>().is_ok_and(is_the_rabbit)
+    host.is_empty() || is_localhost(host) || literal(host).is_some_and(is_the_rabbit)
+}
+
+/// Whether the host of a URL (as [`is_rabbit_host`] takes it) is the
+/// rabbit itself, or an address written as such that is not public (the
+/// local network…): what an address given by a third party (a podcast, a
+/// rabbit of the warren) must never be. A name is judged when it is
+/// resolved.
+pub fn is_local_host(host: &str) -> bool {
+    host.is_empty() || is_localhost(host) || literal(host).is_some_and(|ip| !allowed(ip, false))
+}
+
+/// Whether a name is `localhost`, which the systems resolve to the
+/// loopback (RFC 6761): in any case, with a final dot, and every name under
+/// it (`a.localhost`).
+fn is_localhost(host: &str) -> bool {
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    name == "localhost" || name.ends_with(".localhost")
+}
+
+/// The IP address a host is, if it is written as one (an IPv6 address
+/// between brackets); None: a name.
+fn literal(host: &str) -> Option<IpAddr> {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse()
+        .ok()
+}
+
+/// Whether a request may go to `address`: a public one, or, if the local
+/// network is allowed, any; never the rabbit itself (its loopback, its
+/// link-local addresses, its address on the local network or a public one
+/// in IPv6: [`is_the_rabbit`]). The one rule of the downloads of nabweb-rs
+/// (`allow_private`: the setting `private_addresses`, or a radio typed by
+/// its owner) and, without the local network, of what another rabbit sends
+/// ([`is_local_host`]).
+pub fn allowed(address: IpAddr, allow_private: bool) -> bool {
+    (is_public(address) || allow_private) && !is_the_rabbit(address)
+}
+
+/// Whether an address of the web, as another rabbit of the warren sends
+/// it (1.16), leads to the house: not readable as a URL, or its host
+/// [`is_local_host`]. Read as the fetchers of the rabbit read it (WHATWG):
+/// `http://2130706433/` is 127.0.0.1. The one rule of nabz (sending,
+/// receiving) and of nabweb-rs (accepting).
+pub fn leads_home(address: &str) -> bool {
+    url::Url::parse(address)
+        .ok()
+        .is_none_or(|url| is_local_host(url.host_str().unwrap_or_default()))
 }
 
 /// The loopback, the unspecified address, the link-local ranges (IPv4,
@@ -171,6 +218,61 @@ mod tests {
         assert!(!is_own(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10))));
     }
 
+    /// What an address sent by another rabbit must never reach: the rabbit,
+    /// the local network written as such (IPv4 hidden in IPv6 too).
+    #[test]
+    fn local_hosts() {
+        for host in [
+            "",
+            "localhost",
+            "127.0.0.1",
+            "[::1]",
+            "10.0.2.1",
+            "169.254.1.1",
+            "[fe80::1]",
+            "[fd12:3456::1]",
+            "[::ffff:c0a8:101]",
+            "192.0.2.10",
+            "localhost.",
+            "a.localhost",
+        ] {
+            assert!(is_local_host(host), "{host}");
+        }
+        for host in ["radio.example.org", "100.128.0.1", "[2a01:cb00::1]"] {
+            assert!(!is_local_host(host), "{host}");
+        }
+    }
+
+    /// The addresses of the warren, read as the fetchers read them: a
+    /// number, a hexadecimal part or a user before the host change nothing.
+    #[test]
+    fn addresses_leading_home() {
+        for address in [
+            "http://10.0.2.10/flux",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://0300.0250.0001.0012/",
+            "https://user:secret@127.0.0.1/",
+            "http://[::ffff:c0a8:10a]/",
+            "http://LOCALHOST:8080/",
+            "http://localhost./",
+            "http://a.localhost/",
+            "http://radio.LocalHost.:8000/",
+            "file:///etc/passwd",
+            "pas une adresse",
+            "",
+        ] {
+            assert!(leads_home(address), "{address}");
+        }
+        for address in [
+            "https://radio.example.org/fip.mp3",
+            "http://100.128.0.1:8000/flux",
+            "https://[2a01:cb00::1]/rss",
+        ] {
+            assert!(!leads_home(address), "{address}");
+        }
+    }
+
     #[test]
     fn hosts_of_the_rabbit() {
         for host in [
@@ -183,6 +285,8 @@ mod tests {
             "0.0.0.0",
             "169.254.1.1",
             "[fe80::1]",
+            "LOCALHOST.",
+            "a.localhost",
         ] {
             assert!(is_rabbit_host(host), "{host}");
         }
@@ -191,6 +295,7 @@ mod tests {
             "[2001:db8::1]",
             "n8n.example.org",
             "localhost.example.org",
+            "notlocalhost",
         ] {
             assert!(!is_rabbit_host(host), "{host}");
         }

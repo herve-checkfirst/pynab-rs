@@ -29,8 +29,9 @@ use crate::auth::Session;
 use crate::db;
 use crate::i18n::Lang;
 
-/// The bound of the column webhook_url (migration 0019).
-const MAX_URL: usize = 2048;
+/// The bound of the column webhook_url (migration 0019): longer than
+/// `nabtags::MAX_URL`, a webhook may carry a long query.
+const MAX_WEBHOOK_URL: usize = 2048;
 /// The path of the HTTP address on the rabbit (nabz-rs/src/automations/api.rs).
 const COMMAND_PATH: &str = "/api/command";
 
@@ -109,7 +110,7 @@ fn checked_url(text: &str) -> Result<String, &'static str> {
     if text.is_empty() {
         return Ok(String::new());
     }
-    if text.len() > MAX_URL || text.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    if text.len() > MAX_WEBHOOK_URL || text.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err(REFUSED);
     }
     let url = reqwest::Url::parse(text).map_err(|_| REFUSED)?;
@@ -279,7 +280,7 @@ mod tests {
         ] {
             assert_eq!(checked_url(text).as_deref(), Ok(kept), "{text}");
         }
-        let long = format!("https://example.org/{}", "a".repeat(MAX_URL));
+        let long = format!("https://example.org/{}", "a".repeat(MAX_WEBHOOK_URL));
         for refused in [
             "n8n.example.org/webhook",
             "ftp://example.org/x",

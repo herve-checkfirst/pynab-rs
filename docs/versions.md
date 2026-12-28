@@ -7,6 +7,59 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.16.0
+
+**Les radios du monde entier et les radios favorites** : voir [Radios](radios.md).
+
+- Nouvelle page **Trouver une radio** (lien sous la liste de la ligne Radio) : des milliers de
+  radios du monde entier, de l'annuaire IPRD, à chercher par nom ou genre, par thème (quatorze
+  thèmes, d'Actualités et débats à Radios locales) et par pays ; **Écouter** la fait jouer au
+  lapin, **Ajouter** la met dans la liste. Le lapin essaie chaque radio avant de la jouer ou de
+  l'ajouter, jamais sur le réseau de la maison ; un nom déjà pris est numéroté (« FIP 2 »).
+- Le lapin garde une copie de l'annuaire (environ 5 Mo), faite à la première visite de la page,
+  pays par pays (celui de l'interface d'abord), puis une fois par mois ; **Mettre à jour
+  l'annuaire** la refait tout de suite. L'annuaire d'avant reste entier pendant une copie et si
+  elle échoue.
+- **Favorite**, à côté d'une radio : autant de favorites que vous voulez, en tête de la liste, de
+  `/radio` et des tags NFC ; la voix et le geste « radio » jouent la première favorite.
+- Base : migration `0020_radio_directory` ; au retour à la 1.15.2, les favorites et l'annuaire
+  sont ignorés, les radios reprennent l'ordre de leur ajout.
+
+**Partager un tag dans la Garenne** : voir [Partager un tag](garenne.md#partager-un-tag-116).
+
+- Une radio, un podcast, un livre audio ou une chorégraphie se partage avec un lapin de la
+  famille, ou avec toute la famille : bouton **Partager avec la famille** sous un tag lu dans la
+  page Tags NFC, ou commande `/partager` par message privé (quoi, lequel, à quel lapin ; une
+  question à une seule réponse n'est pas posée, `/partager fip` cherche dans les quatre listes).
+- Le lapin qui reçoit fait un clin d'œil rose, sans son (rien s'il dort) ; la page Lapin le
+  signale, et la rubrique **Reçu de la famille** de la page Tags NFC le met sur un tag, retenu
+  par le lapin, après une question si le tag sert déjà ; sans lecteur NFC, **Ajouter à mes
+  radios** (podcasts, livres audio, chorégraphies). Un nom déjà pris propose « FIP (Léo) » ; un
+  livre absent du catalogue dit quoi faire et attend.
+- Rien d'autre ne voyage (ni webhook, ni IFTTT, ni extinction) ; une adresse du réseau de la
+  maison n'est ni envoyée ni acceptée, une adresse de podcast avec un mot de passe n'est pas
+  envoyée. Une radio ou un podcast reçu de la famille est lu par Internet seulement, jamais sur
+  le réseau de la maison, ni par un nom, ni par une redirection.
+- Base : migration `0021_tag_offers` (table `nabwarrend_offer`, trois colonnes de
+  `nabwarrend_config`, et la colonne `elsewhere` de `nabpodcastd_feed`, qui marque un podcast
+  reçu de la famille) ; revenir à la 1.15.2 reste possible, la migration inconnue est seulement
+  signalée.
+
+**Corrections**
+
+- Un cadeau (« je pense à toi », chorégraphie, partage) au même lapin moins d'une minute après le
+  précédent n'est plus envoyé pour rien : la réponse demande d'attendre une minute.
+- Le flux d'un podcast tapé dans la carte, qui peut être sur le réseau de la maison, ne peut
+  plus mener au lapin lui-même (`localhost`, ses propres adresses), ni directement ni par une
+  redirection : la carte le dit en rouge (« Le flux mène au lapin lui-même… »).
+- Pour les développeurs : une adresse sur le web n'a plus qu'une règle (`nabtags::valid_url`),
+  comme un nom montré tel quel (`nabtags::valid_label`, avec la seule liste des caractères
+  invisibles, `nabtags::invisible`, et `nabtags::clean_label` pour un texte venu d'ailleurs) et
+  la règle réseau d'une adresse (`nabweb_settings::address::allowed`, un seul résolveur gardé,
+  `nabhttp::GuardedResolver`), pour nabz et nabweb-rs. La copie de l'annuaire des radios et
+  celle du catalogue de LibriVox partagent leur boucle (`services::copy`), leurs pages leur
+  recherche (`pages::search`).
+
 ## 1.15.2
 
 **Correction** (nabz #26)

@@ -17,9 +17,12 @@
 //! warren: the settings of the row (tables nabwarrend_*, migration
 //! 0006_warren of nabweb-rs), its client of the hub, the profile of the
 //! rabbit while somebody is allowed, and the gestures of the rabbit (ears
-//! moved by hand, head pressed) from the main connection to nabd. Privacy:
-//! no content of the messages in the logs, nor in the database beyond the
-//! members and the last ears.
+//! moved by hand, head pressed) from the main connection to nabd; since
+//! 1.16, what this rabbit shares with the family ([`share`]: a request of
+//! the NFC tags page, `share_request`) and what the family offers it
+//! (`nabwarrend_offer`, for a person there to put on a tag). Privacy: no
+//! content of the messages in the logs, nor in the database beyond the
+//! members, the last ears and the offers waiting.
 
 pub mod family;
 #[cfg(test)]
@@ -27,11 +30,13 @@ mod integration;
 pub mod pairing;
 pub mod protocol;
 pub mod rabbit;
+pub mod share;
 #[cfg(test)]
 mod vectors;
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -43,8 +48,9 @@ use tokio_postgres::Client;
 use crate::nabd::{Event as NabdEvent, Nabd};
 use crate::nostr_hub::{self, Admit, Hub, Incoming, RelayUrl, identity, now};
 use crate::services::{clock, data_path, wait_or_reload};
-use family::{Family, Output, PairingEnd, Role};
-use protocol::{Entry, Members};
+use family::{Effect, Family, Output, PairingEnd, Role};
+use protocol::{Entry, Members, Offer, Signal};
+use share::{NotShared, Shared};
 
 /// The clock of the pairing and of the count of relays.
 const TICK: Duration = Duration::from_secs(5);
@@ -57,6 +63,14 @@ const ASK_AGAIN: Duration = Duration::from_secs(30);
 
 /// The asks not yet done by the warren: beyond, the oldest go.
 const ASKS: usize = 4;
+/// A gift (or an offer) to a member waits this long after the last one:
+/// the rule of the rabbit that receives it (`protocol::GIFT_EVERY_SECS`),
+/// with room for the time on the way. Sooner, it would be dropped there
+/// without a word: the person is told to wait instead.
+pub const GIFT_EVERY: Duration = Duration::from_secs(protocol::GIFT_EVERY_SECS + 5);
+/// A request of the NFC tags page (share_request) older than this is not
+/// sent any more (the warren was off, the page gave up waiting).
+const SHARE_REQUEST_SECS: u64 = 60;
 
 /// What a person allowed (`crate::people`) asks of the warren.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +89,24 @@ pub enum Ask {
 pub struct Asks {
     asked: broadcast::Sender<Ask>,
     listened: Arc<AtomicBool>,
+    /// When the last gift went to each member (the commands and the NFC
+    /// tags page together).
+    given: Arc<Mutex<HashMap<PublicKey, Instant>>>,
+    /// The other members of the family, as the session of the warren knows
+    /// them: the one source of the recipients of a gift ([`Asks::book`]).
+    others: Arc<Mutex<Vec<PublicKey>>>,
+}
+
+/// Why a gift is not asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotGiven {
+    /// No session of the warren hears it.
+    NotReady,
+    /// The member asked is not (or no longer) of the family, or the family
+    /// has nobody else.
+    Stranger,
+    /// This member had a gift less than [`GIFT_EVERY`] ago.
+    Waiting(PublicKey),
 }
 
 /// The asks are heard while this lives (a session of the warren).
@@ -91,6 +123,69 @@ impl Asks {
         Asks {
             asked: broadcast::channel(ASKS).0,
             listened: Arc::new(AtomicBool::new(false)),
+            given: Arc::default(),
+            others: Arc::default(),
+        }
+    }
+
+    /// The other members of the family, set by the session of the warren
+    /// at each change.
+    fn set_others(&self, others: Vec<PublicKey>) {
+        *self.others.lock().unwrap_or_else(PoisonError::into_inner) = others;
+    }
+
+    /// Books a gift to `to` (None: every other member): the members it
+    /// goes to, unless one of them had one less than [`GIFT_EVERY`] ago
+    /// (the gift would be dropped there: nothing is booked).
+    pub fn book(&self, to: Option<PublicKey>) -> Result<Vec<PublicKey>, NotGiven> {
+        let others = self
+            .others
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let recipients = match to {
+            Some(key) if others.contains(&key) => vec![key],
+            Some(_) => return Err(NotGiven::Stranger),
+            None => others,
+        };
+        if recipients.is_empty() {
+            return Err(NotGiven::Stranger);
+        }
+        self.book_at(&recipients, Instant::now())
+            .map_err(NotGiven::Waiting)?;
+        Ok(recipients)
+    }
+
+    /// Gives back what [`Asks::book`] booked for a gift that did not go.
+    fn unbook(&self, recipients: &[PublicKey]) {
+        self.given
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|key, _| !recipients.contains(key));
+    }
+
+    fn book_at(&self, recipients: &[PublicKey], now: Instant) -> Result<(), PublicKey> {
+        let mut given = self.given.lock().unwrap_or_else(PoisonError::into_inner);
+        given.retain(|_, at| now.saturating_duration_since(*at) < GIFT_EVERY);
+        if let Some(waiting) = recipients.iter().find(|key| given.contains_key(key)) {
+            return Err(*waiting);
+        }
+        given.extend(recipients.iter().map(|key| (*key, now)));
+        Ok(())
+    }
+
+    /// Asks the gift `signal` for `to` (None: every other member), booked
+    /// ([`Asks::book`]) only if it is asked.
+    pub fn gift(&self, signal: protocol::Signal, to: Option<PublicKey>) -> Result<(), NotGiven> {
+        if !self.listened.load(Ordering::Relaxed) {
+            return Err(NotGiven::NotReady);
+        }
+        let recipients = self.book(to)?;
+        if self.ask(Ask::Gift(signal, to)) {
+            Ok(())
+        } else {
+            self.unbook(&recipients);
+            Err(NotGiven::NotReady)
         }
     }
 
@@ -133,6 +228,10 @@ struct Settings {
     /// Somebody is allowed to write to the rabbit: its profile is
     /// published.
     people: bool,
+    /// What the NFC tags page asks to share (JSON: `type`, `ref`, `to`;
+    /// empty: nothing), and when it asked it (s).
+    share_request: String,
+    share_asked: Option<Moment>,
 }
 
 impl std::fmt::Debug for Settings {
@@ -150,6 +249,7 @@ impl std::fmt::Debug for Settings {
             .field("leave_requested", &self.leave_requested)
             .field("relays", &self.relays.len())
             .field("people", &self.people)
+            .field("share_request", &!self.share_request.is_empty())
             .finish()
     }
 }
@@ -158,7 +258,8 @@ async fn settings(db: &Client) -> Result<Settings> {
     let row = db
         .query_one(
             "SELECT enabled, name, pairing_role, pairing_code, pairing_expires, leave_requested, \
-             EXISTS (SELECT 1 FROM nabwarrend_human) FROM nabwarrend_config WHERE id = 1",
+             EXISTS (SELECT 1 FROM nabwarrend_human), share_request, share_asked \
+             FROM nabwarrend_config WHERE id = 1",
             &[],
         )
         .await
@@ -184,6 +285,8 @@ async fn settings(db: &Client) -> Result<Settings> {
         leave_requested: row.try_get(5)?,
         relays: relays(db).await?,
         people: row.try_get(6)?,
+        share_request: row.try_get(7)?,
+        share_asked: row.try_get(8)?,
     })
 }
 
@@ -225,7 +328,7 @@ async fn load_members(db: &Client) -> Result<Members> {
         members.set(
             key,
             Entry {
-                name: row.try_get(1)?,
+                name: protocol::kept_name(&row.try_get::<_, String>(1)?),
                 present: row.try_get(2)?,
                 at: u64::try_from(at).unwrap_or(0),
             },
@@ -277,7 +380,63 @@ async fn save_members(db: &Client, members: &Members) -> Result<()> {
         &[&keys],
     )
     .await?;
+    // The offers of a rabbit no longer in the family go with it.
+    let present: Vec<String> = members.admitted().iter().map(PublicKey::to_hex).collect();
+    db.execute(
+        "DELETE FROM nabwarrend_offer WHERE sender::text <> ALL($1::text[])",
+        &[&present],
+    )
+    .await?;
     Ok(())
+}
+
+/// Keeps what `sender` offers, for a person there (the NFC tags page);
+/// true if it is new (the same offer of the same member is kept once).
+/// [`nabpresence::warren::MAX_OFFERS`] at most: beyond, the oldest go.
+async fn save_offer(db: &Client, sender: &PublicKey, offer: &Offer) -> Result<bool> {
+    let payload = protocol::offer_payload(offer).context("offer too long to be kept")?;
+    let added = db
+        .execute(
+            "INSERT INTO nabwarrend_offer (sender, payload) VALUES ($1, $2) \
+             ON CONFLICT (sender, md5(payload)) DO NOTHING",
+            &[&sender.to_hex(), &payload],
+        )
+        .await?;
+    db.execute(
+        &format!(
+            "DELETE FROM nabwarrend_offer WHERE id NOT IN \
+             (SELECT id FROM nabwarrend_offer ORDER BY id DESC LIMIT {})",
+            nabpresence::warren::MAX_OFFERS
+        ),
+        &[],
+    )
+    .await?;
+    Ok(added > 0)
+}
+
+/// Writes what became of the request of the NFC tags page read in
+/// `settings`, and clears it, unless the page wrote another one meanwhile:
+/// that one stays, for the next reading (its SIGUSR1).
+async fn answer_share(db: &Client, settings: &Settings, state: &str) -> Result<()> {
+    db.execute(
+        "UPDATE nabwarrend_config SET share_request = '', share_asked = NULL, \
+         share_state = $1 WHERE id = 1 AND share_request = $2 \
+         AND share_asked IS NOT DISTINCT FROM $3",
+        &[&state, &settings.share_request, &settings.share_asked],
+    )
+    .await?;
+    Ok(())
+}
+
+/// A request of the NFC tags page (`share_request`).
+#[derive(Debug, serde::Deserialize)]
+struct ShareRequest {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "ref")]
+    reference: String,
+    /// A member (hexadecimal), or `all`.
+    to: String,
 }
 
 /// The last ears (and when they moved, ms), and when the last state was
@@ -350,6 +509,8 @@ struct Session {
     /// refused for want of budget, or lost).
     ask_again_at: Option<Instant>,
     profile: Profile,
+    /// The gifts given lately (shared with the commands).
+    asks: Asks,
 }
 
 /// What the rabbit says of itself (`nostr_hub::profile`), for the
@@ -393,6 +554,7 @@ impl Session {
         db: &Arc<Client>,
         nabd: &Arc<Nabd>,
         hub: &Hub,
+        asks: &Asks,
         keys: Keys,
         current: &Settings,
     ) -> Result<Session> {
@@ -427,6 +589,8 @@ impl Session {
                 leave_requested: false,
                 relays: Vec::new(),
                 people: false,
+                share_request: String::new(),
+                share_asked: None,
             },
             pairing: None,
             derived_sender,
@@ -436,8 +600,10 @@ impl Session {
             last_tick: (Instant::now(), now_ms()),
             ask_again_at: None,
             profile: Profile::default(),
+            asks: asks.clone(),
         };
         save_members(db, session.family.members()).await?;
+        asks.set_others(session.family.others());
         Ok(session)
     }
 
@@ -461,13 +627,31 @@ impl Session {
         if output.ask_again {
             self.ask_again_later();
         }
-        for effect in output.effects {
+        let mut effects = output.effects;
+        for (sender, offer) in &output.offers {
+            // An offer not kept is lost, the warren goes on: a member
+            // cannot bring it down.
+            match save_offer(&self.db, sender, offer).await {
+                Ok(true) => {
+                    tracing::info!(kind = offer.kind(), "warren: offer of a member kept");
+                    // Said by the wink of the family: no sound, nothing at
+                    // the wakeup (the command expires, as every effect).
+                    effects.push(Effect::Wink);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "warren: offer not kept");
+                }
+            }
+        }
+        for effect in effects {
             for packet in rabbit::packets(&effect)? {
                 self.nabd.send(&packet).await?;
             }
         }
         if output.members_changed {
             save_members(&self.db, self.family.members()).await?;
+            self.asks.set_others(self.family.others());
             self.resubscribe();
         }
         if output.ears_changed {
@@ -542,13 +726,20 @@ impl Session {
         if settings.leave_requested {
             let left = self.family.leave(now());
             self.apply(left).await?;
+            // What the family shared goes with it (1.16).
             self.db
-                .execute(
-                    "UPDATE nabwarrend_config SET leave_requested = false WHERE id = 1",
-                    &[],
+                .batch_execute(
+                    "UPDATE nabwarrend_config SET leave_requested = false WHERE id = 1; \
+                     DELETE FROM nabwarrend_offer",
                 )
                 .await?;
             self.resubscribe();
+        }
+        if !settings.share_request.is_empty() {
+            let state = self
+                .share(&settings.share_request, settings.share_asked)
+                .await?;
+            answer_share(&self.db, &settings, state).await?;
         }
         let same = |a: &Option<(Role, String, u64)>, b: &Option<(Role, String, u64)>| {
             a.as_ref().map(|(role, code, _)| (role, code)) == b.as_ref().map(|(r, c, _)| (r, c))
@@ -566,6 +757,46 @@ impl Session {
             self.publish_profile();
         }
         Ok(())
+    }
+
+    /// Shares what the NFC tags page asked (`request`, at `asked`), as the
+    /// command `/partager` does; what became of it, for the row
+    /// (`share_state`).
+    async fn share(&mut self, request: &str, asked: Option<Moment>) -> Result<&'static str> {
+        let asked = asked.map_or(0, |asked| u64::try_from(asked.as_second()).unwrap_or(0));
+        if asked.saturating_add(SHARE_REQUEST_SECS) < now() {
+            return Ok("none");
+        }
+        let Some((shared, to)) =
+            serde_json::from_str::<ShareRequest>(request)
+                .ok()
+                .and_then(|request| {
+                    let to = match request.to.as_str() {
+                        "all" => None,
+                        key => Some(PublicKey::from_hex(key).ok()?),
+                    };
+                    Some((Shared::parse(&request.kind, &request.reference)?, to))
+                })
+        else {
+            return Ok(NotShared::Missing.state());
+        };
+        let library = crate::choreographies::Library::default();
+        let offer = match share::offer(&self.db, &library, &shared).await? {
+            Ok(offer) => offer,
+            Err(refusal) => return Ok(refusal.state()),
+        };
+        match self.asks.book(to) {
+            Ok(_) => {}
+            Err(NotGiven::Stranger) => return Ok("stranger"),
+            Err(NotGiven::Waiting(_) | NotGiven::NotReady) => return Ok("wait"),
+        }
+        let output = self.family.give(&Signal::Offer(offer), to, now());
+        self.apply(output).await?;
+        tracing::info!(
+            kind = shared.kind().name(),
+            "warren: shared from the NFC tags page"
+        );
+        Ok("sent")
     }
 
     /// The key of a code is ready.
@@ -746,7 +977,7 @@ pub async fn run(
                 continue;
             }
         };
-        let mut session = Session::open(&db, &nabd, &hub, keys, &current).await?;
+        let mut session = Session::open(&db, &nabd, &hub, &asks, keys, &current).await?;
         session.update(current).await?;
         tracing::info!(
             relays = session.settings.relays.len(),
@@ -790,6 +1021,52 @@ mod tests {
         assert!(!asks.ask(Ask::Gift(protocol::Signal::Thinking, None)));
     }
 
+    /// A gift to a member waits GIFT_EVERY after the last one to her
+    /// (whoever asked it), to everyone if one of them had one; the others
+    /// are free.
+    #[test]
+    fn gifts_booked_a_minute_apart() {
+        let asks = Asks::new();
+        let (bao, carol) = (Keys::generate().public_key(), Keys::generate().public_key());
+        let start = Instant::now();
+        assert_eq!(asks.book_at(&[bao], start), Ok(()));
+        assert_eq!(
+            asks.clone()
+                .book_at(&[bao], start + GIFT_EVERY - Duration::from_secs(1)),
+            Err(bao)
+        );
+        // To the whole family: refused for Bao, nothing booked for Carol.
+        assert_eq!(asks.book_at(&[carol, bao], start), Err(bao));
+        assert_eq!(asks.book_at(&[carol], start), Ok(()));
+        assert_eq!(asks.book_at(&[bao, carol], start + GIFT_EVERY), Ok(()));
+        assert!(GIFT_EVERY > Duration::from_secs(protocol::GIFT_EVERY_SECS));
+    }
+
+    /// The recipients come from the family the session knows; a gift that
+    /// is not asked (no session hears it) books nothing: a second try at
+    /// once is not told to wait.
+    #[test]
+    fn gift_not_booked_when_not_asked() {
+        let asks = Asks::new();
+        let (bao, carol) = (Keys::generate().public_key(), Keys::generate().public_key());
+        assert_eq!(asks.book(None), Err(NotGiven::Stranger));
+        asks.set_others(vec![bao]);
+        assert_eq!(asks.book(Some(carol)), Err(NotGiven::Stranger));
+        let gift = || asks.gift(protocol::Signal::Thinking, Some(bao));
+        assert_eq!(gift(), Err(NotGiven::NotReady));
+        {
+            // Heard by a session whose receiver is gone: not asked.
+            let (asked, _listening) = asks.listen();
+            drop(asked);
+            assert_eq!(gift(), Err(NotGiven::NotReady));
+            assert_eq!(gift(), Err(NotGiven::NotReady));
+            let (_asked, _listening) = asks.listen();
+            assert_eq!(gift(), Ok(()));
+            assert_eq!(gift(), Err(NotGiven::Waiting(bao)));
+        }
+        assert_eq!(asks.book(None), Err(NotGiven::Waiting(bao)));
+    }
+
     /// The settings of a row: `name`, somebody allowed or not.
     fn sample(name: &str, people: bool) -> Settings {
         Settings {
@@ -799,6 +1076,8 @@ mod tests {
             leave_requested: false,
             relays: vec![RelayUrl::parse("wss://nos.lol").unwrap_or_else(|| unreachable!())],
             people,
+            share_request: String::new(),
+            share_asked: None,
         }
     }
 
@@ -897,8 +1176,15 @@ mod tests {
         let _fake = accepted?;
         let hub = Hub::new()?;
         let current = settings(&db).await?;
-        let mut session =
-            Session::open(&db, &Arc::new(nabd), &hub, Keys::generate(), &current).await?;
+        let mut session = Session::open(
+            &db,
+            &Arc::new(nabd),
+            &hub,
+            &Asks::new(),
+            Keys::generate(),
+            &current,
+        )
+        .await?;
         session.update(current).await?;
         let profile = heard_kind(&mut heard, 0).await?;
         let content: serde_json::Value = serde_json::from_str(&profile.content)?;
@@ -997,6 +1283,74 @@ mod tests {
             ("none".to_owned(), String::new(), "done".to_owned())
         );
         assert_eq!(load_ears(&db).await?, ((None, 0), 0));
+        // The offers (1.16): eight at most, the newest; the same twice kept
+        // once; one too long to be kept refused, the table left as it was.
+        let leo = Keys::generate().public_key();
+        let radio = |number: usize| Offer::Radio {
+            name: format!("FIP {number}"),
+            url: format!("https://radio.example.org/{number}.mp3"),
+        };
+        for number in 0..9 {
+            let sender = if number % 2 == 0 { &leo } else { &other };
+            assert!(save_offer(&db, sender, &radio(number)).await?);
+        }
+        assert!(!save_offer(&db, &other, &radio(7)).await?);
+        let long = Offer::Radio {
+            name: "FIP".to_owned(),
+            url: format!(
+                "https://radio.example.org/{}",
+                "a".repeat(protocol::MAX_SIGNAL)
+            ),
+        };
+        assert!(save_offer(&db, &leo, &long).await.is_err());
+        let kept = || async {
+            db.query("SELECT payload FROM nabwarrend_offer ORDER BY id", &[])
+                .await?
+                .iter()
+                .map(|row| row.try_get::<_, String>(0))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(anyhow::Error::from)
+        };
+        let payloads = kept().await?;
+        assert_eq!(payloads.len(), nabpresence::warren::MAX_OFFERS);
+        assert!(payloads[0].contains("FIP 1") && payloads[7].contains("FIP 8"));
+        // Leo is not of the family: his offers go.
+        save_members(&db, &fewer).await?;
+        assert!(
+            kept()
+                .await?
+                .iter()
+                .all(|payload| !payload.contains("FIP 2"))
+        );
+        assert_eq!(kept().await?.len(), 4);
+        // A request of the NFC tags page written again while nabz read the
+        // one before: the new one stays, for its own reading.
+        let request_a = r#"{"type":"radio","ref":"1","to":"all"}"#;
+        db.execute(
+            "UPDATE nabwarrend_config SET share_request = $1, share_asked = now()",
+            &[&request_a],
+        )
+        .await?;
+        let read_a = settings(&db).await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET share_request = $1, share_asked = now() + interval '1 second', \
+             share_state = 'waiting'",
+            &[&r#"{"type":"radio","ref":"2","to":"all"}"#],
+        )
+        .await?;
+        answer_share(&db, &read_a, "sent").await?;
+        let read_b = settings(&db).await?;
+        assert!(read_b.share_request.contains(r#""ref":"2""#));
+        let state = || async {
+            db.query_one("SELECT share_state FROM nabwarrend_config", &[])
+                .await?
+                .try_get::<_, String>(0)
+                .map_err(anyhow::Error::from)
+        };
+        assert_eq!(state().await?, "waiting");
+        answer_share(&db, &read_b, "wait").await?;
+        assert!(settings(&db).await?.share_request.is_empty());
+        assert_eq!(state().await?, "wait");
         set_waiting_clock(&db, true).await?;
         let waiting: bool = db
             .query_one("SELECT waiting_clock FROM nabwarrend_config", &[])

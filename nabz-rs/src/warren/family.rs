@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use nostr::prelude::*;
 
 use super::protocol::{
-    self, Entry, KIND_PAIRING, KIND_SIGNAL, KIND_STATE, MAX_MEMBERS, Members, Pairing, Signal,
-    State,
+    self, Entry, KIND_PAIRING, KIND_SIGNAL, KIND_STATE, MAX_MEMBERS, Members, Offer, Pairing,
+    Signal, State,
 };
 use crate::nostr_hub::gate::{Gate, Refusal, WINDOW_FUTURE_SECS, WINDOW_PAST_SECS};
 use crate::nostr_hub::{Budget, Subscriptions};
@@ -76,6 +76,9 @@ pub struct Output {
     /// connection).
     pub state: Option<Event>,
     pub effects: Vec<Effect>,
+    /// What members offer to put on a tag (1.16), checked: to keep for a
+    /// person there (`nabwarrend_offer`).
+    pub offers: Vec<(PublicKey, Offer)>,
     /// The members changed: to save.
     pub members_changed: bool,
     /// The last ears changed: to save.
@@ -130,6 +133,19 @@ pub struct Family {
 
 fn ms(now: u64) -> u64 {
     now.saturating_mul(1000)
+}
+
+/// Whether an offer leads to the rabbit itself or to an address of the
+/// local network written as such (its address not readable: as if): an
+/// address sent by another rabbit never reaches the house (the rule of the
+/// webhooks of 1.15). A name, or a redirection, is judged when the rabbit
+/// that accepts it fetches it, by the Internet only: the radio when it is
+/// tried (nabweb-rs), the podcast at each reading of its feed (nabz,
+/// `nabpodcastd_feed.elsewhere`).
+pub fn reaches_home(offer: &Offer) -> bool {
+    offer
+        .url()
+        .is_some_and(nabweb_settings::address::leads_home)
 }
 
 impl Family {
@@ -611,33 +627,48 @@ impl Family {
         output.effects.push(Effect::Ears { left, right, sound });
     }
 
-    /// A signal of a member: a wink, or a gift (one a minute of each
-    /// member, a dance of one minute at most).
+    /// A signal of a member: a wink, a gift (one a minute of each member, a
+    /// dance of one minute at most), or an offer (1.16, counted with the
+    /// gifts), kept if it is valid and leads neither to the rabbit nor to
+    /// its local network.
     fn on_signal(&mut self, event: &Event, now: u64, output: &mut Output) -> Result<(), Refusal> {
         let clear = protocol::open(&self.keys, event).ok_or(Refusal::Unreadable)?;
         let signal = protocol::from_json::<Signal>(&clear).ok_or(Refusal::Unreadable)?;
         if signal.too_long() {
             return Err(Refusal::Unreadable);
         }
-        let effect = match signal {
-            Signal::Wink => Effect::Wink,
-            Signal::Thinking => Effect::Thinking,
+        let (effect, offer) = match signal {
+            Signal::Wink => {
+                output.effects.push(Effect::Wink);
+                return Ok(());
+            }
+            Signal::Thinking => (Some(Effect::Thinking), None),
             Signal::Dance { choreography } => {
                 choreography.check().map_err(|_| Refusal::Unreadable)?;
-                Effect::Dance(choreography)
+                (Some(Effect::Dance(choreography)), None)
+            }
+            Signal::Offer(offer) => {
+                if !offer.valid()
+                    || reaches_home(&offer)
+                    || protocol::offer_payload(&offer).is_none()
+                {
+                    return Err(Refusal::Unreadable);
+                }
+                (None, Some(offer))
             }
         };
-        if !matches!(effect, Effect::Wink) {
-            // A clock gone back does not hold the next gift.
-            let last = self.gifts.get(&event.pubkey).copied();
-            if last.is_some_and(|last| {
-                (last..last.saturating_add(protocol::GIFT_EVERY_SECS)).contains(&now)
-            }) {
-                return Err(Refusal::Flood);
-            }
-            self.gifts.insert(event.pubkey, now);
+        // A clock gone back does not hold the next gift.
+        let last = self.gifts.get(&event.pubkey).copied();
+        if last.is_some_and(|last| {
+            (last..last.saturating_add(protocol::GIFT_EVERY_SECS)).contains(&now)
+        }) {
+            return Err(Refusal::Flood);
         }
-        output.effects.push(effect);
+        self.gifts.insert(event.pubkey, now);
+        output.effects.extend(effect);
+        output
+            .offers
+            .extend(offer.map(|offer| (event.pubkey, offer)));
         Ok(())
     }
 
@@ -834,6 +865,7 @@ mod tests {
             all.publish.extend(output.publish);
             all.state = output.state.or(all.state);
             all.effects.extend(output.effects);
+            all.offers.extend(output.offers);
             all.members_changed |= output.members_changed;
             all.ears_changed |= output.ears_changed;
             all.pairing_end = output.pairing_end.or(all.pairing_end);
@@ -1184,6 +1216,144 @@ mod tests {
             deliver(&mut bao, &later.publish, NOW + 62).effects,
             vec![Effect::Dance(little_dance())]
         );
+        Ok(())
+    }
+
+    /// A choreography written compact by another program fits a signal,
+    /// but would not fit once written again as nabz keeps it (each step
+    /// with its `leds` and `ears`): refused, as one too long to be sent.
+    #[test]
+    fn offer_compact_refused() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let steps = vec![r#"{"ticks":1}"#; 400].join(",");
+        let clear = format!(
+            r#"{{"v":1,"type":"choreography","title":"Fête","choreography":{{"tempo_ms":100,"steps":[{steps}]}}}}"#
+        );
+        assert!(clear.len() <= protocol::MAX_SIGNAL);
+        let event = forged(&anis, &bao, &clear, NOW + 1)?;
+        let got = deliver(&mut bao, &[event], NOW + 1);
+        assert!(got.offers.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Unreadable]);
+        // Every offer kept fits the column (MAX_SIGNAL).
+        let sent = anis.give(
+            &Signal::Offer(Offer::Choreography {
+                title: "Fête".to_owned(),
+                choreography: little_dance(),
+            }),
+            Some(bao.public_key()),
+            NOW + 62,
+        );
+        let got = deliver(&mut bao, &sent.publish, NOW + 62);
+        for (_, offer) in &got.offers {
+            assert!(protocol::offer_payload(offer).is_some());
+        }
+        assert_eq!(got.offers.len(), 1);
+        Ok(())
+    }
+
+    /// An event of `from` to `to` carrying `clear` as it is (a rabbit of
+    /// another program, or a later version), at `now`.
+    fn forged(from: &Family, to: &Family, clear: &str, now: u64) -> anyhow::Result<Event> {
+        let (content, tags) = protocol::seal(&from.keys, &[to.public_key()], clear)?;
+        Ok(EventBuilder::new(protocol::kind(KIND_SIGNAL), content)
+            .tags(tags)
+            .custom_created_at(Timestamp::from_secs(now))
+            .finalize(&from.keys)?)
+    }
+
+    /// An offer (1.16) is kept, no effect played (the service winks once it
+    /// is saved); invalid, to the local network, or a kind unknown, it is
+    /// refused; it counts with the gifts of the minute.
+    #[test]
+    fn offers_kept_checked_and_counted() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let radio = |url: &str| {
+            Signal::Offer(Offer::Radio {
+                name: "FIP".to_owned(),
+                url: url.to_owned(),
+            })
+        };
+        let sent = anis.give(
+            &radio("https://radio.example.org/fip.mp3"),
+            Some(bao.public_key()),
+            NOW + 1,
+        );
+        let got = deliver(&mut bao, &sent.publish, NOW + 1);
+        assert!(got.effects.is_empty() && got.refused.is_empty());
+        assert_eq!(
+            got.offers,
+            vec![(
+                anis.public_key(),
+                Offer::Radio {
+                    name: "FIP".to_owned(),
+                    url: "https://radio.example.org/fip.mp3".to_owned()
+                }
+            )]
+        );
+        // Within the minute: refused as a second gift.
+        let second = anis.give(&Signal::Thinking, Some(bao.public_key()), NOW + 20);
+        assert_eq!(
+            deliver(&mut bao, &second.publish, NOW + 20).refused,
+            vec![Refusal::Flood]
+        );
+        // Each a minute apart, from a rabbit that would send them: refused.
+        let mut at = NOW + 61;
+        for url in [
+            "http://10.0.2.10/flux",
+            "http://10.0.2.1/",
+            "http://127.0.0.1:8080/",
+            "http://localhost/",
+            "http://[::1]/",
+            "http://[::ffff:c0a8:101]/",
+            "http://169.254.1.1/",
+            "https://user:secret@radio.example.org/",
+            "ftp://radio.example.org/",
+        ] {
+            let clear = protocol::to_json(radio(url))?;
+            let event = forged(&anis, &bao, &clear, at)?;
+            let got = deliver(&mut bao, &[event], at);
+            assert!(got.offers.is_empty(), "{url}");
+            assert_eq!(got.refused, vec![Refusal::Unreadable], "{url}");
+            at += 61;
+        }
+        for clear in [
+            r#"{"v":1,"type":"radio","name":"","url":"https://radio.example.org/"}"#,
+            r#"{"v":1,"type":"radio","name":"F\u202eIP","url":"https://radio.example.org/"}"#,
+            r#"{"v":1,"type":"book","id":0,"title":"x","language":"French"}"#,
+            r#"{"v":1,"type":"radio","name":"FIP"}"#,
+            r#"{"v":1,"type":"podcast","url":"https://podcast.example.org/rss"}"#,
+            r#"{"v":1,"type":"radio","name":"FIP","url":"javascript:alert(1)"}"#,
+            r#"{"v":1,"type":"radio","name":"FIP","url":"https://radio.example.org/a b"}"#,
+            r#"{"v":1,"type":"webhook","url":"https://hooks.example.org/"}"#,
+            r#"{"v":1,"type":"shutdown"}"#,
+        ] {
+            let event = forged(&anis, &bao, clear, at)?;
+            let got = deliver(&mut bao, &[event], at);
+            assert!(got.offers.is_empty(), "{clear}");
+            assert_eq!(got.refused, vec![Refusal::Unreadable], "{clear}");
+            at += 61;
+        }
+        // A book and a choreography, a minute apart.
+        let book = Signal::Offer(Offer::Book {
+            id: 47,
+            title: "Les Misérables".to_owned(),
+            language: "French".to_owned(),
+        });
+        let sent = anis.give(&book, Some(bao.public_key()), at);
+        let got = deliver(&mut bao, &sent.publish, at);
+        assert_eq!(got.offers.len(), 1);
+        let dance = Signal::Offer(Offer::Choreography {
+            title: "Fête".to_owned(),
+            choreography: little_dance(),
+        });
+        let sent = anis.give(&dance, Some(bao.public_key()), at + 61);
+        let got = deliver(&mut bao, &sent.publish, at + 61);
+        assert!(matches!(
+            got.offers.as_slice(),
+            [(_, Offer::Choreography { .. })]
+        ));
         Ok(())
     }
 

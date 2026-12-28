@@ -122,6 +122,9 @@ impl Callback {
             Callback::Think(_)
             | Callback::DanceFor(_)
             | Callback::GiveDance(..)
+            | Callback::ShareKind(_)
+            | Callback::Share(_)
+            | Callback::ShareTo(..)
             | Callback::Restart(_) => String::new(),
         }
     }

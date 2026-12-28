@@ -28,6 +28,19 @@ A tag whose target is missing (radio removed from the list, webhook without a UR
 not saved, podcast removed or without an episode, audio book removed from the library) plays the failure sound, whatever its
 application.
 
+## Sharing a tag with the family (1.16)
+
+A rabbit married in the [Warren](garenne.md) can send to a rabbit of its family what one of its
+tags plays: a radio, a podcast, an audio book or a choreography. Read the tag: under its
+settings, **Share with the family** asks **To which rabbit?**, then **Send** sends it to the
+rabbit chosen (or to the whole family). Without a family, a note says to marry the rabbit first
+in the Warren row (Services page).
+
+The rabbit that receives it shows it at the top of its NFC tags page, in **Received from the
+family**: **Put on a tag**, put a tag on its nose, and the rabbit remembers it (as
+[a tag that cannot be written](#tags-that-cannot-be-written)); if that tag already starts
+something else, the page asks first. The details are in [Sharing a tag](garenne.md#sharing-a-tag-116).
+
 ## The applications added by nabz
 
 In addition to pynab's:

@@ -1,9 +1,9 @@
 [package]
 name = "nabweb-settings"
-version = "1.15.2"
+version = "1.16.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Réglages de nabweb-rs partagés avec nabzctl et nabz : chemins, base de données, outil du volume, fuseau et règle du sommeil du lapin, adresses joignables sur Internet et adresses du lapin lui-même, secrets des automatisations, textes comparés sans accents, langues du catalogue LibriVox"
+description = "Réglages de nabweb-rs partagés avec nabzctl et nabz : chemins, base de données, outil du volume, fuseau et règle du sommeil du lapin, adresses joignables sur Internet et adresses du lapin lui-même, secrets des automatisations, textes comparés sans accents, langues du catalogue LibriVox, règles des radios et de leur annuaire"
 license.workspace = true
 publish.workspace = true
 
@@ -17,6 +17,8 @@ jiff.workspace = true
 nabtags = { path = "../nabtags" }
 # The hash of the token of the automations (secret.rs), the same in nabz and nabweb-rs.
 sha2.workspace = true
+# The addresses sent by another rabbit, read as the fetchers read them (address::leads_home).
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

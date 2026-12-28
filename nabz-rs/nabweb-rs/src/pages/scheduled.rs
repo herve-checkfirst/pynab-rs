@@ -17,7 +17,7 @@ use nabvoices::{
 use nabweb_settings::sleep::{self, SleepSchedule, SleepTimes};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError};
+use crate::app::{App, AppError, form_id};
 use crate::dates;
 use crate::i18n::{Lang, interpolate};
 use crate::pages::clock::{ClockConfig, Times};
@@ -303,7 +303,7 @@ pub async fn unschedule(
     lang: Lang,
     form: &HashMap<String, String>,
 ) -> Result<Outcome, AppError> {
-    let id = form.get("id").and_then(|id| id.trim().parse::<i32>().ok());
+    let id = form_id(form);
     let mut deleted = 0;
     if let Some(id) = id {
         deleted = db

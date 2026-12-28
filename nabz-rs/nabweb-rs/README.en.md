@@ -105,7 +105,7 @@ checks the rule.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | The "Advanced access (SSH)" section of the System page, folded: the password of root and dietpi, public keys. The root tool `nabweb-ssh` (installed in `/usr/local/sbin`, four actions allowed by its sudo rule) reads everything on its standard input and checks the form again; nothing is logged. With a password on the interface, it is asked again. |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio tags, webhook), `radios` (Radio row), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row), `speaker` (Bluetooth speaker row), `automations` (Automations row). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio tags, webhook), `radios` (Radio row), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row), `speaker` (Bluetooth speaker row), `automations` (Automations row), `offers` (sharing a tag in the Warren, NFC tags page). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
@@ -233,7 +233,12 @@ signature, RSA and EC keys, invalid PEM.
   without the heat of the rabbit), `0018_nostr_help.sql` (columns of the alerts in
   `nabwarrend_human` and `nabwarrend_config`, the box of the remote help, and table
   `nabwarrend_help`, its last actions), `0019_automations.sql` (table `nabautomationsd_config`,
-  with its single row, the Automations row), tables named
+  with its single row, the Automations row), `0020_radio_directory.sql` (column
+  `nabradio_station.favorite`, the favourite radios, and tables `nabradio_directory_config`, with
+  its single row, and `nabradio_directory`, the directory of radios copied by nabz),
+  `0021_tag_offers.sql` (table `nabwarrend_offer`, what the family shares, and columns `share_*`
+  of `nabwarrend_config`, the button "Share with the family", and column
+  `nabpodcastd_feed.elsewhere`, a podcast received from the family), tables named
   `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
@@ -389,7 +394,7 @@ Phase 3 (done): the rest of the interface.
 
 | Page | Routes |
 |---|---|
-| NFC tags | `/rfid/` GET; `/rfid/read` POST (nabd's interactive mode, red nose, first tag laid down, 30 s); `/rfid/write` POST; new: `/rfid/remember`, `/rfid/forget` POST (see "Remembered tags" below) |
+| NFC tags | `/rfid/` GET; `/rfid/read` POST (nabd's interactive mode, red nose, first tag laid down, 30 s); `/rfid/write` POST; new: `/rfid/remember`, `/rfid/forget` POST (see "Remembered tags" below); nabz 1.16, sharing a tag in the Warren (`src/pages/offers.rs`): `/rfid/offers/accept` POST (`id`, and `uid`, `picture` of the tag read; `name` when the name is taken: answer `taken` with a name proposed), `/rfid/offers/decline` POST (`id`), table `nabwarrend_offer` (written by nabz); `/rfid/share` POST (`type`, `ref`, `to`) and GET (`state`, `message`), columns `share_request`, `share_asked`, `share_state` of `nabwarrend_config`, then SIGUSR1; `/rfid/read` also gives `shareable` |
 | System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below) |
 | Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`); `/upgrade/system` GET (progress), POST (starts `nabweb-systeme.service`, the update of the rabbit's system, since nabz 1.10.0) |
 | Help | `/help/`, `/help/weather`, `/help/airquality` |

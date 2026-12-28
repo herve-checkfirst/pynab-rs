@@ -32,7 +32,9 @@ episode, which replaces the previous one: the rabbit keeps a single episode per 
 - Only the start of a feed is read (2 MB): very long feeds work too. Feeds in ISO-8859-1 are
   read.
 - An episode is never fetched from a local network: neither the episode nor a redirection may
-  lead the rabbit there. The feed's own address may be on the local network.
+  lead the rabbit there. The feed's own address may be on the local network, never the rabbit
+  itself; that of a podcast received from the family ([Warren](garenne.md#sharing-a-tag-116),
+  1.16) is read by the Internet only, as an episode.
 - An episode whose download failed is tried again after 1 hour, then 2, then 4... (24 hours at
   most), not at every check.
 
@@ -42,6 +44,8 @@ problem met at the last check:
 
 - "The feed could not be downloaded."
 - "This address is not an RSS feed."
+- "The feed leads to the rabbit itself or, for a podcast received from the family, to the home
+  network."
 - "The feed has no episode with an audio file."
 - "The latest episode is in a format the rabbit cannot play."
 - "The latest episode could not be downloaded."
@@ -66,6 +70,8 @@ the old one is playing stays new.
   see
   [NFC tags](tags-nfc.md)). The rabbit plays the latest episode every time it sees this tag; if
   the podcast has been removed or has no episode yet, it plays the failure sound.
+  Such a tag can be shared with a rabbit of the family (1.16: see
+  [Sharing a tag](garenne.md#sharing-a-tag-116)).
 - **Telegram**: `/podcast`, or the 🎧 Podcast button, offers one button per podcast that has an
   episode (see [Telegram](telegram.md)).
 - **Home Assistant**: the "Podcast" list of the Nabaztag device (see [MQTT](mqtt.md)).

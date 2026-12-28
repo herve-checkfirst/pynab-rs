@@ -7,6 +7,58 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.16.0
+
+**The radios of the whole world and the favourite radios**: see [Radios](radios.md).
+
+- New **Find a radio** page (a link under the list of the Radio row): thousands of radios from
+  all over the world, from the IPRD directory, to search by name or genre, by theme (fourteen
+  themes, from News and talk to Local radios) and by country; **Listen** has the rabbit play it,
+  **Add** puts it in the list. The rabbit tries each radio before playing or adding it, never on
+  the home network; a name already taken is numbered ("FIP 2").
+- The rabbit keeps a copy of the directory (about 5 MB), made at the first visit of the page,
+  country by country (that of the interface first), then once a month; **Update the directory**
+  makes it again at once. The previous directory stays whole during a copy and if it fails.
+- **Favourite**, next to a radio: as many favourites as you want, at the top of the list, of
+  `/radio` and of the NFC tags; the voice and the gesture "radio" play the first favourite.
+- Database: migration `0020_radio_directory`; back to 1.15.2, the favourites and the directory
+  are ignored, the radios go back to the order they were added in.
+
+**Sharing a tag in the Warren**: see [Sharing a tag](garenne.md#sharing-a-tag-116).
+
+- A radio, a podcast, an audio book or a choreography can be shared with a rabbit of the family,
+  or with the whole family: button **Share with the family** under a tag read on the NFC tags
+  page, or command `/partager` in a private message (what, which one, to which rabbit; a question
+  with one answer only is not asked, `/partager fip` looks in the four lists).
+- The rabbit that receives it winks pink, without sound (nothing if it sleeps); the Rabbit page
+  says so, and the section **Received from the family** of the NFC tags page puts it on a tag,
+  remembered by the rabbit, after a question if the tag is already used; without an NFC reader,
+  **Add to my radios** (podcasts, audio books, choreographies). A name already taken proposes
+  "FIP (Léo)"; a book missing from the catalogue says what to do and waits.
+- Nothing else travels (no webhook, no IFTTT, no shut-down); an address of the home network is
+  neither sent nor accepted, a podcast address with a password is not sent. A radio or a podcast
+  received from the family is read over the Internet only, never on the home network, neither
+  by a name nor through a redirection.
+- Database: migration `0021_tag_offers` (table `nabwarrend_offer`, three columns of
+  `nabwarrend_config`, and the column `elsewhere` of `nabpodcastd_feed`, which marks a podcast
+  received from the family); going back to 1.15.2 stays possible, the unknown migration is only
+  reported.
+
+**Fixes**
+
+- A gift ("thinking of you", choreography, sharing) to the same rabbit less than a minute after
+  the last one is no longer sent for nothing: the answer asks to wait a minute.
+- The feed of a podcast typed on the card, which may be on the home network, can no longer lead
+  to the rabbit itself (`localhost`, its own addresses), neither directly nor through a
+  redirection: the card says so in red ("The feed leads to the rabbit itself…").
+- For developers: an address on the web has only one rule (`nabtags::valid_url`), as does a name
+  shown as it is (`nabtags::valid_label`, with the one list of invisible characters,
+  `nabtags::invisible`, and `nabtags::clean_label` for a text from elsewhere) and the network
+  rule of an address (`nabweb_settings::address::allowed`, one guarded resolver,
+  `nabhttp::GuardedResolver`), for nabz and nabweb-rs. The copy of the directory of radios and
+  that of the LibriVox catalogue share their loop (`services::copy`), their pages their search
+  (`pages::search`).
+
 ## 1.15.2
 
 **Fix** (nabz #26)

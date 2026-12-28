@@ -1,18 +1,20 @@
 //! Bounded reading of HTTP answers (crate nabhttp): a server of the Internet
 //! must not fill the rabbit's memory (Pi Zero W: 512 MB for everything).
-//! A client for addresses given by a third party, which reaches the
-//! Internet only; and one for the webhooks given by the owner, which never
-//! reach the rabbit itself.
+//! One family of guarded clients, each with its rule: the addresses given
+//! by a third party reach the Internet only (`internet_only`); those chosen
+//! by the owner never reach the rabbit itself (`never_the_rabbit`, and
+//! `to_the_owner` for the webhooks, without redirection).
 
-use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 // The same rules as nabweb-rs, for the addresses given by a third party
 // and for those of the rabbit itself.
-use nabweb_settings::address::{is_public, is_rabbit_host, is_the_rabbit};
+use nabweb_settings::address::{is_local_host, is_public, is_rabbit_host, is_the_rabbit};
 
-// The bounded reading, shared with nabweb-rs and meteofrance.
-pub use nabhttp::{BodyError, json_limited, read_limited, read_prefix};
+// The bounded reading, shared with nabweb-rs and meteofrance; the guarded
+// resolver and its refusal, shared with nabweb-rs.
+use nabhttp::MAX_REDIRECTIONS;
+pub use nabhttp::{BodyError, GuardedResolver, Refused, json_limited, read_limited, read_prefix};
 
 /// The address of the project, for those who see its traffic (LibriVox)
 /// or its devices (Home Assistant).
@@ -28,33 +30,17 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/herve-checkfirst/pynab-rs)"
 );
 
-/// An address of the rabbit's own network (or of the rabbit itself), which
-/// an address given by a third party must not reach.
-#[derive(Debug, thiserror::Error)]
-#[error("address of the local network")]
-pub struct LocalAddress;
-
-/// Whether an error (or one of its causes) is a refused LocalAddress.
+/// Whether an error (or one of its causes) is a refused address of the
+/// rabbit's own network, or of the rabbit itself ([`Refused`]).
 pub fn is_local_address(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut cause = Some(error);
-    while let Some(error) = cause {
-        if error.is::<LocalAddress>() {
-            return true;
-        }
-        cause = error.source();
-    }
-    false
+    nabhttp::refusal(error).is_some()
 }
 
-/// Whether the host of a URL is an IP address that is not public (a name
-/// goes through PublicResolver instead).
+/// Whether the host of a URL is none, `localhost`, or an IP address that
+/// is not public (`is_local_host`, the rule of the warren; another name
+/// goes through GuardedResolver instead).
 pub fn is_local_literal(url: &reqwest::Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return true;
-    };
-    // An IPv6 address is written between brackets in a URL.
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip))
+    is_local_host(url.host_str().unwrap_or_default())
 }
 
 /// Whether the host of a URL is the rabbit itself: none, `localhost`, or
@@ -64,47 +50,51 @@ pub fn is_rabbit_literal(url: &reqwest::Url) -> bool {
     is_rabbit_host(url.host_str().unwrap_or_default())
 }
 
-/// Resolves names to the addresses `allowed` only: a name with any other
-/// address is refused (whatever order the server gives them in).
-struct GuardedResolver {
-    allowed: fn(IpAddr) -> bool,
+/// A client builder whose names resolve to addresses `allowed` only (an
+/// address written as such is not resolved: the caller checks it).
+fn resolving_to(allowed: fn(std::net::IpAddr) -> bool) -> reqwest::ClientBuilder {
+    reqwest::Client::builder().dns_resolver(Arc::new(GuardedResolver::new(allowed)))
 }
 
-impl reqwest::dns::Resolve for GuardedResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let allowed = self.allowed;
-        Box::pin(async move {
-            let addresses: Vec<SocketAddr> =
-                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            if addresses.iter().any(|address| !allowed(address.ip())) {
-                return Err(Box::new(LocalAddress) as Box<dyn std::error::Error + Send + Sync>);
-            }
-            let addresses: reqwest::dns::Addrs = Box::new(addresses.into_iter());
-            Ok(addresses)
-        })
-    }
+/// The same, whose redirections (MAX_REDIRECTIONS at most) never lead to a
+/// URL `refused`.
+fn guarded(
+    allowed: fn(std::net::IpAddr) -> bool,
+    refused: fn(&reqwest::Url) -> bool,
+) -> reqwest::ClientBuilder {
+    resolving_to(allowed).redirect(reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= MAX_REDIRECTIONS {
+            attempt.error("too many redirections")
+        } else if refused(attempt.url()) {
+            let host = attempt.url().host_str().unwrap_or_default().to_owned();
+            attempt.error(Refused(host))
+        } else {
+            attempt.follow()
+        }
+    }))
 }
-
-/// Most redirections followed.
-const MAX_REDIRECTIONS: usize = 5;
 
 /// A client for addresses given by a third party (the episodes of a
-/// podcast): it reaches the Internet only, never the rabbit's network, by
-/// name or through a redirection (the first URL is checked by the caller
-/// with is_local_literal: a literal address is not resolved).
+/// podcast, the feed of a podcast sent by the family): it reaches the
+/// Internet only, never the rabbit's network, by name or through a
+/// redirection (the first URL is checked by the caller with
+/// is_local_literal: a literal address is not resolved).
 pub fn internet_only() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .dns_resolver(Arc::new(GuardedResolver { allowed: is_public }))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTIONS {
-                attempt.error("too many redirections")
-            } else if is_local_literal(attempt.url()) {
-                attempt.error(LocalAddress)
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
+    internet_only_builder().build()
+}
+
+/// The builder of [`internet_only`], for a client that adds its own
+/// settings (the directory of radios: its user agent, its timeout).
+pub fn internet_only_builder() -> reqwest::ClientBuilder {
+    guarded(is_public, is_local_literal)
+}
+
+/// A client for the addresses chosen by the owner that may redirect (the
+/// feed of a podcast typed on the card): the local network is allowed, the
+/// rabbit itself never (`is_the_rabbit`), by name or through a redirection
+/// (the caller checks the first URL with is_rabbit_literal).
+pub fn never_the_rabbit() -> reqwest::Result<reqwest::Client> {
+    guarded(|address| !is_the_rabbit(address), is_rabbit_literal).build()
 }
 
 /// A client for the webhooks given by the owner (a tag, the automations):
@@ -115,11 +105,8 @@ pub fn internet_only() -> reqwest::Result<reqwest::Client> {
 /// no redirection, which could lead there too.
 /// Each request ends within `timeout`.
 pub fn to_the_owner(timeout: std::time::Duration) -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
+    resolving_to(|address| !is_the_rabbit(address))
         .timeout(timeout)
-        .dns_resolver(Arc::new(GuardedResolver {
-            allowed: |address| !is_the_rabbit(address),
-        }))
         .redirect(reqwest::redirect::Policy::none())
         .build()
 }

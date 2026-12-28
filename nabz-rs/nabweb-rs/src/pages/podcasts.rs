@@ -13,6 +13,7 @@ use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use nabtags::{MAX_URL, valid_url};
 use serde_json::json;
 use tokio_postgres::Client;
 
@@ -22,9 +23,6 @@ use crate::i18n::{Lang, interpolate};
 
 /// Most podcasts (each keeps one episode on the SD card).
 pub const MAX_FEEDS: usize = 10;
-/// Longest address of a feed or a radio (column `url` of nabpodcastd_feed
-/// and nabradio_station).
-pub const MAX_URL: usize = 500;
 
 /// A feed, as the card shows it.
 pub struct Feed {
@@ -56,6 +54,9 @@ struct Card {
 fn problem_text(lang: Lang, code: &str) -> String {
     let msgid = match code {
         "feed-unreachable" => "The feed could not be downloaded.",
+        "feed-local" => {
+            "The feed leads to the rabbit itself or, for a podcast received from the family, to the home network."
+        }
         "not-rss" => "This address is not an RSS feed.",
         "no-audio" => "The feed has no episode with an audio file.",
         "unsupported" => "The latest episode is in a format the rabbit cannot play.",
@@ -126,19 +127,9 @@ pub async fn settings(
     render(&app, &session, None).await
 }
 
-/// An address on the web (a feed; the stream of a radio, the address of a
-/// webhook tag): http(s), at most MAX_URL characters, no spaces nor
-/// control characters.
-pub fn valid_url(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && url.len() > "https://".len()
-        && url.chars().count() <= MAX_URL
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
 /// Why the card refused an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Refusal {
+pub(crate) enum Refusal {
     Name,
     Url,
     Full,
@@ -148,13 +139,13 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn message(self, lang: Lang) -> String {
+    pub(crate) fn message(self, lang: Lang) -> String {
         let counted = |msgid: &str, count: usize| {
             interpolate(lang.t(msgid), &[("count", count.to_string().as_str())])
         };
         match self {
             Refusal::Name => counted(
-                "A podcast name has 1 to %(count)s characters, on one line.",
+                "A podcast name has 1 to %(count)s characters, on one line, without invisible characters.",
                 nabtags::MAX_PODCAST_NAME,
             ),
             Refusal::Url => counted(
@@ -178,35 +169,7 @@ async fn apply_action(
 ) -> Result<Result<(), Refusal>, AppError> {
     let field = |name: &str| form.get(name).map_or("", |value| value.trim());
     match field("action") {
-        "add" => {
-            let (name, url) = (field("name"), field("url"));
-            if !nabtags::valid_podcast_name(name) {
-                return Ok(Err(Refusal::Name));
-            }
-            if !valid_url(url) {
-                return Ok(Err(Refusal::Url));
-            }
-            // The count and the insertion in one statement: two forms sent
-            // together cannot pass MAX_FEEDS.
-            let added = db
-                .execute(
-                    &format!(
-                        "INSERT INTO nabpodcastd_feed (name, url) SELECT $1, $2 \
-                         WHERE (SELECT count(*) FROM nabpodcastd_feed) < {MAX_FEEDS} \
-                         ON CONFLICT DO NOTHING"
-                    ),
-                    &[&name, &url],
-                )
-                .await?;
-            if added == 0 {
-                let count: i64 = db
-                    .query_one("SELECT count(*) FROM nabpodcastd_feed", &[])
-                    .await?
-                    .try_get(0)?;
-                let full = usize::try_from(count).is_ok_and(|count| count >= MAX_FEEDS);
-                return Ok(Err(if full { Refusal::Full } else { Refusal::Taken }));
-            }
-        }
+        "add" => return add_feed(db, field("name"), field("url"), false).await,
         "remove" => {
             let Ok(id) = field("id").parse::<i32>() else {
                 return Ok(Err(Refusal::InvalidValue));
@@ -223,6 +186,44 @@ async fn apply_action(
             .await?;
         }
         _ => return Ok(Err(Refusal::UnknownAction)),
+    }
+    Ok(Ok(()))
+}
+
+/// Adds the podcast `name` at `url` (the card; and a podcast of the family
+/// accepted, pages/offers.rs: `elsewhere`, its feed read by the Internet
+/// only). The caller tells nabz (`reload`).
+pub(crate) async fn add_feed(
+    db: &Client,
+    name: &str,
+    url: &str,
+    elsewhere: bool,
+) -> Result<Result<(), Refusal>, AppError> {
+    if !nabtags::valid_podcast_name(name) {
+        return Ok(Err(Refusal::Name));
+    }
+    if !valid_url(url) {
+        return Ok(Err(Refusal::Url));
+    }
+    // The count and the insertion in one statement: two forms sent
+    // together cannot pass MAX_FEEDS.
+    let added = db
+        .execute(
+            &format!(
+                "INSERT INTO nabpodcastd_feed (name, url, elsewhere) SELECT $1, $2, $3 \
+                 WHERE (SELECT count(*) FROM nabpodcastd_feed) < {MAX_FEEDS} \
+                 ON CONFLICT DO NOTHING"
+            ),
+            &[&name, &url, &elsewhere],
+        )
+        .await?;
+    if added == 0 {
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabpodcastd_feed", &[])
+            .await?
+            .try_get(0)?;
+        let full = usize::try_from(count).is_ok_and(|count| count >= MAX_FEEDS);
+        return Ok(Err(if full { Refusal::Full } else { Refusal::Taken }));
     }
     Ok(Ok(()))
 }
@@ -303,25 +304,6 @@ pub async fn rfid_serialize(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn addresses_and_names() {
-        assert!(valid_url(
-            "https://radiofrance-podcast.net/podcast09/rss_10351.xml"
-        ));
-        assert!(valid_url("http://example.org/feed"));
-        for url in [
-            "",
-            "https://",
-            "ftp://example.org/f",
-            "file:///etc/passwd",
-            "https://a b",
-            "javascript:alert(1)",
-        ] {
-            assert!(!valid_url(url), "{url}");
-        }
-        assert!(!valid_url(&format!("https://{}", "a".repeat(MAX_URL))));
-    }
 
     /// The card adds, refuses and removes feeds; the tag form lists them.
     #[tokio::test]

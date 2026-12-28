@@ -1,7 +1,10 @@
 {#- The card of the radios (new in 1.10.1, pages/radios.rs): the radios of the rabbit, played from
-    here, Telegram, the voice or an NFC tag. The form adds one, or renames one (filled by its Rename
-    button: its address stays, and its tags with it); with the list full, it shows only to rename.
-    A refusal gives back what was typed (a renaming stays one) and marks the field it is about. #}
+    here, Telegram, the voice or an NFC tag; the favourites (1.16, their star) first, their button
+    pressed (aria-pressed, ★), with an id so that the focus follows the radio when it moves. The
+    page Find a radio (pages/radio_directory.rs) adds them from the directory. The form adds one,
+    or renames one (filled by its Rename button: its address stays, and its tags with it); with
+    the list full, it shows only to rename. A refusal gives back what was typed (a renaming stays
+    one) and marks the field it is about. #}
 <details class="service" id="nabradio" data-card="/nabradio/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -9,16 +12,17 @@
     {% if radios.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
   </summary>
   <div class="service-body">
-    <p class="note intro">{{ lang.t("The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”; by voice, it plays the first of the list. A press on its head stops the radio.") }}</p>
+    <p class="note intro">{{ lang.t("The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”. By voice, it plays your first favourite (★), otherwise the first of the list. Favourite puts a radio at the top of the list; press it again to remove it. A press on its head stops the radio.") }}</p>
     {% if let Some(error) = self.message() %}<p class="alert bad" role="alert" id="radioError" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     <ul class="lines">
       {% for radio in radios %}
       <li>
         <span class="grow">
-          <strong>{{ radio.name }}</strong>
+          <strong>{% if radio.favorite %}<span aria-hidden="true">★ </span>{% endif %}{{ radio.name }}</strong>
           <span class="note data">{{ radio.url }}</span>
         </span>
+        <button type="button" class="btn small" id="favorite-{{ radio.id }}" data-action="{% if radio.favorite %}unfavorite{% else %}favorite{% endif %}" data-id="{{ radio.id }}" aria-pressed="{{ radio.favorite }}"><span aria-hidden="true">{% if radio.favorite %}★{% else %}☆{% endif %}</span> {{ lang.t("Favourite") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         <button type="button" class="btn small" data-post="/nabradio/play" data-body="id={{ radio.id }}" data-done="{{ lang.t("Here we go: the radio starts in a few seconds. If the rabbit stays silent, the address is probably not the one of the live radio.") }}">{{ lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         <button type="button" class="btn small" data-fill="{{ radio.fill() }}">{{ lang.t("Rename") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         <button type="button" class="btn small danger" data-action="remove" data-id="{{ radio.id }}" data-confirm="{{ lang.t("Remove this radio?") }}" data-confirm-note="{{ lang.t("Its NFC tags will then play the failure sound.") }}">{{ lang.t("Remove") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
@@ -27,6 +31,7 @@
       <li class="empty">{{ lang.t("No radio yet.") }}</li>
       {% endfor %}
     </ul>
+    <p class="form-actions left"><a class="btn" href="/nabradio/directory/">{{ lang.t("Find a radio") }}</a> <span class="note">{{ lang.t("Thousands of radios from all over the world, by country and theme.") }}</span></p>
     {% if !radios.is_empty() %}<p class="form-actions"><button type="button" class="btn small" data-post="/nabz/stop" data-done="{{ lang.t("The radio is stopped.") }}">{{ lang.t("Stop") }}</button></p>{% endif %}
     <form action="/nabradio/settings" data-card-form data-action="save" data-fills{% if full && !typed.renaming() %} hidden{% endif %}>
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

@@ -21,28 +21,24 @@ use axum::response::{IntoResponse, Response};
 use nabweb_settings::librivox::{LANGUAGES, kept_languages, languages_column};
 use serde_json::json;
 use tokio_postgres::Client;
-use tokio_postgres::types::ToSql;
 
 use crate::app::{
-    ASLEEP, App, AppError, BUSY, Page, html, json_error, json_ok, page_lang, page_locale,
+    ASLEEP, App, AppError, BUSY, Page, form_id, html, json_error, json_ok, page_lang, page_locale,
 };
 use crate::auth::Session;
 use crate::dates::{duration, format_utc};
 use crate::db;
 use crate::i18n::{Lang, interpolate};
+use crate::pages::search::{self, Values};
 
 /// Most books in the library (each keeps its list of chapters).
 pub const MAX_BOOKS: i64 = 100;
-/// Results shown at a time.
-const PER_PAGE: usize = 20;
-/// Words of a search used (the others are ignored).
-const MAX_WORDS: usize = 8;
 /// The lengths of the search, in seconds: short below, long above.
 const SHORT: i32 = 3 * 3600;
 const LONG: i32 = 10 * 3600;
 
 /// The name of a language of LibriVox (msgid).
-fn language_name(lang: Lang, language: &str) -> String {
+pub(crate) fn language_name(lang: Lang, language: &str) -> String {
     lang.t(language).to_owned()
 }
 
@@ -338,8 +334,8 @@ pub struct Search {
     genre: String,
     /// `short`, `hours`, `long`, or empty.
     length: String,
-    /// The results from `page` × PER_PAGE.
-    page: usize,
+    /// The results from this page (`search::page_number`), as typed.
+    page: String,
     book: Option<i32>,
 }
 
@@ -351,44 +347,30 @@ impl Search {
             && self.length.is_empty())
     }
 
+    /// The page of results asked.
+    fn page(&self) -> usize {
+        search::page_number(&self.page)
+    }
+
     /// The address of these results at `page`.
     fn at(&self, page: usize) -> String {
-        let mut query = form_urlencoded::Serializer::new(String::new());
-        for (name, value) in [
+        let fields = [
             ("q", self.q.as_str()),
             ("language", &self.language),
             ("genre", &self.genre),
             ("length", &self.length),
-        ] {
-            if !value.is_empty() {
-                query.append_pair(name, value);
-            }
-        }
-        if page > 0 {
-            query.append_pair("page", &page.to_string());
-        }
-        format!("/nablibrivox/?{}", query.finish())
+        ];
+        search::results_address("/nablibrivox/", &fields, page)
     }
 }
 
 /// The SQL of a search: its condition, its order and its values. Each word
 /// begins a word of the title, the authors or the genres (`words`, folded
 /// by nabz); the books with the most words in their title first.
-fn search_sql(
-    search: &Search,
-    kept: &[&'static str],
-) -> (String, Vec<Box<dyn ToSql + Sync + Send>>) {
-    let mut values: Vec<Box<dyn ToSql + Sync + Send>> = Vec::new();
-    let mut conditions = Vec::new();
-    let mut relevance = Vec::new();
-    let words = nabweb_settings::text::search_words(&search.q);
-    for word in words.iter().take(MAX_WORDS) {
-        // Letters and digits only: nothing LIKE would read.
-        values.push(Box::new(format!("% {word}%")));
-        let n = values.len();
-        conditions.push(format!("(' ' || b.words) LIKE ${n}"));
-        relevance.push(format!("((' ' || b.title_words) LIKE ${n})::int"));
-    }
+fn search_sql(search: &Search, kept: &[&'static str]) -> (String, Values) {
+    let mut values = Values::new();
+    let (mut conditions, order) =
+        search::word_conditions(&search.q, "b.words", "b.title_words", &mut values);
     let languages: Vec<String> = match kept.iter().find(|language| **language == search.language) {
         Some(language) => vec![(*language).to_owned()],
         None => kept.iter().map(|language| (*language).to_owned()).collect(),
@@ -406,18 +388,12 @@ fn search_sql(
         _ => {}
     }
     // The words found in the title first (without words: by title).
-    let order = if relevance.is_empty() {
-        String::new()
-    } else {
-        format!("{} DESC, ", relevance.join(" + "))
-    };
     let sql = format!(
         "SELECT b.id, b.title, b.authors, b.language, b.seconds, b.chapters, l.id IS NOT NULL \
          FROM nablibrivox_book b LEFT JOIN nablibrivox_library l ON l.id = b.id \
-         WHERE {} ORDER BY {order}b.title, b.id LIMIT {} OFFSET {}",
+         WHERE {} ORDER BY {order}b.title, b.id {}",
         conditions.join(" AND "),
-        PER_PAGE + 1,
-        search.page.saturating_mul(PER_PAGE),
+        search::limit_offset(search.page()),
     );
     (sql, values)
 }
@@ -429,12 +405,8 @@ async fn search_books(
     kept: &[&'static str],
 ) -> Result<Vec<Book>, AppError> {
     let (sql, values) = search_sql(search, kept);
-    let values: Vec<&(dyn ToSql + Sync)> = values
-        .iter()
-        .map(|value| &**value as &(dyn ToSql + Sync))
-        .collect();
     let mut books = Vec::new();
-    for row in db.query(&sql, &values).await? {
+    for row in search::rows(db, &sql, &values).await? {
         let language: String = row.try_get(3)?;
         books.push(Book {
             id: row.try_get(0)?,
@@ -611,13 +583,7 @@ pub async fn page(
     let (mut next, mut previous) = (None, None);
     if search.asked() {
         let mut books = search_books(&db, lang, &search, &config.languages).await?;
-        if books.len() > PER_PAGE {
-            books.truncate(PER_PAGE);
-            next = Some(search.at(search.page.saturating_add(1)));
-        }
-        if search.page > 0 {
-            previous = Some(search.at(search.page - 1));
-        }
+        (next, previous) = search::pages(&mut books, search.page(), |page| search.at(page));
         results = Some(books);
     }
     let languages = if config.languages.len() > 1 {
@@ -648,11 +614,6 @@ pub async fn page(
     )
 }
 
-/// The book of a request of the page (`id`).
-fn book_of(form: &HashMap<String, String>) -> Option<i32> {
-    form.get("id").and_then(|id| id.trim().parse::<i32>().ok())
-}
-
 /// The answer to a request without a book.
 fn no_book() -> Response {
     json_error(StatusCode::BAD_REQUEST, "id: the number of a book")
@@ -664,10 +625,46 @@ pub async fn add(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let Some(id) = book_of(&form) else {
+    let Some(id) = form_id(&form) else {
         return Ok(no_book());
     };
     let db = app.db.client().await?;
+    if let Err(refusal) = add_book(&db, id).await? {
+        let lang = page_lang(&app).await;
+        let message = match refusal {
+            NotAdded::Full => full_text(lang),
+            NotAdded::NotCatalogued => lang
+                .t("This book is no longer in the list: reload the page.")
+                .to_owned(),
+        };
+        return Ok(json_error(StatusCode::CONFLICT, &message));
+    }
+    app.privileged.reload("nablibrivox").await;
+    Ok(json_ok(json!({})))
+}
+
+/// Why a book is not added to the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotAdded {
+    /// MAX_BOOKS already.
+    Full,
+    /// Not in the catalogue copied on the rabbit.
+    NotCatalogued,
+}
+
+/// The library is full, in words.
+pub(crate) fn full_text(lang: Lang) -> String {
+    interpolate(
+        lang.t("The library holds %(count)s books at most: remove one first."),
+        &[("count", &MAX_BOOKS.to_string())],
+    )
+}
+
+/// Adds the book `id` of the catalogue to the library (already in it:
+/// nothing to do); the page, and a book of the family accepted
+/// (pages/offers.rs). The caller tells nabz (`reload`), which fetches its
+/// chapters.
+pub(crate) async fn add_book(db: &Client, id: i32) -> Result<Result<(), NotAdded>, AppError> {
     // The count and the insertion in one statement: two requests sent
     // together cannot pass MAX_BOOKS.
     let added = db
@@ -681,31 +678,34 @@ pub async fn add(
             &[&id],
         )
         .await?;
-    if added == 0 {
-        let lang = page_lang(&app).await;
-        let known = db
+    if added > 0
+        || db
             .query_opt("SELECT 1 FROM nablibrivox_library WHERE id = $1", &[&id])
             .await?
-            .is_some();
-        if !known {
-            let catalogued = db
-                .query_opt("SELECT 1 FROM nablibrivox_book WHERE id = $1", &[&id])
-                .await?
-                .is_some();
-            let message = if catalogued {
-                interpolate(
-                    lang.t("The library holds %(count)s books at most: remove one first."),
-                    &[("count", &MAX_BOOKS.to_string())],
-                )
-            } else {
-                lang.t("This book is no longer in the list: reload the page.")
-                    .to_owned()
-            };
-            return Ok(json_error(StatusCode::CONFLICT, &message));
-        }
+            .is_some()
+    {
+        return Ok(Ok(()));
     }
-    app.privileged.reload("nablibrivox").await;
-    Ok(json_ok(json!({})))
+    let catalogued = db
+        .query_opt("SELECT 1 FROM nablibrivox_book WHERE id = $1", &[&id])
+        .await?
+        .is_some();
+    Ok(Err(if catalogued {
+        NotAdded::Full
+    } else {
+        NotAdded::NotCatalogued
+    }))
+}
+
+/// Whether the audio books are on, and the languages kept (the
+/// interface's when none is chosen): what a book of the family needs.
+pub(crate) async fn kept(
+    db: &Client,
+    lang: Lang,
+    locale: &str,
+) -> Result<(bool, Vec<&'static str>), AppError> {
+    let config = config(db, lang, locale).await?;
+    Ok((config.enabled, config.languages))
 }
 
 /// POST `/nablibrivox/remove` (`id`): out of the library, with its
@@ -714,7 +714,7 @@ pub async fn remove(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let Some(id) = book_of(&form) else {
+    let Some(id) = form_id(&form) else {
         return Ok(no_book());
     };
     app.db
@@ -731,7 +731,7 @@ pub async fn restart(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let Some(id) = book_of(&form) else {
+    let Some(id) = form_id(&form) else {
         return Ok(no_book());
     };
     app.db
@@ -753,7 +753,7 @@ pub async fn listen(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let Some(id) = book_of(&form) else {
+    let Some(id) = form_id(&form) else {
         return Ok(no_book());
     };
     let lang = page_lang(&app).await;
@@ -862,7 +862,7 @@ mod tests {
             language: "English".to_owned(),
             genre: "Poetry".to_owned(),
             length: "long".to_owned(),
-            page: 2,
+            page: "2".to_owned(),
             book: None,
         };
         assert!(search.asked());
@@ -882,7 +882,7 @@ mod tests {
             ..Search::default()
         };
         let (sql, values) = search_sql(&other, &kept);
-        assert_eq!(values.len(), MAX_WORDS + 1);
+        assert_eq!(values.len(), search::MAX_WORDS + 1);
         assert!(!sql.contains("genres"), "{sql}");
         assert_eq!(
             search.at(3),

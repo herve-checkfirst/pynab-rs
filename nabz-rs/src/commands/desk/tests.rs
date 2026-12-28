@@ -35,6 +35,8 @@ pub(crate) struct FakeRabbit {
     pub sent: Vec<(String, Option<Vec<i64>>, Tone)>,
     pub podcasts: Vec<(i32, String)>,
     pub radios: Vec<Radio>,
+    /// The audio books of the library: (number, title).
+    pub books: Vec<(i32, String)>,
     pub choreographies: Library,
     pub overrides: Vec<bool>,
     /// A city in the Weather row (`/meteo` alone).
@@ -58,6 +60,8 @@ pub(crate) struct FakeRabbit {
     pub family: Vec<(String, String)>,
     /// The gifts sent, and to whom.
     pub gifts: Vec<(Gift, Option<String>)>,
+    /// A member had a gift less than a minute ago: the next ones wait.
+    pub gift_waits: bool,
     /// The box « Aide à distance ».
     pub remote_help_on: bool,
     /// What the remote help did, and for whom.
@@ -111,6 +115,9 @@ impl World for FakeRabbit {
     }
     async fn radios(&mut self) -> Result<Vec<Radio>, String> {
         Ok(self.radios.clone())
+    }
+    async fn books(&mut self) -> Result<Vec<(i32, String)>, String> {
+        Ok(self.books.clone())
     }
     fn asleep(&self) -> bool {
         self.asleep
@@ -240,6 +247,9 @@ impl World for FakeRabbit {
     async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String> {
         if self.warren_off {
             return Err("La Garenne n'est pas encore prête.".to_owned());
+        }
+        if self.gift_waits {
+            return Err(crate::commands::waiting_for("Lapin de Tom"));
         }
         self.gifts.push((gift.clone(), to.map(str::to_owned)));
         Ok(())
@@ -1121,6 +1131,107 @@ async fn dance_given_in_two_steps() -> anyhow::Result<()> {
     test.rabbit.family.clear();
     let alone = test.send(LEA, false, "/fairedanser").await;
     assert_eq!(alone.as_deref(), Some(crate::commands::NO_FAMILY));
+    Ok(())
+}
+
+/// `/partager`: what kind, which item, which rabbit; one choice only is
+/// no question; `/partager fip` finds the radio among the four lists.
+#[tokio::test]
+async fn shared_in_three_steps_or_fewer() -> anyhow::Result<()> {
+    let mut test = Test::new();
+    test.rabbit.radios.clear();
+    // No family: nothing else is said.
+    let alone = test.send(LEA, false, "/partager").await;
+    assert_eq!(alone.as_deref(), Some(crate::commands::NO_FAMILY));
+    test.rabbit.family = family();
+    let nothing = test.send(LEA, false, "/partager").await;
+    assert_eq!(nothing.as_deref(), Some(NOTHING_TO_SHARE));
+    // One radio only: the kind and the item are no question.
+    test.rabbit.radios = vec![fip()];
+    let whom = test.send(LEA, false, "/partager").await.unwrap_or_default();
+    assert!(
+        whom.starts_with("À quel lapin ?") && whom.contains("2. un lapin sans nom"),
+        "{whom}"
+    );
+    let sent = test.send(LEA, false, "1").await.unwrap_or_default();
+    assert!(
+        sent.starts_with(
+            "🏷️ La radio « fip-midfi » est envoyée à Lapin de Tom. Sur la page Tags NFC de son lapin"
+        ),
+        "{sent}"
+    );
+    assert_eq!(
+        test.rabbit.gifts,
+        [(Gift::Share(Shared::Radio(2)), Some("a".repeat(64)))]
+    );
+    // A name that is in no list is not the only radio.
+    let unknown = test
+        .send(LEA, false, "/partager xyz")
+        .await
+        .unwrap_or_default();
+    assert!(
+        unknown.starts_with("Je ne trouve pas « xyz ». Quelle radio ?"),
+        "{unknown}"
+    );
+    // Four kinds: the kind first, then the item.
+    let (_directory, library) = library()?;
+    test.rabbit.choreographies = library;
+    test.rabbit.podcasts = vec![(5, "Pompon".to_owned())];
+    test.rabbit.books = vec![(47, "Les Misérables".to_owned())];
+    let kinds = test.send(LEA, false, "/partager").await.unwrap_or_default();
+    assert!(
+        kinds.starts_with("Que veux-tu partager ?")
+            && kinds.contains("1. Une radio")
+            && kinds.contains("3. Un livre audio")
+            && kinds.contains("4. Une chorégraphie"),
+        "{kinds}"
+    );
+    // The kind of one item goes straight to the rabbit.
+    let whom = test.send(LEA, false, "3").await.unwrap_or_default();
+    assert!(whom.starts_with("À quel lapin ?"), "{whom}");
+    test.send(LEA, false, "3").await;
+    assert_eq!(
+        test.rabbit.gifts.last(),
+        Some(&(Gift::Share(Shared::Book(47)), None))
+    );
+    // Two podcasts: the question of their kind.
+    test.rabbit.podcasts.push((6, "Lucie".to_owned()));
+    test.send(LEA, false, "/partager").await;
+    let which = test.send(LEA, false, "2").await.unwrap_or_default();
+    assert!(which.starts_with("Quel podcast ?"), "{which}");
+    test.rabbit.podcasts.truncate(1);
+    // By its name, in any list; to the whole family, named.
+    let to_all = test
+        .send(LEA, false, "/partager pompon")
+        .await
+        .unwrap_or_default();
+    assert!(to_all.starts_with("À quel lapin ?"), "{to_all}");
+    let sent = test.send(LEA, false, "3").await.unwrap_or_default();
+    assert!(
+        sent.starts_with("🏷️ Le podcast « Pompon » est envoyé à toute la famille. Sur la page Tags NFC de son lapin"),
+        "{sent}"
+    );
+    test.send(LEA, false, "/partager fête").await;
+    test.send(LEA, false, "1").await;
+    assert_eq!(
+        test.rabbit.gifts.last(),
+        Some(&(
+            Gift::Share(Shared::Choreography("fete".to_owned())),
+            Some("a".repeat(64))
+        ))
+    );
+    // One member only: no question either; a gift too soon is told.
+    test.rabbit.family.truncate(1);
+    test.rabbit.gift_waits = true;
+    let wait = test
+        .send(LEA, false, "/partager fip")
+        .await
+        .unwrap_or_default();
+    assert!(
+        wait.starts_with("Tu viens d'envoyer quelque chose à Lapin de Tom"),
+        "{wait}"
+    );
+    assert_eq!(test.rabbit.gifts.len(), 4);
     Ok(())
 }
 

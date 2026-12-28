@@ -101,6 +101,27 @@ impl Lang {
         }
     }
 
+    /// A count with its thousands grouped: « 22 000 » (a no-break space),
+    /// “22,000”.
+    pub fn number(self, n: u64) -> String {
+        let separator = match self {
+            Lang::English => ",",
+            Lang::French => "\u{a0}",
+        };
+        let digits = n.to_string();
+        let first = digits.len() % 3;
+        let mut groups = Vec::new();
+        if first > 0 {
+            groups.push(&digits[..first]);
+        }
+        groups.extend(
+            digits.as_bytes()[first..]
+                .chunks(3)
+                .filter_map(|group| std::str::from_utf8(group).ok()),
+        );
+        groups.join(separator)
+    }
+
     /// [`Lang::t`] of a message whose msgid or translation holds HTML (a
     /// link, an emphasis): not escaped, as Django's `{% trans %}`. Only for
     /// those messages, and never in a tag nor a `{% let %}` (an attribute):
@@ -498,6 +519,16 @@ mod tests {
             "Erreur inconnue du serveur"
         );
         assert_eq!(Lang::French.t("Check now"), "Vérifier maintenant");
+        for (n, english, french) in [
+            (0, "0", "0"),
+            (999, "999", "999"),
+            (1000, "1,000", "1\u{a0}000"),
+            (22_000, "22,000", "22\u{a0}000"),
+            (1_234_567, "1,234,567", "1\u{a0}234\u{a0}567"),
+        ] {
+            assert_eq!(Lang::English.number(n), english);
+            assert_eq!(Lang::French.number(n), french);
+        }
     }
 
     #[test]

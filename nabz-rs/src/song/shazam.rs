@@ -29,8 +29,6 @@ const QUERY: &str =
 const USER_AGENT: &str = "Dalvik/2.1.0 (Linux; U; Android 5.0.2; VS980 4G Build/LRX22G)";
 /// Longest title or artist kept (the column holds 200 characters).
 pub const MAX_NAME: usize = 200;
-/// Longest address kept (the column holds 500 characters).
-const MAX_ADDRESS: usize = 500;
 
 /// A song recognised.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,27 +148,19 @@ fn kind(error: &reqwest::Error) -> &'static str {
     }
 }
 
-/// A name of the answer as said and shown: no control characters, spaces
-/// trimmed, cut at [`MAX_NAME`] characters.
+/// A name of the answer as said and shown: `nabtags::clean_label` (no
+/// control nor invisible characters, single spaces), cut at [`MAX_NAME`]
+/// characters.
 fn name(value: &Value) -> Option<String> {
-    let text: String = value
-        .as_str()?
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let text: String = text.trim().chars().take(MAX_NAME).collect();
-    (!text.is_empty()).then_some(text)
+    nabtags::clean_label(value.as_str()?, MAX_NAME)
 }
 
-/// An address of the answer, if it is https and not too long.
+/// An address of the answer, if it is https and kept by the rabbit
+/// (`nabtags::valid_url`: the column holds MAX_URL characters).
 fn https(value: &Value) -> String {
     value
         .as_str()
-        .filter(|address| {
-            address.starts_with("https://")
-                && address.len() <= MAX_ADDRESS
-                && !address.chars().any(|c| c.is_control() || c.is_whitespace())
-        })
+        .filter(|address| address.starts_with("https://") && nabtags::valid_url(address))
         .unwrap_or_default()
         .to_owned()
 }
@@ -256,7 +246,7 @@ mod tests {
     fn names_and_addresses_cleaned() -> Result<(), Failure> {
         let long = "é".repeat(MAX_NAME + 20);
         let answer = json!({"track": {
-            "title": " Le\nlac\u{7} ",
+            "title": " Le\nlac\u{7}\u{202E} ",
             "subtitle": long,
             "url": "http://www.shazam.com/track/1",
         }});
@@ -268,7 +258,7 @@ mod tests {
         assert_eq!(song.link, "");
         let spaced = json!({"track": {"title": "T", "subtitle": "A", "url": "https://a b"}});
         assert!(matches!(parse(&spaced)?, Answer::Found(Song { link, .. }) if link.is_empty()));
-        let too_long = format!("https://{}", "a".repeat(MAX_ADDRESS));
+        let too_long = format!("https://{}", "a".repeat(nabtags::MAX_URL));
         let long_url = json!({"track": {"title": "T", "subtitle": "A", "url": too_long}});
         assert!(matches!(parse(&long_url)?, Answer::Found(Song { link, .. }) if link.is_empty()));
         Ok(())

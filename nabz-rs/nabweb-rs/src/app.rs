@@ -29,8 +29,8 @@ use crate::nabd::Nabd;
 use crate::pages::{
     applis, automations, backup, birthdays, books, choreographies, climate, clock, eightball,
     externes, frequency, gestures, help, home, librivox, login, mastodon, messages, micro, mqtt,
-    nabblockly, nabz, podcasts, presence, radios, restore, rfid, songs, speaker, ssh, ssh_access,
-    system, system_update, tags, telegram, upgrade, warren, weather,
+    nabblockly, nabz, offers, podcasts, presence, radio_directory, radios, restore, rfid, songs,
+    speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
 
@@ -241,6 +241,10 @@ pub fn router(app: Arc<App>) -> Router {
         // New in nabweb-rs: tags remembered by the rabbit (pynab #419).
         .route("/rfid/remember", post(rfid::remember))
         .route("/rfid/forget", post(rfid::forget))
+        // New in nabz 1.16: a tag shared in the warren, received and sent.
+        .route("/rfid/offers/accept", post(offers::accept))
+        .route("/rfid/offers/decline", post(offers::decline))
+        .route("/rfid/share", post(offers::share).get(offers::share_state))
         .route("/system-info/", get(system::page))
         .route("/system-info/password", post(system::change_password))
         .route("/system-info/ssh-password", post(ssh_access::set_password))
@@ -407,6 +411,16 @@ pub fn router(app: Arc<App>) -> Router {
             get(radios::settings).post(radios::save),
         )
         .route("/nabradio/play", post(radios::play))
+        // New in 1.16: the page Find a radio, the directory of the radios of
+        // the world copied by nabz.
+        .route(
+            "/nabradio/directory",
+            get(|| async { moved_permanently("/nabradio/directory/") }),
+        )
+        .route("/nabradio/directory/", get(radio_directory::page))
+        .route("/nabradio/directory/listen", post(radio_directory::listen))
+        .route("/nabradio/directory/add", post(radio_directory::add))
+        .route("/nabradio/directory/update", post(radio_directory::update))
         .route(
             "/nabradio/rfid-data",
             get(tags::radio_rfid_data).post(tags::radio_rfid_serialize),
@@ -547,12 +561,13 @@ pub struct Page {
 
 impl Page {
     /// Whether the item `item` of the menu is the page shown: the
-    /// Microphone page belongs to System, the Audio books to Services, the
-    /// animations to Help.
+    /// Microphone page belongs to System, the Audio books and Find a radio
+    /// to Services, the animations to Help.
     pub fn is_current(&self, item: &str) -> bool {
         self.path == item
             || (item == "/system-info/" && self.path == "/micro/")
-            || (item == "/services/" && self.path == "/nablibrivox/")
+            || (item == "/services/"
+                && matches!(self.path, "/nablibrivox/" | "/nabradio/directory/"))
             || (item == "/help/" && self.path.starts_with("/help/"))
     }
 }
@@ -756,6 +771,11 @@ pub fn json_ok(mut data: Value) -> Response {
 pub fn json_error(status: StatusCode, message: &str) -> Response {
     let body = json!({"status": "error", "message": message});
     (status, axum::Json(body)).into_response()
+}
+
+/// The row of a request of a page (its field `id`), or None.
+pub fn form_id(form: &std::collections::HashMap<String, String>) -> Option<i32> {
+    form.get("id").and_then(|id| id.trim().parse().ok())
 }
 
 fn moved_permanently(location: &'static str) -> Response {
@@ -1052,7 +1072,8 @@ pub mod tests {
         DELETE FROM nablibrivox_config; DELETE FROM nablibrivox_library; \
         DELETE FROM nablibrivox_book; \
         DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1); \
-        DELETE FROM nabautomationsd_config;";
+        DELETE FROM nabautomationsd_config; \
+        DELETE FROM nabradio_directory; DELETE FROM nabradio_directory_config;";
 
     pub struct TestApp {
         pub app: Arc<App>,

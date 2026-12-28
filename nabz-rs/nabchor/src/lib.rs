@@ -53,11 +53,49 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// 1 to 60 characters, without control characters nor the invisible ones
-/// that change how a text is shown (direction marks, zero width).
+/// that change how a text is shown (`nabtags::invisible`: direction marks,
+/// zero widths…).
 pub fn valid_title(title: &str) -> bool {
-    let invisible = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
-    let length = title.chars().count();
-    (1..=MAX_TITLE).contains(&length) && !title.chars().any(|c| c.is_control() || invisible(c))
+    nabtags::valid_label(title, MAX_TITLE)
+}
+
+/// A name for a choreography of this title, as the rabbit that receives it
+/// from its family makes it (1.16): letters without their accents, in
+/// lower case, the rest `-`; `choregraphie` when nothing is left. Room is
+/// left for a suffix (`-2`… `-100`) when the name is taken.
+pub fn name_of(title: &str) -> String {
+    let mut name = String::new();
+    for c in title.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+            'ç' => "c",
+            'è' | 'é' | 'ê' | 'ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' => "i",
+            'ñ' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => "o",
+            'ù' | 'ú' | 'û' | 'ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'œ' => "oe",
+            'æ' => "ae",
+            c if c.is_ascii_lowercase() || c.is_ascii_digit() => {
+                name.push(c);
+                continue;
+            }
+            _ => "-",
+        };
+        if plain != "-" || (!name.is_empty() && !name.ends_with('-')) {
+            name.push_str(plain);
+        }
+    }
+    let mut name: String = name.chars().take(MAX_NAME - 4).collect();
+    while name.ends_with('-') {
+        name.pop();
+    }
+    if name.is_empty() {
+        "choregraphie".to_owned()
+    } else {
+        name
+    }
 }
 
 /// The resource of a saved choreography for nabd.
@@ -165,7 +203,7 @@ impl Usages {
 }
 
 /// A saved choreography (`<name>.json`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Saved {
     pub title: String,
@@ -208,6 +246,29 @@ mod tests {
     }
 
     #[test]
+    fn names_of_titles() {
+        assert_eq!(name_of("Fête des lapins"), "fete-des-lapins");
+        assert_eq!(name_of("  L'Œuf -- de Pâques !"), "l-oeuf-de-paques");
+        assert_eq!(name_of("🐰"), "choregraphie");
+        assert_eq!(name_of("Ça 2"), "ca-2");
+        assert_eq!(name_of(&"abcdefghij".repeat(5)).len(), MAX_NAME - 4);
+        for title in [
+            "Fête",
+            "../../etc",
+            "a\u{202E}b",
+            "日本",
+            "-x-",
+            &"é".repeat(60),
+        ] {
+            let name = name_of(title);
+            assert!(
+                valid_name(&name) && valid_name(&format!("{name}-100")),
+                "{title}"
+            );
+        }
+    }
+
+    #[test]
     fn titles() {
         assert!(valid_title("Fête des lapins"));
         assert!(valid_title(&"é".repeat(60)));
@@ -218,6 +279,10 @@ mod tests {
             "a\u{202E}b",
             "a\u{200B}b",
             "\u{FEFF}a",
+            // Beyond the list of 1.15: a soft hyphen, a separator of
+            // paragraphs (nabtags::invisible).
+            "a\u{AD}b",
+            "a\u{2029}b",
             &"é".repeat(61),
         ] {
             assert!(!valid_title(title), "{title:?}");

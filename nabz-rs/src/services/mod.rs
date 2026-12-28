@@ -2,6 +2,7 @@
 //! nabweb-rs).
 
 pub mod clock;
+pub mod copy;
 pub mod info;
 pub mod interactive;
 pub mod mastodon;

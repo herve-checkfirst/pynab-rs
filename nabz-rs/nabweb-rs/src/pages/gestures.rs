@@ -91,7 +91,10 @@ pub const ACTION_LABELS: [(&str, &str); 11] = [
     ("meteo", "Tell today's weather"),
     ("meteo_demain", "Tell tomorrow's weather"),
     ("pollution", "Tell the air quality"),
-    ("radio", "Play the radio (the first of the list)"),
+    (
+        "radio",
+        "Play the radio (the first favourite, otherwise the first of the list)",
+    ),
     ("surprise", "Play a mood"),
     ("taichi", "Do the tai chi"),
     ("dodo", "Go to sleep"),

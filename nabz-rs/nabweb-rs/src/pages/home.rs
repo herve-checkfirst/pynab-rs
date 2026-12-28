@@ -134,6 +134,10 @@ struct Index {
     /// The measure of the room (`20,4 °C · 61 %`), none without a sensor:
     /// then neither the measure nor the button that has it said.
     room: Option<String>,
+    /// The family shared something to put on a tag (1.16): a banner leads
+    /// to the NFC tags page; it says « on a tag » with an NFC reader only.
+    offers_waiting: bool,
+    rfid_reader: bool,
 }
 
 #[derive(Template)]
@@ -276,7 +280,7 @@ async fn render_index(
             selected: *code == locale,
         })
         .collect();
-    let (clock, at_home, heartbeat, no_gesture, fahrenheit, correction) = {
+    let (clock, at_home, heartbeat, no_gesture, fahrenheit, correction, offers_waiting) = {
         let db = app.db.client().await?;
         (
             ClockConfig::load(&db).await?,
@@ -292,6 +296,7 @@ async fn render_index(
                 .await
                 .map(|settings| settings.correction)
                 .unwrap_or_default(),
+            crate::pages::offers::waiting(&db).await,
         )
     };
     let heartbeats: Vec<HeartbeatChoice> = HEARTBEATS
@@ -308,6 +313,10 @@ async fn render_index(
     let (wakeup, bedtime) = today_times(&clock, &now);
     let gestalt = nabz::gestalt(app).await;
     let accelerometer = nabz::has_accelerometer(&gestalt);
+    // Unknown (nabd unreachable): with a reader, as most rabbits.
+    let rfid_reader = gestalt
+        .as_ref()
+        .map_or(true, |gestalt| gestalt["hardware"]["rfid"] == true);
     let room = climate::short(
         lang,
         &climate::climate_shown(&gestalt),
@@ -340,6 +349,8 @@ async fn render_index(
         accelerometer,
         no_gesture,
         room,
+        offers_waiting,
+        rfid_reader,
         page,
     };
     html(&index, locale)

@@ -242,7 +242,7 @@ mod tests {
     }
 
     /// The voice command "radio": the failure sound without a radio, then
-    /// the first radio of the list.
+    /// the first radio of the list; with favourites, the first of them.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn radio_of_the_voice_postgres() -> anyhow::Result<()> {
@@ -276,6 +276,12 @@ mod tests {
         assert_eq!(
             packet["body"][0]["audio"][0],
             "https://radio.example/jazz.mp3"
+        );
+        db.batch_execute("UPDATE nabradio_station SET favorite = true WHERE name = 'FIP'")
+            .await?;
+        assert_eq!(
+            ask().await?["body"][0]["audio"][0],
+            "https://radio.example/fip.mp3"
         );
         service.abort();
         Ok(())

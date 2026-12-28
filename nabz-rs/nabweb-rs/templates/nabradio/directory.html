@@ -1,0 +1,94 @@
+{#- The page Find a radio (new in 1.16, pages/radio_directory.rs): the search in the directory of
+    the world's radios copied on the rabbit (nothing is asked of IPRD here), the state of the copy
+    and its button, the credits. The buttons are those of nabz.js (data-post; Add gives way to
+    its tag, data-done-tag); the countries are codes, named by nabz.js in the language of the
+    page (data-country). #}
+{% extends "base.html" %}
+{% block subtitle %}{{ page.lang.t("Find a radio") }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1>{{ page.lang.t("Find a radio") }}</h1>
+    <p class="note">{{ page.lang.t("Choose a theme, a country or a name. Listen to a radio on the rabbit, then add it to your radios.") }} <a href="/services/#nabradio">{{ page.lang.t("Back to the Services page") }}</a></p>
+  </div>
+  {% if let Some(full) = full %}
+  <p class="alert warn">{{ full }} <a href="/services/#nabradio">{{ page.lang.t("Back to the Services page") }}</a></p>
+  {% endif %}
+
+  <section class="section" id="search">
+    <h2>{{ page.lang.t("Search") }}</h2>
+    {% if empty && problem.is_empty() %}
+    <p class="note" role="status">{{ page.lang.t("The rabbit is fetching the directory of the world's radios. Those of your country come first, within a minute: reload the page.") }}</p>
+    {% endif %}
+    <form action="/nabradio/directory/" method="get" role="search">
+      <div class="setting">
+        <div><label for="directory-q">{{ page.lang.t("Name of the radio, or a genre") }}</label></div>
+        <div class="field"><input type="search" id="directory-q" name="q" value="{{ search.q }}" maxlength="200" placeholder="FIP" class="grow"></div>
+      </div>
+      <div class="setting">
+        <div><label for="directory-theme">{{ page.lang.t("Theme") }}</label></div>
+        <div class="field">
+          <select id="directory-theme" name="theme">
+            <option value="">{{ page.lang.t("All themes") }}</option>
+            {% for (code, name) in themes %}
+            <option value="{{ code }}"{% if search.theme == **code %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="setting">
+        <div><label for="directory-country">{{ page.lang.t("Country") }}</label></div>
+        <div class="field">
+          <select id="directory-country" name="country" data-countries="{% if home_first %}2{% else %}1{% endif %}">
+            <option value="">{{ page.lang.t("All countries") }}</option>
+            {% for country in countries %}
+            <option value="{{ country }}" data-country="{{ country }}"{% if search.country == *country %} selected{% endif %}>{{ country|upper }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-actions left"><button type="submit" class="btn primary">{{ page.lang.t("Search") }}</button></div>
+    </form>
+
+    {% if let Some(found) = results %}
+    <h3 id="results">{{ page.lang.t("Results") }}</h3>
+    <p class="note">{{ results_page }}</p>
+    {% if !found.is_empty() %}<p class="form-actions left"><button type="button" class="btn small" data-post="/nabz/stop" data-done="{{ page.lang.t("The radio is stopped.") }}">{{ page.lang.t("Stop") }}</button></p>{% endif %}
+    <ul class="lines">
+      {% for radio in found %}
+      <li>
+        <span class="grow">
+          <strong>{{ radio.name }}</strong>
+          <span class="note"><span data-country="{{ radio.country }}">{{ radio.country|upper }}</span>{% if !radio.genres.is_empty() %} – {{ radio.genres }}{% endif %}</span>
+        </span>
+        <button type="button" class="btn small" data-post="/nabradio/directory/listen" data-body="id={{ radio.id }}" data-done="{{ page.lang.t("Here we go: the radio starts in a few seconds. If the rabbit stays silent, try another one.") }}">{{ page.lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+        {% if radio.listed %}
+        <span class="tag ok">{{ page.lang.t("In your radios") }}</span>
+        {% else if full.is_none() %}
+        <button type="button" class="btn small" data-post="/nabradio/directory/add" data-body="id={{ radio.id }}" data-done-tag="{{ page.lang.t("In your radios") }}">{{ page.lang.t("Add") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+        {% endif %}
+      </li>
+      {% else %}
+      <li class="empty">{{ page.lang.t("No radio found. Try fewer words, or another theme.") }}</li>
+      {% endfor %}
+    </ul>
+    <p class="form-actions left">
+      {% if let Some(previous) = previous %}<a class="btn" href="{{ previous }}#results">{{ page.lang.t("Previous results") }}</a>{% endif %}
+      {% if let Some(next) = next %}<a class="btn" href="{{ next }}#results">{{ page.lang.t("Next results") }}</a>{% endif %}
+    </p>
+    {% endif %}
+  </section>
+
+  <section class="section" id="directory">
+    <h2>{{ page.lang.t("The directory") }}</h2>
+    {% if !state.is_empty() %}<p>{{ state }}</p>{% endif %}
+    {% if !problem.is_empty() %}<p class="alert bad">{{ problem }}</p>{% endif %}
+    {% if !copying %}
+    <p class="form-actions left"><button type="button" class="btn" data-post="/nabradio/directory/update" data-then="reload">{{ page.lang.t("Update the directory") }}</button></p>
+    {% endif %}
+  </section>
+
+  <section class="section" id="credits">
+    <h2>{{ page.lang.t("Thanks") }}</h2>
+    <p>{{ page.lang.t("This list comes from the IPRD directory (International Public Radio Directory), kept by volunteers, under the MIT licence. Some radios may have stopped since: the rabbit tries each one before playing or adding it. To keep the list up to date, the rabbit fetches it once a month from GitHub, which hosts it: GitHub then sees the Internet address of your home.") }} <a href="https://iprd-org.github.io/iprd/" target="_blank" rel="noopener noreferrer">iprd-org.github.io<span class="visually-hidden"> {{ page.lang.t("(opens in a new tab)") }}</span></a></p>
+  </section>
+{% endblock %}

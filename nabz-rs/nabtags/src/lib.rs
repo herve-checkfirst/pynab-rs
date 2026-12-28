@@ -68,11 +68,18 @@ pub const NO_APP_ID: u8 = 255;
 pub const MAX_PODCAST_NAME: usize = 60;
 
 /// A podcast's name, as the Podcasts card (nabweb-rs) takes it and Home
-/// Assistant sends it back (nabz): 1 to MAX_PODCAST_NAME characters, without
-/// control characters.
+/// Assistant sends it back (nabz): a label of MAX_PODCAST_NAME characters
+/// at most ([`valid_label`]). A podcast added before 1.16 with an invisible
+/// character in its name is no longer started by Home Assistant: rare, and
+/// the rule of the card.
 pub fn valid_podcast_name(name: &str) -> bool {
-    (1..=MAX_PODCAST_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+    valid_label(name, MAX_PODCAST_NAME)
 }
+
+/// Longest name of a radio (column `name` of nabradio_station and
+/// nabradio_directory, migration 0012_radios of nabweb-rs): the card, the
+/// directory and a radio sent by the family.
+pub const MAX_RADIO_NAME: usize = 60;
 
 /// The book of a tag of the application nablibrivox: its text, the number
 /// of the book at LibriVox (1 to 9 digits, no sign, no leading zero).
@@ -82,6 +89,46 @@ pub fn librivox_book(data: Option<&str>) -> Option<i32> {
         && text.bytes().all(|byte| byte.is_ascii_digit())
         && !text.starts_with('0');
     digits.then(|| text.parse().ok()).flatten()
+}
+
+/// Longest address on the web kept by the rabbit: the stream of a radio,
+/// a podcast feed, the address of a webhook tag (columns `url` of
+/// nabradio_station, nabradio_directory and nabpodcastd_feed of nabweb-rs).
+pub const MAX_URL: usize = 500;
+
+/// An address on the web, as the rabbit keeps it (a feed; the stream of a
+/// radio, typed, from the directory of radios or from the family; the
+/// address of a webhook tag): http(s), at most MAX_URL characters, no
+/// spaces nor control characters. The one rule of nabz and nabweb-rs.
+pub fn valid_url(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() > "https://".len()
+        && url.chars().count() <= MAX_URL
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// A name or a title shown as it is (a radio, a choreography, a book sent
+/// by the family): 1 to `max` characters, without control characters nor
+/// invisible ones ([`invisible`]).
+pub fn valid_label(text: &str, max: usize) -> bool {
+    (1..=max).contains(&text.chars().count())
+        && !text.chars().any(|c| c.is_control() || invisible(c))
+}
+
+/// A text from elsewhere (a directory, a catalogue, an answer of Shazam)
+/// made a valid label ([`valid_label`]): without invisible characters, its
+/// control characters and blanks made single spaces, cut to `max`
+/// characters. None: nothing left.
+pub fn clean_label(raw: &str, max: usize) -> Option<String> {
+    let kept: String = raw
+        .chars()
+        .filter(|c| !invisible(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let single: Vec<&str> = kept.split_whitespace().collect();
+    let label: String = single.join(" ").chars().take(max).collect();
+    let label = label.trim_end();
+    (!label.is_empty()).then(|| label.to_owned())
 }
 
 /// A known application name.
@@ -135,7 +182,7 @@ pub fn tidy_name(name: &str) -> Option<&str> {
 /// marks and overrides that turn a text round, the zero-width spaces and
 /// joiners, the soft hyphen, the byte order mark…), Zl and Zp (line and
 /// paragraph separators): invisible, or changing how the text around is
-/// shown. The list of Unicode 16.
+/// shown. The list of Unicode 16, with U+2065, unassigned, among them.
 pub fn invisible(c: char) -> bool {
     matches!(
         c,
@@ -280,6 +327,40 @@ mod tests {
         assert!(!valid_podcast_name(""));
         assert!(!valid_podcast_name("a\nb"));
         assert!(!valid_podcast_name(&"é".repeat(MAX_PODCAST_NAME + 1)));
+        // The rule of every label shown as it is: no invisible character.
+        for invisible in [
+            "Pom\u{202E}pon",
+            "Pom\u{200B}pon",
+            "Pom\u{00AD}pon",
+            "Pom\u{2028}pon",
+        ] {
+            assert!(!valid_podcast_name(invisible), "{invisible:?}");
+        }
+    }
+
+    #[test]
+    fn labels_cleaned() {
+        assert_eq!(
+            clean_label("  FIP \t Jazz ", 60),
+            Some("FIP Jazz".to_owned())
+        );
+        assert_eq!(
+            clean_label("FIP\u{200B}\u{202E}", 60),
+            Some("FIP".to_owned())
+        );
+        assert_eq!(clean_label("FIP\r\nJazz", 60), Some("FIP Jazz".to_owned()));
+        assert_eq!(clean_label("\u{FEFF} \u{200B}", 60), None);
+        assert_eq!(clean_label("", 60), None);
+        // Cut, then no blank left at its end.
+        assert_eq!(clean_label("ab cd", 3), Some("ab".to_owned()));
+        for raw in [
+            "Les Misérables\n",
+            "Le \u{202E}Petit Prince",
+            &"é".repeat(300),
+        ] {
+            let label = clean_label(raw, 200).unwrap_or_default();
+            assert!(valid_label(&label, 200), "{raw:?}");
+        }
     }
 
     #[test]
@@ -300,6 +381,35 @@ mod tests {
             assert_eq!(librivox_book(Some(refused)), None, "{refused}");
         }
         assert_eq!(librivox_book(None), None);
+    }
+
+    #[test]
+    fn urls() {
+        assert!(valid_url("https://radio.example.org/fip.mp3?id=1&t=2"));
+        assert!(valid_url("http://example.org/feed"));
+        for url in [
+            "",
+            "https://",
+            "ftp://example.org/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://example.org/a b",
+            "https://example.org/\n",
+        ] {
+            assert!(!valid_url(url), "{url}");
+        }
+        let longest = format!("https://{}", "a".repeat(MAX_URL - "https://".len()));
+        assert!(valid_url(&longest));
+        assert!(!valid_url(&format!("{longest}a")));
+    }
+
+    #[test]
+    fn labels() {
+        assert!(valid_label("FIP", 60) && valid_label(&"é".repeat(60), 60));
+        for refused in ["", "a\nb", "a\u{202E}b", "a\u{200B}b", "a\u{AD}b"] {
+            assert!(!valid_label(refused, 60), "{refused:?}");
+        }
+        assert!(!valid_label(&"é".repeat(61), 60));
     }
 
     #[test]

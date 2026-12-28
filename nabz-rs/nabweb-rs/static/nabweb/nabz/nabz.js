@@ -15,6 +15,7 @@
      shown again from the cache of the browser, or DOWNLOAD_HOLD later).
    - Refusals: ?refus= taken out of the address, [data-refusal] hidden once its section sends
      a form again.
+   - The names of the countries of the page Find a radio, in the language of the page.
    - The badges of the menu, the Rabbit page (state, sleep, volume, sounds, the colour of the
      heartbeat; the drawing follows the rabbit live while the page is visible), the NFC tags
      page and the upgrade of the System page.
@@ -179,6 +180,22 @@
     var attribute = 'data-text-' + name;
     var holder = from && from.closest('[' + attribute + ']');
     return (holder || document.body).getAttribute(attribute) || '';
+  }
+
+  // Says `text` in the zone role="status" `zone` (an .alert of `kind`: ok, info, bad): shown
+  // empty, then filled, so that screen readers say it (as doneForGood); `focus`: the zone
+  // then takes the focus (its buttons are gone).
+  function sayIn(zone, text, kind, focus) {
+    zone.className = 'alert ' + kind;
+    zone.textContent = '';
+    zone.hidden = false;
+    setTimeout(function () {
+      zone.textContent = text;
+      if (focus) {
+        zone.tabIndex = -1;
+        zone.focus();
+      }
+    }, 100);
   }
 
   // fetch with the CSRF token. body: URLSearchParams (a form), a plain object (JSON), or
@@ -969,6 +986,8 @@
   //   data-done-stay: data-done stays instead, in place of the explanation of the setting of
   //   the button (its first child), in a zone role="status"; the button stays disabled (the
   //   rabbit is going away: nothing more to do on this page).
+  //   data-done-tag: the button gives way to a tag of this text (done for good: a radio added),
+  //   the message of the answer said in a toast.
 
   document.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-post], button[data-put]');
@@ -979,9 +998,10 @@
       if (!yes) return;
       busy(button, true);
       var body = new URLSearchParams(button.getAttribute('data-body') || '');
-      request(method, url, body).then(checkedAnswer).then(function () {
+      request(method, url, body).then(checkedAnswer).then(function (answer) {
         if (button.getAttribute('data-then') === 'reload') location.reload();
         else if (button.hasAttribute('data-done-stay')) return doneForGood(button);
+        else if (button.hasAttribute('data-done-tag')) return doneTagged(button, answer.message);
         else if (button.hasAttribute('data-done')) notify(button.getAttribute('data-done'));
       }).catch(function (failure) {
         notify(failure.message, true);
@@ -1000,6 +1020,20 @@
     if (setting && setting.firstElementChild) setting.replaceChild(said, setting.firstElementChild);
     else button.parentNode.insertBefore(said, button);
     setTimeout(function () { said.textContent = button.getAttribute('data-done'); }, 100);
+    return true;
+  }
+
+  // data-done-tag: the tag in place of the button, then the focus on the first button of its
+  // line (Listen), not on <body>; `message` in a toast. True: the button is gone.
+  function doneTagged(button, message) {
+    var tag = document.createElement('span');
+    tag.className = 'tag ok';
+    tag.textContent = button.getAttribute('data-done-tag');
+    var line = button.closest('li') || button.parentNode;
+    button.replaceWith(tag);
+    var first = line.querySelector('button');
+    if (first) first.focus();
+    if (message) notify(message);
     return true;
   }
 
@@ -1579,6 +1613,8 @@
   // be written is remembered by the rabbit instead (/rfid/remember, /rfid/forget), with the
   // name typed (kept by nabweb-rs only, given back by /rfid/read). The
   // answers of read, write and remember: {"status": "ok" | "timeout" | "error", "message"}.
+  // New in 1.16: what the tag read plays may be shared with the family (/rfid/read gives it
+  // in "shareable"): POST /rfid/share, then GET /rfid/share says what became of it.
 
   function setUpTags() {
     var section = document.getElementById('tag');
@@ -1592,6 +1628,9 @@
     var writeButton = section.querySelector('[data-tag-write]');
     var rememberButton = section.querySelector('[data-tag-remember]');
     var forgetButton = section.querySelector('[data-tag-forget]');
+    var share = section.querySelector('[data-share]');
+    var alone = section.querySelector('[data-share-alone]');
+    var shareable = null;   // what the tag read plays, if the family may have it
     var foreignData = false;
     var locked = false;   // a locked tag: read, never written
     var ready = false;    // the rows of the application are there
@@ -1682,6 +1721,7 @@
           section.querySelector('[data-help="read"]').hidden = true;
           section.querySelector('[data-help="write"]').hidden = false;
           showTag(answer.event);
+          showShare(answer.shareable);
         } else if (answer.status === 'timeout') {
           show({ 'read-timeout': true });
         } else if (answer.status === 'error') {
@@ -1753,8 +1793,56 @@
       }).then(function () { busy(forgetButton, false); });
     }
 
+    // The block « Share with the family », for what the tag read plays (none: hidden);
+    // without a family ({alone: true}), the note that says how to have one.
+    function showShare(item) {
+      shareable = item && !item.alone ? item : null;
+      if (alone) alone.hidden = !(item && item.alone);
+      if (!share) return;
+      share.hidden = !shareable;
+      var message = share.querySelector('[data-share-message]');
+      message.hidden = true;
+      if (shareable) share.querySelector('[data-share-what]').textContent = shareable.what;
+    }
+
+    function sayShared(text, failed) {
+      sayIn(share.querySelector('[data-share-message]'), text, failed ? 'bad' : 'info');
+    }
+
+    // nabz reads the request at once (SIGUSR1): asked again each second, 15 times at most;
+    // `to`, the rabbit chosen, is named in the answer.
+    function followShare(button, to, tries) {
+      request('GET', '/rfid/share?' + new URLSearchParams({ to: to })).then(checkedAnswer).then(function (answer) {
+        if (answer.state === 'waiting' && tries > 0) {
+          setTimeout(function () { followShare(button, to, tries - 1); }, 1000);
+          return;
+        }
+        if (answer.state === 'waiting') sayShared(pageText('late', share), true);
+        else sayShared(answer.message, answer.state !== 'sent');
+        busy(button, false);
+      }).catch(function (error) {
+        sayShared(error.message, true);
+        busy(button, false);
+      });
+    }
+
+    function sendShare() {
+      var button = share.querySelector('[data-share-send]');
+      busy(button, true);
+      var to = share.querySelector('#share-to').value;
+      var fields = new URLSearchParams({ type: shareable.type, ref: shareable.ref, to: to });
+      request('POST', '/rfid/share', fields).then(checkedAnswer).then(function (answer) {
+        sayShared(answer.message, false);
+        followShare(button, to, 15);
+      }).catch(function (error) {
+        sayShared(error.message, true);
+        busy(button, false);
+      });
+    }
+
+    if (share) share.querySelector('[data-share-send]').addEventListener('click', sendShare);
     readButton.addEventListener('click', read);
-    appChoice.addEventListener('change', function () { loadApp(''); });
+    appChoice.addEventListener('change', function () { loadApp(''); showShare(null); });
     writeButton.addEventListener('click', function () {
       var asked = foreignData ? confirmAction(sectionText('foreign-question'), writeButton.textContent.trim(), sectionText('foreign-note')) : Promise.resolve(true);
       asked.then(function (yes) { if (yes) write(); });
@@ -1762,6 +1850,111 @@
     rememberButton.addEventListener('click', remember);
     forgetButton.addEventListener('click', function () {
       confirmed(forgetButton).then(function (yes) { if (yes) forget(); });
+    });
+  }
+
+  // ---------- NFC tags page: received from the family (1.16) ----------
+  // Each offer of the section #offers: Put on a tag reads the next tag put on the nose
+  // (/rfid/read; a tag that already does something is asked first), then POST
+  // /rfid/offers/accept {id, uid, picture} puts the offer on it; without an NFC reader, the
+  // same without a tag (added to the lists). A name taken in the list: {"status": "taken",
+  // "name"} proposes another, in the field shown, sent with the next press (with the tag read
+  // already: it is not put on the nose again). Decline: POST /rfid/offers/decline; the focus
+  // goes to the next offer (or the title), and the section says it.
+
+  function setUpOffers() {
+    var section = document.getElementById('offers');
+    if (!section) return;
+    var text = function (name) { return pageText(name, section); };
+    var title = section.querySelector('[data-offers-title]');
+    var said = section.querySelector('[data-offers-said]');
+
+    section.querySelectorAll('[data-offer]').forEach(function (item) {
+      var take = item.querySelector('[data-offer-take]');
+      var decline = item.querySelector('[data-offer-decline]');
+      var nameField = item.querySelector('[data-offer-name]');
+      var message = item.querySelector('[data-offer-message]');
+      var lastTag = null;   // the tag read at the last press, kept while a name is asked
+      var say = function (words, failed) { sayIn(message, words, failed ? 'bad' : 'ok'); };
+      // Done: the offer is gone from the list of the rabbit; its buttons go too, the focus to
+      // what is said.
+      var done = function (words) {
+        item.querySelector('.actions').remove();
+        nameField.hidden = true;
+        sayIn(message, words, 'ok', true);
+      };
+
+      // The tag put on the nose, null if none came; asked first if it already does something.
+      function readTag() {
+        sayIn(message, text('put'), 'info');
+        return request('POST', '/rfid/read').then(acceptedAnswer).then(function (answer) {
+          if (answer.status === 'timeout') throw new Error(text('no-tag') + ' ' + text('another'));
+          if (answer.status !== 'ok') throw new Error(answer.message || pageText('server-error'));
+          var tag = answer.event;
+          if ((!tag.app || tag.app === 'none') && tag.support !== 'foreign-data') return tag;
+          return confirmAction(text('in-use-question'), text('use'), item.getAttribute('data-in-use')).then(function (yes) {
+            return yes ? tag : null;
+          });
+        }).then(function (tag) {
+          lastTag = tag;
+          return tag;
+        });
+      }
+
+      function accept(tag) {
+        var fields = new URLSearchParams({ id: item.getAttribute('data-offer') });
+        if (tag) {
+          fields.set('uid', tag.uid);
+          fields.set('picture', tag.picture === undefined ? '255' : String(tag.picture));
+        }
+        if (!nameField.hidden) fields.set('name', nameField.querySelector('input').value);
+        return request('POST', '/rfid/offers/accept', fields).then(acceptedAnswer).then(function (answer) {
+          if (answer.status === 'taken') {
+            nameField.hidden = false;
+            var input = nameField.querySelector('input');
+            input.value = answer.name;
+            input.focus();
+            say(answer.message, true);
+          } else if (answer.status === 'ok') {
+            done(item.getAttribute(tag ? 'data-done' : 'data-added'));
+          } else {
+            throw new Error(answer.message || pageText('server-error'));
+          }
+        });
+      }
+
+      take.addEventListener('click', function () {
+        busy(take, true);
+        var tagged = !take.hasAttribute('data-with-tag') ? Promise.resolve(undefined)
+          : !nameField.hidden && lastTag ? Promise.resolve(lastTag) : readTag();
+        tagged.then(function (tag) {
+          if (tag === null) { say(text('another'), false); return null; }   // not this tag
+          return accept(tag);
+        }).catch(function (error) {
+          say(error.message, true);
+        }).then(function () { busy(take, false); });
+      });
+
+      decline.addEventListener('click', function () {
+        confirmed(decline).then(function (yes) {
+          if (!yes) return;
+          busy(decline, true);
+          request('POST', '/rfid/offers/decline', new URLSearchParams({ id: item.getAttribute('data-offer') }))
+            .then(checkedAnswer).then(function () {
+              var next = item.nextElementSibling || item.previousElementSibling;
+              var button = next && next.querySelector('button');
+              item.remove();
+              if (!section.querySelector('[data-offer]')) {
+                section.querySelectorAll('.intro, .lines').forEach(function (part) { part.hidden = true; });
+              }
+              (button || title).focus();
+              sayIn(said, text('declined'), 'ok');
+            }).catch(function (error) {
+              say(error.message, true);
+              busy(decline, false);
+            });
+        });
+      });
     });
   }
 
@@ -1950,6 +2143,33 @@
     });
   }
 
+  // ---------- Countries ----------
+  // [data-country="fr"] (the page Find a radio): the name of the country in the language of the
+  // page (Intl.DisplayNames), the code as written by the server without it; select[data-countries
+  // ="n"]: its options sorted by these names, the first n kept first (All countries, and the
+  // country of the interface).
+
+  function setUpCountries() {
+    var names;
+    try {
+      names = new Intl.DisplayNames([root.lang || 'en'], { type: 'region' });
+    } catch (error) {
+      return;
+    }
+    document.querySelectorAll('[data-country]').forEach(function (element) {
+      var code = element.getAttribute('data-country').toUpperCase();
+      var name;
+      try { name = names.of(code); } catch (error) { name = null; }
+      if (name && name !== code) element.textContent = name;
+    });
+    document.querySelectorAll('select[data-countries]').forEach(function (select) {
+      var kept = parseInt(select.getAttribute('data-countries'), 10) || 0;
+      var options = Array.prototype.slice.call(select.options, kept);
+      options.sort(function (a, b) { return a.textContent.localeCompare(b.textContent, root.lang); });
+      options.forEach(function (option) { select.appendChild(option); });
+    });
+  }
+
   // ---------- Start ----------
 
   function start() {
@@ -1964,10 +2184,12 @@
     setUpSounds();
     setUpColourChoice();
     setUpTags();
+    setUpOffers();
     setUpProgress('upgrade-start', 'upgrade-dialog', '/upgrade/now');
     setUpProgress('system-update-start', 'system-update-dialog', '/upgrade/system');
     setUpRestore();
     setUpInstallBanner();
+    setUpCountries();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

@@ -737,8 +737,8 @@ msgstr "Pas encore d'épisode."
 msgid "Show a new episode on the LEDs"
 msgstr "Signaler un nouvel épisode par les LED"
 
-msgid "A podcast name has 1 to %(count)s characters, on one line."
-msgstr "Le nom d'un podcast compte de 1 à %(count)s caractères, sur une ligne."
+msgid "A podcast name has 1 to %(count)s characters, on one line, without invisible characters."
+msgstr "Le nom d'un podcast compte de 1 à %(count)s caractères, sur une ligne, sans caractère invisible."
 
 msgid "A podcast address starts with https:// (or http://), has no spaces and %(count)s characters at most."
 msgstr "L'adresse d'un podcast commence par https:// (ou http://), sans espace, et compte %(count)s caractères au plus."
@@ -764,8 +764,8 @@ msgstr "Aucune radio pour l'instant"
 msgid "No radio yet."
 msgstr "Aucune radio pour l'instant."
 
-msgid "The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”; by voice, it plays the first of the list. A press on its head stops the radio."
-msgstr "Le lapin joue les radios ci-dessous. Lancez-en une avec Écouter, par Telegram (/radio), par un tag NFC, ou à la voix : gardez le doigt sur sa tête et dites « radio » ; à la voix, il joue la première de la liste. Un appui sur sa tête arrête la radio."
+msgid "The rabbit plays the radios below. Start one with Listen, by Telegram (/radio), by an NFC tag, or by voice: hold the button on its head and say “radio”. By voice, it plays your first favourite (★), otherwise the first of the list. Favourite puts a radio at the top of the list; press it again to remove it. A press on its head stops the radio."
+msgstr "Le lapin joue les radios ci-dessous. Lancez-en une avec Écouter, par Telegram (/radio), par un tag NFC, ou à la voix : gardez le doigt sur sa tête et dites « radio ». À la voix, il joue votre première favorite (★), sinon la première de la liste. Favorite met une radio en tête de la liste ; un second appui l'en retire. Un appui sur sa tête arrête la radio."
 
 msgid "Listen"
 msgstr "Écouter"
@@ -791,8 +791,8 @@ msgstr "Adresse de la radio en direct"
 msgid "Not the address of the radio's website, but the one of its live stream, which often ends with .mp3 or .aac. For example, France Inter: https://icecast.radiofrance.fr/franceinter-midfi.mp3; FIP: https://icecast.radiofrance.fr/fip-midfi.mp3. See <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/radios.md#finding-the-address-of-a-radio' rel='noopener noreferrer'>how to find the address of a radio<span class='visually-hidden'> (opens in a new tab)</span></a>."
 msgstr "Pas l'adresse du site de la radio, mais celle de son direct, qui finit souvent par .mp3 ou .aac. Par exemple, France Inter : https://icecast.radiofrance.fr/franceinter-midfi.mp3 ; FIP : https://icecast.radiofrance.fr/fip-midfi.mp3. Voir <a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/radios.md#trouver-ladresse-dune-radio' rel='noopener noreferrer'>comment trouver l'adresse d'une radio<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>."
 
-msgid "A radio name has 1 to %(count)s characters, on one line."
-msgstr "Donnez un nom à la radio, par exemple France Inter (%(count)s caractères au plus, sur une ligne)."
+msgid "A radio name has 1 to %(count)s characters, on one line, without invisible characters."
+msgstr "Donnez un nom à la radio, par exemple France Inter (%(count)s caractères au plus, sur une ligne, sans caractère invisible)."
 
 msgid "A radio address starts with https:// (or http://), has no spaces and %(count)s characters at most."
 msgstr "Collez l'adresse de la radio en direct : elle commence par https:// (ou http://), sans espace, et compte %(count)s caractères au plus."
@@ -815,6 +815,9 @@ msgstr "Enregistrer le nom"
 # Problèmes de la dernière consultation d'un podcast (codes écrits par nabz).
 msgid "The feed could not be downloaded."
 msgstr "Le flux n'a pas pu être téléchargé."
+
+msgid "The feed leads to the rabbit itself or, for a podcast received from the family, to the home network."
+msgstr "Le flux mène au lapin lui-même ou, pour un podcast reçu de la famille, au réseau de la maison."
 
 msgid "This address is not an RSS feed."
 msgstr "Cette adresse n'est pas un flux RSS."
@@ -2837,8 +2840,8 @@ msgstr "Dire la météo de demain"
 msgid "Tell the air quality"
 msgstr "Dire la qualité de l'air"
 
-msgid "Play the radio (the first of the list)"
-msgstr "Lancer la radio (la première de la liste)"
+msgid "Play the radio (the first favourite, otherwise the first of the list)"
+msgstr "Lancer la radio (la première favorite, sinon la première de la liste)"
 
 msgid "Do the tai chi"
 msgstr "Faire le tai chi"
@@ -3513,3 +3516,330 @@ msgstr "Autoriser le redémarrage par l'automatisation"
 
 msgid "This address is not valid: paste the full address given by the automation, which starts with http:// or https:// (not the address of the rabbit itself)."
 msgstr "Cette adresse n'est pas valable : collez l'adresse complète donnée par l'automatisation, qui commence par http:// ou https:// (pas l'adresse du lapin lui-même)."
+
+msgid "Favourite"
+msgstr "Favorite"
+
+msgid "Find a radio"
+msgstr "Trouver une radio"
+
+msgid "Thousands of radios from all over the world, by country and theme."
+msgstr "Des milliers de radios du monde entier, par pays et par thème."
+
+msgid "This radio is already in your radios."
+msgstr "Cette radio est déjà dans vos radios."
+
+msgid "This radio does not answer right now: it may have stopped. Try another one."
+msgstr "Cette radio ne répond pas en ce moment : elle s'est peut-être arrêtée. Essayez-en une autre."
+
+msgid "This radio does not give a sound the rabbit can play. Try another one."
+msgstr "Cette radio ne donne pas un son que le lapin sait jouer. Essayez-en une autre."
+
+msgid "Your radios are full (%(count)s): remove one in the Radio row of the Services page to add another."
+msgstr "Vos radios sont au complet (%(count)s) : retirez-en une dans la ligne Radio de la page Services pour en ajouter une autre."
+
+msgid "News and talk"
+msgstr "Actualités et débats"
+
+msgid "Classical music"
+msgstr "Musique classique"
+
+msgid "Jazz and blues"
+msgstr "Jazz et blues"
+
+msgid "Rock"
+msgstr "Rock"
+
+msgid "Pop and hits"
+msgstr "Pop et tubes"
+
+msgid "Electronic and dance"
+msgstr "Électro et dance"
+
+msgid "Rap, hip-hop and soul"
+msgstr "Rap, hip-hop et soul"
+
+msgid "World music"
+msgstr "Musiques du monde"
+
+msgid "Oldies, from the 60s to the 90s"
+msgstr "Rétro, des années 60 aux années 90"
+
+msgid "French songs"
+msgstr "Chanson française"
+
+msgid "Religion"
+msgstr "Religion"
+
+msgid "Sport"
+msgstr "Sport"
+
+msgid "Children"
+msgstr "Enfants"
+
+msgid "Local radios"
+msgstr "Radios locales"
+
+msgid "The rabbit could not reach the directory of radios: check that it has Internet. It tries again by itself in 15 minutes. Meanwhile, you can add a radio by its address in the Radio row of the Services page."
+msgstr "Le lapin n'a pas pu joindre l'annuaire des radios : vérifiez qu'il a bien Internet. Il réessaie tout seul dans 15 minutes. En attendant, vous pouvez ajouter une radio par son adresse dans la ligne Radio de la page Services."
+
+msgid "The directory of radios gave almost nothing: the rabbit kept the previous one and tries again tomorrow."
+msgstr "L'annuaire des radios n'a presque rien donné : le lapin garde le précédent et réessaie demain."
+
+msgid "The directory of radios gave almost nothing: the rabbit tries again tomorrow."
+msgstr "L'annuaire des radios n'a presque rien donné : le lapin réessaie demain."
+
+msgid "The SD card is too full to keep the directory of radios. Free some space (podcast episodes, audio books); the rabbit tries again in 15 minutes."
+msgstr "La carte SD est trop pleine pour garder l'annuaire des radios. Libérez de la place (épisodes de podcast, livres audio), le lapin réessaie dans 15 minutes."
+
+msgid "The rabbit is preparing the directory: %(count)s radio so far. It takes about a quarter of an hour; you can leave this page."
+msgid_plural "The rabbit is preparing the directory: %(count)s radios so far. It takes about a quarter of an hour; you can leave this page."
+msgstr[0] "Le lapin prépare l'annuaire : %(count)s radio pour l'instant. Cela prend un quart d'heure environ ; vous pouvez quitter cette page."
+msgstr[1] "Le lapin prépare l'annuaire : %(count)s radios pour l'instant. Cela prend un quart d'heure environ ; vous pouvez quitter cette page."
+
+msgid "Directory updated on %(date)s: %(count)s radio. It updates itself once a month."
+msgid_plural "Directory updated on %(date)s: %(count)s radios. It updates itself once a month."
+msgstr[0] "Annuaire mis à jour le %(date)s : %(count)s radio. Il se met à jour tout seul une fois par mois."
+msgstr[1] "Annuaire mis à jour le %(date)s : %(count)s radios. Il se met à jour tout seul une fois par mois."
+
+msgid "This radio is no longer in the directory: search again."
+msgstr "Cette radio n'est plus dans l'annuaire : relancez la recherche."
+
+msgid "The rabbit is already updating the directory."
+msgstr "Le lapin est déjà en train de mettre à jour l'annuaire."
+
+msgid "Choose a theme, a country or a name. Listen to a radio on the rabbit, then add it to your radios."
+msgstr "Choisissez un thème, un pays ou un nom. Écoutez une radio sur le lapin, puis ajoutez-la à vos radios."
+
+msgid "The rabbit is fetching the directory of the world's radios. Those of your country come first, within a minute: reload the page."
+msgstr "Le lapin récupère l'annuaire des radios du monde. Celles de votre pays arrivent en premier, en moins d'une minute : rechargez la page."
+
+msgid "Name of the radio, or a genre"
+msgstr "Nom de la radio, ou un genre"
+
+msgid "All themes"
+msgstr "Tous les thèmes"
+
+msgid "Country"
+msgstr "Pays"
+
+msgid "All countries"
+msgstr "Tous les pays"
+
+msgid "In your radios"
+msgstr "Dans vos radios"
+
+msgid "Added to your radios as “%(name)s”: find it in the Radio row of the Services page."
+msgstr "Ajoutée à vos radios sous le nom « %(name)s » : retrouvez-la dans la ligne Radio de la page Services."
+
+msgid "Here we go: the radio starts in a few seconds. If the rabbit stays silent, try another one."
+msgstr "C'est parti : la radio démarre dans quelques secondes. Si le lapin reste muet, essayez-en une autre."
+
+msgid "Back to the Services page"
+msgstr "Retour à la page Services"
+
+msgid "Page %(page)s"
+msgstr "Page %(page)s"
+
+msgid "No radio found. Try fewer words, or another theme."
+msgstr "Aucune radio trouvée. Essayez moins de mots, ou un autre thème."
+
+msgid "The directory"
+msgstr "L'annuaire"
+
+msgid "Update the directory"
+msgstr "Mettre à jour l'annuaire"
+
+msgid "This list comes from the IPRD directory (International Public Radio Directory), kept by volunteers, under the MIT licence. Some radios may have stopped since: the rabbit tries each one before playing or adding it. To keep the list up to date, the rabbit fetches it once a month from GitHub, which hosts it: GitHub then sees the Internet address of your home."
+msgstr "Cette liste vient de l'annuaire IPRD (International Public Radio Directory), tenu par des bénévoles, sous licence MIT. Certaines radios ont pu s'arrêter depuis : le lapin essaie chacune avant de la jouer ou de l'ajouter. Pour garder la liste à jour, le lapin la récupère une fois par mois chez GitHub, qui l'héberge : GitHub voit alors l'adresse Internet de votre maison."
+
+# Partager un tag dans la Garenne (nouveau en 1.16) : page Tags NFC (templates/rfid.html,
+# src/pages/offers.rs) et bandeau de la page Lapin (templates/index.html).
+msgid "A rabbit without a name"
+msgstr "Un lapin sans nom"
+
+msgid "The radio “%(title)s”"
+msgstr "La radio « %(title)s »"
+
+msgid "The podcast “%(title)s”"
+msgstr "Le podcast « %(title)s »"
+
+msgid "The audio book “%(title)s”"
+msgstr "Le livre audio « %(title)s »"
+
+msgid "the radio “%(title)s”"
+msgstr "la radio « %(title)s »"
+
+msgid "the podcast “%(title)s”"
+msgstr "le podcast « %(title)s »"
+
+msgid "the audio book “%(title)s”"
+msgstr "le livre audio « %(title)s »"
+
+msgid "the choreography “%(title)s”"
+msgstr "la chorégraphie « %(title)s »"
+
+msgid "The choreography “%(title)s”"
+msgstr "La chorégraphie « %(title)s »"
+
+msgid "Add to my radios"
+msgstr "Ajouter à mes radios"
+
+msgid "Add to my podcasts"
+msgstr "Ajouter à mes podcasts"
+
+msgid "Add to my audio books"
+msgstr "Ajouter à mes livres audio"
+
+msgid "Add to my choreographies"
+msgstr "Ajouter à mes chorégraphies"
+
+msgid "Sent by %(rabbit)s on %(date)s"
+msgstr "Envoyé par %(rabbit)s le %(date)s"
+
+msgid "Address: %(host)s"
+msgstr "Adresse : %(host)s"
+
+msgid "The offer waits here meanwhile."
+msgstr "En attendant, le partage reste ici."
+
+msgid "Turn on the audio books first, in the Audio books row of the Services page."
+msgstr "Activez d'abord les livres audio, dans la ligne Livres audio de la page Services."
+
+msgid "This book is in %(language)s: add this language to the Languages of the books, in the Audio books row of the Services page, wait for the catalogue to be copied, then try again."
+msgstr "Ce livre est en %(language)s : ajoutez cette langue aux Langues des livres, dans la ligne Livres audio de la page Services, attendez que le catalogue soit copié, puis réessayez."
+
+msgid "This book is not in the catalogue of this rabbit yet: wait for the copy of the catalogue (Audio books row of the Services page), then try again."
+msgstr "Ce livre n'est pas encore dans le catalogue de ce lapin : attendez la copie du catalogue (ligne Livres audio de la page Services), puis réessayez."
+
+msgid "This offer is no longer here: reload the page."
+msgstr "Ce partage n'est plus là : rechargez la page."
+
+msgid "This offer cannot be taken: it leads to the home network. It was removed."
+msgstr "Ce partage ne peut pas être pris : il mène au réseau de la maison. Il a été retiré."
+
+msgid "This offer cannot be taken: this rabbit does not accept it. It was removed."
+msgstr "Ce partage ne peut pas être pris : ce lapin ne l'accepte pas. Il a été retiré."
+
+msgid "The radio does not answer right now: try again later, or decline it."
+msgstr "La radio ne répond pas en ce moment : réessayez plus tard, ou refusez-la."
+
+msgid "You already have a radio with this name. Keep the name proposed or change it, then press %(button)s again."
+msgstr "Vous avez déjà une radio de ce nom. Gardez le nom proposé ou changez-le, puis appuyez de nouveau sur %(button)s."
+
+msgid "You already have a podcast with this name. Keep the name proposed or change it, then press %(button)s again."
+msgstr "Vous avez déjà un podcast de ce nom. Gardez le nom proposé ou changez-le, puis appuyez de nouveau sur %(button)s."
+
+msgid "Sending…"
+msgstr "Envoi…"
+
+msgid "Sent to %(rabbit)s. On the NFC tags page of their rabbit, it can be put on a tag. A rabbit that is off, without Internet or not up to date yet (1.16) will not receive it."
+msgstr "C'est envoyé à %(rabbit)s. Sur la page Tags NFC de son lapin, on pourra le mettre sur un tag. Un lapin éteint, sans Internet ou pas encore à jour (1.16) ne le recevra pas."
+
+msgid "the whole family"
+msgstr "toute la famille"
+
+msgid "You just sent something to this rabbit: wait a minute, or it would not take it."
+msgstr "Vous venez d'envoyer quelque chose à ce lapin : attendez une minute, sinon il ne le prendrait pas."
+
+msgid "This rabbit is no longer in the family: reload the page."
+msgstr "Ce lapin n'est plus dans la famille : rechargez la page."
+
+msgid "This is no longer in the lists of the rabbit."
+msgstr "Ce n'est plus dans les listes du lapin."
+
+msgid "This is on the network of your home: another rabbit could not reach it."
+msgstr "C'est sur le réseau de votre maison : un autre lapin ne pourrait pas y accéder."
+
+msgid "This podcast has a password in its address: it is not shared."
+msgstr "Ce podcast a un mot de passe dans son adresse : il n'est pas partagé."
+
+msgid "This choreography is too long to be shared: a few dozen steps at most."
+msgstr "Cette chorégraphie est trop longue pour être partagée : quelques dizaines de pas au plus."
+
+msgid "Its name is not accepted by the other rabbits: rename it first."
+msgstr "Son nom n'est pas accepté par les autres lapins : renommez-le d'abord."
+
+msgid "The rabbit could not send it: check that the Warren row is on, then try again."
+msgstr "Le lapin n'a pas pu l'envoyer : vérifiez que la ligne Garenne est allumée, puis réessayez."
+
+msgid "Put the tag on the rabbit's nose when it turns red."
+msgstr "Posez le tag sur le nez du lapin quand il devient rouge."
+
+msgid "Tag already in use"
+msgstr "Tag déjà utilisé"
+
+msgid "This tag already starts something else. It will start this instead: %(what)s."
+msgstr "Ce tag lance déjà autre chose. Il lancera à la place : %(what)s."
+
+msgid "Take another tag, then press Put on a tag again."
+msgstr "Prenez un autre tag, puis appuyez de nouveau sur Mettre sur un tag."
+
+msgid "Use this tag"
+msgstr "Utiliser ce tag"
+
+msgid "Done: this tag now starts %(what)s, which is in your lists too. Put it on the rabbit's nose to try it."
+msgstr "C'est fait : ce tag lance maintenant %(what)s, qui est aussi dans vos listes. Posez-le sur le nez du lapin pour l'essayer."
+
+msgid "Added to your radios: find it in the Radio row of the Services page."
+msgstr "Ajoutée à vos radios : retrouvez-la dans la ligne Radio de la page Services."
+
+msgid "Added to your podcasts: find it in the Podcasts row of the Services page."
+msgstr "Ajouté à vos podcasts : retrouvez-le dans la ligne Podcasts de la page Services."
+
+msgid "Added to your audio books: find it in the Audio books row of the Services page."
+msgstr "Ajouté à vos livres audio : retrouvez-le dans la ligne Livres audio de la page Services."
+
+msgid "Added to your choreographies: find it on the Choreographies page."
+msgstr "Ajoutée à vos chorégraphies : retrouvez-la dans la page Chorégraphies."
+
+msgid "Received from the family"
+msgstr "Reçu de la famille"
+
+msgid "Rabbits of your family shared these with this rabbit. Press Put on a tag, then put a tag on its nose: the rabbit remembers the tag, nothing is written on it."
+msgstr "Des lapins de votre famille ont partagé ceci avec ce lapin. Appuyez sur Mettre sur un tag, puis posez un tag sur son nez : le lapin retient le tag, rien n'est écrit dessus."
+
+msgid "Rabbits of your family shared these with this rabbit. Without an NFC reader, add them to its lists."
+msgstr "Des lapins de votre famille ont partagé ceci avec ce lapin. Sans lecteur NFC, ajoutez-les à ses listes."
+
+msgid "Put on a tag"
+msgstr "Mettre sur un tag"
+
+msgid "Decline %(what)s?"
+msgstr "Refuser %(what)s ?"
+
+msgid "Declined."
+msgstr "Refusé."
+
+msgid "Decline"
+msgstr "Refuser"
+
+msgid "Name in your list"
+msgstr "Nom dans votre liste"
+
+msgid "Share with the family"
+msgstr "Partager avec la famille"
+
+msgid "To which rabbit?"
+msgstr "À quel lapin ?"
+
+msgid "Send"
+msgstr "Envoyer"
+
+msgid "To share this tag with another rabbit, first marry yours in the Warren row (Services page)."
+msgstr "Pour partager ce tag avec un autre lapin, mariez d'abord le vôtre dans la ligne Garenne (page Services)."
+
+msgid "The rabbit that receives it puts it on one of its own tags."
+msgstr "Le lapin qui le reçoit le met sur un de ses tags."
+
+msgid "The whole family"
+msgstr "Toute la famille"
+
+msgid "The family shared something with this rabbit, to put on a tag."
+msgstr "La famille a partagé quelque chose avec ce lapin, à mettre sur un tag."
+
+msgid "The family shared something with this rabbit."
+msgstr "La famille a partagé quelque chose avec ce lapin."
+
+msgid "Open the NFC tags page"
+msgstr "Ouvrir la page Tags NFC"

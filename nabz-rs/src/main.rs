@@ -32,6 +32,7 @@ mod nostr_hub;
 mod people;
 mod podcasts;
 mod presence;
+mod radio_directory;
 mod scheduled;
 mod services;
 mod song;
@@ -290,6 +291,9 @@ fn start_services(
     start("librivox catalogue", "Livres audio", |s| {
         Box::pin(librivox::run(s.db, s.reload))
     });
+    start("radio directory", "Radio", |s| {
+        Box::pin(radio_directory::run(s.db, s.reload))
+    });
     start("audio books", "Livres audio", |s| {
         Box::pin(services::interactive::librivox(
             s.db,
@@ -520,7 +524,7 @@ mod tests {
                 Some((name, row))
             })
             .collect();
-        assert_eq!(started.len(), 27);
+        assert_eq!(started.len(), 28);
         for (name, row) in started {
             assert!(rows.iter().any(|known| *known == row), "{name}: {row}");
         }
@@ -561,7 +565,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 27);
+        assert_eq!(services.len(), 28);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs

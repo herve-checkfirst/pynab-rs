@@ -26,7 +26,7 @@ All are signed Nostr events (NIP-01).
 | kind | Nature | Signed by | Tags | Content |
 |---|---|---|---|---|
 | 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
-| 20934 | ephemeral: **wink**, and since 1.15 **"thinking of you"** and **choreography** | a member | `p` of each recipient | envelope |
+| 20934 | ephemeral: **wink**, since 1.15 **"thinking of you"** and **choreography**, since 1.16 **sharing a tag** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
 | 1059 | message of a person (NIP-17), and answer of the rabbit | a throwaway key (NIP-59) | `p` of the recipient | encrypted seal |
 | 4 | message of a person (NIP-04, Damus), and answer of the rabbit | the author | `p` of the recipient | encrypted text (NIP-04) |
@@ -67,8 +67,32 @@ The clear content is JSON, with `"v": 1`:
   receiving rabbit plays it once, with an expiration of one minute: asleep or busy, it forgets
   it. It plays one gift ("thinking of you" or choreography) a minute per member at most
   (`GIFT_EVERY_SECS`), the wink always: the others are refused (rate). A rabbit on 1.14 or older opens these two messages, cannot read them and drops them;
+- sharing a tag (1.16), of four kinds only, counted as a gift (one a minute per member):
+  - radio: `{"v":1,"type":"radio","name":"FIP","url":"https://…"}`;
+  - podcast: `{"v":1,"type":"podcast","name":"…","url":"https://…"}`;
+  - audio book: `{"v":1,"type":"book","id":47,"title":"…","language":"French"}` (the number of
+    the book at LibriVox; the rabbit that receives it takes it from its own catalogue);
+  - choreography: `{"v":1,"type":"choreography","title":"…","choreography":{…}}`, bounded as
+    above.
+
+  Names and titles are bounded (60 characters for a name, 200 for the title of a book), without
+  control nor invisible characters; an address starts with `http://` or `https://` (500
+  characters at most), without a user or a password. An address that leads to the house (the
+  rabbit itself, an IP address that is not public, read as HTTP clients read it:
+  `http://2130706433/` is 127.0.0.1) is refused when sent, when received, and again when the
+  person accepts it. A host name, or a redirection, is judged when the rabbit that accepts it
+  fetches it, by the Internet only: the radio when it is tried, the podcast at each check of its
+  feed. A public name that would later point to the house ("rebinding") is not ruled out for a
+  radio, which the player plays again without a guard. Nothing else travels: no webhook, no
+  IFTTT, no shut-down. An offer that, written again by the rabbit that receives it, would be
+  longer than 5000 bytes (the bound of a signal sent) is refused. The rabbit that receives it
+  keeps it (eight at most, the same
+  offer of the same member once) for its NFC tags page, with a pink wink, without sound; asleep,
+  it keeps it without a wink. The offers of a member who leaves the family go with them. A rabbit
+  on 1.15 or older cannot read them and drops them;
 - members: `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 at most: the present ones,
-  then the latest departures.
+  then the latest departures. A name refused (an older rule took more) becomes empty, "a rabbit
+  without a name"; the other members are kept.
 
 A full state (16 members with names of 40 characters of 4 bytes, encrypted for 8 rabbits) fits in
 64 KiB.

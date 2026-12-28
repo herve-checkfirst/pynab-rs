@@ -2,6 +2,11 @@
 //! meteofrance: a server of the Internet must not fill the rabbit's memory
 //! (Pi Zero W: 512 MB for everything). The errors leave the URL out: it may
 //! hold a secret (Telegram, the token of Météo-France).
+//! And the one guarded resolver of nabz and nabweb-rs ([`GuardedResolver`]):
+//! a name given by a third party must not lead to the rabbit or to the
+//! local network.
+
+use std::net::{IpAddr, SocketAddr};
 
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -136,6 +141,77 @@ fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], max: usize) -> Result<(), Bo
     }
     body.extend_from_slice(chunk);
     Ok(())
+}
+
+/// Most redirections a guarded client follows (nabz and nabweb-rs).
+pub const MAX_REDIRECTIONS: usize = 5;
+
+/// An address that may not be reached (the local network, the rabbit
+/// itself), refused by a [`GuardedResolver`] or by a redirection: its host,
+/// for the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: an address of the local network", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// The refusal an error carries (itself or one of its causes), if any.
+pub fn refusal<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Refused> {
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        if let Some(refused) = error.downcast_ref::<Refused>() {
+            return Some(refused);
+        }
+        cause = error.source();
+    }
+    None
+}
+
+/// Resolves names as the system does, then refuses a name if one of its
+/// addresses is not `allowed` (whatever order the server gives them in):
+/// every connection goes to an address checked here.
+pub struct GuardedResolver<F> {
+    allowed: std::sync::Arc<F>,
+    /// Names answered without the system, and checked the same way: the
+    /// tests, which have no DNS.
+    names: fn(&str) -> Option<IpAddr>,
+}
+
+impl<F: Fn(IpAddr) -> bool + Send + Sync + 'static> GuardedResolver<F> {
+    pub fn new(allowed: F) -> Self {
+        GuardedResolver {
+            allowed: std::sync::Arc::new(allowed),
+            names: |_| None,
+        }
+    }
+
+    /// The same, `names` answered without the system (the tests).
+    pub fn with_names(self, names: fn(&str) -> Option<IpAddr>) -> Self {
+        GuardedResolver { names, ..self }
+    }
+}
+
+impl<F: Fn(IpAddr) -> bool + Send + Sync + 'static> reqwest::dns::Resolve for GuardedResolver<F> {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let allowed = std::sync::Arc::clone(&self.allowed);
+        let fixed = (self.names)(name.as_str());
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let addresses: Vec<SocketAddr> = match fixed {
+                Some(address) => vec![SocketAddr::new(address, 0)],
+                None => tokio::net::lookup_host((host.as_str(), 0)).await?.collect(),
+            };
+            if addresses.iter().any(|address| !allowed(address.ip())) {
+                return Err(Box::new(Refused(host)) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,9 @@
     picture and its application, fill the data of the application (rows that the application
     answers, GET /<app>/rfid-data), then write the tag, or have the rabbit remember a tag it
     cannot write. The behaviour is in nabz.js ("NFC tags page"); the texts it shows are the
-    data-text-* of the section, translated here. Below, shutting the rabbit down with a tag. #}
+    data-text-* of the section, translated here. Below, shutting the rabbit down with a tag.
+    New in 1.16: what the family shares, put on a tag (section offers, first when there is
+    one), and the button that shares a tag just read with the family (pages/offers.rs). #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("NFC tags") }}{% endblock %}
 {% block content %}
@@ -10,6 +12,54 @@
     <h1>{{ page.lang.t("NFC tags") }}</h1>
     <p class="note">{{ page.lang.t("To be used by applications, NFC tags (including Violet's ztamp:s) must be configured.") }}</p>
   </div>
+
+  {%- if !offers.is_empty() %}
+  <section class="section" id="offers"
+           data-text-put="{{ page.lang.t("Put the tag on the rabbit's nose when it turns red.") }}"
+           data-text-in-use-question="{{ page.lang.t("Tag already in use") }}"
+           data-text-use="{{ page.lang.t("Use this tag") }}"
+           data-text-no-tag="{{ page.lang.pt("tag", "No tag was detected.") }}"
+           data-text-another="{{ page.lang.t("Take another tag, then press Put on a tag again.") }}"
+           data-text-declined="{{ page.lang.t("Declined.") }}">
+    <h2 tabindex="-1" data-offers-title>{{ page.lang.t("Received from the family") }}</h2>
+    {%- if rfid_available %}
+    <p class="note intro">{{ page.lang.t("Rabbits of your family shared these with this rabbit. Press Put on a tag, then put a tag on its nose: the rabbit remembers the tag, nothing is written on it.") }}</p>
+    {%- else %}
+    <p class="note intro">{{ page.lang.t("Rabbits of your family shared these with this rabbit. Without an NFC reader, add them to its lists.") }}</p>
+    {%- endif %}
+    <p class="alert ok" role="status" data-offers-said hidden></p>
+    <ul class="lines">
+      {%- for offer in offers %}
+      <li data-offer="{{ offer.id }}" data-in-use="{{ offer.in_use }}" data-done="{{ offer.done }}" data-added="{{ offer.added }}">
+        <span class="grow">
+          <strong><bdi>{{ offer.what }}</bdi></strong>
+          <span class="note"><bdi>{{ offer.from }}</bdi></span>
+          {%- if let Some(address) = offer.address %}
+          <span class="note"><bdi>{{ address }}</bdi></span>
+          {%- endif %}
+        </span>
+        <span class="actions">
+          {%- if rfid_available %}
+          <button type="button" class="btn primary" data-offer-take data-with-tag>{{ page.lang.t("Put on a tag") }}</button>
+          {%- else %}
+          <button type="button" class="btn primary" data-offer-take>{{ offer.add }}</button>
+          {%- endif %}
+          <button type="button" class="btn" data-offer-decline data-confirm="{{ offer.decline }}">{{ page.lang.t("Decline") }}</button>
+        </span>
+        <div class="setting" data-offer-name hidden>
+          <div>
+            <label for="offer-name-{{ offer.id }}">{{ page.lang.t("Name in your list") }}</label>
+          </div>
+          <div class="field">
+            <input type="text" id="offer-name-{{ offer.id }}" maxlength="60" autocomplete="off" class="grow">
+          </div>
+        </div>
+        <p class="alert" role="status" data-offer-message hidden></p>
+      </li>
+      {%- endfor %}
+    </ul>
+  </section>
+  {%- endif %}
 
   <section class="section" id="tag" data-fields
            data-text-supported="{{ page.lang.pt("tag", "Supported") }}"
@@ -112,6 +162,39 @@
         <button type="button" class="btn" data-tag-remember hidden>{{ page.lang.t("Remember on the rabbit") }}</button>
         <button type="button" class="btn primary" data-tag-write hidden>{{ page.lang.t("Write tag") }}</button>
       </div>
+
+      {%- if !family.is_empty() %}
+      {#- What the tag plays, offered to the family: shown by nabz.js when /rfid/read says it
+          may be shared (a radio, a podcast, an audio book, a choreography). #}
+      <div data-share hidden data-text-late="{{ page.lang.t("The rabbit could not send it: check that the Warren row is on, then try again.") }}">
+        <h3>{{ page.lang.t("Share with the family") }}</h3>
+        <p class="note"><bdi data-share-what></bdi></p>
+        <div class="setting">
+          <div>
+            <label for="share-to">{{ page.lang.t("To which rabbit?") }}</label>
+            <p class="note">{{ page.lang.t("The rabbit that receives it puts it on one of its own tags.") }}</p>
+          </div>
+          <div class="field">
+            {#- A member first: the most careful choice. #}
+            <select id="share-to">
+              {%- for (key, name) in family %}
+              <option value="{{ key }}">{{ name }}</option>
+              {%- endfor %}
+              {%- if family.len() > 1 %}
+              <option value="all">{{ page.lang.t("The whole family") }}</option>
+              {%- endif %}
+            </select>
+          </div>
+        </div>
+        <div class="form-actions left">
+          <button type="button" class="btn" data-share-send>{{ page.lang.t("Send") }}</button>
+        </div>
+        <p class="alert" role="status" data-share-message hidden></p>
+      </div>
+      {%- else %}
+      {#- Without a family, a tag that could be shared says how (nabz.js: `alone`). #}
+      <p class="note" data-share-alone hidden>{{ page.lang.t("To share this tag with another rabbit, first marry yours in the Warren row (Services page).") }}</p>
+      {%- endif %}
     </div>
   </section>
 

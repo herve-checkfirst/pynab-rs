@@ -122,7 +122,9 @@ choreography keeps its moments.
 Three other ways to have it played:
 
 - **an NFC tag**: in the **NFC tags** page, put a tag down, choose the application "Choreography",
-  then the choreography, and write the tag. The rabbit plays it every time it sees that tag;
+  then the choreography, and write the tag. The rabbit plays it every time it sees that tag.
+  Such a tag can be shared with a rabbit of the family (1.16: see
+  [Sharing a tag](garenne.md#sharing-a-tag-116));
 - **Telegram**: `/danse` offers the saved choreographies, one button each (see
   [Telegram](telegram.md));
 - **Home Assistant**: the "Chorégraphie" list of the Nabaztag device (see [MQTT](mqtt.md)).

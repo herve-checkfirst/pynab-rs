@@ -34,7 +34,9 @@ podcast.
 - Seul le début d'un flux est lu (2 Mo) : les flux très longs marchent aussi. Les flux en
   ISO-8859-1 sont lus.
 - Un épisode n'est jamais pris sur un réseau local : ni l'épisode, ni une redirection ne
-  peuvent y mener le lapin. L'adresse du flux, elle, peut être sur le réseau local.
+  peuvent y mener le lapin. L'adresse du flux, elle, peut être sur le réseau local, jamais le
+  lapin lui-même ; celle d'un podcast reçu de la famille ([Garenne](garenne.md#partager-un-tag-116),
+  1.16) est lue par Internet seulement, comme un épisode.
 - Un épisode dont le téléchargement a échoué est retenté après 1 heure, puis 2, puis 4… (24
   heures au plus), et non à chaque consultation.
 
@@ -44,6 +46,8 @@ rouge, le problème rencontré à la dernière consultation :
 
 - « Le flux n'a pas pu être téléchargé. »
 - « Cette adresse n'est pas un flux RSS. »
+- « Le flux mène au lapin lui-même ou, pour un podcast reçu de la famille, au réseau de la
+  maison. »
 - « Le flux n'a aucun épisode avec un fichier audio. »
 - « Le dernier épisode est dans un format que le lapin ne sait pas jouer. »
 - « Le dernier épisode n'a pas pu être téléchargé. »
@@ -68,6 +72,8 @@ téléchargé pendant que l'ancien est joué reste nouveau.
   Podcasts ; voir
   [Tags NFC](tags-nfc.md)). Le lapin joue le dernier épisode chaque fois qu'il voit ce tag ; si
   le podcast a été retiré ou n'a pas encore d'épisode, il joue le son d'échec.
+  Un tel tag se partage avec un lapin de la famille (1.16 : voir
+  [Partager un tag](garenne.md#partager-un-tag-116)).
 - **Telegram** : `/podcast`, ou le bouton 🎧 Podcast, propose un bouton par podcast qui a un
   épisode (voir [Telegram](telegram.md)).
 - **Home Assistant** : la liste « Podcast » de l'appareil Nabaztag (voir [MQTT](mqtt.md)).

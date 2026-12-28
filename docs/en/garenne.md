@@ -65,6 +65,8 @@ These two gifts are **ephemeral**: a rabbit asleep, busy for more than a minute 
 connected at that moment does not see them, and does not keep them for its waking up. A rabbit
 still on 1.14 or older ignores them too. A rabbit plays **one gift a minute** of each rabbit of
 the family at most: the others of the same minute are ignored (the wink always goes through).
+- **Sharing a tag** (1.16): a radio, a podcast, an audio book or a choreography, put by the
+  other rabbit on one of its tags (see [below](#sharing-a-tag-116)).
 - **Leave the family**: button of the row, after confirmation. The other rabbits are told (a
   farewell sound) and stay married together. If the rabbit is not connected, it leaves as soon
   as it is.
@@ -75,6 +77,58 @@ trust one another (any of them can bring a new rabbit in).
 The sounds are those of the [Mastodon marriage](protocole-mastodon.md) (`nabmastodond` folder of
 the sounds of the rabbit): the wedding music for the ceremony, a small sound when the ears move,
 the farewell sound when a rabbit leaves.
+
+## Sharing a tag (1.16)
+
+A rabbit of the family can **share** a radio, a podcast, an audio book or a choreography with
+another: the other rabbit puts it on one of its own NFC tags. Nothing else is shared (no
+webhook, no IFTTT, no shut-down of the rabbit).
+
+**To send**, two ways:
+
+- on the **NFC tags** page, read a tag of this rabbit that plays a radio, a podcast, an audio
+  book or a choreography: under the tag, **Share with the family** asks **To which rabbit?** (a
+  rabbit of the family, chosen first, or the whole family), then **Send**; the page then says to
+  whom it went. Without a family, a note says to marry the rabbit first in the Warren row;
+- in a private message, a person allowed sends `/partager`: the rabbit asks what (a radio, a
+  podcast, an audio book, a choreography), which one, then to which rabbit; a question with one
+  answer only is not asked, and `/partager fip` looks for "fip" in the four lists.
+
+**To receive**, nothing to do at the time: the rabbit that receives it winks pink, without
+sound (nothing if it sleeps). The Rabbit page says so, and the **NFC tags** page shows the
+section **Received from the family**: each offer says who sent it, on which day, and, for a radio
+or a podcast, its address. **Put on a tag**, then put a tag on the rabbit's nose; the rabbit
+remembers this tag (nothing is written on it), and the radio, the podcast, the book or the
+choreography is added to its lists if it is not there yet. If the tag already starts something
+else, the page asks first; otherwise, take another tag. Without an NFC reader, the button becomes
+**Add to my radios** (podcasts, audio books, choreographies). **Decline** removes it.
+
+A few cases:
+
+- a name already taken in the list of the rabbit (another radio "FIP"): the page proposes
+  another name, for example "FIP (Léo)", which can be changed, then **Put on a tag** is pressed
+  again, without putting the tag on the nose again;
+- a choreography received keeps its title; its file name is made of the title;
+- an audio book comes from the catalogue of the rabbit that receives it, and the page names it as
+  that catalogue does: if the audio books are off, if the language of the book is not in the
+  **Languages of the books** or if the catalogue is not copied yet, the page says what to do, and
+  the offer waits;
+- a rabbit that is off, without Internet or still on 1.15 receives nothing: send it again later;
+- a rabbit receives at most one offer a minute from each rabbit: otherwise the page (or the
+  answer to `/partager`) asks to wait a minute;
+- a rabbit keeps eight offers at most, the most recent; those of a rabbit that leaves the family
+  go with it.
+
+What leaves and what arrives is checked: an address of the home network (a radio on a local IP
+address, the rabbit itself) is never sent nor accepted, a podcast address with a password is not
+sent. Before adding a radio, the rabbit that receives it tries it by the Internet only, as a radio
+of the [directory](radios.md): a radio that leads to the house, even by its name, does not answer.
+A podcast received is read the same way, by the Internet only, at each check of its feed:
+neither its address, nor its name, nor a redirection lead the rabbit to the house. The whole
+address goes to the other rabbit: an address that holds a token (`?token=…`) gives it along. For
+a radio, a public host name that would later lead to the house ("DNS rebinding") is not stopped,
+as for a radio added by hand. The details are in the
+[Warren protocol](protocole-garenne.md#the-events).
 
 ## The people allowed to write to the rabbit
 
@@ -121,6 +175,7 @@ What the rabbit does with a message:
 | `/programmes` | The messages the person scheduled and not said yet, numbered: "Réponds par son numéro pour l'annuler." (Answer with its number to cancel it.) (1.8). |
 | `/pense` | "Thinking of you" to a rabbit of the family (1.15): the rabbit sends the numbered list of the family, "Toute la famille" (the whole family) last; `/pense Tom` picks it at once. |
 | `/fairedanser` | A choreography of this rabbit, danced by a rabbit of the family (1.15): the rabbit asks which one, then to which rabbit. |
+| `/partager` | A radio, a podcast, an audio book or a choreography of this rabbit, sent to a rabbit of the family to put on a tag (1.16): the rabbit asks what, which one, then to which rabbit; `/partager fip` chooses it at once. See [Sharing a tag](#sharing-a-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Only for a person whose box **Can restart and shut down the rabbit** is ticked: the state of the rabbit (version of nabz and date of its installation, memory, temperature, services…), restart it, shut it down. |
 | `/mettreajour`, `/relancer` | The [remote help](#the-remote-help) (1.15): only if the switch **Allow the remote help** of the rabbit is on, and for a person who can restart the rabbit. |
 | Another command (`/xyz`) | "Je ne connais pas cette commande" (I do not know this command), with a reminder of `/aide`. It is not read aloud. |

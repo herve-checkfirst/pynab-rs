@@ -6,10 +6,10 @@
 {% block content %}
   <div class="page-head">
     <h1>{{ page.lang.t("Audio books") }}</h1>
-    <p class="note">{{ page.lang.t("Books of the public domain, read by the volunteers of LibriVox.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Services") }}</a></p>
+    <p class="note">{{ page.lang.t("Books of the public domain, read by the volunteers of LibriVox.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Back to the Services page") }}</a></p>
   </div>
   {% if !enabled %}
-  <p class="alert warn">{{ page.lang.t("The audio books are off. Switch them on in the Audio books row of the Services page.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Services") }}</a></p>
+  <p class="alert warn">{{ page.lang.t("The audio books are off. Switch them on in the Audio books row of the Services page.") }} <a href="/services/#nablibrivox">{{ page.lang.t("Back to the Services page") }}</a></p>
   {% endif %}
 
   {% if let Some(book) = shown %}

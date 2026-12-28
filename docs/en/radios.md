@@ -3,7 +3,9 @@
 # Radios
 
 The rabbit plays internet radios, such as France Inter or FIP. You add them in the **Services**
-page of the web interface; you start one from that page, by Telegram, by voice or by an NFC tag.
+page of the web interface, by their address or from the directory of the world's radios
+(**Find a radio** page); you start one from that page, by Telegram, by voice or by an NFC tag.
+The favourite radios come first in the list.
 
 [Back to contents](README.md)
 
@@ -37,6 +39,52 @@ with the new one.
 **Remove**, next to a radio, opens a window that asks "Remove this radio?" and warns that its NFC
 tags will then play the failure sound; **Remove**, in the window, removes the radio.
 
+## Finding a radio in the directory
+
+**Find a radio**, under the list of the **Radio** row, opens the page of that name: thousands of
+radios from all over the world, from the [IPRD](https://iprd-org.github.io/iprd/) directory
+(International Public Radio Directory, kept by volunteers, under the MIT licence).
+
+1. Type a **Name of the radio, or a genre** (for example "FIP" or "jazz"), and choose, if you
+   want, a **Theme** (News and talk, Classical music, Jazz and blues…) or a **Country**; then
+   **Search**. The search covers the whole world: without a country chosen, the radios of your
+   country (that of the language of the interface) come first.
+2. **Listen**, next to a radio, has the rabbit play it, without adding it. **Stop**, above the
+   results, stops it.
+3. **Add** puts it in your list: **In your radios** takes the place of the button, a message
+   says under which name it was added, and it appears in the **Radio** row. A radio already in
+   your list says the same. If one of your radios already has that name, the new one is numbered
+   ("FIP 2"): **Rename** renames it.
+
+The rabbit tries each radio before playing or adding it: the directory is kept by hand and some
+radios have stopped since. A radio that does not answer, or not with a sound the rabbit can
+play, is refused with a word: try another one. A radio of the directory is never looked for on
+the home network nor on the rabbit itself when it is tried; as for a radio added by hand, a name
+that would later lead home is not stopped. When your 30 radios are there, the page says so and
+adds nothing more: remove one first.
+
+**The directory, on the rabbit.** The rabbit keeps a copy of the directory, which it searches
+without asking the Internet anything. It makes it the first time you open the **Find a radio**
+page, country by country (about a quarter of an hour; the radios of your country come first,
+within a minute), then makes it again by itself once a month. The section **The directory**, at
+the bottom of the page, says where it is; **Update the directory** makes it again at once (the
+button is not there during a copy). During a copy, and if it fails (no Internet, SD card full),
+the previous directory stays whole; the rabbit tries again in 15 minutes, and the page says what
+to do meanwhile. A country IPRD does not give (four failures in a row, or a country missing)
+keeps its radios of before until the next copy. A copy that finds
+almost nothing (the directory moved or closed) keeps the old one, and tries again the next day.
+The copy takes about 5 MB on the SD card. To make it, the rabbit downloads the lists of IPRD
+from GitHub, which hosts them: GitHub then sees the Internet address of the home, once a month.
+
+## Favourite radios
+
+**Favourite**, next to a radio of the **Radio** row, makes it a favourite (a star ★ before its name,
+and on the button, which shows ☆ otherwise); a second press takes it out of the favourites. Choose
+as many as you want. The favourites come first in the list, in the order they were added: at the top
+of the **Radio** row, of the buttons of `/radio` on Telegram and Nostr, and of the list of the NFC
+tags. The voice and the gesture "radio" play the first of the list: the first favourite if there is
+one, otherwise the one added first.
+
 ## Finding the address of a radio
 
 The address to paste is not that of the radio's website, but that of its live stream: it often
@@ -67,8 +115,8 @@ If the rabbit stays silent after **Listen**, the address is probably not that of
 - **By Telegram**: `/radio`, then the radio's button, or straight away `/radio fip` (see
   [Telegram](telegram.md#the-radio)). If the rabbit sleeps, the bot says so and starts nothing.
 - **By voice**: hold the button on the head, say "radio", then let go: the rabbit plays the
-  **first radio of the list** (the one added first). Without a radio, it plays the failure
-  sound. See [Voice commands](commandes-vocales.md).
+  **first radio of the list**: the first [favourite](#favourite-radios), otherwise the one added
+  first. Without a radio, it plays the failure sound. See [Voice commands](commandes-vocales.md).
 - **By an NFC tag**: **NFC tags** page, **Radio** application, choose the radio in the list (see
   [NFC tags](tags-nfc.md)).
 

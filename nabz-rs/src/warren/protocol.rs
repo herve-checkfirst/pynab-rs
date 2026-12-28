@@ -9,13 +9,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+pub use nabpresence::warren::Offer;
 use nostr::nips::nip44;
 use nostr::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Ephemeral (relays forward it, never store it): the wink, and since 1.15
-/// the gifts of a family (« je pense à toi », a choreography), the only
-/// messages that are not a state. A rabbit away, or asleep, misses them.
+/// Ephemeral (relays forward it, never store it): the wink, since 1.15 the
+/// gifts of a family (« je pense à toi », a choreography), since 1.16 what
+/// a member offers to put on a tag ([`Offer`]): the only messages that are
+/// not a state. A rabbit away misses them; asleep, it plays no gift, but
+/// keeps an offer.
 pub const KIND_SIGNAL: u16 = 20934;
 /// Replaceable (relays keep the last one of each author): the state of a
 /// member, its ears and the members it knows, published at each change
@@ -76,6 +79,17 @@ pub fn worth_reading(event: &Event) -> bool {
 /// could hide or turn the text around).
 pub fn valid_name(name: &str) -> bool {
     name.is_empty() || nabpresence::settings::valid_name(name)
+}
+
+/// The name of a member as it is kept: a name refused (a rabbit of 1.15
+/// took U+2028 in a name, which 1.16 refuses) becomes no name (« A rabbit
+/// without a name »), rather than the whole family being dropped.
+pub fn kept_name(name: &str) -> String {
+    if valid_name(name) {
+        name.to_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// What a rabbit knows of a member: its name, whether it is in the family
@@ -227,8 +241,9 @@ impl Members {
             .collect()
     }
 
-    /// The members of a message, checked: valid keys and names, at most
-    /// [`MAX_WIRE`] entries, no key twice.
+    /// The members of a message, checked: valid keys, at most
+    /// [`MAX_WIRE`] entries, no key twice; a name refused becomes no name
+    /// ([`kept_name`]).
     pub fn from_wire(wire: &[WireMember]) -> Option<Vec<(PublicKey, Entry)>> {
         if wire.len() > MAX_WIRE {
             return None;
@@ -236,13 +251,13 @@ impl Members {
         let mut members: Vec<(PublicKey, Entry)> = Vec::with_capacity(wire.len());
         for member in wire {
             let key = PublicKey::from_hex(&member.key).ok()?;
-            if !valid_name(&member.name) || members.iter().any(|(known, _)| *known == key) {
+            if members.iter().any(|(known, _)| *known == key) {
                 return None;
             }
             members.push((
                 key,
                 Entry {
-                    name: member.name.clone(),
+                    name: kept_name(&member.name),
                     present: member.present,
                     at: member.at,
                 },
@@ -254,7 +269,8 @@ impl Members {
 
 /// A live message between the members (kind [`KIND_SIGNAL`]); the ears and
 /// the members travel in the state. A rabbit before 1.15 knows the wink
-/// only: it opens a gift, cannot read it, and drops it.
+/// only: it opens a gift, cannot read it, and drops it; a rabbit of 1.15
+/// drops an offer the same way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Signal {
@@ -264,6 +280,10 @@ pub enum Signal {
     Thinking,
     /// A choreography of the sender, to play (1.15).
     Dance { choreography: nabchor::Choreography },
+    /// Something to put on a tag (1.16): its own `type` (`radio`,
+    /// `podcast`, `book`, `choreography`), read after the others.
+    #[serde(untagged)]
+    Offer(Offer),
 }
 
 impl Signal {
@@ -323,6 +343,16 @@ struct Versioned<T> {
 /// JSON of `body`, with the version.
 pub fn to_json<T: Serialize>(body: T) -> Result<String, serde_json::Error> {
     serde_json::to_string(&Versioned { v: VERSION, body })
+}
+
+/// An offer as the rabbit keeps it (`nabwarrend_offer.payload`, whose
+/// CHECK is MAX_SIGNAL), if it is not longer than a signal sent: written
+/// again, a compact offer of another implementation grows (`{"ticks":1}`
+/// becomes a step with its `leds` and `ears`).
+pub fn offer_payload(offer: &Offer) -> Option<String> {
+    serde_json::to_string(offer)
+        .ok()
+        .filter(|payload| payload.len() <= MAX_SIGNAL)
 }
 
 /// `body` of a JSON with our version (another version: None).
@@ -486,6 +516,70 @@ mod tests {
         );
     }
 
+    /// The offers of 1.16 on the wire, and as a rabbit of 1.15 reads them:
+    /// it knows the wink, « je pense à toi » and the dance only, and drops
+    /// the rest (`from_json` fails: counted unreadable, nothing done).
+    #[test]
+    fn offers_on_the_wire_and_for_1_15() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "lowercase")]
+        #[allow(dead_code)] // the fields are read by serde only
+        enum Signal115 {
+            Wink,
+            Thinking,
+            Dance { choreography: nabchor::Choreography },
+        }
+        let radio = Signal::Offer(Offer::Radio {
+            name: "FIP".to_owned(),
+            url: "https://radio.example.org/fip.mp3".to_owned(),
+        });
+        let wire = to_json(&radio).unwrap_or_default();
+        assert_eq!(
+            wire,
+            r#"{"v":1,"type":"radio","name":"FIP","url":"https://radio.example.org/fip.mp3"}"#
+        );
+        assert_eq!(from_json::<Signal>(&wire), Some(radio));
+        let dance = r#"{"v":1,"type":"choreography","title":"Fête","choreography":{"tempo_ms":100,"steps":[{"ticks":3}]}}"#;
+        assert!(matches!(
+            from_json::<Signal>(dance),
+            Some(Signal::Offer(Offer::Choreography { .. }))
+        ));
+        for offer in [wire.as_str(), dance] {
+            assert!(from_json::<Signal115>(offer).is_none(), "{offer}");
+        }
+        assert!(from_json::<Signal115>(r#"{"v":1,"type":"thinking"}"#).is_some());
+        // The gifts of 1.15 are read as before, not as offers.
+        assert_eq!(
+            from_json::<Signal>(r#"{"v":1,"type":"thinking"}"#),
+            Some(Signal::Thinking)
+        );
+        // A type of a later version: dropped by 1.16 too.
+        assert_eq!(
+            from_json::<Signal>(r#"{"v":1,"type":"sticker","url":"https://example.org/"}"#),
+            None
+        );
+    }
+
+    /// The largest offer that can be made (a choreography of the most steps
+    /// that fit) stays under MAX_SIGNAL, or is not sent.
+    #[test]
+    fn offers_bounded_as_gifts() {
+        let step = nabchor::chor::Step {
+            ticks: 1,
+            leds: Default::default(),
+            ears: Default::default(),
+        };
+        let long = Signal::Offer(Offer::Choreography {
+            title: "Longue".to_owned(),
+            choreography: nabchor::Choreography {
+                tempo_ms: 100,
+                steps: vec![step; nabchor::chor::MAX_STEPS],
+            },
+        });
+        assert!(long.clear().is_none());
+        assert!(!long.too_long());
+    }
+
     #[test]
     fn envelope_too_large_or_invalid() -> anyhow::Result<()> {
         let (alice, bob) = (Keys::generate(), Keys::generate());
@@ -624,15 +718,30 @@ mod tests {
         };
         assert!(Members::from_wire(&[member(&key, "Bao", true)]).is_some());
         assert!(Members::from_wire(&[member("zz", "Bao", true)]).is_none());
-        assert!(Members::from_wire(&[member(&key, "B\nao", true)]).is_none());
-        assert!(
-            Members::from_wire(&[member(
-                &key,
-                &"x".repeat(nabpresence::settings::MAX_NAME + 1),
-                true
-            )])
-            .is_none()
-        );
+        // A name refused (a rabbit of 1.15 took more): that member without
+        // a name, the others as they are.
+        let other = Keys::generate().public_key();
+        let long = "x".repeat(nabpresence::settings::MAX_NAME + 1);
+        for refused in ["B\nao", "Léa\u{2028}B", long.as_str()] {
+            let read = Members::from_wire(&[
+                member(&key, refused, true),
+                member(&other.to_hex(), "Carol", true),
+            ]);
+            let names: Option<Vec<(String, String)>> = read.map(|members| {
+                members
+                    .into_iter()
+                    .map(|(key, entry)| (key.to_hex(), entry.name))
+                    .collect()
+            });
+            assert_eq!(
+                names,
+                Some(vec![
+                    (key.clone(), String::new()),
+                    (other.to_hex(), "Carol".to_owned())
+                ]),
+                "{refused:?}"
+            );
+        }
         assert!(
             Members::from_wire(&[member(&key, "Bao", true), member(&key, "Bao", false)]).is_none()
         );

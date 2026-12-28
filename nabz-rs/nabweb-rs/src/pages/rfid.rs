@@ -144,6 +144,11 @@ struct Rfid {
     picture_options: Vec<Option<(u8, &'static str)>>,
     max_name: usize,
     shutdown_tags: Vec<ShutdownTag>,
+    /// What the family offers, to put on a tag (1.16).
+    offers: Vec<crate::pages::offers::Pending>,
+    /// The other rabbits of the family (key, name): whom to share a tag
+    /// with (none: no button).
+    family: Vec<(String, String)>,
 }
 
 pub async fn page(
@@ -151,7 +156,22 @@ pub async fn page(
     Extension(session): Extension<Session>,
 ) -> Result<Response, AppError> {
     let locale = app.locale().await?;
-    let gestalt = gestalt(&app, Lang::of_locale(&locale)).await;
+    let lang = Lang::of_locale(&locale);
+    let gestalt = gestalt(&app, lang).await;
+    // Unreadable (no database yet): no offer, no button to share.
+    let (offers, family) = match app.db.client().await {
+        Ok(db) => (
+            crate::pages::offers::pending(
+                &db,
+                lang,
+                &crate::dates::rabbit_zone(&app.settings.timezone_file),
+            )
+            .await
+            .unwrap_or_default(),
+            crate::pages::offers::family(&db, lang).await,
+        ),
+        Err(_) => Default::default(),
+    };
     let rfid_error = (gestalt["status"] == "error")
         .then(|| gestalt["message"].as_str().unwrap_or_default().to_owned());
     let rfid = Rfid {
@@ -166,15 +186,21 @@ pub async fn page(
             Some(tags) => shutdown_tags(&tags, &names(&app).await.unwrap_or_default()),
             None => Vec::new(),
         },
+        offers,
+        family,
     };
     html(&rfid, &locale)
 }
 
 /// POST: the next tag put on the rabbit's nose (with the name kept for it,
-/// if remembered).
+/// if remembered), and what of it may be shared with the family
+/// (`shareable`, pages/offers.rs; null: nothing).
 pub async fn read(State(app): State<Arc<App>>) -> Response {
     let body = match app.nabd.read_tag(READ_WAIT).await {
-        Ok(Some(event)) => json!({"status": "ok", "event": with_name(&app, event).await}),
+        Ok(Some(event)) => {
+            let shareable = crate::pages::offers::shareable(&app, &event).await;
+            json!({"status": "ok", "event": with_name(&app, event).await, "shareable": shareable})
+        }
         Ok(None) => json!({"status": "timeout", "message": NO_TAG}),
         Err(error) => nabd_failure(page_lang(&app).await, &error),
     };
@@ -305,41 +331,30 @@ async fn set_aside_if_invalid(path: &std::path::Path) {
 /// Changes the file of the tags, then the file of the names, under the
 /// lock; a name whose tag is not remembered any more goes with it. The file
 /// of the names unreadable: the tags are changed all the same, the names
-/// file is left as it is (the page says so if a name was to change). The
-/// page reads `status` and `message`.
-async fn change_remembered(
+/// file is left as it is (said if a name was to change). Err: why not
+/// (msgid).
+pub(crate) async fn change_remembered(
     app: &App,
     change: impl FnOnce(&mut nabtags::Remembered, &mut nabtags::Names) -> Result<(), &'static str>,
-) -> Response {
-    let lang = page_lang(app).await;
+) -> Result<(), &'static str> {
     let _changing = app.remembered_tags.lock().await;
-    let Some(mut tags) = remembered(app).await else {
-        return axum::Json(json!({"status": "error", "message": lang.t(UNREADABLE)}))
-            .into_response();
-    };
+    let mut tags = remembered(app).await.ok_or(UNREADABLE)?;
     let readable = names(app).await;
     let names_before = readable.clone().unwrap_or_default();
     let mut names = names_before.clone();
-    if let Err(message) = change(&mut tags, &mut names) {
-        return axum::Json(json!({"status": "error", "message": lang.t(message)})).into_response();
-    }
+    change(&mut tags, &mut names)?;
     // Never a file that nabd-rs would refuse whole.
-    let Some(text) = tags.to_file() else {
-        return axum::Json(json!({"status": "error", "message": lang.t(TOO_LARGE)}))
-            .into_response();
-    };
+    let text = tags.to_file().ok_or(TOO_LARGE)?;
     if let Err(error) = write_whole(app.settings.data_dir.join(nabtags::FILE), text).await {
         tracing::warn!(%error, "remembered tags not written");
-        return axum::Json(json!({"status": "error", "message": lang.t(NOT_WRITTEN)}))
-            .into_response();
+        return Err(NOT_WRITTEN);
     }
     names.names.retain(|uid, _| tags.tags.contains_key(uid));
     if names == names_before {
-        return axum::Json(json!({"status": "ok"})).into_response();
+        return Ok(());
     }
     if readable.is_none() {
-        return axum::Json(json!({"status": "error", "message": lang.t(NAME_NOT_WRITTEN)}))
-            .into_response();
+        return Err(NAME_NOT_WRITTEN);
     }
     let path = app.settings.data_dir.join(nabtags::NAMES_FILE);
     set_aside_if_invalid(&path).await;
@@ -349,14 +364,52 @@ async fn change_remembered(
             .map_err(|error| error.to_string()),
         None => Err("not serialized".to_owned()),
     };
-    match written {
-        Ok(()) => axum::Json(json!({"status": "ok"})).into_response(),
-        Err(error) => {
-            tracing::warn!(%error, "names of the tags not written");
-            axum::Json(json!({"status": "error", "message": lang.t(NAME_NOT_WRITTEN)}))
-                .into_response()
-        }
+    written.map_err(|error| {
+        tracing::warn!(%error, "names of the tags not written");
+        NAME_NOT_WRITTEN
+    })
+}
+
+/// What became of a change of the remembered tags, as the page reads it
+/// (`status`, `message`).
+async fn changed_response(app: &App, changed: Result<(), &'static str>) -> Response {
+    let body = match changed {
+        Ok(()) => json!({"status": "ok"}),
+        Err(msgid) => json!({"status": "error", "message": page_lang(app).await.t(msgid)}),
+    };
+    axum::Json(body).into_response()
+}
+
+/// Whether the tag `uid` may be remembered now (the file readable, room
+/// for it), asked before what it will play is added (pages/offers.rs): a
+/// refusal then adds nothing. Err: why not (msgid).
+pub(crate) async fn can_remember(app: &App, uid: &str) -> Result<(), &'static str> {
+    let tags = remembered(app).await.ok_or(UNREADABLE)?;
+    if !tags.tags.contains_key(uid) && tags.tags.len() >= nabtags::MAX_TAGS {
+        return Err(TAGS_FULL);
     }
+    Ok(())
+}
+
+/// Remembers the tag `uid` as `tag`, with `name` if given (MAX_TAGS at
+/// most): the form of the page, and a tag of the family (pages/offers.rs).
+pub(crate) async fn remember_tag(
+    app: &App,
+    uid: String,
+    tag: nabtags::Tag,
+    name: Option<String>,
+) -> Result<(), &'static str> {
+    change_remembered(app, move |tags, names| {
+        if !tags.tags.contains_key(&uid) && tags.tags.len() >= nabtags::MAX_TAGS {
+            return Err(TAGS_FULL);
+        }
+        if let Some(name) = &name {
+            names.set(&uid, name);
+        }
+        tags.tags.insert(uid, tag);
+        Ok(())
+    })
+    .await
 }
 
 /// POST `uid`, `picture`, `app` (a name, or 255: none), `data`, `name`
@@ -402,18 +455,8 @@ pub async fn remember(
         picture,
         data: data.to_owned(),
     };
-    let uid = uid.to_owned();
-    change_remembered(&app, move |tags, names| {
-        if !tags.tags.contains_key(&uid) && tags.tags.len() >= nabtags::MAX_TAGS {
-            return Err(TAGS_FULL);
-        }
-        if let Some(name) = &name {
-            names.set(&uid, name);
-        }
-        tags.tags.insert(uid, tag);
-        Ok(())
-    })
-    .await
+    let changed = remember_tag(&app, uid.to_owned(), tag, name).await;
+    changed_response(&app, changed).await
 }
 
 /// POST `uid`: the rabbit forgets the tag (nothing to do if it was not
@@ -429,11 +472,12 @@ pub async fn forget(
     else {
         return json_error(StatusCode::BAD_REQUEST, "uid: missing or invalid");
     };
-    change_remembered(&app, move |tags, _| {
+    let changed = change_remembered(&app, move |tags, _| {
         tags.tags.remove(&uid);
         Ok(())
     })
-    .await
+    .await;
+    changed_response(&app, changed).await
 }
 
 #[cfg(test)]

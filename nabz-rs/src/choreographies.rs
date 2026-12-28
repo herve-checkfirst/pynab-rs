@@ -121,17 +121,17 @@ impl Library {
         self.resource(name, false).await
     }
 
-    /// The model of the saved choreography `name` (what the page composed),
-    /// to send it to another rabbit (the warren); None if it is not saved,
-    /// or not valid.
-    pub async fn model(&self, name: &str) -> Option<nabchor::Choreography> {
+    /// The saved choreography `name`, its title and its model (what the
+    /// page composed), to send it to another rabbit (the warren); None if
+    /// it is not saved, or not valid.
+    pub async fn model(&self, name: &str) -> Option<Saved> {
         if !valid_name(name) {
             return None;
         }
         let text = tokio::fs::read_to_string(self.folder().join(format!("{name}.json")))
             .await
             .ok()?;
-        Saved::parse(&text).map(|saved| saved.choreography)
+        Saved::parse(&text)
     }
 
     /// The saved choreographies, as the page lists them: (name, title), by
@@ -295,7 +295,10 @@ mod tests {
     async fn model_to_send() -> anyhow::Result<()> {
         let (_directory, library) = library()?;
         let model = library.model("fete").await;
-        assert_eq!(model.map(|model| model.steps.len()), Some(1));
+        assert_eq!(
+            model.map(|model| (model.title, model.choreography.steps.len())),
+            Some(("Fête".to_owned(), 1))
+        );
         for refused in ["orpheline", "cassee", "absente", "../fete", "vide"] {
             assert!(library.model(refused).await.is_none(), "{refused}");
         }

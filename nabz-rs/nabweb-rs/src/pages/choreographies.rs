@@ -386,11 +386,7 @@ pub async fn save(
         if !present.iter().any(|(saved, _)| *saved == name) && present.len() >= MAX_SAVED {
             return Ok(false);
         }
-        tokio::fs::create_dir_all(folder.join(LOOPED)).await?;
-        write_whole(chor_file(&folder, &name), bytes).await?;
-        write_whole(looped_file(&folder, &name), looped).await?;
-        let model = serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)?;
-        write_whole(json_file(&folder, &name), model).await?;
+        write_saved(&folder, &name, &saved, bytes, looped).await?;
         Ok::<bool, std::io::Error>(true)
     };
     match written.await {
@@ -401,6 +397,106 @@ pub async fn save(
             json_error(StatusCode::INTERNAL_SERVER_ERROR, lang.t(NOT_WRITTEN))
         }
     }
+}
+
+/// Writes the `.chor` of `saved`, its looped version, then the `.json`,
+/// which lists it, as `name`; the caller holds `App::choreographies`.
+async fn write_saved(
+    folder: &Path,
+    name: &str,
+    saved: &Saved,
+    bytes: Vec<u8>,
+    looped: Vec<u8>,
+) -> std::io::Result<()> {
+    tokio::fs::create_dir_all(folder.join(LOOPED)).await?;
+    write_whole(chor_file(folder, name), bytes).await?;
+    write_whole(looped_file(folder, name), looped).await?;
+    let model = serde_json::to_vec_pretty(saved).map_err(std::io::Error::other)?;
+    write_whole(json_file(folder, name), model).await
+}
+
+/// The saved choreography the tag `uid` plays, if it plays one: (name,
+/// title), to share it with the family (pages/offers.rs).
+pub(crate) async fn of_tag(app: &App, uid: &str) -> Option<(String, String)> {
+    let usages = read_usages(app).await.ok()?;
+    let name = usages.of_tag(uid)?.to_owned();
+    let saved = read_saved(&library(app), &name).await?;
+    Some((name, saved.title))
+}
+
+/// Keeps a choreography sent by the family (pages/offers.rs): the one
+/// saved with the same title and steps if there is one, else saved under
+/// a name made of its title (`nabchor::name_of`, `-2`… when taken; the
+/// title kept as it is); with `uid`, that tag plays it. Err: why not
+/// (msgid).
+pub(crate) async fn keep_offered(
+    app: &App,
+    offered: Saved,
+    uid: Option<&str>,
+) -> Result<(), &'static str> {
+    let (bytes, looped) = offered
+        .choreography
+        .encode()
+        .and_then(|bytes| Ok((bytes, offered.choreography.encode_looped()?)))
+        .map_err(|error| error.msgid())?;
+    let folder = library(app);
+    let _changing = app.choreographies.lock().await;
+    let present = saved(folder.clone()).await.map_err(|error| {
+        tracing::error!(%error, "choreographies not listed");
+        NOT_READ
+    })?;
+    let name = match present.iter().find(|(_, saved)| *saved == offered) {
+        Some((name, _)) => name.clone(),
+        None => {
+            if present.len() >= MAX_SAVED {
+                return Err(FULL);
+            }
+            // A name of the library, or of a file it does not list (a
+            // model no longer valid): never written over.
+            let base = nabchor::name_of(&offered.title);
+            let mut free = None;
+            for name in std::iter::once(base.clone())
+                .chain((2..=MAX_SAVED + 1).map(|number| format!("{base}-{number}")))
+            {
+                if !present.iter().any(|(taken, _)| *taken == name)
+                    && !tokio::fs::try_exists(json_file(&folder, &name))
+                        .await
+                        .unwrap_or(true)
+                {
+                    free = Some(name);
+                    break;
+                }
+            }
+            let free = free.ok_or(FULL)?;
+            write_saved(&folder, &free, &offered, bytes, looped)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "choreography of the family not saved");
+                    NOT_WRITTEN
+                })?;
+            free
+        }
+    };
+    let Some(uid) = uid else {
+        return Ok(());
+    };
+    let uid = uid.to_owned();
+    change_usages(app, |usages| {
+        if !usages.tags.contains_key(&uid) && usages.tags.len() >= MAX_TAGS {
+            return Err(TAGS_FULL);
+        }
+        usages.tags.insert(uid, name);
+        Ok(())
+    })
+    .await
+    .map_err(|unchanged| match unchanged {
+        Unchanged::Unreadable => USAGES_UNREADABLE,
+        Unchanged::Refused(msgid) => msgid,
+        Unchanged::Io(error) => {
+            tracing::error!(%error, "usages.json not written");
+            NOT_WRITTEN
+        }
+    })
 }
 
 /// DELETE `<name>`: the `.json` first (no longer listed), then the `.chor`

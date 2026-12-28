@@ -87,50 +87,12 @@ pub struct Texts {
     pub en: String,
 }
 
-/// 1 to `max_chars` characters, none of them a control character (no line
-/// break) nor an invisible formatting one (Unicode category Cf: zero-width
-/// spaces, marks and overrides of the direction of the text…), which could
-/// make a text shown look like another one.
-fn valid_text(text: &str, max_chars: usize) -> bool {
-    let count = text.chars().count();
-    count > 0
-        && count <= max_chars
-        && !text
-            .chars()
-            .any(|c| c.is_control() || is_format_character(c))
-}
-
-/// The characters of the Unicode category Cf (format), Unicode 15.
-fn is_format_character(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{0600}'..='\u{0605}'
-            | '\u{061C}'
-            | '\u{06DD}'
-            | '\u{070F}'
-            | '\u{0890}'..='\u{0891}'
-            | '\u{08E2}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{110BD}'
-            | '\u{110CD}'
-            | '\u{13430}'..='\u{1343F}'
-            | '\u{1BCA0}'..='\u{1BCA3}'
-            | '\u{1D173}'..='\u{1D17A}'
-            | '\u{E0001}'
-            | '\u{E0020}'..='\u{E007F}'
-    )
-}
-
 impl Texts {
+    /// Each text 1 to `max_chars` characters, on one line, without
+    /// invisible characters (`nabtags::valid_label`), which could make a
+    /// text shown look like another one.
     fn valid(&self, max_chars: usize) -> bool {
-        valid_text(&self.fr, max_chars) && valid_text(&self.en, max_chars)
+        nabtags::valid_label(&self.fr, max_chars) && nabtags::valid_label(&self.en, max_chars)
     }
 
     pub fn of(&self, lang: crate::i18n::Lang) -> &str {
@@ -204,7 +166,7 @@ impl Manifest {
             return Err(format!("version {:?}", self.version));
         }
         if let Some(author) = &self.author
-            && !valid_text(author, MAX_AUTHOR)
+            && !nabtags::valid_label(author, MAX_AUTHOR)
         {
             return Err(format!("author: 1 to {MAX_AUTHOR} characters"));
         }

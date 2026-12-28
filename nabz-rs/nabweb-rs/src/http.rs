@@ -29,7 +29,12 @@ pub mod tests {
 
     /// Serves `routes` on a free port; returns its address (host:port).
     pub async fn serve(routes: Router) -> anyhow::Result<String> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        serve_at(std::net::Ipv4Addr::LOCALHOST, routes).await
+    }
+
+    /// The same on `address` (`crate::fetch::TEST_HOME`: the house).
+    pub async fn serve_at(address: std::net::Ipv4Addr, routes: Router) -> anyhow::Result<String> {
+        let listener = tokio::net::TcpListener::bind((address, 0)).await?;
         let address = listener.local_addr()?.to_string();
         tokio::spawn(async move {
             let _ = axum::serve(listener, routes).await;

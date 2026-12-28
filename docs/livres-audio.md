@@ -82,6 +82,8 @@ longtemps), la ligne du livre le dit ; la lecture suivante reprend là où il s'
   Le lapin l'annonce : « Le Comte de Monte-Cristo, chapitre 12, je reprends ». Cette phrase est
   dite par sa voix, préparée par le [serveur de messages](messages.md) quand le lapin y est
   inscrit ; sinon, le lapin joue le son des [livres interactifs](tags-nfc.md#les-livres-interactifs).
+  Un tel tag se partage aussi avec un lapin de la famille : l'autre lapin prend le livre dans son
+  propre catalogue (1.16 : voir [Partager un tag](garenne.md#partager-un-tag-116)).
 - **Le bouton de la tête** : un appui referme le livre ; l'endroit est gardé. Un appui pendant
   l'annonce d'un livre repris le recommence depuis le début.
 - **Les oreilles** : tourner l'oreille gauche revient au chapitre précédent, l'oreille droite

@@ -25,35 +25,15 @@ pub const MAX_PHRASES: usize = 10;
 pub const MAX_PHRASE: usize = 120;
 
 /// A first name: 1 to [`MAX_NAME`] characters, on one line, without
-/// invisible characters ([`visible_line`]).
+/// invisible characters (`nabtags::valid_label`).
 pub fn valid_name(name: &str) -> bool {
-    (1..=MAX_NAME).contains(&name.chars().count()) && visible_line(name)
+    nabtags::valid_label(name, MAX_NAME)
 }
 
 /// A phrase of the welcome: 1 to [`MAX_PHRASE`] characters, on one line,
-/// without invisible characters ([`visible_line`]).
+/// without invisible characters (`nabtags::valid_label`).
 pub fn valid_phrase(phrase: &str) -> bool {
-    (1..=MAX_PHRASE).contains(&phrase.chars().count()) && visible_line(phrase)
-}
-
-/// None of the characters is a control character (a new line…) nor an
-/// invisible format character (Unicode category Cf: direction marks such
-/// as U+202E, zero width spaces such as U+200B…).
-fn visible_line(text: &str) -> bool {
-    !text.chars().any(|c| c.is_control() || format_character(c))
-}
-
-/// The characters of Unicode category Cf (format) that a name could hide
-/// or turn around: the ranges of Unicode 15 (without a table of categories
-/// in the standard library). Also ignored in a typed address
-/// ([`crate::Address::from_typed`]).
-pub(crate) fn format_character(c: char) -> bool {
-    matches!(c,
-        '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{890}'..='\u{891}'
-        | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
-        | '\u{110BD}' | '\u{110CD}' | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}'
-        | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+    nabtags::valid_label(phrase, MAX_PHRASE)
 }
 
 /// What the rabbit does to greet someone back.

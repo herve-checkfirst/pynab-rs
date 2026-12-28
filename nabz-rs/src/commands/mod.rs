@@ -30,6 +30,7 @@ use jiff::tz::TimeZone;
 use nabvoices::{MAX_SCHEDULED, MAX_SCHEDULED_EACH, MAX_TEXT, Refusal, Tone};
 
 use crate::scheduled::Scheduled;
+use crate::warren::share::{Kind, Shared};
 
 /// The channel a command comes by: what it offers, and how it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +74,9 @@ pub enum Command {
     Think,
     /// A choreography of this rabbit, danced by a rabbit of the family (1.15).
     GiveDance,
+    /// A radio, a podcast, an audio book or a choreography of this rabbit,
+    /// offered to a rabbit of the family for one of its tags (1.16).
+    Share,
     Podcast,
     Radio,
     Song,
@@ -110,7 +114,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 22] = [
+    pub const ALL: [Entry; 23] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -175,6 +179,13 @@ impl Command {
             "fairedanser",
             "",
             "/fairedanser : une de mes chorégraphies, dansée par un lapin de la famille",
+        ),
+        entry(
+            Command::Share,
+            "partager",
+            "",
+            "/partager : une radio, un podcast, un livre audio ou une chorégraphie, envoyé à un \
+             lapin de la famille pour qu'il le mette sur un tag (/partager fip)",
         ),
         entry(
             Command::Podcast,
@@ -271,6 +282,7 @@ impl Command {
                 Command::Ears
                     | Command::Think
                     | Command::GiveDance
+                    | Command::Share
                     | Command::Upgrade
                     | Command::Restart
             ),
@@ -496,6 +508,13 @@ pub enum Action {
     /// The saved choreography `.0` to send to the member `.1` (None: every
     /// other member).
     GiveDance(String, Option<String>),
+    /// The kind of what to share (`/partager`): its items come next.
+    ShareKind(Kind),
+    /// The item to share: the member comes next.
+    Share(Shared),
+    /// The item `.0` to share with the member `.1` (None: every other
+    /// member).
+    ShareTo(Shared, Option<String>),
     /// The service to restart (the remote help).
     Restart(remote::Unit),
 }
@@ -510,6 +529,7 @@ impl Action {
             Action::Command(command) => Some(*command),
             Action::Think(_) => Some(Command::Think),
             Action::DanceFor(_) | Action::GiveDance(..) => Some(Command::GiveDance),
+            Action::ShareKind(_) | Action::Share(_) | Action::ShareTo(..) => Some(Command::Share),
             Action::Restart(_) => Some(Command::Restart),
             Action::Recipient(_)
             | Action::Confirm(_)
@@ -637,16 +657,32 @@ pub fn dance_choices(
 pub const NO_CHOREOGRAPHY: &str = "Aucune chorégraphie enregistrée : compose-en dans la page \
      Chorégraphies de l'interface du lapin.";
 
-/// A gift to a rabbit of the family (`/pense`, `/fairedanser`).
+/// A gift to a rabbit of the family (`/pense`, `/fairedanser`,
+/// `/partager`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Gift {
     /// « Je pense à toi ».
     Thinking,
     /// The saved choreography of this name.
     Dance(String),
+    /// An item of the lists of this rabbit, for a tag of the other.
+    Share(Shared),
 }
 
-/// The rabbit has no family yet (`/pense`, `/fairedanser`).
+/// The kinds of what may be shared, one per row (`/partager`).
+pub fn kind_choices(kinds: &[Kind]) -> Vec<Vec<Choice>> {
+    rows(kinds, |kind| {
+        let label = match kind {
+            Kind::Radio => "Une radio",
+            Kind::Podcast => "Un podcast",
+            Kind::Book => "Un livre audio",
+            Kind::Choreography => "Une chorégraphie",
+        };
+        (label, Action::ShareKind(*kind))
+    })
+}
+
+/// The rabbit has no family yet (`/pense`, `/fairedanser`, `/partager`).
 pub const NO_FAMILY: &str = "Ce lapin n'a pas encore de famille : marie-le à un autre lapin \
      dans la ligne Garenne de son interface.";
 
@@ -691,6 +727,17 @@ pub fn member_choices(
 
 /// A rabbit of the family without a name.
 pub const UNNAMED: &str = "un lapin sans nom";
+/// A member chosen who left the family meanwhile.
+pub const NOT_IN_THE_FAMILY: &str = "Ce lapin n'est plus dans la famille.";
+
+/// A gift to `name` less than a minute after the last one: her rabbit
+/// would drop it (`crate::warren::GIFT_EVERY`).
+pub fn waiting_for(name: &str) -> String {
+    format!(
+        "Tu viens d'envoyer quelque chose à {name} : attends une minute, sinon son lapin ne le \
+         prendra pas."
+    )
+}
 
 /// The services the remote help may restart, one per row.
 pub fn unit_choices() -> Vec<Vec<Choice>> {
@@ -914,6 +961,7 @@ mod tests {
             Command::Ears,
             Command::Think,
             Command::GiveDance,
+            Command::Share,
             Command::Upgrade,
             Command::Restart,
         ] {
@@ -921,6 +969,8 @@ mod tests {
         }
         assert!(Command::Think.offered(Channel::Nostr, false));
         assert!(Command::GiveDance.offered(Channel::Nostr, false));
+        assert!(Command::Share.offered(Channel::Nostr, false));
+        assert_eq!(Command::from_name("partager"), Some(Command::Share));
         assert!(Command::Ears.offered(Channel::Nostr, false));
         assert!(!Command::Start.offered(Channel::Nostr, true));
         assert!(Command::Radio.offered(Channel::Telegram, true));
@@ -953,6 +1003,7 @@ mod tests {
                             "/morceau",
                             "/pense",
                             "/fairedanser",
+                            "/partager",
                             "/mettreajour",
                         ]
                         .iter()

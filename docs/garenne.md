@@ -68,6 +68,8 @@ qui n'est pas connecté à ce moment ne les voit pas, et ne les garde pas pour s
 lapin encore en 1.14 ou avant les ignore aussi. Un lapin joue **un cadeau par minute** de chaque
 lapin de la famille au plus : les autres de la même minute sont ignorés (le clin d'œil, lui,
 passe toujours).
+- **Partager un tag** (1.16) : une radio, un podcast, un livre audio ou une chorégraphie, mis
+  par l'autre lapin sur un de ses tags (voir [plus bas](#partager-un-tag-116)).
 - **Quitter la famille** : bouton de la ligne, après confirmation. Les autres lapins sont
   prévenus (un son d'adieu) et restent mariés entre eux. Si le lapin n'est pas connecté, le
   départ se fait dès qu'il l'est.
@@ -78,6 +80,59 @@ fait confiance (chacun de ses lapins peut y faire entrer un nouveau lapin).
 Les sons sont ceux du [mariage par Mastodon](protocole-mastodon.md) (dossier `nabmastodond` des
 sons du lapin) : la musique du mariage pour la cérémonie, un petit son quand les oreilles bougent,
 le son d'adieu au départ d'un lapin.
+
+## Partager un tag (1.16)
+
+Un lapin de la famille peut **partager** avec un autre une radio, un podcast, un livre audio ou
+une chorégraphie : l'autre lapin le met sur un de ses propres tags NFC. Rien d'autre ne se
+partage (ni webhook, ni IFTTT, ni l'extinction du lapin).
+
+**Pour envoyer**, deux chemins :
+
+- dans la page **Tags NFC**, lisez un tag de ce lapin qui joue une radio, un podcast, un livre
+  audio ou une chorégraphie : sous le tag, **Partager avec la famille** demande **À quel lapin ?**
+  (un lapin de la famille, choisi d'abord, ou toute la famille), puis **Envoyer** ; la page dit
+  ensuite à qui c'est parti. Sans famille, une note dit de marier d'abord le lapin dans la ligne
+  Garenne ;
+- par message privé, une personne autorisée envoie `/partager` : le lapin demande quoi (une
+  radio, un podcast, un livre audio, une chorégraphie), lequel, puis à quel lapin ; une question
+  qui n'a qu'une réponse n'est pas posée, et `/partager fip` cherche « fip » dans les quatre listes.
+
+**Pour recevoir**, rien à faire sur le moment : le lapin qui reçoit fait un clin d'œil rose, sans
+son (rien s'il dort). La page Lapin le signale, et la page **Tags NFC** montre la rubrique
+**Reçu de la famille** : chaque partage dit qui l'a envoyé, quel jour, et, pour une radio ou un
+podcast, son adresse. **Mettre sur un tag**, puis posez un tag sur le nez du lapin ; le lapin
+retient ce tag (rien n'est écrit dessus), et la radio, le podcast, le livre ou la chorégraphie
+s'ajoute à ses listes s'il n'y est pas déjà. Si le tag lance déjà autre chose, la page demande
+d'abord ; sinon, prenez un autre tag. Sans lecteur NFC, le bouton devient **Ajouter à mes
+radios** (podcasts, livres audio, chorégraphies). **Refuser** l'efface.
+
+Quelques cas :
+
+- un nom déjà pris dans la liste du lapin (une autre radio « FIP ») : la page propose un autre
+  nom, par exemple « FIP (Léo) », que l'on peut changer, puis on appuie de nouveau sur **Mettre
+  sur un tag**, sans reposer le tag ;
+- une chorégraphie reçue garde son titre ; son nom de fichier est fait du titre ;
+- un livre audio vient du catalogue du lapin qui le reçoit, et la page le nomme comme ce
+  catalogue : si les livres audio sont éteints, si la langue du livre n'est pas dans les
+  **Langues des livres** ou si le catalogue n'est pas encore copié, la page dit quoi faire, et le
+  partage attend ;
+- un lapin éteint, sans Internet ou encore en 1.15 ne reçoit rien : il faut renvoyer plus tard ;
+- un même lapin reçoit au plus un envoi par minute de chaque lapin : sinon la page (ou la
+  réponse à `/partager`) demande d'attendre une minute ;
+- un lapin garde huit partages au plus, les plus récents ; ceux d'un lapin qui quitte la famille
+  partent avec lui.
+
+Ce qui part et ce qui arrive est vérifié : une adresse du réseau de la maison (une radio sur une
+adresse IP locale, le lapin lui-même) n'est jamais envoyée ni acceptée, une adresse de podcast
+avec un mot de passe n'est pas envoyée. Avant de l'ajouter, le lapin qui reçoit une radio
+l'essaie par Internet seulement, comme une radio de l'[annuaire](radios.md) : une radio qui mène
+à la maison, même par son nom, ne répond pas. Un podcast reçu est lu de même par Internet
+seulement, à chaque relève de son flux : ni son adresse, ni son nom, ni une redirection ne mènent
+le lapin à la maison. L'adresse entière part chez l'autre lapin : une adresse qui porte un jeton
+(`?token=…`) le donne avec elle. Pour une radio, un nom de machine public qui mènerait plus tard
+vers la maison (« rebinding DNS ») n'est pas arrêté, comme pour une radio ajoutée à la main. Le
+détail est dans le [protocole de la Garenne](protocole-garenne.md#les-événements).
 
 ## Les personnes autorisées à écrire au lapin
 
@@ -124,6 +179,7 @@ Ce que le lapin fait d'un message :
 | `/programmes` | Les messages que la personne a programmés et pas encore dits, numérotés : « Réponds par son numéro pour l'annuler. » (1.8). |
 | `/pense` | « Je pense à toi » à un lapin de la famille (1.15) : le lapin envoie la liste numérotée de la famille, « Toute la famille » en dernier ; `/pense Tom` le choisit tout de suite. |
 | `/fairedanser` | Une chorégraphie de ce lapin, dansée par un lapin de la famille (1.15) : le lapin demande laquelle, puis à quel lapin. |
+| `/partager` | Une radio, un podcast, un livre audio ou une chorégraphie de ce lapin, envoyé à un lapin de la famille pour qu'il le mette sur un tag (1.16) : le lapin demande quoi, lequel, puis à quel lapin ; `/partager fip` le choisit tout de suite. Voir [Partager un tag](#partager-un-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin (version de nabz et date de son installation, mémoire, température, services…), le redémarrer, l'éteindre. |
 | `/mettreajour`, `/relancer` | L'[aide à distance](#laide-à-distance) (1.15) : seulement si l'interrupteur **Permettre l'aide à distance** du lapin est allumé, et pour une personne qui peut redémarrer le lapin. |
 | Une autre commande (`/xyz`) | « Je ne connais pas cette commande », avec un rappel de `/aide`. Elle n'est pas lue à voix haute. |

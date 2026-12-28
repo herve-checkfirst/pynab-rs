@@ -210,7 +210,9 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Livres audio** : voir [Livres audio](livres-audio.md). Le bouton **Choisir des livres** de la
   ligne ouvre la page **Livres audio** (recherche, bibliothèque, crédits) ; le menu y garde
   **Services** en surbrillance.
-- **Radio** : voir [Radios](radios.md).
+- **Radio** : voir [Radios](radios.md). Le lien **Trouver une radio** de la ligne ouvre la page
+  **Trouver une radio** (recherche dans le monde entier, crédits) ; le menu y garde **Services**
+  en surbrillance.
 - **Accueil au retour à la maison** : voir [Accueil au retour à la maison](accueil.md). La rubrique
   « Phrases de l'accueil » donne, par personne, la case « Dire une phrase en l'accueillant » et
   ses phrases, puis les « Phrases pour tout le monde » ; grisée sans serveur de messages (voir
@@ -304,13 +306,13 @@ lapin : **Pencher vers votre gauche**, **Pencher vers votre droite**, **Pencher 
 fois** et **Tapoter deux fois** (une petite tape sur sa tête ou son dos, le lapin immobile).
 
 Pour chacun, une liste : **Rien** (au départ, pour tous), **Dire l'heure**, **Dire la météo du
-jour**, **Dire la météo de demain**, **Dire la qualité de l'air**, **Lancer la radio (la première de
-la liste)**, **Jouer une humeur**, **Faire le tai chi**, **Dormir**, **Répondre comme le Gourou**,
-**Dire la température de la pièce** ou **Recaler les oreilles (un tour chacune)** : les actions des
-[commandes vocales](commandes-vocales.md), qui marchent de la même façon (un lieu pour la météo, une
-radio dans la liste…), celle du bouton Dire la température (voir [La pièce](#la-pièce)), et le
-recalage des oreilles. Le choix s'enregistre aussitôt. Deux gestes peuvent faire la même chose.
-Endormi par un geste, le lapin se réveille d'un appui sur sa tête.
+jour**, **Dire la météo de demain**, **Dire la qualité de l'air**, **Lancer la radio (la première
+favorite, sinon la première de la liste)**, **Jouer une humeur**, **Faire le tai chi**, **Dormir**,
+**Répondre comme le Gourou**, **Dire la température de la pièce** ou **Recaler les oreilles (un tour
+chacune)** : les actions des [commandes vocales](commandes-vocales.md), qui marchent de la même
+façon (un lieu pour la météo, une radio dans la liste…), celle du bouton Dire la température (voir
+[La pièce](#la-pièce)), et le recalage des oreilles. Le choix s'enregistre aussitôt. Deux gestes
+peuvent faire la même chose. Endormi par un geste, le lapin se réveille d'un appui sur sa tête.
 
 **Recaler les oreilles** (depuis la 1.14) : quand une oreille ne revient plus droite au repos, le
 lapin a perdu le compte de ses crans. Faites le geste choisi : les LED passent au cyan, chaque

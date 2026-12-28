@@ -174,6 +174,8 @@ svg.rabbit .rabbit-led.pulsing { animation: pulse 2s ease-in-out infinite altern
 .btn.danger { border-color: var(--action); color: var(--action); }
 .btn.danger:hover { background: var(--action); color: var(--action-ink); }
 .btn.small { padding: 6px 10px; font-size: var(--t-xs); }
+/* A button that stays pressed (a favourite radio, aria-pressed): its state seen, not only heard. */
+.btn[aria-pressed="true"]:not(:hover) { background: var(--action-soft); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: default; pointer-events: none; }
 .btn.busy::after, .spinner { content: ""; display: inline-block; width: .8em; height: .8em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }

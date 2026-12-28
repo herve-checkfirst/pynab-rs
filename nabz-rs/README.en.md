@@ -54,7 +54,10 @@ mode.
   actions through `src/actions.rs` (sleep, tai chi, mood, dance, weather, podcast, shutdown).
 - pynab's: **nabclockd** (bedtime, wake-up, chime), **nabweatherd** (weather),
   **nabairqualityd** (air quality), **nabtaichid** (tai chi), **nabsurprised** (Surprise: moods),
-  **nabradio** (Radio row and NFC tags), **nabwebhook** and **nabiftttd** (NFC tags),
+  **nabradio** (Radio row and NFC tags; in 1.16, the favourites and **the directory of the radios
+  of the world**: `src/radio_directory.rs`, a copy of the IPRD directory one country at a time,
+  once a month, `nabradio_directory_config` and `nabradio_directory` tables, searched by the Find
+  a radio page: see `docs/en/radios.md`), **nabwebhook** and **nabiftttd** (NFC tags),
   **nab8balld** (Magic 8 Ball),
   **nabbookd** (interactive books, with bookmarks: a book left unfinished resumes at the start
   of its chapter, table `nabbookd_bookmark` per book and voice of 64 characters at most, pynab
@@ -99,7 +102,7 @@ today's); tai chi and Surprise are scheduled at startup even with no stored date
 queried over HTTPS; the Magic 8 Ball gives control back after 10 s if the button is not
 released; the bot's `/dormir` and `/reveiller` override the clock's schedule, like the sleep
 tag; the radio responds to the voice command "radio" (`nabradio/play`, absent from pynab) by
-playing the first radio of the list (Radio row of the Services page), and plays the failure
+playing the first radio of the list (Radio row of the Services page: a favourite first), and plays the failure
 sound when there is none. Weather (pynab #371, #442, #292): an unknown sky description falls back to the
 Météo-France pictogram (`p14bisj`…), otherwise the day and temperature are spoken without the
 sky; rain within the hour is only requested if `position.rain_product_available` is 1; a

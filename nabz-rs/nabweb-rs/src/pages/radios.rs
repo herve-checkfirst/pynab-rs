@@ -5,7 +5,10 @@
 //! its radio under its UID in nabradio_config.json_data_base, as before
 //! (pages/tags.rs): removing a radio empties its address from its tags, in
 //! the same statement; renaming one (1.15) keeps them. An address is added
-//! only if it answers with a sound ([`playable`], 1.15).
+//! only if it answers with a sound ([`playable`], 1.15). The favourites
+//! (1.16, migration 0020) come first in the list, hence first for the
+//! voice, /radio and the tags. [`add`] is the one way into the list: the
+//! card, the page Find a radio (pages/radio_directory.rs), the family.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,20 +19,20 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use nabtags::{MAX_URL, valid_url};
+pub use nabweb_settings::radios::MAX_NAME;
+use nabweb_settings::radios::valid_name;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, page_lang, play_now, refused_asleep};
+use crate::app::{App, AppError, form_id, html, json_error, page_lang, play_now, refused_asleep};
 use crate::auth::Session;
 use crate::fetch::Fetcher;
 use crate::i18n::{Lang, interpolate};
-use crate::pages::podcasts::{MAX_URL, valid_url};
 use crate::pages::tags::TAGS_OBJECT;
 
 /// Most radios (a list to choose from, on a phone too).
 pub const MAX_RADIOS: usize = 30;
-/// Longest name of a radio (column `name`).
-pub const MAX_NAME: usize = 60;
 /// nabd answers a message only when it ends, which a radio never does:
 /// after this wait, the radio is considered started.
 const PLAY_WAIT: Duration = Duration::from_secs(2);
@@ -41,6 +44,8 @@ pub struct Radio {
     pub id: i32,
     pub name: String,
     pub url: String,
+    /// Marked with the star of the card: first in the list.
+    pub favorite: bool,
 }
 
 impl Radio {
@@ -50,11 +55,12 @@ impl Radio {
     }
 }
 
-/// The radios, in the order they were added.
+/// The radios: the favourites first, then in the order they were added
+/// (the order of nabz too: src/actions.rs, radios).
 pub async fn radios(db: &Client) -> Result<Vec<Radio>, AppError> {
     let rows = db
         .query(
-            "SELECT id, name, url FROM nabradio_station ORDER BY id",
+            "SELECT id, name, url, favorite FROM nabradio_station ORDER BY favorite DESC, id",
             &[],
         )
         .await?;
@@ -64,25 +70,10 @@ pub async fn radios(db: &Client) -> Result<Vec<Radio>, AppError> {
             id: row.try_get(0)?,
             name: row.try_get(1)?,
             url: row.try_get(2)?,
+            favorite: row.try_get(3)?,
         });
     }
     Ok(radios)
-}
-
-/// A radio's name: 1 to MAX_NAME characters, without control characters
-/// nor the invisible ones that would change how the name shows (zero
-/// widths, direction marks and overrides).
-fn valid_name(name: &str) -> bool {
-    let invisible = |c: char| {
-        matches!(c,
-            '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}')
-    };
-    (1..=MAX_NAME).contains(&name.chars().count())
-        && !name.chars().any(|c| c.is_control() || invisible(c))
 }
 
 /// What was typed in a refused form, given back to its fields: an
@@ -191,15 +182,27 @@ fn playable(content_type: Option<&str>) -> bool {
             ))
 }
 
+/// Where a radio added comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Typed by the owner in the card: the local network allowed (a radio
+    /// of the house), its name refused if taken.
+    Typed,
+    /// From elsewhere (the page Find a radio, a rabbit of the family):
+    /// tried by the Internet only, at each name resolved and each
+    /// redirection; an address already in the list said so
+    /// ([`Refusal::Listed`]), a name taken numbered (« FIP 2 »).
+    Elsewhere,
+}
+
 /// Whether the rabbit can play the radio at `url` (a valid address):
 /// the type of content it answers ([`playable`]), the headers only.
-async fn check_stream(url: &str) -> Result<(), Refusal> {
+async fn check_stream(url: &str, origin: Origin) -> Result<(), Refusal> {
     let url = reqwest::Url::parse(url).map_err(|_| Refusal::Url)?;
+    let fetcher = Fetcher::radio(origin == Origin::Typed);
     // The radios of the tests are served on 127.0.0.1.
     #[cfg(test)]
-    let fetcher = Fetcher::radio().with_loopback();
-    #[cfg(not(test))]
-    let fetcher = Fetcher::radio();
+    let fetcher = fetcher.with_loopback();
     match fetcher.content_type(&url).await {
         Ok(content_type) if playable(content_type.as_deref()) => Ok(()),
         Ok(content_type) => {
@@ -213,9 +216,105 @@ async fn check_stream(url: &str) -> Result<(), Refusal> {
     }
 }
 
-/// Why the card refused an action.
+/// The first of `name`, « `name` 2 », « `name` 3 »… that no radio of the
+/// list has (`taken`), cut so as to stay within MAX_NAME characters.
+fn free_name(name: &str, taken: &[String]) -> String {
+    let free = |candidate: &String| !taken.contains(candidate);
+    if free(&name.to_owned()) {
+        return name.to_owned();
+    }
+    // MAX_RADIOS + 1 numbers: one of them is free.
+    (2..=MAX_RADIOS + 2)
+        .map(|number| {
+            let suffix = format!(" {number}");
+            let kept: String = name
+                .chars()
+                .take(MAX_NAME - suffix.chars().count())
+                .collect();
+            format!("{}{suffix}", kept.trim_end())
+        })
+        .find(free)
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// Adds the radio `name` at `url` to the list, the one way to do so: the
+/// name and the address checked, the list not full, the address not
+/// already in it, the stream tried (the local network allowed only for a
+/// radio [`Origin::Typed`]), then written, the count in the same statement.
+/// The radio added, with the name it was given (numbered for a radio from
+/// [`Origin::Elsewhere`] whose name is taken); or why it was not.
+pub async fn add(
+    db: &Client,
+    name: &str,
+    url: &str,
+    origin: Origin,
+) -> Result<Result<Radio, Refusal>, AppError> {
+    if !valid_name(name) {
+        return Ok(Err(Refusal::Name));
+    }
+    if !valid_url(url) {
+        return Ok(Err(Refusal::Url));
+    }
+    // Said at once, before the try of the address (up to RADIO_TIMEOUT);
+    // the insertion below still refuses a race.
+    let name = match room_for(db, name, url, origin).await? {
+        Ok(name) => name,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    if let Err(refusal) = check_stream(url, origin).await {
+        return Ok(Err(refusal));
+    }
+    // The count and the insertion in one statement. Two radios added at
+    // the same instant may still both pass MAX_RADIOS (each sees the count
+    // without the other): one radio more, harmless.
+    let added = db
+        .query_opt(
+            &format!(
+                "INSERT INTO nabradio_station (name, url) SELECT $1, $2 \
+                 WHERE (SELECT count(*) FROM nabradio_station) < {MAX_RADIOS} \
+                 ON CONFLICT DO NOTHING RETURNING id"
+            ),
+            &[&name, &url],
+        )
+        .await?;
+    match added {
+        Some(row) => Ok(Ok(Radio {
+            id: row.try_get(0)?,
+            name,
+            url: url.to_owned(),
+            favorite: false,
+        })),
+        None => Ok(Err(room_for(db, &name, url, origin)
+            .await?
+            .err()
+            .unwrap_or(Refusal::Taken))),
+    }
+}
+
+/// Whether the list has room for this radio: not full, its address not in
+/// it, and its name either free or (from elsewhere) numbered: the name it
+/// will have.
+async fn room_for(
+    db: &Client,
+    name: &str,
+    url: &str,
+    origin: Origin,
+) -> Result<Result<String, Refusal>, AppError> {
+    let list = radios(db).await?;
+    let names: Vec<String> = list.iter().map(|radio| radio.name.clone()).collect();
+    let listed = list.iter().any(|radio| radio.url == url);
+    Ok(match origin {
+        Origin::Elsewhere if listed => Err(Refusal::Listed),
+        Origin::Typed if listed || names.iter().any(|taken| taken == name) => Err(Refusal::Taken),
+        _ if list.len() >= MAX_RADIOS => Err(Refusal::Full),
+        Origin::Typed => Ok(name.to_owned()),
+        Origin::Elsewhere => Ok(free_name(name, &names)),
+    })
+}
+
+/// Why the card refused an action, or [`add`] a radio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Refusal {
+pub enum Refusal {
     Name,
     Url,
     /// The address answers, but not with a sound ([`playable`]).
@@ -224,6 +323,8 @@ enum Refusal {
     Unreachable,
     Full,
     Taken,
+    /// From elsewhere: its address is already in the list.
+    Listed,
     /// Renamed after being removed.
     Gone,
     InvalidValue,
@@ -241,13 +342,14 @@ impl Refusal {
         }
     }
 
-    fn message(self, lang: Lang) -> String {
+    /// The refusal in words.
+    pub fn message(self, lang: Lang) -> String {
         let counted = |msgid: &str, count: usize| {
             interpolate(lang.t(msgid), &[("count", count.to_string().as_str())])
         };
         match self {
             Refusal::Name => counted(
-                "A radio name has 1 to %(count)s characters, on one line.",
+                "A radio name has 1 to %(count)s characters, on one line, without invisible characters.",
                 MAX_NAME,
             ),
             Refusal::Url => counted(
@@ -264,11 +366,30 @@ impl Refusal {
             Refusal::Taken => lang
                 .t("This name or address is already in the list.")
                 .to_owned(),
+            Refusal::Listed => lang.t("This radio is already in your radios.").to_owned(),
             Refusal::Gone => lang
                 .t("This radio is no longer in the list: reload the page.")
                 .to_owned(),
             Refusal::InvalidValue => lang.t("Invalid value").to_owned(),
             Refusal::UnknownAction => lang.t("Unknown action").to_owned(),
+        }
+    }
+
+    /// The refusal in words, for a radio from elsewhere (the directory, the
+    /// family): its address was not typed, so it cannot be checked.
+    pub fn message_from_elsewhere(self, lang: Lang) -> String {
+        match self {
+            Refusal::Unreachable => lang
+                .t("This radio does not answer right now: it may have stopped. Try another one.")
+                .to_owned(),
+            Refusal::NotASound => lang
+                .t("This radio does not give a sound the rabbit can play. Try another one.")
+                .to_owned(),
+            Refusal::Full => interpolate(
+                lang.t("Your radios are full (%(count)s): remove one in the Radio row of the Services page to add another."),
+                &[("count", MAX_RADIOS.to_string().as_str())],
+            ),
+            other => other.message(lang),
         }
     }
 }
@@ -308,40 +429,28 @@ async fn apply_action(
             }
         }
         "save" => {
-            let (name, url) = (field("name"), field("url"));
-            if !valid_name(name) {
-                return Ok(Err(Refusal::Name));
-            }
-            if !valid_url(url) {
-                return Ok(Err(Refusal::Url));
-            }
-            // Said at once, before the try of the address (up to
-            // RADIO_TIMEOUT); the insertion below still refuses a race.
             let db = app.db.client().await?;
-            if let Err(refusal) = room_for(&db, name, url).await? {
+            if let Err(refusal) = add(&db, field("name"), field("url"), Origin::Typed).await? {
                 return Ok(Err(refusal));
             }
-            if let Err(refusal) = check_stream(url).await {
-                return Ok(Err(refusal));
-            }
-            // The count and the insertion in one statement. Two forms sent
-            // at the same instant may still both pass MAX_RADIOS (each sees
-            // the count without the other): one radio more, harmless.
-            let added = db
+        }
+        // The star of a radio: first in the list, for the voice and /radio.
+        action @ ("favorite" | "unfavorite") => {
+            let Ok(id) = field("id").parse::<i32>() else {
+                return Ok(Err(Refusal::InvalidValue));
+            };
+            let favorite = action == "favorite";
+            let changed = app
+                .db
+                .client()
+                .await?
                 .execute(
-                    &format!(
-                        "INSERT INTO nabradio_station (name, url) SELECT $1, $2 \
-                         WHERE (SELECT count(*) FROM nabradio_station) < {MAX_RADIOS} \
-                         ON CONFLICT DO NOTHING"
-                    ),
-                    &[&name, &url],
+                    "UPDATE nabradio_station SET favorite = $1 WHERE id = $2",
+                    &[&favorite, &id],
                 )
                 .await?;
-            if added == 0 {
-                return Ok(Err(room_for(&db, name, url)
-                    .await?
-                    .err()
-                    .unwrap_or(Refusal::Taken)));
+            if changed == 0 {
+                return Ok(Err(Refusal::Gone));
             }
         }
         "remove" => {
@@ -372,26 +481,6 @@ async fn apply_action(
         _ => return Ok(Err(Refusal::UnknownAction)),
     }
     Ok(Ok(()))
-}
-
-/// Whether the list has room for this radio: not full, its name and its
-/// address not already in it.
-async fn room_for(db: &Client, name: &str, url: &str) -> Result<Result<(), Refusal>, AppError> {
-    let row = db
-        .query_one(
-            "SELECT count(*), count(*) FILTER (WHERE name = $1 OR url = $2) \
-             FROM nabradio_station",
-            &[&name, &url],
-        )
-        .await?;
-    let (count, taken): (i64, i64) = (row.try_get(0)?, row.try_get(1)?);
-    Ok(if taken > 0 {
-        Err(Refusal::Taken)
-    } else if usize::try_from(count).is_ok_and(|count| count >= MAX_RADIOS) {
-        Err(Refusal::Full)
-    } else {
-        Ok(())
-    })
 }
 
 pub async fn save(
@@ -437,7 +526,7 @@ pub async fn play(
     State(app): State<Arc<App>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let Some(id) = form.get("id").and_then(|id| id.trim().parse::<i32>().ok()) else {
+    let Some(id) = form_id(&form) else {
         return Ok(json_error(
             StatusCode::BAD_REQUEST,
             "id: a radio of the card",
@@ -459,11 +548,25 @@ pub async fn play(
             .t("This radio is no longer in the list: reload the page.");
         return Ok(json_error(StatusCode::NOT_FOUND, message));
     };
-    if let Some(refused) = refused_asleep(&app).await {
-        return Ok(refused);
+    Ok(play_url(&app, &url, None).await)
+}
+
+/// The rabbit plays the radio at `url` now, after the jingle of nabradio;
+/// refused while it sleeps, as the quick actions. A radio not in the list
+/// (`tried`: where it comes from) is tried first, and refused in words if
+/// it does not answer with a sound.
+pub(crate) async fn play_url(app: &App, url: &str, tried: Option<Origin>) -> Response {
+    if let Some(refused) = refused_asleep(app).await {
+        return refused;
+    }
+    if let Some(origin) = tried
+        && let Err(refusal) = check_stream(url, origin).await
+    {
+        let message = refusal.message_from_elsewhere(page_lang(app).await);
+        return json_error(StatusCode::CONFLICT, &message);
     }
     let expiration = (jiff::Timestamp::now() + PLAY_EXPIRATION).to_string();
-    Ok(play_now(&app, radio_packet(&url, &expiration), PLAY_WAIT, json!({})).await)
+    play_now(app, radio_packet(url, &expiration), PLAY_WAIT, json!({})).await
 }
 
 #[cfg(test)]
@@ -530,6 +633,43 @@ mod tests {
         );
     }
 
+    /// A name taken gets the first number free, within MAX_NAME characters.
+    #[test]
+    fn names_numbered() {
+        let taken = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(free_name("FIP", &taken(&[])), "FIP");
+        assert_eq!(free_name("FIP", &taken(&["Jazz"])), "FIP");
+        assert_eq!(free_name("FIP", &taken(&["FIP"])), "FIP 2");
+        assert_eq!(
+            free_name("FIP", &taken(&["FIP", "FIP 2", "FIP 3"])),
+            "FIP 4"
+        );
+        // Case counts, as for the column (UNIQUE).
+        assert_eq!(free_name("fip", &taken(&["FIP"])), "fip");
+        let long = "é".repeat(MAX_NAME);
+        let numbered = free_name(&long, &taken(&[long.as_str()]));
+        assert_eq!(numbered.chars().count(), MAX_NAME);
+        assert!(
+            numbered.ends_with(" 2") && valid_name(&numbered),
+            "{numbered}"
+        );
+        // A blank before the cut is not kept twice.
+        let spaced = format!("{} b", "a".repeat(MAX_NAME - 3));
+        assert_eq!(
+            free_name(&spaced, &taken(&[spaced.as_str()])),
+            format!("{} 2", "a".repeat(MAX_NAME - 3))
+        );
+        // Every number taken but one: that one.
+        let mut many = vec!["R".to_owned()];
+        many.extend((2..=MAX_RADIOS).map(|number| format!("R {number}")));
+        assert_eq!(free_name("R", &many), format!("R {}", MAX_RADIOS + 1));
+    }
+
     #[test]
     fn refusals_translated() {
         let english = Lang::of_locale("en_US");
@@ -544,6 +684,7 @@ mod tests {
             Refusal::NotASound,
             Refusal::Unreachable,
             Refusal::Full,
+            Refusal::Listed,
             Refusal::Gone,
         ] {
             assert_ne!(
@@ -551,7 +692,26 @@ mod tests {
                 refusal.message(english),
                 "{refusal:?}"
             );
+            assert_ne!(
+                refusal.message_from_elsewhere(french),
+                refusal.message_from_elsewhere(english),
+                "{refusal:?}"
+            );
         }
+        // From elsewhere, nothing to check by hand: try another one.
+        for refusal in [Refusal::NotASound, Refusal::Unreachable, Refusal::Full] {
+            assert_ne!(
+                refusal.message_from_elsewhere(english),
+                refusal.message(english),
+                "{refusal:?}"
+            );
+        }
+        assert_eq!(
+            Refusal::Full.message_from_elsewhere(english),
+            format!(
+                "Your radios are full ({MAX_RADIOS}): remove one in the Radio row of the Services page to add another."
+            )
+        );
     }
 
     /// The card adds, refuses, plays and removes radios; removing one
@@ -912,6 +1072,162 @@ mod tests {
             "{card}"
         );
         Ok(())
+    }
+
+    /// The star: the favourites first in the card (and for the voice:
+    /// nabz-rs/src/actions.rs), as many as wanted; a radio gone is said.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn favourites_of_the_card() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        use axum::body::Body;
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_radios_favorites").await?;
+        crate::migrate::migrate(&mut db).await?;
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES \
+             ('Jazz', 'https://jazz.example.org/live.mp3'), \
+             ('FIP', 'https://fip.example.org/fip.mp3'), \
+             ('Rock', 'https://rock.example.org/live.mp3')",
+        )
+        .await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_radios_favorites");
+        })?;
+        let post = |body: String| -> anyhow::Result<axum::extract::Request> {
+            Ok(test
+                .request("POST", "/nabradio/settings")?
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(body))?)
+        };
+        let (fip, rock) = (id_of(&db, "FIP").await?, id_of(&db, "Rock").await?);
+        let order = |card: &str| {
+            ["Jazz", "FIP", "Rock"]
+                .map(|name| card.find(&format!("{name}</strong>")).unwrap_or(usize::MAX))
+        };
+        let card = body_text(test.get("/nabradio/settings").await?).await?;
+        let [jazz_at, fip_at, rock_at] = order(&card);
+        assert!(jazz_at < fip_at && fip_at < rock_at, "{card}");
+        assert!(!card.contains("aria-pressed=\"true\""), "{card}");
+        for id in [rock, fip] {
+            test.send(post(format!("action=favorite&id={id}"))?).await?;
+        }
+        let card = body_text(test.get("/nabradio/settings").await?).await?;
+        let [jazz_at, fip_at, rock_at] = order(&card);
+        assert!(fip_at < rock_at && rock_at < jazz_at, "{card}");
+        // The button says its state (★, pressed), and keeps its id when
+        // the radio moves: the focus follows it.
+        assert!(
+            card.contains(&format!(
+                "id=\"favorite-{fip}\" data-action=\"unfavorite\" data-id=\"{fip}\" \
+                 aria-pressed=\"true\"><span aria-hidden=\"true\">★</span> Favorite"
+            )) && card.contains("<span aria-hidden=\"true\">★ </span>FIP</strong>"),
+            "{card}"
+        );
+        test.send(post(format!("action=unfavorite&id={fip}"))?)
+            .await?;
+        let card = body_text(test.get("/nabradio/settings").await?).await?;
+        assert!(
+            card.contains(&format!(
+                "id=\"favorite-{fip}\" data-action=\"favorite\" data-id=\"{fip}\" \
+                 aria-pressed=\"false\"><span aria-hidden=\"true\">☆</span> Favorite"
+            )),
+            "{card}"
+        );
+        let [jazz_at, fip_at, rock_at] = order(&card);
+        assert!(rock_at < jazz_at && jazz_at < fip_at, "{card}");
+        for (body, why) in [
+            ("action=favorite&id=999".to_owned(), "plus dans la liste"),
+            ("action=favorite&id=x".to_owned(), "Valeur invalide"),
+        ] {
+            let card = body_text(test.send(post(body.clone())?).await?).await?;
+            assert!(card.contains(why), "{body}: {card}");
+        }
+        Ok(())
+    }
+
+    /// A radio from elsewhere (the directory, the family: [`Origin::Elsewhere`])
+    /// is never tried on the local network, written as such, by a name or
+    /// reached by a redirection; the same addresses typed by the owner
+    /// ([`Origin::Typed`]) are accepted, so the test tells both apart (the
+    /// house is `fetch::TEST_HOME`). Its name taken is numbered, its
+    /// address listed said.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radio_from_elsewhere_never_home() -> anyhow::Result<()> {
+        let mut db = crate::migrate::tests::scratch_database("nabz_radios_ailleurs").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let sound = || async { ([("content-type", "audio/mpeg")], vec![0xFFu8, 0xFB]) };
+        let house = crate::http::tests::serve_at(
+            crate::fetch::TEST_HOME,
+            axum::Router::new().fallback(sound),
+        )
+        .await?;
+        let port_of = |address: &str| address.rsplit(':').next().unwrap_or_default().to_owned();
+        let port = port_of(&house);
+        let to_house = format!("http://radio.maison.test:{port}/redirigee.mp3");
+        let routes = axum::Router::new()
+            .route(
+                "/maison",
+                axum::routing::get(move || async move {
+                    axum::response::Redirect::temporary(&to_house)
+                }),
+            )
+            .fallback(sound);
+        let server = crate::http::tests::serve(routes).await?;
+        let internet_port = port_of(&server);
+        let internet = |path: &str| format!("http://radio.internet.test:{internet_port}{path}");
+        let homes = [
+            format!("http://{house}/fip.mp3"),
+            format!("http://radio.maison.test:{port}/nom.mp3"),
+            internet("/maison"),
+        ];
+        for home in &homes {
+            let refused = add_from(&db, "Maison", home, Origin::Elsewhere)
+                .await?
+                .err();
+            assert_eq!(refused, Some(Refusal::Unreachable), "{home}");
+        }
+        for (number, home) in homes.iter().enumerate() {
+            let typed = add_from(&db, &format!("Maison {number}"), home, Origin::Typed).await?;
+            assert!(typed.is_ok(), "{home}: {:?}", typed.err());
+        }
+        let Ok(fip) = from_elsewhere(&db, "FIP", &internet("/fip.mp3")).await? else {
+            anyhow::bail!("FIP refused");
+        };
+        let Ok(other) = from_elsewhere(&db, "FIP", &internet("/autre.mp3")).await? else {
+            anyhow::bail!("the other FIP refused");
+        };
+        assert_eq!((fip.name.as_str(), other.name.as_str()), ("FIP", "FIP 2"));
+        let again = from_elsewhere(&db, "Encore", &internet("/fip.mp3")).await?;
+        assert_eq!(again.err(), Some(Refusal::Listed));
+        let count: i64 = db
+            .query_one("SELECT count(*) FROM nabradio_station", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(count, 5);
+        Ok(())
+    }
+
+    /// [`add`] from elsewhere, its failure (database) as the tests take it.
+    async fn from_elsewhere(
+        db: &tokio_postgres::Client,
+        name: &str,
+        url: &str,
+    ) -> anyhow::Result<Result<Radio, Refusal>> {
+        add_from(db, name, url, Origin::Elsewhere).await
+    }
+
+    /// [`add`] from `origin`, its failure (database) as the tests take it.
+    async fn add_from(
+        db: &tokio_postgres::Client,
+        name: &str,
+        url: &str,
+        origin: Origin,
+    ) -> anyhow::Result<Result<Radio, Refusal>> {
+        add(db, name, url, origin)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
     /// The id of the radio of this name.

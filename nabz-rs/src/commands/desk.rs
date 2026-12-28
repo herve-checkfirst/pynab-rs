@@ -19,9 +19,11 @@ use super::when::{self, Read};
 use super::world::{ASLEEP, Said};
 use super::{
     Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, Gift, NO_CHOREOGRAPHY, NO_FAMILY,
-    PENDING_VALIDITY, Parsed, Power, PowerDone, REMOTE_HELP_OFF, Recipient, Reply, UNNAMED, World,
+    NOT_IN_THE_FAMILY, PENDING_VALIDITY, Parsed, Power, PowerDone, REMOTE_HELP_OFF, Recipient,
+    Reply, UNNAMED, World,
 };
 use crate::actions;
+use crate::warren::share::{Kind, NotShared, Shared};
 
 /// A packet for nabd is played within this many minutes, or never.
 const EXPIRATION_MINUTES: i64 = 2;
@@ -331,6 +333,17 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Action::GiveDance(name, to) => {
                 gift(world, &Gift::Dance(name.clone()), to.as_deref()).await
             }
+            Action::ShareKind(kind) => match shareable(world).await {
+                Ok(lists) => match lists.into_iter().find(|(listed, _)| listed == kind) {
+                    Some((_, items)) => one_or_list(world, *kind, "", items).await,
+                    None => Reply::text(NotShared::Missing.text()),
+                },
+                Err(reply) => reply,
+            },
+            Action::Share(shared) => share_to(world, shared).await,
+            Action::ShareTo(shared, to) => {
+                gift(world, &Gift::Share(shared.clone()), to.as_deref()).await
+            }
             Action::Restart(unit) => self.ask_power(world, person, Power::Restart(*unit)),
         })
     }
@@ -425,6 +438,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                     _ => list(argument, "Quelle chorégraphie envoyer ?", choices),
                 }
             }
+            Command::Share => share(world, argument).await,
             Command::Podcast => match world.podcasts().await {
                 Ok(feeds) if feeds.is_empty() => Reply::text(
                     "Aucun épisode de podcast : abonne le lapin à un podcast dans la ligne \
@@ -845,6 +859,166 @@ async fn dance_to<W: World>(world: &mut W, name: &str) -> Reply {
     }
 }
 
+/// Nothing in the lists of the rabbit to share (`/partager`).
+const NOTHING_TO_SHARE: &str = "Le lapin n'a encore ni radio, ni podcast, ni livre audio, ni \
+     chorégraphie à partager : ajoute une radio dans la ligne Radio de la page Services, ou un \
+     podcast, un livre audio, une chorégraphie dans leurs lignes.";
+
+/// The question of the item to share, of its kind.
+fn which(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Radio => "Quelle radio ?",
+        Kind::Podcast => "Quel podcast ?",
+        Kind::Book => "Quel livre audio ?",
+        Kind::Choreography => "Quelle chorégraphie ?",
+    }
+}
+
+/// What a shared item became (`title`, its name in the lists of the
+/// rabbit), said to the person: what, to whom, and where it shows.
+fn shared_text(kind: Kind, title: &str, whom: &str) -> String {
+    let (what, sent, it) = match kind {
+        Kind::Radio => ("La radio", "envoyée", "la"),
+        Kind::Podcast => ("Le podcast", "envoyé", "le"),
+        Kind::Book => ("Le livre audio", "envoyé", "le"),
+        Kind::Choreography => ("La chorégraphie", "envoyée", "la"),
+    };
+    format!(
+        "🏷️ {what} « {title} » est {sent} à {whom}. Sur la page Tags NFC de son lapin, on pourra {it} \
+         mettre sur un tag. Un lapin éteint, sans Internet ou pas encore à jour (1.16) ne {it} \
+         recevra pas."
+    )
+}
+
+/// `/partager`: what kind, which item, which rabbit; a step with one
+/// choice only is skipped, and `/partager fip` looks in the four lists.
+async fn share<W: World>(world: &mut W, argument: &str) -> Reply {
+    if let Err(reply) = family(world).await {
+        return reply;
+    }
+    let mut lists = match shareable(world).await {
+        Ok(lists) => lists,
+        Err(reply) => return reply,
+    };
+    let all: Vec<Vec<Choice>> = lists.iter().flat_map(|(_, items)| items.clone()).collect();
+    if let Some(Action::Share(shared)) = pick(&all, argument) {
+        return share_to(world, &shared).await;
+    }
+    match lists.len() {
+        0 => Reply::text(NOTHING_TO_SHARE),
+        1 => {
+            let (kind, items) = lists.remove(0);
+            one_or_list(world, kind, argument, items).await
+        }
+        _ => {
+            let kinds: Vec<Kind> = lists.iter().map(|(kind, _)| *kind).collect();
+            list(
+                argument,
+                "Que veux-tu partager ?",
+                super::kind_choices(&kinds),
+            )
+        }
+    }
+}
+
+/// The items of the lists, one per row (`Action::Share`), by kind; the
+/// kinds with none left out. Err: the answer (a list unreadable).
+async fn shareable<W: World>(world: &mut W) -> Result<Vec<(Kind, Vec<Vec<Choice>>)>, Reply> {
+    let mut lists = Vec::new();
+    for kind in Kind::ALL {
+        let items: Vec<(String, Shared)> = match kind {
+            Kind::Radio => world
+                .radios()
+                .await
+                .map_err(Reply::text)?
+                .into_iter()
+                .map(|radio| (radio.name, Shared::Radio(radio.id)))
+                .collect(),
+            Kind::Podcast => world
+                .podcasts()
+                .await
+                .map_err(Reply::text)?
+                .into_iter()
+                .map(|(id, name)| (name, Shared::Podcast(id)))
+                .collect(),
+            Kind::Book => world
+                .books()
+                .await
+                .map_err(Reply::text)?
+                .into_iter()
+                .map(|(id, title)| (title, Shared::Book(id)))
+                .collect(),
+            Kind::Choreography => world
+                .choreographies()
+                .saved()
+                .await
+                .into_iter()
+                .map(|(name, title)| (title, Shared::Choreography(name)))
+                .collect(),
+        };
+        if !items.is_empty() {
+            lists.push((
+                kind,
+                super::rows(&items, |(label, shared)| {
+                    (label.as_str(), Action::Share(shared.clone()))
+                }),
+            ));
+        }
+    }
+    Ok(lists)
+}
+
+/// The item the argument names, or the only one of the list (without
+/// argument), goes on to its rabbit; else the list.
+async fn one_or_list<W: World>(
+    world: &mut W,
+    kind: Kind,
+    argument: &str,
+    choices: Vec<Vec<Choice>>,
+) -> Reply {
+    let chosen = match choices.as_slice() {
+        [row] if argument.trim().is_empty() => row.first().map(|choice| choice.action.clone()),
+        _ => pick(&choices, argument),
+    };
+    match chosen {
+        Some(Action::Share(shared)) => share_to(world, &shared).await,
+        _ => list(argument, which(kind), choices),
+    }
+}
+
+/// The name of `shared` in the lists of the rabbit (empty: gone meanwhile).
+async fn shared_title<W: World>(world: &mut W, shared: &Shared) -> String {
+    let wanted = Action::Share(shared.clone());
+    shareable(world)
+        .await
+        .ok()
+        .and_then(|lists| {
+            lists
+                .into_iter()
+                .flat_map(|(_, rows)| rows.into_iter().flatten())
+                .find(|choice| choice.action == wanted)
+        })
+        .map(|choice| choice.label)
+        .unwrap_or_default()
+}
+
+/// `shared` is chosen: to which rabbit of the family (none to choose with
+/// one only)?
+async fn share_to<W: World>(world: &mut W, shared: &Shared) -> Reply {
+    match family(world).await {
+        Ok(family) => match family.as_slice() {
+            [(key, _)] => gift(world, &Gift::Share(shared.clone()), Some(key)).await,
+            _ => Reply::with(
+                "À quel lapin ?",
+                Choices::List(super::member_choices(&family, |to| {
+                    Action::ShareTo(shared.clone(), to)
+                })),
+            ),
+        },
+        Err(reply) => reply,
+    }
+}
+
 /// Sends `gift` to the member `to` (her key; None: every other member).
 async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
     let family = match family(world).await {
@@ -856,10 +1030,11 @@ async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
         Some(key) => match family.iter().find(|(member, _)| member == key) {
             Some((_, name)) if name.is_empty() => UNNAMED.to_owned(),
             Some((_, name)) => name.clone(),
-            None => return Reply::text("Ce lapin n'est plus dans la famille."),
+            None => return Reply::text(NOT_IN_THE_FAMILY),
         },
     };
-    Reply::text(match world.give(gift, to).await {
+    let given = world.give(gift, to).await;
+    Reply::text(match given {
         Ok(()) => match gift {
             Gift::Thinking => format!(
                 "💗 C'est envoyé à {whom}. Un lapin qui dort, pas connecté ou pas encore en 1.15 \
@@ -869,6 +1044,10 @@ async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
                 "💃 C'est envoyé à {whom}. Un lapin qui dort, pas connecté ou pas encore en 1.15 \
                  ne la dansera pas."
             ),
+            Gift::Share(shared) => {
+                let title = shared_title(world, shared).await;
+                shared_text(shared.kind(), &title, &whom)
+            }
         },
         Err(why) => why,
     })

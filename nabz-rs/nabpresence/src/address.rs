@@ -9,7 +9,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::settings::format_character;
+use nabtags::invisible;
 
 /// A checked address: never all zeros nor all ones (not a device).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -86,7 +86,7 @@ impl Address {
     /// Unicode category Cf) are ignored wherever they are. At most
     /// [`TYPED_MAX_LENGTH`] characters once trimmed.
     pub fn from_typed(text: &str) -> Result<Address, Typo> {
-        let text = text.trim_matches(|c: char| c.is_whitespace() || format_character(c));
+        let text = text.trim_matches(|c: char| c.is_whitespace() || invisible(c));
         if text.chars().count() > TYPED_MAX_LENGTH {
             return Err(Typo::Shape);
         }
@@ -100,7 +100,7 @@ impl Address {
                     *byte = (*byte << 4) | u8::try_from(nibble).unwrap_or_default();
                 }
                 digits += 1;
-            } else if format_character(character) {
+            } else if invisible(character) {
                 continue;
             } else if !separator(character) {
                 return Err(Typo::Character(character));

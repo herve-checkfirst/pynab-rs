@@ -8,11 +8,13 @@
 //! rabbit ([`sleep`]), which addresses can be reached on the Internet
 //! and which are the rabbit itself ([`address`]), texts compared without
 //! case nor accents ([`text`]), the languages of the LibriVox catalogue
-//! ([`librivox`]), and the secrets of the automations ([`secret`]).
+//! ([`librivox`]), the rules of the radios and of their directory
+//! ([`radios`]), and the secrets of the automations ([`secret`]).
 
 pub mod address;
 mod external;
 pub mod librivox;
+pub mod radios;
 pub mod secret;
 mod settings;
 pub mod sleep;

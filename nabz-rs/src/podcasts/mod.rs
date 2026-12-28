@@ -10,6 +10,9 @@
 //! of nabweb-rs); episodes in EPISODES_DIR (a folder of nabz, the only one
 //! of the data directory it may write). A check writes on the card the
 //! code of the problem met (`Problem::code`), which nabweb-rs translates.
+//! A feed typed by the owner may be on the local network, never the rabbit
+//! itself; one received from the family (`elsewhere`, migration
+//! 0021_tag_offers) is read by the Internet only, as every episode.
 
 pub mod feed;
 
@@ -65,6 +68,8 @@ pub struct Feed {
     pub episode_guid: String,
     /// Name of the downloaded episode in EPISODES_DIR (empty: none).
     pub episode_file: String,
+    /// Received from the family (1.16): its feed read by the Internet only.
+    pub elsewhere: bool,
 }
 
 impl Feed {
@@ -79,7 +84,7 @@ impl Feed {
 pub async fn feeds(db: &Client) -> Result<Vec<Feed>> {
     let rows = db
         .query(
-            "SELECT id, name, url, episode_guid, episode_file \
+            "SELECT id, name, url, episode_guid, episode_file, elsewhere \
              FROM nabpodcastd_feed ORDER BY name",
             &[],
         )
@@ -92,6 +97,7 @@ pub async fn feeds(db: &Client) -> Result<Vec<Feed>> {
                 url: row.try_get(2)?,
                 episode_guid: row.try_get(3)?,
                 episode_file: row.try_get(4)?,
+                elsewhere: row.try_get(5)?,
             })
         })
         .collect()
@@ -143,6 +149,9 @@ pub enum Problem {
     NoAudio,
     /// The latest episode is in a format the rabbit cannot play.
     Unsupported,
+    /// The feed leads to the rabbit itself, or, received from the family,
+    /// to the local network.
+    FeedLocal,
     /// The episode could not be downloaded.
     EpisodeUnreachable,
     /// The episode is on the local network, which a feed must not reach.
@@ -162,6 +171,7 @@ impl Problem {
     pub fn code(self) -> &'static str {
         match self {
             Self::FeedUnreachable => "feed-unreachable",
+            Self::FeedLocal => "feed-local",
             Self::NotRss => "not-rss",
             Self::NoAudio => "no-audio",
             Self::Unsupported => "unsupported",
@@ -191,10 +201,10 @@ impl Failure {
     }
 
     /// A failed request (its URL left out: it may hold a secret); a refused
-    /// address of the local network says so.
-    fn http(problem: Problem, error: reqwest::Error) -> Self {
+    /// address of the local network is the problem `local`.
+    fn http(problem: Problem, local: Problem, error: reqwest::Error) -> Self {
         let problem = if crate::http::is_local_address(&error) {
-            Problem::LocalAddress
+            local
         } else {
             problem
         };
@@ -264,7 +274,9 @@ async fn download(
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| Failure::http(Problem::EpisodeUnreachable, error))?;
+        .map_err(|error| {
+            Failure::http(Problem::EpisodeUnreachable, Problem::LocalAddress, error)
+        })?;
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -317,16 +329,26 @@ async fn download(
         .map_err(|error| Failure::new(Problem::Storage, error))
 }
 
-/// The latest episode of a feed (the start of the feed only is read). The
-/// feed's address is the owner's choice: it may be on the local network.
-async fn latest(http: &reqwest::Client, url: &str) -> Result<feed::Episode, Failure> {
+/// The latest episode of a feed (the start of the feed only is read), by
+/// `http`, its address refused if `refused` (an address written as such is
+/// not resolved: [`Clients::of`]).
+async fn latest(
+    http: &reqwest::Client,
+    refused: fn(&reqwest::Url) -> bool,
+    url: &str,
+) -> Result<feed::Episode, Failure> {
+    let parsed =
+        reqwest::Url::parse(url).map_err(|error| Failure::new(Problem::FeedUnreachable, error))?;
+    if refused(&parsed) {
+        return Err(Failure::new(Problem::FeedLocal, "literal address"));
+    }
     let mut response = http
-        .get(url)
+        .get(parsed)
         .timeout(FEED_TIMEOUT)
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| Failure::http(Problem::FeedUnreachable, error))?;
+        .map_err(|error| Failure::http(Problem::FeedUnreachable, Problem::FeedLocal, error))?;
     let body = crate::http::read_prefix(&mut response, MAX_FEED_BYTES)
         .await
         .map_err(|error| Failure::new(Problem::FeedUnreachable, error))?;
@@ -382,11 +404,30 @@ impl Retries {
     }
 }
 
-/// HTTP clients: the feeds (addresses chosen by the owner) and the episodes
-/// (addresses given by the feeds: the Internet only).
+/// HTTP clients: the feeds typed by the owner (the local network allowed,
+/// never the rabbit itself) and the addresses given by a third party (the
+/// episodes, the feeds received from the family: the Internet only).
 struct Clients {
     feeds: reqwest::Client,
-    episodes: reqwest::Client,
+    internet: reqwest::Client,
+}
+
+impl Clients {
+    fn new() -> reqwest::Result<Clients> {
+        Ok(Clients {
+            feeds: crate::http::never_the_rabbit()?,
+            internet: crate::http::internet_only()?,
+        })
+    }
+
+    /// The client of a feed, and the rule of its address written as such.
+    fn of(&self, feed: &Feed) -> (&reqwest::Client, fn(&reqwest::Url) -> bool) {
+        if feed.elsewhere {
+            (&self.internet, crate::http::is_local_literal)
+        } else {
+            (&self.feeds, crate::http::is_rabbit_literal)
+        }
+    }
 }
 
 /// One feed: the name of its episode's file once checked (the new one, or
@@ -408,7 +449,8 @@ async fn check(
         .await
         .map_err(|error| Failure::new(Problem::Storage, error))?;
     }
-    let episode = latest(&clients.feeds, &feed.url).await?;
+    let (http, refused) = clients.of(feed);
+    let episode = latest(http, refused, &feed.url).await?;
     if episode.guid == feed.episode_guid && current.is_some() {
         return Ok(feed.episode_file.clone());
     }
@@ -425,7 +467,7 @@ async fn check(
         };
         let file = format!("{}.{}", feed.id, episode.extension);
         let room = room(free_bytes(folder).await, replaced);
-        download(&clients.episodes, &episode.url, &folder.join(&file), room).await?;
+        download(&clients.internet, &episode.url, &folder.join(&file), room).await?;
         Ok(file)
     }
     .await;
@@ -532,12 +574,7 @@ async fn announce(db: &Client, nabd: &Nabd) -> Result<()> {
 /// saved; the episodes played to their end marked as listened to.
 pub async fn run(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<()>) -> Result<()> {
     let folder = data_path(EPISODES_DIR);
-    let clients = Clients {
-        feeds: reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .build()?,
-        episodes: crate::http::internet_only()?,
-    };
+    let clients = Clients::new()?;
     let mut retries = Retries::default();
     let listener = tokio::spawn(mark_listened(Arc::clone(&db), Arc::clone(&nabd)));
     // The LEDs at once (nabz restarts with nabd), not after the first check.
@@ -869,10 +906,64 @@ mod tests {
             feed.as_bytes(),
         ))
         .await?;
-        let episode = latest(&reqwest::Client::new(), &url).await;
+        let episode = latest(&reqwest::Client::new(), |_| false, &url).await;
         assert_eq!(
             episode.map(|episode| episode.guid).ok(),
             Some("lucie-300".to_owned())
+        );
+        Ok(())
+    }
+
+    /// A feed received from the family is read by the Internet only: its
+    /// address of the house written as such, `localhost` in every form, or
+    /// a redirection to the house, are refused before any feed is read; a
+    /// feed typed by the owner never reaches the rabbit itself either. (A
+    /// name is refused by the resolver: `http::tests`.)
+    #[tokio::test]
+    async fn podcast_of_the_family_internet_only() -> Result<()> {
+        let clients = Clients::new()?;
+        let feed = |url: &str, elsewhere: bool| Feed {
+            id: 1,
+            name: "Pompon".to_owned(),
+            url: url.to_owned(),
+            episode_guid: String::new(),
+            episode_file: String::new(),
+            elsewhere,
+        };
+        let problem = |result: Result<feed::Episode, Failure>| result.err().map(|f| f.problem);
+        let rss = r#"<rss><channel><item><guid>1</guid><enclosure url="https://example.org/1.mp3" type="audio/mpeg"/></item></channel></rss>"#;
+        let home = serve_once(http_response(
+            "application/rss+xml",
+            rss.len(),
+            rss.as_bytes(),
+        ))
+        .await?;
+        for (url, elsewhere) in [
+            (home.as_str(), true),
+            ("http://localhost./rss", true),
+            ("http://a.localhost:8080/rss", true),
+            ("http://10.0.2.1/rss", true),
+            ("http://[fd12::1]/rss", true),
+            (home.as_str(), false),
+            ("http://localhost./rss", false),
+        ] {
+            let (http, refused) = clients.of(&feed(url, elsewhere));
+            assert_eq!(
+                problem(latest(http, refused, url).await),
+                Some(Problem::FeedLocal),
+                "{url} {elsewhere}"
+            );
+        }
+        // A server of the Internet (the tests have only 127.0.0.1: its
+        // address is let through) that redirects to the house.
+        let redirect = crate::http::tests::serve_answer(
+            format!("HTTP/1.1 302 Found\r\nLocation: {home}\r\nContent-Length: 0\r\n\r\n")
+                .into_bytes(),
+        )
+        .await?;
+        assert_eq!(
+            problem(latest(&clients.internet, |_| false, &redirect).await),
+            Some(Problem::FeedLocal)
         );
         Ok(())
     }
@@ -923,6 +1014,7 @@ mod tests {
     fn problem_codes_are_distinct() {
         let problems = [
             Problem::FeedUnreachable,
+            Problem::FeedLocal,
             Problem::NotRss,
             Problem::NoAudio,
             Problem::Unsupported,

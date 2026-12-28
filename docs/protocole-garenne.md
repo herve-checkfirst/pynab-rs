@@ -26,7 +26,7 @@ Tous sont des événements Nostr signés (NIP-01).
 | kind | Nature | Signé par | Tags | Contenu |
 |---|---|---|---|---|
 | 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
-| 20934 | éphémère : **clin d'œil**, et depuis la 1.15 **« je pense à toi »** et **chorégraphie** | un membre | `p` de chaque destinataire | enveloppe |
+| 20934 | éphémère : **clin d'œil**, depuis la 1.15 **« je pense à toi »** et **chorégraphie**, depuis la 1.16 **partage d'un tag** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
 | 1059 | message d'une personne (NIP-17), et réponse du lapin | une clé jetable (NIP-59) | `p` du destinataire | sceau chiffré |
 | 4 | message d'une personne (NIP-04, Damus), et réponse du lapin | l'auteur | `p` du destinataire | texte chiffré (NIP-04) |
@@ -69,8 +69,33 @@ Le contenu en clair est du JSON, avec `"v": 1` :
   ou occupé, il l'oublie. Il joue un cadeau (« je pense à toi » ou chorégraphie) par minute et par
   membre au plus (`GIFT_EVERY_SECS`), le clin d'œil toujours : les autres sont refusés (débit). Un lapin 1.14 ou plus ancien ouvre ces deux messages, ne sait pas les lire
   et les jette ;
+- partage d'un tag (1.16), de quatre sortes seulement, compté comme un cadeau (une minute par
+  membre) :
+  - radio : `{"v":1,"type":"radio","name":"FIP","url":"https://…"}` ;
+  - podcast : `{"v":1,"type":"podcast","name":"…","url":"https://…"}` ;
+  - livre audio : `{"v":1,"type":"book","id":47,"title":"…","language":"French"}` (le numéro du
+    livre chez LibriVox ; le lapin qui le reçoit le prend dans son propre catalogue) ;
+  - chorégraphie : `{"v":1,"type":"choreography","title":"…","choreography":{…}}`, bornée comme
+    ci-dessus.
+
+  Les noms et les titres sont bornés (60 caractères pour un nom, 200 pour un titre de livre),
+  sans caractère de contrôle ni caractère invisible ; une adresse commence par `http://` ou
+  `https://` (500 caractères au plus), sans identifiant ni mot de passe. Une adresse qui mène à la
+  maison (le lapin lui-même, une adresse IP qui n'est pas publique, lue comme la lisent les
+  clients HTTP : `http://2130706433/` est 127.0.0.1) est refusée à l'envoi comme à la réception,
+  et de nouveau quand la personne accepte. Un nom de machine, ou une redirection, est jugé quand
+  le lapin qui l'accepte va le chercher, par Internet seulement : la radio quand elle est essayée,
+  le podcast à chaque relève de son flux. Un nom public qui pointerait plus tard vers la maison
+  (« rebinding ») n'est pas écarté pour une radio, que le lecteur rejoue sans garde. Rien d'autre
+  ne voyage : ni webhook, ni IFTTT, ni extinction. Un partage qui, réécrit par le lapin qui le
+  reçoit, dépasserait 5000 octets (la borne d'un signal envoyé) est refusé. Le lapin qui le reçoit
+  le garde (huit au plus, le même envoi d'un même membre une fois) pour sa page Tags NFC, avec un
+  clin d'œil rose, sans son ; endormi, il le garde sans clin d'œil. Les partages d'un membre qui
+  quitte la famille partent avec lui. Un lapin 1.15 ou plus ancien ne sait pas les lire et les
+  jette ;
 - membres : `[{"key":"<hex>","name":"…","present":true,"at":…}]`, 16 au plus : les présents,
-  puis les départs les plus récents.
+  puis les départs les plus récents. Un nom refusé (une règle plus ancienne en acceptait plus)
+  devient vide, « un lapin sans nom » ; les autres membres sont gardés.
 
 Un état plein (16 membres aux noms de 40 caractères de 4 octets, chiffré pour 8 lapins) tient
 sous 64 Kio.

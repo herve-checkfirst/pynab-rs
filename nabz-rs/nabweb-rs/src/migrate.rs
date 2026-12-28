@@ -177,6 +177,20 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "automations",
         sql: include_str!("../migrations/0019_automations.sql"),
     },
+    // The favourite radios, and the directory of the radios of the world
+    // copied by nabz (new in 1.16).
+    Migration {
+        version: 20,
+        name: "radio_directory",
+        sql: include_str!("../migrations/0020_radio_directory.sql"),
+    },
+    // Sharing a tag in the warren: what the members offer, and the button
+    // of the NFC tags page (new in 1.16).
+    Migration {
+        version: 21,
+        name: "tag_offers",
+        sql: include_str!("../migrations/0021_tag_offers.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -970,7 +984,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let created = tables(&db).await?;
@@ -1168,7 +1184,9 @@ pub(crate) mod tests {
              DROP TABLE nablibrivox_config; DROP TABLE nablibrivox_book; \
              DROP TABLE nablibrivox_chapter; DROP TABLE nablibrivox_library; \
              DROP TABLE nabd_gesture_tuning; DROP TABLE nabwarrend_help; \
-             DROP TABLE nabautomationsd_config",
+             DROP TABLE nabautomationsd_config; DROP TABLE nabradio_directory_config; \
+             DROP TABLE nabradio_directory; \
+             DROP TABLE nabwarrend_offer",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1215,7 +1233,9 @@ pub(crate) mod tests {
                     "gesture_tuning",
                     "climate_steady",
                     "nostr_help",
-                    "automations"
+                    "automations",
+                    "radio_directory",
+                    "tag_offers"
                 ]
             }
         );
@@ -1253,6 +1273,8 @@ pub(crate) mod tests {
             "nablibrivox_chapter",
             "nabd_gesture_tuning",
             "nabautomationsd_config",
+            "nabradio_directory_config",
+            "nabradio_directory",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1262,6 +1284,7 @@ pub(crate) mod tests {
             "nabwarrend_human",
             "nabwarrend_relay",
             "nabwarrend_help",
+            "nabwarrend_offer",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1302,7 +1325,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1359,7 +1384,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let tom: i32 = db
@@ -1590,7 +1617,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let row = db
@@ -1629,7 +1658,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let row = db
@@ -1672,7 +1703,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let count: i64 = db
@@ -1713,7 +1746,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let row = db
@@ -1756,7 +1791,7 @@ pub(crate) mod tests {
     /// A 1.13 (migrations 1 to 15) gets the tuning of the gestures, one
     /// row with the setting of origin, which nabclient::gestures reads so,
     /// and the steady temperature of the room; a 1.13 put back on the
-    /// database keeps working (the unknown migrations 16 to 19 are only
+    /// database keeps working (the unknown migrations 16 to 21 are only
     /// told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -1768,7 +1803,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         let row = db
@@ -1799,19 +1836,19 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_13 = &MIGRATIONS[..15];
-        let applied_now: BTreeSet<i32> = (1..=19).collect();
+        let applied_now: BTreeSet<i32> = (1..=21).collect();
         assert!(pending(release_1_13, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_13, &applied_now),
-            [16, 17, 18, 19]
+            [16, 17, 18, 19, 20, 21]
         );
         Ok(())
     }
 
     /// A 1.14 (migrations 1 to 17) gets the alerts and the remote help:
     /// nobody alerted, every alert ticked, the remote help off; a 1.14 put
-    /// back on the database keeps working (the unknown migrations 18 and
-    /// 19 are only told) and adds people as before.
+    /// back on the database keeps working (the unknown migrations 18 to
+    /// 21 are only told) and adds people as before.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn alertes_et_aide_de_la_1_15_postgres() -> Result<()> {
@@ -1823,7 +1860,7 @@ pub(crate) mod tests {
         .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["nostr_help", "automations"])
+            applied(&["nostr_help", "automations", "radio_directory", "tag_offers"])
         );
         let row = db
             .query_one(
@@ -1862,22 +1899,25 @@ pub(crate) mod tests {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=19).collect();
+        let applied_now: BTreeSet<i32> = (1..=21).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_14, &applied_now), [18, 19]);
+        assert_eq!(
+            unknown_versions(release_1_14, &applied_now),
+            [18, 19, 20, 21]
+        );
         Ok(())
     }
 
     /// A 1.14 (migrations 1 to 17) gets the row of the automations, all of
     /// it off; gone back to 1.14.1, the database keeps working (the unknown
-    /// migrations 18 and 19 are only told).
+    /// migrations 18 to 21 are only told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn automatisations_de_la_1_14_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_automatisations", 17).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["nostr_help", "automations"])
+            applied(&["nostr_help", "automations", "radio_directory", "tag_offers"])
         );
         let row = db
             .query_one(
@@ -1900,9 +1940,142 @@ pub(crate) mod tests {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=19).collect();
+        let applied_now: BTreeSet<i32> = (1..=21).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_14, &applied_now), [18, 19]);
+        assert_eq!(
+            unknown_versions(release_1_14, &applied_now),
+            [18, 19, 20, 21]
+        );
+        Ok(())
+    }
+
+    /// A 1.15 (migrations 1 to 19) gets the favourites, none marked, and
+    /// the directory of radios, empty, never asked; gone back to 1.15.2,
+    /// the database keeps working (the unknown migrations 20 and 21 are
+    /// only told) and its radios keep the order they were added in.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn annuaire_des_radios_de_la_1_15_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_annuaire", 19).await?;
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES \
+             ('Jazz', 'https://jazz.example.org/live.mp3'), ('FIP', 'https://fip.example.org/fip.mp3')",
+        )
+        .await?;
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["radio_directory", "tag_offers"])
+        );
+        let favorites: i64 = db
+            .query_one("SELECT count(*) FROM nabradio_station WHERE favorite", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(favorites, 0);
+        let row = db
+            .query_one(
+                "SELECT update_asked, copy_offset, copied_at, next_update_at, copy_error \
+                 FROM nabradio_directory_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert!(!row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, Option<i32>>(1)?, None);
+        assert_eq!(row.try_get::<_, Option<jiff::Timestamp>>(2)?, None);
+        assert_eq!(row.try_get::<_, Option<jiff::Timestamp>>(3)?, None);
+        assert_eq!(row.try_get::<_, String>(4)?, "");
+        let radio = |url: &str, country: &str| {
+            format!(
+                "INSERT INTO nabradio_directory (url, name, country, genres, themes, words, \
+                 name_words, copied_at) VALUES ('{url}', 'FIP', '{country}', '', 0, 'fip', 'fip', now())"
+            )
+        };
+        db.execute(&radio("https://fip.example.org/fip.mp3", "fr"), &[])
+            .await?;
+        for refused in [
+            radio("https://fip.example.org/fip.mp3", "fr"),
+            radio("file:///etc/passwd", "fr"),
+            radio("https://b.example.org/b.mp3", "FR"),
+            radio("https://b.example.org/b.mp3", "fra"),
+            "INSERT INTO nabradio_directory_config (id) VALUES (2)".to_owned(),
+            "UPDATE nabradio_directory_config SET copy_error = 'Bad code'".to_owned(),
+            "UPDATE nabradio_directory_config SET copy_offset = -1".to_owned(),
+            "UPDATE nabradio_station SET favorite = NULL".to_owned(),
+        ] {
+            assert!(db.execute(&refused, &[]).await.is_err(), "{refused}");
+        }
+        // As a 1.15 lists them.
+        let names: Vec<String> = db
+            .query("SELECT name FROM nabradio_station ORDER BY id", &[])
+            .await?
+            .iter()
+            .map(|row| row.try_get(0))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(names, ["Jazz", "FIP"]);
+        let release_1_15 = &MIGRATIONS[..19];
+        let applied_now: BTreeSet<i32> = (1..=21).collect();
+        assert!(pending(release_1_15, &applied_now).is_empty());
+        assert_eq!(unknown_versions(release_1_15, &applied_now), [20, 21]);
+        Ok(())
+    }
+
+    /// A 1.15 (migrations 1 to 19) gets the offers of the warren, none
+    /// kept, nothing asked; gone back to 1.15.2, the database keeps working
+    /// (the unknown migrations 20 and 21 are only told) and its rows of the
+    /// warren read as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn partage_de_la_1_15_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_partage", 19).await?;
+        assert_eq!(
+            migrate(&mut db).await?,
+            applied(&["radio_directory", "tag_offers"])
+        );
+        let row = db
+            .query_one(
+                "SELECT share_request, share_asked IS NULL, share_state, \
+                 (SELECT count(*) FROM nabwarrend_offer) FROM nabwarrend_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.try_get::<_, String>(0)?, "");
+        assert!(row.try_get::<_, bool>(1)?);
+        assert_eq!(row.try_get::<_, String>(2)?, "none");
+        assert_eq!(row.try_get::<_, i64>(3)?, 0);
+        let offer = "INSERT INTO nabwarrend_offer (sender, payload) \
+                     VALUES (repeat('a', 64), '{\"type\":\"radio\"}')";
+        db.execute(offer, &[]).await?;
+        for refused in [
+            // The same offer of the same member, kept once.
+            offer,
+            "INSERT INTO nabwarrend_offer (sender, payload) VALUES ('Léa', '{}')",
+            "INSERT INTO nabwarrend_offer (sender, payload) VALUES (repeat('A', 64), '{}')",
+            "INSERT INTO nabwarrend_offer (sender, payload) VALUES (repeat('b', 64), repeat('x', 5001))",
+            "UPDATE nabwarrend_config SET share_state = 'shutdown'",
+            "UPDATE nabwarrend_config SET share_request = repeat('x', 201)",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        // What a 1.15 reads and writes of the warren; a podcast it adds is
+        // the owner's (`elsewhere` false).
+        db.execute(
+            "UPDATE nabwarrend_config SET leave_requested = true, pairing_state = 'done' \
+             WHERE id = 1",
+            &[],
+        )
+        .await?;
+        let elsewhere: bool = db
+            .query_one(
+                "INSERT INTO nabpodcastd_feed (name, url) \
+                 VALUES ('Pompon', 'https://podcast.example.org/rss') RETURNING elsewhere",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        assert!(!elsewhere);
+        let release_1_15 = &MIGRATIONS[..19];
+        let applied_now: BTreeSet<i32> = (1..=21).collect();
+        assert!(pending(release_1_15, &applied_now).is_empty());
+        assert_eq!(unknown_versions(release_1_15, &applied_now), [20, 21]);
         Ok(())
     }
 
@@ -1932,7 +2105,9 @@ pub(crate) mod tests {
                 "gesture_tuning",
                 "climate_steady",
                 "nostr_help",
-                "automations"
+                "automations",
+                "radio_directory",
+                "tag_offers"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

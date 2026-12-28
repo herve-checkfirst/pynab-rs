@@ -16,7 +16,7 @@ use axum::response::Response;
 use jiff::Timestamp;
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, refused_asleep};
+use crate::app::{App, AppError, form_id, html, json_error, refused_asleep};
 use crate::auth::Session;
 use crate::dates;
 use crate::db;
@@ -169,7 +169,7 @@ pub async fn save(
             Some(listen(&app, lang).await?)
         }
         Some("delete") => {
-            let Some(id) = form.get("id").and_then(|id| id.trim().parse::<i32>().ok()) else {
+            let Some(id) = form_id(&form) else {
                 return Ok(json_error(StatusCode::BAD_REQUEST, "id: invalid"));
             };
             db.execute("DELETE FROM nabsongd_song WHERE id = $1", &[&id])

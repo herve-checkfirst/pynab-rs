@@ -1,9 +1,9 @@
 //! Downloading a publication of a third-party application
 //! (`crate::externes`) from the address given in the interface, and
 //! checking the address of a radio ([`Fetcher::radio`], which takes
-//! `http://` and the local network too). HTTPS only, redirections
-//! included (five at most); never an address of the
-//! rabbit itself (loopback, link-local, or one of its interfaces:
+//! `http://`, and the local network for a radio typed by the owner).
+//! HTTPS only, redirections included (five at most); never an address of
+//! the rabbit itself (loopback, link-local, or one of its interfaces:
 //! `nabweb_settings::address::is_the_rabbit`), and none of the local
 //! network unless the setting allows it (checked on every name resolved and
 //! every address written as such, so that a name resolved again, or a
@@ -14,9 +14,10 @@
 //! that answers (but not with a sound) from one that does not, for the
 //! owner signed in only (the card of the radios).
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
-use nabweb_settings::address::{is_public, is_the_rabbit};
+use nabhttp::{GuardedResolver, MAX_REDIRECTIONS};
+use nabweb_settings::address::allowed;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +32,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait for the headers of a radio (the form waits for them).
 const RADIO_TIMEOUT: Duration = Duration::from_secs(10);
 const FILE_TIMEOUT: Duration = Duration::from_secs(120);
-const MAX_REDIRECTIONS: usize = 5;
 
 /// Why a publication could not be downloaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,14 +72,6 @@ impl std::fmt::Display for FetchError {
 }
 
 impl std::error::Error for FetchError {}
-
-/// Whether a download may go to `address`: a public one, or, if the
-/// setting allows the local network, any; never the rabbit itself (its
-/// loopback, its link-local addresses, its address on the local network
-/// or a public one in IPv6: `is_the_rabbit`, the rule of nabz too).
-pub fn allowed(address: IpAddr, allow_private: bool) -> bool {
-    (is_public(address) || allow_private) && !is_the_rabbit(address)
-}
 
 /// The folder of a publication, from the address given: the folder
 /// itself (with or without its final `/`), or its `SHA256SUMS`. Its text
@@ -126,7 +118,30 @@ struct Policy {
 
 impl Policy {
     fn allows(self, address: IpAddr) -> bool {
+        // The tests: TEST_HOME plays the network of the house.
+        #[cfg(test)]
+        if self.loopback && address == IpAddr::V4(TEST_HOME) {
+            return self.allow_private;
+        }
         allowed(address, self.allow_private) || (self.loopback && address.is_loopback())
+    }
+}
+
+/// The tests: 127.0.0.2 plays the network of the house (Linux answers on
+/// the whole of 127/8), the names `*.maison.test` lead there,
+/// `*.internet.test` to 127.0.0.1 (the Internet); there is no DNS in the
+/// tests.
+#[cfg(test)]
+pub(crate) const TEST_HOME: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 0, 0, 2);
+
+#[cfg(test)]
+fn test_names(name: &str) -> Option<IpAddr> {
+    if name.ends_with(".maison.test") {
+        Some(IpAddr::V4(TEST_HOME))
+    } else if name.ends_with(".internet.test") {
+        Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+    } else {
+        None
     }
 }
 
@@ -136,7 +151,7 @@ fn check_literal(url: &Url, policy: Policy) -> Result<(), FetchError> {
     let host = url.host_str().ok_or(FetchError::Address)?;
     let unbracketed = host.trim_start_matches('[').trim_end_matches(']');
     let Ok(address) = unbracketed.parse::<IpAddr>() else {
-        // A name: checked when resolved (PublicResolver).
+        // A name: checked when resolved (GuardedResolver).
         return Ok(());
     };
     if policy.allows(address) {
@@ -166,30 +181,6 @@ fn redirection_allowed(
     check_literal(url, policy)
 }
 
-/// Resolves names as the system does, then refuses the name if one of its
-/// addresses is not allowed: every connection goes to an address checked
-/// here.
-struct PublicResolver {
-    policy: Policy,
-}
-
-impl reqwest::dns::Resolve for PublicResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let policy = self.policy;
-        let host = name.as_str().to_owned();
-        Box::pin(async move {
-            let addresses: Vec<SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            if addresses.iter().any(|address| !policy.allows(address.ip())) {
-                return Err(
-                    Box::new(FetchError::Private(host)) as Box<dyn std::error::Error + Send + Sync>
-                );
-            }
-            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
-
 /// Downloads publications.
 #[derive(Debug, Clone, Copy)]
 pub struct Fetcher {
@@ -211,12 +202,13 @@ impl Fetcher {
     }
 
     /// For the address of a radio, which the rabbit will play: `http://`
-    /// too, the local network allowed (a radio of the house), never the
-    /// rabbit itself nor a link-local address.
-    pub fn radio() -> Fetcher {
+    /// too, never the rabbit itself nor a link-local address; the local
+    /// network only if `allow_private` (a radio of the house, typed by its
+    /// owner; not one from elsewhere: the directory, the family).
+    pub fn radio(allow_private: bool) -> Fetcher {
         Fetcher {
             policy: Policy {
-                allow_private: true,
+                allow_private,
                 loopback: false,
             },
             https: false,
@@ -270,11 +262,14 @@ impl Fetcher {
                 Err(error) => attempt.error(error),
             }
         });
+        let resolver = GuardedResolver::new(move |address| policy.allows(address));
+        #[cfg(test)]
+        let resolver = resolver.with_names(test_names);
         reqwest::Client::builder()
             .https_only(https)
             .no_proxy()
             .redirect(redirections)
-            .dns_resolver(Arc::new(PublicResolver { policy }))
+            .dns_resolver(Arc::new(resolver))
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(FILE_TIMEOUT)
             .user_agent(concat!("nabweb-rs/", env!("CARGO_PKG_VERSION")))
@@ -347,8 +342,9 @@ fn not_http(error: &reqwest::Error) -> bool {
     false
 }
 
-/// Our refusal, if the error of reqwest carries one (resolver,
-/// redirection), else the error and its causes, without the address.
+/// Our refusal, if the error of reqwest carries one (redirection, or the
+/// resolver: `nabhttp::Refused`), else the error and its causes, without
+/// the address.
 fn reason(error: reqwest::Error) -> FetchError {
     let mut causes = Vec::new();
     let error = error.without_url();
@@ -356,6 +352,9 @@ fn reason(error: reqwest::Error) -> FetchError {
     while let Some(cause) = source {
         if let Some(refusal) = cause.downcast_ref::<FetchError>() {
             return refusal.clone();
+        }
+        if let Some(nabhttp::Refused(host)) = cause.downcast_ref::<nabhttp::Refused>() {
+            return FetchError::Private(host.clone());
         }
         causes.push(cause.to_string());
         source = cause.source();
@@ -375,7 +374,8 @@ mod tests {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     use axum::routing::get;
-    use std::net::{Ipv4Addr, Ipv6Addr};
+    use nabweb_settings::address::is_the_rabbit;
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
     /// The addresses of the rabbit's own interfaces: refused, the local
     /// network allowed or not; those of other machines are not its own.
@@ -591,8 +591,16 @@ mod tests {
     /// A server that answers `answer` to the first connection, then
     /// closes it: its address.
     async fn raw_server(answer: &'static [u8]) -> anyhow::Result<std::net::SocketAddr> {
+        raw_server_at(Ipv4Addr::LOCALHOST, answer).await
+    }
+
+    /// The same on `address` (TEST_HOME: the house).
+    async fn raw_server_at(
+        address: Ipv4Addr,
+        answer: &'static [u8],
+    ) -> anyhow::Result<std::net::SocketAddr> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let listener = tokio::net::TcpListener::bind((address, 0)).await?;
         let address = listener.local_addr()?;
         tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
@@ -608,7 +616,7 @@ mod tests {
     /// that closes without a word, or nothing listening, is unreachable.
     #[tokio::test]
     async fn icy_radio_says_no_type() -> anyhow::Result<()> {
-        let radio = Fetcher::radio().with_loopback();
+        let radio = Fetcher::radio(true).with_loopback();
         let icy = raw_server(b"ICY 200 OK\r\ncontent-type: audio/mpeg\r\n\r\n").await?;
         let answered = radio
             .content_type(&Url::parse(&format!("http://{icy}/"))?)
@@ -633,6 +641,33 @@ mod tests {
         Ok(())
     }
 
+    /// The house (`TEST_HOME`), by its address or by a name: allowed for a
+    /// radio typed by the owner, refused for one from elsewhere; the
+    /// Internet of the tests allowed for both.
+    #[tokio::test]
+    async fn radio_of_the_house_by_name() -> anyhow::Result<()> {
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-type: audio/mpeg\r\n\r\n";
+        for (allow_private, expected) in [
+            (true, Ok(Some("audio/mpeg".to_owned()))),
+            (
+                false,
+                Err(FetchError::Private("radio.maison.test".to_owned())),
+            ),
+        ] {
+            let house = raw_server_at(TEST_HOME, answer).await?;
+            let radio = Fetcher::radio(allow_private).with_loopback();
+            let url = Url::parse(&format!("http://radio.maison.test:{}/", house.port()))?;
+            assert_eq!(radio.content_type(&url).await, expected, "{allow_private}");
+            let internet = raw_server(answer).await?;
+            let url = Url::parse(&format!("http://radio.internet.test:{}/", internet.port()))?;
+            assert_eq!(
+                radio.content_type(&url).await,
+                Ok(Some("audio/mpeg".to_owned()))
+            );
+        }
+        Ok(())
+    }
+
     /// The radio is never the rabbit itself: the loopback (written or by
     /// name) and the link-local addresses are refused before any request.
     #[tokio::test]
@@ -645,17 +680,52 @@ mod tests {
             "http://169.254.0.1/".to_owned(),
             "http://[fe80::1]/".to_owned(),
         ] {
-            let refused = Fetcher::radio().content_type(&Url::parse(&address)?).await;
+            let refused = Fetcher::radio(true)
+                .content_type(&Url::parse(&address)?)
+                .await;
             assert!(
                 matches!(refused, Err(FetchError::Private(_))),
                 "{address}: {refused:?}"
             );
         }
-        let by_name = Fetcher::radio()
+        let by_name = Fetcher::radio(true)
             .content_type(&Url::parse(&format!("http://localhost:{port}/"))?)
             .await;
         assert_eq!(by_name, Err(FetchError::Private("localhost".to_owned())));
-        let allowed = Fetcher::radio()
+        // A radio from elsewhere (the directory, the family): the local
+        // network refused too, written as such or by a redirection.
+        for address in [
+            "http://192.0.2.2/",
+            "http://192.0.2.1:8000/",
+            "http://[fd00::1]/",
+        ] {
+            let refused = Fetcher::radio(false)
+                .content_type(&Url::parse(address)?)
+                .await;
+            assert!(
+                matches!(refused, Err(FetchError::Private(_))),
+                "{address}: {refused:?}"
+            );
+        }
+        assert!(
+            redirection_allowed(
+                &Url::parse("http://192.0.2.2/")?,
+                0,
+                false,
+                Fetcher::radio(false).policy
+            )
+            .is_err()
+        );
+        assert!(
+            redirection_allowed(
+                &Url::parse("http://192.0.2.2/")?,
+                0,
+                false,
+                Fetcher::radio(true).policy
+            )
+            .is_ok()
+        );
+        let allowed = Fetcher::radio(true)
             .with_loopback()
             .content_type(&Url::parse(&format!("http://127.0.0.1:{port}/"))?)
             .await;

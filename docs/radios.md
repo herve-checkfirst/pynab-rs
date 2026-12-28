@@ -3,8 +3,9 @@
 # Les radios
 
 Le lapin joue des radios sur Internet, comme France Inter ou FIP. Vous les ajoutez dans la page
-**Services** de l'interface web ; vous en lancez une depuis cette page, par Telegram, à la voix ou
-par un tag NFC.
+**Services** de l'interface web, par leur adresse ou depuis l'annuaire des radios du monde
+(page **Trouver une radio**) ; vous en lancez une depuis cette page, par Telegram, à la voix ou
+par un tag NFC. Les radios favorites passent en tête de la liste.
 
 [Retour au sommaire](README.md)
 
@@ -39,6 +40,54 @@ pleine : retirez-la d'abord). Ses tags NFC sont à refaire avec la nouvelle.
 prévient que ses tags NFC joueront alors le son d'échec ; **Retirer**, dans la fenêtre, retire la
 radio.
 
+## Trouver une radio dans l'annuaire
+
+**Trouver une radio**, sous la liste de la ligne **Radio**, ouvre la page du même nom : des
+milliers de radios du monde entier, venues de l'annuaire
+[IPRD](https://iprd-org.github.io/iprd/) (International Public Radio Directory, tenu par des
+bénévoles, sous licence MIT).
+
+1. Tapez un **Nom de la radio, ou un genre** (par exemple « FIP » ou « jazz »), et choisissez si
+   vous voulez un **Thème** (Actualités et débats, Musique classique, Jazz et blues…) ou un
+   **Pays** ; puis **Chercher**. La recherche porte sur le monde entier : sans pays choisi, les
+   radios de votre pays (celui de la langue de l'interface) viennent d'abord.
+2. **Écouter**, à côté d'une radio, la fait jouer au lapin, sans l'ajouter. **Arrêter**, en haut
+   des résultats, l'arrête.
+3. **Ajouter** la met dans votre liste : la mention **Dans vos radios** prend la place du bouton,
+   un message dit sous quel nom elle est ajoutée, et elle apparaît dans la ligne **Radio**. Une
+   radio déjà dans votre liste porte la même mention. Si une de vos radios porte déjà ce nom, la
+   nouvelle est numérotée (« FIP 2 ») : **Renommer** la renomme.
+
+Le lapin essaie chaque radio avant de la jouer ou de l'ajouter : l'annuaire est tenu à la main et
+certaines radios se sont arrêtées depuis. Une radio qui ne répond pas, ou pas avec un son que le
+lapin sait jouer, est refusée en le disant : essayez-en une autre. Une radio de l'annuaire n'est
+jamais cherchée sur le réseau de la maison ni sur le lapin lui-même au moment de l'essai ; comme
+pour une radio ajoutée à la main, un nom qui viserait la maison plus tard n'est pas arrêté. Quand
+vos 30 radios sont là,
+la page le dit et n'ajoute plus rien : retirez-en une d'abord.
+
+**L'annuaire, sur le lapin.** Le lapin garde une copie de l'annuaire, qu'il cherche sans rien
+demander à Internet. Il la fait la première fois que vous ouvrez la page **Trouver une radio**,
+pays par pays (un quart d'heure environ ; les radios de votre pays arrivent en premier, en moins
+d'une minute), puis la refait tout seul une fois par mois. La section **L'annuaire**, en bas de la
+page, dit où il en est ; **Mettre à jour l'annuaire** la refait tout de suite (le bouton n'est pas
+là pendant une copie). Pendant une copie, et si elle échoue (pas d'Internet, carte SD pleine),
+l'annuaire d'avant reste entier ; le lapin réessaie dans 15 minutes, et la page dit quoi faire
+en attendant. Un pays qu'IPRD ne donne pas (quatre échecs de suite, ou un pays absent) garde ses
+radios d'avant jusqu'à la copie suivante. Une copie qui ne trouve
+presque rien (l'annuaire déplacé ou fermé) garde l'ancien, et réessaie le lendemain. La copie
+tient environ 5 Mo sur la carte SD. Pour la faire, le lapin télécharge les listes d'IPRD chez
+GitHub, qui les héberge : GitHub voit alors l'adresse Internet de la maison, une fois par mois.
+
+## Les radios favorites
+
+**Favorite**, à côté d'une radio de la ligne **Radio**, en fait une favorite (une étoile ★ devant
+son nom, et sur le bouton, qui montre ☆ sinon) ; un second appui la retire des favorites. Vous en
+choisissez autant que vous voulez. Les favorites passent en tête de la liste, dans l'ordre où elles
+ont été ajoutées : en tête de la ligne **Radio**, des boutons de `/radio` sur Telegram et Nostr et
+de la liste des tags NFC. La voix et le geste « radio » jouent la première de la liste : la première
+favorite s'il y en a une, sinon la plus anciennement ajoutée.
+
 ## Trouver l'adresse d'une radio
 
 L'adresse à coller n'est pas celle du site de la radio, mais celle de son direct : elle finit
@@ -69,8 +118,8 @@ Si le lapin reste muet après **Écouter**, l'adresse n'est sans doute pas celle
 - **Par Telegram** : `/radio`, puis le bouton de la radio, ou directement `/radio fip` (voir
   [Telegram](telegram.md#la-radio)). Si le lapin dort, le bot le dit et ne lance rien.
 - **À la voix** : gardez le doigt sur le bouton de la tête, dites « radio », puis lâchez : le lapin
-  joue la **première radio de la liste** (la plus anciennement ajoutée). Sans radio, il joue le
-  son d'échec. Voir [Commandes vocales](commandes-vocales.md).
+  joue la **première radio de la liste** : la première [favorite](#les-radios-favorites), sinon
+  la plus anciennement ajoutée. Sans radio, il joue le son d'échec. Voir [Commandes vocales](commandes-vocales.md).
 - **Par un tag NFC** : page **Tags NFC**, application **Radio**, choisissez la radio dans la liste
   (voir [Tags NFC](tags-nfc.md)).
 

@@ -44,7 +44,8 @@ En échange, il faut dire l'un des mots de la liste ci-dessous, pas une phrase q
 
 Les services concernés doivent être réglés dans l'interface web : un lieu pour la météo (la
 qualité de l'air prend la station la plus proche de ce lieu)… La commande « radio » joue la
-première radio de la liste (voir [Radios](radios.md)) ; sans radio, le lapin joue le son d'échec.
+première radio de la liste, la première favorite s'il y en a une (voir [Radios](radios.md)) ;
+sans radio, le lapin joue le son d'échec.
 
 ## Quand le lapin ne comprend pas
 

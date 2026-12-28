@@ -77,6 +77,8 @@ the book says so; the next reading resumes where it stopped.
   "The Count of Monte Cristo, chapter 12, resuming". This sentence is said in its voice, prepared
   by the [message server](messages.md) when the rabbit is enrolled there; otherwise, the rabbit
   plays the sound of the [interactive books](tags-nfc.md#interactive-books).
+  Such a tag can be shared with a rabbit of the family: the other rabbit takes the book from its
+  own catalogue (1.16: see [Sharing a tag](garenne.md#sharing-a-tag-116)).
 - **The button of the head**: a press closes the book; its place is kept. A press while a resumed
   book is announced starts it again from the beginning.
 - **The ears**: turning the left ear goes back to the previous chapter, the right ear goes to the

@@ -64,14 +64,20 @@ sur un serveur de messages qui a une sonnette, Garenne active ou non (voir plus 
 
 Les commandes elles-mêmes sont à part du canal, dans `src/commands/` (analyse, aide, exécution,
 conversations en mémoire), communes à Telegram et à Nostr. `people` passe chaque lettre ouverte à
-son `Desk` et chiffre la réponse ; il envoie `/oreilles`, `/pense` et `/fairedanser` à la
-Garenne par un canal (`warren::Asks`, `main.rs`), qui bouge les oreilles comme à la main ou
-envoie le cadeau à la famille (kind 20934). Depuis la 1.15, `people` écrit aussi de lui-même :
+son `Desk` et chiffre la réponse ; il envoie `/oreilles`, `/pense`, `/fairedanser` et
+`/partager` (1.16) à la Garenne par un canal (`warren::Asks`, `main.rs`), qui bouge les oreilles
+comme à la main ou envoie le cadeau à la famille (kind 20934) ; `Asks` retient aussi l'heure du
+dernier cadeau à chaque membre, pour dire d'attendre une minute plutôt que de l'envoyer pour
+rien. Le bouton « Partager avec la famille » de la page Tags NFC passe par la base
+(`nabwarrend_config.share_request`) et SIGUSR1, comme « Quitter la famille » ; ce que les autres
+lapins partagent est gardé dans `nabwarrend_offer` pour la page (`src/warren/share.rs`). Depuis
+la 1.15, `people` écrit aussi de lui-même :
 les alertes (`people::alerts`, levées par `services::supervise`, le climat et la recherche
 d'une nouvelle version), envoyées comme des réponses aux personnes qui les reçoivent, une fois
 chacune, gardées une heure au plus quand aucun relais n'est connecté. L'aide à distance
 (`commands/remote.rs`) passe par un fichier d'un mot, lu par une unité systemd de root
-(`nabz-aide-distance.path`) : nabz ne gagne aucun droit. Le socle lui-même n'a pas changé. La Garenne n'ouvre plus aucun message privé. La météo d'ailleurs
+(`nabz-aide-distance.path`) : nabz ne gagne aucun droit. Le socle lui-même n'a pas changé. La
+Garenne n'ouvre plus aucun message privé. La météo d'ailleurs
 (`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le lapin, partagée par Telegram et
 Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même limite de 10 demandes par
 heure à Météo-France. Les textes dits (texte libre d'une personne, météo dite, MQTT) passent tous

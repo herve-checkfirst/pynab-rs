@@ -200,7 +200,8 @@ New or redone pages and settings, each described separately:
 - **Audio books**: see [Audio books](livres-audio.md). The **Choose books** button of the row
   opens the **Audio books** page (search, library, credits); the menu keeps **Services**
   highlighted there.
-- **Radio**: see [Radios](radios.md).
+- **Radio**: see [Radios](radios.md). The **Find a radio** link of the row opens the **Find a
+  radio** page (worldwide search, credits); the menu keeps **Services** highlighted there.
 - **Welcome home**: see [Welcome home](accueil.md). The section "Phrases of the
   welcome" gives, per person, the box "Say a phrase when greeting" and their phrases, then the
   "Phrases for everyone"; greyed out without a message server (see
@@ -291,13 +292,13 @@ to your left**, **Tilt it to your right**, **Tilt it towards you**, **Tilt it aw
 on its head or its back, the rabbit standing still).
 
 For each one, a list: **Nothing** (at first, for all), **Tell the time**, **Tell today's weather**,
-**Tell tomorrow's weather**, **Tell the air quality**, **Play the radio (the first of the list)**,
-**Play a mood**, **Do the tai chi**, **Go to sleep**, **Answer like the Magic 8 Ball**, **Tell the
-temperature of the room** or **Recalibrate the ears (a full turn each)**: the actions of the [voice
-commands](commandes-vocales.md), which work the same way (a place for the weather, a radio in the
-list…), that of the Tell the temperature button (see [The room](#the-room)), and the recalibration
-of the ears. The choice is saved at once. Two gestures may do the same thing. Put to sleep by a
-gesture, the rabbit wakes up when you press its head.
+**Tell tomorrow's weather**, **Tell the air quality**, **Play the radio (the first favourite,
+otherwise the first of the list)**, **Play a mood**, **Do the tai chi**, **Go to sleep**, **Answer
+like the Magic 8 Ball**, **Tell the temperature of the room** or **Recalibrate the ears (a full turn
+each)**: the actions of the [voice commands](commandes-vocales.md), which work the same way (a place
+for the weather, a radio in the list…), that of the Tell the temperature button (see [The
+room](#the-room)), and the recalibration of the ears. The choice is saved at once. Two gestures may
+do the same thing. Put to sleep by a gesture, the rabbit wakes up when you press its head.
 
 **Recalibrate the ears** (since 1.14): when an ear no longer comes back upright at rest, the rabbit
 has lost count of its notches. Make the chosen gesture: the LEDs turn cyan, each ear makes a full

@@ -27,6 +27,20 @@ Un tag **Radio** joue une radio de la liste de la page Services, choisie dans se
 Un tag dont la cible manque (radio retirée de la liste, webhook sans URL, chorégraphie non
 enregistrée, podcast retiré ou sans épisode, livre audio retiré de la bibliothèque) joue le son d'échec, quelle que soit son application.
 
+## Partager un tag avec la famille (1.16)
+
+Un lapin marié dans la [Garenne](garenne.md) peut envoyer à un lapin de sa famille ce que joue un
+de ses tags : une radio, un podcast, un livre audio ou une chorégraphie. Lisez le tag : sous ses
+réglages, **Partager avec la famille** demande **À quel lapin ?**, puis **Envoyer** l'envoie au
+lapin choisi (ou à toute la famille). Sans famille, une note dit de marier d'abord le lapin dans
+la ligne Garenne (page Services).
+
+Le lapin qui le reçoit le montre en tête de sa page Tags NFC, dans **Reçu de la famille** :
+**Mettre sur un tag**, posez un tag sur son nez, et le lapin le retient (comme
+[un tag que l'on ne peut pas écrire](#les-tags-que-lon-ne-peut-pas-écrire)) ; si ce tag lance déjà
+autre chose, la page demande d'abord. Le détail est dans
+[Partager un tag](garenne.md#partager-un-tag-116).
+
 ## Les applications ajoutées par nabz
 
 En plus de celles de pynab :

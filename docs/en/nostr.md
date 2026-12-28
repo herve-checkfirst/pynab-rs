@@ -63,9 +63,13 @@ below).
 
 The commands themselves are apart from the channel, in `src/commands/` (parsing, help, running,
 conversations in memory), shared by Telegram and Nostr. `people` hands each opened letter to its
-`Desk` and encrypts the answer; it sends `/oreilles`, `/pense` and `/fairedanser` to the Warren
-through a channel (`warren::Asks`, `main.rs`), which moves the ears as by hand or sends the gift to
-the family (kind 20934). Since 1.15, `people` also writes by itself: the alerts
+`Desk` and encrypts the answer; it sends `/oreilles`, `/pense`, `/fairedanser` and `/partager`
+(1.16) to the Warren through a channel (`warren::Asks`, `main.rs`), which moves the ears as by
+hand or sends the gift to the family (kind 20934); `Asks` also keeps the time of the last gift to
+each member, to say to wait a minute rather than send it for nothing. The button "Share with the
+family" of the NFC tags page goes through the database (`nabwarrend_config.share_request`) and
+SIGUSR1, as "Leave the family" does; what the other rabbits share is kept in `nabwarrend_offer`
+for the page (`src/warren/share.rs`). Since 1.15, `people` also writes by itself: the alerts
 (`people::alerts`, raised by `services::supervise`, the climate and the search for a new
 version), sent like answers to the people who receive them, once each, kept one hour at most when
 no relay is connected. The remote help (`commands/remote.rs`) goes through a file of one word,

@@ -14,7 +14,7 @@ use tokio_postgres::Client;
 
 use super::health;
 use super::remote::{self, Request};
-use super::{Gift, REMOTE_HELP_OFF};
+use super::{Gift, NOT_IN_THE_FAMILY, REMOTE_HELP_OFF};
 use crate::actions::{PodcastRefusal, Radio, WeatherRefusal};
 use crate::choreographies::Library;
 use crate::db::enrolment;
@@ -24,7 +24,7 @@ use crate::scheduled::{self, Scheduled};
 use crate::voice::{self, Enrolment};
 use crate::warren::family::Effect;
 use crate::warren::protocol::Signal;
-use crate::warren::{Ask, Asks};
+use crate::warren::{Ask, Asks, NotGiven, share};
 use crate::weather_query::{self, Answer, WeatherQueries};
 
 /// What became of a text to say.
@@ -61,6 +61,9 @@ pub trait World {
     async fn podcast(&mut self, feed_id: i32, expiration: &str) -> Result<Value, String>;
     /// The radios of the list.
     async fn radios(&mut self) -> Result<Vec<Radio>, String>;
+    /// The audio books of the library: (number at LibriVox, title), by
+    /// title.
+    async fn books(&mut self) -> Result<Vec<(i32, String)>, String>;
     /// Is the rabbit asleep (as nabd says)? What it would play is refused
     /// then ([`ASLEEP`], `Command::needs_awake`).
     fn asleep(&self) -> bool;
@@ -248,6 +251,24 @@ impl World for RealRabbit {
         crate::actions::radios(&self.db)
             .await
             .map_err(|_| "Je n'arrive pas à lire les radios du lapin.".to_owned())
+    }
+
+    async fn books(&mut self) -> Result<Vec<(i32, String)>, String> {
+        let unreadable = |error: tokio_postgres::Error| {
+            tracing::warn!(%error, "reading the audio books");
+            "Je n'arrive pas à lire les livres audio du lapin.".to_owned()
+        };
+        self.db
+            .query(
+                "SELECT id, title FROM nablibrivox_library ORDER BY title, id",
+                &[],
+            )
+            .await
+            .map_err(unreadable)?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<_, tokio_postgres::Error>>()
+            .map_err(unreadable)
     }
 
     fn asleep(&self) -> bool {
@@ -478,8 +499,19 @@ impl World for RealRabbit {
         let signal = match gift {
             Gift::Thinking => Signal::Thinking,
             Gift::Dance(name) => match self.choreographies.model(name).await {
-                Some(choreography) => Signal::Dance { choreography },
+                Some(saved) => Signal::Dance {
+                    choreography: saved.choreography,
+                },
                 None => return Err("Cette chorégraphie n'existe plus.".to_owned()),
+            },
+            Gift::Share(shared) => match share::offer(&self.db, &self.choreographies, shared).await
+            {
+                Ok(Ok(offer)) => Signal::Offer(offer),
+                Ok(Err(refusal)) => return Err(refusal.text().to_owned()),
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "reading what to share");
+                    return Err("Je n'arrive pas à lire les listes du lapin.".to_owned());
+                }
             },
         };
         if signal.clear().is_none() {
@@ -492,14 +524,25 @@ impl World for RealRabbit {
         let to = match to {
             Some(key) => Some(
                 nostr::prelude::PublicKey::from_hex(key)
-                    .map_err(|_| "Ce lapin n'est plus dans la famille.".to_owned())?,
+                    .map_err(|_| NOT_IN_THE_FAMILY.to_owned())?,
             ),
             None => None,
         };
-        if self.common.asks.ask(Ask::Gift(signal, to)) {
-            Ok(())
-        } else {
-            Err(WARREN_NOT_READY.to_owned())
+        match self.common.asks.gift(signal, to) {
+            Ok(()) => Ok(()),
+            Err(NotGiven::NotReady) => Err(WARREN_NOT_READY.to_owned()),
+            Err(NotGiven::Stranger) => Err(NOT_IN_THE_FAMILY.to_owned()),
+            Err(NotGiven::Waiting(waiting)) => {
+                // Her name, for the person (the family as saved).
+                let family = crate::warren::family(&self.db).await.unwrap_or_default();
+                let name = family
+                    .iter()
+                    .find(|(key, _)| *key == waiting)
+                    .map(|(_, name)| name.as_str())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(super::UNNAMED);
+                Err(super::waiting_for(name))
+            }
         }
     }
 
