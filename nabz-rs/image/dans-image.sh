@@ -62,6 +62,11 @@ install -m 644 "$ici/nabblockly.service" /lib/systemd/system/nabblockly.service
 install -d -m 755 /etc/systemd/system/epmd.socket.d
 printf '[Socket]\nListenStream=\nListenStream=127.0.0.1:4369\n' \
   > /etc/systemd/system/epmd.socket.d/nabz.conf
+# epmd ne sert qu'à NabBlockly, arrêté par défaut : pas lancé au démarrage (epmd.service
+# désactivé), sa socket (127.0.0.1) le lance quand NabBlockly le demande. disable suit
+# « Also=epmd.socket » de l'unité de Debian : la socket est réactivée juste après.
+systemctl disable epmd.service
+systemctl enable epmd.socket
 
 echo "== Premier démarrage : nabz-premier-demarrage.service"
 install -m 755 "$ici/premier-demarrage.sh" /usr/local/sbin/nabz-premier-demarrage

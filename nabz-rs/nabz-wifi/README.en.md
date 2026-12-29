@@ -235,8 +235,8 @@ was open) and re-enables comitup, which takes over the active connection without
 `/run/nabz-wifi` only; NetworkManager writes its connections itself), `NoNewPrivileges`,
 `PrivateTmp`, `ProtectHome`, `ProtectKernelTunables`, `ProtectKernelModules`,
 `ProtectControlGroups`, `LockPersonality`, `SystemCallArchitectures=native`,
-`RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET`, `LimitNOFILE=256`,
-`MemoryMax=32M`. dnsmasq inherits all of this. It starts as root and then switches to its own
+`RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET`, `LimitNOFILE=256`.
+dnsmasq inherits all of this. It starts as root and then switches to its own
 user, as with comitup, which kept its leases in a root directory (`/var/lib/comitup`): dnsmasq
 opens its lease file before changing user. To check on the rabbit:
 

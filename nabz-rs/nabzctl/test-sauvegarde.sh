@@ -195,6 +195,15 @@ essai() {
   lapin "$r"
   # Un téléphone de l'accueil au retour à la maison (réglages), sans état.
   $admin -X -q -d pynab -c "INSERT INTO nabpresenced_phone (name, address) VALUES ('Alice', 'AA:BB:CC:DD:EE:01')"
+  # Le mariage de la Garenne (1.17, migration 0022) : le couple, un rôle, une demande de la ligne,
+  # un livret reçu, la lignée, un béguin (toutes les dates en millisecondes) ; sauvegardés et
+  # restaurés avec le reste (la comparaison de toute la base).
+  $admin -X -q -v ON_ERROR_STOP=1 -d pynab \
+    -c "UPDATE nabwarrend_config SET family_name = 'des Carottes', family_name_at = 5, wed_at = 1800000000000, mastodon_wed_at = 1800000000000, family_name_request = 'du Trèfle', wed_at_request = 1800000000000" \
+    -c "INSERT INTO nabwarrend_member (public_key, name, present, changed_at, role) VALUES (repeat('b', 64), 'Caramel', true, 5, 'spouse')" \
+    -c "INSERT INTO nabwarrend_record (public_key, payload, signed_at) VALUES (repeat('b', 64), '{\"v\":1}', 1800000000000)" \
+    -c "INSERT INTO nabwarrend_kin (relation, public_key, name, family_name, at) VALUES ('child', repeat('c', 64), 'Praline', 'des Carottes', 1800000000000)" \
+    -c "INSERT INTO nabwarrend_crush (public_key, name, since, last_meadow) VALUES (repeat('d', 64), 'Noisette', 1809374400000, 1809374400000)"
   base > "$t/base-avant"
   empreinte_fichiers "$r" > "$t/fichiers-avant"
 
@@ -211,6 +220,9 @@ essai() {
     echec "historique de la pièce : table absente de l'archive"
   ! grep -q '^COPY public.nabd_climate_reading' "$t/dump-pieces" ||
     echec "historique de la pièce : lignes dans l'archive"
+  for ligne in "	Praline	des Carottes	" "	Noisette	" "	{\"v\":1}	1800000000000" "	1809374400000	1809374400000	"; do
+    grep -qF "$ligne" "$t/dump-pieces" || echec "mariage : « $ligne » absent de l'archive"
+  done
   tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
   grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N	f\$" "$t/telephone" ||
     echec "accueil au retour à la maison : état ou heures dans l'archive : $(cat "$t/telephone")"

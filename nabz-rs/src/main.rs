@@ -37,6 +37,7 @@ mod scheduled;
 mod services;
 mod song;
 mod speaker;
+mod sun;
 mod telegram;
 #[cfg(test)]
 mod testdb;

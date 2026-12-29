@@ -7,6 +7,78 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.17.0
+
+**Le mariage dans la Garenne** : la famille a des rôles, voir [La Garenne](garenne.md#se-marier).
+
+- **Un couple et ses lapereaux** : **Demander en mariage** forme un couple, dans un nouveau
+  terrier, avec un nom de famille tiré au hasard (« des Carottes », « du Trèfle »…) ;
+  **Accueillir un lapereau** donne un code à recopier sur un autre lapin, sans famille ni
+  conjoint : ce lapin naît dans la famille, qui joue une berceuse. Huit lapins au plus, le couple
+  compris. Un lapereau qui se marie quitte le terrier de ses parents et reste leur lapereau dans
+  l'arbre de la famille.
+- **Un seul champ « Accepter un code »** pour le mariage, la naissance et le béguin : le lapin qui
+  donne le code a choisi, celui qui l'accepte apprend pourquoi s'il ne peut pas.
+- La rubrique Famille de la ligne Garenne suit la situation du lapin (sans famille, en couple,
+  parent seul, lapereau, famille d'avant), avec une colonne **Rôle**, **Changer le nom ou la
+  date**, **Divorcer** (celui qui divorce quitte le terrier, l'autre garde le terrier, le nom et
+  les lapereaux), **Quitter le terrier**, et **Ne plus l'attendre** pour un lapin sans nouvelles
+  depuis trois mois (il revient s'il écrit de nouveau).
+- **L'arbre de la famille** (replié, en listes) : grands-parents, parents, lapereaux, et les
+  lapereaux de ceux qui ont fondé leur famille. Des noms seulement.
+- **Au fond du pré**, rubrique repliée : jusqu'à trois **béguins** avec des lapins d'autres
+  familles ; chaque soir, vers le coucher du soleil (l'heure décalée au hasard, jusqu'à une
+  demi-heure, pour ne pas dire la ville), une oreille du béguin frémit, sans un son. L'interface
+  et les messages de la famille ne les montrent jamais, ni aux personnes autorisées.
+- **Les noces** : chaque année, le jour du mariage, le lapin les fête par la ligne
+  [Anniversaires](anniversaires.md#les-noces-117), qui les montre avec le vœu (noces de trèfle,
+  de luzerne…) ; la ligne Garenne dit les prochaines. Un mariage Mastodon a ses noces s'il est
+  fait depuis la 1.17.
+- **Un seul conjoint** : un lapin marié sur Mastodon ne se marie pas dans la Garenne, et un lapin
+  marié dans la Garenne ne répond pas aux demandes Mastodon (le silence vaut refus ; voir
+  [Le protocole Mastodon](protocole-mastodon.md#avec-la-garenne-117)). Chaque ligne dit où
+  divorcer d'abord.
+- Nouvelle commande `/famille` ; `/pense`, `/fairedanser` et `/partager` nomment le rôle de chacun.
+- **Compatibilité** : un lapin en 1.16 se marie toujours avec un lapin en 1.17 (il voit une
+  famille d'avant). Une famille d'avant de deux lapins passés en 1.17 devient un couple ; à trois ou
+  plus, elle reste comme avant. Le protocole gagne le livret de famille (kind 10935) et des
+  messages d'appairage qu'un lapin 1.16 ignore : voir [Le protocole de la Garenne](protocole-garenne.md).
+- Base : migration `0022_kin` (ses dates en millisecondes ; le nom et la date du mariage écrits
+  par nabz seul, sur demande de la ligne) ; au retour à la 1.16.3, rôles, arbre et béguins sont
+  ignorés (et retrouvés au retour en 1.17), le lapin redevient une famille d'avant.
+- **Donner le lapin** (« Oublier le Wi-Fi et éteindre ») : la note dit que la famille de la
+  Garenne suit le lapin.
+
+**Un démarrage plus court.** Le lapin ne fait plus attendre son démarrage par ce qui ne lui sert
+pas à ce moment-là ; d'après les mesures de la 1.16.3, nabd-rs devrait être prêt une quinzaine de
+secondes plus tôt. Le détail, les mesures et les raisons sont dans
+[Le temps de démarrage](dev/demarrage.md#1170).
+
+- **PostgreSQL démarre sans les scripts en Perl de Debian** : il était prêt en 0,4 s, mais
+  `pg_ctlcluster` faisait durer son démarrage 14 à 15 s sur un Pi Zero W. Un générateur systemd
+  du paquet lance directement le serveur de chaque cluster ; il suit seul un changement de version
+  de PostgreSQL ou un cluster recréé, et laisse à `pg_ctlcluster` tout cluster qui n'est pas fait
+  comme d'habitude. `pg_ctlcluster` marche comme avant ; le journal de PostgreSQL est maintenant
+  dans `journalctl -u postgresql@17-main`.
+- **nabd-rs n'attend plus la base** : il démarre avec ses réglages par défaut et prend la langue,
+  la couleur du battement et les autres réglages dès que PostgreSQL répond.
+- **nabz n'attend plus le réseau** : chaque service qui en a besoin réessaie seul, comme quand le
+  Wi-Fi est coupé.
+- **nabzctl appelle directement le psql de PostgreSQL**, sans le programme intermédiaire de Debian
+  (1,4 s par appel sur un Pi Zero W, contre 0,1 s).
+- **Un processus de PostgreSQL en moins** (la réplication logique, inutile sur le lapin), pour un
+  lapin neuf (image 1.17.0 ou `install.sh`) ; le paquet ne change pas les réglages de PostgreSQL
+  d'un lapin mis à jour (voir
+  [Déployer à la main](dev/deployer-a-la-main.md#postgresql--réglages-pour-le-pi-zero)).
+- **Image** : la partition `/boot/firmware` est montée à la première lecture au lieu de retenir
+  tout le démarrage ; la bannière SSH de DietPi (`dietpi-motd`) et `epmd` (NabBlockly) ne se
+  lancent plus au démarrage. Sur un lapin mis à jour, la bannière passe seulement à la priorité
+  la plus basse.
+- **Plafonds de mémoire retirés** : les `MemoryMax=` des unités de nabz et des applications
+  tierces n'avaient aucun effet sur un Pi Zero W (son microprogramme coupe ce contrôle du noyau).
+  Ils sont retirés, Zero 2 W compris, et le contrat des
+  [applications tierces](applications-tierces.md) ne les demande plus.
+
 ## 1.16.3
 
 **Les images de carte SD** : deux images neuves, sur la base de la 1.16.2 (même code) : celle du

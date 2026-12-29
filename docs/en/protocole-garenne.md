@@ -13,6 +13,27 @@ belong to the Nostr hub, `nabz-rs/src/nostr_hub/`
 
 [Back to contents](README.md)
 
+## The words of the family (1.17)
+
+The same rabbit is said one way on the screen, another in the code, a third on the wire (the
+messages): this table links them.
+
+| On the screen | In the code | On the wire |
+|---|---|---|
+| free, without parents | `Status::Free` | `free` (`join`) |
+| free, a former kit that left the burrow | `Status::Grown` | `grown` (`join`) |
+| kit at the burrow of its parents | `Status::Nest`; role `FamilyRole::Kit` seen from the parents | `nest` (`knock`) |
+| in a couple, or a single parent (it founded its burrow) | `Status::Founder`; role `FamilyRole::Spouse` seen from the spouse | `founder` (`knock`) |
+| married on Mastodon, or a proposal under way | `Status::Mastodon`, `married_on_mastodon` | `mastodon` (`knock`) |
+| family from before (1.17), without roles | "simple family": `Situation::Simple`, `Status::Simple`; empty role in the database (`nabwarrend_member.role`) | `simple` (`knock`); `welcome` without `tie` |
+| spouse, kit (the tie a code makes) | `Tie::Spouse`, `Tie::Kit` | `tie`: `spouse`, `kit` |
+| crush | `crush` | `crush`, `meadow`, `adieu` |
+| Let this crush pass | `let_pass` (`let_pass_request`) | `adieu` |
+| Stop waiting | `forget` (`forget_request`) | — (nothing is sent) |
+
+A family from before is thus the same thing everywhere: "simple family" in the code, empty role in
+the database, `simple` on the wire.
+
 ## The keys
 
 Each rabbit has its Nostr key (secp256k1), created on the first start of the service in
@@ -28,6 +49,7 @@ All are signed Nostr events (NIP-01).
 | 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
 | 20934 | ephemeral: **wink**, since 1.15 **"thinking of you"** and **choreography**, since 1.16 **sharing a tag** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
+| 10935 | replaceable: **family record** (1.17) | a member | `p` of each recipient | envelope |
 | 1059 | message of a person (NIP-17), and answer of the rabbit | a throwaway key (NIP-59) | `p` of the recipient | encrypted seal |
 | 4 | message of a person (NIP-04, Damus), and answer of the rabbit | the author | `p` of the recipient | encrypted text (NIP-04) |
 | 10050 | relays of the messages of a person, read | the person | `relay` of each relay | empty |
@@ -156,6 +178,123 @@ code from it takes on average 2^43 Argon2 computations of 8 MiB: out of reach in
 the code is useless afterwards. The marriage has no confirmation: the row of each rabbit shows a
 **print** of three words of each key (SHA-256 of the key, 33 bits), to compare on both rabbits.
 
+## The marriage since 1.17
+
+The same meetings (salt `nabz-garenne-v1`, key E, kind 20935, `"v":1`) serve the marriage, the
+birth and the crush: rabbit A chooses what its code makes (`pairing_intent`: `marry`, `kit`,
+`crush`), rabbit B accepts it in the same field. The messages of 1.16 gain optional fields, which a
+1.16 rabbit ignores; three messages are added, which it ignores too:
+
+| Message | Who | Fields |
+|---|---|---|
+| `join` | a **free** rabbit that accepts | `key`, `name`, + `status` (`free`, or `grown`: a former kit, it has parents), `crushes_full`; absent: a 1.16 rabbit, free by force |
+| `knock` | a rabbit **that is not free** (at the burrow, in a couple or a single parent, married on Mastodon, in a family from before) | `key`, `name`, `status` (`nest`, `founder`, `mastodon`, `simple`), `crushes_full` |
+| `welcome` | A, for a marriage or a birth | `to`, `from`, `members`, + `tie` (`spouse` or `kit`), `family` (the name), `parents` (both keys, birth), `grandparents` (names); without `tie`: A is on 1.16 (family from before) |
+| `crush` | A, for a crush | `to`, `from`, `name`, `family` (its family name, or empty) |
+| `no` | A, refusal | `to`, `why`: `adoption`, `married`, `busy`, `kin`, `crushes`, `old` |
+| `full` | A, family full | `to` (unchanged) |
+
+`crushes_full` is a boolean, written only when true (the rabbit has three crushes already): the
+number of crushes is never sent, not even to a future spouse.
+
+Why `knock`: a rabbit that is not free must not be welcomed by a 1.16 rabbit, which would answer
+`welcome` and keep it as a ghost; a 1.16 rabbit ignores `knock`, the code expires harmlessly (the
+row of B asks, after a minute, whether the other rabbit is on 1.17 or later).
+
+What A answers, depending on B and the code:
+
+| B | `marry` | `kit` | `crush` |
+|---|---|---|---|
+| 1.16 (`join` without `status`) | `welcome spouse` (B sees a family from before) | `welcome kit` | `no old` (ignored by B; A notes nothing) |
+| free, without parents (`free`) | `welcome spouse` | `welcome kit` | `crush` |
+| free, former kit (`grown`) | `welcome spouse` | `no adoption` | `crush` |
+| at the burrow (`nest`) | `welcome spouse` (B leaves its burrow) | `no adoption` | `crush` |
+| in a couple or a single parent, married on Mastodon (`founder`, `mastodon`) | `no married` | `no married` | `crush` |
+| in a family from before (`simple`) | `no busy` | `no busy` | `crush` |
+| already of the family of A | `no kin` | `no kin` | `no kin` |
+| three crushes, on A or on B | — (not applicable) | — (not applicable) | `no crushes` |
+| family of A full | `full` | `full` | — (not applicable: a crush does not join the family) |
+
+The cases that come from A itself, whatever B: a `marry` code of a rabbit in a couple or married on
+Mastodon gets `no married`; a `marry` code of a rabbit of a family from before brings a free rabbit
+in as before (`welcome` without `tie`), `no busy` otherwise; a kit at the burrow that gives a
+`marry` code leaves to found a new couple, and its full family does not count (never `full`). A
+`kit` code of a rabbit that is neither in a couple nor a single parent gets `no busy`.
+
+A notes the tie when it sends its answer; B checks on its side (`to` is its key, A is not of its
+family) before applying it. An unknown value of `status`, `tie` or `why` means "nothing" (family
+from before, generic refusal): a later version can add some. A kit that marries first leaves the
+burrow of its parents (a state of leave published), then forms the new couple.
+
+## The family record (1.17)
+
+A **replaceable event of kind 10935**, signed by its author, in the same envelope as the state
+(`p` tags of the recipients: the other present members, plus its parents if it left their burrow,
+nine at most). A 1.16 rabbit does not subscribe to it: it never sees it. The state (10934) stays
+that of 1.4.0, byte for byte: nothing of the roles, the name or the crushes goes into it.
+
+```json
+{"v":1,
+ "family":  {"spouse":"<hex>", "wed_at":1800000000000,
+             "name":{"text":"des Carottes","at":1800000000000},
+             "kits":["<hex>"], "parents":["<hex>","<hex>"]},
+ "lineage": {"born":{"parents":["Biscotte","Flocon"],"family":"des Carottes",
+                     "grandparents":["Noisette","Réglisse"]},
+             "left_at":1800000000000,
+             "spouse":"Caramel", "family":"du Trèfle",
+             "children":[{"name":"Grain","at":1800000000000}]}}
+```
+
+- 4000 bytes at most in clear; empty fields are not written; an unknown field is ignored, `v`
+  stays 1 forever (only optional fields are added).
+- `family` is encrypted for the family only; the parents outside the burrow receive the same
+  event, but their ciphertext holds only `{"v":1,"lineage":{…}}`: names, no key
+  (`protocol::seal_for` encrypts one text per recipient; `seal` calls it with a single text).
+- **The roles** are computed from the records, the same way on every rabbit: two rabbits are
+  **spouses** if their records name each other (`spouse`), or if one names the other and the other
+  has no record (a 1.16 rabbit); a rabbit is a **kit** if its record names its parents and the
+  record of one of its parents names it in `kits` (the parent attests; a claim alone is worth
+  nothing); otherwise, it is "of the family". Six kits attested at most with a couple, seven for a
+  single parent.
+- `name`: the family name, "the last writer wins" between the spouses (Lamport `at`, on a tie the
+  greatest text); the kits read it in the record of their parents. A name refused (rules of a
+  rabbit name) becomes empty.
+- `left_at`: when the author left the burrow of its parents. A member that receives from a rabbit
+  of its family a signed record whose `left_at` follows its known entry applies its leave, as if it
+  came from its state (it is its own word, signed): a 1.17 rabbit offline at the time of the leave
+  keeps no ghost; a 1.16 rabbit keeps one, as before. A `left_at` more than 30 s in the future, or
+  before the known entry, is ignored.
+- The lineage: two generations above (grandparents copied from the record of the parents at
+  birth, frozen), two below (12 children kept, 6 kits that left followed, 6 grandchildren each).
+  The parents-in-law are neither shown nor followed.
+- The record is signed again every week (`created_at` growing, kept as that of the state): the
+  proof of life. A member whose record was not signed again for 90 days "gives no news"; "Stop
+  waiting" takes it out of the family of this rabbit only (nobody excludes anybody on the others);
+  if it writes again, it comes back.
+
+## The crushes (1.17)
+
+A crush is born of an accepted code (`crush`), between two 1.17 rabbits that are not of the same
+family, three crushes at most each. It lives neither in the members, nor in the state, nor in the
+record: the interface and the messages of the family never show the crushes. A curious person who
+reads the relays can still see that a rabbit writes every evening to a key outside the family (the
+`p` tags are in clear). Two signals are added to kind 20934, in an envelope with a
+single recipient, the crush:
+
+- the evening meeting: `{"v":1,"type":"meadow"}`, sent once an evening at meadow time (the sunset
+  of the town of the Weather row, between 5 pm and 9:30 pm; 7 pm without a town); the time of the
+  meadow is shifted at random (up to half an hour), so as not to tell the town; one played per 20
+  hours and per crush, the others refused (rate);
+- the farewell: `{"v":1,"type":"adieu"}`, when the rabbit lets the crush pass.
+
+A crush without a meeting for 30 days passes quietly; a crush that joins the family (marriage,
+birth) fades away. From a crush, the rabbit accepts only `meadow` and `adieu`; from a member,
+every other type, but not these two.
+
+The messages of 1.17 (`join`/`knock`/`welcome`/`crush`/`no`, the record, `meadow`, `adieu`) have
+their test vectors, `nabz-rs/src/warren/vecteurs-1.17.0.json`, beside those of 1.4.0: a later
+version must read them again as they are.
+
 ## Leaving
 
 The rabbit that leaves the family publishes for the others a last state where it is marked
@@ -177,7 +316,8 @@ An event is taken if it passes, in this order (the cheap checks first):
 1. the kind and the size, as soon as it arrives from the relay (otherwise it does not enter the
    queue);
 2. the announced author: a present member for a state or a wink, the key of the code for a
-   pairing; a stranger costs no signature check;
+   pairing; since 1.17, a present member or a kit followed for a record, a crush for a meeting or
+   a farewell; a stranger costs no signature check;
 3. duplicates (the same event from several relays, or replayed);
 4. age: a wink (or a gift) or a pairing made less than 120 s ago (or 30 s in the future); a state, whatever
    its age, but not from the future;
@@ -257,12 +397,16 @@ publication refused is lost, as with an unreachable relay.
 ## What the relays see
 
 The content is encrypted, the metadata is not: the `p` tags (who writes to whom) are in clear, the
-kinds 10934, 20934 and 20935 are nabz's own (a relay knows these are rabbits), the date and the
+kinds 10934, 10935, 20934 and 20935 are nabz's own (a relay knows these are rabbits), the date and the
 size of each event show the activity (an ear moved, a wink), and the replaceable state of each
 rabbit stays stored, with the list of its recipients. The relay also sees the IP address of the
 rabbit. A NIP-04 message shows its author in clear (NIP-17 hides it); the NIP-04 subscription of
 the rabbit names nobody: a relay only sees the people who really write to the rabbit, where they
-write. The profile and the lists of relays are public, while a person is allowed.
+write. The profile and the lists of relays are public, while a person is allowed. Since 1.17, the
+recipients of the records show the family and the lineage (who writes to whom), and one ephemeral
+event an evening towards each crush: nothing tells it from a gift of the family, unless crossed
+with the recipients of the states; never a name, a role nor a content. There is no throwaway
+envelope (NIP-59) for the crushes.
 
 ## Tests
 

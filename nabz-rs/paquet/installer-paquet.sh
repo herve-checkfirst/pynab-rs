@@ -412,10 +412,14 @@ destinations() {
   done
   echo "systemd/nabblockly.service.d/nabz.conf /etc/systemd/system/nabblockly.service.d/nabz.conf 644"
   echo "systemd/ifupdown-pre.service.d/zz-nabz.conf /etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf 644"
+  echo "systemd/dietpi-motd.service.d/nabz.conf /etc/systemd/system/dietpi-motd.service.d/nabz.conf 644"
   echo "systemd/system.conf.d/nabz-chien-de-garde.conf /etc/systemd/system.conf.d/nabz-chien-de-garde.conf 644"
   for minuteur in dpkg-db-backup.timer logrotate.timer; do
     echo "systemd/$minuteur.d/nabz.conf /etc/systemd/system/$minuteur.d/nabz.conf 644"
   done
+  # PostgreSQL démarré sans pg_ctlcluster (paquet/nabz-postgresql-generator) : un générateur,
+  # relu à chaque démarrage, qui suit seul les clusters et leurs versions.
+  echo "systemd-generators/nabz-postgresql-generator /etc/systemd/system-generators/nabz-postgresql-generator 755"
   echo "systemd-shutdown/nabboot /lib/systemd/system-shutdown/nabboot 755"
   # Le crochet d'apt de la mise à jour du système (nabz-systeme noter).
   echo "apt/80nabz-systeme /etc/apt/apt.conf.d/80nabz-systeme 644"

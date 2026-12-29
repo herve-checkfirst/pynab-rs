@@ -20,9 +20,10 @@ use super::world::{ASLEEP, Said};
 use super::{
     Action, CONFIRM_VALIDITY, Channel, Choice, Choices, Command, Gift, NO_CHOREOGRAPHY, NO_FAMILY,
     NOT_IN_THE_FAMILY, PENDING_VALIDITY, Parsed, Power, PowerDone, REMOTE_HELP_OFF, Recipient,
-    Reply, UNNAMED, World,
+    Reply, World,
 };
 use crate::actions;
+use crate::warren::Relative;
 use crate::warren::share::{Kind, NotShared, Shared};
 
 /// A packet for nabd is played within this many minutes, or never.
@@ -412,6 +413,14 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                     _ => list(argument, "Quelle chorégraphie ?", choices),
                 }
             }
+            Command::Family => match world.family().await {
+                Ok(family) => {
+                    let zone = world.zone();
+                    let today = world.now().to_zoned(zone.clone()).date();
+                    Reply::text(super::family_text(&family, today, &zone))
+                }
+                Err(why) => Reply::text(why),
+            },
             Command::Think => match family(world).await {
                 Ok(family) => {
                     let choices = super::member_choices(&family, Action::Think);
@@ -838,10 +847,10 @@ fn list(argument: &str, question: &str, choices: Vec<Vec<Choice>>) -> Reply {
 
 /// The other rabbits of the family; Err: the answer (none yet, or not
 /// readable).
-async fn family<W: World>(world: &mut W) -> Result<Vec<(String, String)>, Reply> {
+async fn family<W: World>(world: &mut W) -> Result<Vec<Relative>, Reply> {
     match world.family().await {
-        Ok(family) if family.is_empty() => Err(Reply::text(NO_FAMILY)),
-        Ok(family) => Ok(family),
+        Ok(family) if family.others.is_empty() => Err(Reply::text(NO_FAMILY)),
+        Ok(family) => Ok(family.others),
         Err(why) => Err(Reply::text(why)),
     }
 }
@@ -1007,7 +1016,14 @@ async fn shared_title<W: World>(world: &mut W, shared: &Shared) -> String {
 async fn share_to<W: World>(world: &mut W, shared: &Shared) -> Reply {
     match family(world).await {
         Ok(family) => match family.as_slice() {
-            [(key, _)] => gift(world, &Gift::Share(shared.clone()), Some(key)).await,
+            [only] => {
+                gift(
+                    world,
+                    &Gift::Share(shared.clone()),
+                    Some(&only.key.to_hex()),
+                )
+                .await
+            }
             _ => Reply::with(
                 "À quel lapin ?",
                 Choices::List(super::member_choices(&family, |to| {
@@ -1027,9 +1043,8 @@ async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
     };
     let whom = match to {
         None => "toute la famille".to_owned(),
-        Some(key) => match family.iter().find(|(member, _)| member == key) {
-            Some((_, name)) if name.is_empty() => UNNAMED.to_owned(),
-            Some((_, name)) => name.clone(),
+        Some(key) => match family.iter().find(|member| member.key.to_hex() == key) {
+            Some(member) => super::shown(&member.name).to_owned(),
             None => return Reply::text(NOT_IN_THE_FAMILY),
         },
     };

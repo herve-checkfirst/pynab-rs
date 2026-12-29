@@ -559,7 +559,6 @@ pub fn external_unit(folder: &Path, name: &AppliName) -> String {
          # DNS: fixed public resolvers (the rabbit's own are on the local network or\n\
          # the loopback).\n\
          {SERVICE_RESOLVER}\n\
-         MemoryMax=64M\n\
          TasksMax=16\n\
          \n\
          [Install]\n\
@@ -627,10 +626,11 @@ pub fn check_units(
     ] {
         missing(service, line)?;
     }
-    for prefix in ["MemoryMax=", "TimeoutStopSec="] {
-        if !service.lines().any(|line| line.starts_with(prefix)) {
-            return Err(format!("{name}: {prefix}"));
-        }
+    if !service
+        .lines()
+        .any(|line| line.starts_with("TimeoutStopSec="))
+    {
+        return Err(format!("{name}: TimeoutStopSec="));
     }
     for forbidden in [
         "User=",
@@ -1006,7 +1006,6 @@ pub mod tests {
         for (from, to) in [
             ("DynamicUser=yes", "User=root"),
             ("ProtectSystem=strict", "ProtectSystem=full"),
-            ("MemoryMax=64M", ""),
             ("TimeoutStopSec=10s", ""),
             (NO_POSTGRESQL, ""),
             (NO_AVAHI, ""),

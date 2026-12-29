@@ -49,7 +49,7 @@ nabz).
 
 | Client | Service | What it reads | What it publishes |
 |---|---|---|---|
-| `warren` | `src/warren/`: the Warren, rabbit to rabbit | the kinds 10934, 20934, 20935 of the family | its state, its ears; the profile and the lists of relays (kinds 0, 10002, 10050) |
+| `warren` | `src/warren/`: the Warren, rabbit to rabbit | the kinds 10934, 20934, 20935 of the family; since 1.17, the family records (10935) of the family and of the kits that left, the meetings of the crushes (20934) | its state, its ears, its record; the profile and the lists of relays (kinds 0, 10002, 10050) |
 | `people` | `src/people/`: the people allowed | the private messages (1059 from anyone, 4 from the people) and the 10050 list of the people | the answers (`letters::write`) |
 | `doorbell` | `src/messages/doorbell.rs`: the doorbell of the message server | the kind 20936 of the server | nothing |
 
@@ -118,6 +118,10 @@ crate (test `ring_of_the_python_server_is_verified`).
 ## What does not change
 
 The messages between rabbits (kinds 10934, 20934, 20935, NIP-44 envelope, marriage code) are those
-of 1.4.0: vectors written by 1.4.0 (`src/warren/vecteurs-1.4.0.json`) are read again and compared
-with what the current code writes (`src/warren/vectors.rs`). The details are in
-[The Warren protocol](protocole-garenne.md).
+of 1.4.0. 1.17 only adds optional fields, messages that a 1.16 rabbit ignores and the family
+record (10935), which it does not read.
+
+Vectors written by 1.4.0 (`src/warren/vecteurs-1.4.0.json`) and by 1.17.0
+(`src/warren/vecteurs-1.17.0.json`: `join`/`knock`/`welcome`/`crush`/`no`, record, `meadow`,
+`adieu`) are read again and compared with what the current code writes (`src/warren/vectors.rs`).
+The details are in [The Warren protocol](protocole-garenne.md).

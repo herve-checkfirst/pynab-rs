@@ -2,10 +2,12 @@
 # nabbirthdayd, nabclockd, nabweatherd, nabairqualityd, nabtaichid, nabsurprised, nabradio, nabwebhook,
 # nabiftttd, nab8balld, nabbookd, nabmastodond).
 # Installé dans /etc/systemd/system ; binaire dans /opt/nabz/bin/nabz.
+# Sans attendre le réseau (1.17.0) : il manque de toute façon quand le Wi-Fi est coupé, ou au
+# premier démarrage (point d'accès de nabz-wifi). Chaque service qui en a besoin réessaie seul
+# (Telegram, Nostr, météo…), l'horloge attend sa synchronisation.
 [Unit]
 Description=Nabaztag nabz services (Rust)
-After=nabd-rs.service nabd.service postgresql.service network-online.target
-Wants=network-online.target
+After=nabd-rs.service nabd.service postgresql.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -32,8 +34,6 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-# Plafond mémoire : les réponses HTTP sont bornées, nabz tient largement dedans.
-MemoryMax=64M
 # Messages reçus et vœux synthétisés (dossiers appartenant à nabz), dans le dossier des
 # données (/opt/nabz/donnees).
 ReadWritePaths=/opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received

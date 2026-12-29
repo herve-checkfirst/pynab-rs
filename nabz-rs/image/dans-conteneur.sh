@@ -327,7 +327,14 @@ boucle() { # NUMÉRO
   local debut taille
   read -r debut taille <<< "$(partition "$1")"
   [ -n "$taille" ] || { echo "partition $1 introuvable dans $IMG" >&2; exit 1; }
-  losetup --find --show --offset $((debut * 512)) --sizelimit $((taille * 512)) "$IMG"
+  # Le premier libre. Si tous sont pris (les snaps de la machine en tiennent souvent des
+  # dizaines), le noyau en ajoute un, dont le nœud n'apparaît que dans le /dev de la machine :
+  # celui du conteneur est une copie faite à son démarrage. Le nœud est alors créé ici.
+  local libre
+  libre=$(losetup --find) || exit 1
+  [ -b "$libre" ] || mknod "$libre" b 7 "${libre#/dev/loop}"
+  losetup --offset $((debut * 512)) --sizelimit $((taille * 512)) "$libre" "$IMG" || exit 1
+  echo "$libre"
 }
 # Vrai si PÉRIPHÉRIQUE est un périphérique loop attaché au fichier de travail : vérifié avant
 # chaque commande qui l'écrit (e2fsck, resize2fs, mount).
@@ -616,6 +623,22 @@ verifie "nabblockly : distribution Erlang sur 127.0.0.1" \
 verifie "epmd sur 127.0.0.1 seulement" \
   grep -qx 'ListenStream=127.0.0.1:4369' "$RACINE/etc/systemd/system/epmd.socket.d/nabz.conf"
 verifie "nabblockly sans root" grep -qx 'User=nabz' "$RACINE/lib/systemd/system/nabblockly.service"
+verifie "epmd.service désactivé, epmd.socket activé (lancé à la demande)" \
+  bash -c "! find '$RACINE/etc/systemd/system' -name epmd.service -path '*.wants/*' | grep -q . && find '$RACINE/etc/systemd/system' -name epmd.socket -path '*.wants/*' | grep -q ."
+verifie "dietpi-motd.service désactivé" inactive dietpi-motd.service
+# PostgreSQL démarré sans pg_ctlcluster (installer-paquet.sh) : le générateur, et ce qu'il
+# écrit pour les clusters de l'image, lancé dans le chroot (les comptes de l'image).
+generateur=/etc/systemd/system-generators/nabz-postgresql-generator
+surcharges_postgresql() {
+  # shellcheck disable=SC2016 # développé dans le chroot
+  dans_chroot /bin/sh -euc 'sortie=$(mktemp -d) code=0
+    "$1" "$sortie"
+    grep -qx Type=notify "$sortie"/postgresql@*-main.service.d/nabz-direct.conf || code=1
+    rm -rf "$sortie"
+    exit $code' sh "$generateur"
+}
+verifie "générateur de PostgreSQL posé, exécutable" test -x "$RACINE$generateur"
+verifie "générateur de PostgreSQL : le cluster main de l'image démarré directement" surcharges_postgresql
 verifie "bluetoothd masqué" \
   test "$(readlink "$RACINE/etc/systemd/system/bluetooth.service")" = /dev/null
 # Le Wi-Fi : nabz-wifi (activé plus haut) ; DietPi à l'écart du réseau, sa suite après le Wi-Fi.
@@ -649,6 +672,9 @@ verifie "logrotate installé" test -x "$RACINE/usr/sbin/logrotate"
 verifie "logrotate.timer activé" active logrotate.timer
 # Le journal sur la carte dès le premier démarrage (pas de DietPi-RAMlog), nginx et PostgreSQL
 # laissés en marche pendant les installations de DietPi.
+# La partition de démarrage montée à la demande, au premier accès (finir-image.sh).
+verifie "fstab : /boot/firmware en x-systemd.automount (5 min pour le périphérique), lisible par root seul" bash -c \
+  "awk '\$1 !~ /^#/ && \$2 == \"/boot/firmware\" && \$4 ~ /(^|,)x-systemd\\.automount(,|\$)/ && \$4 ~ /(^|,)x-systemd\\.device-timeout=5min(,|\$)/ && \$4 ~ /fmask=0077/ { n++ } END { exit n != 1 }' '$(sur_l_image /etc/fstab)'"
 verifie "/var/log pas en tmpfs (fstab)" bash -c \
   "! grep -q '^[^#]*[[:blank:]]/var/log[[:blank:]]' '$(sur_l_image /etc/fstab)'"
 verifie "dietpi-ramlog désactivé" inactive dietpi-ramlog.service

@@ -246,7 +246,7 @@ Il arrête nabz-wifi (portail et dnsmasq arrêtés, nginx relancé, son point d'
 connexions), `NoNewPrivileges`, `PrivateTmp`, `ProtectHome`, `ProtectKernelTunables`,
 `ProtectKernelModules`, `ProtectControlGroups`, `LockPersonality`,
 `SystemCallArchitectures=native`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-AF_PACKET`, `LimitNOFILE=256`, `MemoryMax=32M`. dnsmasq hérite de tout cela. Il démarre en root
+AF_PACKET`, `LimitNOFILE=256`. dnsmasq hérite de tout cela. Il démarre en root
 et passe ensuite sous son utilisateur à lui, comme avec comitup, qui gardait ses baux dans un
 dossier de root (`/var/lib/comitup`) : dnsmasq ouvre son fichier de baux avant de changer
 d'utilisateur. À vérifier sur le lapin :

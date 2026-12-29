@@ -24,7 +24,7 @@ use crate::scheduled::{self, Scheduled};
 use crate::voice::{self, Enrolment};
 use crate::warren::family::Effect;
 use crate::warren::protocol::Signal;
-use crate::warren::{Ask, Asks, NotGiven, share};
+use crate::warren::{Ask, Asks, Household, NotGiven, share};
 use crate::weather_query::{self, Answer, WeatherQueries};
 
 /// What became of a text to say.
@@ -114,9 +114,9 @@ pub trait World {
     /// Has the rabbit listen to the song around it, for `asked_by` (the
     /// answer is written to them later: Telegram only); Err: why not.
     async fn listen_song(&mut self, asked_by: &str) -> Result<(), String>;
-    /// The other rabbits of the family: (key in hexadecimal, name), by
-    /// name; Err: why not.
-    async fn family(&mut self) -> Result<Vec<(String, String)>, String>;
+    /// The family of this rabbit (its other rabbits by name); Err: why
+    /// not.
+    async fn family(&mut self) -> Result<Household, String>;
     /// Sends `gift` to the member `to` (her key in hexadecimal; None: every
     /// other member), through the warren; Err: why not.
     async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String>;
@@ -480,19 +480,11 @@ impl World for RealRabbit {
             .map_err(|_| "Le lapin écoute déjà un morceau : réessaie dans une minute.".to_owned())
     }
 
-    async fn family(&mut self) -> Result<Vec<(String, String)>, String> {
-        crate::warren::family(&self.db)
-            .await
-            .map(|family| {
-                family
-                    .into_iter()
-                    .map(|(key, name)| (key.to_hex(), name))
-                    .collect()
-            })
-            .map_err(|error| {
-                tracing::warn!(error = format!("{error:#}"), "reading the family");
-                FAMILY_UNREADABLE.to_owned()
-            })
+    async fn family(&mut self) -> Result<Household, String> {
+        crate::warren::household(&self.db).await.map_err(|error| {
+            tracing::warn!(error = format!("{error:#}"), "reading the family");
+            FAMILY_UNREADABLE.to_owned()
+        })
     }
 
     async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String> {
@@ -534,11 +526,12 @@ impl World for RealRabbit {
             Err(NotGiven::Stranger) => Err(NOT_IN_THE_FAMILY.to_owned()),
             Err(NotGiven::Waiting(waiting)) => {
                 // Her name, for the person (the family as saved).
-                let family = crate::warren::family(&self.db).await.unwrap_or_default();
+                let family = crate::warren::household(&self.db).await.unwrap_or_default();
                 let name = family
+                    .others
                     .iter()
-                    .find(|(key, _)| *key == waiting)
-                    .map(|(_, name)| name.as_str())
+                    .find(|other| other.key == waiting)
+                    .map(|other| other.name.as_str())
                     .filter(|name| !name.is_empty())
                     .unwrap_or(super::UNNAMED);
                 Err(super::waiting_for(name))

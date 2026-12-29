@@ -1,7 +1,18 @@
 //! Texts compared the way people type them: without case nor accents.
 //! Shared by nabz (the place of a weather question, the words of the
 //! LibriVox catalogue it keeps) and nabweb-rs (the code of the warren, the
-//! search of an audio book), so that both sides fold a text the same way.
+//! search of an audio book), so that both sides fold a text the same way;
+//! and names joined in a sentence ([`and_list`]), as both tell a family.
+
+/// « A », « A and B », « A, B and C »: `and` between the last two names
+/// (« et » in French, the translation of the page).
+pub fn and_list(names: &[&str], and: &str) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} {and} {last}", first.join(", ")),
+    }
+}
 
 /// Lower case, without accents, the typographic apostrophe made straight:
 /// « Météo » and « meteo », « Après-demain » and « apres-demain » are the
@@ -42,6 +53,14 @@ pub fn search_words(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_joined() {
+        assert_eq!(and_list(&[], "et"), "");
+        assert_eq!(and_list(&["A"], "et"), "A");
+        assert_eq!(and_list(&["A", "B"], "and"), "A and B");
+        assert_eq!(and_list(&["A", "B", "C"], "et"), "A, B et C");
+    }
 
     #[test]
     fn folding() {

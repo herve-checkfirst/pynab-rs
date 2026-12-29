@@ -1,6 +1,7 @@
 //! The warren (« Garenne »: nabz, `src/warren`; its row in nabweb-rs): its
-//! bounds, the address of a Nostr relay, and what a rabbit offers another
-//! one to put on a tag ([`Offer`], 1.16), read alike by both (one
+//! bounds, the address of a Nostr relay, what a rabbit offers another one
+//! to put on a tag ([`Offer`], 1.16), and the words of the marriage (1.17:
+//! the roles, the family names, the anniversaries), read alike by both (one
 //! function, one result).
 
 use std::fmt;
@@ -107,6 +108,371 @@ impl fmt::Display for RelayUrl {
         }
         Ok(())
     }
+}
+
+/// The most crushes of a rabbit (table `nabwarrend_crush`), each one a
+/// rabbit of another family.
+pub const MAX_CRUSHES: usize = 3;
+/// The most kits that left the burrow followed by their parents (their
+/// records read, for the grandchildren).
+pub const MAX_FOLLOWED: usize = 6;
+/// The most kits a rabbit attests in its record (field `kits`): the family
+/// of [`MAX_MEMBERS`] holds a couple and six kits, or a single parent and
+/// seven.
+pub const MAX_KITS: usize = MAX_MEMBERS - 1;
+/// The most children kept in the lineage of a rabbit (field `children`
+/// of a record, rows `child` of `nabwarrend_kin`): the latest.
+pub const MAX_CHILDREN: usize = 12;
+/// The most grandchildren kept for each kit that left (rows
+/// `grandchild`).
+pub const MAX_GRANDCHILDREN: usize = 6;
+/// The most rows of the lineage (table `nabwarrend_kin`).
+pub const MAX_KIN: usize = 32;
+/// The most records kept (table `nabwarrend_record`): the family, this
+/// rabbit included, and the kits followed.
+pub const MAX_RECORDS: usize = 16;
+/// The longest clear content of a record (column
+/// `nabwarrend_record.payload`).
+pub const MAX_RECORD: usize = 4000;
+/// A rabbit signs its record again this often: the proof that it is
+/// alive.
+pub const RECORD_EVERY_DAYS: u64 = 7;
+/// A member whose record was not signed again for this long « gives no
+/// news » : « Ne plus l'attendre » (« Stop waiting ») is offered.
+pub const SILENT_DAYS: u64 = 90;
+/// A crush without a meeting for this long passes, quietly…
+pub const CRUSH_PASSES_DAYS: u64 = 30;
+/// … and « A crush has passed » shows this long, then the row goes.
+pub const CRUSH_PASSED_SHOWN_DAYS: u64 = 7;
+/// One meeting of a crush is played this often at most.
+pub const MEADOW_EVERY_HOURS: u64 = 20;
+/// A day, in seconds (the days above).
+pub const DAY_SECS: u64 = 24 * 3600;
+
+/// The query of « married in the warren », as a literal for [`concat!`].
+macro_rules! warren_wedding {
+    () => {
+        "SELECT m.name, c.wed_at FROM nabwarrend_config c \
+         JOIN nabwarrend_member m ON m.present AND m.role = 'spouse' \
+         WHERE c.id = 1 AND c.wed_at IS NOT NULL LIMIT 1"
+    };
+}
+/// The query of the wedding on Mastodon whose anniversary is celebrated.
+macro_rules! mastodon_wedding {
+    () => {
+        "SELECT split_part(m.spouse_handle, '@', 1), c.mastodon_wed_at \
+         FROM nabmastodond_config m JOIN nabwarrend_config c ON c.id = 1 \
+         WHERE m.id = 1 AND m.spouse_pairing_state = 'married' \
+         AND c.mastodon_wed_at IS NOT NULL"
+    };
+}
+
+/// For SQL, the one rule of « married in the warren »: the name of the
+/// spouse of this rabbit and the wedding (`wed_at`, ms), one row or none.
+/// nabz writes `wed_at` for a couple only (both records agreeing) and the
+/// role of the spouse; nabz and nabweb-rs read them with this query only.
+pub const SQL_WARREN_WEDDING: &str = warren_wedding!();
+/// For SQL, the one rule of « married on Mastodon » (a condition): married,
+/// or being married (a proposal sent or received). The place of the spouse
+/// is taken: no marriage nor kit in the warren then.
+pub const SQL_ON_MASTODON: &str = "EXISTS (SELECT 1 FROM nabmastodond_config WHERE id = 1 \
+     AND spouse_pairing_state IN ('married', 'proposed', 'waiting_approval'))";
+/// For SQL, the wedding whose anniversary is celebrated, one row or none:
+/// the name of this rabbit (its name in the warren, or else for the
+/// message server), the name of its spouse, the date (ms), and whether it
+/// is on Mastodon. One spouse only: the warren first. On Mastodon, the
+/// spouse is named by its handle before the `@`, and only a wedding made
+/// since 1.17 has a date (`nabwarrend_config.mastodon_wed_at`; pynab kept
+/// none).
+pub const SQL_WEDDING: &str = concat!(
+    "SELECT COALESCE(NULLIF((SELECT name FROM nabwarrend_config WHERE id = 1), ''), \
+     (SELECT rabbit_name FROM nabmessagesd_config WHERE id = 1), ''), \
+     w.spouse, w.at, w.rank = 2 FROM (SELECT 1 AS rank, * FROM (",
+    warren_wedding!(),
+    ") AS g (spouse, at) UNION ALL SELECT 2, * FROM (",
+    mastodon_wedding!(),
+    ") AS t (spouse, at)) AS w ORDER BY w.rank LIMIT 1"
+);
+
+/// What the code given by the row makes (column `pairing_intent`), chosen
+/// by its button.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Intent {
+    /// « Demander en mariage »: a new couple (or, in a simple family, a
+    /// new member, as in 1.16).
+    #[default]
+    Marry,
+    /// « Accueillir un lapereau »: a birth into the family.
+    Kit,
+    /// « Donner un code de béguin ».
+    Crush,
+}
+
+impl Intent {
+    /// Every intent.
+    pub const ALL: [Intent; 3] = [Intent::Marry, Intent::Kit, Intent::Crush];
+
+    /// Its name in the database and in the forms.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Intent::Marry => "marry",
+            Intent::Kit => "kit",
+            Intent::Crush => "crush",
+        }
+    }
+
+    /// The intent of this name; None for any other.
+    pub fn from_name(name: &str) -> Option<Intent> {
+        Self::ALL.into_iter().find(|intent| intent.as_str() == name)
+    }
+}
+
+/// The role of a member seen from this rabbit (column
+/// `nabwarrend_member.role`), written by nabz from the records.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum FamilyRole {
+    /// Of the family, nothing more: a simple family (« une famille
+    /// d'avant » on the page: before 1.17, or with a rabbit of 1.16), or a
+    /// claim that no record confirms.
+    #[default]
+    Member,
+    /// This rabbit.
+    Me,
+    /// Its spouse.
+    Spouse,
+    /// One of its parents.
+    Parent,
+    /// One of its kits.
+    Kit,
+}
+
+impl FamilyRole {
+    /// Every role.
+    pub const ALL: [FamilyRole; 5] = [
+        FamilyRole::Member,
+        FamilyRole::Me,
+        FamilyRole::Spouse,
+        FamilyRole::Parent,
+        FamilyRole::Kit,
+    ];
+
+    /// Its name in the database (empty for [`FamilyRole::Member`]).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FamilyRole::Member => "",
+            FamilyRole::Me => "me",
+            FamilyRole::Spouse => "spouse",
+            FamilyRole::Parent => "parent",
+            FamilyRole::Kit => "kit",
+        }
+    }
+
+    /// The role of this name; None for any other.
+    pub fn from_name(name: &str) -> Option<FamilyRole> {
+        Self::ALL.into_iter().find(|role| role.as_str() == name)
+    }
+}
+
+/// How a rabbit of the lineage is related to this one (column
+/// `nabwarrend_kin.relation`). A child is a kit of this rabbit, in the
+/// burrow or not; a grandchild, a kit of a kit that left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Relation {
+    Grandparent,
+    Parent,
+    Child,
+    Grandchild,
+}
+
+impl Relation {
+    /// Every relation.
+    pub const ALL: [Relation; 4] = [
+        Relation::Grandparent,
+        Relation::Parent,
+        Relation::Child,
+        Relation::Grandchild,
+    ];
+
+    /// Its name in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Relation::Grandparent => "grandparent",
+            Relation::Parent => "parent",
+            Relation::Child => "child",
+            Relation::Grandchild => "grandchild",
+        }
+    }
+
+    /// The relation of this name; None for any other.
+    pub fn from_name(name: &str) -> Option<Relation> {
+        Self::ALL
+            .into_iter()
+            .find(|relation| relation.as_str() == name)
+    }
+}
+
+/// The family names drawn at a wedding, in French (in the language of the
+/// rabbit that gave the code); a free text afterwards, with the rules of a
+/// name of a rabbit (`settings::valid_name`).
+pub const FAMILY_NAMES: [&str; 24] = [
+    "des Carottes",
+    "du Trèfle",
+    "de la Lune",
+    "des Pissenlits",
+    "de la Luzerne",
+    "des Noisettes",
+    "du Vieux Chêne",
+    "des Coquelicots",
+    "de la Rosée",
+    "du Pré Fleuri",
+    "des Myrtilles",
+    "du Clair de Lune",
+    "des Radis",
+    "des Mûres",
+    "du Vieux Moulin",
+    "des Fougères",
+    "du Thym",
+    "des Fraises des Bois",
+    "de l'Aubépine",
+    "du Ruisseau",
+    "des Lilas",
+    "des Saules",
+    "de la Colline",
+    "des Champs",
+];
+/// The same, for a rabbit in another language (English, as the pages of
+/// nabweb-rs).
+pub const FAMILY_NAMES_EN: [&str; 24] = [
+    "of the Carrots",
+    "of the Clover",
+    "of the Moon",
+    "of the Dandelions",
+    "of the Alfalfa",
+    "of the Hazelnuts",
+    "of the Old Oak",
+    "of the Poppies",
+    "of the Dew",
+    "of the Meadow",
+    "of the Blueberries",
+    "of the Moonlight",
+    "of the Radishes",
+    "of the Blackberries",
+    "of the Old Mill",
+    "of the Ferns",
+    "of the Thyme",
+    "of the Wild Strawberries",
+    "of the Hawthorn",
+    "of the Brook",
+    "of the Lilacs",
+    "of the Willows",
+    "of the Hill",
+    "of the Fields",
+];
+
+/// The family names to draw from, French (`nabvoices::is_french` of the
+/// locale) or not.
+pub fn family_names(french: bool) -> &'static [&'static str; 24] {
+    if french {
+        &FAMILY_NAMES
+    } else {
+        &FAMILY_NAMES_EN
+    }
+}
+
+/// The anniversaries that have a name: years of marriage, French, English.
+pub const WEDDINGS: [(u32, &str, &str); 17] = [
+    (1, "trèfle", "clover"),
+    (2, "luzerne", "alfalfa"),
+    (3, "carotte", "carrot"),
+    (4, "pissenlit", "dandelion"),
+    (5, "radis", "radish"),
+    (6, "laitue", "lettuce"),
+    (7, "fraise des bois", "wild strawberry"),
+    (8, "noisette", "hazelnut"),
+    (9, "chou", "cabbage"),
+    (10, "lune", "moon"),
+    (12, "coquelicot", "poppy"),
+    (15, "rosée", "dew"),
+    (20, "vieux chêne", "old oak"),
+    (25, "carotte d'argent", "silver carrot"),
+    (30, "pré fleuri", "flowering meadow"),
+    (40, "clair de lune", "moonlight"),
+    (50, "carotte d'or", "golden carrot"),
+];
+
+/// The name of the anniversary of `years` of marriage, if it has one
+/// ([`WEDDINGS`]: « luzerne » / « alfalfa »).
+pub fn wedding_name(years: u32, french: bool) -> Option<&'static str> {
+    let (_, fr, en) = WEDDINGS.iter().find(|(year, _, _)| *year == years)?;
+    Some(if french { fr } else { en })
+}
+
+/// The anniversary of `years` of marriage: « noces de luzerne » /
+/// « alfalfa anniversary », or, for a year without a name, « 11 ans de
+/// mariage » / « 11 years of marriage »; None the year of the wedding.
+pub fn wedding(years: u32, french: bool) -> Option<String> {
+    if years == 0 {
+        return None;
+    }
+    Some(match (wedding_name(years, french), french) {
+        (Some(name), true) => format!("noces de {name}"),
+        (Some(name), false) => format!("{name} anniversary"),
+        (None, true) => format!("{years} ans de mariage"),
+        (None, false) => format!("{years} years of marriage"),
+    })
+}
+
+/// A rabbit in a sentence: its name, or « un lapin » / « a rabbit ».
+pub fn named(name: &str, french: bool) -> &str {
+    match (name.trim().is_empty(), french) {
+        (false, _) => name,
+        (true, true) => "un lapin",
+        (true, false) => "a rabbit",
+    }
+}
+
+/// The couple in a sentence: « Pompon et Caramel » / « Pompon and
+/// Caramel » ([`named`]).
+pub fn couple(me: &str, spouse: &str, french: bool) -> String {
+    let and = if french { "et" } else { "and" };
+    format!("{} {and} {}", named(me, french), named(spouse, french))
+}
+
+/// The wish said at the anniversary of `years` of marriage of `me` and
+/// `spouse`: « Noces de luzerne ! Pompon et Caramel sont mariés depuis
+/// 2 ans. » (a year without a name: « Joyeux anniversaire de mariage ! »,
+/// « Happy wedding anniversary! »); None the year of the wedding.
+pub fn anniversary_wish(years: u32, me: &str, spouse: &str, french: bool) -> Option<String> {
+    if years == 0 {
+        return None;
+    }
+    let couple = couple(me, spouse, french);
+    Some(match (wedding_name(years, french), french, years) {
+        (Some(name), true, 1) => format!("Noces de {name} ! {couple} sont mariés depuis un an."),
+        (Some(name), true, _) => {
+            format!("Noces de {name} ! {couple} sont mariés depuis {years} ans.")
+        }
+        (None, true, _) => {
+            format!("Joyeux anniversaire de mariage ! {couple} sont mariés depuis {years} ans.")
+        }
+        (name, false, years) => {
+            let title = name.map_or("Happy wedding anniversary".to_owned(), |name| {
+                let mut letters = name.chars();
+                let first = letters.next().map(|c| c.to_ascii_uppercase());
+                format!(
+                    "{}{} anniversary",
+                    first.unwrap_or_default(),
+                    letters.as_str()
+                )
+            });
+            let span = if years == 1 {
+                "one year".to_owned()
+            } else {
+                format!("{years} years")
+            };
+            format!("{title}! {couple} have been married for {span}.")
+        }
+    })
 }
 
 /// The most offers waiting on a rabbit (table `nabwarrend_offer`), all
@@ -228,6 +594,75 @@ pub fn has_credentials(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_of_the_marriage() {
+        for intent in Intent::ALL {
+            assert_eq!(Intent::from_name(intent.as_str()), Some(intent));
+        }
+        for role in FamilyRole::ALL {
+            assert_eq!(FamilyRole::from_name(role.as_str()), Some(role));
+        }
+        for relation in Relation::ALL {
+            assert_eq!(Relation::from_name(relation.as_str()), Some(relation));
+        }
+        assert_eq!(Intent::from_name("Marry"), None);
+        assert_eq!(FamilyRole::from_name(""), Some(FamilyRole::Member));
+        assert_eq!(Relation::from_name(""), None);
+    }
+
+    #[test]
+    fn family_names_are_names() {
+        for french in [true, false] {
+            let names = family_names(french);
+            for name in names {
+                assert!(crate::settings::valid_name(name), "{name}");
+            }
+            let mut sorted = names.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), names.len(), "no name twice");
+        }
+    }
+
+    #[test]
+    fn wishes_of_the_anniversaries() {
+        let wish = |years, me, spouse, french| anniversary_wish(years, me, spouse, french);
+        assert_eq!(wish(0, "Pompon", "Caramel", true), None);
+        assert_eq!(
+            wish(1, "Pompon", "Caramel", true).as_deref(),
+            Some("Noces de trèfle ! Pompon et Caramel sont mariés depuis un an.")
+        );
+        assert_eq!(
+            wish(2, "Pompon", "Caramel", true).as_deref(),
+            Some("Noces de luzerne ! Pompon et Caramel sont mariés depuis 2 ans.")
+        );
+        assert_eq!(
+            wish(11, "Pompon", "", true).as_deref(),
+            Some("Joyeux anniversaire de mariage ! Pompon et un lapin sont mariés depuis 11 ans.")
+        );
+        assert_eq!(
+            wish(1, "Pompon", "Caramel", false).as_deref(),
+            Some("Clover anniversary! Pompon and Caramel have been married for one year.")
+        );
+        assert_eq!(
+            wish(11, " ", "Caramel", false).as_deref(),
+            Some("Happy wedding anniversary! a rabbit and Caramel have been married for 11 years.")
+        );
+        assert_eq!(wedding_name(25, true), Some("carotte d'argent"));
+        assert_eq!(wedding_name(11, false), None);
+    }
+
+    #[test]
+    fn anniversaries() {
+        assert_eq!(wedding(0, true), None);
+        assert_eq!(wedding(2, true).as_deref(), Some("noces de luzerne"));
+        assert_eq!(wedding(2, false).as_deref(), Some("alfalfa anniversary"));
+        assert_eq!(wedding(11, true).as_deref(), Some("11 ans de mariage"));
+        assert_eq!(wedding(11, false).as_deref(), Some("11 years of marriage"));
+        assert_eq!(wedding(50, true).as_deref(), Some("noces de carotte d'or"));
+        assert!(WEDDINGS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
 
     fn little_dance() -> nabchor::Choreography {
         nabchor::Choreography {

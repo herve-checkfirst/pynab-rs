@@ -16,6 +16,24 @@ use crate::nabd::{Event, Nabd};
 /// Celsius).
 pub use nabclient::climate::FAHRENHEIT;
 
+/// (latitude, longitude) of a city of the Weather row
+/// (`nabweatherd_config.location`, as Météo-France gives it).
+pub fn coordinates(location: &Value) -> Option<(f64, f64)> {
+    Some((location["lat"].as_f64()?, location["lon"].as_f64()?))
+}
+
+/// (latitude, longitude) of the city of the Weather row; None without one
+/// (also the meadow time of the warren, `crate::sun`).
+pub async fn place(db: &Client) -> Result<Option<(f64, f64)>> {
+    let location: Option<Value> = db
+        .query_opt("SELECT location FROM nabweatherd_config WHERE id = 1", &[])
+        .await?
+        .map(|row| row.try_get(0))
+        .transpose()?
+        .flatten();
+    Ok(location.as_ref().and_then(coordinates))
+}
+
 /// LED animations of nabweatherd, unchanged.
 const SUNNY: &str = r#"{"tempo":25,"colors":[{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"ffff00","center":"ffff00","right":"ffff00"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"},{"left":"000000","center":"000000","right":"000000"}]}"#;
 const CLOUDY: &str = r#"{"tempo":125,"colors":[{"left":"000000","center":"ffff00","right":"000000"},{"left":"0000ff","center":"000000","right":"0000ff"}]}"#;
@@ -453,9 +471,7 @@ impl Info for Weather {
             row.try_get(0)?,
             row.try_get(1)?,
             Settings {
-                place: location.and_then(|location| {
-                    Some((location["lat"].as_f64()?, location["lon"].as_f64()?))
-                }),
+                place: location.as_ref().and_then(coordinates),
                 unit: row.try_get(3)?,
                 animation_type: row.try_get::<_, Option<String>>(4)?.unwrap_or_default(),
                 frequency: row.try_get(5)?,

@@ -1,5 +1,7 @@
 {#- The card of the birthdays (pages/birthdays.rs): the list, the form that adds or edits one
-    (filled by its Edit button), the singing times, and the song now. #}
+    (filled by its Edit button), the singing times, and the song now. Since 1.17, the wedding of
+    the rabbit (Warren or Mastodon) in the list too, celebrated the same way: shown only, with its
+    wish and where it changes (its date in the Warren row). #}
 <details class="service" id="nabbirthdayd" data-card="/nabbirthdayd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -21,9 +23,12 @@
           <span class="note"><em>{{ b.wish_text }}</em>
             {% if b.voice == "ready" %} · {{ lang.t("Wish ready") }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else %} · {{ lang.t("no message server") }}{% endif %}
           </span>
+          {% if let Some(changed) = b.wedding %}<span class="note">{{ changed }}</span>{% endif %}
         </span>
+        {% if b.wedding.is_none() %}
         <button type="button" class="btn small" data-fill="{{ b.fill }}">{{ lang.t("Edit") }}</button>
         <button type="button" class="btn small danger" data-action="delete" data-id="{{ b.id }}" data-confirm="{{ lang.t("Delete this birthday?") }}">{{ lang.t("Delete") }}</button>
+        {% endif %}
       </li>
       {% else %}
       <li class="empty">{{ lang.t("No birthday yet.") }}</li>

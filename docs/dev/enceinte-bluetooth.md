@@ -131,7 +131,7 @@ nabz (service Enceinte) ──message──► nabd-rs : fils lecteur → graves
   `sap`, `midi`, `battery`, `deviceinfo`, `hostname` (le nom vient de la configuration),
   `autopair`, et ceux du Bluetooth LE Audio. Restent `a2dp`, `avrcp`, `policy`.
 - Durcissement des unités (`ProtectSystem=strict`, `CapabilityBoundingSet=CAP_NET_ADMIN
-  CAP_NET_BIND_SERVICE`, `MemoryMax=`…) à reprendre de celles de Debian et de `nabz-bt.service`
+  CAP_NET_BIND_SERVICE`…) à reprendre de celles de Debian et de `nabz-bt.service`
   (systemd 257 sous Trixie), essayé sur le lapin (BlueALSA doit posséder `org.bluealsa`, réservé à
   root par sa politique D-Bus).
 

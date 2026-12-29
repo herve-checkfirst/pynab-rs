@@ -12,6 +12,33 @@ included; "(?)" marks what pynab left undecided.
 
 [Back to contents](README.md)
 
+## With the Warren (1.17)
+
+The protocol does not change by a character; since 1.17, it fits with the [Warren](garenne.md),
+as a rabbit has one spouse only:
+
+- **Married on Mastodon** ("Married", or a proposal on: "Proposed", "Waiting approval"), the
+  rabbit neither proposes nor accepts a marriage in the Warren: the Warren row says "Already
+  married on Mastodon (with …): a rabbit has one spouse only. To marry in the Warren, divorce
+  first in the Mastodon row." (or, for a proposal under way, "A marriage is under way on
+  Mastodon…"), and a marriage code accepted on it is refused ("This rabbit is already married").
+  It welcomes no kit (a Mastodon couple has no burrow in the Warren), but it can stay the kit of
+  its parents of the Warren, and have crushes.
+- **Married in the Warren** (a spouse), or with a code of the Warren under way (a marriage code
+  given, or a code typed), the Mastodon row offers no proposal any more: "Already married in the
+  Warren (with …): a rabbit has one spouse only. To marry on Mastodon, divorce first in the Warren
+  row." The page also refuses a proposal sent from another tab, or the acceptance of a proposal
+  received. A proposal received through Mastodon gets **no answer**: silence is a refusal. It
+  stays "Proposed" on the other rabbit, which can cancel it; an automatic Rejection would make the
+  Mastodon account post one message per proposal, from anyone. The state of this rabbit on the
+  Mastodon side does not change. A proposal this rabbit had sent before its marriage in the
+  Warren, and accepted afterwards, gets a `Divorce`: the proposal is taken back and the rabbit is
+  "Free" again on the Mastodon side (never two spouses).
+- **The anniversaries** of a Mastodon couple are celebrated as those of the Warren, by the
+  [Birthdays](anniversaires.md) row, on the wedding date kept since 1.17
+  (`nabwarrend_config.mastodon_wed_at`, written when the marriage is made). A Mastodon marriage
+  from before 1.17 has no sure date (pynab did not keep it): no anniversaries.
+
 ## States
 
 Free

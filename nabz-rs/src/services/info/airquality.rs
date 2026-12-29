@@ -146,8 +146,7 @@ impl Info for AirQuality {
             ));
         };
         let location: Option<Value> = row.try_get(4)?;
-        let place = location
-            .and_then(|location| Some((location["lat"].as_f64()?, location["lon"].as_f64()?)));
+        let place = location.as_ref().and_then(super::weather::coordinates);
         Ok((
             row.try_get(0)?,
             row.try_get(1)?,

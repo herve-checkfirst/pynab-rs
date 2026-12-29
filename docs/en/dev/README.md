@@ -16,6 +16,7 @@ rabbit owners is in [docs/en/](../README.md). To propose a change, start with
 | [The test battery](batterie.md) | The full test battery (except the full image build, the switchovers and the Warren: see the page), before a pull request or a release (`nabz-rs/batterie.sh`). |
 | [Building and testing the image](image.md) | The SD card image, its pitfalls, and what ARMv7 will take. |
 | [Publishing a release](publier.md) | For maintainers: number, notes, package, upgrade, signature. |
+| [Boot time](demarrage.md) | Measuring the rabbit's startup, and what made it shorter, version by version, with the measured gains. |
 | [Deploying by hand](deployer-a-la-main.md) | Installing nabz piece by piece on a rabbit, setting up PostgreSQL. |
 | [Audiobooks from LibriVox](livres-audio.md) | Design note (1.13): finding a book, listening with a tag, resuming where it was closed. |
 | [The Bluetooth speaker](enceinte-bluetooth.md) | Design (not shipped yet): the rabbit as a phone's speaker, the options, Welcome home, security, the decisions; and [its trial on a real rabbit](essai-enceinte-bluetooth.md). |

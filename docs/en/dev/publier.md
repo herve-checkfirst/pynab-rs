@@ -160,6 +160,11 @@ power cut (`docker kill`) and a boot (`docker start`): resume done, no "ordering
 journal, no job left, system "running", NabBlockly started from `/opt/pynab`; then an installation
 followed by the 0.1.3 rollback: NabBlockly started afterwards, in `/opt/pynab`. `UNIT` tries another
 resume unit: `essais/nabz-upgrade-reprise-0.1.3.service` (the 0.1.3 one) makes it fail.
+Then, in a Debian 13 Trixie container with the real PostgreSQL 17 (no network), a rabbit upgraded by
+the package: PostgreSQL started by the generator (`Type=notify`, recovery after a power cut during
+writes, `pg_ctlcluster`, reload, recreated cluster, second cluster, generator removed then put
+back), nabd-rs started before the database then its settings read 10 s after it at most, nabz
+without a network with no service failing, nabzctl without `/usr/bin/psql`.
 
 ### `install.sh`
 

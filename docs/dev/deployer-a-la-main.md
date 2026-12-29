@@ -55,11 +55,13 @@ Les suivantes passent par la section Mise à jour de la page Système. Retour : 
 Les réglages par défaut de PostgreSQL visent un serveur (128 Mo de tampons, 100 connexions,
 réplication prête). [`paquet/postgresql-nabz.conf`](../../nabz-rs/paquet/postgresql-nabz.conf) les ramène à
 la taille du lapin : 16 Mo de tampons, 20 connexions, pas de réplication (`wal_level =
-minimal`), points de reprise toutes les 15 minutes et entretien automatique toutes les 10
+minimal`, et depuis la 1.17.0 `max_logical_replication_workers = 0` : un processus de moins),
+points de reprise toutes les 15 minutes et entretien automatique toutes les 10
 minutes, pour moins d'écritures sur la carte SD. La sûreté des données ne change pas (`fsync`
 et `synchronous_commit` gardent leurs valeurs). Chaque valeur est commentée dans le fichier.
 
-`install.sh` le pose sur un lapin neuf. Sur un lapin existant, en root :
+`install.sh` le pose sur un lapin neuf. Le paquet n'y touche pas : sur un lapin existant, ou
+pour prendre une nouvelle version du fichier (celle de la 1.17.0, par exemple), en root :
 
 ```sh
 D=$(ls -d /etc/postgresql/*/main/conf.d)
@@ -71,6 +73,14 @@ runuser -u postgres -- psql -At -c 'show shared_buffers' -c 'show wal_level'   #
 Mesuré sur un lapin (base de 9,5 Mo) : PostgreSQL passe de 25,4 à 18,1 Mo de mémoire réelle
 (PSS, la mémoire partagée comptée une fois), la mémoire partagée du système de 22 à 14 Mo.
 Retour : supprimer `"$D/nabz.conf"` et `systemctl restart postgresql`.
+
+Depuis la 1.17.0, PostgreSQL démarre sans `pg_ctlcluster` (environ 13 s de moins attendues sur
+un Pi Zero W) : le générateur
+[`paquet/nabz-postgresql-generator`](../../nabz-rs/paquet/nabz-postgresql-generator), posé par
+le paquet dans `/etc/systemd/system-generators`, surcharge l'unité de chaque cluster (voir
+[Le temps de démarrage](demarrage.md#1170)). Son journal est alors dans
+`journalctl -u postgresql@17-main`, plus dans `/var/log/postgresql`. Retour : supprimer le
+générateur, puis `systemctl daemon-reload` et `systemctl restart postgresql`.
 
 ## PostgreSQL : de « trust » à « peer » sur un lapin existant
 

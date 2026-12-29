@@ -19,6 +19,10 @@ const EVENT_EXPIRATION_MINUTES: i64 = 5;
 
 const PINK: Light = Light::Colour(0xff, 0x4f, 0xa3);
 const SOFT_PINK: Light = Light::Colour(0x80, 0x10, 0x40);
+const PALE_PINK: Light = Light::Colour(0x40, 0x10, 0x20);
+const PALE_LILAC: Light = Light::Colour(0x18, 0x0c, 0x20);
+/// The lullaby of a birth: a soft breath, among the sounds of the rabbit.
+const LULLABY: &str = "nabsurprised/respirations/Respiration10.mp3";
 
 fn lights(light: Light) -> Leds {
     Leds {
@@ -94,6 +98,54 @@ pub fn ceremony() -> Choreography {
     }
 }
 
+/// The ceremony of a birth (1.17): pale pink, both ears forward and back
+/// once, softly, then upright.
+pub fn lullaby() -> Choreography {
+    let step = |ears: u8, light| Step {
+        ticks: 10,
+        leds: lights(light),
+        ears: both(ears),
+    };
+    Choreography {
+        tempo_ms: 100,
+        steps: vec![step(3, PALE_PINK), step(0, PALE_PINK), step(0, Light::Off)],
+    }
+}
+
+/// The meeting of a crush (1.17): from the last ears `(left, right)`, the
+/// left ear one notch forward and back, twice, and a pale lilac glow at
+/// the nose; 2 s. Positioned from the last ears of the family: nabchor
+/// knows absolute positions only.
+pub fn frisson(left: u8, right: u8) -> Choreography {
+    let ear = |position| {
+        Some(Ear {
+            position,
+            backward: false,
+        })
+    };
+    let step = |position, nose| Step {
+        ticks: 5,
+        leds: Leds {
+            nose: Some(nose),
+            ..Leds::default()
+        },
+        ears: Ears {
+            left: ear(position),
+            right: ear(right),
+        },
+    };
+    let quiver = (left + 1).min(super::protocol::MAX_EAR);
+    Choreography {
+        tempo_ms: 100,
+        steps: vec![
+            step(quiver, PALE_LILAC),
+            step(left, PALE_LILAC),
+            step(quiver, PALE_LILAC),
+            step(left, Light::Off),
+        ],
+    }
+}
+
 fn command(item: Value, minutes: i64) -> Value {
     json!({
         "type": "command",
@@ -147,6 +199,18 @@ pub fn packets(effect: &Effect) -> Result<Vec<Value>, ChorError> {
             "body": [{"audio": ["nabmastodond/pairing_cancelled.mp3"]}],
             "expiration": expires_in(EVENT_EXPIRATION_MINUTES),
         })],
+        Effect::Lullaby => vec![command(
+            json!({
+                "audio": [LULLABY],
+                "choreography": lullaby().data_uri()?,
+            }),
+            EVENT_EXPIRATION_MINUTES,
+        )],
+        // Silent: discreet; within a minute or never, as a wink.
+        Effect::Frisson { left, right } => vec![command(
+            json!({"choreography": frisson(*left, *right).data_uri()?}),
+            EXPIRATION_MINUTES,
+        )],
     })
 }
 
@@ -162,6 +226,12 @@ mod tests {
         assert_eq!(thinking().duration_ms(), 3000);
         assert_eq!(wink().duration_ms(), 1200);
         assert_eq!(ceremony().duration_ms(), 3000);
+        lullaby().check()?;
+        assert_eq!(lullaby().duration_ms(), 3000);
+        for (left, right) in [(0, 0), (16, 16), (4, 10)] {
+            frisson(left, right).check()?;
+            assert_eq!(frisson(left, right).duration_ms(), 2000);
+        }
         Ok(())
     }
 
@@ -199,6 +269,12 @@ mod tests {
             "nabmastodond/proposal_accepted.mp3"
         );
         assert_eq!(packets(&Effect::Farewell)?[0]["type"], "message");
+        assert_eq!(
+            packets(&Effect::Lullaby)?[0]["sequence"][0]["audio"][0],
+            LULLABY
+        );
+        let frisson = packets(&Effect::Frisson { left: 4, right: 4 })?;
+        assert!(frisson[0]["sequence"][0].get("audio").is_none(), "silent");
         Ok(())
     }
 

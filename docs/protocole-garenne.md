@@ -13,6 +13,27 @@ l'adresse d'un relais et le nombre de lapins d'une famille sont dans
 
 [Retour au sommaire](README.md)
 
+## Les mots de la famille (1.17)
+
+Le même lapin se dit d'une façon à l'écran, d'une autre dans le code, d'une troisième sur le fil
+(les messages) : ce tableau les relie.
+
+| À l'écran | Dans le code | Sur le fil |
+|---|---|---|
+| libre, sans parents | `Status::Free` | `free` (`join`) |
+| libre, ancien lapereau parti du terrier | `Status::Grown` | `grown` (`join`) |
+| lapereau au terrier de ses parents | `Status::Nest` ; rôle `FamilyRole::Kit` vu des parents | `nest` (`knock`) |
+| en couple, ou parent seul (il a fondé son terrier) | `Status::Founder` ; rôle `FamilyRole::Spouse` vu du conjoint | `founder` (`knock`) |
+| marié sur Mastodon, ou une demande en cours | `Status::Mastodon`, `married_on_mastodon` | `mastodon` (`knock`) |
+| famille d'avant (la 1.17), sans rôles | « simple family » : `Situation::Simple`, `Status::Simple` ; rôle vide en base (`nabwarrend_member.role`) | `simple` (`knock`) ; `welcome` sans `tie` |
+| conjoint, lapereau (le lien que fait un code) | `Tie::Spouse`, `Tie::Kit` | `tie` : `spouse`, `kit` |
+| béguin | `crush` | `crush`, `meadow`, `adieu` |
+| Laisser passer ce béguin | `let_pass` (`let_pass_request`) | `adieu` |
+| Ne plus l'attendre | `forget` (`forget_request`) | — (rien n'est envoyé) |
+
+Une famille d'avant, c'est donc la même chose partout : « simple family » dans le code, rôle vide
+en base, `simple` sur le fil.
+
 ## Les clés
 
 Chaque lapin a sa clé Nostr (secp256k1), créée au premier démarrage du service dans
@@ -28,6 +49,7 @@ Tous sont des événements Nostr signés (NIP-01).
 | 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
 | 20934 | éphémère : **clin d'œil**, depuis la 1.15 **« je pense à toi »** et **chorégraphie**, depuis la 1.16 **partage d'un tag** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
+| 10935 | remplaçable : **livret de famille** (1.17) | un membre | `p` de chaque destinataire | enveloppe |
 | 1059 | message d'une personne (NIP-17), et réponse du lapin | une clé jetable (NIP-59) | `p` du destinataire | sceau chiffré |
 | 4 | message d'une personne (NIP-04, Damus), et réponse du lapin | l'auteur | `p` du destinataire | texte chiffré (NIP-04) |
 | 10050 | relais des messages d'une personne, lu | la personne | `relay` de chaque relais | vide |
@@ -160,6 +182,124 @@ dix minutes, et le code ne sert plus ensuite. Le mariage n'a pas de confirmation
 chaque lapin montre une **empreinte** de trois mots de chaque clé (SHA-256 de la clé, 33 bits), à
 comparer sur les deux lapins.
 
+## Le mariage depuis la 1.17
+
+Les mêmes rendez-vous (sel `nabz-garenne-v1`, clé E, kind 20935, `"v":1`) servent au mariage, à la
+naissance et au béguin : le lapin A choisit ce que fait son code (`pairing_intent` : `marry`,
+`kit`, `crush`), le lapin B l'accepte dans le même champ. Les messages de la 1.16 gagnent des
+champs facultatifs, qu'un lapin 1.16 ignore ; trois messages s'ajoutent, qu'il ignore aussi :
+
+| Message | Qui | Champs |
+|---|---|---|
+| `join` | un lapin **libre** qui accepte | `key`, `name`, + `status` (`free`, ou `grown` : un ancien lapereau, il a des parents), `crushes_full` ; absents : un lapin 1.16, forcément libre |
+| `knock` | un lapin **qui n'est pas libre** (au terrier, en couple ou parent seul, marié sur Mastodon, en famille d'avant) | `key`, `name`, `status` (`nest`, `founder`, `mastodon`, `simple`), `crushes_full` |
+| `welcome` | A, pour un mariage ou une naissance | `to`, `from`, `members`, + `tie` (`spouse` ou `kit`), `family` (le nom), `parents` (les deux clés, naissance), `grandparents` (des noms) ; sans `tie` : A est en 1.16 (famille d'avant) |
+| `crush` | A, pour un béguin | `to`, `from`, `name`, `family` (son nom de famille, ou vide) |
+| `no` | A, refus | `to`, `why` : `adoption`, `married`, `busy`, `kin`, `crushes`, `old` |
+| `full` | A, famille complète | `to` (inchangé) |
+
+`crushes_full` est un booléen, écrit seulement quand il est vrai (le lapin a déjà trois béguins) :
+le nombre de béguins n'est jamais envoyé, pas même à un futur conjoint.
+
+Pourquoi `knock` : un lapin qui n'est pas libre ne doit pas se faire accueillir par un lapin 1.16,
+qui répondrait `welcome` et le garderait en fantôme ; un lapin 1.16 ignore `knock`, le code expire
+sans dégât (la ligne de B demande, après une minute, si l'autre lapin est en 1.17 ou plus).
+
+Ce que répond A, selon B et le code :
+
+| B | `marry` | `kit` | `crush` |
+|---|---|---|---|
+| 1.16 (`join` sans `status`) | `welcome spouse` (B voit une famille d'avant) | `welcome kit` | `no old` (ignoré par B ; A ne note rien) |
+| libre, sans parents (`free`) | `welcome spouse` | `welcome kit` | `crush` |
+| libre, ancien lapereau (`grown`) | `welcome spouse` | `no adoption` | `crush` |
+| au terrier (`nest`) | `welcome spouse` (B quitte son terrier) | `no adoption` | `crush` |
+| en couple ou parent seul, marié sur Mastodon (`founder`, `mastodon`) | `no married` | `no married` | `crush` |
+| en famille d'avant (`simple`) | `no busy` | `no busy` | `crush` |
+| déjà de la famille de A | `no kin` | `no kin` | `no kin` |
+| trois béguins, chez A ou chez B | — (sans objet) | — (sans objet) | `no crushes` |
+| famille de A complète | `full` | `full` | — (sans objet : un béguin n'entre pas dans la famille) |
+
+Les cas qui viennent de A lui-même, quel que soit B : un code `marry` d'un lapin en couple ou marié
+sur Mastodon reçoit `no married` ; un code `marry` d'un lapin d'une famille d'avant fait entrer un
+lapin libre comme avant (`welcome` sans `tie`), `no busy` sinon ; un lapereau au terrier qui donne
+un code `marry` part fonder un nouveau couple, et sa famille complète ne compte pas (jamais
+`full`). Un code `kit` d'un lapin qui n'est ni en couple ni parent seul reçoit `no busy`.
+
+A note le lien en envoyant sa réponse ; B vérifie de son côté (`to` est sa clé, A n'est pas de sa
+famille) avant de l'appliquer. Une valeur inconnue de `status`, `tie` ou `why` vaut « rien »
+(famille d'avant, refus générique) : une version suivante peut en ajouter. Un lapereau qui se
+marie quitte d'abord le terrier de ses parents (un état de départ publié), puis forme le nouveau
+couple.
+
+## Le livret de famille (1.17)
+
+Un événement **remplaçable de kind 10935**, signé par son auteur, dans la même enveloppe que l'état
+(tags `p` des destinataires : les autres membres présents, plus ses parents s'il a quitté leur
+terrier, neuf au plus). Un lapin 1.16 ne s'y abonne pas : il ne le voit jamais. L'état (10934)
+reste celui de la 1.4.0, octet pour octet : rien des rôles, du nom ni des béguins n'y entre.
+
+```json
+{"v":1,
+ "family":  {"spouse":"<hex>", "wed_at":1800000000000,
+             "name":{"text":"des Carottes","at":1800000000000},
+             "kits":["<hex>"], "parents":["<hex>","<hex>"]},
+ "lineage": {"born":{"parents":["Biscotte","Flocon"],"family":"des Carottes",
+                     "grandparents":["Noisette","Réglisse"]},
+             "left_at":1800000000000,
+             "spouse":"Caramel", "family":"du Trèfle",
+             "children":[{"name":"Grain","at":1800000000000}]}}
+```
+
+- 4000 octets au plus en clair ; les champs vides ne sont pas écrits ; un champ inconnu est
+  ignoré, `v` reste 1 pour toujours (on n'ajoute que des champs facultatifs).
+- `family` n'est chiffrée que pour la famille ; les parents hors du terrier reçoivent le même
+  événement, mais leur chiffré ne contient que `{"v":1,"lineage":{…}}` : des noms, aucune clé
+  (`protocol::seal_for` chiffre un texte par destinataire ; `seal` l'appelle avec un texte unique).
+- **Les rôles** se calculent des livrets, de la même façon sur chaque lapin : deux lapins sont
+  **conjoints** si leurs livrets se nomment l'un l'autre (`spouse`), ou si l'un nomme l'autre et
+  que l'autre n'a pas de livret (un lapin 1.16) ; un lapin est **lapereau** si son livret nomme
+  ses parents et que le livret d'un de ses parents le nomme dans `kits` (le parent atteste ; une
+  prétention seule ne vaut rien) ; sinon, il est « de la famille ». Six lapereaux attestés au
+  plus avec un couple, sept pour un parent seul.
+- `name` : le nom de famille, « le dernier qui écrit gagne » entre les conjoints (`at` de Lamport,
+  à égalité le plus grand texte) ; les lapereaux le lisent dans le livret de leurs parents. Un nom
+  refusé (règles d'un nom de lapin) devient vide.
+- `left_at` : quand l'auteur a quitté le terrier de ses parents. Un membre qui reçoit d'un lapin
+  de sa famille un livret signé dont le `left_at` suit son entrée connue applique son départ,
+  comme s'il venait de son état (c'est sa propre parole, signée) : un lapin 1.17 hors ligne au
+  moment du départ ne garde pas de fantôme ; un lapin 1.16 en garde un, comme avant. Un `left_at`
+  à plus de 30 s dans le futur, ou avant l'entrée connue, est ignoré.
+- La lignée : deux générations au-dessus (grands-parents copiés du livret des parents à la
+  naissance, figés), deux au-dessous (12 enfants gardés, 6 lapereaux partis suivis, 6
+  petits-lapereaux chacun). Les beaux-parents ne sont ni montrés ni suivis.
+- Le livret est re-signé chaque semaine (`created_at` croissant, gardé comme celui de l'état) :
+  la preuve de vie. Un membre dont le livret n'a pas été re-signé depuis 90 jours « ne donne plus
+  de nouvelles » ; « Ne plus l'attendre » le retire de la famille de ce lapin seulement (personne
+  n'exclut personne chez les autres) ; s'il écrit de nouveau, il revient.
+
+## Les béguins (1.17)
+
+Un béguin naît d'un code accepté (`crush`), entre deux lapins 1.17 qui ne sont pas de la même
+famille, trois béguins au plus chacun. Il ne vit ni dans les membres, ni dans l'état, ni dans le
+livret : l'interface et les messages de la famille ne montrent jamais les béguins. Un curieux qui
+lit les relais peut pourtant voir qu'un lapin écrit chaque soir à une clé hors de la famille (les
+tags `p` sont en clair). Deux signaux s'ajoutent au kind 20934, dans une enveloppe à un
+seul destinataire, le béguin :
+
+- le rendez-vous du soir : `{"v":1,"type":"meadow"}`, envoyé une fois par soir à l'heure du pré
+  (le coucher du soleil de la ville de la ligne Météo, entre 17 h et 21 h 30 ; 19 h sans ville) ;
+  l'heure du pré est décalée au hasard (jusqu'à une demi-heure), pour ne pas dire la ville ; un
+  seul joué par 20 heures et par béguin, les autres refusés (débit) ;
+- l'adieu : `{"v":1,"type":"adieu"}`, quand le lapin laisse passer le béguin.
+
+Un béguin sans rendez-vous pendant 30 jours passe sans bruit ; un béguin qui entre dans la famille
+(mariage, naissance) s'efface. D'un béguin, le lapin n'accepte que `meadow` et `adieu` ; d'un
+membre, tous les autres types, mais pas ces deux-là.
+
+Les messages de la 1.17 (`join`/`knock`/`welcome`/`crush`/`no`, le livret, `meadow`, `adieu`) ont
+leurs vecteurs de test, `nabz-rs/src/warren/vecteurs-1.17.0.json`, à côté de ceux de la 1.4.0 :
+une version suivante doit les relire tels quels.
+
 ## Le départ
 
 Le lapin qui quitte la famille publie pour les autres un dernier état où il est marqué
@@ -180,7 +320,8 @@ Un événement est pris s'il passe, dans l'ordre (les contrôles bon marché d'a
 
 1. le kind et la taille, dès l'arrivée du relais (sinon il n'entre pas dans la file) ;
 2. l'auteur annoncé : un membre présent pour un état ou un clin d'œil, la clé du code pour un
-   appairage ; un inconnu ne coûte aucune vérification de signature ;
+   appairage ; depuis la 1.17, un membre présent ou un lapereau suivi pour un livret, un béguin
+   pour un rendez-vous ou un adieu ; un inconnu ne coûte aucune vérification de signature ;
 3. les doublons (le même événement reçu de plusieurs relais, ou rejoué) ;
 4. l'âge : un clin d'œil (ou un cadeau) ou un appairage daté de moins de 120 s (ou de 30 s dans le futur) ; un
    état, quel que soit son âge, mais pas du futur ;
@@ -261,13 +402,16 @@ absent.
 ## Ce que voient les relais
 
 Le contenu est chiffré, pas les métadonnées : les tags `p` (qui écrit à qui) sont en clair, les
-kinds 10934, 20934 et 20935 sont propres à nabz (un relais sait qu'il s'agit de lapins), la date
+kinds 10934, 10935, 20934 et 20935 sont propres à nabz (un relais sait qu'il s'agit de lapins), la date
 et la taille de chaque événement montrent l'activité (une oreille bougée, un clin d'œil), et
 l'état remplaçable de chaque lapin reste stocké, avec la liste de ses destinataires. Le relais
 voit aussi l'adresse IP du lapin. Un message NIP-04 montre son auteur en clair (NIP-17 le cache) ;
 l'abonnement NIP-04 du lapin ne nomme personne : un relais ne voit que les personnes qui écrivent
 vraiment au lapin, là où elles écrivent. Le profil et les listes de relais sont publics, tant
-qu'une personne est autorisée.
+qu'une personne est autorisée. Depuis la 1.17, les destinataires des livrets montrent la famille
+et la lignée (qui écrit à qui), et un événement éphémère par soir vers chaque béguin : rien ne le
+distingue d'un cadeau de famille, sauf à croiser avec les destinataires des états ; jamais un nom,
+un rôle ni un contenu. Il n'y a pas d'enveloppe jetable (NIP-59) pour les béguins.
 
 ## Les essais
 

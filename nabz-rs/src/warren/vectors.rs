@@ -11,6 +11,11 @@
 //! nabz -- --ignored ecrire_vecteurs`); never written again by a later
 //! version. The keys are throwaway test keys (bytes 0x11, 0x22, 0x33),
 //! never a rabbit's.
+//!
+//! The same for the marriage (1.17.0, `vecteurs-1.17.0.json`, written once
+//! by `ecrire_vecteurs_1_17`): a couple, a birth, a family renamed, a crush,
+//! a refusal, a kit that marries away; keys 0x44 and 0x55 for Cyr and Dan,
+//! 0x61 to 0x64 for the codes after the first.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +23,8 @@ use anyhow::{Context, Result, anyhow, ensure};
 use nostr::nips::nip44;
 use nostr::prelude::*;
 use serde_json::{Value, json};
+
+use nabpresence::warren::Intent;
 
 use super::family::{Family, Output, Role};
 use super::pairing;
@@ -36,12 +43,16 @@ fn test_keys(byte: u8) -> Result<Keys> {
     Ok(Keys::new(SecretKey::from_slice(&[byte; 32])?))
 }
 
-/// Every key of the scenario: Anis, Bao, Léa (a person), the code.
+/// Every key of the scenarios: Anis, Bao, Léa (a person), the code; for
+/// the marriage, Cyr, Dan and the codes after the first.
 struct Cast {
     anis: Keys,
     bao: Keys,
     lea: Keys,
     code: Keys,
+    cyr: Keys,
+    dan: Keys,
+    codes: [Keys; 4],
 }
 
 impl Cast {
@@ -51,14 +62,25 @@ impl Cast {
             bao: test_keys(0x22)?,
             lea: test_keys(0x33)?,
             code: pairing::rendezvous(CODE)?,
+            cyr: test_keys(0x44)?,
+            dan: test_keys(0x55)?,
+            codes: [
+                test_keys(0x61)?,
+                test_keys(0x62)?,
+                test_keys(0x63)?,
+                test_keys(0x64)?,
+            ],
         })
     }
 
     fn secret_of(&self, public: &PublicKey) -> Option<&SecretKey> {
-        [&self.anis, &self.bao, &self.lea, &self.code]
-            .into_iter()
-            .find(|keys| keys.public_key() == *public)
-            .map(Keys::secret_key)
+        [
+            &self.anis, &self.bao, &self.lea, &self.code, &self.cyr, &self.dan,
+        ]
+        .into_iter()
+        .chain(&self.codes)
+        .find(|keys| keys.public_key() == *public)
+        .map(Keys::secret_key)
     }
 }
 
@@ -68,7 +90,7 @@ impl Cast {
 fn normal(cast: &Cast, event: &Event) -> Result<Value> {
     let clear = match event.kind.as_u16() {
         // The envelope of the members: one ciphertext per reader.
-        10934 | 20934 => {
+        10934 | 10935 | 20934 => {
             let envelope: BTreeMap<String, String> = serde_json::from_str(&event.content)?;
             let mut clear = BTreeMap::new();
             for (reader, secret) in envelope {
@@ -101,6 +123,31 @@ fn normal(cast: &Cast, event: &Event) -> Result<Value> {
         "tags": serde_json::to_value(&event.tags)?,
         "clear": clear,
     }))
+}
+
+/// A pairing read as JSON, without the fields 1.17 adds (optional: a
+/// rabbit of 1.16 ignores them): what a pairing written today must share
+/// with one of 1.4.0.
+fn without_fields_of_1_17(normal: &Value) -> Result<Value> {
+    let mut normal = normal.clone();
+    if normal["kind"] == 20935 {
+        let clear = normal["clear"].as_str().context("clear")?;
+        let mut message: Value = serde_json::from_str(clear)?;
+        if let Some(fields) = message.as_object_mut() {
+            for added in [
+                "status",
+                "crushes",
+                "tie",
+                "family",
+                "parents",
+                "grandparents",
+            ] {
+                fields.remove(added);
+            }
+        }
+        normal["clear"] = message;
+    }
+    Ok(normal)
 }
 
 /// The scenario, written (`recorded`: None) or replayed with the events of
@@ -178,8 +225,20 @@ fn scenario(recorded: Option<&Value>) -> Result<Value> {
     let (mut anis, mut bao) = (rabbit(&cast.anis, "Anis"), rabbit(&cast.bao, "Bao"));
 
     // Marriage: Anis gives the code, Bao types it.
-    anis.start_pairing(Role::Propose, cast.code.clone(), NOW + 600, NOW);
-    bao.start_pairing(Role::Accept, cast.code.clone(), NOW + 600, NOW);
+    let _ = anis.start_pairing(
+        Role::Propose,
+        Intent::Marry,
+        cast.code.clone(),
+        NOW + 600,
+        NOW,
+    );
+    let _ = bao.start_pairing(
+        Role::Accept,
+        Intent::Marry,
+        cast.code.clone(),
+        NOW + 600,
+        NOW,
+    );
     let join = bao.pairing_ready(NOW);
     let join = run.event("join", only(&join.publish, "join")?)?;
     let welcomed = anis.received(&join, NOW + 1);
@@ -308,15 +367,17 @@ fn vecteurs_1_4_0() -> Result<()> {
         .filter(|(name, _)| !name.starts_with("letter_"))
     {
         ensure!(
-            replayed["events"][name]["normal"] == recorded_event["normal"],
+            without_fields_of_1_17(&replayed["events"][name]["normal"])?
+                == without_fields_of_1_17(&recorded_event["normal"])?,
             "{name}: written differently:\n{}\n{}",
             replayed["events"][name]["normal"],
             recorded_event["normal"]
         );
     }
     // Each subscription of 1.4.0, the same; 1.5 adds only the messages of
-    // Damus (NIP-04), 1.7 the relays of the people's messages (kind 10050):
-    // between the rabbit and its relays, not on the wire between rabbits.
+    // Damus (NIP-04), 1.7 the relays of the people's messages (kind 10050),
+    // 1.17 the records of the family: between the rabbit and its relays,
+    // not on the wire between rabbits.
     let recorded_subscriptions = recorded["subscriptions"]
         .as_object()
         .context("subscriptions")?;
@@ -333,7 +394,7 @@ fn vecteurs_1_4_0() -> Result<()> {
         .keys()
         .filter(|id| !recorded_subscriptions.contains_key(*id))
         .collect();
-    ensure!(added == ["letters-nip04", "relays"], "{added:?}");
+    ensure!(added == ["letters-nip04", "records", "relays"], "{added:?}");
     // Its filter, fixed: the messages to Anis since its start (minus a
     // minute), never the people allowed.
     let nip04 = json!({
@@ -363,5 +424,282 @@ fn vecteurs_1_4_0() -> Result<()> {
     )?;
     let keys = identity::load_or_create(folder.path())?;
     ensure!(Value::from(keys.public_key().to_hex()) == recorded["key_public"]);
+    Ok(())
+}
+
+/// The file of the marriage (1.17.0): written once by 1.17.0, never again.
+const FILE_1_17: &str = "src/warren/vecteurs-1.17.0.json";
+
+/// The word of an event in its name.
+fn kind_word(event: &Event) -> &'static str {
+    match event.kind.as_u16() {
+        10934 => "state",
+        10935 => "record",
+        20934 => "signal",
+        20935 => "pairing",
+        _ => "other",
+    }
+}
+
+/// The warren of the marriage: Anis, Bao, Cyr and Dan, and a relay in
+/// order (each event goes to the rabbits it names, a pairing to the other
+/// side of the code), the same order each time.
+struct Garden<'a> {
+    run: Run<'a>,
+    rabbits: Vec<(&'static str, Family)>,
+    /// What waits on the relay: its name, its author, the event.
+    queue: std::collections::VecDeque<(String, usize, Event)>,
+    /// The two sides of the code of the moment.
+    pairing: Option<(usize, usize)>,
+    sent: usize,
+}
+
+impl Garden<'_> {
+    /// What `rabbit` publishes, in the order of the service.
+    fn post(&mut self, rabbit: usize, output: Output) {
+        let published = output
+            .publish
+            .into_iter()
+            .chain(output.state)
+            .chain(output.record);
+        for event in published {
+            self.sent += 1;
+            let name = format!(
+                "{:02}_{}_{}",
+                self.sent,
+                self.rabbits[rabbit].0,
+                kind_word(&event)
+            );
+            self.queue.push_back((name, rabbit, event));
+        }
+    }
+
+    /// A gesture of `rabbit`: its effects, then what it publishes.
+    fn act(&mut self, name: &str, rabbit: usize, output: Output) {
+        if !output.effects.is_empty() {
+            self.run.effects(name, &output);
+        }
+        self.post(rabbit, output);
+    }
+
+    /// The relay delivers everything, at `now`.
+    fn flush(&mut self, now: u64) -> Result<()> {
+        while let Some((name, author, fresh)) = self.queue.pop_front() {
+            let event = self.run.event(&name, fresh).context(name.clone())?;
+            let named: Vec<PublicKey> = event.tags.public_keys().collect();
+            let readers: Vec<usize> = if event.kind.as_u16() == 20935 {
+                let (proposer, asker) = self.pairing.context("no pairing")?;
+                vec![if author == proposer { asker } else { proposer }]
+            } else {
+                (0..self.rabbits.len())
+                    .filter(|reader| named.contains(&self.rabbits[*reader].1.public_key()))
+                    .collect()
+            };
+            for reader in readers {
+                let output = self.rabbits[reader].1.received(&event, now);
+                if !output.effects.is_empty() {
+                    let what = format!("{name}>{}", self.rabbits[reader].0);
+                    self.run.effects(&what, &output);
+                }
+                self.post(reader, output);
+            }
+        }
+        Ok(())
+    }
+
+    /// A pairing: `proposer` gives the code `code` for `intent`, `asker`
+    /// types it; everything delivered at `now`.
+    fn pair(
+        &mut self,
+        (proposer, asker): (usize, usize),
+        intent: Intent,
+        code: &Keys,
+        now: u64,
+    ) -> Result<()> {
+        self.pairing = Some((proposer, asker));
+        let started = self.rabbits[proposer].1.start_pairing(
+            Role::Propose,
+            intent,
+            code.clone(),
+            now + 600,
+            now,
+        );
+        self.post(proposer, started);
+        let started = self.rabbits[asker].1.start_pairing(
+            Role::Accept,
+            Intent::Marry,
+            code.clone(),
+            now + 600,
+            now,
+        );
+        self.post(asker, started);
+        let ready = self.rabbits[asker].1.pairing_ready(now);
+        self.post(asker, ready);
+        self.flush(now + 1)
+    }
+
+    /// What each rabbit knows at the end: roles, family name, lineage.
+    fn views(&self) -> Value {
+        let name_of = |key: &PublicKey| {
+            self.rabbits
+                .iter()
+                .find(|(_, family)| family.public_key() == *key)
+                .map_or("?", |(name, _)| *name)
+        };
+        let views: BTreeMap<&str, Value> = self
+            .rabbits
+            .iter()
+            .map(|(name, family)| {
+                let roles: BTreeMap<&str, &str> = family
+                    .roles()
+                    .iter()
+                    .map(|(key, role)| (name_of(key), role.as_str()))
+                    .collect();
+                let lineage: Vec<Value> = family
+                    .lineage()
+                    .iter()
+                    .map(|row| {
+                        json!({
+                            "relation": row.relation.as_str(),
+                            "key": row.key.as_ref().map(name_of),
+                            "name": row.name,
+                            "family_name": row.family_name,
+                            "partner": row.partner,
+                            "via": row.via,
+                            "left_burrow": row.left_burrow,
+                            "at": row.at,
+                        })
+                    })
+                    .collect();
+                let view = json!({
+                    "roles": roles,
+                    "family_name": family.family_name().map(|name| name.text),
+                    "spouse": family.spouse().as_ref().map(name_of),
+                    "crushes": family.crushes().iter().map(|crush| name_of(&crush.key)).collect::<Vec<_>>(),
+                    "lineage": lineage,
+                });
+                (*name, view)
+            })
+            .collect();
+        json!(views)
+    }
+}
+
+/// The marriage on the wire: Anis and Bao marry, Cyr is born from Bao's
+/// code, Bao renames the family, Cyr and Dan have a crush (a meeting, an
+/// adieu), Cyr types a code of its own family (no: kin), then marries Dan
+/// and leaves the burrow.
+fn scenario_1_17(recorded: Option<&Value>) -> Result<Value> {
+    let cast = Cast::new()?;
+    let rabbit = |keys: &Keys, name: &str| {
+        Family::new(
+            keys.clone(),
+            name.to_owned(),
+            Members::new(),
+            (None, 0),
+            0,
+            NOW,
+            Budget::default(),
+        )
+    };
+    let mut garden = Garden {
+        run: Run {
+            cast: &cast,
+            recorded,
+            events: BTreeMap::new(),
+            effects: BTreeMap::new(),
+        },
+        rabbits: vec![
+            ("anis", rabbit(&cast.anis, "Anis")),
+            ("bao", rabbit(&cast.bao, "Bao")),
+            ("cyr", rabbit(&cast.cyr, "Cyr")),
+            ("dan", rabbit(&cast.dan, "Dan")),
+        ],
+        queue: std::collections::VecDeque::new(),
+        pairing: None,
+        sent: 0,
+    };
+    let (anis, bao, cyr, dan) = (0, 1, 2, 3);
+    garden.pair((anis, bao), Intent::Marry, &cast.code, NOW)?;
+    garden.pair((bao, cyr), Intent::Kit, &cast.codes[0], NOW + 10)?;
+    let renamed = garden.rabbits[bao]
+        .1
+        .set_family_name("Lapin-Doré".to_owned(), NOW + 20);
+    garden.act("bao_rename", bao, renamed);
+    garden.flush(NOW + 21)?;
+    garden.pair((dan, cyr), Intent::Crush, &cast.codes[1], NOW + 30)?;
+    let meadow = garden.rabbits[dan].1.meadow(NOW + 40);
+    garden.act("dan_meadow", dan, meadow);
+    garden.flush(NOW + 41)?;
+    let dan_key = cast.dan.public_key();
+    let passed = garden.rabbits[cyr].1.let_pass(dan_key, NOW + 50);
+    garden.act("cyr_pass", cyr, passed);
+    garden.flush(NOW + 51)?;
+    garden.pair((bao, cyr), Intent::Kit, &cast.codes[2], NOW + 60)?;
+    garden.pair((dan, cyr), Intent::Marry, &cast.codes[3], NOW + 70)?;
+    let views = garden.views();
+    Ok(json!({
+        "note": "Written by nabz 1.17.0 (test keys, never a rabbit's): see vectors.rs.",
+        "events": garden.run.events,
+        "effects": garden.run.effects,
+        "views": views,
+    }))
+}
+
+#[test]
+#[ignore = "written once by 1.17.0: NABZ_VECTEURS=ecrire"]
+fn ecrire_vecteurs_1_17() -> Result<()> {
+    ensure!(
+        std::env::var("NABZ_VECTEURS").as_deref() == Ok("ecrire"),
+        "NABZ_VECTEURS=ecrire"
+    );
+    let vectors = scenario_1_17(None)?;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE_1_17);
+    std::fs::write(path, serde_json::to_string_pretty(&vectors)? + "\n")?;
+    Ok(())
+}
+
+#[test]
+fn vecteurs_1_17_0() -> Result<()> {
+    let recorded: Value = serde_json::from_str(include_str!("vecteurs-1.17.0.json"))?;
+    let cast = Cast::new()?;
+    // The events of 1.17.0: valid, and read the same.
+    let events = recorded["events"].as_object().context("events")?;
+    for (name, recorded_event) in events {
+        let event = Event::from_json(recorded_event["raw"].to_string())?;
+        event
+            .verify()
+            .with_context(|| format!("{name}: signature"))?;
+        ensure!(
+            normal(&cast, &event)? == recorded_event["normal"],
+            "{name}: read differently"
+        );
+    }
+    // The code of today, fed with them: the same events, the same effects,
+    // the same views of each rabbit.
+    let replayed = scenario_1_17(Some(&recorded))?;
+    let replayed_events = replayed["events"].as_object().context("events")?;
+    ensure!(
+        replayed_events.len() == events.len(),
+        "{} events, {} in 1.17.0",
+        replayed_events.len(),
+        events.len()
+    );
+    for (name, recorded_event) in events {
+        ensure!(
+            replayed["events"][name]["normal"] == recorded_event["normal"],
+            "{name}: written differently:\n{}\n{}",
+            replayed["events"][name]["normal"],
+            recorded_event["normal"]
+        );
+    }
+    for field in ["effects", "views"] {
+        ensure!(
+            replayed[field] == recorded[field],
+            "{field}:\n{}\n{}",
+            replayed[field],
+            recorded[field]
+        );
+    }
     Ok(())
 }

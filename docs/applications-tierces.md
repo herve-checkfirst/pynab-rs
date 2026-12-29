@@ -219,7 +219,7 @@ démarre) :
   (avahi-daemon, NetworkManager… y répondent) ; l'utilisateur dynamique n'en dépend pas ;
 - `InaccessiblePaths=-/run/nabz` : le dossier de nabz hors de portée, avec la socket de
   l'adresse des automatisations, réservée à nginx ;
-- un plafond `MemoryMax`, `TimeoutStopSec=10s` ;
+- `TimeoutStopSec=10s` ;
 - `Restart=no` : un arrêt pour inactivité est une sortie normale, et un programme qui échoue tout
   de suite n'est pas relancé en boucle ; la socket le relance à la requête suivante.
 
@@ -244,7 +244,7 @@ sable et quelques différences :
   publics fixes** en IPv4, Quad9 (`9.9.9.9`, `149.112.112.112`) puis Cloudflare (`1.1.1.1`),
   sans domaine de recherche (voir [Sécurité](#sécurité)) ; sans ce fichier, le service ne
   démarre pas ;
-- `MemoryMax=64M`, `TasksMax=16` ;
+- `TasksMax=16` ;
 - `Wants=` et `After=network-online.target`, `After=nabd-rs.service` ; avec une page,
   `Requires=` et `After=` sa socket.
 
@@ -308,7 +308,10 @@ Une page :
    pas compter comme une activité.
 6. Garder son état dans **`STATE_DIRECTORY`**, écrit d'un coup (un fichier à côté, puis
    renommé).
-7. Tenir dans son **`MemoryMax`** (32 Mo pour le Sudoku).
+7. Rester **léger en mémoire** (quelques dizaines de Mo au plus) : sur le lapin, rien ne plafonne
+   la mémoire d'un service (nabz n'en pose aucun, et sur un Pi Zero W le microprogramme coupe ce
+   contrôle du noyau, voir [Le temps de démarrage](dev/demarrage.md#1170)) ; tout le lapin a
+   environ 400 Mo de libres.
 8. Marcher **sans le lapin** : nabd absent ou qui redémarre ne doit pas casser la page.
 
 Un service :
@@ -343,7 +346,8 @@ Un service :
    quelle, en `data:application/x-nabaztag-mtl-choreography;base64,…` (la crate `nabchor`
    l'encode : `Choreography::data_uri`), comme le fait l'exemple
    [`clignote`](../nabz-rs/exemples/clignote/src/main.rs).
-6. Garder son état dans **`STATE_DIRECTORY`**, tenir dans **64 Mo** (`MemoryMax`) et 16 tâches.
+6. Garder son état dans **`STATE_DIRECTORY`**, rester léger en mémoire (quelques dizaines de Mo
+   au plus : rien ne la plafonne sur le lapin) et tenir dans 16 tâches.
    Ses sons à lui (des messages reçus, une voix) restent sur le lapin : il les dépose dans
    **`$STATE_DIRECTORY/sons/`** et les donne à nabd par `"file:<chemin>"` dans `audio`, sur sa
    socket Unix seulement ; nabd ne lit que ce dossier, celui du service à l'autre bout, sans
@@ -547,7 +551,7 @@ Pour une page (et, pour un service, voir la fin de la liste) :
       `WantedBy=sockets.target`.
 - [ ] `nabz-appli-<nom>.service` : `Requires=` la socket, `DynamicUser=yes`,
       `StateDirectory=nabz-appli-<nom>`, le durcissement du modèle (PostgreSQL caché compris),
-      `MemoryMax`, `TimeoutStopSec`, `Restart=no`, pas d'`[Install]`.
+      `TimeoutStopSec`, `Restart=no`, pas d'`[Install]`.
 - [ ] Tout est servi sous `/applis/<nom>/`, sans ressource externe.
 - [ ] Langue tirée de `X-Nabz-Locale`, français par défaut.
 - [ ] Les requêtes autres que GET d'une autre origine sont refusées ; corps en JSON.

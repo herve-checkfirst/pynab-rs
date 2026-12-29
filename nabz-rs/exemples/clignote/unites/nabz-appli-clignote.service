@@ -51,7 +51,6 @@ IPAddressDeny=localhost 10/8 172.16/12 192.168/16 100.64/10 fc00::/7 link-local 
 # DNS: fixed public resolvers (the rabbit's own are on the local network or
 # the loopback).
 BindReadOnlyPaths=/opt/nabz/share/applis/resolv.conf:/etc/resolv.conf
-MemoryMax=64M
 TasksMax=16
 
 [Install]

@@ -259,6 +259,8 @@ verifie "contenu systemd/nabblockly.service.d/nabz.conf && grep -qx /etc/systemd
   "surcharge de nabblockly.service dans l archive et la liste ; rien à déménager sans /opt/pynab"
 verifie "contenu systemd/ifupdown-pre.service.d/zz-nabz.conf && grep -qx /etc/systemd/system/ifupdown-pre.service.d/zz-nabz.conf liste && grep -qx '/etc/systemd/system/postgresql@.service' liste && grep -qx /etc/systemd/system/nginx.service liste" \
   "surcharge de ifupdown-pre, copies de postgresql@.service et nginx.service dans la liste (sauvegardées, retirées au retour)"
+verifie "contenu systemd-generators/nabz-postgresql-generator && grep -qx /etc/systemd/system-generators/nabz-postgresql-generator liste && contenu systemd/dietpi-motd.service.d/nabz.conf && grep -qx /etc/systemd/system/dietpi-motd.service.d/nabz.conf liste" \
+  "générateur de PostgreSQL et surcharge de dietpi-motd dans l archive et la liste (sauvegardés, retirés au retour)"
 verifie "contenu systemd/logrotate.timer.d/nabz.conf && contenu systemd/dpkg-db-backup.timer.d/nabz.conf && grep -qx /etc/systemd/system/logrotate.timer.d/nabz.conf liste && grep -qx /etc/systemd/system/dpkg-db-backup.timer.d/nabz.conf liste" \
   "surcharges de logrotate.timer et dpkg-db-backup.timer dans l archive et la liste"
 verifie "contenu systemd/system.conf.d/nabz-chien-de-garde.conf && grep -qx /etc/systemd/system.conf.d/nabz-chien-de-garde.conf liste" \
@@ -1527,6 +1529,101 @@ verifie "installer_a_blanc && grep -qx \"réglage de l'administrateur\" $pg_copi
 printf '[Unit]\nAfter=network.target nss-lookup.target\n' > "$blanc/racine/usr/lib/systemd/system/nginx.service"
 verifie "installer_a_blanc && [ ! -e $ng_copie ]" \
   "nginx.service de Raspbian 11 (sans network-online.target) : pas de copie, l ancienne retirée"
+verifie "[ -x $blanc/racine/etc/systemd/system-generators/nabz-postgresql-generator ] && grep -qx Nice=19 $blanc/racine/etc/systemd/system/dietpi-motd.service.d/nabz.conf" \
+  "générateur de PostgreSQL posé (exécutable), dietpi-motd à la priorité la plus basse"
+
+# Le générateur de PostgreSQL (nabz-postgresql-generator), sur de faux clusters (RACINE) : une
+# surcharge pour chaque cluster tel que pg_createcluster le fait, rien pour les autres
+# (pg_ctlcluster garde la main).
+gen=$P/nabz-postgresql-generator
+pgr=$t/generateur
+cluster() { # VERSION NOM : un cluster de Debian (start.conf, environment, pg_ctl.conf) et son binaire
+  c=$pgr/etc/postgresql/$1/$2
+  mkdir -p "$c/conf.d" "$pgr/var/lib/postgresql/$1/$2" "$pgr/usr/lib/postgresql/$1/bin"
+  printf "data_directory = '/var/lib/postgresql/%s/%s'\t\t# use data in another directory\nhba_file = '/etc/postgresql/%s/%s/pg_hba.conf'\t# host-based authentication file\nident_file = '/etc/postgresql/%s/%s/pg_ident.conf'\nport = 5432\n#stats_temp_directory = '/var/run/postgresql/x'\n#include_if_exists = '...'\ninclude_dir = 'conf.d'\t\t\t# include files ending in '.conf' from\n" \
+    "$1" "$2" "$1" "$2" "$1" "$2" > "$c/postgresql.conf"
+  cp "$P/postgresql-nabz.conf" "$c/conf.d/nabz.conf"
+  printf '# Automatic startup configuration\n#   auto: automatically start the cluster\n\nauto\n' > "$c/start.conf"
+  printf '# environment variables for postgres processes\n' > "$c/environment"
+  printf "# Automatic pg_ctl configuration\n\npg_ctl_options = ''\n" > "$c/pg_ctl.conf"
+  printf 'ELF ... libsystemd.so.0 sd_notify ...' > "$pgr/usr/lib/postgresql/$1/bin/postgres"
+  chmod 755 "$pgr/usr/lib/postgresql/$1/bin/postgres"
+  chown 65534:65534 "$pgr/var/lib/postgresql/$1/$2"
+}
+generer() { rm -rf "$pgr/sortie" && mkdir -p "$pgr/sortie" && RACINE=$pgr sh "$gen" "$pgr/sortie"; }
+surcharge() { echo "$pgr/sortie/postgresql@$1.service.d/nabz-direct.conf"; }
+rm -rf "$pgr"
+verifie "generer && [ -z \"\$(ls -A $pgr/sortie)\" ]" "générateur de PostgreSQL : sans cluster, rien"
+cluster 17 main
+nobody=$(stat -c %U "$pgr/var/lib/postgresql/17/main")
+groupe=$(stat -c %G "$pgr/var/lib/postgresql/17/main")
+verifie "generer && grep -qx Type=notify $(surcharge 17-main) && grep -qx 'ExecStart=/usr/lib/postgresql/17/bin/postgres -c config_file=/etc/postgresql/17/main/postgresql.conf' $(surcharge 17-main) && grep -qx 'User=$nobody' $(surcharge 17-main) && grep -qx 'Group=$groupe' $(surcharge 17-main) && grep -qx 'ExecReload=/bin/kill -HUP \$MAINPID' $(surcharge 17-main) && grep -qx KillSignal=SIGINT $(surcharge 17-main) && grep -qx ExecStop= $(surcharge 17-main) && grep -qx PIDFile= $(surcharge 17-main)" \
+  "générateur de PostgreSQL : 17/main de Debian démarré par postgres (Type=notify, propriétaire de ses données, arrêt fast, rechargement par SIGHUP)"
+verifie "[ \"\$(grep -c '^ExecStart=' $(surcharge 17-main))\" = 2 ] && [ \"\$(grep -c '^ExecReload=' $(surcharge 17-main))\" = 2 ]" \
+  "générateur de PostgreSQL : ExecStart et ExecReload de Debian vidés avant les nôtres"
+# Une autre version à côté (pg_upgradecluster, mise à jour de Debian) : chacune la sienne ; un
+# cluster recréé ou retiré est suivi au passage suivant.
+cluster 18 main
+verifie "generer && grep -q /usr/lib/postgresql/18/bin/postgres $(surcharge 18-main) && [ -f $(surcharge 17-main) ]" \
+  "générateur de PostgreSQL : deux versions, une surcharge chacune"
+printf 'manual\n' > "$pgr/etc/postgresql/17/main/start.conf"
+verifie "generer && [ ! -e $(surcharge 17-main) ] && [ -f $(surcharge 18-main) ]" \
+  "générateur de PostgreSQL : ancien cluster passé en manual (pg_upgradecluster) : laissé à pg_ctlcluster"
+rm -rf "$pgr/usr/lib/postgresql/17" "$pgr/etc/postgresql/17/main/start.conf"
+verifie "generer && [ ! -e $(surcharge 17-main) ]" \
+  "générateur de PostgreSQL : binaire de la version retiré (paquet désinstallé) : rien"
+rm -rf "$pgr/etc/postgresql/17" "$pgr/var/lib/postgresql/17"
+cluster 17 main
+printf '  auto  # commentaire\n' > "$pgr/etc/postgresql/17/main/start.conf"
+verifie "generer && [ -f $(surcharge 17-main) ]" \
+  "générateur de PostgreSQL : cluster recréé, start.conf lu comme Debian (blancs, commentaire)"
+# Les réglages écrits autrement, comme PostgreSQL les accepte : nom en majuscules, sans « = ».
+sed -i 's/^data_directory = /Data_Directory /' "$pgr/etc/postgresql/17/main/postgresql.conf"
+verifie "generer && grep -qx 'User=$nobody' $(surcharge 17-main)" \
+  "générateur de PostgreSQL : Data_Directory en majuscules et sans = : lu comme PostgreSQL le lit"
+verifie "grep -qx TimeoutStartSec=infinity $(surcharge 17-main)" \
+  "générateur de PostgreSQL : pas de délai de démarrage (récupération après une coupure)"
+# Ce que seul pg_ctlcluster sait faire : rien pour ce cluster ; les autres gardent le leur.
+pas_direct() { # MODIFICATION… (sh), puis le cluster 17/main est remis
+  sh -c "$1"
+  generer && [ ! -e "$(surcharge 17-main)" ] && [ -f "$(surcharge 18-main)" ]
+  code=$?
+  rm -rf "$pgr/etc/postgresql/17" "$pgr/var/lib/postgresql/17"
+  cluster 17 main
+  return $code
+}
+c17=$pgr/etc/postgresql/17/main
+for cas in \
+  "printf 'disabled\\n' > $c17/start.conf|start.conf à disabled" \
+  "printf 'ELF sans notification' > $pgr/usr/lib/postgresql/17/bin/postgres|binaire sans sd_notify" \
+  "chmod 644 $pgr/usr/lib/postgresql/17/bin/postgres|binaire non exécutable" \
+  "printf 'PGOPTIONS = x\\n' >> $c17/environment|une variable dans environment" \
+  "printf \"pg_ctl_options = '-t 120'\\n\" > $c17/pg_ctl.conf|une option dans pg_ctl.conf" \
+  "printf \"stats_temp_directory = '/var/run/postgresql/17-main.pg_stat_tmp'\\n\" >> $c17/postgresql.conf|stats_temp_directory (PostgreSQL 14 et avant)" \
+  "sed -i '/^hba_file/d' $c17/postgresql.conf|sans hba_file" \
+  "sed -i '/^ident_file/d' $c17/postgresql.conf|sans ident_file" \
+  "sed -i '/^data_directory/d' $c17/postgresql.conf|sans data_directory" \
+  "printf \"Stats_Temp_Directory '/run/x'\\n\" >> $c17/postgresql.conf|Stats_Temp_Directory, en majuscules et sans =" \
+  "printf \"stats_temp_directory = '/run/x'\\n\" > $c17/conf.d/z.conf|stats_temp_directory dans conf.d" \
+  "printf \"data_directory = '/srv/pg'\\n\" > $c17/conf.d/z.conf|data_directory dans conf.d" \
+  "printf \"include 'autre.conf'\\n\" >> $c17/postgresql.conf|un fichier inclus (include)" \
+  "printf \"include_if_exists = 'autre.conf'\\n\" >> $c17/postgresql.conf|un fichier inclus (include_if_exists)" \
+  "printf \"include_dir = 'ailleurs'\\n\" >> $c17/postgresql.conf|un autre dossier inclus" \
+  "rmdir $pgr/var/lib/postgresql/17/main|dossier des données absent" \
+  "chown 0:0 $pgr/var/lib/postgresql/17/main|données à root" \
+  "chown 4242:4242 $pgr/var/lib/postgresql/17/main|données à un compte inconnu"; do
+  # shellcheck disable=SC2034 # lue par l'eval de verifie
+  modification=${cas%%|*}
+  verifie 'pas_direct "$modification"' "générateur de PostgreSQL : ${cas#*|} : laissé à pg_ctlcluster"
+done
+mkdir -p "$pgr/etc/postgresql/17/mon-essai" "$pgr/etc/postgresql/x7/main"
+cp "$c17/postgresql.conf" "$pgr/etc/postgresql/17/mon-essai/"
+cp "$c17/postgresql.conf" "$pgr/etc/postgresql/x7/main/"
+verifie "generer && [ \"\$(ls $pgr/sortie)\" = \"\$(printf 'postgresql@17-main.service.d\\npostgresql@18-main.service.d')\" ]" \
+  "générateur de PostgreSQL : nom de cluster ou de version à échapper : laissé à pg_ctlcluster"
+# Lancé par systemd sans RACINE, et sans dossier de sortie : refus, rien d'écrit.
+refuse "RACINE=$pgr sh $gen 2> /dev/null" "générateur de PostgreSQL : sans dossier de sortie, refus"
+
 cfg=$blanc/racine/boot/firmware/config.txt
 cr=$(printf '\r')
 verifie "[ \"\$(sed -n 3p $cfg)\" = 'dtparam=i2c_arm_baudrate=400000$cr' ] && [ \"\$(grep -c i2c_arm_baudrate $cfg)\" = 1 ] && [ \"\$(wc -l < $cfg)\" = 5 ] && printf '[all]\\r\\ndtparam=i2c_arm=on\\r\\ndtparam=i2s=on\\r\\ndtparam=i2c_arm=on\\r\\n' | cmp -s - $blanc/racine/boot/firmware/config.txt.avant-i2c-400k" \

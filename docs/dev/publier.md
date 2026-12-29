@@ -163,6 +163,11 @@ journal, aucune tâche en attente, système « running », NabBlockly parti de `
 installation suivie du retour arrière de la 0.1.3 : NabBlockly relancé ensuite, dans `/opt/pynab`.
 `UNITÉ` essaie une autre unité de reprise : `essais/nabz-upgrade-reprise-0.1.3.service` (celle de la
 0.1.3) le fait échouer.
+Ensuite, dans un conteneur Debian 13 Trixie avec le vrai PostgreSQL 17 (sans réseau), un lapin mis
+à jour par le paquet : PostgreSQL lancé par le générateur (`Type=notify`, récupération après une
+coupure pendant des écritures, `pg_ctlcluster`, rechargement, cluster recréé, second cluster,
+générateur retiré puis remis), nabd-rs démarré avant la base puis ses réglages lus au plus 10 s
+après elle, nabz sans réseau sans aucun service qui tombe, nabzctl sans `/usr/bin/psql`.
 
 ### `install.sh`
 

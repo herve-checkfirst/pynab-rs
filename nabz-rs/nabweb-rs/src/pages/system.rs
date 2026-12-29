@@ -311,7 +311,7 @@ async fn access_point(app: &App) -> Option<AccessPoint> {
 
 /// The note of the confirmation of the hand-over, `%(name)s` the access
 /// point: plain text, escaped by the template (in an attribute).
-const HAND_OVER_NOTE: &str = "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list.";
+const HAND_OVER_NOTE: &str = "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before.";
 
 impl SystemInfo {
     /// The name of the access point, as the page shows it.

@@ -56,6 +56,5 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 InaccessiblePaths=-/run/postgresql -/var/run/postgresql -/run/dbus -/var/run/dbus
-MemoryMax=16M
 TasksMax=4
 TimeoutStopSec=10s

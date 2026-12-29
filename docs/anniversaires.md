@@ -22,6 +22,31 @@ une fenêtre demande « Supprimer cet anniversaire ? ».
 
 Une personne née un 29 février est fêtée le 28 février les années non bissextiles.
 
+## Les noces (1.17)
+
+Le lapin marié, dans la [Garenne](garenne.md) ou sur [Mastodon](protocole-mastodon.md), fête aussi
+ses noces chaque année, le jour de son mariage, aux mêmes heures de chant : la musique du mariage,
+et le vœu « Noces de luzerne ! Pompon et Caramel sont mariés depuis 2 ans. » s'il est inscrit
+sur un serveur de messages. Un lapin sans nom s'y dit « un lapin » ; sur Mastodon, le conjoint
+est nommé par son compte, sans l'instance (« ami » pour `ami@mastodon.example`). Un lapin n'a
+qu'un conjoint, donc qu'une noce : la Garenne d'abord.
+
+La ligne montre les noces avec les anniversaires (« Mariage avec Caramel », la date, le nom des
+noces, le délai, le vœu), sans **Modifier** ni **Supprimer**, avec une note qui dit où les
+changer : « Date à changer dans la ligne Garenne. » (**Changer le nom ou la date**), ou « Mariage
+fait sur Mastodon. ». Pas de noces le jour même du mariage ; un mariage un 29 février est fêté le
+28 les années non bissextiles. Un mariage Mastodon n'a de noces que s'il est fait depuis la 1.17
+(pynab n'en gardait pas la date).
+
+Le jour des noces se lit dans le fuseau horaire de chaque lapin : deux conjoints très loin l'un de
+l'autre (Paris et Montréal) peuvent les fêter à un jour d'écart, pour un mariage fait tard le soir.
+
+Les noces ont un nom les années 1 (trèfle), 2 (luzerne), 3 (carotte), 4 (pissenlit), 5 (radis),
+6 (laitue), 7 (fraise des bois), 8 (noisette), 9 (chou), 10 (lune), 12 (coquelicot), 15 (rosée),
+20 (vieux chêne), 25 (carotte d'argent), 30 (pré fleuri), 40 (clair de lune) et 50 (carotte d'or) ;
+les autres années, le nombre d'années (« 11 ans de mariage »), et le vœu commence par « Joyeux
+anniversaire de mariage ! ».
+
 ## Les heures de chant
 
 « Heures de chant » : les heures auxquelles le lapin chante le jour venu, séparées par des

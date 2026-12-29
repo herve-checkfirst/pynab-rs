@@ -16,7 +16,8 @@
 #                                 udev, et nabz-netplan, le netplan qui n'a rien à générer
 #                                 sans fichier netplan), applis (les applications tierces livrées avec nabz :
 #                                 manifeste et programme), systemd (dont la surcharge de
-#                                 nabblockly.service), systemd-shutdown, nginx, sbin (dont le
+#                                 nabblockly.service), systemd-generators (PostgreSQL
+#                                 sans pg_ctlcluster), systemd-shutdown, nginx, sbin (dont le
 #                                 lanceur de nabzctl et nabz-cle-secrete), sudoers, scripts,
 #                                 share/nabz-pilotes (nabz-pilotes, le crochet du noyau que
 #                                 pose install.sh, et pilotes.txt, les pilotes épinglés),
@@ -69,7 +70,7 @@ trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
 mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
   "$p/share/nabz-bt" "$p/share/nabz-pilotes" \
-  "$p/systemd" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt"
+  "$p/systemd" "$p/systemd-generators" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt"
 
 for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
@@ -141,12 +142,17 @@ cp "$ici/ifupdown-pre-nabz.conf" "$p/systemd/ifupdown-pre.service.d/zz-nabz.conf
 # Le chien de garde matériel, réarmé régulièrement par systemd (voir le fichier).
 mkdir -p "$p/systemd/system.conf.d"
 cp "$ici/chien-de-garde-nabz.conf" "$p/systemd/system.conf.d/nabz-chien-de-garde.conf"
+# La bannière de DietPi à la priorité la plus basse (voir le fichier).
+mkdir -p "$p/systemd/dietpi-motd.service.d"
+cp "$ici/dietpi-motd-nabz.conf" "$p/systemd/dietpi-motd.service.d/nabz.conf"
 # dpkg-db-backup et logrotate : pas de rattrapage pendant le démarrage (voir le fichier).
 for minuteur in dpkg-db-backup.timer logrotate.timer; do
   mkdir -p "$p/systemd/$minuteur.d"
   cp "$ici/minuteur-nabz.conf" "$p/systemd/$minuteur.d/nabz.conf"
 done
 cp "$nabz_rs/nabd-rs/nabboot.shutdown" "$p/systemd-shutdown/nabboot"
+# PostgreSQL démarré sans pg_ctlcluster (voir le fichier).
+cp "$ici/nabz-postgresql-generator" "$p/systemd-generators/"
 cp "$nabz_rs/nabweb-rs/nginx-site.conf" "$p/nginx/nabz"
 cp "$nabz_rs/nabweb-rs/nabweb-password" "$nabz_rs/nabweb-rs/nabweb-timezone" \
   "$nabz_rs/nabweb-rs/nabweb-appli" "$nabz_rs/nabweb-rs/nabweb-ssh" \
@@ -180,7 +186,7 @@ cp "$ici/installer-paquet.sh" "$ici/install.sh" "$ici/retrait-python.sh" "$ici/p
 cp "$ici/nabz-pilotes" "$ici/pilotes.txt" "$ici/noyaux.txt" "$p/share/nabz-pilotes/"
 echo "$version" > "$p/VERSION"
 chmod -R u+rwX,go+rX,go-w "$p"
-chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-pilotes/nabz-pilotes" \
+chmod 755 "$p"/bin/* "$p"/sbin/* "$p"/systemd-generators/* "$p"/systemd-shutdown/* "$p"/*.sh "$p/share/nabz-pilotes/nabz-pilotes" \
   "$p/share/nabz-wifi/bascule.sh" \
   "$p/share/nabz-bt/activer-bluetooth.sh" "$p/share/nabz-bt/enceinte.sh" \
   "$p"/applis/*/nabz-*

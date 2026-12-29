@@ -50,7 +50,7 @@ nabz).
 
 | Client | Service | Ce qu'il lit | Ce qu'il publie |
 |---|---|---|---|
-| `warren` | `src/warren/` : la Garenne, lapin à lapin | les kinds 10934, 20934, 20935 de la famille | son état, ses oreilles ; le profil et les listes de relais (kinds 0, 10002, 10050) |
+| `warren` | `src/warren/` : la Garenne, lapin à lapin | les kinds 10934, 20934, 20935 de la famille ; depuis la 1.17, les livrets de famille (10935) de la famille et des lapereaux partis, les rendez-vous des béguins (20934) | son état, ses oreilles, son livret ; le profil et les listes de relais (kinds 0, 10002, 10050) |
 | `people` | `src/people/` : les personnes autorisées | les messages privés (1059 de n'importe qui, 4 des personnes) et la liste 10050 des personnes | les réponses (`letters::write`) |
 | `doorbell` | `src/messages/doorbell.rs` : la sonnette du serveur de messages | le kind 20936 du serveur | rien |
 
@@ -122,6 +122,10 @@ Le serveur de messages signe ces événements avec `nabz-voix/src/nabz_voix/nost
 ## Ce qui ne change pas
 
 Les messages entre lapins (kinds 10934, 20934, 20935, enveloppe NIP-44, code de mariage) sont ceux
-de la 1.4.0 : des vecteurs écrits par la 1.4.0 (`src/warren/vecteurs-1.4.0.json`) sont relus et
-comparés à ce qu'écrit le code courant (`src/warren/vectors.rs`). Le détail est dans
-[Le protocole de la Garenne](protocole-garenne.md).
+de la 1.4.0. La 1.17 n'y ajoute que des champs facultatifs, des messages qu'un lapin 1.16 ignore
+et le livret de famille (10935), qu'il ne lit pas.
+
+Des vecteurs écrits par la 1.4.0 (`src/warren/vecteurs-1.4.0.json`) et par la 1.17.0
+(`src/warren/vecteurs-1.17.0.json` : `join`/`knock`/`welcome`/`crush`/`no`, livret, `meadow`,
+`adieu`) sont relus et comparés à ce qu'écrit le code courant (`src/warren/vectors.rs`). Le détail
+est dans [Le protocole de la Garenne](protocole-garenne.md).

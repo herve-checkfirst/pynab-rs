@@ -11,8 +11,10 @@ Chosen people can also write to the rabbit from a Nostr application (private mes
 answers them and follows their commands, like the [Telegram bot](telegram.md) (ears, weather,
 dance, radio…), or winks and reads the text aloud.
 
-The Warren comes in addition to the [Mastodon marriage](protocole-mastodon.md), which stays as
-it is: the two are independent.
+Since 1.17, the family has **roles**: a couple, its kits, a family name, a family tree; and each
+rabbit can have quiet **crushes** with rabbits of other families. A rabbit has one spouse only:
+married on [Mastodon](protocole-mastodon.md), it does not marry in the Warren, and the other way
+round (the row says where to divorce first).
 
 [Back to contents](README.md)
 
@@ -35,17 +37,120 @@ minutes and only once. Both rabbits must be on and connected to the Internet.
    four words.
 2. On the second rabbit, copy that code into **Accept a code**, then **Accept**.
 3. The two rabbits find each other within seconds: ceremony (pink lights, ears beating together,
-   the wedding music). The row of both rabbits shows the family.
+   the wedding music). They form a **couple**, in a new burrow, with a **family name** drawn at
+   random ("of the Carrots", "of the Clover"…).
 4. Check that it is the right rabbit: the row shows a **print** of three words for each rabbit
    (**Print** column, and "Print of this rabbit"). The same words must show for the same rabbit on
    both rows.
 
-To grow the family, any rabbit of the family can propose to a new rabbit: the others learn of it
-and celebrate too. A family holds eight rabbits at most: at eight, **Propose to a rabbit** goes
-away, and a rabbit that accepts the code of a full family is told so ("The family is full"). A
-rabbit that already has a family cannot accept a code: it must leave it first.
+The same **Accept a code** field serves for everything: marriage, birth or crush. The rabbit that
+gives the code chose; the one that accepts it is told why not, if it cannot ("This rabbit is
+already married", "It is already a rabbit of the family"…). **Cancel the code** clears the code
+in progress. An expired code no longer works: ask for a new one.
 
-**Cancel** clears the code in progress. An expired code no longer works: ask for a new one.
+The **Family** part of the row shows what the rabbit can do, depending on its situation:
+
+| Situation | The row says | Buttons |
+|---|---|---|
+| No family | "This rabbit has no family." | Propose to a rabbit |
+| Couple | "Pompon and Caramel, married since 3 May 2027." (without a known date: "Pompon and Caramel are married."), the next anniversary ("On 3 May 2028: clover anniversary."), the kits ("Kits (baby rabbits): Praline, Myrtille (2, up to 6).") | Welcome a kit, Change the name or the date, Divorce |
+| Single parent (kits, no more spouse) | the kits | Welcome a kit, Propose to a rabbit, Change the name, Leave the family |
+| Kit at the burrow of its parents | "Pompon, kit of Biscotte and Flocon." | Propose to a rabbit (it will leave to found its family), Leave the burrow |
+| Family from before 1.17 | "A family from before 1.17, without roles: no couple, no kits." | Propose to a rabbit (brings a rabbit in, as before), Leave the family |
+
+A single parent that marries again keeps its kits: the new spouse comes into the burrow, and the
+family is a couple with its kits again. A rabbit married on Mastodon, or with a proposal under way
+there, gets neither Propose to a rabbit nor Welcome a kit: the row says so, and points to the
+Mastodon row.
+
+The table of the rabbits of the family gains a **Role** column: spouse, parent, kit, or "of the
+family" (a family from before, or a rabbit whose role nobody confirms).
+
+### Kits
+
+In a couple (or as a single parent), **Welcome a kit** gives a code to type on another rabbit, with
+no family nor spouse: that rabbit is **born** into the family, as a kit (a baby rabbit). The whole
+family, the newborn included, plays a lullaby, in soft lights; the kit takes the family name. A
+family holds **eight rabbits** at most (the couple and six kits): at eight, the row says "The
+family is full (8 rabbits)".
+
+A rabbit that already has parents cannot be born elsewhere, and a married rabbit cannot be born
+at all. There is no marriage between rabbits of the same burrow.
+
+A kit that wants to found its own family clicks **Propose to a rabbit** (or accepts a marriage
+code): it **leaves the burrow** of its parents and forms a new couple. It can also **Leave the
+burrow** alone. Either way, it stays the kit of its parents in the family tree, and its parents
+learn of its marriage (a pink wink); at the birth of its first kit, they become grandparents.
+
+### The family name and the anniversaries
+
+**Change the name or the date** (in a couple) changes the family name, for the whole family, and
+corrects the wedding date (from 1 January 2005, the year of the first Nabaztag, to today). The
+name follows the rules of a rabbit name: 40 characters at most. The row asks the rabbit, which
+writes it and tells the family as soon as it is connected. If both spouses change it at the same
+time, the last one wins, the same everywhere.
+
+Every year, on the day of the wedding, the rabbit celebrates the **anniversary** with the wedding
+music, at the times of the [Birthdays](anniversaires.md) row, which shows it ("Wedding with
+Caramel"). The first year is the clover anniversary, then alfalfa, carrot… The Warren row tells the
+next one: "On 3 May 2029: alfalfa anniversary."
+
+### The family tree
+
+**Family tree** (folded) shows, in nested lists, two generations above and two below: the
+grandparents, the parents, the couple, its kits ("left the burrow" for those that left), and the
+kits of those that founded their family ("Home of Grain and Plume (of the Clover): Mûre, Lin").
+Names only: a rabbit knows the key of its parents and of its kits only.
+
+### Divorce, leave, stop waiting
+
+- **Divorce**: the rabbit that divorces leaves the burrow and finds itself without a family; the
+  other keeps the burrow, the name and the kits. Without kits, the other keeps the burrow and the
+  name. The row says so beside the button.
+- **Leave the burrow** (a kit), **Leave the family** (the others): the same leave.
+- **Stop waiting**: a rabbit of the family that has given no news for three months (a rabbit on
+  1.17 gives some every week) can be taken out of the family of **this** rabbit only. If it comes
+  back, that is if it writes again a record that still counts this rabbit, it is in the family
+  again, by itself. It is also the way for a lost key (card changed without a
+  [backup](nabzctl.md)): stop waiting for the old key, then invite the rabbit again. If the old
+  key may have fallen into other hands (a card thrown away, a rabbit given away without being
+  reset), stopping waiting is not enough: leave the family, then make it again with new codes.
+  Nothing of the kind for a rabbit on 1.16: its silence cannot be measured.
+
+In every case, those who stay play the farewell sound. If the rabbit is not connected, the
+request is done as soon as it is.
+
+### Deep in the meadow: the crushes
+
+A **crush** is a quiet tie with a rabbit of another family, besides its own: every rabbit may have
+some, married or not. The **Deep in the meadow** part, folded at the bottom of the family, names
+nobody until it is opened.
+
+- **Give a crush code**: on the other rabbit, the code goes into the same **Accept a code** field.
+  Three crushes at most each; both rabbits must be on 1.17 or later.
+- Every evening, around sunset (that of the town of the Weather row, between 5 pm and 9:30 pm;
+  7 pm without a town), the rabbit sends a meeting to each of its crushes: if awake, one ear of
+  the crush quivers a little, a pale glow on the nose, without any sound. The time of the meadow
+  is shifted at random (up to half an hour), so as not to tell the town. The part notes the last
+  meeting.
+- **Let this crush pass** ends it, quietly. A crush without a meeting for 30 days passes by itself
+  ("A crush has passed", shown for a week). A crush that joins the family fades away.
+- **The family sees nothing of it**: the interface and the messages of the family never show the
+  crushes, neither to the spouse, nor to its rabbits, nor to the allowed people (no command names
+  them). The part can still be read on the page of the rabbit, by opening it. And a curious person
+  who reads the relays can see that a rabbit writes every evening to a key outside the family (see
+  [Privacy and security](#privacy-and-security)).
+
+### With a rabbit from before 1.17
+
+A rabbit on 1.16 still marries a rabbit on 1.17: it sees a family from before, without roles, and
+everything works as before (ears, winks, gifts). It cannot take a crush. It does not answer the code
+typed by a rabbit already in a family (or in a couple): the code expires without an answer; update
+it first. A family from before of two rabbits that both move to 1.17 becomes a couple (wedding date:
+the day of the upgrade, to correct in **Change the name or the date**); of three or more, it stays a
+family from before (to move to the new model: leave and marry again). If a rabbit of the family goes
+back to 1.16, it becomes a rabbit of a family from before again; nothing is erased: back on 1.17, it
+finds its roles, tree and crushes again.
 
 ## In the family
 
@@ -67,12 +172,10 @@ still on 1.14 or older ignores them too. A rabbit plays **one gift a minute** of
 the family at most: the others of the same minute are ignored (the wink always goes through).
 - **Sharing a tag** (1.16): a radio, a podcast, an audio book or a choreography, put by the
   other rabbit on one of its tags (see [below](#sharing-a-tag-116)).
-- **Leave the family**: button of the row, after confirmation. The other rabbits are told (a
-  farewell sound) and stay married together. If the rabbit is not connected, it leaves as soon
-  as it is.
+- **Leave the family**: see [Divorce, leave, stop waiting](#divorce-leave-stop-waiting).
 
-Nobody can exclude another rabbit: only a rabbit can leave its family. The rabbits of a family
-trust one another (any of them can bring a new rabbit in).
+Nobody can exclude another rabbit from the family of the others: only a rabbit can leave its
+family ("Stop waiting" acts on this rabbit only). The rabbits of a family trust one another.
 
 The sounds are those of the [Mastodon marriage](protocole-mastodon.md) (`nabmastodond` folder of
 the sounds of the rabbit): the wedding music for the ceremony, a small sound when the ears move,
@@ -173,7 +276,8 @@ What the rabbit does with a message:
 | `/message texte` | A voice message for a rabbit (Messages row): the rabbit asks which rabbit will say it, then in which tone; `/message` alone first asks for the text. |
 | `/programmer demain 9h texte` | A message this rabbit will say later, on the day and at the time given; it asks for the tone (1.8, as on [Telegram](telegram.md#having-a-message-said-later-18)). |
 | `/programmes` | The messages the person scheduled and not said yet, numbered: "Réponds par son numéro pour l'annuler." (Answer with its number to cancel it.) (1.8). |
-| `/pense` | "Thinking of you" to a rabbit of the family (1.15): the rabbit sends the numbered list of the family, "Toute la famille" (the whole family) last; `/pense Tom` picks it at once. |
+| `/famille` | The family of this rabbit (1.17): "Famille des Carottes : Biscotte et Flocon, mariés depuis le 3 mai 2027 (noces de luzerne le 3 mai). Lapereaux : Praline, Myrtille." (in French, as the other commands); for a kit, its parents. Never the crushes. |
+| `/pense` | "Thinking of you" to a rabbit of the family (1.15): the rabbit sends the numbered list of the family, with the role of each since 1.17 ("1. Caramel (conjoint)"), "Toute la famille" (the whole family) last; `/pense Tom` picks it at once. |
 | `/fairedanser` | A choreography of this rabbit, danced by a rabbit of the family (1.15): the rabbit asks which one, then to which rabbit. |
 | `/partager` | A radio, a podcast, an audio book or a choreography of this rabbit, sent to a rabbit of the family to put on a tag (1.16): the rabbit asks what, which one, then to which rabbit; `/partager fip` chooses it at once. See [Sharing a tag](#sharing-a-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Only for a person whose box **Can restart and shut down the rabbit** is ticked: the state of the rabbit (version of nabz and date of its installation, memory, temperature, services…), restart it, shut it down. |
@@ -362,7 +466,19 @@ relay is called back on its own, more and more spaced out (up to 5 minutes).
   answer shows, like the message, who writes to whom. The relays where a person reads her
   messages also see the rabbit's answers to the other people (encrypted, addressed to a key): the
   rabbit sends each answer to every relay it knows.
-- **What the family sees**: the name and the ears of each rabbit.
+- **What the family sees**: the name and the ears of each rabbit, the roles, the family name and
+  the tree. The interface and the messages of the family never show the crushes.
+- **The crushes seen from the relays**: as for the family, a relay sees that a key writes to
+  another, one ephemeral message an evening; never a name nor a content. A curious person who
+  reads the relays, a member of the family who knows the keys for example, can still see that a
+  rabbit writes every evening to a key outside the family. The time of this message is shifted at
+  random (up to half an hour after sunset): it does not tell the town of the rabbit. The rabbit
+  does not hide the author of these messages (no throwaway envelope): it is a toy, not a secret.
+- **Giving the rabbit away** ("Forget the Wi-Fi and shut down", System page): its family of the
+  Warren goes with it, with its crushes and its tree. To leave it behind, leave the family before
+  giving the rabbit away.
+- **The family tree**: the parents of a kit that left receive only names from it (not the keys of
+  its spouse nor of its kits); the parents of the spouse are neither shown nor followed.
 - **The key of the rabbit** is in `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, readable by
   nabz only. It is in the [backups](nabzctl.md) (keep them private), never in the database nor in
   the logs. If it is lost, the rabbit creates a new one: it must marry again, and give the new key

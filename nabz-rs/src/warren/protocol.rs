@@ -26,11 +26,15 @@ pub const KIND_SIGNAL: u16 = 20934;
 pub const KIND_STATE: u16 = 10934;
 /// Ephemeral, signed by the key of the code: the pairing.
 pub const KIND_PAIRING: u16 = 20935;
+/// Replaceable (1.17): the family record of a member ([`Record`]), signed
+/// again every week and at each change; a rabbit of 1.16 never asks for it.
+pub const KIND_RECORD: u16 = 10935;
 
 /// Version of the clear contents.
 pub const VERSION: u8 = 1;
 /// The most rabbits in a family.
 pub use nabpresence::warren::MAX_MEMBERS;
+use nabpresence::warren::{MAX_CHILDREN, MAX_KITS, MAX_RECORD};
 /// The most members in a message (the present ones, then the latest
 /// departures): its encrypted copy stays under [`MAX_CIPHERTEXT`].
 pub const MAX_WIRE: usize = 2 * MAX_MEMBERS;
@@ -42,6 +46,10 @@ pub const MAX_EAR: u8 = 16;
 /// envelope of a family holds at most [`MAX_MEMBERS`] of them.
 pub const MAX_CIPHERTEXT: usize = 8 * 1024;
 const MAX_ENVELOPE: usize = MAX_MEMBERS * (MAX_CIPHERTEXT + 80);
+/// The most readers of a record (1.17): the family, the parents beyond the
+/// burrow, the burrow left lately.
+pub const MAX_RECORD_READERS: usize = MAX_WIRE;
+const MAX_RECORD_ENVELOPE: usize = MAX_RECORD_READERS * (MAX_CIPHERTEXT + 80);
 /// The longest clear content of a signal sent (a choreography): once
 /// padded and encrypted (NIP-44), it stays under [`MAX_CIPHERTEXT`], the
 /// most a rabbit opens (test `largest_gift_opened`).
@@ -66,6 +74,7 @@ pub fn kind(number: u16) -> Kind {
 pub fn worth_reading(event: &Event) -> bool {
     let largest = match event.kind.as_u16() {
         KIND_SIGNAL | KIND_STATE => MAX_ENVELOPE,
+        KIND_RECORD => MAX_RECORD_ENVELOPE,
         KIND_PAIRING => MAX_CIPHERTEXT,
         // The messages of the people (gift wraps, NIP-04) are read by
         // `crate::people` since 1.7.
@@ -90,6 +99,17 @@ pub fn kept_name(name: &str) -> String {
     } else {
         String::new()
     }
+}
+
+/// A key written in hexadecimal (a record, a request of the row); None if
+/// it is not one.
+pub fn key_of(hex: &str) -> Option<PublicKey> {
+    PublicKey::from_hex(hex).ok()
+}
+
+/// For serde: a flag sent only when it is up.
+fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 /// What a rabbit knows of a member: its name, whether it is in the family
@@ -280,6 +300,11 @@ pub enum Signal {
     Thinking,
     /// A choreography of the sender, to play (1.15).
     Dance { choreography: nabchor::Choreography },
+    /// The meeting of the evening, to a crush only (1.17): its ear
+    /// quivers.
+    Meadow,
+    /// A crush let pass (1.17), to that crush only: the tie passes.
+    Adieu,
     /// Something to put on a tag (1.16): its own `type` (`radio`,
     /// `podcast`, `book`, `choreography`), read after the others.
     #[serde(untagged)]
@@ -316,20 +341,370 @@ pub struct State {
 }
 
 /// The pairing, between the two rabbits that share a code (kind
-/// [`KIND_PAIRING`], signed and encrypted with the key of the code).
+/// [`KIND_PAIRING`], signed and encrypted with the key of the code). The
+/// fields added in 1.17 are optional (a rabbit of 1.16 sends none, and
+/// ignores them), the messages added in 1.17 unknown to a rabbit of 1.16
+/// (dropped): never `deny_unknown_fields` here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Pairing {
-    /// The rabbit that accepts gives its key and name.
-    Join { key: String, name: String },
-    /// The rabbit that proposed answers with the family, for `to` only.
+    /// A free rabbit that accepts gives its key and name; since 1.17, its
+    /// status ([`Status::Free`] or [`Status::Grown`]; none: a rabbit of
+    /// 1.16, free) and whether it has [`nabpresence::warren::MAX_CRUSHES`]
+    /// crushes (sent only then: never their number).
+    Join {
+        key: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<Status>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        crushes_full: bool,
+    },
+    /// The rabbit that proposed answers with the family, for `to` only;
+    /// since 1.17, the tie made ([`Tie::Spouse`], [`Tie::Kit`]), the family
+    /// name and, for a birth, the keys of the parents and the names of the
+    /// grandparents (no tie: the proposer is a rabbit of 1.16, a simple
+    /// family).
     Welcome {
         to: String,
         from: String,
         members: Vec<WireMember>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tie: Option<Tie>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        family: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parents: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        grandparents: Vec<String>,
     },
     /// … or says its family is full.
     Full { to: String },
+    /// A rabbit that is not free accepts (1.17): its key, name, status, and
+    /// whether its crushes are full (as in `join`). A rabbit of 1.16 ignores
+    /// it (the code expires), so that it never takes it into its family.
+    Knock {
+        key: String,
+        name: String,
+        status: Status,
+        #[serde(default, skip_serializing_if = "is_false")]
+        crushes_full: bool,
+    },
+    /// The proposer answers a crush (1.17), for `to` only: its name and its
+    /// family name (empty: none).
+    Crush {
+        to: String,
+        from: String,
+        name: String,
+        #[serde(default)]
+        family: String,
+    },
+    /// The proposer refuses (1.17), for `to` only, and why.
+    No { to: String, why: Why },
+}
+
+/// The situation of a rabbit that accepts a code (1.17), fields `status` of
+/// [`Pairing::Join`] and [`Pairing::Knock`]. A word unknown (a later
+/// version) reads [`Status::Unknown`]: refused as a busy rabbit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "&'static str")]
+pub enum Status {
+    /// `free`: free, without parents (`join`).
+    Free,
+    /// `grown`: free, a former kit that left the burrow of its parents
+    /// (`join`): it has parents, so no birth elsewhere.
+    Grown,
+    /// `nest`: a kit in the burrow of its parents (`knock`).
+    Nest,
+    /// `founder`: it founded its burrow: in a couple of the warren, or a
+    /// single parent (`knock`).
+    Founder,
+    /// `mastodon`: married on Mastodon, or being married there (`knock`).
+    Mastodon,
+    /// `simple`: a member of a simple family (« une famille d'avant »:
+    /// before 1.17, or with a rabbit of 1.16; `knock`).
+    Simple,
+    Unknown,
+}
+
+/// The tie a welcome makes (1.17, field `tie` of [`Pairing::Welcome`]): the
+/// rabbit that accepted becomes the spouse of the proposer, or its kit (a
+/// birth). A word unknown reads [`Tie::Unknown`]: a simple family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "&'static str")]
+pub enum Tie {
+    Spouse,
+    Kit,
+    Unknown,
+}
+
+/// Why a proposer refuses (1.17, field `why` of [`Pairing::No`]): the
+/// same words as the column `pairing_state`. A word unknown reads
+/// [`Why::Unknown`]: a refusal without a reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "&'static str")]
+pub enum Why {
+    /// It has parents already: no birth elsewhere.
+    Adoption,
+    /// Married already (in the warren or on Mastodon).
+    Married,
+    /// In a simple family.
+    Busy,
+    /// Of the same family.
+    Kin,
+    /// One of the two has [`nabpresence::warren::MAX_CRUSHES`] crushes.
+    Crushes,
+    /// A rabbit of 1.16 asked a crush.
+    Old,
+    Unknown,
+}
+
+/// The words of a wire enum: `ALL` (every known word), `as_str`, and the
+/// conversions serde uses (an unknown word becomes `Unknown`).
+macro_rules! wire_words {
+    ($name:ident { $($variant:ident => $word:literal),+ $(,)? }) => {
+        impl $name {
+            pub const ALL: &[$name] = &[$($name::$variant),+];
+
+            /// Its word on the wire (`"unknown"` for `Unknown`, never sent).
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $word,)+
+                    $name::Unknown => "unknown",
+                }
+            }
+        }
+
+        impl From<String> for $name {
+            fn from(word: String) -> $name {
+                $name::ALL
+                    .iter()
+                    .copied()
+                    .find(|known| known.as_str() == word)
+                    .unwrap_or($name::Unknown)
+            }
+        }
+
+        impl From<$name> for &'static str {
+            fn from(word: $name) -> &'static str {
+                word.as_str()
+            }
+        }
+    };
+}
+
+wire_words!(Status {
+    Free => "free",
+    Grown => "grown",
+    Nest => "nest",
+    Founder => "founder",
+    Mastodon => "mastodon",
+    Simple => "simple",
+});
+wire_words!(Tie {
+    Spouse => "spouse",
+    Kit => "kit",
+});
+wire_words!(Why {
+    Adoption => "adoption",
+    Married => "married",
+    Busy => "busy",
+    Kin => "kin",
+    Crushes => "crushes",
+    Old => "old",
+});
+
+/// The family record of a member (kind [`KIND_RECORD`], 1.17), clear
+/// content `{"v":1,"family":{…},"lineage":{…}}` ([`to_json`],
+/// [`from_json`]), [`MAX_RECORD`] bytes at most. `family` is sealed for
+/// the members of the family only; the parents beyond the burrow get the
+/// same event, their part holding only `lineage` (names, no key). Version 1
+/// forever: fields are only added, optional; unknown ones are ignored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<RecordFamily>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<Lineage>,
+    /// What the author keeps for itself (its own row of
+    /// `nabwarrend_record`): never sealed, dropped from a record received.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Own>,
+}
+
+/// The part of its own record a rabbit keeps for itself (keys).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Own {
+    /// Every kit it welcomed, or its spouse did ([`MAX_CHILDREN`] at most,
+    /// the latest): those in the burrow are attested (`kits`), those that
+    /// left are followed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<OwnChild>,
+    /// The family it left last (keys), told of its departure (`left_at`)
+    /// for [`TOMBSTONE_SECS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_behind: Vec<String>,
+    /// The members it stopped waiting for (« Ne plus l'attendre »): back if
+    /// they write again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forgotten: Vec<String>,
+}
+
+/// A kit of a rabbit, as it keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnChild {
+    pub key: String,
+    pub name: String,
+    /// Its birth (ms).
+    pub at: u64,
+}
+
+/// At most two parents.
+pub const MAX_PARENTS: usize = 2;
+/// At most four grandparents.
+pub const MAX_GRANDPARENTS: usize = 4;
+
+impl Record {
+    /// A record received, checked: its own part dropped, at most
+    /// [`MAX_KITS`] kits, [`MAX_PARENTS`] parents, [`MAX_CHILDREN`]
+    /// children, keys that are keys; a name refused becomes no name
+    /// ([`kept_name`]), a family name refused no family name.
+    pub fn received(mut self) -> Option<Record> {
+        self.own = None;
+        if let Some(family) = &mut self.family {
+            let keys_ok = |keys: &[String]| keys.iter().all(|key| PublicKey::from_hex(key).is_ok());
+            if family.kits.len() > MAX_KITS
+                || family.parents.len() > MAX_PARENTS
+                || !keys_ok(&family.kits)
+                || !keys_ok(&family.parents)
+                || family
+                    .spouse
+                    .as_ref()
+                    .is_some_and(|spouse| PublicKey::from_hex(spouse).is_err())
+            {
+                return None;
+            }
+            if family
+                .name
+                .as_ref()
+                .is_some_and(|name| !nabpresence::settings::valid_name(&name.text))
+            {
+                family.name = None;
+            }
+        }
+        if let Some(lineage) = &mut self.lineage {
+            if lineage.children.len() > MAX_CHILDREN {
+                return None;
+            }
+            lineage.spouse = kept_name(&lineage.spouse);
+            lineage.family = kept_name(&lineage.family);
+            for child in &mut lineage.children {
+                child.name = kept_name(&child.name);
+            }
+            if let Some(born) = &mut lineage.born {
+                if born.parents.len() > MAX_PARENTS || born.grandparents.len() > MAX_GRANDPARENTS {
+                    return None;
+                }
+                born.family = kept_name(&born.family);
+                for name in born.parents.iter_mut().chain(&mut born.grandparents) {
+                    *name = kept_name(name);
+                }
+            }
+        }
+        Some(self)
+    }
+
+    /// Its clear content for the family (its own part left out), if not
+    /// longer than [`MAX_RECORD`].
+    pub fn for_family(&self) -> Option<String> {
+        let sealed = Record {
+            own: None,
+            ..self.clone()
+        };
+        to_json(&sealed)
+            .ok()
+            .filter(|clear| clear.len() <= MAX_RECORD)
+    }
+
+    /// … for a rabbit beyond the family: its lineage only (names).
+    pub fn for_lineage(&self) -> Option<String> {
+        let sealed = Record {
+            lineage: self.lineage.clone(),
+            ..Record::default()
+        };
+        to_json(&sealed)
+            .ok()
+            .filter(|clear| clear.len() <= MAX_RECORD)
+    }
+}
+
+/// The part of a record for the family: keys (hexadecimal).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordFamily {
+    /// The spouse this rabbit names (a couple needs both records to agree,
+    /// or a spouse of 1.16 without a record).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spouse: Option<String>,
+    /// The wedding (ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wed_at: Option<u64>,
+    /// The family name, last writer wins between the spouses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<FamilyName>,
+    /// The kits this rabbit welcomed ([`MAX_KITS`] at most): the
+    /// attestation of their births.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kits: Vec<String>,
+    /// Its parents (two at most), copied at its birth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parents: Vec<String>,
+}
+
+/// A family name and when it was written (ms, Lamport): the later wins, at
+/// the same time the greater text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilyName {
+    pub text: String,
+    pub at: u64,
+}
+
+/// The part of a record for the lineage: names only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lineage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub born: Option<Birth>,
+    /// When the author left the burrow of its parents (ms): a member of its
+    /// family applies the departure, as from its state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_at: Option<u64>,
+    /// The name of its spouse (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spouse: String,
+    /// Its family name (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub family: String,
+    /// Its children ([`MAX_CHILDREN`] at most, the latest).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Child>,
+}
+
+/// The birth of the author: names of its parents, of its family, of its
+/// grandparents (frozen).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Birth {
+    #[serde(default)]
+    pub parents: Vec<String>,
+    #[serde(default)]
+    pub family: String,
+    #[serde(default)]
+    pub grandparents: Vec<String>,
+}
+
+/// A child of the author: its name, its birth (ms).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Child {
+    pub name: String,
+    pub at: u64,
 }
 
 /// A content with its version.
@@ -369,9 +744,24 @@ pub fn seal(
     recipients: &[PublicKey],
     clear: &str,
 ) -> Result<(String, Vec<Tag>), nostr::error::Error> {
+    seal_for(keys, recipients, |_| clear)
+}
+
+/// The envelope with a content of its own for each recipient (1.17: the
+/// record, whole for the family, its lineage only for the others).
+pub fn seal_for<'a>(
+    keys: &Keys,
+    recipients: &[PublicKey],
+    clear: impl Fn(&PublicKey) -> &'a str,
+) -> Result<(String, Vec<Tag>), nostr::error::Error> {
     let mut envelope = BTreeMap::new();
     for recipient in recipients {
-        let secret = nip44::encrypt(keys.secret_key(), recipient, clear, nip44::Version::V2)?;
+        let secret = nip44::encrypt(
+            keys.secret_key(),
+            recipient,
+            clear(recipient),
+            nip44::Version::V2,
+        )?;
         envelope.insert(recipient.to_hex(), secret);
     }
     let tags = recipients.iter().map(|key| Tag::public_key(*key)).collect();
@@ -382,7 +772,12 @@ pub fn seal(
 /// The part of the envelope of `event` for `keys`, decrypted (None: not
 /// for us, too large, or not decrypted).
 pub fn open(keys: &Keys, event: &Event) -> Option<String> {
-    if event.content.len() > MAX_ENVELOPE {
+    let largest = if event.kind.as_u16() == KIND_RECORD {
+        MAX_RECORD_ENVELOPE
+    } else {
+        MAX_ENVELOPE
+    };
+    if event.content.len() > largest {
         return None;
     }
     let envelope: HashMap<String, String> = serde_json::from_str(&event.content).ok()?;
@@ -765,5 +1160,70 @@ mod tests {
         assert!(!valid_name(
             &"é".repeat(nabpresence::settings::MAX_NAME + 1)
         ));
+    }
+
+    /// The words of the pairing of 1.17: each read back; an unknown one
+    /// is `Unknown`, not an error (a later version), and a `join` of 1.16
+    /// is read with no status.
+    #[test]
+    fn words_of_the_pairing() -> anyhow::Result<()> {
+        for status in Status::ALL {
+            assert_eq!(Status::from(status.as_str().to_owned()), *status);
+        }
+        for tie in Tie::ALL {
+            assert_eq!(Tie::from(tie.as_str().to_owned()), *tie);
+        }
+        for why in Why::ALL {
+            assert_eq!(Why::from(why.as_str().to_owned()), *why);
+        }
+        let no: Pairing = from_json(r#"{"v":1,"type":"no","to":"ab","why":"divorce"}"#)
+            .ok_or_else(|| anyhow::anyhow!("no"))?;
+        assert_eq!(
+            no,
+            Pairing::No {
+                to: "ab".to_owned(),
+                why: Why::Unknown
+            }
+        );
+        let join: Pairing = from_json(r#"{"v":1,"type":"join","key":"ab","name":"Pompon"}"#)
+            .ok_or_else(|| anyhow::anyhow!("join"))?;
+        assert!(matches!(
+            join,
+            Pairing::Join {
+                status: None,
+                crushes_full: false,
+                ..
+            }
+        ));
+        let knock = Pairing::Knock {
+            key: "ab".to_owned(),
+            name: "Pompon".to_owned(),
+            status: Status::Nest,
+            crushes_full: false,
+        };
+        let clear = to_json(&knock)?;
+        assert!(clear.contains(r#""status":"nest""#), "{clear}");
+        // Never the number of crushes, nor the flag while it is down.
+        assert!(!clear.contains("crushes"), "{clear}");
+        assert_eq!(from_json::<Pairing>(&clear), Some(knock));
+        let full = Pairing::Knock {
+            key: "ab".to_owned(),
+            name: "Pompon".to_owned(),
+            status: Status::Mastodon,
+            crushes_full: true,
+        };
+        let clear = to_json(&full)?;
+        assert!(
+            clear.contains(r#""status":"mastodon""#) && clear.contains(r#""crushes_full":true"#),
+            "{clear}"
+        );
+        assert_eq!(from_json::<Pairing>(&clear), Some(full));
+        // The words of 1.17, each once.
+        let words: Vec<&str> = Status::ALL.iter().map(|status| status.as_str()).collect();
+        assert_eq!(
+            words,
+            ["free", "grown", "nest", "founder", "mastodon", "simple"]
+        );
+        Ok(())
     }
 }

@@ -16,6 +16,8 @@
 //!   NABZCTL_JOURNALCTL   journalctl
 //!   NABZCTL_PSQL         psql of the administrator of PostgreSQL
 //!   NABZCTL_PSQL_OWNER   psql connected as the owner of the database
+//!                        (on the rabbit, both are the newest psql of
+//!                        PostgreSQL: [`newest_psql`])
 //!   NABZCTL_PG_DUMP      pg_dump connected as the owner of the database
 //!   NABZCTL_MIGRATE      nabweb-rs migrate
 //!   NABZCTL_COUPURE      a point where nabzctl kills itself, as a power
@@ -68,6 +70,53 @@ pub struct Programs {
     pub pg_dump: Vec<String>,
     /// `nabweb-rs migrate`, run after a restoration.
     pub migrate: Vec<String>,
+}
+
+impl Programs {
+    /// The programs of the rabbit: the defaults, with the newest psql of
+    /// PostgreSQL ([`newest_psql`]) in place of the `psql` of the PATH.
+    fn rabbit() -> Programs {
+        let psql = newest_psql(Path::new(POSTGRESQL_PROGRAMS)).unwrap_or_else(|| "psql".to_owned());
+        Programs {
+            psql: vec![psql.clone()],
+            psql_owner: vec![psql],
+            ..Programs::default()
+        }
+    }
+}
+
+/// Where Debian installs the programs of each version of PostgreSQL
+/// (`<version>/bin`).
+const POSTGRESQL_PROGRAMS: &str = "/usr/lib/postgresql";
+
+/// The psql of the newest version of PostgreSQL in `folder`
+/// (`<folder>/<version>/bin/psql`, executable), or `None`. Called directly,
+/// not through `/usr/bin/psql`, the wrapper of Debian (Perl): about 1.4 s
+/// on a Pi Zero W, against 0.1 s, at every start of the rabbit
+/// (`nabzctl recover`). The wrapper takes the same psql (the newest one
+/// talks to every server older than itself). The server is the one of
+/// nabz, nabd-rs and nabweb-rs: the socket and the port compiled in by
+/// Debian (`/var/run/postgresql`, 5432); the wrapper would follow the port
+/// of a lone cluster set elsewhere, where the daemons find no database
+/// either. pg_dump stays the wrapper's:
+/// it must follow the version of the server. A version is a folder named
+/// with numbers and dots (`17`, `9.6`), compared number by number.
+pub fn newest_psql(folder: &Path) -> Option<String> {
+    let version = |name: &str| -> Option<Vec<u32>> {
+        name.split('.').map(|number| number.parse().ok()).collect()
+    };
+    std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            let numbers = version(&name)?;
+            let psql = folder.join(&name).join("bin/psql");
+            let executable = std::fs::metadata(&psql)
+                .is_ok_and(|metadata| metadata.is_file() && metadata.mode() & 0o111 != 0);
+            executable.then(|| (numbers, psql.into_os_string().into_string().ok()))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .and_then(|(_, psql)| psql)
 }
 
 impl Default for Programs {
@@ -140,19 +189,24 @@ impl System {
     /// default.
     fn rabbit() -> System {
         System {
-            root: None,
-            settings: Settings::default(),
-            programs: Programs::default(),
-            free_space,
+            programs: Programs::rabbit(),
+            ..System::with_root(None)
         }
     }
 
     /// A dry run under `root` (tests), with the default settings and
-    /// programs.
+    /// programs: psql is the one of the PATH, which the tests put first.
     pub fn dry_run(root: &Path) -> System {
+        System::with_root(Some(root.to_path_buf()))
+    }
+
+    /// The default settings and programs, under `root` (`None`: `/`).
+    fn with_root(root: Option<PathBuf>) -> System {
         System {
-            root: Some(root.to_path_buf()),
-            ..System::rabbit()
+            root,
+            settings: Settings::default(),
+            programs: Programs::default(),
+            free_space,
         }
     }
 
@@ -442,6 +496,40 @@ mod tests {
         );
     }
 
+    /// The newest version with an executable psql wins, compared number by
+    /// number (10 after 9.6); the other folders, a psql that cannot run,
+    /// and a missing folder are passed over.
+    #[test]
+    fn psql_le_plus_recent() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = test_folder()?;
+        let programs = folder.path();
+        assert_eq!(newest_psql(&programs.join("absent")), None);
+        assert_eq!(newest_psql(programs), None);
+        let psql = |version: &str, mode: u32| -> Result<String> {
+            let bin = programs.join(version).join("bin");
+            std::fs::create_dir_all(&bin)?;
+            let psql = bin.join("psql");
+            std::fs::write(&psql, "")?;
+            std::fs::set_permissions(&psql, std::fs::Permissions::from_mode(mode))?;
+            Ok(psql.display().to_string())
+        };
+        let version_9_6 = psql("9.6", 0o755)?;
+        assert_eq!(newest_psql(programs), Some(version_9_6));
+        let version_10 = psql("10", 0o755)?;
+        assert_eq!(newest_psql(programs).as_ref(), Some(&version_10));
+        // Not a version, not executable, or no psql (the server alone).
+        psql("99-essai", 0o755)?;
+        psql("18", 0o644)?;
+        std::fs::create_dir_all(programs.join("19/bin"))?;
+        std::fs::create_dir_all(programs.join("20/bin/psql"))?;
+        std::fs::write(programs.join("21"), "")?;
+        assert_eq!(newest_psql(programs), Some(version_10));
+        let version_17 = psql("17", 0o755)?;
+        assert_eq!(newest_psql(programs), Some(version_17));
+        Ok(())
+    }
+
     #[test]
     fn identifiants() {
         let passwd = "root:x:0:0:root:/root:/bin/sh\nnabweb:x:998:997::/nonexistent:/usr/sbin/nologin\nnab:x:5:5::/:/bin/sh\n";
@@ -572,7 +660,7 @@ mod tests {
             let system = System::from_vars(vars(root))?;
             assert!(!system.is_dry_run(), "{root:?}");
             assert_eq!(system.programs.systemctl, ["systemctl"]);
-            assert_eq!(system.programs.psql, ["psql"]);
+            assert_eq!(system.programs.psql, Programs::rabbit().psql);
             assert_eq!(
                 system.settings.secret_key_file,
                 Path::new("/etc/pynab/secret_key")

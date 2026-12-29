@@ -7,11 +7,13 @@
 //! ([`rabbit_zone`]). Also shared with nabz, the rule of the sleep of the
 //! rabbit ([`sleep`]), which addresses can be reached on the Internet
 //! and which are the rabbit itself ([`address`]), texts compared without
-//! case nor accents ([`text`]), the languages of the LibriVox catalogue
+//! case nor accents and names joined in a sentence ([`text`]), the days of
+//! the birthdays and of the anniversaries of a wedding ([`calendar`]), the languages of the LibriVox catalogue
 //! ([`librivox`]), the rules of the radios and of their directory
 //! ([`radios`]), and the secrets of the automations ([`secret`]).
 
 pub mod address;
+pub mod calendar;
 mod external;
 pub mod librivox;
 pub mod radios;

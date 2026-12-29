@@ -13,7 +13,9 @@ use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
 use jiff::civil::Date;
+use nabpresence::warren::{anniversary_wish, named};
 use nabvoices::{MAX_TEXT, PLACEHOLDER, Tone, default_wish, wish_text};
+use nabweb_settings::calendar::next_anniversary;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
@@ -66,25 +68,21 @@ pub fn parse_times(value: &str) -> Option<Vec<String>> {
     (!times.is_empty() && times.len() <= MAX_TIMES).then(|| times.into_iter().collect())
 }
 
-/// The day of a birthday in a year (February 29: the 28th, but in leap
-/// years).
-fn celebration(month: i8, day: i8, year: i16) -> Option<Date> {
-    Date::new(year, month, day).ok().or_else(|| {
-        (month == 2 && day == 29)
-            .then(|| Date::new(year, 2, 28).ok())
-            .flatten()
-    })
-}
-
 /// Days before the next celebration (0: today).
 pub fn days_until(month: i8, day: i8, today: Date) -> Option<i32> {
-    let this_year = celebration(month, day, today.year())?;
-    let next = if this_year >= today {
-        this_year
-    } else {
-        celebration(month, day, today.year() + 1)?
-    };
+    let next = nabweb_settings::calendar::next_celebration(month, day, today)?;
     Some(today.until(next).ok()?.get_days())
+}
+
+/// The day of a wedding of the Warren (`nabwarrend_config.wed_at`,
+/// milliseconds) in the time zone of the rabbit.
+pub fn wedding_day(at: i64, zone: &jiff::tz::TimeZone) -> Option<Date> {
+    Some(
+        Timestamp::from_millisecond(at)
+            .ok()?
+            .to_zoned(zone.clone())
+            .date(),
+    )
 }
 
 /// Age at the next celebration, if the year is known.
@@ -156,6 +154,9 @@ fn next_names(rows: &[Row], today: Date) -> Vec<String> {
 }
 
 pub struct Birthday {
+    /// A wedding (the Warren or Mastodon), shown, never edited here: where
+    /// it changes. None: a birthday of the table.
+    wedding: Option<&'static str>,
     id: i64,
     name: String,
     wish_text: String,
@@ -165,6 +166,8 @@ pub struct Birthday {
     date: String,
     /// The fields of the form for an edit (JSON, nabz.js: data-fill).
     fill: String,
+    /// The age at the next birthday, or the name of the next wedding
+    /// anniversary (« noces de luzerne »).
     age: Option<String>,
     when: Html,
 }
@@ -186,6 +189,32 @@ struct Settings {
     times_help: Html,
     presets: Vec<(&'static str, &'static str)>,
     next_song: Option<Html>,
+}
+
+/// The wedding of this rabbit, celebrated as a birthday (nabz sings it),
+/// as nabz reads it (`nabpresence::warren::SQL_WEDDING`, the Warren first):
+/// the name of this rabbit and of its spouse, its day, and whether it was
+/// made on Mastodon.
+struct Wedding {
+    me: String,
+    spouse: String,
+    day: Date,
+    on_mastodon: bool,
+}
+
+async fn wedding(db: &Client, zone: &jiff::tz::TimeZone) -> Result<Option<Wedding>, AppError> {
+    let Some(row) = db.query_opt(nabpresence::warren::SQL_WEDDING, &[]).await? else {
+        return Ok(None);
+    };
+    let Some(day) = wedding_day(row.try_get(2)?, zone) else {
+        return Ok(None);
+    };
+    Ok(Some(Wedding {
+        me: row.try_get(0)?,
+        spouse: row.try_get::<_, Option<String>>(1)?.unwrap_or_default(),
+        day,
+        on_mastodon: row.try_get(3)?,
+    }))
 }
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
@@ -212,6 +241,11 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     let zone = dates::rabbit_zone(&app.settings.timezone_file);
     let now = Timestamp::now();
     let today = now.to_zoned(zone.clone()).date();
+    let when = |days: i32| match days {
+        0 => Html(lang.t("today").to_owned()),
+        1 => Html(lang.t("tomorrow").to_owned()),
+        days => lang.blocktrans("in %(days)s days", [("days", days.to_string().as_str())]),
+    };
     let mut items = Vec::new();
     for row in birthdays(&db).await? {
         let Some((month, day)) = month_day(&row) else {
@@ -235,13 +269,9 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                     &[("age", &age.to_string())],
                 )
             });
-        let when = match days {
-            0 => Html(lang.t("today").to_owned()),
-            1 => Html(lang.t("tomorrow").to_owned()),
-            days => lang.blocktrans("in %(days)s days", [("days", days.to_string().as_str())]),
-        };
         let date_time = date.at(0, 0, 0, 0);
         items.push(Birthday {
+            wedding: None,
             id: row.id,
             voice: voice_status(ready, enrolled),
             date: dates::format(lang, date_time, "j F"),
@@ -264,8 +294,36 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             wish_text: text,
             days,
             age,
-            when,
+            when: when(days),
         });
+    }
+    if let Some(wedding) = wedding(&db, &zone).await? {
+        let french = lang == Lang::French;
+        if let Some((next, years)) = next_anniversary(wedding.day, today) {
+            let days = today.until(next).map_or(0, |span| span.get_days());
+            let text =
+                anniversary_wish(years, &wedding.me, &wedding.spouse, french).unwrap_or_default();
+            let ready = nabvoices::path(&app.voices_dir(), &text, Tone::Normal).exists();
+            items.push(Birthday {
+                wedding: Some(lang.t(if wedding.on_mastodon {
+                    "Wedding made on Mastodon."
+                } else {
+                    "Date to change in the Warren row."
+                })),
+                id: 0,
+                name: interpolate(
+                    lang.t("Wedding with %(spouse)s"),
+                    &[("spouse", named(&wedding.spouse, french))],
+                ),
+                wish_text: text,
+                voice: voice_status(ready, enrolled),
+                days,
+                date: dates::format(lang, wedding.day.at(0, 0, 0, 0), "j F"),
+                fill: String::new(),
+                age: nabpresence::warren::wedding(years, french),
+                when: when(days),
+            });
+        }
     }
     items.sort_by_key(|item| (item.days, item.name.to_lowercase()));
     let next_song = next_performance.map(|instant| {
@@ -508,6 +566,77 @@ mod tests {
         assert_eq!(age_at_next(3, 2, Some(2000), today), Some(27));
         assert_eq!(age_at_next(3, 2, None, today), None);
         assert_eq!(days_until(2, 30, today), None);
+    }
+
+    /// The wedding of the rabbit in the list, shown only (no Edit, no
+    /// Delete), with the wish the rabbit says and where its date changes:
+    /// from the Warren, else from Mastodon, and on Mastodon only a wedding
+    /// made since 1.17 (with its date).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn weddings_shown() -> anyhow::Result<()> {
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_noces").await?;
+        crate::migrate::migrate(&mut db).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_noces");
+        })?;
+        crate::db::set_locale(&db, "fr_FR").await?;
+        let card = || async { body_text(test.get("/nabbirthdayd/settings").await?).await };
+        assert!(!card().await?.contains("Mariage avec"));
+        // Married on Mastodon before 1.17: no date, no anniversary.
+        db.batch_execute(
+            "DELETE FROM nabmastodond_config; \
+             INSERT INTO nabmastodond_config (id, instance, spouse_handle, spouse_pairing_state, \
+             spouse_pairing_date) VALUES (1, 'mastodon.example', 'ami@mastodon.example', 'married', \
+             now() - interval '2 years' + interval '10 days'); \
+             UPDATE nabwarrend_config SET name = 'Pompon'",
+        )
+        .await?;
+        assert!(!card().await?.contains("Mariage avec"));
+        // Married on Mastodon two years ago, since 1.17: the spouse by its
+        // name before the @.
+        db.batch_execute(
+            "UPDATE nabwarrend_config SET mastodon_wed_at = \
+             (extract(epoch FROM now() - interval '2 years' + interval '10 days') * 1000)::bigint",
+        )
+        .await?;
+        let html = card().await?;
+        assert!(html.contains("Mariage avec ami"), "{html}");
+        assert!(!html.contains("ami@mastodon.example"), "{html}");
+        assert!(
+            html.contains("noces de luzerne") && html.contains("dans 10 jours"),
+            "{html}"
+        );
+        assert!(
+            html.contains("Noces de luzerne ! Pompon et ami sont mariés depuis 2 ans.")
+                && html.contains("Mariage fait sur Mastodon."),
+            "{html}"
+        );
+        assert!(
+            !html.contains("data-fill=") && !html.contains("data-action=\"delete\""),
+            "{html}"
+        );
+        // Married in the Warren too (nabz would refuse it), its spouse
+        // without a name: the Warren wins, « un lapin ».
+        db.batch_execute(
+            "UPDATE nabwarrend_config SET public_key = repeat('a', 64), wed_at = \
+             (extract(epoch FROM now() - interval '1 year' + interval '3 days') * 1000)::bigint; \
+             INSERT INTO nabwarrend_member VALUES (repeat('b', 64), '', true, 1, 'spouse')",
+        )
+        .await?;
+        let html = card().await?;
+        assert!(
+            html.contains("Mariage avec un lapin") && html.contains("noces de trèfle"),
+            "{html}"
+        );
+        assert!(
+            html.contains("Noces de trèfle ! Pompon et un lapin sont mariés depuis un an.")
+                && html.contains("Date à changer dans la ligne Garenne."),
+            "{html}"
+        );
+        assert!(!html.contains("Mariage avec ami"), "{html}");
+        Ok(())
     }
 
     #[tokio::test]

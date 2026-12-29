@@ -190,10 +190,9 @@ For a sound marked as cacheable (a new field of the item, or an address of the s
    free space rule of the podcasts. A chapter is about 0.5 MB per minute (15 MB for 30 minutes):
    the wear of the SD card is negligible.
 
-The memory of nabd-rs does not grow: the chapter goes to a file, not into memory (the service's
-`MemoryMax` of 64 MB already covers nabd-rs, nabz-kws, aplay, curl and the decoder). No new
-program: neither ffmpeg nor VLC, which would add a large package, a larger attack surface for
-files from the Internet, and probably go beyond that `MemoryMax`.
+The memory of nabd-rs does not grow: the chapter goes to a file, not into memory (the decoder has
+its own limit, 48 MB of address space). No new program: neither ffmpeg nor VLC, which would add a
+large package, a larger attack surface for files from the Internet, and much more memory.
 
 ## The voice of the rabbit
 

@@ -177,6 +177,48 @@ pub fn transition(pairing: &Pairing, sender: &str, message: Message) -> (Pairing
     }
 }
 
+/// [`transition`], for a rabbit married in the warren or not (1.17,
+/// [`nabpresence::warren::SQL_WARREN_WEDDING`]): a rabbit has one spouse
+/// only. Married in the warren, and not on Mastodon, a proposal gets no
+/// answer (silence is a refusal: a Rejection for each would make the
+/// account post for anyone), and the acceptance of a proposal it sent
+/// before gets a Divorce (it is free again); a spouse of Mastodon kept
+/// from before 1.17 stays as it was.
+pub fn answer(
+    pairing: &Pairing,
+    sender: &str,
+    message: Message,
+    married_in_warren: bool,
+) -> (Pairing, Vec<Effect>) {
+    if !unanswered(pairing, message, married_in_warren) {
+        return transition(pairing, sender, message);
+    }
+    let proposed =
+        pairing.state.as_deref() == Some("proposed") && pairing.spouse.as_deref() == Some(sender);
+    if proposed {
+        let single = Pairing {
+            state: None,
+            spouse: None,
+        };
+        (
+            single,
+            vec![Effect::Send(sender.to_owned(), Message::Divorce)],
+        )
+    } else if message == Message::Proposal {
+        (pairing.clone(), Vec::new())
+    } else {
+        transition(pairing, sender, message)
+    }
+}
+
+/// Is `message` a proposal, or an acceptance, that [`answer`] does not
+/// take as pynab would, the rabbit being married in the warren?
+fn unanswered(pairing: &Pairing, message: Message, married_in_warren: bool) -> bool {
+    married_in_warren
+        && matches!(message, Message::Proposal | Message::Acceptation)
+        && pairing.state.as_deref() != Some("married")
+}
+
 /// Minutes a sound waits for the rabbit (asleep, busy) before nabd drops it.
 const SOUND_EXPIRATION_MINUTES: i64 = 5;
 
@@ -241,6 +283,8 @@ trait Side {
     fn account(&self) -> &Account;
     /// Pairing, last processed status (id and date).
     async fn pairing(&self) -> Result<(Pairing, Option<i64>, Option<Timestamp>)>;
+    /// Is the rabbit married in the warren (1.17)?
+    async fn married_in_warren(&self) -> Result<bool>;
     async fn apply(&mut self, effect: Effect) -> Result<()>;
     async fn save_pairing(
         &mut self,
@@ -276,7 +320,15 @@ async fn process(side: &mut impl Side, status: &Value) -> Result<()> {
         if !sender.contains('@') {
             sender = format!("{sender}@{instance}");
         }
-        let (next, effects) = transition(&pairing, &sender, message);
+        let married_in_warren = matches!(message, Message::Proposal | Message::Acceptation)
+            && side.married_in_warren().await?;
+        if unanswered(&pairing, message, married_in_warren) {
+            tracing::info!(
+                ?message,
+                "mastodon: not taken, the rabbit is married in the warren"
+            );
+        }
+        let (next, effects) = answer(&pairing, &sender, message, married_in_warren);
         for effect in effects {
             side.apply(effect).await?;
         }
@@ -315,6 +367,14 @@ impl Side for Mastodon {
         ))
     }
 
+    async fn married_in_warren(&self) -> Result<bool> {
+        Ok(self
+            .db
+            .query_opt(nabpresence::warren::SQL_WARREN_WEDDING, &[])
+            .await?
+            .is_some())
+    }
+
     async fn apply(&mut self, effect: Effect) -> Result<()> {
         match effect {
             Effect::Send(target, message) => self.post_direct(&target, message).await,
@@ -337,8 +397,17 @@ impl Side for Mastodon {
     ) -> Result<()> {
         self.db
             .execute(
-                "UPDATE nabmastodond_config SET spouse_pairing_state = $1, spouse_handle = $2, \
-                 spouse_pairing_date = $3, \
+                // The date of the last change of the pairing only, not
+                // that of the last ears; and the wedding, for its
+                // anniversary (1.17: `mastodon_wed_at`, ms), when it is
+                // made (both updates read the row as it was).
+                "WITH wed AS (UPDATE nabwarrend_config SET mastodon_wed_at = $6 \
+                 WHERE id = 1 AND $1 = 'married' AND NOT EXISTS (SELECT 1 FROM \
+                 nabmastodond_config WHERE id = 1 AND spouse_pairing_state = 'married' \
+                 AND spouse_handle IS NOT DISTINCT FROM $2)) \
+                 UPDATE nabmastodond_config SET spouse_pairing_state = $1, spouse_handle = $2, \
+                 spouse_pairing_date = CASE WHEN spouse_pairing_state IS NOT DISTINCT FROM $1 \
+                 AND spouse_handle IS NOT DISTINCT FROM $2 THEN spouse_pairing_date ELSE $3 END, \
                  spouse_left_ear_position = COALESCE($4, spouse_left_ear_position), \
                  spouse_right_ear_position = COALESCE($5, spouse_right_ear_position) WHERE id = 1",
                 &[
@@ -347,6 +416,7 @@ impl Side for Mastodon {
                     &date,
                     &ears.map(|(l, _)| l as i32),
                     &ears.map(|(_, r)| r as i32),
+                    &date.as_millisecond(),
                 ],
             )
             .await?;
@@ -617,6 +687,7 @@ mod tests {
         last_id: Option<i64>,
         offline: bool,
         applied: Vec<Effect>,
+        married_in_warren: bool,
     }
 
     impl Side for FakeSide {
@@ -626,6 +697,10 @@ mod tests {
 
         async fn pairing(&self) -> Result<(Pairing, Option<i64>, Option<Timestamp>)> {
             Ok((self.pairing.clone(), self.last_id, None))
+        }
+
+        async fn married_in_warren(&self) -> Result<bool> {
+            Ok(self.married_in_warren)
         }
 
         async fn apply(&mut self, effect: Effect) -> Result<()> {
@@ -665,6 +740,7 @@ mod tests {
             last_id: Some(41),
             offline: true,
             applied: Vec::new(),
+            married_in_warren: false,
         };
         let status = json!({
             "id": "42",
@@ -758,5 +834,75 @@ mod tests {
                 Effect::Play("proposal_received")
             ]
         );
+    }
+
+    /// Married in the warren (1.17): a proposal gets no answer, the
+    /// state unchanged (free, waiting for another); the acceptance of a
+    /// proposal sent before gets a Divorce, the rabbit free again (never
+    /// two spouses); a spouse of Mastodon kept from before stays; the
+    /// other messages as pynab.
+    #[test]
+    fn married_in_the_warren_takes_no_proposal() {
+        for before in [
+            pairing(None, None),
+            pairing(Some("waiting_approval"), Some("tom@m.social")),
+            pairing(Some("proposed"), Some("tom@m.social")),
+        ] {
+            let (next, effects) = answer(&before, "eve@m.social", Message::Proposal, true);
+            assert_eq!((&next, effects.is_empty()), (&before, true), "{before:?}");
+        }
+        let proposed = pairing(Some("proposed"), Some("eve@m.social"));
+        let divorce = vec![Effect::Send("eve@m.social".to_owned(), Message::Divorce)];
+        for message in [Message::Acceptation, Message::Proposal] {
+            assert_eq!(
+                answer(&proposed, "eve@m.social", message, true),
+                (pairing(None, None), divorce.clone()),
+                "{message:?}"
+            );
+        }
+        let married = pairing(Some("married"), Some("eve@m.social"));
+        assert_eq!(
+            answer(&married, "eve@m.social", Message::Proposal, true),
+            transition(&married, "eve@m.social", Message::Proposal)
+        );
+        let single = pairing(None, None);
+        assert_eq!(
+            answer(&single, "eve@m.social", Message::Proposal, false),
+            transition(&single, "eve@m.social", Message::Proposal)
+        );
+        assert_eq!(
+            answer(&single, "eve@m.social", Message::Acceptation, true),
+            transition(&single, "eve@m.social", Message::Acceptation)
+        );
+    }
+
+    /// The same through `process`: nothing posted, the status processed,
+    /// the rabbit still free.
+    #[tokio::test]
+    async fn proposal_unanswered_when_married_in_the_warren() -> Result<()> {
+        let mut side = FakeSide {
+            account: Account {
+                instance: "m.social".to_owned(),
+                token: String::new(),
+                username: "lapin".to_owned(),
+            },
+            pairing: pairing(None, None),
+            last_id: None,
+            offline: false,
+            applied: Vec::new(),
+            married_in_warren: true,
+        };
+        let status = json!({
+            "id": "7",
+            "created_at": "2027-05-03T10:00:00Z",
+            "visibility": "direct",
+            "account": {"acct": "eve", "url": "https://m.social/@eve"},
+            "content": Message::Proposal.text(),
+        });
+        process(&mut side, &status).await?;
+        assert!(side.applied.is_empty());
+        assert_eq!(side.pairing, pairing(None, None));
+        assert_eq!(side.last_id, Some(7));
+        Ok(())
     }
 }

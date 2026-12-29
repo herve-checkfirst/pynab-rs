@@ -58,7 +58,6 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-MemoryMax=32M
 TasksMax=8
 
 [Install]

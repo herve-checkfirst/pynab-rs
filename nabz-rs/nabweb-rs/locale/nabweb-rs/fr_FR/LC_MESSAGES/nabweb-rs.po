@@ -2161,8 +2161,8 @@ msgstr "Arguments manquants."
 msgid "Warren"
 msgstr "Garenne"
 
-msgid "No family yet"
-msgstr "Pas encore de famille"
+msgid "No family"
+msgstr "Pas de famille"
 
 msgid "a rabbit"
 msgstr "un lapin"
@@ -2185,26 +2185,14 @@ msgstr "Sur l'autre lapin : Garenne, Accepter un code. Le code ne sert qu'une fo
 msgid "Minutes left:"
 msgstr "Minutes restantes :"
 
-msgid "Joining the family…"
-msgstr "Entrée dans la famille…"
-
-msgid "The other rabbit must be on and connected. Minutes left:"
-msgstr "L'autre lapin doit être allumé et connecté. Minutes restantes :"
-
 msgid "Refresh"
 msgstr "Actualiser"
 
 msgid "Nostr key"
 msgstr "Clé Nostr"
 
-msgid "No family yet: propose to another rabbit, or accept its code."
-msgstr "Pas encore de famille : demandez un autre lapin en mariage, ou acceptez son code."
-
-msgid "Give a code"
-msgstr "Donner un code"
-
 msgid "The rabbit gives a code of four words, for ten minutes, to type on the other rabbit."
-msgstr "Le lapin donne un code de quatre mots, valable dix minutes, à saisir sur l'autre lapin."
+msgstr "Le lapin donne un code de quatre mots, valable dix minutes, à recopier sur l'autre lapin."
 
 msgid "Propose to a rabbit"
 msgstr "Demander en mariage"
@@ -2212,8 +2200,11 @@ msgstr "Demander en mariage"
 msgid "Accept a code"
 msgstr "Accepter un code"
 
-msgid "Leave the family? The other rabbits are told."
-msgstr "Quitter la famille ? Les autres lapins sont prévenus."
+msgid "Leave the family?"
+msgstr "Quitter la famille ?"
+
+msgid "The other rabbits are told."
+msgstr "Les autres lapins sont prévenus."
 
 msgid "Leave"
 msgstr "Quitter"
@@ -2302,12 +2293,6 @@ msgstr "Activez d'abord la Garenne."
 msgid "This rabbit is already in a family: leave it before accepting a code."
 msgstr "Ce lapin est déjà dans une famille : quittez-la avant d'accepter un code."
 
-msgid "This rabbit already has a family: to accept another one, leave it first."
-msgstr "Ce lapin a déjà une famille : pour en accepter une autre, quittez-la d'abord."
-
-msgid "To bring another rabbit into this family, click Propose to a rabbit above, then type the code on the other rabbit."
-msgstr "Pour faire entrer un autre lapin dans cette famille, cliquez sur « Demander en mariage » ci-dessus, puis saisissez le code sur l'autre lapin."
-
 msgid "A relay address starts with wss:// (ws://, unencrypted, only for a relay of the house: a name without a dot, .local, .lan or a private address)."
 msgstr "Une adresse de relais commence par wss:// (ws://, non chiffré, seulement pour un relais de la maison : un nom sans point, en .local, en .lan ou une adresse privée)."
 
@@ -2329,15 +2314,15 @@ msgstr "%(count)s relais au plus."
 msgid "Married! Compare the prints on both rabbits: the same words, the right rabbit."
 msgstr "Mariés ! Comparez les empreintes sur les deux lapins : mêmes mots, bon lapin."
 
-msgid "The code expired before the other rabbit used it."
-msgstr "Le code a expiré avant que l'autre lapin s'en serve."
+msgid "The code expired without an answer. A rabbit older than 1.17 cannot answer a rabbit already in a family: update it first."
+msgstr "Le code a expiré sans réponse. Un lapin d'avant la 1.17 ne peut pas répondre à un lapin déjà en famille : mettez-le d'abord à jour."
 
 #, python-format
 msgid "The family is full (%(count)s rabbits)."
 msgstr "La famille est complète (%(count)s lapins)."
 
 msgid "This code could not be used: give or type another one."
-msgstr "Ce code n'a pas pu servir : donnez-en ou saisissez-en un autre."
+msgstr "Ce code n'a pas pu servir : donnez-en ou recopiez-en un autre."
 
 msgid "Waiting for the network time: the rabbit has no clock of its own, the warren starts as soon as it has the time."
 msgstr "En attente de l'heure : le lapin n'a pas d'horloge à lui, la Garenne démarre dès qu'il a l'heure du réseau."
@@ -2350,9 +2335,6 @@ msgstr "Empreinte de ce lapin :"
 
 msgid "The other rabbits show the same words for it."
 msgstr "Les autres lapins affichent les mêmes mots pour lui."
-
-msgid "The family has its most rabbits: no code to give."
-msgstr "La famille a le plus de lapins possible : pas de code à donner."
 
 # Accès avancé (SSH), page Système (pages/ssh_access.rs).
 
@@ -2736,8 +2718,8 @@ msgstr "Donnez le mot de passe de l'interface à son nouveau propriétaire."
 msgid "Forget the Wi-Fi networks and shut the rabbit down?"
 msgstr "Oublier les réseaux Wi-Fi et éteindre le lapin ?"
 
-msgid "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list."
-msgstr "Cette page ne répondra plus, et le lapin ne reviendra pas sur votre Wi-Fi : pour l'y remettre, il faudra le régler à nouveau, comme au premier jour. Dans la nouvelle maison : branchez-le, attendez une minute (son nez devient rouge), puis, avec un téléphone, choisissez le réseau %(name)s dans la liste."
+msgid "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before."
+msgstr "Cette page ne répondra plus, et le lapin ne reviendra pas sur votre Wi-Fi : pour l'y remettre, il faudra le régler à nouveau, comme au premier jour. Dans la nouvelle maison : branchez-le, attendez une minute (son nez devient rouge), puis, avec un téléphone, choisissez le réseau %(name)s dans la liste. La famille de la Garenne suit le lapin : pour quitter la famille, passez avant par la ligne Garenne."
 
 msgid "Forget and shut down"
 msgstr "Oublier et éteindre"
@@ -3843,3 +3825,232 @@ msgstr "La famille a partagé quelque chose avec ce lapin."
 
 msgid "Open the NFC tags page"
 msgstr "Ouvrir la page Tags NFC"
+
+# Le mariage dans la Garenne (nouveau en 1.17) : la famille, son arbre, les béguins (pages/warren.rs,
+# templates/nabwarrend/settings.html), la carte Mastodon et les noces dans la ligne Anniversaires.
+msgid "Role"
+msgstr "Rôle"
+
+msgid "spouse"
+msgstr "conjoint"
+
+msgid "parent"
+msgstr "parent"
+
+msgid "kit"
+msgstr "lapereau"
+
+msgid "of the family"
+msgstr "de la famille"
+
+msgid "This rabbit"
+msgstr "Ce lapin"
+
+#, python-format
+msgid "and"
+msgstr "et"
+
+msgid "This rabbit has no family."
+msgstr "Ce lapin n'a pas de famille."
+
+msgid "A code of marriage, birth or crush, given by another rabbit."
+msgstr "Un code de mariage, de naissance ou de béguin, donné par un autre lapin."
+
+#, python-format
+msgid "Family %(name)s"
+msgstr "Famille %(name)s"
+
+msgid "Change the name"
+msgstr "Changer le nom"
+
+msgid "Change the name or the date"
+msgstr "Changer le nom ou la date"
+
+msgid "Family name"
+msgstr "Nom de famille"
+
+msgid "Wedding date"
+msgstr "Date du mariage"
+
+msgid "The wedding date is between 1 January 2005 (the first Nabaztag) and today."
+msgstr "La date du mariage est entre le 1er janvier 2005 (le premier Nabaztag) et aujourd'hui."
+
+#, python-format
+msgid "%(a)s and %(b)s, married since %(date)s."
+msgstr "%(a)s et %(b)s, mariés depuis le %(date)s."
+
+#, python-format
+msgid "On %(date)s: %(wedding)s."
+msgstr "Le %(date)s : %(wedding)s."
+
+msgid "%(a)s and %(b)s are married."
+msgstr "%(a)s et %(b)s sont mariés."
+
+#, python-format
+msgid "Kits (baby rabbits): %(names)s (%(count)s, up to %(most)s)."
+msgstr "Lapereaux : %(names)s (%(count)s, jusqu'à %(most)s)."
+
+msgid "Welcome a kit"
+msgstr "Accueillir un lapereau"
+
+msgid "This rabbit gives a code to type on another rabbit, with no family nor spouse: that rabbit is born into this family and takes its name."
+msgstr "Ce lapin donne un code à recopier sur un autre lapin, sans famille ni conjoint : celui-ci naît dans cette famille et en prend le nom."
+
+msgid "Family tree"
+msgstr "Arbre de la famille"
+
+#, python-format
+msgid "Grandparents: %(names)s"
+msgstr "Grands-parents : %(names)s"
+
+#, python-format
+msgid "Parents: %(names)s"
+msgstr "Parents : %(names)s"
+
+#, python-format
+msgid "Kits: %(names)s"
+msgstr "Lapereaux : %(names)s"
+
+msgid "left the burrow"
+msgstr "parti du terrier"
+
+#, python-format
+msgid "Home of %(home)s: %(kits)s"
+msgstr "Chez %(home)s : %(kits)s"
+
+#, python-format
+msgid "%(name)s leaves the burrow; %(spouse)s keeps it and the family name."
+msgstr "%(name)s quitte le terrier ; %(spouse)s le garde, avec le nom de la famille."
+
+#, python-format
+msgid "%(name)s leaves the burrow; %(spouse)s keeps it, the kits and the family name."
+msgstr "%(name)s quitte le terrier ; %(spouse)s le garde, avec les lapereaux et le nom de la famille."
+
+msgid "Divorce?"
+msgstr "Divorcer ?"
+
+#, python-format
+msgid "%(name)s, kit of %(parents)s."
+msgstr "%(name)s, lapereau de %(parents)s."
+
+#, python-format
+msgid "To found its own family: %(name)s will leave the burrow of its parents."
+msgstr "Pour fonder sa propre famille : %(name)s quittera le terrier de ses parents."
+
+msgid "Leave the burrow"
+msgstr "Quitter le terrier"
+
+#, python-format
+msgid "%(name)s stays the kit of its parents in the family tree."
+msgstr "%(name)s reste le lapereau de ses parents dans l'arbre de la famille."
+
+msgid "Leave the burrow?"
+msgstr "Quitter le terrier ?"
+
+msgid "A family from before 1.17, without roles: no couple, no kits."
+msgstr "Une famille d'avant la 1.17, sans rôles : ni couple ni lapereaux."
+
+#, python-format
+msgid "%(name)s has given no news for %(time)s."
+msgstr "%(name)s ne donne plus de nouvelles depuis %(time)s."
+
+msgid "Stop waiting"
+msgstr "Ne plus l'attendre"
+
+#, python-format
+msgid "Stop waiting for %(name)s? This rabbit takes it out of its family; if it comes back, it will be in the family again."
+msgstr "Ne plus attendre %(name)s ? Ce lapin le retire de sa famille ; s'il revient, il sera de nouveau de la famille."
+
+#, python-format
+msgid "Already married on Mastodon (with %(handle)s): a rabbit has one spouse only. To marry in the Warren, divorce first in the Mastodon row."
+msgstr "Déjà marié sur Mastodon (avec %(handle)s) : un lapin n'a qu'un conjoint. Pour un mariage dans la Garenne, divorcez d'abord dans la ligne Mastodon."
+
+msgid "A marriage is under way on Mastodon (with %(handle)s): a rabbit has one spouse only. To marry in the Warren, end it first in the Mastodon row."
+msgstr "Un mariage est en cours sur Mastodon (avec %(handle)s) : un lapin n'a qu'un conjoint. Pour un mariage dans la Garenne, mettez-y fin d'abord dans la ligne Mastodon."
+
+msgid "Waiting for the other rabbit…"
+msgstr "En attente de l'autre lapin…"
+
+msgid "The other rabbit must be on and connected."
+msgstr "L'autre lapin doit être allumé et connecté."
+
+msgid "Still no answer: is the other rabbit on, connected, and in version 1.17 or later?"
+msgstr "Toujours pas de réponse : l'autre lapin est-il allumé, connecté, et en version 1.17 ou plus ?"
+
+msgid "Deep in the meadow"
+msgstr "Au fond du pré"
+
+msgid "A crush is a quiet tie with a rabbit of another family. Every evening, around sunset, one ear of this rabbit quivers a little for its crush. The family sees nothing of it."
+msgstr "Un béguin, c'est un lien discret avec un lapin d'une autre famille. Chaque soir, vers le coucher du soleil, une oreille de ce lapin frémit un peu pour son béguin. La famille n'en voit rien."
+
+#, python-format
+msgid "%(name)s has a heart beating for %(crush)s."
+msgstr "%(name)s a le cœur qui bat pour %(crush)s."
+
+#, python-format
+msgid "Last meeting: %(when)s."
+msgstr "Dernier rendez-vous : %(when)s."
+
+msgid "this evening"
+msgstr "ce soir"
+
+msgid "yesterday evening"
+msgstr "hier soir"
+
+msgid "No meeting yet."
+msgstr "Pas encore de rendez-vous."
+
+msgid "Let this crush pass"
+msgstr "Laisser passer ce béguin"
+
+#, python-format
+msgid "Let this crush pass? The tie with %(name)s fades away."
+msgstr "Laisser passer ce béguin ? Le lien avec %(name)s s'efface."
+
+#, python-format
+msgid "A crush has passed (%(name)s)."
+msgstr "Un béguin est passé (%(name)s)."
+
+msgid "Give a crush code"
+msgstr "Donner un code de béguin"
+
+msgid "Three crushes already: let one pass first."
+msgstr "Déjà trois béguins : laissez-en passer un d'abord."
+
+msgid "A kit is born into the family!"
+msgstr "Un lapereau est né dans la famille !"
+
+msgid "A crush, deep in the meadow."
+msgstr "Un béguin, au fond du pré."
+
+msgid "This rabbit already has its parents: it cannot be born into another family."
+msgstr "Ce lapin a déjà ses parents : il ne peut pas naître dans une autre famille."
+
+msgid "This rabbit is already married."
+msgstr "Ce lapin est déjà marié."
+
+msgid "It is already a rabbit of the family."
+msgstr "C'est déjà un lapin de la famille."
+
+msgid "One of the two rabbits has three crushes already."
+msgstr "L'un des deux lapins a déjà trois béguins."
+
+msgid "The other rabbit must be in version 1.17 or later for a crush."
+msgstr "Pour un béguin, l'autre lapin doit être en version 1.17 ou plus."
+
+#, python-format
+msgid "Already married in the Warren (with %(name)s): a rabbit has one spouse only. To marry on Mastodon, divorce first in the Warren row."
+msgstr "Déjà marié dans la Garenne (avec %(name)s) : un lapin n'a qu'un conjoint. Pour un mariage sur Mastodon, divorcez d'abord dans la ligne Garenne."
+
+msgid "A code of the Warren is under way: a rabbit has one spouse only. To marry on Mastodon, wait for its end or cancel it in the Warren row."
+msgstr "Un code de la Garenne est en cours : un lapin n'a qu'un conjoint. Pour un mariage sur Mastodon, attendez sa fin ou annulez-le dans la ligne Garenne."
+
+#, python-format
+msgid "Wedding with %(spouse)s"
+msgstr "Mariage avec %(spouse)s"
+
+msgid "Wedding made on Mastodon."
+msgstr "Mariage fait sur Mastodon."
+
+msgid "Date to change in the Warren row."
+msgstr "Date à changer dans la ligne Garenne."

@@ -54,11 +54,13 @@ The following ones go through the Upgrade section of the System page. Rollback: 
 PostgreSQL's default settings target a server (128 MB of buffers, 100 connections,
 replication ready). [`paquet/postgresql-nabz.conf`](../../../nabz-rs/paquet/postgresql-nabz.conf) scales them
 down to the rabbit's size: 16 MB of buffers, 20 connections, no replication (`wal_level =
-minimal`), checkpoints every 15 minutes and autovacuum every 10 minutes, for fewer writes to
-the SD card. Data safety does not change (`fsync` and `synchronous_commit` keep their values).
-Each value is commented in the file.
+minimal`, and since 1.17.0 `max_logical_replication_workers = 0`: one process less),
+checkpoints every 15 minutes and autovacuum every 10 minutes, for fewer writes to the SD card.
+Data safety does not change (`fsync` and `synchronous_commit` keep their values). Each value is
+commented in the file.
 
-`install.sh` installs it on a new rabbit. On an existing rabbit, as root:
+`install.sh` installs it on a new rabbit. The package does not touch it: on an existing rabbit,
+or to take a new version of the file (the one of 1.17.0, for instance), as root:
 
 ```sh
 D=$(ls -d /etc/postgresql/*/main/conf.d)
@@ -70,6 +72,14 @@ runuser -u postgres -- psql -At -c 'show shared_buffers' -c 'show wal_level'   #
 Measured on a rabbit (9.5 MB database): PostgreSQL goes from 25.4 to 18.1 MB of actual memory
 (PSS, shared memory counted once), the system's shared memory from 22 to 14 MB.
 Rollback: delete `"$D/nabz.conf"` and `systemctl restart postgresql`.
+
+Since 1.17.0, PostgreSQL starts without `pg_ctlcluster` (about 13 s less expected on a
+Pi Zero W): the generator
+[`paquet/nabz-postgresql-generator`](../../../nabz-rs/paquet/nabz-postgresql-generator), put by the
+package in `/etc/systemd/system-generators`, overrides the unit of each cluster (see
+[Boot time](demarrage.md#1170)). Its log is then in `journalctl -u postgresql@17-main`, no longer in
+`/var/log/postgresql`. Rollback: delete the generator, then `systemctl daemon-reload` and
+`systemctl restart postgresql`.
 
 ## PostgreSQL: from "trust" to "peer" on an existing rabbit
 

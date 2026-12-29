@@ -321,8 +321,13 @@ Une suppression coupée ne laisse qu'un `.nabzctl-discard`, jamais un dossier à
 un nom qui compte. `renameat2(RENAME_EXCHANGE)` a été écarté : entre l'échange et le renommage
 suivant, l'ancien contenu porterait le nom `.nabzctl-new`, et une reprise ne saurait plus
 lequel garder. `nabzctl-reprise.service` lance `nabzctl recover` au démarrage, après PostgreSQL
-et la reprise d'une mise à jour, avant nabd-rs, nabz, nabweb.service et NabBlockly (pas avant
+et la reprise d'une mise à jour, avant nabz, nabweb.service et NabBlockly (pas avant
 nabweb.socket : cycle) ; les services qu'il relance le sont sans attendre (`--no-block`).
+nabd-rs n'attend ni PostgreSQL ni la reprise (1.17.0) : s'il tourne quand il y a une
+restauration coupée à défaire, `recover` l'arrête puis le relance, comme les autres. Son psql
+est celui de la version la plus récente de PostgreSQL (`/usr/lib/postgresql/<version>/bin/psql`),
+pas le `/usr/bin/psql` de Debian (pg_wrapper, en Perl : 1,4 s de plus par appel sur un Pi Zero
+W) ; pg_dump reste celui de Debian, qui suit la version du serveur.
 
 **Le SQL** : l'administrateur de PostgreSQL (psql lancé sous `postgres`) ne joue que les
 instructions de nabzctl. Le dump est joué par un psql connecté en rôle `pynab`, lancé sous
@@ -382,7 +387,7 @@ l'autre.
   témoin sur la base en service, lecture seule, délai d'une milliseconde pour `pynab`) :
   réglages effacés, faux témoin sans effet sur `recover` ;
 - `paquet/test-systemd.sh` : `nabzctl-reprise.service` sous un vrai systemd 247, sans cycle
-  d'ordre, finie avant nabd-rs et nabz ;
+  d'ordre, finie avant nabz ; sous Trixie, le vrai `nabzctl recover` et son psql ;
 - nabd-rs rejoue les 22 fichiers de pynab_cli (ressources présentes, réponses, oreilles, sommeil).
 
 Seulement sur le lapin : les vrais `systemctl` et comptes `postgres`, `nabweb` et `nabz`, la

@@ -7,6 +7,75 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.17.0
+
+**Marriage in the Warren**: the family has roles, see [The Warren](garenne.md#getting-married).
+
+- **A couple and its kits**: **Propose to a rabbit** forms a couple, in a new burrow, with a
+  family name drawn at random ("of the Carrots", "of the Clover"…); **Welcome a kit** gives a
+  code to type on another rabbit, with no family nor spouse: that rabbit is born into the family,
+  which plays a lullaby. Eight rabbits at most, the couple included. A kit that marries leaves the
+  burrow of its parents and stays their kit in the family tree.
+- **One "Accept a code" field** for marriage, birth and crush: the rabbit that gives the code
+  chose, the one that accepts it is told why if it cannot.
+- The Family part of the Warren row follows the situation of the rabbit (no family, couple,
+  single parent, kit, family from before), with a **Role** column, **Change the name or the
+  date**, **Divorce** (the one that divorces leaves the burrow, the other keeps the burrow, the
+  name and the kits), **Leave the burrow**, and **Stop waiting** for a rabbit without news for
+  three months (it comes back if it writes again).
+- **The family tree** (folded, in lists): grandparents, parents, kits, and the kits of those that
+  founded their family. Names only.
+- **Deep in the meadow**, a folded part: up to three **crushes** with rabbits of other families;
+  every evening, around sunset (the time shifted at random, up to half an hour, so as not to tell
+  the town), one ear of the crush quivers, without a sound. The interface and the messages of the
+  family never show them, nor to the allowed people.
+- **Wedding anniversaries**: every year, on the wedding day, the rabbit celebrates them through
+  the [Birthdays](anniversaires.md#wedding-anniversaries-117) row, which shows them with the wish
+  (clover, alfalfa anniversary…); the Warren row tells the next one. A Mastodon marriage has its
+  anniversaries if it was made since 1.17.
+- **One spouse only**: a rabbit married on Mastodon does not marry in the Warren, and a rabbit
+  married in the Warren does not answer Mastodon proposals (silence is a refusal; see
+  [The Mastodon protocol](protocole-mastodon.md#with-the-warren-117)). Each row says where to
+  divorce first.
+- New command `/famille`; `/pense`, `/fairedanser` and `/partager` name the role of each.
+- **Compatibility**: a rabbit on 1.16 still marries a rabbit on 1.17 (it sees a family
+  from before). A family from before of two rabbits moved to 1.17 becomes a couple; of three or
+  more, it stays as before. The protocol gains the family record (kind 10935) and pairing
+  messages that a 1.16 rabbit ignores: see [The Warren protocol](protocole-garenne.md).
+- Database: migration `0022_kin` (its dates in milliseconds; the name and the date of the
+  wedding written by nabz alone, at the request of the row); back on 1.16.3, roles, tree and
+  crushes are ignored (and found again back on 1.17), the rabbit becomes a family from before
+  again.
+- **Giving the rabbit away** ("Forget the Wi-Fi and shut down"): the note says that the family of
+  the Warren goes with the rabbit.
+
+**A shorter startup.** The rabbit's startup no longer waits for what it does not need at that
+moment; from the 1.16.3 measurements, nabd-rs should be ready about fifteen seconds sooner. The
+details, measurements and reasons are in [Boot time](dev/demarrage.md#1170).
+
+- **PostgreSQL starts without Debian's Perl scripts**: it was ready in 0.4 s, but `pg_ctlcluster`
+  made its startup last 14 to 15 s on a Pi Zero W. A systemd generator in the package starts the
+  server of each cluster directly; it follows a PostgreSQL version change or a recreated cluster
+  on its own, and leaves to `pg_ctlcluster` any cluster not made the usual way. `pg_ctlcluster`
+  works as before; PostgreSQL's log is now in `journalctl -u postgresql@17-main`.
+- **nabd-rs no longer waits for the database**: it starts with its default settings and takes the
+  language, the heartbeat colour and the other settings as soon as PostgreSQL answers.
+- **nabz no longer waits for the network**: each service that needs it retries on its own, as when
+  the Wi-Fi is off.
+- **nabzctl calls PostgreSQL's psql directly**, without Debian's intermediate program (1.4 s per
+  call on a Pi Zero W, against 0.1 s).
+- **One PostgreSQL process fewer** (logical replication, useless on the rabbit), for a new rabbit
+  (1.17.0 image or `install.sh`); the package does not change the PostgreSQL settings of an
+  upgraded rabbit (see
+  [Deploying by hand](dev/deployer-a-la-main.md#postgresql-settings-for-the-pi-zero)).
+- **Image**: the `/boot/firmware` partition is mounted on first read instead of holding up the
+  whole startup; DietPi's SSH banner (`dietpi-motd`) and `epmd` (NabBlockly) no longer start at
+  boot. On an upgraded rabbit, the banner only moves to the lowest priority.
+- **Memory limits removed**: the `MemoryMax=` lines of nabz units and of third-party applications
+  had no effect on a Pi Zero W (its firmware turns this kernel control off). They are removed,
+  Zero 2 W included, and the [third-party application](applications-tierces.md) contract no
+  longer asks for them.
+
 ## 1.16.3
 
 **The SD card images**: two new images, on the base of 1.16.2 (same code): the one for the

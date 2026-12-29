@@ -134,11 +134,14 @@ WIFI=nabz-wifi.service
 # Les seuls dossiers où le retour arrière retire des fichiers (ceux d'installer-paquet.sh), et
 # les seuls fichiers isolés hors de ces dossiers. Dans le dossier des données, seuls les sons
 # ajoutés par l'archive (voir retirer()). Chaque fichier de installer-paquet.sh posé hors de
-# PREFIXES est dans FICHIERS (jusqu'à la 1.14.0, le chien de garde en manquait).
+# PREFIXES est dans FICHIERS (jusqu'à la 1.14.0, le chien de garde en manquait). Le retour arrière
+# fait par le nabz-upgrade de la 1.16.3 ou d'avant, sans cette ligne, laisse le générateur de
+# PostgreSQL (1.17.0) : il ne dépend d'aucun fichier de nabz et marche seul.
 PREFIXES="/opt/nabz/ /etc/systemd/system/ /lib/systemd/system-shutdown/ /etc/nginx/
 /etc/sudoers.d/ /etc/tmpfiles.d/ /usr/local/sbin/"
 FICHIERS="/etc/nabz-wifi.conf /etc/apt/apt.conf.d/80nabz-systeme
-/etc/systemd/system.conf.d/nabz-chien-de-garde.conf"
+/etc/systemd/system.conf.d/nabz-chien-de-garde.conf
+/etc/systemd/system-generators/nabz-postgresql-generator"
 ETAPE=0
 ETAPE_TEXTE="Début"
 travail=""

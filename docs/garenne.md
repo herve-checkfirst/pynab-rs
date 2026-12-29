@@ -11,8 +11,10 @@ Des personnes choisies peuvent aussi écrire au lapin depuis une application Nos
 privé) : il leur répond et suit leurs commandes, comme le [bot Telegram](telegram.md) (oreilles,
 météo, danse, radio…), ou fait un clin d'œil et lit le texte à voix haute.
 
-La Garenne s'ajoute au [mariage par Mastodon](protocole-mastodon.md), qui reste tel quel : les
-deux sont indépendants.
+Depuis la 1.17, la famille a des **rôles** : un couple, ses lapereaux, un nom de famille, un arbre
+de la famille ; et chaque lapin peut avoir des **béguins** discrets avec des lapins d'autres
+familles. Un lapin n'a qu'un conjoint : marié sur [Mastodon](protocole-mastodon.md), il ne se
+marie pas dans la Garenne, et inversement (la ligne dit où divorcer d'abord).
 
 [Retour au sommaire](README.md)
 
@@ -36,18 +38,124 @@ minutes et une seule fois. Les deux lapins doivent être allumés et connectés 
    affiche un code de quatre mots.
 2. Sur le second lapin, recopiez ce code dans **Accepter un code**, puis **Accepter**.
 3. Les deux lapins se trouvent en quelques secondes : cérémonie (lumières roses, oreilles qui
-   battent ensemble, la musique du mariage). La ligne des deux lapins montre la famille.
+   battent ensemble, la musique du mariage). Ils forment un **couple**, dans un nouveau terrier,
+   avec un **nom de famille** tiré au hasard (« des Carottes », « du Trèfle »…).
 4. Vérifiez que c'est le bon lapin : la ligne montre une **empreinte** de trois mots pour chaque
    lapin (colonne **Empreinte**, et « Empreinte de ce lapin »). Les mêmes mots doivent paraître
    pour un même lapin sur les deux lignes.
 
-Pour agrandir la famille, n'importe quel lapin de la famille peut demander en mariage un
-nouveau lapin : les autres l'apprennent et le fêtent aussi. Une famille compte huit lapins au
-plus : à huit, **Demander en mariage** disparaît, et un lapin qui accepte le code d'une famille
-complète l'apprend (« La famille est complète »). Un lapin qui a déjà une famille ne peut pas
-accepter de code : il doit d'abord la quitter.
+Le même champ **Accepter un code** sert à tout : mariage, naissance ou béguin. C'est le lapin qui
+donne le code qui a choisi ; celui qui l'accepte apprend, s'il ne peut pas, pourquoi (« Ce lapin
+est déjà marié », « C'est déjà un lapin de la famille »…). **Annuler le code** efface le code en
+cours. Un code expiré ne sert plus : il faut en redemander un.
 
-**Annuler** efface le code en cours. Un code expiré ne sert plus : il faut en redemander un.
+La rubrique **Famille** de la ligne montre ce que le lapin peut faire, selon sa situation :
+
+| Situation | La ligne dit | Boutons |
+|---|---|---|
+| Sans famille | « Ce lapin n'a pas de famille. » | Demander en mariage |
+| En couple | « Pompon et Caramel, mariés depuis le 3 mai 2027. » (sans date connue : « Pompon et Caramel sont mariés. »), les prochaines noces (« Le 3 mai 2028 : noces de trèfle. »), les lapereaux (« Lapereaux : Praline, Myrtille (2, jusqu'à 6). ») | Accueillir un lapereau, Changer le nom ou la date, Divorcer |
+| Parent seul (des lapereaux, plus de conjoint) | les lapereaux | Accueillir un lapereau, Demander en mariage, Changer le nom, Quitter la famille |
+| Lapereau au terrier de ses parents | « Pompon, lapereau de Biscotte et Flocon. » | Demander en mariage (il partira fonder sa famille), Quitter le terrier |
+| Famille d'avant la 1.17 | « Une famille d'avant la 1.17, sans rôles : ni couple ni lapereaux. » | Demander en mariage (fait entrer un lapin, comme avant), Quitter la famille |
+
+Un parent seul qui se remarie garde ses lapereaux : le nouveau conjoint entre dans le terrier, et
+la famille redevient un couple avec ses lapereaux. Un lapin marié sur Mastodon, ou dont une
+demande y est en cours, ne reçoit ni Demander en mariage ni Accueillir un lapereau : la ligne le
+dit, et renvoie à la ligne Mastodon.
+
+Le tableau des lapins de la famille gagne une colonne **Rôle** : conjoint, parent, lapereau, ou
+« de la famille » (une famille d'avant, ou un lapin dont le rôle n'est confirmé par personne).
+
+### Les lapereaux
+
+En couple (ou parent seul), **Accueillir un lapereau** donne un code à recopier sur un autre
+lapin, sans famille ni conjoint : ce lapin **naît** dans la famille. Toute la famille, le
+nouveau-né compris, joue une berceuse, en lumières douces ; le lapereau prend le nom de famille.
+Une famille compte **huit lapins** au plus (le couple et six lapereaux) : à huit, la ligne dit
+« La famille est complète (8 lapins) ».
+
+Un lapin qui a déjà des parents ne peut pas naître ailleurs, et un lapin marié ne peut pas
+naître du tout. Il n'y a pas de mariage entre lapins d'un même terrier.
+
+Un lapereau qui veut fonder sa propre famille clique sur **Demander en mariage** (ou accepte un
+code de mariage) : il **quitte le terrier** de ses parents et forme un nouveau couple. Il peut
+aussi **Quitter le terrier** seul. Dans les deux cas, il reste le lapereau de ses parents dans
+l'arbre de la famille, et ses parents apprennent son mariage (un clin d'œil rose) ; à la naissance
+de son premier lapereau, ils deviennent grands-parents.
+
+### Le nom de famille et les noces
+
+**Changer le nom ou la date** (en couple) change le nom de famille, pour toute la famille, et
+corrige la date du mariage (entre le 1er janvier 2005, l'année du premier Nabaztag, et
+aujourd'hui). Le nom suit les règles d'un nom de lapin : 40 caractères au plus. La ligne le
+demande au lapin, qui l'écrit et le dit à la famille dès qu'il est connecté. Si les deux conjoints
+le changent en même temps, le dernier gagne, le même partout.
+
+Chaque année, le jour du mariage, le lapin fête les **noces** avec la musique du mariage, aux
+heures de la ligne [Anniversaires](anniversaires.md), qui les montre (« Mariage avec Caramel »).
+La première année, ce sont les noces de trèfle, puis de luzerne, de carotte… La ligne Garenne dit
+les prochaines : « Le 3 mai 2029 : noces de luzerne. »
+
+### L'arbre de la famille
+
+**Arbre de la famille** (replié) montre, en listes emboîtées, deux générations au-dessus et deux
+au-dessous : les grands-parents, les parents, le couple, ses lapereaux (« parti du terrier » pour
+ceux qui sont partis), et les lapereaux de ceux qui ont fondé leur famille (« Chez Grain et Plume
+(du Trèfle) : Mûre, Lin »). Seulement des noms : un lapin ne connaît la clé que de ses parents et
+de ses lapereaux.
+
+### Divorcer, quitter, ne plus attendre
+
+- **Divorcer** : le lapin qui divorce quitte le terrier et se retrouve sans famille ; l'autre
+  garde le terrier, le nom et les lapereaux. Sans lapereaux, l'autre garde le terrier et le nom.
+  La ligne le dit à côté du bouton.
+- **Quitter le terrier** (un lapereau), **Quitter la famille** (les autres) : le même départ.
+- **Ne plus l'attendre** : un lapin de la famille qui ne donne plus de nouvelles depuis trois
+  mois (un lapin en 1.17 en donne chaque semaine) peut être retiré de la famille de **ce** lapin
+  seulement. S'il revient, c'est-à-dire s'il écrit de nouveau un livret qui compte encore ce lapin,
+  il est de nouveau de la famille, tout seul. C'est aussi le chemin d'une clé perdue (carte
+  changée sans [sauvegarde](nabzctl.md)) : on n'attend plus l'ancienne clé, puis on ré-invite le
+  lapin. Si l'ancienne clé a pu tomber dans d'autres mains (une carte jetée, un lapin donné sans
+  être remis à neuf), ne plus l'attendre ne suffit pas : quittez la famille, puis refaites-la
+  avec des codes neufs. Rien de tel pour un lapin en 1.16 : son silence ne se mesure pas.
+
+Dans tous les cas, ceux qui restent jouent le son d'adieu. Si le lapin n'est pas connecté, la
+demande se fait dès qu'il l'est.
+
+### Au fond du pré : les béguins
+
+Un **béguin**, c'est un lien discret avec un lapin d'une autre famille, en plus de la sienne : tout
+lapin peut en avoir, marié ou non. La rubrique **Au fond du pré**, repliée en bas de la famille, ne
+nomme personne tant qu'on ne l'ouvre pas.
+
+- **Donner un code de béguin** : le code s'accepte, sur l'autre lapin, dans le même champ
+  **Accepter un code**. Trois béguins au plus pour chacun ; les deux lapins doivent être en 1.17
+  ou plus.
+- Chaque soir, vers le coucher du soleil (celui de la ville de la ligne Météo, entre 17 h et
+  21 h 30 ; 19 h sans ville), le lapin envoie un rendez-vous à chacun de ses béguins : s'il est
+  éveillé, une oreille du béguin frémit un peu, une lueur pâle au nez, sans aucun son. L'heure du
+  pré est décalée au hasard (jusqu'à une demi-heure), pour ne pas dire la ville. La rubrique note
+  le dernier rendez-vous.
+- **Laisser passer ce béguin** y met fin, discrètement. Un béguin sans rendez-vous pendant 30
+  jours passe de lui-même (« Un béguin est passé », montré une semaine). Un béguin qui entre
+  dans la famille s'efface.
+- **La famille n'en voit rien** : l'interface et les messages de la famille ne montrent jamais
+  les béguins, ni au conjoint, ni à ses lapins, ni aux personnes autorisées (aucune commande ne
+  les nomme). La rubrique se lit pourtant sur la page du lapin, en l'ouvrant. Et un curieux qui lit
+  les relais peut voir qu'un lapin écrit chaque soir à une clé hors de la famille (voir
+  [Vie privée et sécurité](#vie-privée-et-sécurité)).
+
+### Avec un lapin d'avant la 1.17
+
+Un lapin en 1.16 se marie toujours avec un lapin en 1.17 : il voit une famille d'avant, sans rôles,
+et tout marche comme avant (oreilles, clins d'œil, cadeaux). Il ne peut pas prendre de béguin. Il ne
+répond pas au code recopié par un lapin déjà en famille (ou en couple) : le code expire sans
+réponse ; il faut d'abord le mettre à jour. Une famille d'avant de deux lapins qui passent tous deux
+en 1.17 devient un couple (date du mariage : le jour de la mise à jour, à corriger dans **Changer
+le nom ou la date**) ; à trois ou plus, elle reste une famille d'avant (pour passer au nouveau modèle : se
+quitter et se remarier). Si un lapin de la famille revient en 1.16, il redevient un lapin d'une
+famille d'avant ; rien n'est effacé : revenu en 1.17, il retrouve rôles, arbre et béguins.
 
 ## Dans la famille
 
@@ -70,14 +178,12 @@ lapin de la famille au plus : les autres de la même minute sont ignorés (le cl
 passe toujours).
 - **Partager un tag** (1.16) : une radio, un podcast, un livre audio ou une chorégraphie, mis
   par l'autre lapin sur un de ses tags (voir [plus bas](#partager-un-tag-116)).
-- **Quitter la famille** : bouton de la ligne, après confirmation. Les autres lapins sont
-  prévenus (un son d'adieu) et restent mariés entre eux. Si le lapin n'est pas connecté, le
-  départ se fait dès qu'il l'est.
+- **Quitter la famille** : voir [Divorcer, quitter, ne plus attendre](#divorcer-quitter-ne-plus-attendre).
 
-Personne ne peut exclure un autre lapin : seul un lapin peut quitter sa famille. La famille se
-fait confiance (chacun de ses lapins peut y faire entrer un nouveau lapin).
+Personne ne peut exclure un autre lapin de la famille des autres : seul un lapin peut quitter sa
+famille (« Ne plus l'attendre » n'agit que sur ce lapin). La famille se fait confiance.
 
-Les sons sont ceux du [mariage par Mastodon](protocole-mastodon.md) (dossier `nabmastodond` des
+Les sons sont ceux du [mariage sur Mastodon](protocole-mastodon.md) (dossier `nabmastodond` des
 sons du lapin) : la musique du mariage pour la cérémonie, un petit son quand les oreilles bougent,
 le son d'adieu au départ d'un lapin.
 
@@ -177,7 +283,8 @@ Ce que le lapin fait d'un message :
 | `/message texte` | Un message vocal pour un lapin (ligne Messages) : le lapin demande quel lapin le dira, puis sur quel ton ; `/message` seul demande d'abord le texte. |
 | `/programmer demain 9h texte` | Un message que ce lapin dira plus tard, au jour et à l'heure dits ; il demande le ton (1.8, comme sur [Telegram](telegram.md#faire-dire-un-message-plus-tard-18)). |
 | `/programmes` | Les messages que la personne a programmés et pas encore dits, numérotés : « Réponds par son numéro pour l'annuler. » (1.8). |
-| `/pense` | « Je pense à toi » à un lapin de la famille (1.15) : le lapin envoie la liste numérotée de la famille, « Toute la famille » en dernier ; `/pense Tom` le choisit tout de suite. |
+| `/famille` | La famille de ce lapin (1.17) : « Famille des Carottes : Biscotte et Flocon, mariés depuis le 3 mai 2027 (noces de luzerne le 3 mai). Lapereaux : Praline, Myrtille. » ; pour un lapereau, ses parents. Jamais les béguins. |
+| `/pense` | « Je pense à toi » à un lapin de la famille (1.15) : le lapin envoie la liste numérotée de la famille, avec le rôle de chacun depuis la 1.17 (« 1. Caramel (conjoint) »), « Toute la famille » en dernier ; `/pense Tom` le choisit tout de suite. |
 | `/fairedanser` | Une chorégraphie de ce lapin, dansée par un lapin de la famille (1.15) : le lapin demande laquelle, puis à quel lapin. |
 | `/partager` | Une radio, un podcast, un livre audio ou une chorégraphie de ce lapin, envoyé à un lapin de la famille pour qu'il le mette sur un tag (1.16) : le lapin demande quoi, lequel, puis à quel lapin ; `/partager fip` le choisit tout de suite. Voir [Partager un tag](#partager-un-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin (version de nabz et date de son installation, mémoire, température, services…), le redémarrer, l'éteindre. |
@@ -368,7 +475,20 @@ minutes).
   quand. Une réponse NIP-04 montre, comme le message, qui écrit à qui. Les relais où une personne
   lit ses messages voient aussi les réponses du lapin aux autres personnes (chiffrées, adressées à
   une clé) : le lapin envoie chaque réponse à tous les relais qu'il connaît.
-- **Ce que voit la famille** : le nom et les oreilles de chaque lapin.
+- **Ce que voit la famille** : le nom et les oreilles de chaque lapin, les rôles, le nom de
+  famille et l'arbre. L'interface et les messages de la famille ne montrent jamais les béguins.
+- **Les béguins vus des relais** : comme pour la famille, un relais voit qu'une clé écrit à une
+  autre, un message éphémère par soir ; jamais un nom ni un contenu. Un curieux qui lit les relais,
+  un membre de la famille qui connaît les clés par exemple, peut pourtant voir qu'un lapin écrit
+  chaque soir à une clé hors de la famille. L'heure de ce message est décalée au hasard (jusqu'à
+  une demi-heure après le coucher du soleil) : elle ne dit pas la ville du lapin. Le lapin ne
+  cache pas l'auteur de ces messages (pas d'enveloppe jetable) : c'est un jouet, pas un secret.
+- **Donner le lapin** (« Oublier le Wi-Fi et éteindre », page Système) : la famille de la Garenne
+  suit le lapin, avec ses béguins et son arbre. Pour la laisser derrière lui, quittez la famille
+  avant de le donner.
+- **L'arbre de la famille** : les parents d'un lapereau parti ne reçoivent de lui que des noms
+  (pas les clés de son conjoint ni de ses lapereaux) ; les parents du conjoint ne sont ni montrés
+  ni suivis.
 - **La clé du lapin** est dans `/opt/nabz/donnees/nabwarrend/etat/nostr.key`, lisible par nabz
   seul. Elle est dans les [sauvegardes](nabzctl.md) (à garder privées), jamais en base ni dans
   les journaux. Si elle est perdue, le lapin s'en crée une nouvelle : il faut se remarier, et

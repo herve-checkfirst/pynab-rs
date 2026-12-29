@@ -105,9 +105,11 @@ const NETWORK_GRACE: Duration = Duration::from_secs(60);
 const NETWORK_RETRY: Duration = Duration::from_secs(5);
 /// At start, a setting not read yet (PostgreSQL may start after nabd-rs) is
 /// read again after this…
-const START_RETRY_FIRST: Duration = Duration::from_secs(5);
-/// … twice as long each time, this long at most.
-const START_RETRY_MAX: Duration = Duration::from_secs(60);
+const START_RETRY_FIRST: Duration = Duration::from_secs(1);
+/// … twice as long each time, this long at most: read at most this long
+/// after PostgreSQL is ready (a failed connection to its socket costs
+/// next to nothing).
+const START_RETRY_MAX: Duration = Duration::from_secs(10);
 /// After the action of a gesture, the gestures do nothing for this long:
 /// a tap repeated because nothing seems to happen yet (the answer of the
 /// service takes a few seconds) is not done twice.
@@ -875,8 +877,10 @@ impl Nabd {
         let started = self.settings_read()[slot as usize];
         let mut wait = START_RETRY_FIRST;
         let mut told = false;
+        let mut tries = 0u32;
         loop {
             let result = read().await;
+            tries += 1;
             let error = {
                 // Applied under the lock: a config-update cannot come between.
                 let updated = self.settings_read();
@@ -886,6 +890,11 @@ impl Nabd {
                 match result {
                     Ok(setting) => {
                         self.apply(setting);
+                        // Said when it was waited for (PostgreSQL later
+                        // than nabd-rs): the journal shows when it came.
+                        if tries > 1 {
+                            tracing::info!(slot = slot.name(), tries, "setting read");
+                        }
                         return;
                     }
                     Err(error) => format!("{error:#}"),
@@ -4420,8 +4429,8 @@ mod tests {
         assert_eq!(idle.gesture_action("tap"), Some("heure"));
     }
 
-    /// At start, a setting is read until it is: 5 s, 10, 20… 60 at most,
-    /// never given up.
+    /// At start, a setting is read until it is: 1 s, 2, 4, 8, then every
+    /// 10 s, never given up.
     #[tokio::test]
     async fn read_at_start_until_read() -> Result<()> {
         let daemon = simulated_daemon().await?;
@@ -4445,7 +4454,7 @@ mod tests {
             },
         )
         .await;
-        assert_eq!(pauses, [5, 10, 20, 40, 60, 60, 60]);
+        assert_eq!(pauses, [1, 2, 4, 8, 10, 10, 10]);
         assert_eq!(nabd.shared().gesture_actions.get("tap"), Some(&"heure"));
         Ok(())
     }

@@ -4,13 +4,17 @@
     of its row, sent as a browser does ("on", or absent), as Welcome home. A lasting state (the
     code, the leave asked) is the message of the card only when it answers the action just done
     (warren.rs, Answer). Since 1.15: the alerts sent to the people who receive them, and the
-    remote help (off by default) with its last actions. #}
-<div class="service-row" id="nabwarrend" data-card="/nabwarrend/settings">
+    remote help (off by default) with its last actions. Since 1.17, the part Family follows the
+    situation of the rabbit (warren.rs, family: alone, couple, single parent, kit, simple family),
+    with its tree in nested lists, and « Deep in the meadow », folded, for the crushes. While a code
+    is under way, the card is loaded again by itself (data-card-refresh): the other rabbit's answer
+    comes without « Refresh ». #}
+<div class="service-row" id="nabwarrend" data-card="/nabwarrend/settings"{% if pairing_role != "none" %} data-card-refresh="10"{% endif %}>
 <label class="switch row-switch"><input type="checkbox" name="enabled" form="nabwarrend-form" data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Move the ears together with a family of rabbits") }}</span></label>
 <details class="service">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Warren") }}</span><span class="summary-text">{% if members.is_empty() %}{{ lang.t("No family yet") }}{% else %}{% for member in members %}{% if !loop.first %}, {% endif %}{% if member.name.is_empty() %}{{ lang.t("a rabbit") }}{% else %}{{ member.name }}{% endif %}{% endfor %}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Warren") }}</span><span class="summary-text">{% if members.is_empty() %}{{ lang.t("No family") }}{% else %}{% for member in members %}{% if !loop.first %}, {% endif %}{% if member.name.is_empty() %}{{ lang.t("a rabbit") }}{% else %}{{ member.name }}{% endif %}{% endfor %}{% endif %}</span></span>
     {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <div class="service-body">
@@ -27,65 +31,123 @@
     {% endif %}
 
     {% if enabled %}
-    <h4>{{ lang.t("Family") }}</h4>
-    {% if role == "propose" %}
+    <h4>{{ family.heading }}</h4>
+    {% if pairing_role == "propose" %}
     <div class="setting"{% if answer.pairing() %} data-card-message{% endif %}>
       <div><span class="label">{{ lang.t("Code to give to the other rabbit") }}</span><p class="note">{{ lang.t("On the other rabbit: Warren, Accept a code. The code serves once.") }} {{ lang.t("Minutes left:") }} {{ minutes_left }}</p></div>
       <div class="field"><strong class="data">{{ code }}</strong></div>
     </div>
-    {% else if role == "accept" %}
+    {% else if pairing_role == "accept" %}
     <div class="setting"{% if answer.pairing() %} data-card-message{% endif %}>
-      <div><span class="label">{{ lang.t("Joining the family…") }}</span><p class="note">{{ lang.t("The other rabbit must be on and connected. Minutes left:") }} {{ minutes_left }}</p></div>
+      <div><span class="label">{{ lang.t("Waiting for the other rabbit…") }}</span><p class="note">{% if slow %}{{ lang.t("Still no answer: is the other rabbit on, connected, and in version 1.17 or later?") }}{% else %}{{ lang.t("The other rabbit must be on and connected.") }}{% endif %} {{ lang.t("Minutes left:") }} {{ minutes_left }}</p></div>
       <div class="field"><strong class="data">{{ code }}</strong></div>
     </div>
     {% endif %}
-    {% if role != "none" %}
+    {% if pairing_role != "none" %}
     <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="cancel" class="form-actions">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <button type="button" class="btn" data-reload>{{ lang.t("Refresh") }}</button>
       <button type="submit" class="btn danger">{{ lang.t("Cancel the code") }}</button>
     </form>
     {% else %}
+    {% for line in family.lines %}<p>{{ line }}</p>{% endfor %}
+    {% if !members.is_empty() %}
     <div class="scroll">
       <table class="table">
-        <thead><tr><th>{{ lang.t("Rabbit") }}</th><th>{{ lang.t("Print") }}</th><th>{{ lang.t("Nostr key") }}</th></tr></thead>
+        <thead><tr><th>{{ lang.t("Rabbit") }}</th><th>{{ lang.t("Role") }}</th><th>{{ lang.t("Print") }}</th><th>{{ lang.t("Nostr key") }}</th></tr></thead>
         <tbody>
           {% for member in members %}
-          <tr><td>{% if member.name.is_empty() %}<span class="note">{{ lang.t("a rabbit") }}</span>{% else %}{{ member.name }}{% endif %}</td><td class="data">{{ member.print }}</td><td class="data">{{ member.npub }}</td></tr>
-          {% else %}
-          <tr><td colspan="3" class="note">{{ lang.t("No family yet: propose to another rabbit, or accept its code.") }}</td></tr>
+          <tr><td>{% if member.name.is_empty() %}<span class="note">{{ lang.t("a rabbit") }}</span>{% else %}{{ member.name }}{% endif %}</td><td>{{ lang.t(member.role_msgid()) }}</td><td class="data">{{ member.print }}</td><td class="data">{{ member.npub }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% endif %}
     {% if !print.is_empty() %}<p class="note">{{ lang.t("Print of this rabbit:") }} <span class="data">{{ print }}</span>. {{ lang.t("The other rabbits show the same words for it.") }}</p>{% endif %}
-    {% if family_full %}
-    <p class="note">{{ lang.t("The family has its most rabbits: no code to give.") }}</p>
-    {% else %}
+    {% for quiet in silent %}
+    <div class="setting">
+      <div><p class="note"{% if quiet.asked && answer.asked() %} data-card-message{% endif %}>{{ quiet.text }}{% if quiet.asked %} {{ lang.t("Asked: done as soon as the rabbit is connected.") }}{% endif %}</p></div>
+      {% if !quiet.asked %}<div class="field"><button type="button" class="btn" data-action="forget" data-id="{{ quiet.key }}" data-confirm="{{ quiet.question }}">{{ lang.t("Stop waiting") }}<span class="visually-hidden"> ({{ quiet.who }})</span></button></div>{% endif %}
+    </div>
+    {% endfor %}
+    {% for give in family.codes %}
     <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="propose" class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <div><span class="label">{{ lang.t("Give a code") }}</span><p class="note">{{ lang.t("The rabbit gives a code of four words, for ten minutes, to type on the other rabbit.") }}</p></div>
-      <div class="field"><button type="submit" class="btn primary">{{ lang.t("Propose to a rabbit") }}</button></div>
+      <input type="hidden" name="intent" value="{{ give.intent }}">
+      <div><p class="note">{{ give.note }}</p></div>
+      <div class="field"><button type="submit" class="btn primary">{{ give.button }}</button></div>
     </form>
-    {% endif %}
-    {% if members.is_empty() %}
+    {% endfor %}
+    {% if let Some(no_code) = family.no_code %}<p class="note">{{ no_code }}</p>{% endif %}
     <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="accept" class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <div><label for="warrenCode">{{ lang.t("Accept a code") }}</label></div>
+      <div><label for="warrenCode">{{ lang.t("Accept a code") }}</label><p class="note" id="warrenCodeNote">{{ lang.t("A code of marriage, birth or crush, given by another rabbit.") }}</p></div>
       <div class="field">
-        <input type="text" id="warrenCode" name="code" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="carotte-lune-violon-tambour" class="data grow">
+        <input type="text" id="warrenCode" name="code" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="carotte-lune-violon-tambour" aria-describedby="warrenCodeNote" class="data grow">
         <button type="submit" class="btn primary">{{ lang.t("Accept") }}</button>
       </div>
     </form>
-    {% else %}
-    <p class="note">{{ lang.t("This rabbit already has a family: to accept another one, leave it first.") }}{% if !family_full %} {{ lang.t("To bring another rabbit into this family, click Propose to a rabbit above, then type the code on the other rabbit.") }}{% endif %}</p>
-    <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="leave" data-confirm="{{ lang.t("Leave the family? The other rabbits are told.") }}" data-confirm-label="{{ lang.t("Leave") }}" class="setting">
+    {% if !family.tree.is_empty() %}
+    {#- Nested lists, no drawing: each level in the last line of the one before (WCAG 1.3.1). #}
+    <details class="setting wide">
+      <summary class="note">{{ lang.t("Family tree") }}</summary>
+      {% for level in family.tree %}<ul>{% for line in level %}<li>{{ line }}{% if !loop.last %}</li>{% endif %}{% endfor %}{% endfor %}{% for level in family.tree %}</li></ul>{% endfor %}
+    </details>
+    {% endif %}
+    {% if family.rename %}
+    <details class="setting wide">
+      <summary class="note">{% if family.wed_date.is_empty() %}{{ lang.t("Change the name") }}{% else %}{{ lang.t("Change the name or the date") }}{% endif %}</summary>
+      <form action="/nabwarrend/settings" data-card-form data-action="family">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        <div class="setting">
+          <div><label for="warrenFamilyName">{{ lang.t("Family name") }}</label></div>
+          <div class="field"><input type="text" id="warrenFamilyName" name="family_name" value="{{ family.name }}" maxlength="{{ max_name }}" autocomplete="off" required class="grow"></div>
+        </div>
+        {% if !family.wed_date.is_empty() %}
+        <div class="setting">
+          <div><label for="warrenWedDate">{{ lang.t("Wedding date") }}</label></div>
+          <div class="field"><input type="date" id="warrenWedDate" name="wed_date" value="{{ family.wed_date }}" min="{{ first_wedding }}" max="{{ today }}" required></div>
+        </div>
+        {% endif %}
+        <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Save") }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% if let Some(leave) = family.leave %}
+    <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="leave" data-confirm="{{ leave.question }}" data-confirm-note="{{ leave.note }}" class="setting">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <div><span class="label">{{ lang.t("Leave the family") }}</span>{% if leave_pending %}<p class="note"{% if answer.leave() %} data-card-message{% endif %}>{{ lang.t("Asked: done as soon as the rabbit is connected.") }}</p>{% endif %}</div>
-      <div class="field"><button type="submit" class="btn danger">{{ lang.t("Leave the family") }}</button></div>
+      <div><p class="note">{{ leave.note }}</p>{% if leave_pending %}<p class="note"{% if answer.asked() %} data-card-message{% endif %}>{{ lang.t("Asked: done as soon as the rabbit is connected.") }}</p>{% endif %}</div>
+      <div class="field"><button type="submit" class="btn danger">{{ leave.button }}</button></div>
     </form>
     {% endif %}
     {% endif %}
+
+    {#- Deep in the meadow: folded, its summary names nobody (a child, a spouse may read the
+        screen). #}
+    <details class="setting wide">
+      <summary class="note">{{ lang.t("Deep in the meadow") }}</summary>
+      <p class="note">{{ lang.t("A crush is a quiet tie with a rabbit of another family. Every evening, around sunset, one ear of this rabbit quivers a little for its crush. The family sees nothing of it.") }}</p>
+      {% for crush in crushes %}
+      <div class="setting">
+        <div><p>{{ crush.text }}</p><p class="note"{% if crush.asked && answer.asked() %} data-card-message{% endif %}>{{ crush.last }}{% if crush.asked %} {{ lang.t("Asked: done as soon as the rabbit is connected.") }}{% endif %}</p></div>
+        {% if !crush.asked %}<div class="field"><button type="button" class="btn" data-action="let_pass" data-id="{{ crush.key }}" data-confirm="{{ crush.question }}">{{ lang.t("Let this crush pass") }}<span class="visually-hidden"> ({{ crush.who }})</span></button></div>{% endif %}
+      </div>
+      {% endfor %}
+      {% for gone in passed %}<p class="note">{{ gone }}</p>{% endfor %}
+      {#- The crush code: for every rabbit, in a family or not, but not while another code waits
+          (one code at a time). #}
+      {% if pairing_role == "none" %}
+      {% if crushes_full %}
+      <p class="note">{{ lang.t("Three crushes already: let one pass first.") }}</p>
+      {% else %}
+      <form action="/nabwarrend/settings" data-card-form data-no-saved-toast data-action="propose" class="form-actions">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        <input type="hidden" name="intent" value="crush">
+        <button type="submit" class="btn">{{ lang.t("Give a crush code") }}</button>
+      </form>
+      {% endif %}
+      {% endif %}
+    </details>
 
     <h4>{{ lang.t("People allowed to write to the rabbit") }}</h4>
     <p class="note">{{ lang.t("From a Nostr application (private message: NIP-17, or NIP-04, like Damus), to the key of the rabbit above. The rabbit answers: /aide lists its commands (ears, weather, dance…); any other text: a pink wink, then the text read aloud if allowed below. Messages of other people are ignored. Tick the box of a person to let her also see the state of the rabbit (/etat), restart it and shut it down.") }} {{ lang.t("Turn on “Receives the alerts” on the line of a person to have the rabbit write to her when something goes wrong (the alerts are chosen below).") }}</p>

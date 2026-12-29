@@ -904,15 +904,26 @@ fn capitalized(text: &str) -> String {
 
 /// « dimanche 13 décembre », « mardi 1er décembre », "Sunday 13 December".
 fn day_written(lang: Lang, date: Date) -> String {
+    format!(
+        "{} {}",
+        weekday_name(lang, date),
+        date_written(lang, date, false)
+    )
+}
+
+/// « 13 décembre », « 1er mai 2027 », "13 December" (`year`: with the
+/// year).
+pub fn date_written(lang: Lang, date: Date, year: bool) -> String {
     let day = match (lang, date.day()) {
         (Lang::French, 1) => "1er".to_owned(),
         (_, day) => day.to_string(),
     };
-    format!(
-        "{} {day} {}",
-        weekday_name(lang, date),
-        month_name(lang, date)
-    )
+    let month = month_name(lang, date);
+    if year {
+        format!("{day} {month} {}", date.year())
+    } else {
+        format!("{day} {month}")
+    }
 }
 
 /// As written, but « premier » for « 1er ».

@@ -134,6 +134,10 @@ struct Settings {
     received_text: Html,
     divorce_question: String,
     married_text: Html,
+    /// Married in the Warren, or a code of the Warren under way (1.17): a
+    /// rabbit has one spouse, so no proposal here (nabz does not answer
+    /// those received); why, and where to change it.
+    married_in_warren: Option<String>,
     /// The state of the wedding is the answer of the action just done (a
     /// proposal sent, a proposal accepted): marked as the message of the
     /// card only then (nabz.js, `data-card-message`), not after a reload.
@@ -156,8 +160,41 @@ fn without_tags(html: &str) -> String {
     text
 }
 
+/// Why this rabbit cannot marry on Mastodon (1.17: a rabbit has one
+/// spouse), told: married in the Warren (`SQL_WARREN_WEDDING`, as nabz
+/// reads it), or a code of the Warren under way that may marry it (one it
+/// gave to marry, or one it typed, whatever it makes). None: free.
+async fn married_in_warren(db: &Client, lang: Lang) -> Result<Option<String>, AppError> {
+    let row = db
+        .query_one(
+            &format!(
+                "SELECT (SELECT w.name FROM ({}) AS w (name, at)), \
+                 EXISTS (SELECT 1 FROM nabwarrend_config WHERE id = 1 \
+                 AND pairing_expires > now() AND (pairing_role = 'accept' \
+                 OR (pairing_role = 'propose' AND pairing_intent = 'marry')))",
+                nabpresence::warren::SQL_WARREN_WEDDING
+            ),
+            &[],
+        )
+        .await?;
+    let spouse: Option<String> = row.try_get(0)?;
+    let pairing: bool = row.try_get(1)?;
+    Ok(match spouse {
+        Some(spouse) => Some(crate::i18n::interpolate(
+            lang.t("Already married in the Warren (with %(name)s): a rabbit has one spouse only. To marry on Mastodon, divorce first in the Warren row."),
+            &[("name", crate::pages::warren::shown(lang, &spouse))],
+        )),
+        None if pairing => Some(
+            lang.t("A code of the Warren is under way: a rabbit has one spouse only. To marry on Mastodon, wait for its end or cancel it in the Warren row.")
+                .to_owned(),
+        ),
+        None => None,
+    })
+}
+
 async fn render(app: &App, session: &Session, answered: bool) -> Result<Response, AppError> {
-    let config = load(&*app.db.client().await?).await?;
+    let db = app.db.client().await?;
+    let config = load(&db).await?;
     let card = app.card(session).await?;
     let lang = card.lang;
     // NULL columns are empty (Django showed "None", an image at "None" for the avatar).
@@ -177,7 +214,15 @@ async fn render(app: &App, session: &Session, answered: bool) -> Result<Response
             &spouse,
         ))
     };
+    // Shown only to a rabbit single on Mastodon: a wedding or a proposal
+    // there is shown as it is.
+    let married_in_warren = if config.spouse_pairing_state.is_none() {
+        married_in_warren(&db, lang).await?
+    } else {
+        None
+    };
     let settings = Settings {
+        married_in_warren,
         csrf_token: card.csrf_token,
         cancel_question: question("Really cancel proposal to {link}?"),
         proposed_text: message(
@@ -475,6 +520,10 @@ pub async fn propose(
     };
     let db = app.db.client().await?;
     let config = load(&db).await?;
+    // The form is hidden then; a second tab or a request by hand is refused.
+    if let Some(why) = married_in_warren(&db, Lang::of_locale(&app.locale().await?)).await? {
+        return Ok(json_error(StatusCode::CONFLICT, &why));
+    }
     if config.spouse_pairing_state.is_none() {
         // "@name@instance" is accepted by the form: Django then wrote "@@…".
         let spouse = spouse.trim_start_matches('@');
@@ -516,13 +565,22 @@ pub async fn answer_proposal(
         && config.spouse_handle.as_ref() == Some(spouse)
     {
         if accept == "true" {
+            if let Some(why) = married_in_warren(&db, Lang::of_locale(&app.locale().await?)).await?
+            {
+                return Ok(json_error(StatusCode::CONFLICT, &why));
+            }
             let date = match send_dm(&app, &config, spouse, "acceptation").await {
                 Ok(date) => date,
                 Err(message) => return Ok(mastodon_error(&message)),
             };
+            // The date of the wedding, for its anniversaries
+            // (`mastodon_wed_at`, milliseconds; nabz writes it too when the
+            // other rabbit accepts).
             db.execute(
-                "UPDATE nabmastodond_config SET spouse_pairing_date = $1, spouse_pairing_state = 'married' WHERE id = 1",
-                &[&date],
+                "WITH wed AS (UPDATE nabwarrend_config SET mastodon_wed_at = $2 WHERE id = 1) \
+                 UPDATE nabmastodond_config SET spouse_pairing_date = $1, \
+                 spouse_pairing_state = 'married' WHERE id = 1",
+                &[&date, &date.as_millisecond()],
             )
             .await?;
         } else {
@@ -584,6 +642,32 @@ mod tests {
         assert_eq!(super::without_tags("no tag"), "no tag");
     }
 
+    /// The card of a rabbit connected, its wedding in `state`.
+    fn settings(state: &str, answered: bool) -> super::Settings {
+        super::Settings {
+            lang: crate::i18n::Lang::of_locale("en_US"),
+            csrf_token: "token".to_owned(),
+            config: super::View {
+                connected: true,
+                has_username: true,
+                has_display_name: false,
+                instance: "mastodon.example".to_owned(),
+                username: "lapin".to_owned(),
+                display_name: String::new(),
+                avatar: String::new(),
+                state: state.to_owned(),
+                spouse_handle: "ami@mastodon.example".to_owned(),
+            },
+            cancel_question: "Cancel?".to_owned(),
+            proposed_text: crate::i18n::Html("Proposed.".to_owned()),
+            received_text: crate::i18n::Html("Received.".to_owned()),
+            divorce_question: "Divorce?".to_owned(),
+            married_text: crate::i18n::Html("Married.".to_owned()),
+            married_in_warren: None,
+            answered,
+        }
+    }
+
     /// The state of the wedding is the message of the card only as the
     /// answer of the action just done; a proposal received never is (no
     /// action of this page made it), and its Accept / Reject form says no
@@ -591,30 +675,7 @@ mod tests {
     #[test]
     fn wedding_marked_only_as_an_answer() -> anyhow::Result<()> {
         use askama::Template;
-        let card = |state: &str, answered: bool| {
-            super::Settings {
-                lang: crate::i18n::Lang::of_locale("en_US"),
-                csrf_token: "token".to_owned(),
-                config: super::View {
-                    connected: true,
-                    has_username: true,
-                    has_display_name: false,
-                    instance: "mastodon.example".to_owned(),
-                    username: "lapin".to_owned(),
-                    display_name: String::new(),
-                    avatar: String::new(),
-                    state: state.to_owned(),
-                    spouse_handle: "ami@mastodon.example".to_owned(),
-                },
-                cancel_question: "Cancel?".to_owned(),
-                proposed_text: crate::i18n::Html("Proposed.".to_owned()),
-                received_text: crate::i18n::Html("Received.".to_owned()),
-                divorce_question: "Divorce?".to_owned(),
-                married_text: crate::i18n::Html("Married.".to_owned()),
-                answered,
-            }
-            .render()
-        };
+        let card = |state: &str, answered: bool| settings(state, answered).render();
         for state in ["proposed", "married"] {
             assert!(card(state, true)?.contains("data-card-message"), "{state}");
             assert!(
@@ -625,6 +686,24 @@ mod tests {
         let received = card("waiting_approval", true)?;
         assert!(!received.contains("data-card-message"), "{received}");
         assert!(received.contains("data-no-saved-toast"), "{received}");
+        Ok(())
+    }
+
+    /// Married in the Warren: no proposal here.
+    #[test]
+    fn one_spouse_only() -> anyhow::Result<()> {
+        use askama::Template;
+        let mut card = settings("none", false);
+        assert!(card.render()?.contains("propose-form"));
+        card.married_in_warren = Some("Married in the Warren.".to_owned());
+        let html = card.render()?;
+        assert!(!html.contains("propose-form") && html.contains("Married in the Warren."));
+        for msgid in [
+            "Already married in the Warren (with %(name)s): a rabbit has one spouse only. To marry on Mastodon, divorce first in the Warren row.",
+            "A code of the Warren is under way: a rabbit has one spouse only. To marry on Mastodon, wait for its end or cancel it in the Warren row.",
+        ] {
+            assert!(crate::i18n::has_french(msgid), "{msgid}");
+        }
         Ok(())
     }
 
@@ -754,6 +833,13 @@ mod tests {
         let accept = [("accept", "true"), ("spouse", "pom@ailleurs.social")];
         let card = body_text(test.post_form("/nabmastodond/wedding", &accept).await?).await?;
         assert!(card.contains("This Nabaztag is married to"), "{card}");
+        // The date of the wedding kept for its anniversaries: that of the
+        // message of acceptation.
+        let wed_at: Option<i64> = db
+            .query_one("SELECT mastodon_wed_at FROM nabwarrend_config", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(wed_at, Some(1_772_704_800_000));
         let divorce = test
             .request("DELETE", "/nabmastodond/wedding")?
             .body(Body::from(r#"{"spouse": "pom@ailleurs.social"}"#))?;
@@ -767,6 +853,75 @@ mod tests {
         assert!(
             statuses[0].starts_with("@pom@ailleurs.social Would you accept"),
             "{statuses:?}"
+        );
+
+        // Married in the Warren, then a code of the Warren under way: a
+        // proposal refused by the route itself (a second tab, a request by
+        // hand), no message sent, the state left as it was; the same for a
+        // proposal received and accepted.
+        let propose = || -> anyhow::Result<_> {
+            Ok(test
+                .request("PUT", "/nabmastodond/wedding")?
+                .body(Body::from(r#"{"spouse": "eve@m.example"}"#))?)
+        };
+        let state = || async {
+            db.query_one("SELECT spouse_pairing_state FROM nabmastodond_config", &[])
+                .await?
+                .try_get::<_, Option<String>>(0)
+        };
+        db.batch_execute(
+            "UPDATE nabwarrend_config SET public_key = repeat('a', 64), wed_at = 1777809600000; \
+             INSERT INTO nabwarrend_member VALUES (repeat('b', 64), 'Caramel', true, 1, 'spouse')",
+        )
+        .await?;
+        let card = body_text(test.get("/nabmastodond/settings").await?).await?;
+        assert!(
+            !card.contains("propose-form")
+                && card.contains("Already married in the Warren (with Caramel)"),
+            "{card}"
+        );
+        let refused = test.send(propose()?).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        let refused = body_json(refused).await?;
+        assert!(
+            refused["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("divorce first in the Warren row")),
+            "{refused}"
+        );
+        assert_eq!(state().await?, None);
+        db.batch_execute(
+            "DELETE FROM nabwarrend_member; UPDATE nabwarrend_config SET wed_at = NULL, \
+             pairing_role = 'propose', pairing_intent = 'marry', pairing_code = 'a-b-c-d', \
+             pairing_state = 'waiting', pairing_expires = now() + interval '5 minutes'",
+        )
+        .await?;
+        let refused = test.send(propose()?).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(state().await?, None);
+        db.batch_execute(
+            "UPDATE nabmastodond_config SET spouse_pairing_state = 'waiting_approval', \
+             spouse_handle = 'eve@m.example'",
+        )
+        .await?;
+        let accept = [("accept", "true"), ("spouse", "eve@m.example")];
+        let refused = test.post_form("/nabmastodond/wedding", &accept).await?;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(state().await?.as_deref(), Some("waiting_approval"));
+        // A code to give for a crush is no marriage: free again.
+        db.batch_execute(
+            "UPDATE nabwarrend_config SET pairing_intent = 'crush'; \
+             UPDATE nabmastodond_config SET spouse_pairing_state = NULL, spouse_handle = NULL",
+        )
+        .await?;
+        assert!(
+            body_text(test.get("/nabmastodond/settings").await?)
+                .await?
+                .contains("propose-form")
+        );
+        assert_eq!(
+            posted.lock().map(|posted| posted.len()).unwrap_or_default(),
+            3
         );
 
         let disconnect = test

@@ -63,6 +63,13 @@ fi
 systemctl disable dropbear.service
 update-rc.d dropbear disable >/dev/null
 
+# La bannière de DietPi (dietpi-motd.service, lancée une fois à chaque démarrage, après le
+# réseau) : 1,5 s de processeur au moment où nabd-rs et nabz démarrent, pour un texte que seule
+# une connexion SSH montre. Désactivée ; dietpi-motd se lance encore à la main, et la bannière
+# se refait à la connexion suivante. Le paquet la met aussi à la priorité la plus basse
+# (dietpi-motd-nabz.conf), pour les lapins installés autrement.
+systemctl disable dietpi-motd.service
+
 # Le journal gardé d'un démarrage à l'autre, pour dépanner un lapin (une panne, un redémarrage
 # inattendu) : /var/log sur la carte (AUTO_SETUP_LOGGING_INDEX=0 : pas de DietPi-RAMlog, ni
 # rsyslog), et le journal de systemd persistant mais borné, pour ménager la carte SD.
@@ -109,16 +116,28 @@ FIN
 if [ -e /etc/fake-hwclock.data ]; then date -u '+%Y-%m-%d %H:%M:%S' > /etc/fake-hwclock.data; fi
 
 # La partition de démarrage lisible par root seul (vfat n'a pas de droits par fichier : fmask et
-# dmask du montage) : dietpi.txt y est. Le premier
-# démarrage de DietPi ne réécrit pas cette ligne ; dietpi-drive_manager, s'il est lancé plus
-# tard (à la main, ou par dietpi-config), refait le fstab et peut la perdre (voir README.md). Tout
-# ce qui lit la partition (DietPi, nabboot, les crochets du noyau) tourne en root.
-# La seule ligne vfat de /boot/firmware : ses fmask= et dmask= éventuels remplacés par 0077.
+# dmask du montage) : dietpi.txt y est. Et montée à la demande (x-systemd.automount), au premier
+# accès, au lieu de retenir local-fs.target, donc tout le démarrage, le temps que udev, occupé à
+# charger le Wi-Fi, le Bluetooth et le son, crée son périphérique, puis du fsck de la partition
+# (gardé : le lapin est souvent débranché, et config.txt y est) : jusqu'à 4 s de gagnées sur un
+# Pi Zero W (estimé d'après un démarrage mesuré : racine prête à 14,2 s, ce montage à 21,3 s).
+# Le premier accès est celui de nabboot (RequiresMountsFor=/boot/firmware, qui attend le
+# montage) ; ensuite, DietPi, nabz-pilotes, les crochets du noyau et activer-bluetooth.sh la
+# trouvent montée, ou la font monter en la lisant. x-systemd.device-timeout=5min : au premier
+# démarrage, l'agrandissement de la racine par DietPi retarde udev (plus de 90 s sous qemu) ;
+# avec l'attente par défaut (90 s), le montage, donc nabboot, échouait au lieu d'attendre.
+# Le premier démarrage de DietPi ne réécrit pas cette ligne ; dietpi-drive_manager, s'il est
+# lancé plus tard (à la main, ou par dietpi-config), refait le fstab et peut la perdre (voir
+# README.md). Tout ce qui lit la partition (DietPi, nabboot, les crochets du noyau) tourne en
+# root. La seule ligne vfat de /boot/firmware : ses fmask=, dmask=, x-systemd.automount et
+# x-systemd.device-timeout= éventuels remplacés.
 awk '$1 !~ /^#/ && $2 == "/boot/firmware" && $3 == "vfat" {
        n = split($4, options, ",")
        $4 = ""
-       for (i = 1; i <= n; i++) if (options[i] !~ /^[fd]mask=/) $4 = $4 options[i] ","
-       $4 = $4 "fmask=0077,dmask=0077"
+       for (i = 1; i <= n; i++) {
+         if (options[i] !~ /^([fd]mask=|x-systemd\.automount$|x-systemd\.device-timeout=)/) $4 = $4 options[i] ","
+       }
+       $4 = $4 "fmask=0077,dmask=0077,x-systemd.automount,x-systemd.device-timeout=5min"
        lignes++
      }
      { print }

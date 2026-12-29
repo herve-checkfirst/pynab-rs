@@ -12,6 +12,34 @@ Le texte qui suit traduit le fichier `nabmastodond/ProposalProtocol.md` du dép�
 
 [Retour au sommaire](README.md)
 
+## Avec la Garenne (1.17)
+
+Le protocole ne change pas d'un caractère ; depuis la 1.17, il s'articule avec la
+[Garenne](garenne.md), car un lapin n'a qu'un conjoint :
+
+- **Marié sur Mastodon** (« Marié », ou une demande en cours : « Demande faite », « En attente de
+  réponse »), le lapin ne demande ni n'accepte de mariage dans la Garenne : la ligne Garenne dit
+  « Déjà marié sur Mastodon (avec …) : un lapin n'a qu'un conjoint. Pour un mariage dans la
+  Garenne, divorcez d'abord dans la ligne Mastodon. » (ou, pour une demande en cours, « Un
+  mariage est en cours sur Mastodon… »), et un code de mariage accepté sur lui est refusé (« Ce
+  lapin est déjà marié »). Il n'accueille pas de lapereau (un couple Mastodon n'a pas de terrier
+  dans la Garenne), mais il peut rester le lapereau de ses parents de la Garenne, et avoir des
+  béguins.
+- **Marié dans la Garenne** (un conjoint), ou avec un code de la Garenne en cours (un code de
+  mariage donné, ou un code recopié), la ligne Mastodon ne propose plus de demande : « Déjà marié
+  dans la Garenne (avec …) : un lapin n'a qu'un conjoint. Pour un mariage sur Mastodon, divorcez
+  d'abord dans la ligne Garenne. » La page refuse aussi une demande envoyée d'un autre onglet, ou
+  l'acceptation d'une demande reçue. Une demande reçue par Mastodon ne reçoit **aucune réponse** :
+  le silence vaut refus. Elle reste « Demande faite » chez l'autre lapin, qui peut l'annuler ; un
+  refus automatique ferait poster au compte Mastodon un message par demande, de n'importe qui.
+  L'état de ce lapin côté Mastodon ne change pas. Une demande que ce lapin avait faite avant son
+  mariage dans la Garenne, et qui est acceptée ensuite, reçoit un `Divorce` : la demande est
+  reprise et le lapin redevient « Libre » côté Mastodon (jamais deux conjoints).
+- **Les noces** d'un couple Mastodon sont fêtées comme celles de la Garenne, par la ligne
+  [Anniversaires](anniversaires.md), à la date du mariage gardée depuis la 1.17
+  (`nabwarrend_config.mastodon_wed_at`, écrite quand le mariage se fait). Un mariage Mastodon
+  d'avant la 1.17 n'a pas de date sûre (pynab ne la gardait pas) : pas de noces.
+
 ## États
 
 Libre

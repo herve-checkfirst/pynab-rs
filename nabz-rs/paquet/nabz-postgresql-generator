@@ -1,0 +1,136 @@
+#!/bin/sh
+# nabz : générateur systemd qui fait démarrer PostgreSQL directement, sans les scripts Perl de
+# Debian. Posé par installer-paquet.sh dans /etc/systemd/system-generators ; systemd le lance à
+# chaque démarrage et à chaque « systemctl daemon-reload ».
+#
+# Sur un Pi Zero W, « pg_ctlcluster » (Perl, modules de postgresql-common) prenait 10 s avant
+# que PostgreSQL ne démarre, puis près de 4 s après qu'il était prêt, alors que PostgreSQL
+# lui-même est prêt en 0,4 s. Le binaire de Debian sait dire « prêt » à systemd (sd_notify) :
+# pour chaque cluster démarré automatiquement, une surcharge de son instance
+# (postgresql@<version>-<cluster>.service.d/nabz-direct.conf, dans le dossier des générateurs,
+# sous /run) remplace pg_ctlcluster par le binaire postgres de sa version (Type=notify).
+#
+# La liste des clusters est relue à chaque fois, comme le fait le générateur de Debian
+# (/usr/lib/systemd/system-generators/postgresql-generator) : un changement de version
+# (pg_upgradecluster, mise à jour de Debian), un cluster arrêté, recréé ou retiré sont suivis
+# sans rien refaire. Rien n'est écrit dans /etc.
+#
+# Un cluster n'est pris que s'il est tel que pg_createcluster le fait, sinon pg_ctlcluster
+# garde la main (rien n'est écrit pour lui) :
+#  - start.conf à « auto » (ou absent), comme pour le générateur de Debian ;
+#  - le binaire postgres de sa version présent et lié à libsystemd (sd_notify) ;
+#  - ni variable dans « environment », ni option dans pg_ctl.conf : pg_ctlcluster les passe,
+#    pas cette surcharge ;
+#  - data_directory, hba_file et ident_file écrits dans postgresql.conf (pg_ctlcluster les
+#    devine sinon), et pas de stats_temp_directory (PostgreSQL 14 et avant : pg_ctlcluster
+#    crée ce dossier dans /run) ; ces quatre réglages lus comme PostgreSQL les lit (nom en
+#    majuscules ou non, « = » ou non), et jamais dans conf.d ni dans un autre fichier inclus
+#    (seul l'include_dir 'conf.d' de Debian est permis) : ce fichier les ferait changer ;
+#  - un dossier de données qui n'appartient pas à root (PostgreSQL tourne sous son
+#    propriétaire, comme avec pg_ctlcluster).
+#
+# Ce qui ne change pas : « pg_ctlcluster 17 main start|stop|restart », en root, passe par
+# systemctl ; l'arrêt est l'arrêt « fast » de pg_ctlcluster (SIGINT) ; le rechargement, SIGHUP
+# (pg_ctl reload) ; le postmaster garde OOMScoreAdjust=-900 de l'unité de Debian, ses processus
+# reviennent à 0 (PG_OOM_ADJUST_FILE, comme pg_ctlcluster). Ce qui change : le journal de
+# PostgreSQL va au journal de systemd (journalctl -u postgresql@17-main), plus dans
+# /var/log/postgresql.
+#
+# Ne dépend d'aucun fichier de nabz : laissé en place après un retour à une version d'avant,
+# il continue de marcher seul. Pour revenir à pg_ctlcluster : supprimer ce fichier, puis
+# systemctl daemon-reload (pris en compte au prochain démarrage de PostgreSQL).
+#
+# Essais : RACINE préfixe tout ce qui est lu (test-paquet.sh) ; systemd passe le dossier de
+# sortie en premier argument.
+set -eu
+RACINE=${RACINE:-}
+sortie=${1:?dossier de sortie du générateur}
+
+# Vrai si le cluster du dossier $1 (/etc/postgresql/<version>/<cluster>) peut démarrer sans
+# pg_ctlcluster avec le binaire $2 ; écrit alors « utilisateur groupe », les propriétaires de ses
+# données (des noms : systemd en tire les groupes supplémentaires, ssl-cert pour la clé TLS).
+direct_possible() {
+  dossier=$RACINE$1 postgres=$RACINE$2
+  # La règle du générateur de Debian, telle quelle.
+  if [ -e "$dossier/start.conf" ]; then
+    depart=$(sed 's/#.*$//; /^[[:space:]]*$/d; s/^\s*//; s/\s*$//' "$dossier/start.conf")
+    [ "$depart" = auto ] || return 1
+  fi
+  [ -x "$postgres" ] && grep -q sd_notify "$postgres" || return 1
+  if [ -e "$dossier/environment" ] && grep -q '^[[:space:]]*[^#[:space:]]' "$dossier/environment"; then
+    return 1
+  fi
+  if [ -e "$dossier/pg_ctl.conf" ] && grep -Evq \
+    "^[[:space:]]*(#.*)?\$|^[[:space:]]*pg_ctl_options[[:space:]]*=[[:space:]]*''[[:space:]]*(#.*)?\$" \
+    "$dossier/pg_ctl.conf"; then
+    return 1
+  fi
+  # Le dossier des données ; rien s'il manque un réglage, si stats_temp_directory est là, ou si
+  # un fichier inclus pourrait les changer. Le nom d'un réglage : le premier mot, suivi d'un
+  # « = » facultatif ; sa valeur : entre apostrophes, ou jusqu'au premier blanc ou « # ».
+  set -- "$dossier/postgresql.conf"
+  for inclus in "$dossier"/conf.d/*.conf; do
+    [ -f "$inclus" ] && set -- "$@" "$inclus"
+  done
+  donnees=$(awk '
+    {
+      ligne = $0; sub(/^[[:space:]]+/, "", ligne)
+      cle = tolower(ligne); sub(/[[:space:]=].*/, "", cle)
+      valeur = ligne; sub(/^[^[:space:]=]*[[:space:]]*=?[[:space:]]*/, "", valeur)
+      if (valeur ~ /^\047/) { sub(/^\047/, "", valeur); sub(/\047.*/, "", valeur) }
+      else sub(/[[:space:]#].*/, "", valeur)
+      principal = FILENAME == ARGV[1]
+    }
+    cle == "include" || cle == "include_if_exists" || (cle == "include_dir" && (!principal || valeur != "conf.d")) {
+      refus = 1; exit
+    }
+    cle ~ /^(data_directory|hba_file|ident_file|stats_temp_directory)$/ {
+      if (!principal) { refus = 1; exit }
+      vu[cle] = valeur
+    }
+    END {
+      if (refus || ("stats_temp_directory" in vu) || !("hba_file" in vu) || !("ident_file" in vu)) exit 1
+      print vu["data_directory"]
+    }' "$@") || return 1
+  case $donnees in /?*) ;; *) return 1 ;; esac
+  proprietaire=$(stat -c '%U %G' "$RACINE$donnees" 2>/dev/null) || return 1
+  case $proprietaire in root\ * | UNKNOWN\ * | *\ UNKNOWN | '') return 1 ;; esac
+  echo "$proprietaire"
+}
+
+for conf in "$RACINE"/etc/postgresql/*/*/postgresql.conf; do
+  [ -f "$conf" ] || continue
+  dossier=${conf#"$RACINE"}
+  dossier=${dossier%/postgresql.conf}
+  cluster=${dossier##*/}
+  version=${dossier%/*}
+  version=${version##*/}
+  # Des noms qui n'ont rien à échapper, dans un nom d'unité comme dans un chemin.
+  case $version in '' | *[!0-9.]*) continue ;; esac
+  case $cluster in '' | *[!A-Za-z0-9_.]*) continue ;; esac
+  postgres=/usr/lib/postgresql/$version/bin/postgres
+  proprietaire=$(direct_possible "$dossier" "$postgres") || continue
+  surcharge=$sortie/postgresql@$version-$cluster.service.d
+  mkdir -p "$surcharge"
+  cat > "$surcharge/nabz-direct.conf" <<FIN
+# nabz (/etc/systemd/system-generators/nabz-postgresql-generator) : PostgreSQL $version/$cluster
+# démarré directement, sans pg_ctlcluster. Refait à chaque démarrage et à chaque daemon-reload.
+[Service]
+Type=notify
+# Comme l'unité de Debian (TimeoutStartSec=0) : « prêt » n'arrive qu'après la récupération
+# (journal rejoué après une coupure), aussi longue soit-elle sur une carte SD lente.
+TimeoutStartSec=infinity
+User=${proprietaire% *}
+Group=${proprietaire#* }
+PIDFile=
+ExecStart=
+ExecStart=$postgres -c config_file=$dossier/postgresql.conf
+ExecReload=
+ExecReload=/bin/kill -HUP \$MAINPID
+ExecStop=
+KillMode=mixed
+KillSignal=SIGINT
+Environment=PG_OOM_ADJUST_FILE=/proc/self/oom_score_adj
+FIN
+done
+exit 0

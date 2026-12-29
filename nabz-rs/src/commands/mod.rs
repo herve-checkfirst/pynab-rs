@@ -25,12 +25,18 @@ pub use world::World;
 
 use std::time::Duration;
 
-use jiff::SignedDuration;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+use nabpresence::warren::FamilyRole;
 use nabvoices::{MAX_SCHEDULED, MAX_SCHEDULED_EACH, MAX_TEXT, Refusal, Tone};
+use nabweb_settings::calendar;
+use nabweb_settings::text::and_list;
 
 use crate::scheduled::Scheduled;
 use crate::warren::share::{Kind, Shared};
+use crate::warren::{Household, Relative};
+use crate::weather_query::{Lang, date_written};
 
 /// The channel a command comes by: what it offers, and how it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +83,8 @@ pub enum Command {
     /// A radio, a podcast, an audio book or a choreography of this rabbit,
     /// offered to a rabbit of the family for one of its tags (1.16).
     Share,
+    /// The family of this rabbit: the couple, the kits, the parents (1.17).
+    Family,
     Podcast,
     Radio,
     Song,
@@ -114,7 +122,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 23] = [
+    pub const ALL: [Entry; 24] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -167,6 +175,12 @@ impl Command {
             "danse",
             "Une de mes chorégraphies (page Chorégraphies)",
             "/danse : une de mes chorégraphies (/danse 2, ou son titre)",
+        ),
+        entry(
+            Command::Family,
+            "famille",
+            "",
+            "/famille : ma famille dans la Garenne (le couple, les lapereaux)",
         ),
         entry(
             Command::Think,
@@ -280,6 +294,7 @@ impl Command {
             Channel::Telegram => !matches!(
                 self,
                 Command::Ears
+                    | Command::Family
                     | Command::Think
                     | Command::GiveDance
                     | Command::Share
@@ -703,26 +718,120 @@ pub fn radio_choices(radios: &[crate::actions::Radio]) -> Vec<Vec<Choice>> {
     })
 }
 
-/// The other rabbits of the family: (key in hexadecimal, name), one per
-/// row, then the whole family; `action` makes the action of each (None:
-/// the whole family).
+/// A name, or [`UNNAMED`].
+pub fn shown(name: &str) -> &str {
+    if name.is_empty() { UNNAMED } else { name }
+}
+
+/// The role of a member in a list (« conjoint »…), none in a simple family.
+fn role_word(role: FamilyRole) -> Option<&'static str> {
+    match role {
+        FamilyRole::Spouse => Some("conjoint"),
+        FamilyRole::Parent => Some("parent"),
+        FamilyRole::Kit => Some("lapereau"),
+        FamilyRole::Member | FamilyRole::Me => None,
+    }
+}
+
+/// The other rabbits of the family, one per row, named with their role
+/// (« Caramel (conjoint) »), then the whole family; `action` makes the
+/// action of each from its key (None: the whole family).
 pub fn member_choices(
-    family: &[(String, String)],
+    family: &[Relative],
     action: impl Fn(Option<String>) -> Action,
 ) -> Vec<Vec<Choice>> {
-    let mut rows = rows(family, |(key, name)| {
-        let name = if name.is_empty() {
-            UNNAMED
-        } else {
-            name.as_str()
-        };
-        (name, action(Some(key.clone())))
-    });
+    let mut rows: Vec<Vec<Choice>> = family
+        .iter()
+        .map(|member| {
+            let name: String = shown(&member.name).chars().take(40).collect();
+            let label = match role_word(member.role) {
+                Some(role) => format!("{name} ({role})"),
+                None => name,
+            };
+            vec![Choice {
+                label,
+                action: action(Some(member.key.to_hex())),
+            }]
+        })
+        .collect();
     rows.push(vec![Choice {
         label: "Toute la famille".to_owned(),
         action: action(None),
     }]);
     rows
+}
+
+/// The answer to `/famille` on `today`: the couple and its next
+/// anniversary, the kits, the parents of a kit, or the rabbits of a simple
+/// family. Never a crush.
+pub fn family_text(family: &Household, today: Date, zone: &TimeZone) -> String {
+    if family.others.is_empty() {
+        return "Ce lapin n'a pas encore de famille.".to_owned();
+    }
+    let me = shown(&family.name);
+    let names = |role| -> Vec<&str> {
+        family
+            .others
+            .iter()
+            .filter(|member| member.role == role)
+            .map(|member| shown(&member.name))
+            .collect()
+    };
+    let (spouse, kits, parents) = (
+        names(FamilyRole::Spouse),
+        names(FamilyRole::Kit),
+        names(FamilyRole::Parent),
+    );
+    let title = if family.family_name.is_empty() {
+        "Famille".to_owned()
+    } else {
+        format!("Famille {}", family.family_name)
+    };
+    if !parents.is_empty() {
+        let mut text = format!("{me}, lapereau de {}", and_list(&parents, "et"));
+        if !family.family_name.is_empty() {
+            text.push_str(&format!(" (famille {})", family.family_name));
+        }
+        text.push('.');
+        return text;
+    }
+    let wedding = family
+        .wed_at
+        .and_then(|at| Timestamp::from_millisecond(i64::try_from(at).ok()?).ok())
+        .map(|at| at.to_zoned(zone.clone()).date());
+    let mut text = match (spouse.first(), wedding) {
+        (Some(spouse), Some(wedding)) => {
+            let mut couple = format!(
+                "{title} : {me} et {spouse}, mariés depuis le {}",
+                date_written(Lang::French, wedding, true)
+            );
+            if let Some((next, years)) = calendar::next_anniversary(wedding, today)
+                && let Some(name) = nabpresence::warren::wedding(years, true)
+            {
+                couple.push_str(&format!(
+                    " ({name} le {})",
+                    date_written(Lang::French, next, false)
+                ));
+            }
+            couple.push('.');
+            couple
+        }
+        _ if !kits.is_empty() => format!("{title} : {me}."),
+        // A simple family: every rabbit, this one first.
+        _ => {
+            let mut all = vec![me];
+            all.extend(family.others.iter().map(|member| shown(&member.name)));
+            return format!("{title} : {}.", all.join(", "));
+        }
+    };
+    if !kits.is_empty() {
+        text.push_str(&format!(" Lapereaux : {}.", kits.join(", ")));
+    }
+    let others = names(FamilyRole::Member);
+    if !others.is_empty() {
+        text.push_str(&format!(" Aussi de la famille : {}.", others.join(", ")));
+    }
+    text
 }
 
 /// A rabbit of the family without a name.
@@ -1001,6 +1110,7 @@ mod tests {
                         && ![
                             "/oreilles",
                             "/morceau",
+                            "/famille",
                             "/pense",
                             "/fairedanser",
                             "/partager",

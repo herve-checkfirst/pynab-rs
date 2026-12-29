@@ -209,9 +209,9 @@ Pour un son marqué comme à garder (un nouveau champ de l'élément, ou une adr
    30 minutes) : l'usure de la carte SD est négligeable.
 
 La mémoire de nabd-rs ne grandit pas : le chapitre va dans un fichier, pas en mémoire (le
-`MemoryMax` de 64 Mo du service couvre déjà nabd-rs, nabz-kws, aplay, curl et le décodeur). Pas de
-nouveau programme : ni ffmpeg ni VLC, qui ajouteraient un gros paquet, une surface d'attaque plus
-grande pour des fichiers venus d'Internet, et dépasseraient probablement ce `MemoryMax`.
+décodeur a sa propre limite, 48 Mo d'espace d'adressage). Pas de nouveau programme : ni ffmpeg ni
+VLC, qui ajouteraient un gros paquet, une surface d'attaque plus grande pour des fichiers venus
+d'Internet, et bien plus de mémoire.
 
 ## La voix du lapin
 

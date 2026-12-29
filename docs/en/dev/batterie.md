@@ -63,7 +63,7 @@ longer.
 | `nginx` | `nabweb-rs/test-nginx.sh`: the rabbit's nginx site (nginx 1.18), third-party applications and backup included. | a few s |
 | `paquet` | `paquet/test-paquet.sh`: the archive and the upgrade, dry run (signature, rollbacks, power cuts, moving the data). | 1 min |
 | `attente-reseau` | `image/test-attente-reseau.sh`: waiting for the network and following the image's installation, dry run. | a few s |
-| `systemd` | `paquet/test-systemd.sh`: the installation and its resumptions under a real systemd 247 (privileged Debian 11 container). | 2 min |
+| `systemd` | `paquet/test-systemd.sh`: the installation and its resumptions under a real systemd 247 (privileged Debian 11 container), then PostgreSQL, nabd-rs and nabz at boot under Debian 13 Trixie. | 6 min |
 | `sauvegarde` | `nabzctl/test-sauvegarde.sh`: backup and restoration end to end, PostgreSQL 17, 15 and 13. | 2 min |
 | `fabrication` | `paquet/fabriquer-paquet.sh`: the archive of the repository's version, in `target/batterie/paquet`. | a few s |
 | `image` | `image/test-image.sh`: building the image, interrupted at each stage (failure, Ctrl-C, terminal closed), leaves nothing behind. The DietPi image is kept in `target/batterie/cache`. | several minutes per test, six tests |

@@ -15,7 +15,9 @@ use crate::commands::{
     CLOCK_NOT_SET, NOT_ENROLLED, SCHEDULE_USAGE, refused, scheduled_list, warning,
 };
 use crate::scheduled::Scheduled;
+use crate::warren::{Household, Relative};
 use crate::weather_query::Answer;
+use nabpresence::warren::FamilyRole;
 
 /// The fake rabbit of every test of the commands (Nostr here, Telegram in
 /// `telegram/bot.rs`, the people in `people/tests.rs`).
@@ -56,8 +58,10 @@ pub(crate) struct FakeRabbit {
     /// nabd says the rabbit is asleep.
     pub asleep: bool,
 
-    /// The other rabbits of the family: (key, name).
-    pub family: Vec<(String, String)>,
+    /// The other rabbits of the family.
+    pub family: Vec<Relative>,
+    /// The rest of the family (`/famille`): its name, the wedding.
+    pub household: Household,
     /// The gifts sent, and to whom.
     pub gifts: Vec<(Gift, Option<String>)>,
     /// A member had a gift less than a minute ago: the next ones wait.
@@ -241,8 +245,11 @@ impl World for FakeRabbit {
         self.songs.push(asked_by.to_owned());
         Ok(())
     }
-    async fn family(&mut self) -> Result<Vec<(String, String)>, String> {
-        Ok(self.family.clone())
+    async fn family(&mut self) -> Result<Household, String> {
+        Ok(Household {
+            others: self.family.clone(),
+            ..self.household.clone()
+        })
     }
     async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String> {
         if self.warren_off {
@@ -1017,11 +1024,27 @@ fn warning_of_the_day_before() {
     );
 }
 
+/// The key of a rabbit of the family: its secret is `digit`, 64 times.
+fn key(digit: char) -> nostr::prelude::PublicKey {
+    nostr::prelude::Keys::parse(&digit.to_string().repeat(64))
+        .unwrap_or_else(|_| unreachable!("{digit}"))
+        .public_key()
+}
+
+/// A rabbit of the family: its [`key`], name, role.
+fn member(digit: char, name: &str, role: FamilyRole) -> Relative {
+    Relative {
+        key: key(digit),
+        name: name.to_owned(),
+        role,
+    }
+}
+
 /// Two rabbits in the family: Tom's, and one without a name.
-fn family() -> Vec<(String, String)> {
+fn family() -> Vec<Relative> {
     vec![
-        ("a".repeat(64), "Lapin de Tom".to_owned()),
-        ("b".repeat(64), String::new()),
+        member('a', "Lapin de Tom", FamilyRole::Member),
+        member('b', "", FamilyRole::Member),
     ]
 }
 
@@ -1059,7 +1082,7 @@ async fn thinking_of_a_rabbit_of_the_family() {
     test.send(LEA, false, "/pense tom").await;
     let all = test.send(LEA, false, "/pense 3").await.unwrap_or_default();
     assert!(all.contains("toute la famille"), "{all}");
-    let tom = Some("a".repeat(64));
+    let tom = Some(key('a').to_hex());
     assert_eq!(
         test.rabbit.gifts,
         [
@@ -1162,7 +1185,7 @@ async fn shared_in_three_steps_or_fewer() -> anyhow::Result<()> {
     );
     assert_eq!(
         test.rabbit.gifts,
-        [(Gift::Share(Shared::Radio(2)), Some("a".repeat(64)))]
+        [(Gift::Share(Shared::Radio(2)), Some(key('a').to_hex()))]
     );
     // A name that is in no list is not the only radio.
     let unknown = test
@@ -1217,7 +1240,7 @@ async fn shared_in_three_steps_or_fewer() -> anyhow::Result<()> {
         test.rabbit.gifts.last(),
         Some(&(
             Gift::Share(Shared::Choreography("fete".to_owned())),
-            Some("a".repeat(64))
+            Some(key('a').to_hex())
         ))
     );
     // One member only: no question either; a gift too soon is told.
@@ -1427,4 +1450,68 @@ async fn asleep_refuses_what_plays() -> anyhow::Result<()> {
     );
     assert_eq!(test.rabbit.nabd, vec![json!({"type": "wakeup"})]);
     Ok(())
+}
+
+/// `/famille` (1.17) in its four situations: no family, a couple with its
+/// kits and its next anniversary, a kit at home, a simple family; never a
+/// crush; Nostr only.
+#[tokio::test]
+async fn the_family_told() {
+    let mut test = Test::new();
+    test.rabbit.now = paris_time("2028-04-01T10:00");
+    let said = |text: Option<String>| text.unwrap_or_default();
+    assert_eq!(
+        said(test.send(LEA, false, "/famille").await),
+        "Ce lapin n'a pas encore de famille."
+    );
+    test.rabbit.household = Household {
+        name: "Biscotte".to_owned(),
+        family_name: "des Carottes".to_owned(),
+        wed_at: u64::try_from(paris_time("2027-05-03T15:00").as_millisecond()).ok(),
+        others: Vec::new(),
+    };
+    test.rabbit.family = vec![
+        member('c', "Flocon", FamilyRole::Spouse),
+        member('d', "Myrtille", FamilyRole::Kit),
+        member('e', "Praline", FamilyRole::Kit),
+    ];
+    assert_eq!(
+        said(test.send(LEA, false, "/famille").await),
+        "Famille des Carottes : Biscotte et Flocon, mariés depuis le 3 mai 2027 (noces de \
+         trèfle le 3 mai). Lapereaux : Myrtille, Praline."
+    );
+    // The lists name the roles; a member is still found by its name.
+    let list = said(test.send(LEA, false, "/pense").await);
+    assert!(
+        list.contains("1. Flocon (conjoint)\n2. Myrtille (lapereau)\n3. Praline (lapereau)\n4. Toute la famille"),
+        "{list}"
+    );
+    let sent = said(test.send(LEA, false, "/pense flocon").await);
+    assert!(sent.starts_with("💗 C'est envoyé à Flocon."), "{sent}");
+    // A kit at home.
+    test.rabbit.household.name = "Praline".to_owned();
+    test.rabbit.household.wed_at = None;
+    test.rabbit.family = vec![
+        member('a', "Biscotte", FamilyRole::Parent),
+        member('c', "Flocon", FamilyRole::Parent),
+        member('d', "Myrtille", FamilyRole::Member),
+    ];
+    assert_eq!(
+        said(test.send(LEA, false, "/famille").await),
+        "Praline, lapereau de Biscotte et Flocon (famille des Carottes)."
+    );
+    // A simple family (before 1.17): every rabbit, this one first.
+    test.rabbit.household.family_name.clear();
+    test.rabbit.family = vec![
+        member('a', "Léa", FamilyRole::Member),
+        member('c', "Max", FamilyRole::Member),
+    ];
+    assert_eq!(
+        said(test.send(LEA, false, "/famille").await),
+        "Famille : Praline, Léa, Max."
+    );
+    let help = said(test.send(LEA, false, "/aide").await);
+    assert!(help.contains("/famille"), "{help}");
+    assert!(!help.contains("béguin"), "{help}");
+    assert!(!Command::Family.offered(Channel::Telegram, true));
 }

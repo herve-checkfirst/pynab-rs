@@ -73,6 +73,4 @@ InaccessiblePaths=-/run/dbus -/var/run/dbus
 # Le dossier de nabz aussi : l'adresse des automatisations (/run/nabz/automatisations.sock),
 # pour nginx seulement.
 InaccessiblePaths=-/run/nabz
-# Quelques Mo en jeu ; la génération d'une grille n'en ajoute presque pas.
-MemoryMax=32M
 TasksMax=8

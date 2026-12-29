@@ -26,7 +26,13 @@
 # est tué ; et une page qui échoue n'est pas relancée en boucle. Enfin nabz-bt (présence
 # Bluetooth) : ses unités vérifiées, sa socket réservée à nabz, le vrai programme sous un
 # utilisateur dynamique avec CAP_NET_RAW seul (« nabz-bt up » allume la puce avant, en root), sans
-# contrôleur et sans boucle.
+# contrôleur et sans boucle. Enfin, sous Debian 13 Trixie (comme le lapin), sans réseau : le vrai
+# PostgreSQL 17 de Debian démarré sans pg_ctlcluster (générateur du paquet) après une mise à
+# jour et au démarrage (après une coupure pendant des écritures : récupération menée à son
+# terme), pg_ctlcluster et systemctl qui l'arrêtent, le relancent et le rechargent, le générateur
+# retiré, laissé seul sans /opt/nabz, un cluster recréé ou ajouté ; les vrais nabzctl (son psql),
+# nabd-rs (matériel simulé, PostgreSQL arrivé après lui, réglages lus au plus 10 s après) et nabz
+# (aucun service qui tombe sans réseau).
 #
 #   nabz-rs/paquet/test-systemd.sh [UNITÉ]
 #
@@ -153,10 +159,11 @@ fi
 # shellcheck source=SCRIPTDIR/../epingles.sh
 . ../epingles.sh
 IMAGE=nabz-essai-systemd:$$
+IMAGE_TRIXIE=nabz-essai-systemd-trixie:$$
 CONTENEUR=nabz-essai-systemd-$$
 nettoyer() {
   docker rm -fv "$CONTENEUR" "$CONTENEUR-image" > /dev/null 2>&1 || true
-  docker rmi -f "$IMAGE" > /dev/null 2>&1 || true
+  docker rmi -f "$IMAGE" "$IMAGE_TRIXIE" > /dev/null 2>&1 || true
 }
 trap nettoyer EXIT
 reussis=0
@@ -251,8 +258,13 @@ if [ -z "$unite" ]; then
   propriete() { dans systemctl show -p "$1" --value "$2"; }
   verifie "[ \"\$(propriete Result nabzctl-reprise.service)\" = success ] && [ \"\$(propriete ExecMainStartTimestampMonotonic nabzctl-reprise.service)\" -gt 0 ]" \
     "0.2.0 : nabzctl-reprise.service lancée au démarrage"
-  verifie "[ \"\$(propriete InactiveEnterTimestampMonotonic nabzctl-reprise.service)\" -le \"\$(propriete ExecMainStartTimestampMonotonic nabz.service)\" ] && [ \"\$(propriete InactiveEnterTimestampMonotonic nabzctl-reprise.service)\" -le \"\$(propriete ExecMainStartTimestampMonotonic nabd-rs.service)\" ]" \
-    "0.2.0 : nabzctl-reprise.service finie avant nabd-rs et nabz"
+  verifie "[ \"\$(propriete InactiveEnterTimestampMonotonic nabzctl-reprise.service)\" -le \"\$(propriete ExecMainStartTimestampMonotonic nabz.service)\" ]" \
+    "0.2.0 : nabzctl-reprise.service finie avant nabz"
+  # nabd-rs n'attend plus PostgreSQL ni la reprise (1.17.0) ; nabz, plus le réseau.
+  verifie "! propriete After nabd-rs.service | grep -qw -e postgresql.service -e nabzctl-reprise.service && ! propriete Before nabzctl-reprise.service | grep -qw nabd-rs.service" \
+    "0.2.0 : nabd-rs n'attend ni PostgreSQL ni nabzctl-reprise"
+  verifie "! propriete After nabz.service | grep -qw network-online.target && ! propriete Wants nabz.service | grep -qw network-online.target && propriete After nabz.service | grep -qw nabzctl-reprise.service" \
+    "0.2.0 : nabz n'attend plus le réseau, toujours la reprise"
   # docker restart arrête systemd proprement : systemd-shutdown remonte / en lecture seule, et
   # rien ne le remet en écriture au démarrage suivant (systemd-remount-fs.service est masqué dans
   # l'image ; docker kill puis docker start, plus haut, n'ont pas ce souci). Sur le lapin,
@@ -405,7 +417,7 @@ verifie "awk -v e=\"$exposition\" 'BEGIN { exit !(e != \"\" && e + 0 <= 2.5) }'"
 glibc=$(mktemp -d)
 trap 'nettoyer; rm -rf "$glibc"' EXIT
 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} ../build.sh build --locked --target x86_64-unknown-linux-gnu \
-  -p nabweb-rs -p nabz-bt > /dev/null 2>&1
+  -p nabweb-rs -p nabz-bt -p nabz -p nabd-rs -p nabzctl > /dev/null 2>&1
 docker run --rm --user "$(id -u):$(id -g)" -v "$glibc":/sortie "$IMAGE_RUST" \
   cp -L /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1 /sortie/
 docker cp "$glibc/." "$CONTENEUR:/opt/glibc"
@@ -554,4 +566,154 @@ verifie "[ \"\$(dans systemctl show -p MainPID --value nabz-bt.service)\" = $pid
   "nabz-bt : huit questions sans puce, le même démon répond, la socket reste active"
 verifie "[ \"\$(dans systemctl show -p NRestarts --value nabz-bt.service)\" = 0 ] && dans systemctl is-active --quiet nabz-bt.service" \
   "nabz-bt : sans contrôleur, ni panne ni redémarrage en boucle"
+
+# ---- Debian 13 Trixie, comme le lapin : le vrai PostgreSQL 17 de Debian, démarré sans
+# pg_ctlcluster par le générateur du paquet (nabz-postgresql-generator), et les vrais nabd-rs
+# (matériel simulé), nabz et nabzctl, compilés ici, sans réseau (--network none : seulement la
+# boucle locale, comme un lapin dont le Wi-Fi est coupé).
+docker rm -fv "$CONTENEUR" > /dev/null
+docker run --name "$CONTENEUR-image" "$IMAGE_DOCKER" sh -euc '
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+    systemd systemd-sysv dbus sudo procps postgresql > /dev/null
+  rm -rf /var/lib/apt/lists/*
+  useradd --system nabz
+  useradd --system nabweb
+  systemctl mask getty.target console-getty.service systemd-logind.service \
+    systemd-udevd.service systemd-udev-trigger.service systemd-remount-fs.service \
+    systemd-firstboot.service systemd-modules-load.service' > /dev/null
+docker commit --change 'STOPSIGNAL SIGRTMIN+3' --change 'CMD ["/lib/systemd/systemd"]' \
+  "$CONTENEUR-image" "$IMAGE_TRIXIE" > /dev/null
+docker rm -v "$CONTENEUR-image" > /dev/null
+docker run -d --name "$CONTENEUR" --privileged --cgroupns=private --network none --tmpfs /run \
+  --tmpfs /run/lock -v "$depot":/depot:ro "$IMAGE_TRIXIE" > /dev/null
+etat > /dev/null
+pg=postgresql@17-main.service
+propriete() { dans systemctl show -p "$1" --value "$2"; }
+# Le programme du processus principal de PostgreSQL.
+programme_pg() { dans readlink "/proc/$(propriete MainPID $pg)/exe"; }
+direct() {
+  [ "$(propriete Type $pg)" = notify ] && [ "$(programme_pg)" = /usr/lib/postgresql/17/bin/postgres ] &&
+    dans systemctl is-active --quiet $pg
+}
+requete() { dans runuser -u postgres -- /usr/lib/postgresql/17/bin/psql -X -t -A -c "$1"; }
+verifie "[ \"\$(propriete Type $pg)\" = forking ] && dans systemctl is-active --quiet $pg" \
+  "Trixie avant nabz : PostgreSQL démarré par pg_ctlcluster (Type=forking)"
+# Le lapin mis à jour par le paquet : l'archive (les vrais programmes de ce dépôt, x86) posée
+# par installer-paquet.sh pendant que PostgreSQL tourne, puis la base comme install.sh la fait.
+dans sh -euc '
+  P=/depot/nabz-rs/paquet
+  x86=/depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug
+  mkdir -p /root/binaires
+  for b in nabz-kws nabz-wifi nabz-bt nabz-sudoku; do
+    printf "#!/bin/sh\ncase \$1 in run | serve) exec sleep infinity ;; esac\nexit 0\n" > /root/binaires/$b
+  done
+  cp $x86/nabz $x86/nabd-rs $x86/nabweb-rs $x86/nabzctl /root/binaires/
+  chmod 755 /root/binaires/*
+  MODELE_KWS=/nonexistent SANS_DONNEES=1 SOURCE_DATE_EPOCH=0 CLE_PUBLIQUE=$P/signature-versions.pub \
+    "$P/fabriquer-paquet.sh" 0.2.0 /root/binaires /root/sortie > /root/fabrication.log 2>&1 ||
+    { tail -n 20 /root/fabrication.log >&2; exit 1; }
+  mkdir -p /root/paquet && tar -C /root/paquet -xzf /root/sortie/nabz-0.2.0-armv6.tar.gz
+  # nabboot (nabd-rs boot) changerait config.txt et redémarrerait : pas dans un conteneur.
+  systemctl mask nabboot.service
+  /root/paquet/nabz-0.2.0/installer-paquet.sh /root/paquet/nabz-0.2.0 > /root/installation.log 2>&1 ||
+    { tail -n 20 /root/installation.log >&2; exit 1; }
+  runuser -u postgres -- psql -X -q -c "CREATE USER pynab" -c "CREATE DATABASE pynab OWNER pynab"
+  sed -i "1i local pynab,pynab_restore pynab trust" /etc/postgresql/17/main/pg_hba.conf
+  # Les réglages du Pi Zero, comme install.sh (pris au redémarrage qui suit).
+  install -m 644 -o postgres -g postgres /root/paquet/nabz-0.2.0/postgresql-nabz.conf \
+    /etc/postgresql/17/main/conf.d/nabz.conf
+  systemctl reload postgresql
+  /opt/nabz/bin/nabweb-rs migrate > /dev/null
+  # Le matériel simulé de nabd-rs (aucune carte dans le conteneur).
+  mkdir -p /etc/systemd/system/nabd-rs.service.d
+  printf "[Service]\nEnvironment=NABD_SIMULATED=1\n" > /etc/systemd/system/nabd-rs.service.d/essai.conf
+  systemctl daemon-reload
+  systemctl enable -q nabd-rs.service nabz.service'
+verifie "dans test -x /etc/systemd/system-generators/nabz-postgresql-generator && [ \"\$(propriete Type $pg)\" = notify ] && dans systemctl is-active --quiet $pg" \
+  "mise à jour : générateur posé, PostgreSQL en marche passé à Type=notify sans être arrêté"
+verifie "dans systemctl restart postgresql && direct" \
+  "mise à jour : PostgreSQL redémarré par systemctl, sans pg_ctlcluster (processus principal : postgres)"
+debut=$(dans date +%s)
+# Une coupure de courant pendant des écritures, puis le démarrage (docker kill, docker start),
+# comme sur le lapin : PostgreSQL rejoue son journal avant de se dire prêt (Type=notify), sans
+# délai qui l'arrêterait en pleine récupération.
+requete 'CREATE TABLE coupure (n int)' > /dev/null
+docker exec -d "$CONTENEUR" sh -c 'while :; do runuser -u postgres -- /usr/lib/postgresql/17/bin/psql -X -q -c "INSERT INTO coupure SELECT generate_series(1, 20000)"; done'
+for _ in $(seq 30); do [ "$(requete 'SELECT count(*) > 0 FROM coupure')" = t ] && break; sleep 1; done
+docker kill "$CONTENEUR" > /dev/null
+docker start "$CONTENEUR" > /dev/null
+resultat=$(etat)
+verifie "[ \"$resultat\" = running ]" "Trixie : système « running » au démarrage ($resultat)"
+verifie "direct && [ \"\$(propriete NRestarts $pg)\" = 0 ] && propriete DropInPaths $pg | grep -q /run/systemd/generator/$pg.d/nabz-direct.conf" \
+  "démarrage : PostgreSQL lancé directement (surcharge du générateur, sous /run)"
+verifie "! dans journalctl --since=@$debut --no-pager | grep -q -e 'ordering cycle' -e 'nabz-postgresql-generator.*failed'" \
+  "démarrage : ni cycle d'ordre ni générateur en échec"
+verifie "[ \"\$(propriete TimeoutStartUSec $pg)\" = infinity ] && dans journalctl -b --no-pager -u $pg | grep -q 'automatic recovery in progress' && [ \"\$(requete 'SELECT count(*) > 0 FROM coupure')\" = t ]" \
+  "démarrage : coupure pendant des écritures, récupération menée à son terme (TimeoutStartSec=infinity)"
+verifie "[ \"\$(requete 'SELECT 1')\" = 1 ] && dans pg_lsclusters --no-header | grep -q '17 *main .* online'" \
+  "démarrage : PostgreSQL répond, pg_lsclusters le voit en ligne"
+verifie "[ \"\$(requete 'SHOW max_logical_replication_workers')\" = 0 ] && [ \"\$(requete 'SHOW shared_buffers')\" = 16MB ] && ! dans pgrep -f 'logical replication launcher' > /dev/null" \
+  "démarrage : réglages de postgresql-nabz.conf, pas de processus de réplication logique"
+postmaster=$(propriete MainPID $pg)
+fils=$(dans pgrep -P "$postmaster" | head -n 1)
+verifie "[ \"\$(dans cat /proc/$postmaster/oom_score_adj)\" = -900 ] && [ \"\$(dans cat /proc/$fils/oom_score_adj)\" = 0 ] && [ \"\$(dans stat -c %U /proc/$postmaster)\" = postgres ] && dans grep -q \"^Groups:.*\$(dans getent group ssl-cert | cut -d: -f3)\" /proc/$postmaster/status" \
+  "démarrage : postmaster sous postgres (groupe ssl-cert compris), OOMScoreAdjust -900, ses processus à 0"
+verifie "[ \"\$(propriete Result nabzctl-reprise.service)\" = success ] && dans journalctl -b --no-pager -u nabzctl-reprise.service | grep -q 'no interrupted restoration'" \
+  "démarrage : nabzctl recover (le vrai, son psql) : rien à reprendre"
+# nabzctl prend le psql de sa version, pas celui de Debian (pg_wrapper) : même sans lui.
+verifie "dans sh -c 'mv /usr/bin/psql /usr/bin/psql.ecarte && /opt/nabz/bin/nabzctl recover; code=\$?; mv /usr/bin/psql.ecarte /usr/bin/psql; exit \$code' | grep -q 'no interrupted restoration'" \
+  "nabzctl recover : /usr/lib/postgresql/17/bin/psql, sans le psql de Debian"
+# pg_ctlcluster, tapé à la main ou par les paquets de Debian, passe par systemctl.
+verifie "dans pg_ctlcluster 17 main stop && ! dans systemctl is-failed --quiet $pg && ! dans systemctl is-active --quiet $pg && dans journalctl -b --no-pager -u $pg | grep -q 'received fast shutdown request' && ! dans test -e /run/postgresql/17-main.pid" \
+  "pg_ctlcluster stop : arrêt fast, unité arrêtée sans échec, fichier PID retiré"
+verifie "dans pg_ctlcluster 17 main start && direct && dans pg_ctlcluster 17 main restart && direct" \
+  "pg_ctlcluster start et restart : par systemctl, toujours sans pg_ctlcluster"
+verifie "dans systemctl reload postgresql && sleep 1 && dans journalctl -b --no-pager -u $pg | grep -q 'received SIGHUP' && direct" \
+  "systemctl reload postgresql : SIGHUP au postmaster, qui continue"
+# nabd-rs démarré avant PostgreSQL (il ne l'attend plus) : réglages par défaut, puis lus quand
+# PostgreSQL arrive.
+dans systemctl stop nabz.service nabd-rs.service $pg
+debut=$(dans date +%s)
+dans systemctl start nabd-rs.service
+sleep 2
+lus() { dans journalctl -u nabd-rs.service --since="@$debut" --no-pager | grep 'setting read' | grep -q locale; }
+verifie "dans systemctl is-active --quiet nabd-rs.service && ! lus" \
+  "nabd-rs sans PostgreSQL : il tourne, réglages par défaut"
+pid_nabd=$(propriete MainPID nabd-rs.service)
+# PostgreSQL au-delà des premières relectures (1, 2, 4, 8 s) : la pause est alors la plus longue.
+sleep 14
+dans systemctl start $pg
+pret=$(dans date +%s)
+for _ in $(seq 40); do lus && break; sleep 1; done
+attente=$(($(dans date +%s) - pret))
+verifie "lus && [ \"\$(propriete MainPID nabd-rs.service)\" = $pid_nabd ] && [ $attente -le 12 ]" \
+  "nabd-rs : PostgreSQL arrivé après lui, réglages lus $attente s après (10 s au plus, START_RETRY_MAX), sans redémarrage"
+# nabz sans réseau (le conteneur n'a que la boucle locale) : il démarre, et ses services ne
+# tombent pas.
+debut=$(dans date +%s)
+dans systemctl start nabz.service
+for _ in $(seq 60); do dans journalctl -u nabz.service --since="@$debut" --no-pager | grep -q 'nabz started' && break; sleep 1; done
+sleep 40
+journal_nabz=$(dans journalctl -u nabz.service --since="@$debut" --no-pager)
+if echo "$journal_nabz" | grep -q -e 'service failed' -e 'service stopped' -e panicked; then echo "$journal_nabz" >&2; fi
+verifie "echo \"\$journal_nabz\" | grep -q 'nabz started' && ! echo \"\$journal_nabz\" | grep -q -e 'service failed' -e 'service stopped' -e panicked && [ \"\$(propriete NRestarts nabz.service)\" = 0 ] && dans systemctl is-active --quiet nabz.service" \
+  "nabz sans réseau : démarré, aucun service tombé en 40 s, pas de redémarrage"
+# Le retour à une version d'avant qui ne connaît pas le générateur (nabz-upgrade de la 1.16.3 :
+# il le laisse) : il marche seul, sans aucun fichier de nabz.
+verifie "dans sh -c 'systemctl stop nabz.service nabd-rs.service; mv /opt/nabz /opt/nabz.ecarte; systemctl daemon-reload; systemctl restart postgresql' && direct" \
+  "sans /opt/nabz (retour à une version d'avant) : le générateur marche seul"
+dans sh -c 'mv /opt/nabz.ecarte /opt/nabz'
+# Le générateur retiré (retour arrière par un nabz-upgrade qui le connaît) : pg_ctlcluster
+# reprend la main au redémarrage suivant de PostgreSQL ; remis, elle repart.
+verifie "dans sh -c 'mv /etc/systemd/system-generators/nabz-postgresql-generator /root/; systemctl daemon-reload; systemctl restart postgresql' && [ \"\$(propriete Type $pg)\" = forking ] && dans systemctl is-active --quiet $pg" \
+  "générateur retiré : PostgreSQL redémarré par pg_ctlcluster (Type=forking), comme avant"
+verifie "dans sh -c 'mv /root/nabz-postgresql-generator /etc/systemd/system-generators/; systemctl daemon-reload; systemctl restart postgresql' && direct" \
+  "générateur remis : de nouveau sans pg_ctlcluster"
+# Le cluster recréé (pg_dropcluster, pg_createcluster) et un second cluster : suivis par le
+# générateur au daemon-reload, sans rien refaire ; un cluster en manual reste à pg_ctlcluster.
+verifie "dans sh -c 'pg_dropcluster --stop 17 main && pg_createcluster 17 main > /dev/null && pg_createcluster 17 autre > /dev/null && echo manual > /etc/postgresql/17/autre/start.conf && systemctl daemon-reload && systemctl start $pg postgresql@17-autre.service' && direct && [ \"\$(propriete Type postgresql@17-autre.service)\" = forking ] && dans systemctl is-active --quiet postgresql@17-autre.service" \
+  "cluster recréé : sans pg_ctlcluster ; second cluster en manual : par pg_ctlcluster"
+verifie "dans sh -c 'echo auto > /etc/postgresql/17/autre/start.conf && systemctl daemon-reload && systemctl restart postgresql@17-autre.service' && [ \"\$(propriete Type postgresql@17-autre.service)\" = notify ] && dans systemctl is-active --quiet postgresql@17-autre.service" \
+  "second cluster passé en auto : sans pg_ctlcluster lui aussi"
 echo "$reussis vérifications réussies"

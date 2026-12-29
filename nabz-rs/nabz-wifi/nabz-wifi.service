@@ -43,7 +43,6 @@ SystemCallArchitectures=native
 # D-Bus, nabd et le portail ; NETLINK et PACKET pour dnsmasq (interfaces, DHCP).
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
 LimitNOFILE=256
-MemoryMax=32M
 
 [Install]
 WantedBy=multi-user.target

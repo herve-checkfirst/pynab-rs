@@ -240,8 +240,13 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   sa ligne unique, et `nabradio_directory`, l'annuaire des radios copié par nabz),
   `0021_tag_offers.sql` (table `nabwarrend_offer`, ce que la famille partage, et colonnes
   `share_*` de `nabwarrend_config`, le bouton « Partager avec la famille », et colonne
-  `nabpodcastd_feed.elsewhere`, un podcast reçu de la famille), tables nommées
-  `<app>_<modèle>` comme celles de Django ;
+  `nabpodcastd_feed.elsewhere`, un podcast reçu de la famille), `0022_kin.sql` (tables
+  `nabwarrend_record`, les livrets de famille reçus, `nabwarrend_kin`, la lignée, et
+  `nabwarrend_crush`, les béguins, colonne `nabwarrend_member.role` et colonnes du mariage dans
+  `nabwarrend_config` : intention du code, nom de famille et date du mariage écrits par nabz
+  seul, demandes de la ligne lues puis effacées par nabz, `family_name_request`,
+  `wed_at_request`, `forget_request`, `let_pass_request` ; toutes les dates en millisecondes),
+  tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant
@@ -716,8 +721,7 @@ Puis :
 
 Pourquoi sudo et pas une unité systemd à part : `nabweb.service` n'a ni `NoNewPrivileges` ni
 filtre d'appels système, et les autres actions privilégiées passent déjà par des règles sudo aux
-mots figés ; nabzctl tourne alors dans le groupe de contrôle de `nabweb.service` (`MemoryMax`
-compris).
+mots figés ; nabzctl tourne alors dans le groupe de contrôle de `nabweb.service`.
 
 ### Applications tierces
 

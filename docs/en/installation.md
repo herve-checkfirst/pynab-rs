@@ -76,10 +76,10 @@ Nothing is to be edited on the card.
 The image depends on the Raspberry Pi of the rabbit (see [Which image for which board](#which-image-for-which-board)):
 
 Both images are on the same page,
-**<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.16.3>**:
+**<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.0>**:
 
-- **Raspberry Pi Zero W** (the usual case): the file `nabz-1.16.3-dietpi-trixie-armv6-….img.xz`;
-- **Raspberry Pi Zero 2 W**: the file `nabz-1.16.3-dietpi-trixie-armv7-….img.xz`.
+- **Raspberry Pi Zero W** (the usual case): the file `nabz-1.17.0-dietpi-trixie-armv6-….img.xz`;
+- **Raspberry Pi Zero 2 W**: the file `nabz-1.17.0-dietpi-trixie-armv7-….img.xz`.
 
 Your feedback is welcome in the [issues](https://github.com/herve-checkfirst/pynab-rs/issues).
 

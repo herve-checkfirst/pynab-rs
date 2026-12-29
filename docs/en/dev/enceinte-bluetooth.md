@@ -129,7 +129,7 @@ nabz (Speaker service) ──message──► nabd-rs: reader child → bass/tre
   `sap`, `midi`, `battery`, `deviceinfo`, `hostname` (the name comes from the configuration),
   `autopair`, and those of Bluetooth LE Audio. Remaining: `a2dp`, `avrcp`, `policy`.
 - Hardening of the units (`ProtectSystem=strict`, `CapabilityBoundingSet=CAP_NET_ADMIN
-  CAP_NET_BIND_SERVICE`, `MemoryMax=`…) to be taken from Debian's and from `nabz-bt.service`
+  CAP_NET_BIND_SERVICE`…) to be taken from Debian's and from `nabz-bt.service`
   (systemd 257 on Trixie), tried on the rabbit (BlueALSA must own `org.bluealsa`, kept for root by
   its D-Bus policy).
 

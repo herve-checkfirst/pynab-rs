@@ -7,9 +7,13 @@
 #
 # Root: the LEDs need /dev/mem (DMA), the button the GPIO, the ears and the
 # NFC reader their devices, and the triple click halts the rabbit.
+# Not after PostgreSQL: nabd-rs starts with its default settings (French,
+# violet heartbeat) and reads them again until PostgreSQL answers (1 s, then
+# twice as long each time, every 10 s at most); on a Pi Zero W it should be
+# ready about 15 s sooner. Not stopped before PostgreSQL either: nabd-rs only
+# reads the database, it writes nothing there.
 [Unit]
 Description=Nabaztag main daemon (Rust)
-After=postgresql.service
 Before=nabz.service nabweb.service nabblockly.service
 Conflicts=nabd.service nabd.socket
 StartLimitIntervalSec=0
@@ -39,9 +43,6 @@ ProtectControlGroups=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
-# The whole unit, children included: nabd-rs (~3 MB) and nabz-kws while
-# listening (~10 MB at most).
-MemoryMax=64M
 
 [Install]
 WantedBy=multi-user.target

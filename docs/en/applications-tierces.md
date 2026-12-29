@@ -217,7 +217,7 @@ disables.
   (avahi-daemon, NetworkManager… answer there); the dynamic user does not depend on it;
 - `InaccessiblePaths=-/run/nabz`: the folder of nabz out of reach, with the socket of the
   address of the automations, kept for nginx;
-- a `MemoryMax` cap, `TimeoutStopSec=10s`;
+- `TimeoutStopSec=10s`;
 - `Restart=no`: stopping when idle is a normal exit, and a program that fails at once is not
   restarted in a loop; the socket starts it again at the next request.
 
@@ -242,7 +242,7 @@ a few differences:
   resolvers** over IPv4, Quad9 (`9.9.9.9`, `149.112.112.112`) then Cloudflare (`1.1.1.1`),
   without a search domain (see [Security](#security)); without this file, the service does not
   start;
-- `MemoryMax=64M`, `TasksMax=16`;
+- `TasksMax=16`;
 - `Wants=` and `After=network-online.target`, `After=nabd-rs.service`; with a page,
   `Requires=` and `After=` its socket.
 
@@ -305,7 +305,9 @@ A page:
    its event streams**, or systemd would wait for them to end. An open stream must not count as
    activity.
 6. Keep its state in **`STATE_DIRECTORY`**, written in one go (a file next to it, then renamed).
-7. Stay within its **`MemoryMax`** (32 MB for the Sudoku).
+7. Stay **light on memory** (a few tens of MB at most): on the rabbit, nothing caps the memory of
+   a service (nabz sets none, and on a Pi Zero W the firmware turns this kernel control off, see
+   [Boot time](dev/demarrage.md#1170)); the whole rabbit has about 400 MB free.
 8. Work **without the rabbit**: nabd missing or restarting must not break the page.
 
 A service:
@@ -339,7 +341,8 @@ A service:
    given inline, as `data:application/x-nabaztag-mtl-choreography;base64,…` (the crate
    `nabchor` encodes it: `Choreography::data_uri`), as the example
    [`clignote`](../../nabz-rs/exemples/clignote/src/main.rs) does.
-6. Keep its state in **`STATE_DIRECTORY`**, fit in **64 MB** (`MemoryMax`) and 16 tasks.
+6. Keep its state in **`STATE_DIRECTORY`**, stay light on memory (a few tens of MB at most:
+   nothing caps it on the rabbit) and fit in 16 tasks.
    Its own sounds (messages received, a voice) stay on the rabbit: it puts them in
    **`$STATE_DIRECTORY/sons/`** and gives them to nabd as `"file:<path>"` in `audio`, on its
    Unix socket only; nabd reads only that folder, the one of the service at the other end,
@@ -535,7 +538,7 @@ For a page (and, for a service, see the end of the list):
       `WantedBy=sockets.target`.
 - [ ] `nabz-appli-<name>.service`: `Requires=` the socket, `DynamicUser=yes`,
       `StateDirectory=nabz-appli-<name>`, the template's hardening (PostgreSQL hidden included),
-      `MemoryMax`, `TimeoutStopSec`, `Restart=no`, no `[Install]`.
+      `TimeoutStopSec`, `Restart=no`, no `[Install]`.
 - [ ] Everything is served under `/applis/<name>/`, with no external resources.
 - [ ] The language comes from `X-Nabz-Locale`, French by default.
 - [ ] Requests other than GET from another origin are refused; bodies are JSON.

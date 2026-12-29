@@ -5,12 +5,15 @@
 //! NABZ_TEST_RELAIS). The nabd of each rabbit is a fake that keeps the
 //! packets of the effects.
 //!
-//! Pairing A → B, then B → C (the family grows to three), ears of A on B and
-//! C, wink of C, a person's message allowed and another refused (NIP-17,
-//! then NIP-04 as Damus writes; read by the people of A, `crate::people`,
-//! beside its warren on the same hub), then C leaves. The whole in a few seconds: each step waits for what it needs
-//! (a subscription ready at the relay), never for a fixed time; a request
-//! of pairing sent twice is a failure.
+//! A and B marry (a couple, its family name), C is born from B's code (a
+//! lullaby for the three), ears of A on B and C, wink of C, a person's
+//! message allowed and another refused (NIP-17, then NIP-04 as Damus
+//! writes; read by the people of A, `crate::people`, beside its warren on
+//! the same hub), B renames the family, C and D have a crush (their
+//! meetings, then C lets it pass), C marries E and leaves the burrow (A
+//! follows it in its lineage). The whole in a few seconds: each step waits
+//! for what it needs (a subscription ready at the relay), never for a fixed
+//! time; a request of pairing sent twice is a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -19,6 +22,8 @@ use anyhow::{Context, Result, bail, ensure};
 use nostr::prelude::*;
 use serde_json::Value;
 use tokio::time::Instant;
+
+use nabpresence::warren::{FamilyRole, Intent, Relation};
 
 use super::family::{self, CODE_SECS, Effect, Family, Output, Role};
 use super::protocol::{KIND_PAIRING, Members};
@@ -84,11 +89,14 @@ impl Rabbit {
         if let Some(state) = &output.state {
             self.nostr.publish_replaceable(state);
         }
+        if let Some(record) = &output.record {
+            self.nostr.publish_replaceable(record);
+        }
         for effect in output.effects {
             self.packets.extend(rabbit::packets(&effect)?);
             self.effects.push(effect);
         }
-        if output.members_changed || output.pairing_end.is_some() {
+        if output.members_changed || output.lineage_changed || output.pairing_end.is_some() {
             self.resubscribe();
         }
         Ok(())
@@ -115,14 +123,14 @@ impl Rabbit {
     }
 
     /// Starts a pairing (Argon2id away from the loop, as the service).
-    async fn pair(&mut self, role: Role, code: &str) -> Result<()> {
+    async fn pair(&mut self, role: Role, intent: Intent, code: &str) -> Result<()> {
         let code = code.to_owned();
         let keys = tokio::task::spawn_blocking(move || pairing::rendezvous(&code)).await??;
         self.ready.remove(family::PAIRING);
         self.pairing_sent = 0;
         let output = self
             .family
-            .start_pairing(role, keys, now() + CODE_SECS, now());
+            .start_pairing(role, intent, keys, now() + CODE_SECS, now());
         self.resubscribe();
         self.apply(output)
     }
@@ -193,23 +201,26 @@ async fn garenne_relais_local() -> Result<()> {
         Rabbit::new("Bao", &url)?,
         Rabbit::new("Carol", &url)?,
     );
-    until(&mut [&mut anis, &mut bao, &mut carol], "connected", |r| {
-        r.iter().all(|rabbit| rabbit.nostr.connected() == 1)
-    })
+    let (mut dan, mut elio) = (Rabbit::new("Dan", &url)?, Rabbit::new("Elio", &url)?);
+    until(
+        &mut [&mut anis, &mut bao, &mut carol, &mut dan, &mut elio],
+        "connected",
+        |r| r.iter().all(|rabbit| rabbit.nostr.connected() == 1),
+    )
     .await?;
-    done(start, "trois lapins connectés au relais");
+    done(start, "cinq lapins connectés au relais");
 
     // The code is given by A (its subscription ready), then typed on B.
-    anis.pair(Role::Propose, "carotte-lune-violon-tambour")
+    anis.pair(Role::Propose, Intent::Marry, "carotte-lune-violon-tambour")
         .await?;
     until(&mut [&mut anis], "A's code ready", |r| {
         r[0].ready.contains(family::PAIRING)
     })
     .await?;
-    bao.pair(Role::Accept, "carotte-lune-violon-tambour")
+    bao.pair(Role::Accept, Intent::Marry, "carotte-lune-violon-tambour")
         .await?;
-    until(&mut [&mut anis, &mut bao], "A and B married", |r| {
-        r.iter().all(|rabbit| rabbit.family.others().len() == 1)
+    until(&mut [&mut anis, &mut bao], "A and B a couple", |r| {
+        r[0].role(r[1]) == Some(FamilyRole::Spouse) && r[1].role(r[0]) == Some(FamilyRole::Spouse)
     })
     .await?;
     ensure!(anis.effects.contains(&Effect::Ceremony) && bao.effects.contains(&Effect::Ceremony));
@@ -218,40 +229,55 @@ async fn garenne_relais_local() -> Result<()> {
         "one request of B, sent once its subscription was ready ({})",
         bao.pairing_sent
     );
+    let name = anis.family_name().context("a family name drawn")?;
+    ensure!(
+        bao.family_name().as_ref() == Some(&name),
+        "one name for the couple"
+    );
     done(
         start,
-        "A demande, B accepte le code : mariés, cérémonie des deux côtés, une seule demande",
+        "A demande B en mariage : un couple, cérémonie des deux côtés, un seul nom de famille",
     );
 
-    bao.pair(Role::Propose, "pomme-lune-violon-tambour").await?;
+    bao.pair(Role::Propose, Intent::Kit, "pomme-lune-violon-tambour")
+        .await?;
     until(&mut [&mut bao], "B's code ready", |r| {
         r[0].ready.contains(family::PAIRING)
     })
     .await?;
     carol
-        .pair(Role::Accept, "pomme-lune-violon-tambour")
+        .pair(Role::Accept, Intent::Marry, "pomme-lune-violon-tambour")
         .await?;
     until(
         &mut [&mut anis, &mut bao, &mut carol],
-        "family of three",
-        |r| r.iter().all(|rabbit| rabbit.family.others().len() == 2),
+        "a kit for the couple",
+        |r| {
+            r[0].role(r[2]) == Some(FamilyRole::Kit)
+                && r[1].role(r[2]) == Some(FamilyRole::Kit)
+                && r[2].role(r[0]) == Some(FamilyRole::Parent)
+                && r[2].role(r[1]) == Some(FamilyRole::Parent)
+                && r[0].effects.contains(&Effect::Lullaby)
+        },
     )
     .await?;
-    ensure!(carol.effects.contains(&Effect::Ceremony));
     ensure!(
-        anis.effects
-            .iter()
-            .filter(|e| **e == Effect::Ceremony)
-            .count()
-            == 2,
-        "A celebrates C's arrival"
+        bao.effects.contains(&Effect::Lullaby) && carol.effects.contains(&Effect::Lullaby),
+        "a lullaby on both sides of the code"
+    );
+    ensure!(
+        anis.played(&Effect::Ceremony) == 1,
+        "A hears of a birth, not of a marriage"
     );
     ensure!(
         carol.pairing_sent == 1,
         "one request of C ({})",
         carol.pairing_sent
     );
-    done(start, "B donne un code à C : famille de trois, A l'apprend");
+    ensure!(carol.family_name() == Some(name), "the kit takes the name");
+    done(
+        start,
+        "B accueille un lapereau, C : berceuse chez A, B et C, C porte le nom",
+    );
 
     let moved = anis.family.ears_moved(4, 10, now() * 1000);
     anis.apply(moved)?;
@@ -353,22 +379,111 @@ async fn garenne_relais_local() -> Result<()> {
         "message NIP-04 (Damus) de Léa lu ; celui d'Ève ignoré",
     );
 
-    let left = carol.family.leave(now());
-    carol.apply(left)?;
-    until(&mut [&mut anis, &mut bao, &mut carol], "departure", |r| {
-        r[0].family.others().len() == 1
-            && r[1].family.others().len() == 1
-            && r[2].family.others().is_empty()
+    // The family name, renamed by B: a pink wink for A and C.
+    let winks = (anis.played(&Effect::Wink), carol.played(&Effect::Wink));
+    let renamed = bao.family.set_family_name("Lapin-Doré".to_owned(), now());
+    bao.apply(renamed)?;
+    until(&mut [&mut anis, &mut bao, &mut carol], "renamed", |r| {
+        r.iter()
+            .all(|rabbit| rabbit.family_name().as_deref() == Some("Lapin-Doré"))
     })
     .await?;
-    ensure!(anis.effects.contains(&Effect::Farewell) && bao.effects.contains(&Effect::Farewell));
+    ensure!(
+        anis.played(&Effect::Wink) > winks.0 && carol.played(&Effect::Wink) > winks.1,
+        "a wink for the new name"
+    );
     done(
         start,
-        "C quitte la famille : A et B restent mariés, prévenus",
+        "B renomme la famille : A et C l'apprennent, clin d'œil",
+    );
+
+    // A crush: D gives the code, C types it.
+    dan.pair(Role::Propose, Intent::Crush, "radis-nuage-flute-tambour")
+        .await?;
+    until(&mut [&mut dan], "D's code ready", |r| {
+        r[0].ready.contains(family::PAIRING)
+    })
+    .await?;
+    carol
+        .pair(Role::Accept, Intent::Marry, "radis-nuage-flute-tambour")
+        .await?;
+    until(&mut [&mut carol, &mut dan], "a crush", |r| {
+        r[0].family.crushes().len() == 1 && r[1].family.crushes().len() == 1
+    })
+    .await?;
+    ensure!(
+        carol.frissons() == 1 && dan.frissons() == 1,
+        "a frisson each"
     );
     ensure!(
-        start.elapsed() < Duration::from_secs(3),
-        "the whole in less than 3 s"
+        carol.family.others().len() == 2 && dan.family.others().is_empty(),
+        "a crush is of no family"
+    );
+    let meadow = dan.family.meadow(now());
+    dan.apply(meadow)?;
+    until(&mut [&mut carol, &mut dan], "meadow", |r| {
+        r[0].frissons() == 2
+    })
+    .await?;
+    let again = dan.family.meadow(now());
+    dan.apply(again)?;
+    let passed = carol.family.let_pass(dan.family_key(), now());
+    carol.apply(passed)?;
+    until(&mut [&mut carol, &mut dan], "adieu", |r| {
+        r[1].family.crushes()[0].passed_at.is_some()
+    })
+    .await?;
+    ensure!(
+        carol.frissons() == 2,
+        "one meeting in twenty hours ({})",
+        carol.frissons()
+    );
+    done(
+        start,
+        "béguin de C et D : un frisson chacun, une rencontre au pré, puis C le laisse passer",
+    );
+
+    // C marries E: it leaves the burrow, A and B follow it.
+    elio.pair(Role::Propose, Intent::Marry, "navet-soleil-harpe-tambour")
+        .await?;
+    until(&mut [&mut elio], "E's code ready", |r| {
+        r[0].ready.contains(family::PAIRING)
+    })
+    .await?;
+    carol
+        .pair(Role::Accept, Intent::Marry, "navet-soleil-harpe-tambour")
+        .await?;
+    until(
+        &mut [&mut anis, &mut bao, &mut carol, &mut elio],
+        "C married away",
+        |r| {
+            r[0].family.others().len() == 1
+                && r[1].family.others().len() == 1
+                && r[2].role(r[3]) == Some(FamilyRole::Spouse)
+                && r[0].family.lineage().iter().any(|row| {
+                    row.relation == Relation::Child
+                        && row.name == "Carol"
+                        && row.left_burrow
+                        && row.partner == "Elio"
+                })
+        },
+    )
+    .await?;
+    ensure!(
+        anis.effects.contains(&Effect::Farewell) && bao.effects.contains(&Effect::Farewell),
+        "A and B told of the departure"
+    );
+    ensure!(
+        carol.family_name() != Some("Lapin-Doré".to_owned()),
+        "a name of its own couple"
+    );
+    done(
+        start,
+        "C épouse E : elle quitte le terrier, A la suit dans sa lignée",
+    );
+    ensure!(
+        start.elapsed() < Duration::from_secs(6),
+        "the whole in less than 6 s"
     );
     Ok(())
 }
@@ -393,7 +508,8 @@ async fn garenne_entre_versions() -> Result<()> {
     } else {
         Role::Accept
     };
-    me.pair(role, "carotte-lune-violon-tambour").await?;
+    me.pair(role, Intent::Marry, "carotte-lune-violon-tambour")
+        .await?;
     until(&mut [&mut me], "married", |r| {
         r[0].family.others().len() == 1
     })
@@ -441,5 +557,32 @@ async fn garenne_entre_versions() -> Result<()> {
 impl Rabbit {
     fn family_key(&self) -> PublicKey {
         self.family.public_key()
+    }
+
+    /// The role of `other` for this rabbit.
+    fn role(&self, other: &Rabbit) -> Option<FamilyRole> {
+        let key = other.family_key();
+        self.family
+            .roles()
+            .into_iter()
+            .find_map(|(member, role)| (member == key).then_some(role))
+    }
+
+    /// The family name it shows.
+    fn family_name(&self) -> Option<String> {
+        self.family.family_name().map(|name| name.text)
+    }
+
+    /// How many times `effect` was played.
+    fn played(&self, effect: &Effect) -> usize {
+        self.effects.iter().filter(|e| *e == effect).count()
+    }
+
+    /// How many frissons were played.
+    fn frissons(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| matches!(effect, Effect::Frisson { .. }))
+            .count()
     }
 }

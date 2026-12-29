@@ -1,6 +1,7 @@
 {#- The card of Mastodon (pages/mastodon.rs): the account of the rabbit on an instance, and its
     wedding with another rabbit (proposal, answer, divorce). The state of the wedding is the
-    message of the card only when it answers the action just done (mastodon.rs, answered). #}
+    message of the card only when it answers the action just done (mastodon.rs, answered). Since
+    1.17, a rabbit married in the Warren proposes nothing here: one spouse only. #}
 <details class="service" id="nabmastodond" data-card="/nabmastodond/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -26,7 +27,9 @@
         </form>
       </div>
     </div>
-    {% if config.state == "none" %}
+    {% if let Some(married) = married_in_warren %}
+    <p class="note">{{ married }}</p>
+    {% else if config.state == "none" %}
     <form class="propose-form" action="/nabmastodond/wedding" data-card-form data-no-saved-toast data-method="PUT" data-encoding="json">
       <p class="note">{{ lang.t("You can propose another Nabaztag registered on Mastodon with the button below. They will receive the proposal and will be able to accept it.") }}</p>
       <div class="setting">

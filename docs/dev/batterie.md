@@ -65,7 +65,7 @@ prend bien plus longtemps.
 | `nginx` | `nabweb-rs/test-nginx.sh` : le site nginx du lapin (nginx 1.18), applications tierces et sauvegarde comprises. | quelques s |
 | `paquet` | `paquet/test-paquet.sh` : l'archive et la mise à jour à blanc (signature, retours arrière, coupures, déménagement des données). | 1 min |
 | `attente-reseau` | `image/test-attente-reseau.sh` : l'attente du réseau et le suivi de l'installation de l'image, à blanc. | quelques s |
-| `systemd` | `paquet/test-systemd.sh` : l'installation et ses reprises sous un vrai systemd 247 (conteneur Debian 11 privilégié). | 2 min |
+| `systemd` | `paquet/test-systemd.sh` : l'installation et ses reprises sous un vrai systemd 247 (conteneur Debian 11 privilégié), puis PostgreSQL, nabd-rs et nabz au démarrage sous Debian 13 Trixie. | 6 min |
 | `sauvegarde` | `nabzctl/test-sauvegarde.sh` : sauvegarde et restauration de bout en bout, PostgreSQL 17, 15 et 13. | 2 min |
 | `fabrication` | `paquet/fabriquer-paquet.sh` : l'archive de la version du dépôt, dans `target/batterie/paquet`. | quelques s |
 | `image` | `image/test-image.sh` : la fabrication de l'image interrompue à chaque étape (panne, Ctrl-C, terminal fermé) ne laisse rien derrière elle. L'image de DietPi est gardée dans `target/batterie/cache`. | plusieurs minutes par essai, six essais |

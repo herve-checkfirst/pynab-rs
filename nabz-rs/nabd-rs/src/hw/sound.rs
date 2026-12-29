@@ -72,11 +72,13 @@ pub const DEVICE: &str = "plughw:CARD=tagtagtagsound";
 /// curl only the network.
 const NOBODY: u32 = 65534;
 
-/// Address space of the decoder. The service's MemoryMax (64M) covers
-/// nabd-rs (~3 MB), nabz-kws (~10 MB), aplay and curl too: a forged file
-/// fails an allocation in the decoder, which aborts, before the memory of
-/// the service runs out. A static binary of ~3 MB, the index of a long
-/// podcast (a few MB) and the buffers of a packet fit easily.
+/// Address space of the decoder: a forged file fails an allocation in the
+/// decoder, which aborts, before the memory of the rabbit runs out. A limit
+/// of the process (RLIMIT_AS), not of the unit: the firmware of the
+/// Raspberry Pi turns the memory controller of the cgroups off
+/// (`cgroup_disable=memory`), so a `MemoryMax=` would do nothing. A static
+/// binary of ~3 MB, the index of a long podcast (a few MB) and the buffers
+/// of a packet fit easily.
 const DECODER_ADDRESS_SPACE: u64 = 48 << 20;
 
 /// Consecutive packets that do not decode before the decoder gives up.

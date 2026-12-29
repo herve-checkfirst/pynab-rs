@@ -238,8 +238,13 @@ signature, RSA and EC keys, invalid PEM.
   its single row, and `nabradio_directory`, the directory of radios copied by nabz),
   `0021_tag_offers.sql` (table `nabwarrend_offer`, what the family shares, and columns `share_*`
   of `nabwarrend_config`, the button "Share with the family", and column
-  `nabpodcastd_feed.elsewhere`, a podcast received from the family), tables named
-  `<app>_<model>` like Django's;
+  `nabpodcastd_feed.elsewhere`, a podcast received from the family), `0022_kin.sql` (tables
+  `nabwarrend_record`, the family records received, `nabwarrend_kin`, the lineage, and
+  `nabwarrend_crush`, the crushes, column `nabwarrend_member.role` and columns of the marriage in
+  `nabwarrend_config`: intent of the code, family name and wedding date written by nabz alone,
+  requests of the row read then cleared by nabz, `family_name_request`, `wed_at_request`,
+  `forget_request`, `let_pass_request`; every date in milliseconds),
+  tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -704,7 +709,7 @@ token as every change, plus the **password of the interface asked again** in a w
 
 Why sudo and not a systemd unit of its own: `nabweb.service` has neither `NoNewPrivileges` nor a
 system call filter, and the other privileged actions already go through fixed-argument sudo
-rules; nabzctl then runs in the control group of `nabweb.service` (`MemoryMax` included).
+rules; nabzctl then runs in the control group of `nabweb.service`.
 
 ### Third-party applications
 

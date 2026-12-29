@@ -80,11 +80,11 @@ Rien n'est à modifier sur la carte.
 L'image dépend du Raspberry Pi du lapin (voir [Quelle image pour quelle carte](#quelle-image-pour-quelle-carte)) :
 
 Les deux images sont sur la même page,
-**<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.16.3>** :
+**<https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.0>** :
 
 - **Raspberry Pi Zero W** (le cas ordinaire) : le fichier
-  `nabz-1.16.3-dietpi-trixie-armv6-….img.xz` ;
-- **Raspberry Pi Zero 2 W** : le fichier `nabz-1.16.3-dietpi-trixie-armv7-….img.xz`.
+  `nabz-1.17.0-dietpi-trixie-armv6-….img.xz` ;
+- **Raspberry Pi Zero 2 W** : le fichier `nabz-1.17.0-dietpi-trixie-armv7-….img.xz`.
 
 Vos retours sont les bienvenus dans les
 [issues](https://github.com/herve-checkfirst/pynab-rs/issues).

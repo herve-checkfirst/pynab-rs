@@ -484,7 +484,7 @@ async fn check(
         ));
     };
     // The publication waiting is forgotten before the next one is
-    // downloaded: never two in memory (MemoryMax of nabweb.service).
+    // downloaded: never two in memory.
     *pending(app) = None;
     let folder = match crate::fetch::publication_folder(address) {
         Ok(folder) => folder,
