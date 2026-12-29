@@ -672,9 +672,9 @@ verifie "logrotate installé" test -x "$RACINE/usr/sbin/logrotate"
 verifie "logrotate.timer activé" active logrotate.timer
 # Le journal sur la carte dès le premier démarrage (pas de DietPi-RAMlog), nginx et PostgreSQL
 # laissés en marche pendant les installations de DietPi.
-# La partition de démarrage montée à la demande, au premier accès (finir-image.sh).
-verifie "fstab : /boot/firmware en x-systemd.automount (5 min pour le périphérique), lisible par root seul" bash -c \
-  "awk '\$1 !~ /^#/ && \$2 == \"/boot/firmware\" && \$4 ~ /(^|,)x-systemd\\.automount(,|\$)/ && \$4 ~ /(^|,)x-systemd\\.device-timeout=5min(,|\$)/ && \$4 ~ /fmask=0077/ { n++ } END { exit n != 1 }' '$(sur_l_image /etc/fstab)'"
+# La partition de démarrage montée avant local-fs.target, pas à la demande (finir-image.sh).
+verifie "fstab : /boot/firmware lisible par root seul, sans x-systemd.automount" bash -c \
+  "awk '\$1 !~ /^#/ && \$2 == \"/boot/firmware\" && \$4 ~ /fmask=0077/ && \$4 !~ /x-systemd\\.automount/ { n++ } END { exit n != 1 }' '$(sur_l_image /etc/fstab)'"
 verifie "/var/log pas en tmpfs (fstab)" bash -c \
   "! grep -q '^[^#]*[[:blank:]]/var/log[[:blank:]]' '$(sur_l_image /etc/fstab)'"
 verifie "dietpi-ramlog désactivé" inactive dietpi-ramlog.service

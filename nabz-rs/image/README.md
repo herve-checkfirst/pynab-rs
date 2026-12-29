@@ -227,11 +227,9 @@ Au premier démarrage, `nabz-premier-demarrage` (avant `dietpi-firstboot`) deman
 `/etc/hostname` et `/etc/hosts`, puis met `AUTO_SETUP_NET_HOSTNAME=nabaztag-<nnn>` dans
 `dietpi.txt` (tant que DietPi n'a pas démarré) : le portail, l'interface et la voix
 annoncent le même nom. La partition de démarrage est montée en `fmask=0077,dmask=0077` (posé
-dans le `fstab` de l'image) : ses fichiers ne sont lisibles que par root. Elle est montée à la
-demande (`x-systemd.automount`, 1.17.0), au premier accès (nabboot, peu après), et non plus avant
-`local-fs.target` : le démarrage n'attend plus son périphérique ni son fsck (gardé) ; nabboot
-attend son périphérique 5 minutes au plus (`x-systemd.device-timeout=5min`). La bannière
-de DietPi (`dietpi-motd.service`) et `epmd.service` sont désactivés (epmd est lancé par sa
+dans le `fstab` de l'image) : ses fichiers ne sont lisibles que par root. Elle est montée avant
+`local-fs.target`, comme en 1.16.3 (le montage à la demande de la 1.17.0 est retiré en 1.17.1).
+La bannière de DietPi (`dietpi-motd.service`) et `epmd.service` sont désactivés (epmd est lancé par sa
 socket, sur 127.0.0.1, quand NabBlockly en a besoin). Voir
 [Le temps de démarrage](../../docs/dev/demarrage.md).
 

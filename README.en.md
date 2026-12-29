@@ -14,15 +14,15 @@ Fork of [pynab](https://github.com/nabaztag2018/pynab) (via the
 fitted with a TagTagTag board and a Raspberry Pi Zero W (or Zero 2 W).
 
 > **Getting started.** Download the SD card image from the
-> [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.0) (the
-> `nabz-1.17.0-dietpi-trixie-armv6-….img.xz` file), write it to a micro-SD card (with Raspberry Pi
+> [image page](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.1) (the
+> `nabz-1.17.1-dietpi-trixie-armv6-….img.xz` file), write it to a micro-SD card (with Raspberry Pi
 > Imager or balenaEtcher), then follow
 > [Installing from the image](docs/en/installation.md#installing-from-the-image): the rabbit then
 > moves to the latest version from the System page. The rest of this page is about what is inside
 > the rabbit and the repository.
 >
 > **Raspberry Pi Zero 2 W:** its own image is on the same page (the
-> `nabz-1.17.0-dietpi-trixie-armv7-….img.xz` file). It is validated by rabbit owners who run it,
+> `nabz-1.17.1-dietpi-trixie-armv7-….img.xz` file). It is validated by rabbit owners who run it,
 > just like the Zero W one.
 > [Which image for which board](docs/en/installation.md#which-image-for-which-board).
 

@@ -14,15 +14,15 @@ Fork de [pynab](https://github.com/nabaztag2018/pynab) (via le fork
 équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W (ou Zero 2 W).
 
 > **Pour commencer.** Téléchargez l'image de carte SD, sur la
-> [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.0) (le fichier
-> `nabz-1.17.0-dietpi-trixie-armv6-….img.xz`), gravez-la sur une carte micro-SD (avec Raspberry
+> [page de l'image](https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.1) (le fichier
+> `nabz-1.17.1-dietpi-trixie-armv6-….img.xz`), gravez-la sur une carte micro-SD (avec Raspberry
 > Pi Imager ou balenaEtcher), puis suivez
 > [Installer depuis l'image](docs/installation.md#installer-depuis-limage) : le lapin passe ensuite
 > à la dernière version par la page Système. La suite de cette page parle de ce qu'il y a dans le
 > lapin et dans le dépôt.
 >
 > **Raspberry Pi Zero 2 W :** son image à lui est sur la même page (le fichier
-> `nabz-1.17.0-dietpi-trixie-armv7-….img.xz`). Elle est validée par des propriétaires de lapins
+> `nabz-1.17.1-dietpi-trixie-armv7-….img.xz`). Elle est validée par des propriétaires de lapins
 > qui la font tourner, au même titre que celle du Zero W.
 > [Quelle image pour quelle carte](docs/installation.md#quelle-image-pour-quelle-carte).
 

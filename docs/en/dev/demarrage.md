@@ -88,8 +88,11 @@ about 54 → 52 s**.
 A study of the 1.14.0 startup, then a measurement of 1.16.3 (see the results below). The finding:
 from `basic.target` (24.9 s) to the start of nabd-rs (44.8 s), the whole startup waited for
 PostgreSQL then for nabzctl's recovery, and almost all of that time came from Debian's Perl
-scripts. The gains below are expected, from these measurements: those of 1.17.0 are still to be
-measured on the rabbit.
+scripts. Measured afterwards on a rabbit upgraded from 1.16.3 to 1.17.0, from cold: **nabz
+ready at 41.0 s instead of 51.7 s** (−10.7 s), nabd ready at 31.6 s, its settings read at 37.6 s,
+the Telegram bot ready at 46.7 s instead of 52.8 s. The `systemd-analyze` total goes up (57.2 s):
+it waits for `graphical.target`, held back by the network (NetworkManager and its wait), which no
+longer delays the rabbit.
 
 - **PostgreSQL started without `pg_ctlcluster`.** PostgreSQL took 14 to 15 s, but according
   to its own log it is ready in **0.4 s**: `pg_ctlcluster` (Perl, postgresql-common modules)
@@ -130,6 +133,15 @@ measured on the rabbit.
   (after a power cut during a restore, rarely) stops it and starts it again itself. At shutdown,
   the order does not matter: nabd-rs only reads the database. Expected gain: **nabd ready about
   15 s sooner**, right after nabboot.
+  It then started before the rabbit's drivers (1.17.0: the sound card at 32.2 s, nabd-rs at
+  29.9 s, no more tag reader); since 1.17.1, it waits for what the overlays of the device tree
+  announce (sound card, ears, `/dev/nfc0` or `/dev/rfid0`) before opening the hardware and
+  reading the model (`wait_for_drivers`, nabd-rs/src/hw/mod.rs); the LEDs light up before.
+  A driver that never comes is waited for while the system has been up for less than 90 s, then
+  nabd-rs goes on without it; if it restarts later (upgrade, restore), it no longer waits for it
+  at all. nabboot makes the same bet on the order (it looks for `/dev/nfc0` or `/dev/rfid0`
+  before their driver is loaded): no effect when config.txt is right, as the overlay of the chip
+  found is already enabled and nothing changes.
 - **nabz no longer waits for the network** (`network-online.target`). The network is missing
   anyway when the Wi-Fi is off or at first boot (nabz-wifi's access point): each service that
   needs it retries on its own, the clock waits for its synchronisation. Tried without a network
@@ -141,7 +153,9 @@ measured on the rabbit.
   existing rabbit: on an upgraded rabbit, the file is put again by hand
   ([Deploying by hand](deployer-a-la-main.md#postgresql-settings-for-the-pi-zero)), otherwise
   this process stays.
-- **`/boot/firmware` mounted on demand** (image): `x-systemd.automount` in `fstab`.
+- **`/boot/firmware` mounted on demand** (image; **withdrawn in 1.17.1**: the Zero W image of
+  1.17.0 did not start on a real rabbit, and it was the only change that touched the boot order of
+  nabboot): `x-systemd.automount` in `fstab`.
   `local-fs.target`, hence the whole startup, waited for this mount: the device (udev, busy
   loading the Wi-Fi, Bluetooth and sound, creates it late), then the fsck of the FAT partition
   (1.1 s, kept). The root was ready at 14.2 s, this mount done at 21.3 s. The first access is
@@ -178,7 +192,7 @@ Cold starts (power cut) of a Pi Zero W under DietPi Trixie, in seconds since pow
 |---|---|---|---|---|---|---|
 | 1.14.0 (2026-12-27) | 4.0 + 42.5 = 46.5 s | 14.2 s | 3.1 s | 44.8 s | 46.0 s | 53.9 s (killed by SIGUSR1, restarted) |
 | 1.16.3 (2026-12-29) | 4.04 + 47.55 = 51.59 s | 15.06 s | 5.27 s | 48.2 s | not noted | 51.7 s |
-| 1.17.0 | to be measured on the rabbit | | | | | |
+| 1.17.0 (2026-12-29, upgraded rabbit) | 4.05 + 53.15 = 57.20 s | 7.49 s | 2.1 s | 29.9 s | 31.6 s | 41.0 s |
 
 In 1.16.3, `blame` also gave: the root device 12.96 s, NetworkManager 8.6 s,
 NetworkManager-wait-online 8.4 s, dietpi-preboot 4.6 s, nginx 4.5 s, dietpi-motd 3.4 s,

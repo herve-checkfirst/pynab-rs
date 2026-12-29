@@ -89,8 +89,11 @@ systemd le relançait. L'unité le fait maintenant ignorer jusque-là. En 1.14.0
 Étude du démarrage de la 1.14.0 puis mesure de la 1.16.3 (voir les résultats plus bas). Le
 constat : de `basic.target` (24,9 s) au lancement de nabd-rs (44,8 s), tout le démarrage
 attendait PostgreSQL puis la reprise de nabzctl, et presque tout ce temps venait de scripts en
-Perl de Debian. Les gains ci-dessous sont attendus, d'après ces mesures : ceux de la 1.17.0
-restent à mesurer sur le lapin.
+Perl de Debian. Mesuré ensuite sur un lapin mis à jour de la 1.16.3 à la 1.17.0, à froid :
+**nabz prêt à 41,0 s au lieu de 51,7 s** (−10,7 s), nabd prêt à 31,6 s, ses réglages lus à 37,6 s,
+le bot Telegram prêt à 46,7 s au lieu de 52,8 s. Le total de `systemd-analyze` monte (57,2 s) :
+il attend `graphical.target`, que retient le réseau (NetworkManager et son attente), ce qui ne
+retarde plus le lapin.
 
 - **PostgreSQL démarré sans `pg_ctlcluster`.** PostgreSQL prenait 14 à 15 s, mais d'après son
   propre journal, il est prêt en **0,4 s** : `pg_ctlcluster` (Perl, modules de
@@ -132,6 +135,15 @@ restent à mesurer sur le lapin.
   reprise à faire (après une coupure pendant une restauration, rarement) l'arrête puis le relance
   elle-même. À l'arrêt, l'ordre ne compte pas : nabd-rs ne fait que lire la base. Gain attendu :
   **nabd prêt environ 15 s plus tôt**, juste après nabboot.
+  Il démarrait alors avant les pilotes du lapin (1.17.0 : la carte son à 32,2 s, nabd-rs à
+  29,9 s, plus de lecteur de tags) ; depuis la 1.17.1, il attend ce qu'annoncent les overlays
+  du device tree (carte son, oreilles, `/dev/nfc0` ou `/dev/rfid0`) avant d'ouvrir le matériel
+  et de lire le modèle (`wait_for_drivers`, nabd-rs/src/hw/mod.rs) ; les LED s'allument avant.
+  Un pilote qui ne vient jamais est attendu tant que le système tourne depuis moins de 90 s, puis
+  nabd-rs part sans lui ; s'il redémarre ensuite (mise à jour, restauration), il ne l'attend plus
+  du tout. nabboot fait le même pari d'ordre (il cherche `/dev/nfc0` ou `/dev/rfid0` avant que
+  leur pilote soit chargé) : sans effet quand config.txt est juste, car l'overlay de la puce
+  trouvée est déjà actif et rien ne change.
 - **nabz n'attend plus le réseau** (`network-online.target`). Le réseau manque de toute façon
   quand le Wi-Fi est coupé ou au premier démarrage (point d'accès de nabz-wifi) : chaque service
   qui en a besoin réessaie seul, l'horloge attend sa synchronisation. Essayé sans réseau
@@ -143,7 +155,9 @@ restent à mesurer sur le lapin.
   PostgreSQL d'un lapin existant : sur un lapin mis à jour, le fichier se repose à la main
   ([Déployer à la main](deployer-a-la-main.md#postgresql--réglages-pour-le-pi-zero)), sinon ce
   processus reste.
-- **`/boot/firmware` monté à la demande** (image) : `x-systemd.automount` dans le `fstab`.
+- **`/boot/firmware` monté à la demande** (image ; **retiré en 1.17.1** : l'image Zero W de la
+  1.17.0 ne démarrait pas sur un vrai lapin, et c'était le seul changement qui touchait l'ordre de
+  démarrage de nabboot) : `x-systemd.automount` dans le `fstab`.
   `local-fs.target`, donc tout le démarrage, attendait ce montage : le périphérique (udev,
   occupé à charger le Wi-Fi, le Bluetooth et le son, le crée tard), puis le fsck de la partition
   FAT (1,1 s, gardé). La racine était prête à 14,2 s, ce montage fini à 21,3 s. Le premier accès
@@ -184,7 +198,7 @@ l'allumage.
 |---|---|---|---|---|---|---|
 | 1.14.0 (2026-12-27) | 4,0 + 42,5 = 46,5 s | 14,2 s | 3,1 s | 44,8 s | 46,0 s | 53,9 s (tué par SIGUSR1, relancé) |
 | 1.16.3 (2026-12-29) | 4,04 + 47,55 = 51,59 s | 15,06 s | 5,27 s | 48,2 s | non relevé | 51,7 s |
-| 1.17.0 | à mesurer sur le lapin | | | | | |
+| 1.17.0 (2026-12-29, lapin mis à jour) | 4,05 + 53,15 = 57,20 s | 7,49 s | 2,1 s | 29,9 s | 31,6 s | 41,0 s |
 
 En 1.16.3, `blame` donnait aussi : le périphérique de la racine 12,96 s, NetworkManager 8,6 s,
 NetworkManager-wait-online 8,4 s, dietpi-preboot 4,6 s, nginx 4,5 s, dietpi-motd 3,4 s,

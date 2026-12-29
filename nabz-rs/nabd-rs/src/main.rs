@@ -194,6 +194,8 @@ async fn run(pidfile: &Path, simulated: bool) -> Result<()> {
     } = if hw::should_simulate(simulated, Path::new("/")) {
         hw::Hardware::simulated()
     } else {
+        // First: it may sleep, blocking the only thread of the runtime,
+        // while the rabbit's drivers load; nothing else may run yet.
         hw::Hardware::open()
     };
     let model_name = model.name;

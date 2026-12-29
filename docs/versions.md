@@ -7,6 +7,23 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.17.1
+
+**Lecteur de tags** : correctif de la 1.17.0. nabd-rs n'attendant plus PostgreSQL, il démarrait
+avant les pilotes du lapin : la carte son et le lecteur NFC (`/dev/nfc0`) arrivaient une ou deux
+secondes trop tard. Le lapin ne lisait plus ses tags, et la page Système ne donnait plus son
+modèle. nabd-rs attend maintenant ce qu'annoncent les overlays du lapin (`dtoverlay=` de
+config.txt) : la carte son, les oreilles, le lecteur NFC ou RFID ; jusqu'à 90 s après l'allumage au
+plus, et pas du tout sur un lapin sans ces overlays (simulé, qemu). Un pilote chargé sans sa puce
+(l'overlay cr14 de l'image sur une carte 2019 sans lecteur) n'est pas attendu. Le gain de démarrage
+de la 1.17.0 reste : nabd est prêt dès que ses pilotes le sont.
+
+**Image Zero W** : l'image Zero W de la 1.17.0, retirée (rien ne s'allumait sur un vrai lapin), est
+refaite. La partition de démarrage y est de nouveau montée avant `local-fs.target`, comme en 1.16.3 :
+le montage à la demande (`x-systemd.automount`) est retiré, c'est le seul changement de la 1.17.0
+qui touchait l'ordre de démarrage de nabboot (les LED du démarrage). Il ne concernait que les
+images, pas les lapins mis à jour.
+
 ## 1.17.0
 
 **Le mariage dans la Garenne** : la famille a des rôles, voir [La Garenne](garenne.md#se-marier).

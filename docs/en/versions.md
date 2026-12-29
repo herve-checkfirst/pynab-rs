@@ -7,6 +7,22 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.17.1
+
+**Tag reader**: a fix of 1.17.0. As nabd-rs no longer waited for PostgreSQL, it started before the
+rabbit's drivers: the sound card and the NFC reader (`/dev/nfc0`) came one or two seconds too late.
+The rabbit no longer read its tags, and the System page no longer gave its model. nabd-rs now waits
+for what the rabbit's overlays announce (`dtoverlay=` of config.txt): the sound card, the ears, the
+NFC or RFID reader; until 90 s after power on at most, and not at all on a rabbit without these
+overlays (simulated, qemu). A driver loaded without its chip (the cr14 overlay of the image on a
+2019 card without a reader) is not waited for. The startup gain of 1.17.0 stays: nabd is ready as
+soon as its drivers are.
+
+**Zero W image**: the Zero W image of 1.17.0, withdrawn (nothing lit up on a real rabbit), is made
+again. The boot partition is mounted before `local-fs.target` again, as in 1.16.3: the on-demand
+mount (`x-systemd.automount`) is withdrawn, the only change of 1.17.0 that touched the boot order
+of nabboot (the LEDs of the boot). It only concerned the images, not upgraded rabbits.
+
 ## 1.17.0
 
 **Marriage in the Warren**: the family has roles, see [The Warren](garenne.md#getting-married).

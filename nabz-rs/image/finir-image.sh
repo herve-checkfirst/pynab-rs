@@ -116,28 +116,21 @@ FIN
 if [ -e /etc/fake-hwclock.data ]; then date -u '+%Y-%m-%d %H:%M:%S' > /etc/fake-hwclock.data; fi
 
 # La partition de démarrage lisible par root seul (vfat n'a pas de droits par fichier : fmask et
-# dmask du montage) : dietpi.txt y est. Et montée à la demande (x-systemd.automount), au premier
-# accès, au lieu de retenir local-fs.target, donc tout le démarrage, le temps que udev, occupé à
-# charger le Wi-Fi, le Bluetooth et le son, crée son périphérique, puis du fsck de la partition
-# (gardé : le lapin est souvent débranché, et config.txt y est) : jusqu'à 4 s de gagnées sur un
-# Pi Zero W (estimé d'après un démarrage mesuré : racine prête à 14,2 s, ce montage à 21,3 s).
-# Le premier accès est celui de nabboot (RequiresMountsFor=/boot/firmware, qui attend le
-# montage) ; ensuite, DietPi, nabz-pilotes, les crochets du noyau et activer-bluetooth.sh la
-# trouvent montée, ou la font monter en la lisant. x-systemd.device-timeout=5min : au premier
-# démarrage, l'agrandissement de la racine par DietPi retarde udev (plus de 90 s sous qemu) ;
-# avec l'attente par défaut (90 s), le montage, donc nabboot, échouait au lieu d'attendre.
+# dmask du montage) : dietpi.txt y est. Montée avant local-fs.target, comme en 1.16.3 : le
+# montage à la demande de la 1.17.0 (x-systemd.automount) est retiré en 1.17.1, l'image Zero W
+# de la 1.17.0 ne démarrait pas sur un vrai lapin (docs/dev/demarrage.md).
 # Le premier démarrage de DietPi ne réécrit pas cette ligne ; dietpi-drive_manager, s'il est
 # lancé plus tard (à la main, ou par dietpi-config), refait le fstab et peut la perdre (voir
 # README.md). Tout ce qui lit la partition (DietPi, nabboot, les crochets du noyau) tourne en
-# root. La seule ligne vfat de /boot/firmware : ses fmask=, dmask=, x-systemd.automount et
-# x-systemd.device-timeout= éventuels remplacés.
+# root. La seule ligne vfat de /boot/firmware : ses fmask= et dmask= éventuels remplacés par
+# 0077, ses x-systemd.automount et x-systemd.device-timeout= éventuels retirés.
 awk '$1 !~ /^#/ && $2 == "/boot/firmware" && $3 == "vfat" {
        n = split($4, options, ",")
        $4 = ""
        for (i = 1; i <= n; i++) {
          if (options[i] !~ /^([fd]mask=|x-systemd\.automount$|x-systemd\.device-timeout=)/) $4 = $4 options[i] ","
        }
-       $4 = $4 "fmask=0077,dmask=0077,x-systemd.automount,x-systemd.device-timeout=5min"
+       $4 = $4 "fmask=0077,dmask=0077"
        lignes++
      }
      { print }

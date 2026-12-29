@@ -221,10 +221,8 @@ for the name (which draws the rabbit's identifier if there is none yet,
 `/etc/hostname` and `/etc/hosts`, then puts `AUTO_SETUP_NET_HOSTNAME=nabaztag-<nnn>` in
 `dietpi.txt` (as long as DietPi has not started): the portal, the interface and the hello all
 give the same name. The boot partition is mounted with `fmask=0077,dmask=0077` (set in the
-image's `fstab`): only root can read its files. It is mounted on demand (`x-systemd.automount`,
-1.17.0), at the first access (nabboot, soon after), no longer before `local-fs.target`: the boot
-no longer waits for its device nor its fsck (kept); nabboot waits 5 minutes at most for its
-device (`x-systemd.device-timeout=5min`). DietPi's banner (`dietpi-motd.service`) and
+image's `fstab`): only root can read its files. It is mounted before
+`local-fs.target`, as in 1.16.3 (the on-demand mount of 1.17.0 is withdrawn in 1.17.1). DietPi's banner (`dietpi-motd.service`) and
 `epmd.service` are disabled (epmd is started by its socket, on 127.0.0.1, when NabBlockly needs
 it). See [Boot time](../../docs/en/dev/demarrage.md).
 
