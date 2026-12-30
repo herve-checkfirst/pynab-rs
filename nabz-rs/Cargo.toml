@@ -60,7 +60,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.17.1"
+version = "1.17.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"

@@ -203,7 +203,7 @@ header of `paquet/nabz-systeme`, and the user's path in [Upgrades](../mise-a-jou
 - **`noyaux.txt`** (installed in `/opt/nabz/share/nabz-pilotes`): the validated series (`6.18`).
   A fix of a series of the list is offered; another series waits for a version of nabz.
 - **Availability**: the apt hook `/etc/apt/apt.conf.d/80nabz-systeme`
-  (`paquet/apt-nabz-systeme.conf`) runs `nabz-systeme noter` after each `apt-get update`;
+  (`paquet/apt-nabz-systeme.conf`) runs `nabz-systeme noter`, at the lowest priority for the processor and the card (`nice`, `ionice`), after each `apt-get update`;
   `nabz-systeme verifier` (no root, no apt) compares it with the installed kernel and the running
   one, at each display of the System page.
 - **Installation**: `nabweb-systeme.service` (sudo rule of fixed words, no argument) runs

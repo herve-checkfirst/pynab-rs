@@ -7,6 +7,20 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.17.2
+
+**Startup**: the SD card is read in chunks of 1 MB instead of 128 KB (a udev rule,
+`read_ahead_kb`). The startup mostly waits for the card: 155 MB read, the card busy 65 s out of
+the first 115 seconds. Measured on a Pi Zero W: startup 52.5 s then 48.3 s, nabz started 2.5 s
+sooner, network online 4.3 s sooner. Applied from the startup after the upgrade. And the check of
+the available kernel (System page), run by DietPi just after the startup, goes to the lowest
+priority for the processor and the card (`nice`, `ionice`): about one minute of processor on a
+Pi Zero W.
+
+**Telegram**: the command menu is sent again as soon as Telegram answers, if it could not be at
+startup (nabz no longer waits for the network since 1.17.0); it was missing until the next
+startup.
+
 ## 1.17.1
 
 **Tag reader**: a fix of 1.17.0. As nabd-rs no longer waited for PostgreSQL, it started before the

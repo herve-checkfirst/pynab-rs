@@ -70,7 +70,7 @@ trap 'rm -rf "$travail"' EXIT
 p=$travail/$nom
 mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi" "$p/share/applis" \
   "$p/share/nabz-bt" "$p/share/nabz-pilotes" \
-  "$p/systemd" "$p/systemd-generators" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt"
+  "$p/systemd" "$p/systemd-generators" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt" "$p/udev"
 
 for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
@@ -79,6 +79,8 @@ done
 cp "$ici/nabz-upgrade" "$ici/nabz-systeme" "$ici/nabz-aide-distance" "$p/bin/"
 # Le crochet d'apt qui note la mise à jour du système disponible (nabz-systeme noter).
 cp "$ici/apt-nabz-systeme.conf" "$p/apt/80nabz-systeme"
+# La lecture anticipée de la carte SD (règle udev).
+cp "$ici/udev-nabz-lecture-anticipee.rules" "$p/udev/60-nabz-lecture-anticipee.rules"
 # Chaque application tierce : son dossier (/opt/nabz/applis/<nom> : manifeste et programme) et
 # ses unités (socket et service, arrêtées par défaut).
 # Ce sont les dossiers de nabz-rs/applis qui ont un manifeste (docs/applications-tierces.md) ;

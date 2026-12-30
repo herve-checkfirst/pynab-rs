@@ -136,12 +136,14 @@ WIFI=nabz-wifi.service
 # ajoutés par l'archive (voir retirer()). Chaque fichier de installer-paquet.sh posé hors de
 # PREFIXES est dans FICHIERS (jusqu'à la 1.14.0, le chien de garde en manquait). Le retour arrière
 # fait par le nabz-upgrade de la 1.16.3 ou d'avant, sans cette ligne, laisse le générateur de
-# PostgreSQL (1.17.0) : il ne dépend d'aucun fichier de nabz et marche seul.
+# PostgreSQL (1.17.0) : il ne dépend d'aucun fichier de nabz et marche seul. De même pour la
+# règle udev de la lecture anticipée (1.17.2), laissée par celui de la 1.17.1 ou d'avant.
 PREFIXES="/opt/nabz/ /etc/systemd/system/ /lib/systemd/system-shutdown/ /etc/nginx/
 /etc/sudoers.d/ /etc/tmpfiles.d/ /usr/local/sbin/"
 FICHIERS="/etc/nabz-wifi.conf /etc/apt/apt.conf.d/80nabz-systeme
 /etc/systemd/system.conf.d/nabz-chien-de-garde.conf
-/etc/systemd/system-generators/nabz-postgresql-generator"
+/etc/systemd/system-generators/nabz-postgresql-generator
+/etc/udev/rules.d/60-nabz-lecture-anticipee.rules"
 ETAPE=0
 ETAPE_TEXTE="Début"
 travail=""

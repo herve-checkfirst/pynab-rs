@@ -157,7 +157,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.17.1 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.17.2 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";
@@ -180,7 +180,7 @@ upgrade, on this page, tells why."
 
 ### Database refused
 
-"Version 1.17.1 does not recognise the database of this rabbit: nothing was installed, the rabbit
+"Version 1.17.2 does not recognise the database of this rabbit: nothing was installed, the rabbit
 stayed at version 1.4.0." This rabbit's database has migrations the new version does not know
 (the same number for another one): the case of a rabbit that went through a trial version.
 Nothing is lost, the rabbit goes on with its version. Trying again will change nothing: report

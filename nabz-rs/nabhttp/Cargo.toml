@@ -1,6 +1,6 @@
 [package]
 name = "nabhttp"
-version = "1.17.1"
+version = "1.17.2"
 edition.workspace = true
 rust-version.workspace = true
 description = "Lecture bornée d'une réponse HTTP, commune à nabz, nabweb-rs et meteofrance : la mémoire du lapin est petite"

@@ -184,6 +184,18 @@ longer delays the rabbit.
   Zero 2 W too, without a measurement: if its firmware did not add this parameter, nothing would
   cap memory there either (a choice: the same contract for every rabbit).
 
+- **The SD card read in chunks of 1 MB** (1.17.2): `read_ahead_kb` of `mmcblk0` goes from 128 KB
+  to 1 MB (`paquet/udev-nabz-lecture-anticipee.rules`). The startup mostly waits for the card,
+  not the processor: 155 MB read, in 4,373 reads of 36 KB on average (2.4 MB/s), the card busy
+  65 s out of the first 115 seconds (`/sys/block/mmcblk0/stat`); `nabzctl recover`, 0.25 s at
+  rest, took 10 s there. Most files read are read whole (measured with `mincore` just after a
+  startup): libraries 37 MB, our binaries 30 MB, other programs 13 MB, PostgreSQL 11 MB.
+  Measured: startup 52.5 → 48.3 s, nabz started 2.5 s sooner, network online 4.3 s sooner (one
+  measurement).
+- **The check of the available kernel at the lowest priority** (1.17.2): after the `apt-get update`
+  DietPi runs just after the startup (`CONFIG_CHECK_APT_UPDATES=1`), `nabz-systeme noter`
+  (apt-cache, about one minute of processor and 62 MB) runs with `nice -n 19 ionice -c 3`.
+
 ## Results
 
 Cold starts (power cut) of a Pi Zero W under DietPi Trixie, in seconds since power-on.
@@ -193,14 +205,28 @@ Cold starts (power cut) of a Pi Zero W under DietPi Trixie, in seconds since pow
 | 1.14.0 (2026-12-27) | 4.0 + 42.5 = 46.5 s | 14.2 s | 3.1 s | 44.8 s | 46.0 s | 53.9 s (killed by SIGUSR1, restarted) |
 | 1.16.3 (2026-12-29) | 4.04 + 47.55 = 51.59 s | 15.06 s | 5.27 s | 48.2 s | not noted | 51.7 s |
 | 1.17.0 (2026-12-29, upgraded rabbit) | 4.05 + 53.15 = 57.20 s | 7.49 s | 2.1 s | 29.9 s | 31.6 s | 41.0 s |
+| 1.17.1 (2026-12-30, upgraded rabbit) | 4.06 + 48.39 = 52.46 s | 6.15 s | 4.73 s | 28.2 s | 30.9 s (drivers waited 0.86 s) | 38.4 s |
 
 In 1.16.3, `blame` also gave: the root device 12.96 s, NetworkManager 8.6 s,
 NetworkManager-wait-online 8.4 s, dietpi-preboot 4.6 s, nginx 4.5 s, dietpi-motd 3.4 s,
 tagtagtag-mixerd 2.95 s, avahi-daemon 2.9 s, nabboot 2.9 s. Memory right after: 58 MB used out
 of 474, swap empty.
 
+In 1.17.1, the `systemd-analyze` total waits for NetworkManager (14.2 s, then wait-online 7 s: the
+network around 51 s), more than for our services. The critical path (`critical-chain`, times
+counted from the start of systemd, at 4.1 s): the boot partition only gets its device at 19.7 s
+after power-on, for lack of udev earlier; `basic.target` at 24.8 s. The processor, at 1 GHz all
+along (`initial_turbo=20`, ondemand), is saturated: small units take 1 to 2.5 s each
+(kmod-static-nodes 2.45 s, the modprobe@ 2.2 to 2.3 s, fake-hwclock-load 2.4 s), and
+systemd-udevd took 7.3 s of processor. The Telegram bot is ready at 47 s, without the network yet:
+it retries on its own. Memory just after: 59 MB used.
+
 ## Ruled out, and why
 
+- **Processor priorities during the startup** (`StartupCPUWeight=`, tried on 1.17.1): the network
+  and nabd-rs up, nginx, avahi, DietPi and our secondary services down. The network came 8 s
+  sooner, but nabz 9 s later; all our path up, worse everywhere. The processor is not the
+  bottleneck: the SD card is, and these weights change nothing there.
 - **The memory of the Rust daemons**: 15 MB of real memory (PSS) for all five, less than 2 MB of
   anonymous memory, 400 MB free. Another allocator, fewer threads in nabd-rs or another build
   profile would only save KB, at the cost of a dependency or of code.

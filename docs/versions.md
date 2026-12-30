@@ -7,6 +7,20 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.17.2
+
+**Démarrage** : la carte SD est lue par morceaux de 1 Mo au lieu de 128 Ko (une règle udev,
+`read_ahead_kb`). Le démarrage attend surtout la carte : 155 Mo lus, la carte occupée 65 s sur les
+115 premières secondes. Mesuré sur un Pi Zero W : démarrage 52,5 s puis 48,3 s, nabz lancé 2,5 s
+plus tôt, réseau en ligne 4,3 s plus tôt. Appliqué au démarrage qui suit la mise à jour. Et la
+vérification du noyau disponible (page Système), lancée par DietPi juste après le démarrage, passe
+au plus bas pour le processeur et la carte (`nice`, `ionice`) : environ une minute de processeur
+sur un Pi Zero W.
+
+**Telegram** : le menu des commandes est renvoyé dès que Telegram répond, s'il n'a pas pu l'être
+au démarrage (nabz n'attend plus le réseau depuis la 1.17.0) ; il manquait jusqu'au démarrage
+suivant.
+
 ## 1.17.1
 
 **Lecteur de tags** : correctif de la 1.17.0. nabd-rs n'attendant plus PostgreSQL, il démarrait

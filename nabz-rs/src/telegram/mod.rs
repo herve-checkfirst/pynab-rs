@@ -22,7 +22,7 @@ use crate::commands::{Channel, WARN_EVERY};
 use crate::nabd::Nabd;
 use crate::scheduled::{warned, warnings_due};
 use crate::services::{clock, data_path, wait_or_reload};
-use api::Api;
+use api::{Api, TelegramError};
 use bot::Bot;
 use real::RealTelegram;
 
@@ -60,6 +60,9 @@ pub async fn run(
     let mut current_token = String::new();
     let voices = data_path(nabvoices::VOICES_DIR);
     let mut warned_at: Option<tokio::time::Instant> = None;
+    // The command menu, sent again once Telegram answers if it could not
+    // be reached: at boot, nabz does not wait for the network.
+    let mut menu_sent = false;
     loop {
         let (token, offset) = settings(&db).await?;
         if token.is_empty() {
@@ -68,9 +71,7 @@ pub async fn run(
         }
         if token != current_token {
             bot.telegram.api = Api::new(http.clone(), token.clone());
-            if let Err(error) = bot.telegram.api.set_commands(&commands::menu()).await {
-                tracing::warn!(%error, "setting the command menu");
-            }
+            menu_sent = send_menu(&bot.telegram.api).await;
             current_token.clone_from(&token);
             tracing::info!("bot ready");
         }
@@ -96,6 +97,9 @@ pub async fn run(
         };
         match updates {
             Ok(updates) => {
+                if !menu_sent {
+                    menu_sent = send_menu(&bot.telegram.api).await;
+                }
                 for update in &updates {
                     // The token may have changed during the long polling:
                     // these updates belong to the former bot. The offset is
@@ -118,6 +122,19 @@ pub async fn run(
                 tracing::warn!(%error, "telegram");
                 wait_or_reload(&mut reload, Some(RETRY)).await?;
             }
+        }
+    }
+}
+
+/// Sends the command menu of the bot. False only when Telegram could not be
+/// reached: the menu is sent again later. A refusal is not retried (the same
+/// menu would be refused again), only logged.
+async fn send_menu(api: &Api) -> bool {
+    match api.set_commands(&commands::menu()).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "setting the command menu");
+            !matches!(error, TelegramError::Unreachable(_))
         }
     }
 }

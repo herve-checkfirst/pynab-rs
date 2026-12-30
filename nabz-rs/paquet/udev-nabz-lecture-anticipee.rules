@@ -1,0 +1,6 @@
+# nabz : lecture anticipée de la carte SD à 1 Mo (128 Ko par défaut). La plupart des fichiers lus
+# au démarrage le sont en entier (binaires, bibliothèques, PostgreSQL) : de plus gros morceaux,
+# moins de lectures. Mesuré sur un Pi Zero W (1.17.1) : démarrage 52,5 → 48,3 s, nabz lancé
+# 2,5 s plus tôt (docs/dev/demarrage.md). Posé en /etc/udev/rules.d/60-nabz-lecture-anticipee.rules
+# par installer-paquet.sh ; appliqué au démarrage suivant (coldplug d'udev).
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]", ATTR{queue/read_ahead_kb}="1024"

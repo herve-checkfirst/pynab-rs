@@ -196,6 +196,8 @@ verifie "tar -tzvf $archive nabz-0.2.0/share/nabz-pilotes/nabz-pilotes | grep -q
   "crochet du noyau nabz-pilotes et pilotes.txt dans l archive (exécutable)"
 verifie "tar -tzvf $archive nabz-0.2.0/bin/nabz-systeme | grep -q '^-rwxr-xr-x' && tar -xzOf $archive nabz-0.2.0/share/nabz-pilotes/noyaux.txt | cmp -s - $P/noyaux.txt && tar -xzOf $archive nabz-0.2.0/apt/80nabz-systeme | cmp -s - $P/apt-nabz-systeme.conf && contenu systemd/nabweb-systeme.service" \
   "mise à jour du système dans l archive : nabz-systeme (exécutable), noyaux.txt, crochet d apt, unité"
+verifie "tar -xzOf $archive nabz-0.2.0/udev/60-nabz-lecture-anticipee.rules | cmp -s - $P/udev-nabz-lecture-anticipee.rules" \
+  "règle udev de la lecture anticipée dans l archive"
 verifie "tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-systeme.service'" \
   "règle sudo de la mise à jour du système : démarrer son unité, sans argument"
 verifie "contenu systemd/nabweb-hand-over.service && tar -xzOf $archive nabz-0.2.0/systemd/nabweb-hand-over.service | grep -qx 'ExecStart=/opt/nabz/bin/nabz-wifi hand-over' && tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /bin/systemctl start --no-block nabweb-hand-over.service' && tar -xzOf $archive nabz-0.2.0/sudoers/nabweb | grep -qx 'nabweb ALL=(root) NOPASSWD: /opt/nabz/bin/nabz-wifi access-point' && tar -xzOf $archive nabz-0.2.0/systemd/nabweb-hand-over.service | grep -qx 'ProtectSystem=full'" \
@@ -241,12 +243,14 @@ verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/
 verifie "grep -qx /opt/nabz/share/kws liste" "installer-paquet.sh --liste : le modèle, quand il y est"
 verifie "grep -qx /opt/nabz/bin/nabz-systeme liste && grep -qx /etc/apt/apt.conf.d/80nabz-systeme liste && grep -qx /etc/systemd/system/nabweb-systeme.service liste" \
   "installer-paquet.sh --liste : nabz-systeme, son crochet d apt et son unité (sauvegardés, retirés au retour)"
+verifie "grep -qx /etc/udev/rules.d/60-nabz-lecture-anticipee.rules liste" \
+  "installer-paquet.sh --liste : la règle udev de la lecture anticipée"
 verifie "grep -qx /etc/systemd/system/nabweb-hand-over.service liste" \
   "installer-paquet.sh --liste : l unité pour confier le lapin"
 verifie "grep -qx /opt/nabz/share/nabz-pilotes liste && ! grep -q '^/etc/kernel/' liste" \
   "installer-paquet.sh --liste : nabz-pilotes ; pas les crochets du noyau (des liens vers lui)"
-verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q udev liste" \
-  "installer-paquet.sh --liste : les chemins de nabz-bt (sauvegardés, retirés au retour), pas de règle udev"
+verifie "grep -qx /opt/nabz/bin/nabz-bt liste && grep -qx /etc/systemd/system/nabz-bt.socket liste && grep -qx /etc/systemd/system/nabz-bt.service liste && grep -qx /opt/nabz/share/nabz-bt liste && ! grep -q 99-nabz-serial1 liste" \
+  "installer-paquet.sh --liste : les chemins de nabz-bt (sauvegardés, retirés au retour), pas sa règle udev (posée par activer-bluetooth.sh)"
 verifie "grep -qx /opt/nabz/share/applis liste" \
   "installer-paquet.sh --liste : le resolv.conf des services tiers (sauvegardé, retiré au retour)"
 verifie "grep -qx /opt/nabz/bin/nabzctl liste && grep -qx /usr/local/sbin/nabzctl liste && grep -qx /etc/systemd/system/nabzctl-reprise.service liste" \
@@ -657,8 +661,8 @@ verifie "[ \$(stat -c %a \$RACINE/opt/nabz/donnees/nabpodcastd) = 755 ] && [ \$(
   "podcasts : dossier des épisodes créé en 0755 (à nabz sur le lapin ; à blanc, sans propriétaire)"
 verifie "! grep -E \"nabz-wifi|comitup\" \$RACINE/appels | grep -v \"is-enabled --quiet nabz-wifi.service\"" \
   "comitup en place : nabz-wifi ni démarré, ni activé, ni contrôlé ; comitup pas touché"
-verifie "[ -x \$RACINE/opt/nabz/bin/nabz-bt ] && [ -f \$RACINE/etc/systemd/system/nabz-bt.socket ] && [ -x \$RACINE/opt/nabz/share/nabz-bt/activer-bluetooth.sh ] && [ ! -e \$RACINE/etc/udev ]" \
-  "nabz-bt : binaire, unités et activer-bluetooth.sh posés ; pas de règle udev"
+verifie "[ -x \$RACINE/opt/nabz/bin/nabz-bt ] && [ -f \$RACINE/etc/systemd/system/nabz-bt.socket ] && [ -x \$RACINE/opt/nabz/share/nabz-bt/activer-bluetooth.sh ] && [ ! -e \$RACINE/etc/udev/rules.d/99-nabz-serial1.rules ]" \
+  "nabz-bt : binaire, unités et activer-bluetooth.sh posés ; pas sa règle udev (posée par activer-bluetooth.sh)"
 verifie "! grep -E \"systemctl (enable|start|mask).*(nabz-bt|bluetooth|hciuart)\" \$RACINE/appels && grep -qx \"systemctl stop nabz-bt.service\" \$RACINE/appels" \
   "nabz-bt : rien d activé ni démarré par la mise à jour ; un nabz-bt qui tourne est arrêté (sa socket relance le nouveau)"
 verifie "journal | grep -q \"nabz-wifi non activé (comitup en place) : fichiers posés, pas de\"" \

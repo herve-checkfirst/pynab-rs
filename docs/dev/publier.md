@@ -207,7 +207,7 @@ La mise à jour du système du lapin (le noyau), sous Debian 13 Trixie ; tout es
 - **`noyaux.txt`** (posé dans `/opt/nabz/share/nabz-pilotes`) : les séries validées (`6.18`).
   Un correctif d'une série de la liste est proposé ; une autre série attend une version de nabz.
 - **Disponibilité** : le crochet d'apt `/etc/apt/apt.conf.d/80nabz-systeme`
-  (`paquet/apt-nabz-systeme.conf`) lance `nabz-systeme noter` après chaque `apt-get update` ;
+  (`paquet/apt-nabz-systeme.conf`) lance `nabz-systeme noter`, au plus bas pour le processeur et la carte (`nice`, `ionice`), après chaque `apt-get update` ;
   `nabz-systeme verifier` (sans root, sans apt) le compare au noyau installé et à celui en
   service, à chaque affichage de la page Système.
 - **Installation** : `nabweb-systeme.service` (règle sudo de mots fixes, sans argument) lance

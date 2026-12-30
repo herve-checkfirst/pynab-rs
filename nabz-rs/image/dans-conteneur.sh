@@ -558,6 +558,8 @@ serial1_de_la_carte() {
 verifie "$CARTE_DTB : Bluetooth sur l'UART PL011 (serial1)" serial1_de_la_carte
 verifie "règle udev 99-nabz-serial1.rules posée" \
   test -f "$(sur_l_image /etc/udev/rules.d/99-nabz-serial1.rules)"
+verifie "règle udev de la lecture anticipée posée" \
+  test -f "$(sur_l_image /etc/udev/rules.d/60-nabz-lecture-anticipee.rules)"
 microcode() { # CHEMIN dans l'image (lien résolu)
   local f
   f=$(sur_l_image "$1") && [ -s "$f" ]

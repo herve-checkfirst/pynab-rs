@@ -189,6 +189,18 @@ retarde plus le lapin.
   Zero 2 W, sans mesure : si son microprogramme n'ajoutait pas ce paramètre, rien n'y
   plafonnerait plus la mémoire non plus (un choix : le même contrat pour tous les lapins).
 
+- **La carte SD lue par morceaux de 1 Mo** (1.17.2) : `read_ahead_kb` de `mmcblk0` passe de 128 Ko
+  à 1 Mo (`paquet/udev-nabz-lecture-anticipee.rules`). Le démarrage attend surtout la carte, pas
+  le processeur : 155 Mo lus, en 4 373 lectures de 36 Ko en moyenne (2,4 Mo/s), la carte occupée
+  65 s sur les 115 premières secondes (`/sys/block/mmcblk0/stat`) ; `nabzctl recover`, 0,25 s au
+  repos, y prenait 10 s. La plupart des fichiers lus le sont en entier (mesuré avec `mincore` juste
+  après un démarrage) : bibliothèques 37 Mo, nos binaires 30 Mo, autres programmes 13 Mo,
+  PostgreSQL 11 Mo. Mesuré : démarrage 52,5 → 48,3 s, nabz lancé 2,5 s plus tôt, réseau en ligne
+  4,3 s plus tôt (une mesure).
+- **La vérification du noyau disponible au plus bas** (1.17.2) : après l'`apt-get update` que DietPi
+  lance juste après le démarrage (`CONFIG_CHECK_APT_UPDATES=1`), `nabz-systeme noter` (apt-cache,
+  environ une minute de processeur et 62 Mo) tourne en `nice -n 19 ionice -c 3`.
+
 ## Les résultats
 
 Démarrages à froid (coupure de courant) d'un Pi Zero W sous DietPi Trixie, en secondes depuis
@@ -199,14 +211,28 @@ l'allumage.
 | 1.14.0 (2026-12-27) | 4,0 + 42,5 = 46,5 s | 14,2 s | 3,1 s | 44,8 s | 46,0 s | 53,9 s (tué par SIGUSR1, relancé) |
 | 1.16.3 (2026-12-29) | 4,04 + 47,55 = 51,59 s | 15,06 s | 5,27 s | 48,2 s | non relevé | 51,7 s |
 | 1.17.0 (2026-12-29, lapin mis à jour) | 4,05 + 53,15 = 57,20 s | 7,49 s | 2,1 s | 29,9 s | 31,6 s | 41,0 s |
+| 1.17.1 (2026-12-30, lapin mis à jour) | 4,06 + 48,39 = 52,46 s | 6,15 s | 4,73 s | 28,2 s | 30,9 s (pilotes attendus 0,86 s) | 38,4 s |
 
 En 1.16.3, `blame` donnait aussi : le périphérique de la racine 12,96 s, NetworkManager 8,6 s,
 NetworkManager-wait-online 8,4 s, dietpi-preboot 4,6 s, nginx 4,5 s, dietpi-motd 3,4 s,
 tagtagtag-mixerd 2,95 s, avahi-daemon 2,9 s, nabboot 2,9 s. Mémoire juste après : 58 Mo
 utilisés sur 474, swap vide.
 
+En 1.17.1, le total de `systemd-analyze` attend NetworkManager (14,2 s, puis wait-online 7 s : le
+réseau vers 51 s), plus nos services. Le chemin critique (`critical-chain`, temps comptés depuis
+le lancement de systemd, à 4,1 s) : la partition de démarrage n'a son périphérique qu'à 19,7 s
+après l'allumage, faute d'udev plus tôt ; `basic.target` à 24,8 s. Le processeur, à 1 GHz tout du
+long (`initial_turbo=20`, ondemand), est saturé : de petites unités prennent 1 à 2,5 s chacune
+(kmod-static-nodes 2,45 s, les modprobe@ 2,2 à 2,3 s, fake-hwclock-load 2,4 s), et systemd-udevd
+a pris 7,3 s de processeur. Le bot Telegram est prêt à 47 s, sans réseau encore : il réessaie seul.
+Mémoire juste après : 59 Mo utilisés.
+
 ## Écarté, et pourquoi
 
+- **Des priorités de processeur pendant le démarrage** (`StartupCPUWeight=`, essayé en 1.17.1) :
+  le réseau et nabd-rs en haut, nginx, avahi, DietPi et nos services secondaires en bas. Le réseau
+  arrivait 8 s plus tôt, mais nabz 9 s plus tard ; tout notre chemin en haut, pire partout. Le
+  processeur n'est pas le goulot : la carte SD l'est, et ces poids n'y changent rien.
 - **La mémoire des démons Rust** : 15 Mo de mémoire réelle (PSS) à eux cinq, moins de 2 Mo de
   mémoire anonyme, 400 Mo libres. Un autre allocateur, moins de fils dans nabd-rs ou un autre
   profil de compilation ne gagneraient que des Ko, au prix d'une dépendance ou de code.

@@ -423,6 +423,8 @@ destinations() {
   echo "systemd-shutdown/nabboot /lib/systemd/system-shutdown/nabboot 755"
   # Le crochet d'apt de la mise à jour du système (nabz-systeme noter).
   echo "apt/80nabz-systeme /etc/apt/apt.conf.d/80nabz-systeme 644"
+  # La lecture anticipée de la carte SD, au démarrage suivant.
+  echo "udev/60-nabz-lecture-anticipee.rules /etc/udev/rules.d/60-nabz-lecture-anticipee.rules 644"
   # Même nom que le site de pynab, qu'il remplace (un seul default_server).
   echo "nginx/nabz /etc/nginx/sites-enabled/pynab 644"
   for f in "$paquet"/sbin/*; do echo "sbin/${f##*/} /usr/local/sbin/${f##*/} 755"; done
