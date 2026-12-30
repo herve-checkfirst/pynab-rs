@@ -198,6 +198,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "kin",
         sql: include_str!("../migrations/0022_kin.sql"),
     },
+    Migration {
+        version: 23,
+        name: "simple_chime",
+        sql: include_str!("../migrations/0023_simple_chime.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -994,7 +999,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let created = tables(&db).await?;
@@ -1195,7 +1201,8 @@ pub(crate) mod tests {
              DROP TABLE nabautomationsd_config; DROP TABLE nabradio_directory_config; \
              DROP TABLE nabradio_directory; \
              DROP TABLE nabwarrend_offer; DROP TABLE nabwarrend_record; \
-             DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush",
+             DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
+             ALTER TABLE nabclockd_config DROP COLUMN simple_chime",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1245,7 +1252,8 @@ pub(crate) mod tests {
                     "automations",
                     "radio_directory",
                     "tag_offers",
-                    "kin"
+                    "kin",
+                    "simple_chime"
                 ]
             }
         );
@@ -1341,7 +1349,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1401,7 +1410,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let tom: i32 = db
@@ -1635,7 +1645,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1677,7 +1688,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1723,7 +1735,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let count: i64 = db
@@ -1767,7 +1780,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1810,7 +1824,7 @@ pub(crate) mod tests {
     /// A 1.13 (migrations 1 to 15) gets the tuning of the gestures, one
     /// row with the setting of origin, which nabclient::gestures reads so,
     /// and the steady temperature of the room; a 1.13 put back on the
-    /// database keeps working (the unknown migrations 16 to 22 are only
+    /// database keeps working (the unknown migrations 16 to 23 are only
     /// told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -1825,7 +1839,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1856,11 +1871,11 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_13 = &MIGRATIONS[..15];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_13, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_13, &applied_now),
-            [16, 17, 18, 19, 20, 21, 22]
+            [16, 17, 18, 19, 20, 21, 22, 23]
         );
         Ok(())
     }
@@ -1868,7 +1883,7 @@ pub(crate) mod tests {
     /// A 1.14 (migrations 1 to 17) gets the alerts and the remote help:
     /// nobody alerted, every alert ticked, the remote help off; a 1.14 put
     /// back on the database keeps working (the unknown migrations 18 to
-    /// 22 are only told) and adds people as before.
+    /// 23 are only told) and adds people as before.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn alertes_et_aide_de_la_1_15_postgres() -> Result<()> {
@@ -1885,7 +1900,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1925,11 +1941,11 @@ pub(crate) mod tests {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_14, &applied_now),
-            [18, 19, 20, 21, 22]
+            [18, 19, 20, 21, 22, 23]
         );
         Ok(())
     }
@@ -1948,7 +1964,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         let row = db
@@ -1972,18 +1989,18 @@ pub(crate) mod tests {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_14, &applied_now),
-            [18, 19, 20, 21, 22]
+            [18, 19, 20, 21, 22, 23]
         );
         Ok(())
     }
 
     /// A 1.15 (migrations 1 to 19) gets the favourites, none marked, and
     /// the directory of radios, empty, never asked; gone back to 1.15.2,
-    /// the database keeps working (the unknown migrations 20 to 22 are
+    /// the database keeps working (the unknown migrations 20 to 23 are
     /// only told) and its radios keep the order they were added in.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -1996,7 +2013,7 @@ pub(crate) mod tests {
         .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin"])
+            applied(&["radio_directory", "tag_offers", "kin", "simple_chime"])
         );
         let favorites: i64 = db
             .query_one("SELECT count(*) FROM nabradio_station WHERE favorite", &[])
@@ -2044,15 +2061,18 @@ pub(crate) mod tests {
             .collect::<Result<_, _>>()?;
         assert_eq!(names, ["Jazz", "FIP"]);
         let release_1_15 = &MIGRATIONS[..19];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_15, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_15, &applied_now), [20, 21, 22]);
+        assert_eq!(
+            unknown_versions(release_1_15, &applied_now),
+            [20, 21, 22, 23]
+        );
         Ok(())
     }
 
     /// A 1.15 (migrations 1 to 19) gets the offers of the warren, none
     /// kept, nothing asked; gone back to 1.15.2, the database keeps working
-    /// (the unknown migrations 20 to 22 are only told) and its rows of the
+    /// (the unknown migrations 20 to 23 are only told) and its rows of the
     /// warren read as before.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -2060,7 +2080,7 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_partage", 19).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin"])
+            applied(&["radio_directory", "tag_offers", "kin", "simple_chime"])
         );
         let row = db
             .query_one(
@@ -2105,9 +2125,12 @@ pub(crate) mod tests {
             .try_get(0)?;
         assert!(!elsewhere);
         let release_1_15 = &MIGRATIONS[..19];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_15, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_15, &applied_now), [20, 21, 22]);
+        assert_eq!(
+            unknown_versions(release_1_15, &applied_now),
+            [20, 21, 22, 23]
+        );
         Ok(())
     }
 
@@ -2115,7 +2138,7 @@ pub(crate) mod tests {
     /// warren: no role, no family name, no wedding, no request, no record,
     /// no lineage, no crush (every date in milliseconds, the payload
     /// bounded in bytes); gone back to 1.16.3, the database keeps working
-    /// (the unknown migration 22 is only told), even with a pairing state
+    /// (the unknown migrations 22 and 23 are only told), even with a pairing state
     /// it does not know.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -2127,7 +2150,7 @@ pub(crate) mod tests {
             &[],
         )
         .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["kin"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["kin", "simple_chime"]));
         let row = db
             .query_one(
                 "SELECT pairing_intent, family_name, family_name_at, \
@@ -2199,9 +2222,9 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_16 = &MIGRATIONS[..21];
-        let applied_now: BTreeSet<i32> = (1..=22).collect();
+        let applied_now: BTreeSet<i32> = (1..=23).collect();
         assert!(pending(release_1_16, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_16, &applied_now), [22]);
+        assert_eq!(unknown_versions(release_1_16, &applied_now), [22, 23]);
         Ok(())
     }
 
@@ -2234,7 +2257,8 @@ pub(crate) mod tests {
                 "automations",
                 "radio_directory",
                 "tag_offers",
-                "kin"
+                "kin",
+                "simple_chime"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

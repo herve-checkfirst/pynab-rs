@@ -87,6 +87,7 @@ pub struct ClockConfig {
     pub chime_hour: bool,
     pub play_wakeup_sleep_sounds: bool,
     pub settings_per_day: bool,
+    pub simple_chime: bool,
 }
 
 /// Defaults of the Django model, the same as the database's
@@ -99,12 +100,18 @@ impl Default for ClockConfig {
             chime_hour: true,
             play_wakeup_sleep_sounds: true,
             settings_per_day: false,
+            simple_chime: false,
         }
     }
 }
 
 const TIME_FIELDS: [&str; 4] = ["wakeup_hour", "wakeup_min", "sleep_hour", "sleep_min"];
-const FLAG_COLUMNS: [&str; 3] = ["chime_hour", "play_wakeup_sleep_sounds", "settings_per_day"];
+const FLAG_COLUMNS: [&str; 4] = [
+    "chime_hour",
+    "play_wakeup_sleep_sounds",
+    "settings_per_day",
+    "simple_chime",
+];
 
 /// Columns in the order of `ClockConfig::values`.
 fn columns() -> Vec<String> {
@@ -127,11 +134,12 @@ impl ClockConfig {
             .collect()
     }
 
-    fn flags(&self) -> [bool; 3] {
+    fn flags(&self) -> [bool; 4] {
         [
             self.chime_hour,
             self.play_wakeup_sleep_sounds,
             self.settings_per_day,
+            self.simple_chime,
         ]
     }
 
@@ -161,6 +169,7 @@ impl ClockConfig {
         config.chime_hour = row.try_get(first_flag)?;
         config.play_wakeup_sleep_sounds = row.try_get(first_flag + 1)?;
         config.settings_per_day = row.try_get(first_flag + 2)?;
+        config.simple_chime = row.try_get(first_flag + 3)?;
         Ok(config)
     }
 
@@ -198,6 +207,9 @@ impl ClockConfig {
         };
         if let Some(chime) = flag("chime_hour") {
             self.chime_hour = chime;
+        }
+        if let Some(simple) = flag("simple_chime") {
+            self.simple_chime = simple;
         }
         set_times(
             &mut self.every_day,
@@ -288,6 +300,8 @@ struct Settings {
     lang: Lang,
     csrf_token: String,
     config: ClockConfig,
+    timezone: String,
+    chime_labels: [&'static str; 3],
     days: Vec<Day>,
     timezones: Vec<TimezoneChoice>,
 }
@@ -309,8 +323,44 @@ fn render(
             times,
         })
         .collect();
+    let lang = Lang::of_locale(locale);
+    // The clock offers both recordings in every voice locale, even when
+    // the rest of the page falls back to English.
+    let chime_labels = match crate::i18n::to_language(locale).as_str() {
+        "de-de" => [
+            "Unterhaltsame Nachricht",
+            "Einfache Ansage (nur Uhrzeit)",
+            "Testen",
+        ],
+        "es-es" => [
+            "Mensaje divertido",
+            "Mensaje sencillo (solo la hora)",
+            "Probar",
+        ],
+        "it-it" => [
+            "Messaggio divertente",
+            "Messaggio semplice (solo l’ora)",
+            "Prova",
+        ],
+        "ja-jp" => [
+            "楽しいメッセージ",
+            "シンプルなメッセージ（時刻のみ）",
+            "テスト",
+        ],
+        "pt-br" => [
+            "Mensagem divertida",
+            "Mensagem simples (só a hora)",
+            "Testar",
+        ],
+        _ => [
+            lang.t("Entertaining message"),
+            lang.t("Simple message (hours only)"),
+            lang.t("Test"),
+        ],
+    };
     let settings = Settings {
-        lang: Lang::of_locale(locale),
+        lang,
+        chime_labels,
         csrf_token: app.auth.csrf_token(session),
         days,
         timezones: TIMEZONES
@@ -320,6 +370,7 @@ fn render(
                 selected: name == current,
             })
             .collect(),
+        timezone: current,
         config,
     };
     html(&settings, locale)
@@ -412,6 +463,7 @@ pub mod tests {
         let mut config = ClockConfig::default();
         let fields = form(&[
             ("chime_hour", "false"),
+            ("simple_chime", "true"),
             ("wakeup_time", "06:45"),
             ("sleep_time_sunday", "21:15"),
             ("settings_per_day", "true"),
@@ -419,6 +471,7 @@ pub mod tests {
         ]);
         assert_eq!(config.apply(&fields), Ok(()));
         assert!(!config.chime_hour);
+        assert!(config.simple_chime);
         assert!(config.settings_per_day);
         assert!(config.play_wakeup_sleep_sounds, "absent: kept");
         assert_eq!(config.every_day.wakeup(), "06:45");
@@ -443,7 +496,7 @@ pub mod tests {
     fn columns_and_values_agree() {
         let config = ClockConfig::default();
         assert_eq!(columns().len(), config.hours().len() + config.flags().len());
-        assert_eq!(columns().len(), 35);
+        assert_eq!(columns().len(), 36);
         assert_eq!(columns()[4], "wakeup_hour_monday");
         assert_eq!(columns()[34], "settings_per_day");
     }
@@ -532,6 +585,9 @@ mod database_tests {
             "{card}"
         );
         assert!(card.contains("<option value=\"Europe/Paris\" selected>Europe/Paris</option>"));
+        assert!(card.contains("<option value=\"false\" selected>Entertaining message</option>"));
+        assert!(card.contains("data-chime-preview=\"Europe/Paris\""));
+        assert!(card.contains("<span aria-hidden=\"true\">▶</span> Test</button>"));
         assert!(
             card.contains("name=\"chime_hour\" data-bool checked>"),
             "{card}"
@@ -565,6 +621,7 @@ mod database_tests {
         .await?;
         let fields = [
             ("chime_hour", "false"),
+            ("simple_chime", "true"),
             ("settings_per_day", "true"),
             ("wakeup_time", "06:30"),
             ("sleep_time", "21:45"),
@@ -581,6 +638,11 @@ mod database_tests {
 
         let config = ClockConfig::load(&db).await?;
         assert!(!config.chime_hour && config.settings_per_day && config.play_wakeup_sleep_sounds);
+        assert!(config.simple_chime);
+        assert!(card.contains("name=\"simple_chime\" aria-label=\"Chime hours\" disabled>"));
+        assert!(
+            card.contains("<option value=\"true\" selected>Simple message (hours only)</option>")
+        );
         assert_eq!(config.every_day.wakeup(), "06:30");
         assert_eq!(config.every_day.sleep(), "21:45");
         assert_eq!(config.days[5].wakeup(), "09:00");

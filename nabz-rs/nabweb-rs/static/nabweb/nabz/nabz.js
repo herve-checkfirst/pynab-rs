@@ -893,6 +893,9 @@
     var field = event.target;
     var scope = scopeOf(field);
     if (scope) prepareFields(scope);
+    if (field.name === 'chime_hour' && field.form && field.form.elements.simple_chime) {
+      field.form.elements.simple_chime.disabled = !field.checked;
+    }
     var card = cardOf(field);
     if (!card) return;
     if (field.hasAttribute('data-autosave') && field.form) {
@@ -1560,6 +1563,19 @@
       });
     });
   }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-chime-preview]');
+    if (!button) return;
+    // Resolve the hour at click time, in the rabbit's saved time zone.
+    var hour = new Intl.DateTimeFormat('en-GB', {
+      timeZone: button.getAttribute('data-chime-preview') || 'UTC',
+      hour: 'numeric', hourCycle: 'h23'
+    }).format(new Date());
+    var folder = 'nabclockd/' + Number(hour);
+    var simple = button.form.elements.simple_chime.value === 'true';
+    playSound(simple ? { sound: folder + '/1.mp3' } : { folder: folder }, button);
+  });
 
   function playSound(body, button) {
     busy(button, true);
