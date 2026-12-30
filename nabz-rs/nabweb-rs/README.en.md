@@ -244,6 +244,8 @@ signature, RSA and EC keys, invalid PEM.
   `nabwarrend_config`: intent of the code, family name and wedding date written by nabz alone,
   requests of the row read then cleared by nabz, `family_name_request`, `wed_at_request`,
   `forget_request`, `let_pass_request`; every date in milliseconds),
+  `0023_chime.sql` (table `nabclockd_chime`, with its single row: the announcement of the
+  hours, just the time or with a short remark),
   tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
@@ -292,7 +294,10 @@ the `nabz` map (nabz, nabweb and root → pynab, `pg_ident.conf`) on a fresh ins
   anything (Django saved any number, or answered 500); without
   `/etc/timezone`, the row is shown anyway. Saving no longer writes
   `sleep_wakeup_override` (Django rewrote it with the value read before, overwriting
-  nabz's).
+  nabz's). New in nabz: the announcement of the hours (`simple_chime`, just the time, in
+  `nabclockd_chime`), and **Listen** (`PUT /nabclockd/settings`, `simple_chime=true|false`),
+  which has the rabbit tell the time at once with the choice of the row, saved or not;
+  refused (409) while the rabbit sleeps.
 - Rabbit page (Home up to nabz 1.3): only a language from the list is accepted (400
   otherwise); Django saved any text, which nabd turns into sound paths.
 - `/nabz/shutdown` refuses `HEAD`.

@@ -15,10 +15,11 @@ use serde_json::json;
 use tokio_postgres::Client;
 use tokio_postgres::types::ToSql;
 
-use crate::app::{App, AppError, html, json_error};
+use crate::app::{App, AppError, html, json_error, play_now, refused_asleep};
 use crate::auth::Session;
 use crate::commands::TIMEZONE_TOOL;
 use crate::i18n::Lang;
+use crate::pages::nabz::{PLAY_EXPIRATION, PLAY_WAIT};
 
 /// Time zones offered: `pytz.common_timezones` of pytz 2024.1, the version
 /// of pynab's `requirements.txt`.
@@ -79,7 +80,9 @@ fn clock_time(hour: i32, minute: i32) -> String {
 }
 
 /// Table `nabclockd_config`, except `sleep_wakeup_override`, which nabz
-/// writes (the tag and the bot's /dormir): the card never overwrites it.
+/// writes (the tag and the bot's /dormir): the card never overwrites it;
+/// and `simple_chime`, the hour alone (table `nabclockd_chime`, of nabz:
+/// the tables of pynab keep the schema of Django).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClockConfig {
     pub every_day: Times,
@@ -106,12 +109,7 @@ impl Default for ClockConfig {
 }
 
 const TIME_FIELDS: [&str; 4] = ["wakeup_hour", "wakeup_min", "sleep_hour", "sleep_min"];
-const FLAG_COLUMNS: [&str; 4] = [
-    "chime_hour",
-    "play_wakeup_sleep_sounds",
-    "settings_per_day",
-    "simple_chime",
-];
+const FLAG_COLUMNS: [&str; 3] = ["chime_hour", "play_wakeup_sleep_sounds", "settings_per_day"];
 
 /// Columns in the order of `ClockConfig::values`.
 fn columns() -> Vec<String> {
@@ -134,12 +132,11 @@ impl ClockConfig {
             .collect()
     }
 
-    fn flags(&self) -> [bool; 4] {
+    fn flags(&self) -> [bool; 3] {
         [
             self.chime_hour,
             self.play_wakeup_sleep_sounds,
             self.settings_per_day,
-            self.simple_chime,
         ]
     }
 
@@ -169,7 +166,12 @@ impl ClockConfig {
         config.chime_hour = row.try_get(first_flag)?;
         config.play_wakeup_sleep_sounds = row.try_get(first_flag + 1)?;
         config.settings_per_day = row.try_get(first_flag + 2)?;
-        config.simple_chime = row.try_get(first_flag + 3)?;
+        crate::db::singleton(db, "nabclockd_chime").await?;
+        config.simple_chime = db
+            .query_one("SELECT simple FROM nabclockd_chime WHERE id = 1", &[])
+            .await
+            .context("nabclockd_chime")?
+            .try_get(0)?;
         Ok(config)
     }
 
@@ -192,6 +194,13 @@ impl ClockConfig {
         db.execute(&update, &parameters)
             .await
             .context("nabclockd_config")?;
+        crate::db::singleton(db, "nabclockd_chime").await?;
+        db.execute(
+            "UPDATE nabclockd_chime SET simple = $1 WHERE id = 1",
+            &[&self.simple_chime],
+        )
+        .await
+        .context("nabclockd_chime")?;
         Ok(())
     }
 
@@ -300,8 +309,6 @@ struct Settings {
     lang: Lang,
     csrf_token: String,
     config: ClockConfig,
-    timezone: String,
-    chime_labels: [&'static str; 3],
     days: Vec<Day>,
     timezones: Vec<TimezoneChoice>,
 }
@@ -323,44 +330,8 @@ fn render(
             times,
         })
         .collect();
-    let lang = Lang::of_locale(locale);
-    // The clock offers both recordings in every voice locale, even when
-    // the rest of the page falls back to English.
-    let chime_labels = match crate::i18n::to_language(locale).as_str() {
-        "de-de" => [
-            "Unterhaltsame Nachricht",
-            "Einfache Ansage (nur Uhrzeit)",
-            "Testen",
-        ],
-        "es-es" => [
-            "Mensaje divertido",
-            "Mensaje sencillo (solo la hora)",
-            "Probar",
-        ],
-        "it-it" => [
-            "Messaggio divertente",
-            "Messaggio semplice (solo l’ora)",
-            "Prova",
-        ],
-        "ja-jp" => [
-            "楽しいメッセージ",
-            "シンプルなメッセージ（時刻のみ）",
-            "テスト",
-        ],
-        "pt-br" => [
-            "Mensagem divertida",
-            "Mensagem simples (só a hora)",
-            "Testar",
-        ],
-        _ => [
-            lang.t("Entertaining message"),
-            lang.t("Simple message (hours only)"),
-            lang.t("Test"),
-        ],
-    };
     let settings = Settings {
-        lang,
-        chime_labels,
+        lang: Lang::of_locale(locale),
         csrf_token: app.auth.csrf_token(session),
         days,
         timezones: TIMEZONES
@@ -370,7 +341,6 @@ fn render(
                 selected: name == current,
             })
             .collect(),
-        timezone: current,
         config,
     };
     html(&settings, locale)
@@ -402,6 +372,27 @@ pub async fn save(
     app.privileged.reload("nabclockd").await;
     let locale = app.locale().await?;
     render(&app, &session, &locale, config)
+}
+
+/// PUT `simple_chime=true|false`: the rabbit tells the time now, as at the
+/// hour (`nabclient::chime`), with the choice of the card, saved or not.
+/// Refused while it sleeps.
+pub async fn say_now(
+    State(app): State<Arc<App>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if let Some(refused) = refused_asleep(&app).await {
+        return refused;
+    }
+    let now = jiff::Timestamp::now();
+    let time = now.to_zoned(crate::dates::rabbit_zone(&app.settings.timezone_file));
+    let hour = nabclient::chime::announced_hour(time.hour(), time.minute());
+    let simple = form
+        .get("simple_chime")
+        .is_some_and(|value| value == "true");
+    let expiration = (now + PLAY_EXPIRATION).to_string();
+    let packet = nabclient::chime::announcement(hour, simple, &expiration);
+    play_now(&app, packet, PLAY_WAIT, json!({})).await
 }
 
 /// Action of a tag, from its data: one byte, 1 to wake up, else sleep
@@ -496,7 +487,7 @@ pub mod tests {
     fn columns_and_values_agree() {
         let config = ClockConfig::default();
         assert_eq!(columns().len(), config.hours().len() + config.flags().len());
-        assert_eq!(columns().len(), 36);
+        assert_eq!(columns().len(), 35);
         assert_eq!(columns()[4], "wakeup_hour_monday");
         assert_eq!(columns()[34], "settings_per_day");
     }
@@ -585,9 +576,18 @@ mod database_tests {
             "{card}"
         );
         assert!(card.contains("<option value=\"Europe/Paris\" selected>Europe/Paris</option>"));
-        assert!(card.contains("<option value=\"false\" selected>Entertaining message</option>"));
-        assert!(card.contains("data-chime-preview=\"Europe/Paris\""));
-        assert!(card.contains("<span aria-hidden=\"true\">▶</span> Test</button>"));
+        assert!(
+            card.contains(
+                "<option value=\"false\" selected>The time, with a short remark picked at random</option>"
+            ),
+            "{card}"
+        );
+        // The choice, shown when the chime is on; Listen sends it, saved or not.
+        assert!(
+            card.contains("data-shown-when=\"chime_hour=true\""),
+            "{card}"
+        );
+        assert!(card.contains("data-put=\"/nabclockd/settings\" data-with=\"simple_chime\""));
         assert!(
             card.contains("name=\"chime_hour\" data-bool checked>"),
             "{card}"
@@ -639,10 +639,7 @@ mod database_tests {
         let config = ClockConfig::load(&db).await?;
         assert!(!config.chime_hour && config.settings_per_day && config.play_wakeup_sleep_sounds);
         assert!(config.simple_chime);
-        assert!(card.contains("name=\"simple_chime\" aria-label=\"Chime hours\" disabled>"));
-        assert!(
-            card.contains("<option value=\"true\" selected>Simple message (hours only)</option>")
-        );
+        assert!(card.contains("<option value=\"true\" selected>Just the time</option>"));
         assert_eq!(config.every_day.wakeup(), "06:30");
         assert_eq!(config.every_day.sleep(), "21:45");
         assert_eq!(config.days[5].wakeup(), "09:00");
@@ -670,6 +667,53 @@ mod database_tests {
             .await?;
         let calls = std::fs::read_to_string(scripts.path().join("calls"))?;
         assert!(!calls.contains(TIMEZONE_TOOL), "{calls}");
+        // A field absent keeps its value: the choice too.
+        assert!(ClockConfig::load(&db).await?.simple_chime);
+        Ok(())
+    }
+
+    /// Listen: the hour of the rabbit, with its signature, and the choice of
+    /// the card (sent, not saved); refused while the rabbit sleeps.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn say_the_time() -> anyhow::Result<()> {
+        for (state, simple, status) in [
+            ("idle", "true", StatusCode::OK),
+            ("idle", "false", StatusCode::OK),
+            ("asleep", "true", StatusCode::CONFLICT),
+        ] {
+            let (nabd, mut packets) =
+                crate::nabd::tests::fake_nabd(state, Some(json!({"status": "ok"}))).await?;
+            let test = TestApp::with_database(|settings| settings.nabd = nabd).await?;
+            let request = test
+                .request("PUT", "/nabclockd/settings")?
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from(format!("simple_chime={simple}")))?;
+            assert_eq!(test.send(request).await?.status(), status, "{state}");
+            let mut told = None;
+            while let Ok(packet) = packets.try_recv() {
+                if packet["type"] == "message" {
+                    told = Some(packet);
+                }
+            }
+            let Some(told) = told else {
+                assert_eq!(state, "asleep", "nothing told");
+                continue;
+            };
+            assert_eq!(told["signature"]["audio"][0], "nabclockd/signature.mp3");
+            let audio = told["body"][0]["audio"][0].as_str().unwrap_or_default();
+            let hour = audio
+                .split('/')
+                .nth(1)
+                .and_then(|hour| hour.parse::<i8>().ok());
+            assert!(hour.is_some_and(|hour| (0..24).contains(&hour)), "{audio}");
+            assert_eq!(audio.contains("/1.mp3;"), simple == "true", "{audio}");
+            assert!(
+                !ClockConfig::load(&*test.app.db.client().await?)
+                    .await?
+                    .simple_chime
+            );
+        }
         Ok(())
     }
 

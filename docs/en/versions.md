@@ -7,6 +7,16 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.18.0
+
+**Clock**: the announcement of the hours can be chosen, as on the original Nabaztag: just the
+time, or the time with a short remark picked at random, as pynab (the default). The **Listen**
+button plays it at once, with its little tune. "Quelle heure est-il ?" follows the same choice
+(PR #27, thanks to sgillott).
+
+**Sounds**: **Test** of the volume and **Listen** of a sound say to wake the rabbit up while it
+sleeps, instead of announcing a sound it did not play.
+
 ## 1.17.2
 
 **Startup**: the SD card is read in chunks of 1 MB instead of 128 KB (a udev rule,

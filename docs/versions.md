@@ -7,6 +7,16 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.18.0
+
+**Horloge** : l'annonce des heures se choisit, comme sur le Nabaztag d'origine : l'heure
+seulement, ou l'heure avec une petite phrase au hasard, comme pynab (le réglage par défaut). Le
+bouton **Écouter** la fait entendre tout de suite, avec sa petite musique. « Quelle heure
+est-il ? » suit le même choix (PR #27, merci à sgillott).
+
+**Sons** : **Tester** le volume et **Écouter** un son disent de réveiller le lapin s'il dort, au
+lieu d'annoncer un son qu'il ne jouait pas.
+
 ## 1.17.2
 
 **Démarrage** : la carte SD est lue par morceaux de 1 Mo au lieu de 128 Ko (une règle udev,

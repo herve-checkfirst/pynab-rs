@@ -34,7 +34,7 @@ In exchange, you have to say one of the words in the list below, not just any se
 |---|---|
 | "dis-moi", "dis-moi lapin" (tell me, tell me rabbit) | answers like the Magic 8 Ball. |
 | "dodo", "au dodo !" (sleep, off to bed!) | goes to sleep. |
-| "quelle heure", "quelle heure est-il ?" (what time, what time is it?) | tells the time. |
+| "quelle heure", "quelle heure est-il ?" (what time, what time is it?) | tells the time, as every hour: just the time, or with a short remark (Clock card of the Rabbit page). |
 | "météo", "la météo" (weather, the weather) | gives today's weather. |
 | "météo demain", "la météo de demain" (weather tomorrow, tomorrow's weather) | gives tomorrow's weather. |
 | "pollution", "la pollution" (pollution) | gives the air quality. |

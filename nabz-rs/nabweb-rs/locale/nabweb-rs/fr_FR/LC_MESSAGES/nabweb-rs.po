@@ -1640,11 +1640,17 @@ msgstr "Le lapin dort la nuit : ni son, ni annonce, LED éteintes."
 msgid "The rabbit rings the hours while it is awake."
 msgstr "Le lapin sonne les heures quand il est éveillé."
 
-msgid "Entertaining message"
-msgstr "Message amusant"
+msgid "The rabbit says"
+msgstr "Le lapin dit"
 
-msgid "Simple message (hours only)"
-msgstr "Message simple (heure uniquement)"
+msgid "The time, with a short remark picked at random"
+msgstr "L'heure, avec une petite phrase au hasard"
+
+msgid "Just the time"
+msgstr "L'heure seulement"
+
+msgid "Here we go: the rabbit tells the time."
+msgstr "C'est parti : le lapin dit l'heure."
 
 msgid "Monday"
 msgstr "Lundi"

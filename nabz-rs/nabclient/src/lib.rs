@@ -19,10 +19,12 @@
 //!   the most asked, and [`supply::Supply`]: the supply voltage in its
 //!   answer;
 //! - [`gestures`]: the gestures of the accelerometer and their actions;
+//! - [`chime`]: the announcement of the hour, as nabz and nabweb-rs send it;
 //! - [`climate`]: the temperature and the humidity of the room, in it too;
 //! - [`phone`]: the music of a phone (the Bluetooth speaker), as nabz
 //!   writes it and nabd-rs plays it.
 
+pub mod chime;
 pub mod climate;
 pub mod colours;
 pub mod gestures;

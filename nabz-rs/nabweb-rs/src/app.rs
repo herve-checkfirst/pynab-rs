@@ -341,7 +341,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route(
             "/nabclockd/settings",
-            get(clock::settings).post(clock::save),
+            get(clock::settings).post(clock::save).put(clock::say_now),
         )
         .route(
             "/nabclockd/rfid-data",
@@ -1072,6 +1072,7 @@ pub mod tests {
         DELETE FROM nablibrivox_config; DELETE FROM nablibrivox_library; \
         DELETE FROM nablibrivox_book; \
         DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1); \
+        DELETE FROM nabclockd_chime; INSERT INTO nabclockd_chime (id) VALUES (1); \
         DELETE FROM nabautomationsd_config; \
         DELETE FROM nabradio_directory; DELETE FROM nabradio_directory_config;";
 

@@ -893,9 +893,6 @@
     var field = event.target;
     var scope = scopeOf(field);
     if (scope) prepareFields(scope);
-    if (field.name === 'chime_hour' && field.form && field.form.elements.simple_chime) {
-      field.form.elements.simple_chime.disabled = !field.checked;
-    }
     var card = cardOf(field);
     if (!card) return;
     if (field.hasAttribute('data-autosave') && field.form) {
@@ -984,8 +981,9 @@
   }
 
   // ---------- Buttons that act (outside cards) ----------
-  //   button[data-post="url"] / [data-put="url"]: the request (data-body: a form, urlencoded),
-  //   then data-done in a toast, or the page reloaded (data-then="reload"). data-confirm asks.
+  //   button[data-post="url"] / [data-put="url"]: the request (data-body: a form, urlencoded;
+  //   data-with: names of fields of its form, their values added, saved or not), then
+  //   data-done in a toast, or the page reloaded (data-then="reload"). data-confirm asks.
   //   data-done-stay: data-done stays instead, in place of the explanation of the setting of
   //   the button (its first child), in a zone role="status"; the button stays disabled (the
   //   rabbit is going away: nothing more to do on this page).
@@ -1001,6 +999,9 @@
       if (!yes) return;
       busy(button, true);
       var body = new URLSearchParams(button.getAttribute('data-body') || '');
+      (button.getAttribute('data-with') || '').split(' ').filter(Boolean).forEach(function (name) {
+        body.set(name, button.form.elements[name].value);
+      });
       request(method, url, body).then(checkedAnswer).then(function (answer) {
         if (button.getAttribute('data-then') === 'reload') location.reload();
         else if (button.hasAttribute('data-done-stay')) return doneForGood(button);
@@ -1563,19 +1564,6 @@
       });
     });
   }
-
-  document.addEventListener('click', function (event) {
-    var button = event.target.closest('button[data-chime-preview]');
-    if (!button) return;
-    // Resolve the hour at click time, in the rabbit's saved time zone.
-    var hour = new Intl.DateTimeFormat('en-GB', {
-      timeZone: button.getAttribute('data-chime-preview') || 'UTC',
-      hour: 'numeric', hourCycle: 'h23'
-    }).format(new Date());
-    var folder = 'nabclockd/' + Number(hour);
-    var simple = button.form.elements.simple_chime.value === 'true';
-    playSound(simple ? { sound: folder + '/1.mp3' } : { folder: folder }, button);
-  });
 
   function playSound(body, button) {
     busy(button, true);

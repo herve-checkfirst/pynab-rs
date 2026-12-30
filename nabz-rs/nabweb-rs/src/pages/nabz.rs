@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response, Sse};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::app::{App, AppError, json_error, json_ok, page_lang};
+use crate::app::{App, AppError, json_error, json_ok, page_lang, refused_asleep};
 use crate::i18n::Lang;
 use crate::nabd::{NabdError, Watched};
 use nabweb_settings::volume;
@@ -26,9 +26,9 @@ use nabweb_settings::volume;
 const SOUND_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
 /// nabd answers a command at the end of the sound: the answer is not
 /// awaited longer, the sound is then considered as started.
-const PLAY_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const PLAY_WAIT: Duration = Duration::from_secs(2);
 /// A sound not started within this delay (rabbit asleep…) is dropped.
-const PLAY_EXPIRATION: Duration = Duration::from_secs(120);
+pub(crate) const PLAY_EXPIRATION: Duration = Duration::from_secs(120);
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(30);
 const GESTALT_WAIT: Duration = Duration::from_secs(1);
 /// nabd-rs keeps the tone in a file (synced) before answering.
@@ -330,8 +330,12 @@ pub async fn sounds(
 }
 
 /// POST `{"sound": "nabsurprised/a.mp3"}`: play this sound on the rabbit;
-/// POST `{"folder": "nabsurprised"}`: one of its sounds at random.
+/// POST `{"folder": "nabsurprised"}`: one of its sounds at random. Refused
+/// while it sleeps (the volume's Test, the Listen of a sound).
 pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, AppError> {
+    if let Some(refused) = refused_asleep(&app).await {
+        return Ok(refused);
+    }
     let locale = app.locale().await?;
     let body = json_body(&body);
     let sound = if let Some(folder) = body.get("folder") {
@@ -2058,6 +2062,19 @@ mod tests {
             body_json(response).await?,
             json!({"status": "ok", "sound": "hours/1.mp3"})
         );
+
+        // The rabbit asleep: refused (409), nothing played.
+        let (address, mut packets) = fake_nabd("asleep", Some(json!({"status": "ok"}))).await?;
+        let asleep = TestApp::with_database(|settings| settings.nabd = address).await?;
+        sounds_tree(asleep.directory.path())?;
+        let request = asleep.request("POST", "/nabz/sounds/play")?;
+        let response = asleep
+            .send(request.body(Body::from(r#"{"sound": "hours/1.mp3"}"#))?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        while let Ok(packet) = packets.try_recv() {
+            assert_ne!(packet["type"], "command", "{packet}");
+        }
         Ok(())
     }
 }

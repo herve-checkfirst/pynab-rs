@@ -200,8 +200,8 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 23,
-        name: "simple_chime",
-        sql: include_str!("../migrations/0023_simple_chime.sql"),
+        name: "chime",
+        sql: include_str!("../migrations/0023_chime.sql"),
     },
 ];
 
@@ -1000,7 +1000,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let created = tables(&db).await?;
@@ -1018,6 +1018,7 @@ pub(crate) mod tests {
         assert!(created.contains("nablibrivox_chapter"));
         assert!(created.contains("nabd_gesture_tuning"));
         assert!(created.contains("nabautomationsd_config"));
+        assert!(created.contains("nabclockd_chime"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1202,7 +1203,7 @@ pub(crate) mod tests {
              DROP TABLE nabradio_directory; \
              DROP TABLE nabwarrend_offer; DROP TABLE nabwarrend_record; \
              DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
-             ALTER TABLE nabclockd_config DROP COLUMN simple_chime",
+             DROP TABLE nabclockd_chime",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1253,7 +1254,7 @@ pub(crate) mod tests {
                     "radio_directory",
                     "tag_offers",
                     "kin",
-                    "simple_chime"
+                    "chime"
                 ]
             }
         );
@@ -1293,6 +1294,7 @@ pub(crate) mod tests {
             "nabautomationsd_config",
             "nabradio_directory_config",
             "nabradio_directory",
+            "nabclockd_chime",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1350,7 +1352,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
@@ -1411,7 +1413,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let tom: i32 = db
@@ -1646,7 +1648,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -1689,7 +1691,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -1736,7 +1738,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let count: i64 = db
@@ -1781,7 +1783,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -1840,7 +1842,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -1901,7 +1903,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -1965,7 +1967,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         let row = db
@@ -2013,7 +2015,7 @@ pub(crate) mod tests {
         .await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin", "simple_chime"])
+            applied(&["radio_directory", "tag_offers", "kin", "chime"])
         );
         let favorites: i64 = db
             .query_one("SELECT count(*) FROM nabradio_station WHERE favorite", &[])
@@ -2080,7 +2082,7 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_partage", 19).await?;
         assert_eq!(
             migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin", "simple_chime"])
+            applied(&["radio_directory", "tag_offers", "kin", "chime"])
         );
         let row = db
             .query_one(
@@ -2150,7 +2152,7 @@ pub(crate) mod tests {
             &[],
         )
         .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["kin", "simple_chime"]));
+        assert_eq!(migrate(&mut db).await?, applied(&["kin", "chime"]));
         let row = db
             .query_one(
                 "SELECT pairing_intent, family_name, family_name_at, \
@@ -2258,7 +2260,7 @@ pub(crate) mod tests {
                 "radio_directory",
                 "tag_offers",
                 "kin",
-                "simple_chime"
+                "chime"
             ])
         );
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {

@@ -30,7 +30,7 @@ const MIGRATIONS: [&str; 23] = [
     include_str!("../nabweb-rs/migrations/0020_radio_directory.sql"),
     include_str!("../nabweb-rs/migrations/0021_tag_offers.sql"),
     include_str!("../nabweb-rs/migrations/0022_kin.sql"),
-    include_str!("../nabweb-rs/migrations/0023_simple_chime.sql"),
+    include_str!("../nabweb-rs/migrations/0023_chime.sql"),
 ];
 
 /// The configuration of the scratch database `name`.

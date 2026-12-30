@@ -41,6 +41,7 @@ pub struct Settings {
     pub per_day: [[Option<i32>; 4]; 7],
     pub settings_per_day: bool,
     pub chime_hour: bool,
+    /// The hour alone, without a short remark (`nabclockd_chime`).
     pub simple_chime: bool,
     pub play_sounds: bool,
     /// Sleep (true) or wake up (false) until the schedule agrees.
@@ -189,8 +190,8 @@ async fn read_settings(db: &Client) -> Result<Settings> {
         }
     }
     let query = format!(
-        "SELECT {}, settings_per_day, chime_hour, play_wakeup_sleep_sounds, sleep_wakeup_override, \
-         simple_chime FROM nabclockd_config WHERE id = 1",
+        "SELECT {}, settings_per_day, chime_hour, play_wakeup_sleep_sounds, sleep_wakeup_override \
+         FROM nabclockd_config WHERE id = 1",
         columns.join(", ")
     );
     let Some(row) = db.query_opt(&query, &[]).await? else {
@@ -201,7 +202,7 @@ async fn read_settings(db: &Client) -> Result<Settings> {
         chime_hour: row.try_get(33)?,
         play_sounds: row.try_get(34)?,
         sleep_override: row.try_get(35)?,
-        simple_chime: row.try_get(36)?,
+        simple_chime: simple_chime(db).await,
         ..Settings::default()
     };
     for index in 0..4 {
@@ -213,6 +214,22 @@ async fn read_settings(db: &Client) -> Result<Settings> {
         }
     }
     Ok(settings)
+}
+
+/// The hour alone (`nabclockd_chime`, nabweb-rs's migration 0023), or a
+/// short remark with it: the remark too without the table (a database not
+/// migrated yet) or its row.
+async fn simple_chime(db: &Client) -> bool {
+    let row = db
+        .query_opt("SELECT simple FROM nabclockd_chime WHERE id = 1", &[])
+        .await;
+    match row.and_then(|row| row.map(|row| row.try_get(0)).transpose()) {
+        Ok(simple) => simple.unwrap_or(false),
+        Err(error) => {
+            tracing::warn!(%error, "nabclockd_chime");
+            false
+        }
+    }
 }
 
 pub(crate) async fn set_override(db: &Client, value: Option<bool>) -> Result<()> {
@@ -323,19 +340,8 @@ fn says_yes(output: &[u8]) -> bool {
     output.trim_ascii() == b"yes"
 }
 
-fn chime_audio(hour: i8, simple: bool) -> String {
-    // Every bundled locale uses track 1 for the spoken hour.
-    let track = if simple { "1" } else { "*" };
-    format!("nabclockd/{hour}/{track}.mp3")
-}
-
 async fn chime(nabd: &Nabd, hour: i8, simple: bool) -> Result<()> {
-    let mut packet = json!({
-        "type": "message",
-        "signature": {"audio": ["nabclockd/signature.mp3"]},
-        "body": [{"audio": [chime_audio(hour, simple)]}],
-        "expiration": super::expires_in(3),
-    });
+    let mut packet = nabclient::chime::announcement(hour, simple, &super::expires_in(3));
     Library::default().apply(Usage::Chime, &mut packet).await;
     nabd.send(&packet).await
 }
@@ -479,8 +485,8 @@ pub async fn run(
                 }
                 Some(Event::Asr { intent, .. }) if intent == "nabclockd/clock" => {
                     let now = super::local_now();
-                    let hour = if now.minute() < 55 { now.hour() } else { (now.hour() + 1) % 24 };
-                    chime(&nabd, hour, false).await?;
+                    let hour = nabclient::chime::announced_hour(now.hour(), now.minute());
+                    chime(&nabd, hour, settings.simple_chime).await?;
                 }
                 Some(Event::Button(button)) if button == "click" => set_override(&db, Some(false)).await?,
                 Some(_) => {}
@@ -630,13 +636,6 @@ mod tests {
             decide(&s, (23, 59), Weekday::Monday, Some(false), None).len(),
             1
         );
-    }
-
-    #[test]
-    fn hourly_recording_selection() {
-        assert_eq!(chime_audio(0, true), "nabclockd/0/1.mp3");
-        assert_eq!(chime_audio(23, true), "nabclockd/23/1.mp3");
-        assert_eq!(chime_audio(9, false), "nabclockd/9/*.mp3");
     }
 
     #[test]
@@ -842,5 +841,29 @@ mod tests {
             decide(&s, (9, 0), Weekday::Monday, Some(false), None),
             vec![Action::Chime(9)]
         );
+    }
+
+    /// The flags of the card, and the hour alone of the table of nabz: the
+    /// short remark too without the table (a database not migrated yet).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn read_settings_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_test_clock").await?;
+        db.batch_execute(
+            "INSERT INTO nabclockd_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING; \
+             UPDATE nabclockd_config SET chime_hour = false, settings_per_day = true, \
+             play_wakeup_sleep_sounds = false, sleep_wakeup_override = true",
+        )
+        .await?;
+        let settings = read_settings(&db).await?;
+        assert!(!settings.chime_hour && settings.settings_per_day && !settings.play_sounds);
+        assert_eq!(settings.sleep_override, Some(true));
+        assert!(!settings.simple_chime);
+        db.execute("UPDATE nabclockd_chime SET simple = true", &[])
+            .await?;
+        assert!(read_settings(&db).await?.simple_chime);
+        db.execute("DROP TABLE nabclockd_chime", &[]).await?;
+        assert!(!read_settings(&db).await?.simple_chime);
+        Ok(())
     }
 }

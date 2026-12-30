@@ -246,6 +246,8 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `nabwarrend_config` : intention du code, nom de famille et date du mariage écrits par nabz
   seul, demandes de la ligne lues puis effacées par nabz, `family_name_request`,
   `wed_at_request`, `forget_request`, `let_pass_request` ; toutes les dates en millisecondes),
+  `0023_chime.sql` (table `nabclockd_chime`, avec sa ligne unique : l'annonce des heures,
+  l'heure seulement ou avec une petite phrase),
   tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
@@ -294,7 +296,10 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   enregistrer (Django enregistrait n'importe quel nombre, ou répondait 500) ; sans
   `/etc/timezone`, la ligne s'affiche quand même. L'enregistrement n'écrit plus
   `sleep_wakeup_override` (Django la réécrivait avec la valeur lue avant, écrasant celle de
-  nabz).
+  nabz). Nouveau en nabz : l'annonce des heures (`simple_chime`, l'heure seulement, dans
+  `nabclockd_chime`), et **Écouter** (`PUT /nabclockd/settings`, `simple_chime=true|false`),
+  qui fait dire l'heure tout de suite avec le choix de la ligne, enregistré ou non ; refusé
+  (409) si le lapin dort.
 - Page Lapin (l'Accueil jusqu'à nabz 1.3) : seule une langue de la liste est acceptée (400
   sinon) ; Django enregistrait n'importe quel texte, dont nabd fait des chemins de sons.
 - `/nabz/shutdown` refuse `HEAD`.

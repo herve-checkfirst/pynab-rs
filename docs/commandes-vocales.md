@@ -34,7 +34,7 @@ En échange, il faut dire l'un des mots de la liste ci-dessous, pas une phrase q
 |---|---|
 | « dis-moi », « dis-moi lapin » | répond comme le Gourou. |
 | « dodo », « au dodo ! » | s'endort. |
-| « quelle heure », « quelle heure est-il ? » | donne l'heure. |
+| « quelle heure », « quelle heure est-il ? » | donne l'heure, comme à chaque heure : l'heure seulement, ou avec une petite phrase (carte Horloge de la page Lapin). |
 | « météo », « la météo » | donne la météo du jour. |
 | « météo demain », « la météo de demain » | donne la météo de demain. |
 | « pollution », « la pollution » | donne la qualité de l'air. |

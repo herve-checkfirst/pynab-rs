@@ -87,7 +87,7 @@ verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, simple_chime" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -102,13 +102,13 @@ verifier_migrate() {
   # La base de référence, comme celle d'un lapin : adoptée, puis rien à faire.
   migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
   grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
-    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, simple_chime" "$schemas/adoption-$version.txt" ||
+    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime" "$schemas/adoption-$version.txt" ||
     echec "PostgreSQL $version : base de référence pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -u "$schemas/nabweb-rs-$version.sql" - ||
     echec "PostgreSQL $version : la base de référence adoptée n'a pas le schéma d'une base neuve"
   for base_migree in pynab nabz_schema; do
     docker exec "$serveur" psql -U pynab -d "$base_migree" -tAc \
-      "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('nabmqttd_config', 'nabbookd_bookmark', 'nabpodcastd_config', 'nabpodcastd_feed', 'nabpresenced_config', 'nabpresenced_phone', 'nabpresenced_phrase', 'nabmessagesd_scheduled', 'nabwarrend_config', 'nabwarrend_member', 'nabwarrend_human', 'nabwarrend_relay', 'nabd_heartbeat', 'nabsongd_config', 'nabsongd_song', 'nabradio_station', 'nabd_gesture', 'nabd_climate', 'nabd_climate_reading', 'nablibrivox_config', 'nablibrivox_book', 'nablibrivox_library', 'nablibrivox_chapter', 'nabd_gesture_tuning', 'nabwarrend_help', 'nabautomationsd_config', 'nabradio_directory_config', 'nabradio_directory', 'nabwarrend_offer', 'nabwarrend_record', 'nabwarrend_kin', 'nabwarrend_crush')" | grep -qx 32 ||
+      "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('nabmqttd_config', 'nabbookd_bookmark', 'nabpodcastd_config', 'nabpodcastd_feed', 'nabpresenced_config', 'nabpresenced_phone', 'nabpresenced_phrase', 'nabmessagesd_scheduled', 'nabwarrend_config', 'nabwarrend_member', 'nabwarrend_human', 'nabwarrend_relay', 'nabd_heartbeat', 'nabsongd_config', 'nabsongd_song', 'nabradio_station', 'nabd_gesture', 'nabd_climate', 'nabd_climate_reading', 'nablibrivox_config', 'nablibrivox_book', 'nablibrivox_library', 'nablibrivox_chapter', 'nabd_gesture_tuning', 'nabwarrend_help', 'nabautomationsd_config', 'nabradio_directory_config', 'nabradio_directory', 'nabwarrend_offer', 'nabwarrend_record', 'nabwarrend_kin', 'nabwarrend_crush', 'nabclockd_chime')" | grep -qx 33 ||
       echec "PostgreSQL $version : tables de nabz absentes de $base_migree"
   done
   migrer "$serveur" pynab | grep -qx "Database up to date." ||
@@ -118,9 +118,7 @@ verifier_migrate() {
 # sans_defaut FICHIER : le schéma sans les « DEFAULT <valeur> » des colonnes (celles de
 # 0007_settings), sauf ceux des séquences d'identifiants, qui viennent de Django.
 sans_defaut() {
-  # La colonne de 0023 n'existe pas dans le schema Django de reference.
-  sed -E '/^    simple_chime boolean DEFAULT false NOT NULL$/d; /  *sleep_wakeup_override boolean,$/s/,$//' "$1" |
-    sed -E "/nextval\(/!s/ DEFAULT ('([^']|'')*'(::[a-z]+( [a-z]+)*)?|[0-9]+|true|false)//"
+  sed -E "/nextval\(/!s/ DEFAULT ('([^']|'')*'(::[a-z]+( [a-z]+)*)?|[0-9]+|true|false)//" "$1"
 }
 migrer() {
   docker run --rm --network "$reseau" --user "$(id -u):$(id -g)" -v "$depot":/src:ro \
@@ -133,7 +131,7 @@ schema() {
     --exclude-table=nabpodcastd_feed_id_seq --exclude-table=nabpresenced_config \
     --exclude-table=nabpresenced_phone --exclude-table=nabpresenced_phone_id_seq \
     --exclude-table='nabpresenced_phrase*' --exclude-table='nabmessagesd_scheduled*' \
-    --exclude-table='nabwarrend_*' --exclude-table=nabd_heartbeat --exclude-table='nabsongd_*' --exclude-table='nabradio_station*' --exclude-table=nabd_gesture --exclude-table=nabd_climate --exclude-table=nabd_climate_reading --exclude-table='nablibrivox_*' --exclude-table=nabd_gesture_tuning --exclude-table=nabautomationsd_config --exclude-table='nabradio_directory*' "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
+    --exclude-table='nabwarrend_*' --exclude-table=nabd_heartbeat --exclude-table='nabsongd_*' --exclude-table='nabradio_station*' --exclude-table=nabd_gesture --exclude-table=nabd_climate --exclude-table=nabd_climate_reading --exclude-table='nablibrivox_*' --exclude-table=nabd_gesture_tuning --exclude-table=nabautomationsd_config --exclude-table=nabclockd_chime --exclude-table='nabradio_directory*' "$2" | "$depot/nabz-rs/nabweb-rs/migrations/normaliser-schema.sh"
 }
 echo "== Schéma : nabweb-rs migrate contre la base de référence"
 verifier_migrate "$base17" 17
