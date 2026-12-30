@@ -34,7 +34,16 @@
         <span class="label">{{ lang.t("Chime hours") }}</span>
         <p class="note">{{ lang.t("The rabbit rings the hours while it is awake.") }}</p>
       </div>
-      <div class="field"><label class="switch"><input type="checkbox" name="chime_hour" data-bool{% if config.chime_hour %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Chime hours") }}</span></label></div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" name="chime_hour" data-bool{% if config.chime_hour %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Chime hours") }}</span></label>
+        <div class="field chime-preview">
+          <select name="simple_chime" aria-label="{{ lang.t("Chime hours") }}"{% if !config.chime_hour %} disabled{% endif %}>
+            <option value="false"{% if !config.simple_chime %} selected{% endif %}>{{ chime_labels[0] }}</option>
+            <option value="true"{% if config.simple_chime %} selected{% endif %}>{{ chime_labels[1] }}</option>
+          </select>
+          <button type="button" class="btn small" data-chime-preview="{{ timezone }}"><span aria-hidden="true">▶</span> {{ chime_labels[2] }}</button>
+        </div>
+      </div>
     </div>
     <div class="setting">
       <div><span class="label">{{ lang.t("Play wake up and sleep sound") }}</span></div>

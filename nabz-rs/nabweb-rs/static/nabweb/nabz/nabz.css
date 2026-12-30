@@ -206,6 +206,8 @@ input[type="search"], input[type="date"], input[type="email"], select, textarea 
   font: 400 var(--t-m)/1.2 var(--font-text); color: var(--ink); background: var(--surface);
   border: 1px solid var(--control-line); border-radius: var(--radius); padding: 8px 10px; min-width: 0; max-width: 100%;
 }
+.field.chime-preview { flex-wrap: nowrap; }
+select[name="simple_chime"]:disabled { opacity: .5; }
 textarea { width: 100%; line-height: 1.4; resize: vertical; }
 input.data, textarea.data, input[type="time"] { font-family: var(--font-data); }
 .grow { flex: 1 1 14rem; }

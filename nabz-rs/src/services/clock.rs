@@ -41,6 +41,7 @@ pub struct Settings {
     pub per_day: [[Option<i32>; 4]; 7],
     pub settings_per_day: bool,
     pub chime_hour: bool,
+    pub simple_chime: bool,
     pub play_sounds: bool,
     /// Sleep (true) or wake up (false) until the schedule agrees.
     pub sleep_override: Option<bool>,
@@ -188,8 +189,8 @@ async fn read_settings(db: &Client) -> Result<Settings> {
         }
     }
     let query = format!(
-        "SELECT {}, settings_per_day, chime_hour, play_wakeup_sleep_sounds, sleep_wakeup_override \
-         FROM nabclockd_config WHERE id = 1",
+        "SELECT {}, settings_per_day, chime_hour, play_wakeup_sleep_sounds, sleep_wakeup_override, \
+         simple_chime FROM nabclockd_config WHERE id = 1",
         columns.join(", ")
     );
     let Some(row) = db.query_opt(&query, &[]).await? else {
@@ -200,6 +201,7 @@ async fn read_settings(db: &Client) -> Result<Settings> {
         chime_hour: row.try_get(33)?,
         play_sounds: row.try_get(34)?,
         sleep_override: row.try_get(35)?,
+        simple_chime: row.try_get(36)?,
         ..Settings::default()
     };
     for index in 0..4 {
@@ -321,11 +323,17 @@ fn says_yes(output: &[u8]) -> bool {
     output.trim_ascii() == b"yes"
 }
 
-async fn chime(nabd: &Nabd, hour: i8) -> Result<()> {
+fn chime_audio(hour: i8, simple: bool) -> String {
+    // Every bundled locale uses track 1 for the spoken hour.
+    let track = if simple { "1" } else { "*" };
+    format!("nabclockd/{hour}/{track}.mp3")
+}
+
+async fn chime(nabd: &Nabd, hour: i8, simple: bool) -> Result<()> {
     let mut packet = json!({
         "type": "message",
         "signature": {"audio": ["nabclockd/signature.mp3"]},
-        "body": [{"audio": [format!("nabclockd/{hour}/*.mp3")]}],
+        "body": [{"audio": [chime_audio(hour, simple)]}],
         "expiration": super::expires_in(3),
     });
     Library::default().apply(Usage::Chime, &mut packet).await;
@@ -417,7 +425,7 @@ pub async fn run(
                         requested = Some((false, Instant::now()));
                     }
                     Action::Chime(hour) => {
-                        chime(&nabd, hour).await?;
+                        chime(&nabd, hour, settings.simple_chime).await?;
                         last_chime = Some(hour);
                     }
                     Action::ResetLastChime => last_chime = None,
@@ -472,7 +480,7 @@ pub async fn run(
                 Some(Event::Asr { intent, .. }) if intent == "nabclockd/clock" => {
                     let now = super::local_now();
                     let hour = if now.minute() < 55 { now.hour() } else { (now.hour() + 1) % 24 };
-                    chime(&nabd, hour).await?;
+                    chime(&nabd, hour, false).await?;
                 }
                 Some(Event::Button(button)) if button == "click" => set_override(&db, Some(false)).await?,
                 Some(_) => {}
@@ -622,6 +630,13 @@ mod tests {
             decide(&s, (23, 59), Weekday::Monday, Some(false), None).len(),
             1
         );
+    }
+
+    #[test]
+    fn hourly_recording_selection() {
+        assert_eq!(chime_audio(0, true), "nabclockd/0/1.mp3");
+        assert_eq!(chime_audio(23, true), "nabclockd/23/1.mp3");
+        assert_eq!(chime_audio(9, false), "nabclockd/9/*.mp3");
     }
 
     #[test]
