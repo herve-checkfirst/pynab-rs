@@ -1,0 +1,69 @@
+name: Site
+# Placé en .github/workflows/site.yml du dépôt public par export-public.sh.
+# Met en ligne site/ sur GitHub Pages (https://herve-checkfirst.github.io/pynab-rs/, le
+# français sous fr/) à chaque push sur main qui touche le site ou ses polices, et à la demande.
+# Les polices sont celles de l'interface du lapin : site/assets/polices/ n'en contient que des
+# liens symboliques, que la copie déréférence (un lien cassé fait échouer le workflow).
+# Réglage du dépôt, une fois : Settings > Pages > Source « GitHub Actions ».
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'nabz-rs/nabweb-rs/static/nabweb/nabz/polices/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une mise en ligne à la fois ; celle en cours va jusqu'au bout.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      # git plutôt qu'une action : rien à épingler de plus (dépôt public).
+      - name: Code
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Copie (liens des polices déréférencés)
+        run: cp -R -L site "$RUNNER_TEMP/site"
+      # La garde porte sur ce qui part en ligne. Les motifs interdits du dépôt (forge, réseau
+      # local…) sont déjà vérifiés sur tout l'arbre par l'export, avant le push.
+      - name: Garde
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          echec=0
+          garde() { # MOTIF RAISON
+            if grep -r -I -n -E "$1" .; then
+              echo "::error::site : $2"
+              echec=1
+            elif [ $? -gt 1 ]; then
+              echo "::error::grep a échoué : garde incomplète"
+              exit 1
+            fi
+          }
+          garde 'releases/latest' "lien vers releases/latest : toujours une étiquette précise (releases/tag/vX.Y.Z)"
+          garde '(^|[^0-9.])(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}|192\.168(\.[0-9]{1,3}){2})([^0-9]|$)' "adresse IP privée écrite en entier"
+          garde '(src|srcset)="(https?:)?//|url\(["'"'"']?(https?:)?//|@import' "ressource chargée d'un autre site (polices, scripts et images sont servis par le site)"
+          exit "$echec"
+      - name: Archive
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - name: Mise en ligne
+        id: deploiement
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

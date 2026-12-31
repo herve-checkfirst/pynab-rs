@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>nabz, pour les lapins Nabaztag et Nabaztag:tag</title>
+<meta name="description" content="nabz est une réécriture en Rust de pynab pour les lapins Nabaztag et Nabaztag:tag équipés d'une carte TagTagTag et d'un Raspberry Pi Zero W ou Zero 2 W.">
+<link rel="canonical" href="https://herve-checkfirst.github.io/pynab-rs/fr/">
+<link rel="alternate" hreflang="en" href="https://herve-checkfirst.github.io/pynab-rs/">
+<link rel="alternate" hreflang="fr" href="https://herve-checkfirst.github.io/pynab-rs/fr/">
+<link rel="alternate" hreflang="x-default" href="https://herve-checkfirst.github.io/pynab-rs/">
+<link rel="icon" href="../assets/lapin.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Aller au contenu</a>
+<div class="site">
+<header class="brand">
+  <a href="./"><b>nabz</b></a>
+  <span class="tagline">pour les lapins Nabaztag et Nabaztag:tag</span>
+  <nav aria-label="Menu du site">
+    <ul>
+      <li><a href="#features">Fonctions</a></li>
+      <li><a href="#install">Installer</a></li>
+      <li><a href="https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md">Documentation</a></li>
+      <li><a href="https://github.com/herve-checkfirst/pynab-rs">GitHub</a></li>
+      <li><span class="lang" role="group" aria-label="Language / Langue">
+        <a href="../" hreflang="en" lang="en">EN</a><span aria-current="true">FR</span>
+      </span></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+<div class="hero">
+  <div>
+    <h1>Une réécriture en Rust de pynab pour le Nabaztag.</h1>
+    <p class="lede">nabz tourne sur le Raspberry Pi Zero W ou Zero 2 W d'une carte TagTagTag, dans un Nabaztag ou un Nabaztag:tag.</p>
+    <p class="what">Il fait ce que fait pynab, avec des commandes vocales par mots-clés et quelques services de plus. Il occupe environ 100 Mo de mémoire sur un Pi Zero, contre environ 350 Mo pour pynab. Logiciel libre, GPL 3.</p>
+    <div class="actions">
+      <a class="btn primary" href="#install">Installer nabz</a>
+      <a class="btn" href="#features">Fonctions</a>
+    </div>
+    <p class="latest">Dernière version <b class="data">1.19.0</b>, <time datetime="2026-12-31">31 décembre 2026</time> · <a href="https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.19.0">Les nouveautés</a></p>
+  </div>
+  <figure class="portrait">
+    <svg id="lapin" viewBox="-400 -20 800 1090" role="img" aria-labelledby="lapin-titre">
+      <title id="lapin-titre">Un Nabaztag dessiné : ses oreilles bougent doucement, les lumières de son ventre changent de couleur.</title>
+      <defs>
+        <!-- Le halo des LED, repris du dessin de l'interface (templates/rabbit.html). -->
+        <radialGradient id="led-fade">
+          <stop offset="0" stop-color="white"/>
+          <stop offset=".52" stop-color="white" stop-opacity=".85"/>
+          <stop offset=".64" stop-color="white" stop-opacity=".22"/>
+          <stop offset="1" stop-color="white" stop-opacity="0"/>
+        </radialGradient>
+        <mask id="led-glow" maskContentUnits="objectBoundingBox">
+          <rect width="1" height="1" fill="url(#led-fade)"/>
+        </mask>
+        <radialGradient id="rabbit-shadow">
+          <stop offset="0" stop-color="var(--shadow)"/>
+          <stop offset="1" stop-color="var(--shadow)" stop-opacity="0"/>
+        </radialGradient>
+        <path id="ear-shape" d="M-40 30 C-66 -110 -62 -270 -24 -335 C-6 -366 22 -362 38 -322 C64 -244 62 -100 40 30 Z"/>
+      </defs>
+
+      <ellipse cy="1018" rx="320" ry="44" fill="url(#rabbit-shadow)"/>
+
+      <!-- Les oreilles, derrière la tête ; chacune tourne autour de sa base. -->
+      <g transform="translate(-78 420)">
+        <g class="ear-pivot ear-left">
+          <use href="#ear-shape" class="ear"/>
+          <path class="ear-inner" d="M-14 -20 C-30 -120 -28 -240 -6 -300 C10 -250 14 -120 6 -20 Z"/>
+        </g>
+      </g>
+      <g transform="translate(78 420)">
+        <g class="ear-pivot ear-right">
+          <use href="#ear-shape" class="ear" transform="scale(-1 1)"/>
+          <path class="ear-inner" d="M14 -20 C30 -120 28 -240 6 -300 C-10 -250 -14 -120 -6 -20 Z"/>
+        </g>
+      </g>
+
+      <!-- Le corps : une poire de plastique blanc, à base plate. -->
+      <path class="body" d="M-272 990 C-302 822 -252 640 -182 520 C-132 428 -72 384 0 384 C72 384 132 428 182 520 C252 640 302 822 272 990 Q0 1004 -272 990 Z"/>
+
+      <!-- Les cinq LED, aux places de celles de l'interface. -->
+      <g class="led led-bottom">
+        <ellipse cy="1022" rx="285" ry="52" opacity=".45" mask="url(#led-glow)"/>
+        <ellipse cy="992" rx="318" ry="44" mask="url(#led-glow)"/>
+      </g>
+      <ellipse class="led led-left" cx="-143" cy="782" rx="78" ry="96" mask="url(#led-glow)"/>
+      <ellipse class="led led-center" cy="780" rx="98" ry="98" mask="url(#led-glow)"/>
+      <ellipse class="led led-right" cx="143" cy="782" rx="78" ry="96" mask="url(#led-glow)"/>
+      <circle class="led led-nose" cy="542" r="77" mask="url(#led-glow)"/>
+      <path fill="#18191e" d="M-39 525 Q-39 519 0 519 T39 525 Q38 536 12 538 Q10 569 0 570 Q-10 569 -12 538 Q-38 536 -39 525"/>
+    </svg>
+    <button class="btn quiet pause" type="button" aria-controls="lapin" data-restart="Relancer l'animation" hidden>Arrêter l'animation</button>
+  </figure>
+</div>
+
+<section id="vs">
+  <h2>pynab et nabz</h2>
+  <p class="intro">nabz garde les fonctions de pynab et sa base de données : un lapin passé de pynab à nabz garde ses réglages.</p>
+  <div class="table-wrap">
+    <table class="vs">
+      <thead><tr><td></td><th scope="col">pynab</th><th scope="col">nabz</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Écrit en</th><td>Python, Django</td><td>Rust</td></tr>
+        <tr><th scope="row">Mémoire occupée sur un Pi Zero (477 Mo)</th><td>environ 350 Mo, swap plein</td><td>environ 100 Mo</td></tr>
+        <tr><th scope="row">Services</th><td>11</td><td>23 : les 11 de pynab et 12 de plus (Telegram, messages, anniversaires, podcasts, livres audio…)</td></tr>
+        <tr><th scope="row">Commandes vocales</th><td>Kaldi et Snips, environ 150 Mo, en swap</td><td>mots-clés, 10 Mo le temps d'une écoute</td></tr>
+        <tr><th scope="row">Système et pilotes</th><td>Raspbian 11 ; pilotes construits pour Linux 5.15, un noyau à bloquer</td><td>Debian 13 Trixie, Linux 6.18 ; pilotes reconstruits tout seuls à chaque nouveau noyau</td></tr>
+        <tr><th scope="row">Capteurs de la carte</th><td>non utilisés</td><td>accéléromètre (gestes), température et humidité de la pièce, sur les cartes qui en ont</td></tr>
+        <tr><th scope="row">Mises à jour</th><td>non signées</td><td>signées (Ed25519), défaites toutes seules en cas d'échec</td></tr>
+        <tr><th scope="row">Interface web</th><td>ouverte sur le réseau de la maison</td><td>ouverte sur le réseau de la maison, mot de passe en option</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Chiffres du README du projet, mesurés sur un Pi Zero W.</p>
+</section>
+
+<section id="features">
+  <h2>Fonctions</h2>
+  <p class="intro">Tout se règle depuis un navigateur, sur un ordinateur ou un téléphone de la maison.</p>
+  <dl class="rows">
+    <div class="row"><dt>Horloge</dt><dd>Dit l'heure. Se réveille et s'endort aux heures choisies.</dd></div>
+    <div class="row"><dt>Météo</dt><dd>Le temps du jour ou du lendemain, et la qualité de l'air.</dd></div>
+    <div class="row"><dt>Radios et podcasts</dt><dd>Joue des radios de l'Internet. Prévient quand un épisode de podcast paraît.</dd></div>
+    <div class="row"><dt>Livres audio</dt><dd>Lit des livres du domaine public enregistrés par les bénévoles de LibriVox, et reprend où il s'est arrêté.</dd></div>
+    <div class="row"><dt>Tags NFC</dt><dd>Un tag posé sur son nez lance une radio, une danse, la météo, ou l'endort.</dd></div>
+    <div class="row"><dt>Messages</dt><dd>Lit à voix haute les messages reçus. Les anniversaires aussi.</dd></div>
+    <div class="row"><dt>Garenne</dt><dd>Relie des lapins en famille par Nostr : une oreille bougée sur l'un bouge sur les autres.</dd></div>
+    <div class="row"><dt>Humeurs et tai chi</dt><dd>Danse de temps en temps avec ses lumières et ses oreilles. Les danses s'écrivent dans l'interface.</dd></div>
+    <div class="row"><dt>Gestes</dt><dd>Sur les cartes avec un accéléromètre : pencher ou tapoter le lapin lance l'action choisie, comme le chapitre suivant ou la météo.</dd></div>
+    <div class="row"><dt>Pièce</dt><dd>Sur les cartes avec un capteur de température et d'humidité (Si7020 ou Si7021) : la température et l'humidité de la pièce, leur historique, et une alerte quand l'air est trop sec ou trop humide.</dd></div>
+    <div class="row"><dt>Commandes vocales</dt><dd>Garder le doigt sur sa tête et dire un mot-clé, comme « météo » ou « radio ».</dd></div>
+    <div class="row"><dt>Accessibilité</dt><dd>L'interface web est pensée aussi pour les personnes en situation de handicap : chaque écran parcouru comme le ferait un débutant, puis vérifié selon les WCAG 2.2 niveau AA (axe-core) pour les lecteurs d'écran, la basse vision, le daltonisme et le téléphone. Les contrastes de chaque thème sont calculés ; la réduction des animations est respectée.</dd></div>
+    <div class="row"><dt>Et aussi</dt><dd>Bot Telegram, Home Assistant (MQTT), automatisations (webhooks).</dd></div>
+  </dl>
+  <p class="note"><a href="https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md">Toutes les fonctions</a></p>
+</section>
+
+<section id="install">
+  <h2>Installer</h2>
+  <p class="intro">Environ une demi-heure, surtout de l'attente. Il faut :</p>
+  <ul class="need">
+    <li>un Nabaztag ou un Nabaztag:tag avec une carte TagTagTag et un Raspberry Pi Zero W ou Zero 2 W ;</li>
+    <li>une carte micro-SD de 8 Go et un ordinateur qui peut l'écrire ;</li>
+    <li>un téléphone et le mot de passe du Wi-Fi. Le lapin ne voit que le Wi-Fi 2,4 GHz.</li>
+  </ul>
+  <ol class="steps">
+    <li><div>
+      <h3>Télécharger l'image</h3>
+      <p>Une image par carte. Le nom de la carte est écrit dessus, à l'intérieur du lapin. <a href="#boards">Quelle carte ?</a></p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/herve-checkfirst/pynab-rs/releases/download/v1.17.1/nabz-1.17.1-dietpi-trixie-armv6-20261229-d9f67ab.img.xz">Zero W <small>771 Mo</small></a>
+        <a class="btn primary" href="https://github.com/herve-checkfirst/pynab-rs/releases/download/v1.17.1/nabz-1.17.1-dietpi-trixie-armv7-20261230-d9f67ab.img.xz">Zero 2 W <small>760 Mo</small></a>
+      </div>
+      <p class="note">Image de la version 1.17.1. Ne pas décompresser le fichier. <a href="https://github.com/herve-checkfirst/pynab-rs/releases/tag/v1.17.1">Page de la version</a>, avec les sommes de contrôle et la signature.</p>
+    </div></li>
+    <li><div>
+      <h3>Graver la carte</h3>
+      <p>Avec Raspberry Pi Imager (gratuit) :</p>
+      <ol>
+          <li>Appareil : la carte du lapin.</li>
+          <li>Système : tout en bas, <b>Utiliser une image personnalisée</b>, puis le fichier téléchargé.</li>
+          <li>Stockage : la carte micro-SD. Elle sera effacée.</li>
+          <li>Personnaliser le système ? <b>Non</b>.</li>
+      </ol>
+    </div></li>
+    <li><div>
+      <h3>Démarrer le lapin</h3>
+      <ol>
+          <li>Mettre la carte dans le lapin et le brancher. Son ventre s'allume.</li>
+          <li>Quand son nez passe au rouge, rejoindre avec le téléphone le Wi-Fi <code>Nabaztag-123</code> (le numéro change).</li>
+          <li>Choisir son Wi-Fi et taper son mot de passe.</li>
+          <li>Attendre environ 20 minutes sans le débrancher. Il dit bonjour quand il est prêt.</li>
+      </ol>
+      <p class="note">Mot de passe faux ? Le réseau <code>Nabaztag-123</code> revient tout seul : recommencer, sans regraver.</p>
+    </div></li>
+  </ol>
+  <div class="after">
+    <h3>Ensuite, mettre à jour</h3>
+    <p>Ouvrir <code>http://nabaztag.local/</code> dans un navigateur. Page <b>Système</b>, <b>Mettre à jour</b> passe le lapin à la dernière version.</p>
+    <p class="note">Un lapin qui fait déjà tourner pynab peut passer à nabz, pièce par pièce : <a href="https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/installation.md">guide d'installation</a>.</p>
+  </div>
+</section>
+
+<section id="boards">
+  <h2>Cartes prises en charge</h2>
+  <p class="intro">Une carte gravée pour l'une ne démarre pas l'autre. Une fois installées, les deux font tourner le même nabz et reçoivent les mêmes mises à jour.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Carte</th><th scope="col">La reconnaître</th><th scope="col">Dans Raspberry Pi Imager</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Raspberry Pi Zero W</th><td>« Raspberry Pi Zero W » écrit sur la carte. La plus courante.</td><td>Raspberry Pi Zero</td></tr>
+        <tr><th scope="row">Raspberry Pi Zero 2 W</th><td>« Raspberry Pi Zero 2 W » écrit sur la carte ; la puce est sous un capot de métal carré.</td><td>Raspberry Pi Zero 2 W</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Essayé avec la carte TagTagTag de 2022. La carte de 2019 (lecteur RFID) et celle de la Maker Faire 2018 ne sont pas encore essayées.</p>
+</section>
+
+<section>
+  <h2>Liens</h2>
+  <ul class="links">
+    <li><a href="https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/README.md">Documentation</a><span>Chaque fonction, pas à pas.</span></li>
+    <li><a href="https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/versions.md">Versions</a><span>Ce que change chaque version.</span></li>
+    <li><a href="https://github.com/herve-checkfirst/pynab-rs/issues">Problèmes</a><span>Questions et soucis.</span></li>
+    <li><a href="https://github.com/herve-checkfirst/pynab-rs">Code source</a><span>Sur GitHub, GPL 3.</span></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Remerciements</h2>
+  <ul class="credits">
+    <li><b>Violet</b>, qui a créé le Nabaztag, et <b>Olivier Mével</b>, son co-créateur.</li>
+    <li><b><a href="https://github.com/pguyot">Paul Guyot</a></b> : la carte TagTagTag, ses pilotes, et <a href="https://github.com/nabaztag2018/pynab">pynab</a>, dont nabz est la réécriture ; et tous les contributeurs de pynab.</li>
+    <li><b><a href="https://github.com/f-laurens">F. Laurens</a></b> : le fork de pynab d'où part nabz.</li>
+    <li><b><a href="https://github.com/Wulfaz">Wulfaz</a></b> : les pilotes portés sous Linux 6.</li>
+    <li><b><a href="https://github.com/sgillott">sgillott</a></b> : le rendu 3D du lapin dans l'interface (GPL 3) et l'annonce des heures.</li>
+    <li><b><a href="https://github.com/ClaraVnk/nabaztag">Clara et Le Terrier</a></b>, pour les Nabaztag d'origine.</li>
+    <li><b><a href="https://dietpi.com/">DietPi</a></b>, le système de l'image ; <b><a href="https://librivox.org/">LibriVox</a></b> et ses bénévoles.</li>
+    <li><b><a href="https://github.com/herve-checkfirst/pynab-rs/graphs/contributors">Les contributeurs de nabz</a></b>, et les propriétaires de lapins qui l'essaient.</li>
+    <li>Police <b>Overpass</b>, The Overpass Project Authors, SIL Open Font License 1.1.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>nabz, logiciel libre sous licence GPL 3, comme pynab. Ce site suit aussi les WCAG 2.2 AA.</p>
+  <p>Nabaztag est une marque de ses propriétaires. Ce projet n'y est pas lié.</p>
+</footer>
+</div>
+</body>
+</html>

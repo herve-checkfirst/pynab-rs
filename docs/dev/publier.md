@@ -29,7 +29,9 @@ binaires posés un à un) sont dans [Déployer à la main](deployer-a-la-main.md
 6. **L'image de carte SD**, si elle est fabriquée : `paquet/signer-version.sh --image vX.Y.Z`
    (`--image vX.Y.Z armv7` pour celle du Zero 2 W) une fois l'image jointe (voir [Fabriquer et tester l'image](image.md)). Puis changer le lien
    unique vers l'image et le nom de son fichier : [docs/installation.md](../installation.md),
-   « Télécharger l'image », et [README.md](../../README.md) (et leurs versions anglaises).
+   « Télécharger l'image », [README.md](../../README.md) (et leurs versions anglaises), et
+   l'étape « Télécharger l'image » du site (`site/index.html`, `site/fr/index.html`).
+7. **Le site** : sa ligne de version, une fois la version publiée (voir [Le site](#le-site)).
 
 ## Le paquet et la mise à jour
 
@@ -264,6 +266,40 @@ toute étiquette qui n'est pas `X.Y.Z` ou `vX.Y.Z`.
 
 Les migrations du schéma ne reviennent pas en arrière : une version doit garder un schéma
 lisible par la précédente (voir `nabweb-rs/README.md`, « Schéma de la base »).
+
+## Le site
+
+Le site du projet, <https://herve-checkfirst.github.io/pynab-rs/> (le français sous `fr/`), est
+dans `site/` à la racine du dépôt : du HTML écrit à la main, une page par langue
+(`site/index.html`, `site/fr/index.html`, avec les mêmes ancres), `site/404.html`, et dans
+`site/assets/` la feuille de style, un petit script (le bouton qui arrête l'animation du lapin,
+l'ancre gardée quand on change de langue) et l'icône. Rien n'est chargé d'un autre site. Le
+lapin animé est écrit dans chacune des deux pages (dans une balise `<img>`, il ne prendrait ni
+les couleurs du thème ni le bouton) : un changement du dessin se fait dans les deux.
+
+Les polices sont celles de l'interface : `site/assets/polices/` ne contient que des liens
+symboliques vers `nabweb-rs/static/nabweb/nabz/polices/`, et `site.css` reprend les `@font-face`
+de `nabz.css`. Une police qui change de nom (son empreinte) : changer les liens et les
+`@font-face` des deux côtés.
+
+**Le regarder en local** : `python3 -m http.server -d site 8000`, puis `http://localhost:8000/`
+(le serveur suit les liens symboliques). `404.html` attend d'être servie sous `/pynab-rs/` (sa
+balise `<base>`) : pour elle, servir un dossier qui contient un lien `pynab-rs` vers `site/`.
+
+**La mise en ligne** : `paquet/github-site.yml` (`.github/workflows/site.yml` du dépôt public),
+à chaque push sur `main` qui touche `site/` ou les polices, et à la demande. Il copie le site en
+suivant les liens (un lien cassé l'arrête), passe une garde (pas de `releases/latest`, pas
+d'adresse IP privée écrite en entier, rien de chargé d'un autre site), puis le met en ligne avec
+les actions de GitHub Pages, épinglées par commit. Dans le dépôt public, Pages est réglé sur
+« GitHub Actions ». Un changement du site seul part sans release : le dépôt privé le pousse
+au dépôt public tel quel, à condition que rien d'autre ne change (ni code, ni doc d'une
+fonction pas encore publiée).
+
+**La ligne de version** (« Dernière version 1.19.0, 31 décembre 2026 · Les nouveautés ») : une
+ligne par page, repérée par `class="latest"`, qui porte le numéro, la date de publication
+(`<time datetime="AAAA-MM-JJ">`) et le lien `releases/tag/vX.Y.Z`. Elle change une fois la
+version publiée, signée et vérifiée, dans les deux pages, en un commit ; jamais un lien vers
+`releases/latest`.
 
 ## Valider une série de noyaux
 

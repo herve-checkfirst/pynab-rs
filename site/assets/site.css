@@ -1,0 +1,259 @@
+/* Le site de nabz (site/index.html, site/fr/index.html, site/404.html). Les jetons, la police
+   et les composants reprennent ceux de l'interface du lapin
+   (nabz-rs/nabweb-rs/static/nabweb/nabz/nabz.css) : le panneau d'un appareil, des lignes
+   fines, des titres soulignés d'un trait épais, un seul orange pour les actions, les couleurs
+   vives réservées aux LED du lapin. Le thème suit celui du système (clair ou sombre). */
+
+/* Les polices de l'interface, mêmes fichiers (assets/polices/ en contient des liens
+   symboliques) et mêmes @font-face que nabz.css. */
+@font-face {
+  font-family: "Overpass";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(polices/Overpass-latin-ext-0a1c9727.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Overpass";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(polices/Overpass-latin-29217ef8.woff2) format("woff2");
+  /* Sans U+00B7 : le point médian d'Overpass n'a presque pas de chasse ; les séparateurs
+     « · » prennent celui de la police du système. */
+  unicode-range: U+0000-00B6, U+00B8-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Overpass Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(polices/OverpassMono-latin-ext-9b5ac8b8.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Overpass Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(polices/OverpassMono-latin-a7ed2af1.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------- Jetons ---------- */
+:root {
+  --bg: #eef0ed;
+  --surface: #fbfcfa;
+  --ink: #17191b;
+  --ink-2: #555b60;
+  --line: #d3d7d2;
+  --line-strong: #17191b;
+  --action: #c24119;
+  --action-ink: #ffffff;
+  --ok: #2a7a44;
+  /* Le lapin : plastique blanc, trait noir, dans les deux thèmes (c'est un lapin blanc). */
+  --plastic: #fbfcfa;
+  --plastic-shade: #e4e7e2;
+  --rabbit-line: #17191b;
+  --shadow: rgb(0 0 0 / .30);
+  /* Les LED : violet du battement de cœur (celui de pynab et du premier Nabaztag), puis
+     les couleurs que le lapin prend dans la journée. */
+  --led-violet: #8a3ffc;
+  --led-cyan: #00b8d9;
+  --led-green: #2fbf4f;
+  --led-orange: #ff7a1a;
+  --led-pink: #ff4fa3;
+
+  --font-title: "Overpass", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-text: "Overpass", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "Overpass Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --t-xs: .75rem; --t-s: .875rem; --t-m: 1rem; --t-l: 1.25rem; --t-xl: 1.75rem; --t-xxl: 2.75rem;
+  --radius: 4px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141617; --surface: #1c1f21; --ink: #e9ece8; --ink-2: #a2a9a4;
+    --line: #2f3437; --line-strong: #e9ece8; --action: #ff6a3a; --action-ink: #141617;
+    --ok: #5cc37c;
+    --plastic: #eef0ed; --plastic-shade: #c9cdc8; --shadow: rgb(0 0 0 / .7);
+    color-scheme: dark;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--t-m)/1.55 var(--font-text);
+}
+.site { max-width: 1080px; margin: 0 auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px; }
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { color: var(--action); }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--font-title); margin: 0; text-wrap: balance; }
+p { margin: 0 0 12px; max-width: 62ch; }
+code, .data { font-family: var(--font-data); font-size: .88em; overflow-wrap: anywhere; }
+.note { color: var(--ink-2); font-size: var(--t-s); }
+
+.skip { position: absolute; left: 16px; top: -100px; background: var(--ink); color: var(--bg); padding: 8px 12px; z-index: 1; }
+.skip:focus { top: 8px; }
+
+/* ---------- Barre du haut, comme celle de l'interface ---------- */
+.brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding-block: 18px 16px; border-bottom: 2px solid var(--line-strong); }
+.brand > a { text-decoration: none; }
+.brand b { font: 800 var(--t-xl)/1 var(--font-title); text-transform: lowercase; letter-spacing: -.02em; }
+.brand .tagline { color: var(--ink-2); font-size: var(--t-s); }
+.brand nav { margin-left: auto; }
+.brand ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: var(--t-s); font-weight: 600; }
+/* Cibles d'au moins 24 px de haut (WCAG 2.5.8). */
+.brand li a { display: inline-block; padding-block: 2px; text-decoration: none; }
+.brand li a:hover { text-decoration: underline; }
+.lang { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.brand .lang a, .lang span { display: inline-flex; align-items: center; min-height: 24px; padding: 0 7px; font: 500 var(--t-xs)/1 var(--font-data); text-decoration: none; }
+.lang [aria-current] { background: var(--ink); color: var(--bg); }
+
+/* ---------- Accueil ---------- */
+.hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px 48px; align-items: center; padding-block: 44px 36px; }
+.hero h1 { font-size: var(--t-xxl); font-weight: 800; line-height: 1.02; letter-spacing: -.025em; margin-bottom: 18px; }
+.hero .lede { font-size: var(--t-l); line-height: 1.45; }
+.hero .what { color: var(--ink-2); }
+.latest { margin-top: 18px; padding-left: 10px; border-left: 3px solid var(--ok); color: var(--ink-2); font-size: var(--t-s); }
+.latest b { color: var(--ink); font-size: 1em; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 22px; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-s)/1.2 var(--font-text); padding: 10px 15px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--ink); color: var(--bg); }
+.btn.primary { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+.btn.primary:hover { filter: brightness(1.08); color: var(--action-ink); }
+.btn small { font: 400 var(--t-xs)/1 var(--font-data); }
+.btn.quiet { min-height: 24px; border: 0; padding: 4px 0; text-decoration: underline; color: var(--ink-2); font-weight: 500; font-size: var(--t-xs); }
+.btn.quiet:hover { background: none; color: var(--ink); }
+
+.portrait { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.portrait svg { width: 100%; max-width: 340px; height: auto; overflow: visible; }
+
+/* ---------- Le lapin dessiné ---------- */
+.body, .ear { fill: var(--plastic); stroke: var(--rabbit-line); stroke-width: 7; stroke-linejoin: round; }
+.ear-inner { fill: var(--plastic-shade); }
+.led { fill: transparent; }
+.ear-pivot { transform-origin: 0 0; }
+.ear-left { transform: rotate(-12deg); }
+.ear-right { transform: rotate(12deg); }
+
+.led-nose { fill: var(--led-violet); }
+.led-bottom { fill: var(--led-violet); }
+.led-left { fill: var(--led-cyan); }
+.led-center { fill: var(--led-green); }
+.led-right { fill: var(--led-orange); }
+
+/* L'animation : seulement si le système ne demande pas moins de mouvement ; le bouton
+   (assets/site.js) la met en pause par la classe .still du dessin. */
+@media (prefers-reduced-motion: no-preference) {
+  .ear-left { animation: ear-left 9s ease-in-out infinite; }
+  .ear-right { animation: ear-right 11s ease-in-out infinite; }
+  .led-bottom { animation: heartbeat 2s ease-in-out infinite alternate; }
+  .led-left, .led-center, .led-right { animation: colours 12s linear infinite; }
+  .led-center { animation-delay: -4s; }
+  .led-right { animation-delay: -8s; }
+  .led-nose { animation: nose 12s step-end infinite; }
+  .still .ear-left, .still .ear-right, .still .led { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pause { display: none; }
+}
+@keyframes ear-left {
+  0%, 100% { transform: rotate(-12deg); }
+  30%      { transform: rotate(-12deg); }
+  45%      { transform: rotate(-34deg); }
+  70%      { transform: rotate(-34deg); }
+  85%      { transform: rotate(-4deg); }
+}
+@keyframes ear-right {
+  0%, 100% { transform: rotate(12deg); }
+  20%      { transform: rotate(26deg); }
+  50%      { transform: rotate(26deg); }
+  65%      { transform: rotate(6deg); }
+  80%      { transform: rotate(6deg); }
+}
+@keyframes heartbeat { from { opacity: .25; } to { opacity: 1; } }
+@keyframes colours {
+  0%   { fill: var(--led-cyan); }
+  25%  { fill: var(--led-green); }
+  50%  { fill: var(--led-orange); }
+  75%  { fill: var(--led-pink); }
+  100% { fill: var(--led-cyan); }
+}
+@keyframes nose {
+  0%  { fill: var(--led-violet); }
+  80% { fill: var(--led-green); }
+}
+
+/* ---------- Sections ---------- */
+section { margin-top: 48px; scroll-margin-top: 16px; }
+section > h2 { font-size: var(--t-xl); font-weight: 800; letter-spacing: -.015em; padding-bottom: 8px; border-bottom: 2px solid var(--line-strong); margin-bottom: 4px; }
+section > .intro { padding-top: 12px; color: var(--ink-2); }
+section > .note { margin-top: 12px; }
+
+/* Les fonctions : des lignes fines, comme les réglages de l'interface. */
+.rows { margin: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 4px 32px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.row dt { font-weight: 700; }
+.row dd { margin: 0; }
+
+/* Installer : trois étapes numérotées. */
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.steps > li { counter-increment: step; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 20px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.steps > li::before { content: counter(step); font: 600 2.6rem/1 var(--font-data); color: var(--action); }
+.steps h3 { font-size: var(--t-l); font-weight: 700; margin: 4px 0 10px; }
+.steps ol, .steps ul { margin: 6px 0 0; padding-left: 1.3em; max-width: 62ch; }
+.steps li li { margin-bottom: 4px; }
+.steps .note { margin-top: 10px; }
+.after { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: var(--radius); padding: 14px 18px; margin-top: 22px; }
+.after h3 { font-size: var(--t-m); margin: 0 0 6px; }
+.after p:last-child { margin-bottom: 0; }
+
+.need { margin: 14px 0 0; padding-left: 1.2em; }
+.need li { margin-bottom: 4px; }
+
+/* Les tableaux. */
+.table-wrap { overflow-x: auto; margin-top: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: var(--t-s); }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+thead th { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); font-weight: 600; border-bottom: 2px solid var(--line-strong); }
+thead td { border-bottom: 2px solid var(--line-strong); }
+tbody th { font-weight: 700; }
+.vs td:last-child { font-weight: 600; }
+.vs thead th:last-child { color: var(--action); }
+
+/* Liens et remerciements. */
+.links { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.links li { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); }
+.links a { font-weight: 700; }
+.links span { display: block; color: var(--ink-2); font-size: var(--t-s); }
+.credits { margin: 14px 0 0; padding: 0; list-style: none; columns: 2 320px; column-gap: 40px; font-size: var(--t-s); }
+.credits li { break-inside: avoid; margin-bottom: 10px; }
+
+footer { margin-top: 56px; padding-top: 14px; border-top: 2px solid var(--line-strong); color: var(--ink-2); font-size: var(--t-s); display: flex; flex-wrap: wrap; gap: 6px 24px; justify-content: space-between; }
+footer p { margin: 0; }
+
+/* La page d'erreur (404.html). */
+.lost { padding-block: 44px 0; }
+.lost h1, .lost h2 { font-size: var(--t-xl); font-weight: 800; margin-bottom: 12px; }
+.lost + .lost { padding-top: 24px; }
+
+@media (max-width: 760px) {
+  .brand nav { margin-left: 0; width: 100%; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding-top: 28px; }
+  .hero h1 { font-size: 2.1rem; }
+  .hero .lede { font-size: 1.1rem; }
+  .portrait { order: -1; }
+  .portrait svg { max-width: 190px; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .steps > li { grid-template-columns: 40px minmax(0, 1fr); gap: 0 12px; }
+  .steps > li::before { font-size: 1.9rem; }
+  section > h2 { font-size: var(--t-l); }
+}

@@ -30,7 +30,9 @@ one) are in [Deploying by hand](deployer-a-la-main.md).
 6. **The SD card image**, if it is built: `paquet/signer-version.sh --image vX.Y.Z` (`--image
    vX.Y.Z armv7` for the Zero 2 W one) once the image is attached (see [Building and testing the image](image.md)). Then change the single link
    to the image and the name of its file: [docs/en/installation.md](../installation.md), "Download
-   the image", and [README.en.md](../../../README.en.md) (and their French versions).
+   the image", [README.en.md](../../../README.en.md) (and their French versions), and the
+   "Download the image" step of the website (`site/index.html`, `site/fr/index.html`).
+7. **The website**: its version line, once the release is published (see [The website](#the-website)).
 
 ## The package and the update
 
@@ -259,6 +261,40 @@ or `vX.Y.Z`.
 
 Schema migrations are not rolled back: a version must keep a schema readable by the previous
 one (see `nabweb-rs/README.en.md`, "Database schema").
+
+## The website
+
+The project's website, <https://herve-checkfirst.github.io/pynab-rs/> (French under `fr/`), is in
+`site/` at the root of the repository: hand-written HTML, one page per language
+(`site/index.html`, `site/fr/index.html`, with the same anchors), `site/404.html`, and in
+`site/assets/` the style sheet, a small script (the button that stops the rabbit's animation, the
+anchor kept when switching language) and the icon. Nothing is loaded from another site. The
+animated rabbit is written in each of the two pages (in an `<img>` tag, it would take neither the
+theme's colours nor the button): a change to the drawing is made in both.
+
+The fonts are those of the interface: `site/assets/polices/` only holds symbolic links to
+`nabweb-rs/static/nabweb/nabz/polices/`, and `site.css` repeats the `@font-face` rules of
+`nabz.css`. A font whose name (its hash) changes: change the links and the `@font-face` rules on
+both sides.
+
+**Viewing it locally**: `python3 -m http.server -d site 8000`, then `http://localhost:8000/` (the
+server follows symbolic links). `404.html` expects to be served under `/pynab-rs/` (its `<base>`
+tag): for it, serve a folder holding a `pynab-rs` link to `site/`.
+
+**Putting it online**: `paquet/github-site.yml` (`.github/workflows/site.yml` of the public
+repository), on each push to `main` that touches `site/` or the fonts, and on demand. It copies
+the site following the links (a broken link stops it), runs a guard (no `releases/latest`, no
+private IP address written in full, nothing loaded from another site), then puts it online with
+the GitHub Pages actions, pinned by commit. In the public repository, Pages is set to "GitHub
+Actions". A change of the website alone goes out without a release: the private repository
+pushes it to the public one as it is, provided nothing else changes (no code, no documentation of
+a feature not yet released).
+
+**The version line** ("Latest version 1.19.0, 31 December 2026 · What's new"): one line per
+page, found by `class="latest"`, holding the number, the publication date
+(`<time datetime="YYYY-MM-DD">`) and the `releases/tag/vX.Y.Z` link. It changes once the release
+is published, signed and verified, in both pages, in one commit; never a link to
+`releases/latest`.
 
 ## Validating a kernel series
 
