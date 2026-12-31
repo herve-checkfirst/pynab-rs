@@ -27,10 +27,11 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, automations, backup, birthdays, books, choreographies, climate, clock, eightball,
-    externes, frequency, gestures, help, home, librivox, login, mastodon, messages, micro, mqtt,
-    nabblockly, nabz, offers, podcasts, presence, radio_directory, radios, restore, rfid, songs,
-    speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren, weather,
+    applis, automations, backup, birthdays, books, census, choreographies, climate, clock,
+    eightball, externes, frequency, gestures, help, home, librivox, login, mastodon, messages,
+    micro, mqtt, nabblockly, nabz, offers, podcasts, presence, radio_directory, radios, restore,
+    rfid, songs, speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren,
+    weather,
 };
 use nabweb_settings::Settings;
 use nabweb_settings::address::LOCAL_SUFFIXES;
@@ -257,6 +258,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/system-info/shutdown/{mode}", post(system::shutdown))
         // New in nabz 1.11: the hand-over (Wi-Fi forgotten, then shutdown).
         .route("/system-info/hand-over", post(system::hand_over))
+        // New in nabz 1.20: the count of the rabbits, its answer.
+        .route("/system-info/census", get(census::card).post(census::save))
         .route("/micro", get(|| async { moved_permanently("/micro/") }))
         .route("/micro/", get(micro::page))
         .route("/micro/take", post(micro::take))
@@ -1066,6 +1069,8 @@ pub mod tests {
         DELETE FROM nablibrivox_book; \
         DELETE FROM nabd_gesture_tuning; INSERT INTO nabd_gesture_tuning (id) VALUES (1); \
         DELETE FROM nabclockd_chime; INSERT INTO nabclockd_chime (id) VALUES (1); \
+        DELETE FROM nabbirthdayd_rabbit_day; INSERT INTO nabbirthdayd_rabbit_day (id) VALUES (1); \
+        DELETE FROM nabz_census; INSERT INTO nabz_census (id) VALUES (1); \
         DELETE FROM nabautomationsd_config; \
         DELETE FROM nabradio_directory; DELETE FROM nabradio_directory_config;";
 

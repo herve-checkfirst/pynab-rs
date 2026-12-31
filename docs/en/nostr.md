@@ -17,7 +17,7 @@ nabz).
 | File | Role |
 |---|---|
 | `mod.rs` | `Hub`: the Nostr hub of the rabbit, one per process (made by `main.rs`); `Client`: what a service holds. |
-| `relay.rs` | One task per relay: WebSocket (tokio-tungstenite over our rustls), reconnection from 2 s to 5 min (± 20 %), a ping every 60 s, given up after 150 s of silence, messages of 80 KiB at most, a read buffer of 16 KiB. |
+| `relay.rs` | One task per relay: WebSocket (tokio-tungstenite over our rustls), reconnection from 2 s to 5 min (± 20 %), a ping every 60 s, given up after 150 s of silence, messages of 80 KiB at most, a read buffer of 16 KiB. And `publish_once` (`Hub::publish_once`, 1.20): one event on a connection of its own, opened then closed for it, which waits 10 s for its `OK` and never answers `AUTH`; the same handshake (`open`) as the links. |
 | `auth.rs` | Authentication to a relay that asks for it (NIP-42): an answer signed with the rabbit's key (given to the hub by `Hub::set_keys`), four challenges at most per connection; the subscriptions and replaceable events refused for want of it sent again once it is accepted. |
 | `gate.rs` | The check of every event received: replay, age, rate per author (30 a minute, every attempt counted, even badly signed), signature; budget of costly checks **shared** by every service, paid at once before an event is remembered; a rate of their own for gift wraps, which never take the half of the budget kept for the authors expected; bounded memory. |
 | `letters.rs` | The private messages of the people allowed: NIP-17 (wrap, seal, rumor) and NIP-04 (Damus); date, author and "already read" checked before any signature, ten-minute window, not from before the start, no replay, six a minute per person. And the rabbit's answers (`write`): NIP-17 (rumor 14, seal 13, wrap 1059 of a throwaway key dated at random in the two past days) or NIP-04. |
@@ -64,25 +64,25 @@ below).
 The commands themselves are apart from the channel, in `src/commands/` (parsing, help, running,
 conversations in memory), shared by Telegram and Nostr. `people` hands each opened letter to its
 `Desk` and encrypts the answer; it sends `/oreilles`, `/pense`, `/fairedanser` and `/partager`
-(1.16) to the Warren through a channel (`warren::Asks`, `main.rs`), which moves the ears as by
-hand or sends the gift to the family (kind 20934); `Asks` also keeps the time of the last gift to
-each member, to say to wait a minute rather than send it for nothing. The button "Share with the
-family" of the NFC tags page goes through the database (`nabwarrend_config.share_request`) and
-SIGUSR1, as "Leave the family" does; what the other rabbits share is kept in `nabwarrend_offer`
-for the page (`src/warren/share.rs`). Since 1.15, `people` also writes by itself: the alerts
-(`people::alerts`, raised by `services::supervise`, the climate and the search for a new
-version), sent like answers to the people who receive them, once each, kept one hour at most when
-no relay is connected. The remote help (`commands/remote.rs`) goes through a file of one word,
-read by a systemd unit of root (`nabz-aide-distance.path`): nabz gains no right. For `/journal`
-(1.19), root answers with a file that nabz reads back in a task of its own: `commands/journal.rs`
-formats it and masks the addresses, e-mails and tokens, and the text comes back to `people`
-through a channel (`commands::world::Later`), without holding the other messages. The hub
-itself did not change. The Warren no longer opens any private message. The weather of
-elsewhere (`/meteo Moscou dimanche`, `src/weather_query/`) is one for the rabbit, shared by
-Telegram and Nostr (`commands::world::Common`): the same places kept, the same limit of 10
-requests an hour to Météo-France. The texts said (a person's free text, weather said, MQTT) all
-go through a single `messages::Speaker`, a queue of four (see
-[Messages](messages.md#the-texts-said-on-demand)).
+(1.16) to the Warren through a channel (`warren::Asks`, `main.rs`), which moves the ears as by hand
+or sends the gift to the family (kind 20934); `Asks` also keeps the time of the last gift to each
+member, to say to wait a minute rather than send it for nothing. The button "Share with the family"
+of the NFC tags page goes through the database (`nabwarrend_config.share_request`) and SIGUSR1, as
+"Leave the family" does; what the other rabbits share is kept in `nabwarrend_offer` for the page
+(`src/warren/share.rs`). Since 1.15, `people` also writes by itself: the alerts (`people::alerts`,
+raised by `services::supervise`, the climate and the search for a new version), sent like answers to
+the people who receive them, once each, kept one hour at most when no relay is connected. The remote
+help (`commands/remote.rs`) goes through a file of one word, read by a systemd unit of root
+(`nabz-aide-distance.path`): nabz gains no right. For `/journal` (1.19), root answers with a file
+that nabz reads back in a task of its own: `commands/journal.rs` formats it and masks the addresses,
+e-mails and tokens, and the text comes back to the service that asked for it (`people`, or the
+Telegram bot) through a channel (`commands::world::Later`), without holding the other messages; one
+`/journal` at a time for both (`commands::world::JournalTurn`). The hub itself did not change. The
+Warren no longer opens any private message. The weather of elsewhere (`/meteo Moscou dimanche`,
+`src/weather_query/`) is one for the rabbit, shared by Telegram and Nostr
+(`commands::world::Common`): the same places kept, the same limit of 10 requests an hour to
+Météo-France. The texts said (a person's free text, weather said, MQTT) all go through a single
+`messages::Speaker`, a queue of four (see [Messages](messages.md#the-texts-said-on-demand)).
 
 For another service: a client name in `RANKS`, a narrow `Admit`, its own `Gate` (or a `Postbox`,
 `src/people/postbox.rs`, if it reads the messages of the people), the budget of the hub

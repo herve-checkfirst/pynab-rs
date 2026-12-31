@@ -53,7 +53,7 @@ available memory).
 | Telegram | Control the rabbit from Telegram: health status, messages, sleep, wake-up, tai chi, restart… | [Telegram](telegram.md) |
 | Voice commands | Hold the button, say a keyword, and the rabbit acts. | [Voice commands](commandes-vocales.md) |
 | Messages | The rabbit reads aloud the messages written for it on a message server. | [Messages](messages.md) |
-| Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday". | [Birthdays](anniversaires.md) |
+| Birthdays | On the day, the rabbit says a birthday wish and sings "Happy birthday"; it also celebrates International Rabbit Day. | [Birthdays](anniversaires.md) |
 | Radios | Internet radios, in a list, played from the Services page, Telegram, the voice or an NFC tag. | [Radios](radios.md) |
 | Audio books | Books of the public domain read by the volunteers of LibriVox, chosen on a page, started by an NFC tag, resumed where they were left. | [Audio books](livres-audio.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
@@ -62,6 +62,7 @@ available memory).
 | Welcome home | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome home](accueil.md) |
 | Bluetooth speaker | A paired phone plays its music through the rabbit; alerts and the alarm wait for the end, bedtime stops it. Off by default. | [Bluetooth speaker](enceinte-bluetooth.md) |
 | Wi-Fi | The rabbit finds its known networks again, or else opens an access point so that you can give it one. | [Wi-Fi](wifi.md) |
+| What the rabbit sends | What the rabbit sends by itself on the Internet: the count of the rabbits, asked once, nothing without your yes, and its other contacts. | [What the rabbit sends](envois.md) |
 | Upgrades | A section of the System page to install the latest published version, verified and reversible. | [Upgrades](mise-a-jour.md) |
 | Installation | Flash the nabz image on an SD card, install nabz on a new rabbit, or move a rabbit from pynab to nabz. | [Installation](installation.md) |
 | Startup | The LEDs at startup and shutdown, detection of the NFC or RFID reader. | [Startup](demarrage.md) |

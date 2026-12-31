@@ -6,7 +6,8 @@ Le service Telegram de nabz permet de piloter le lapin depuis l'application Tele
 téléphone ou un ordinateur, de chez soi ou d'ailleurs : connaître son état de santé, lui faire dire
 un message, tout de suite ou à l'heure choisie, lui faire dire la météo, l'endormir, le réveiller,
 lancer le tai chi ou une humeur, jouer une chorégraphie ou le dernier épisode d'un podcast, le
-redémarrer ou l'éteindre.
+redémarrer ou l'éteindre, et, si on le permet, l'aider de loin (sa mise à jour, relancer un
+service, ses dernières erreurs).
 
 Le lapin a son propre bot Telegram, que vous créez en quelques minutes. Il n'obéit qu'aux
 comptes Telegram que vous avez associés, un par un, depuis l'interface web.
@@ -100,6 +101,7 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/reveiller` | Réveiller | Se réveille. |
 | `/taichi` | Tai chi | Fait son tai chi (ou la chorégraphie choisie pour le tai chi, voir [Chorégraphies](choregraphies.md)). |
 | `/humeur` | Humeur | Joue une humeur au hasard (avec la chorégraphie choisie pour les humeurs, s'il y en a une). |
+| `/recaler` | | Remet les oreilles droites : chaque oreille fait un tour complet, puis revient à sa place de repos, comme le geste [Recaler les oreilles](interface-web.md#les-gestes) (1.20). |
 | `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain ; suivie d'une ville ou d'un jour, l'écrit pour ce jour (1.7). |
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
 | `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
@@ -107,6 +109,9 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/morceau` | Quel est ce morceau ? | Écoute 10 secondes, puis écrit le morceau qui passe (1.10.0, expérimental, voir plus bas). |
 | `/redemarrer` | Redémarrer | Redémarre, après confirmation ; il revient dans 2 à 3 minutes. |
 | `/eteindre` | Éteindre | S'éteint, après confirmation. |
+| `/mettreajour` | | Se met à jour, après confirmation, si l'[aide à distance](#laide-à-distance-120) est permise (1.20). |
+| `/relancer` | | Relance un de ses services, au choix, après confirmation, si l'aide à distance est permise (1.20). |
+| `/journal` | | Envoie ses dernières erreurs, si l'aide à distance est permise (1.20). |
 | `/aide` | | Affiche l'aide et les boutons. |
 
 Un texte qui n'est pas une commande, envoyé hors de l'écriture d'un message, affiche l'aide.
@@ -118,8 +123,8 @@ comme le tag NFC « dodo » : le lapin reste endormi (ou éveillé) jusqu'à ce 
 rejoigne son état. Sans cela, l'horloge défairait aussitôt l'ordre donné hors de l'horaire.
 `/dormir` arrête aussi la musique d'un téléphone ([enceinte Bluetooth](enceinte-bluetooth.md)).
 
-Pendant le sommeil, ce qui joue (`/taichi`, `/humeur`, `/meteo` seul, `/danse`, `/podcast`,
-`/radio`, `/morceau`, et leurs boutons) répond « Le lapin dort : réveille-le d'abord
+Pendant le sommeil, ce qui joue (`/taichi`, `/humeur`, `/recaler`, `/meteo` seul, `/danse`,
+`/podcast`, `/radio`, `/morceau`, et leurs boutons) répond « Le lapin dort : réveille-le d'abord
 (/reveiller). » et ne lance rien (1.15) ; `/meteo` suivi d'une ville ou d'un jour répond toujours
 par écrit.
 
@@ -276,6 +281,38 @@ ancienne question, le bot répond « Demande expirée, recommence la commande. �
 Attention : une fois éteint, le lapin ne se rallume qu'en le débranchant puis en le
 rebranchant. Le bot le rappelle avant de demander confirmation.
 
+### L'aide à distance (1.20)
+
+Pour un proche qui aide de loin, par exemple pour le lapin d'un parent, les trois mêmes commandes
+que par message privé Nostr, avec les mêmes règles (voir
+[L'aide à distance](garenne.md#laide-à-distance)) :
+
+- `/mettreajour` : lance la mise à jour du lapin, la même que le bouton de la page Système,
+  après confirmation : « Vraiment mettre à jour le lapin ? », boutons **Oui, mettre à jour** et
+  **Non** ;
+- `/relancer` : propose ses services, un par bouton (nabz, nabd-rs, nabweb, nabz-bt), puis
+  demande confirmation (« Vraiment relancer nabd-rs (lumières, oreilles, sons) ? », bouton
+  **Oui, relancer**) ; `/relancer 2` ou `/relancer nabd-rs` choisit tout de suite ;
+- `/journal` : répond « Je lis le journal du lapin… », puis envoie ses dernières erreurs dans un
+  second message, adresses et jetons masqués. Sans confirmation (il ne change rien) ; une
+  demande à la fois, une par minute au plus, Telegram et Nostr ensemble.
+
+**Désactivée par défaut.** Sur le lapin, quelqu'un sur place allume la ligne **Garenne** (page
+Services), puis, dans ses réglages, **Permettre l'aide à distance**. C'est le même interrupteur que
+pour Nostr : il vaut pour les deux. Allumer la ligne Garenne suffit, sans marier le lapin ni ajouter
+de personne. Tant que l'interrupteur est éteint, ou la ligne Garenne éteinte, les trois commandes
+répondent « L'aide à distance n'est pas activée sur ce lapin… », et disent quoi faire. Un « oui »
+tapé au lieu du bouton répond « Appuie sur le bouton « Oui » sous ma question (ou « Non »). », et la
+question attend toujours son bouton.
+
+Comme `/redemarrer`, elles sont permises à **tout compte associé**. La question vaut 2 minutes :
+passé ce délai, le bot répond « Demande expirée, recommence la commande. ». Chaque action est notée
+dans la ligne Garenne, avant d'être demandée, avec le nom du compte Telegram suivi de
+« (Telegram) », pour qu'il ne passe pas pour une personne de la Garenne (« Mise à jour lancée, par
+Léa (Telegram) ») ; un nom trop long y est coupé. Les dernières erreurs passent par les serveurs de
+Telegram, comme tout message du bot (une conversation avec un bot n'est pas chiffrée de bout en
+bout) : c'est pour cela que tout ce qui pourrait nommer la maison y est masqué.
+
 ### Faire dire un message
 
 1. Envoyez `/message` suivi du texte, par exemple `/message À table !`. Ou envoyez `/message`
@@ -417,11 +454,12 @@ système).
   Après cinq codes faux, une conversation n'a plus de réponse pour ce code.
 - **Conversations privées seulement.** Le bot ignore tout ce qui vient d'un groupe ou d'un
   canal : dans un groupe, n'importe quel membre pourrait piloter le lapin.
-- **Tous les comptes associés ont les mêmes droits**, redémarrage et extinction compris.
-  N'associez que des personnes de confiance, et retirez un compte dès qu'il n'en a plus
-  besoin (téléphone perdu, départ).
-- **Les actions lourdes sont confirmées** : redémarrer et éteindre demandent un « oui » dans les
-  2 minutes. Une commande n'est jamais exécutée deux fois, même après une coupure.
+- **Tous les comptes associés ont les mêmes droits**, redémarrage et extinction compris, et
+  l'[aide à distance](#laide-à-distance-120) quand elle est permise. N'associez que des personnes
+  de confiance, et retirez un compte dès qu'il n'en a plus besoin (téléphone perdu, départ).
+- **Les actions lourdes sont confirmées** : redémarrer, éteindre, mettre à jour et relancer un
+  service demandent d'appuyer sur le bouton **Oui** dans les 2 minutes. Une commande n'est jamais
+  exécutée deux fois, même après une coupure.
 - **Le jeton est un secret.** La ligne ne le réaffiche pas une fois enregistré. S'il a fuité,
   révoquez-le chez @BotFather, cliquez sur **Oublier ce bot**, puis donnez le nouveau jeton et
   réassociez les comptes.

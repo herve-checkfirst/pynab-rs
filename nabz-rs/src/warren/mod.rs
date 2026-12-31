@@ -140,7 +140,8 @@ pub enum Ask {
     Gift(protocol::Signal, Option<PublicKey>),
 }
 
-/// The asks of the people allowed (`crate::people`), for the warren: done
+/// The asks of the people allowed (`crate::people`), and since 1.20 the
+/// greeting of the Rabbit Day (`crate::birthdays`), for the warren: done
 /// while a session of the warren runs (its row on, the clock set). One for
 /// nabz, made by `main.rs`; cheap to clone.
 #[derive(Debug, Clone)]
@@ -1006,6 +1007,19 @@ impl Session {
         Ok(session)
     }
 
+    /// Does this rabbit celebrate the Rabbit Day too (its card), to play
+    /// the greeting of its family? Not when its setting cannot be read:
+    /// the greeting is only a bonus.
+    async fn celebrates_rabbit_day(&self) -> bool {
+        match crate::birthdays::rabbit_day::setting(&self.db).await {
+            Ok(setting) => setting.enabled,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "warren: rabbit day not read");
+                false
+            }
+        }
+    }
+
     async fn apply(&mut self, output: Output) -> Result<()> {
         for event in &output.publish {
             self.nostr.publish(event);
@@ -1047,6 +1061,9 @@ impl Session {
             }
         }
         for effect in effects {
+            if effect == Effect::RabbitDay && !self.celebrates_rabbit_day().await {
+                continue;
+            }
             for packet in rabbit::packets(&effect)? {
                 self.nabd.send(&packet).await?;
             }
@@ -1743,6 +1760,63 @@ mod tests {
         let withdrawn = heard_kind(&mut heard, 0).await?;
         assert_eq!(withdrawn.content, "{}");
         assert!(withdrawn.created_at > renamed.created_at);
+        Ok(())
+    }
+
+    /// The greeting of the Rabbit Day received with the Day turned off (its
+    /// card): nothing of it to nabd, the other effects still; turned on,
+    /// its beat.
+    #[tokio::test]
+    #[ignore = "PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn rabbit_day_greeting_off_postgres() -> Result<()> {
+        use tokio::io::AsyncBufReadExt;
+        let db = Arc::new(crate::testdb::scratch_database("nabz_warren_jour_lapin").await?);
+        let nabd_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = nabd_listener.local_addr()?.to_string();
+        let (connected, accepted) =
+            tokio::join!(Nabd::connect(&address, &[]), nabd_listener.accept());
+        let (nabd, _state, _reader) = connected?;
+        let mut sent = tokio::io::BufReader::new(accepted?.0).lines();
+        async fn next_packet(
+            sent: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::TcpStream>>,
+        ) -> Result<serde_json::Value> {
+            let line = tokio::time::timeout(Duration::from_secs(5), sent.next_line())
+                .await??
+                .context("nabd: closed")?;
+            Ok(serde_json::from_str(&line)?)
+        }
+        let current = settings(&db).await?;
+        let mut session = Session::open(
+            &db,
+            &Arc::new(nabd),
+            &Hub::new()?,
+            &Asks::new(),
+            Keys::generate(),
+            &current,
+        )
+        .await?;
+        let output = |effects| Output {
+            effects,
+            ..Output::default()
+        };
+        db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = false")
+            .await?;
+        session
+            .apply(output(vec![Effect::RabbitDay, Effect::Wink]))
+            .await?;
+        let packet = next_packet(&mut sent).await?;
+        assert_eq!(
+            packet["sequence"][0]["choreography"],
+            rabbit::wink().data_uri()?
+        );
+        db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = true")
+            .await?;
+        session.apply(output(vec![Effect::RabbitDay])).await?;
+        let packet = next_packet(&mut sent).await?;
+        assert_eq!(
+            packet["sequence"][0]["choreography"],
+            rabbit::carrot_beat().data_uri()?
+        );
         Ok(())
     }
 

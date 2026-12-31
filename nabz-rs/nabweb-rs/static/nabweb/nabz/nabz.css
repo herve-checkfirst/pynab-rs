@@ -251,6 +251,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--action); width
 .pictogram .pictogram-mark { stroke: var(--action); }
 .pictogram-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .alert .label { font-weight: 600; margin-bottom: 2px; }
+/* A box whose title is a heading (the question of the count of the rabbits): the size of its text. */
+.alert h2.label { font-size: inherit; }
 @media (forced-colors: active) {
   .pictogram, .pictogram .pictogram-mark { stroke: CanvasText; }
   .pictogram .pictogram-fill { fill: CanvasText; }

@@ -40,6 +40,10 @@ pub const ACTIONS: [&str; 11] = [
 /// ears find their position again, as when the rabbit starts.
 pub const EARS_HOME: &str = "ears_home";
 
+/// The packet that does what the action [`EARS_HOME`] does, asked by the
+/// bots (`/recaler`, PROTOCOL.md): its type, of the same name.
+pub const EARS_HOME_PACKET: &str = EARS_HOME;
+
 /// The gesture of this name, as `'static`.
 pub fn gesture(name: &str) -> Option<&'static str> {
     GESTURES.into_iter().find(|known| *known == name)

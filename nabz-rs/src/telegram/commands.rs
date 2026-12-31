@@ -7,6 +7,7 @@
 use jiff::Timestamp;
 
 use super::api::Buttons;
+use crate::commands::remote::Unit;
 use crate::commands::{Action, Channel, Choice, Choices, Command, Power, Recipient};
 use nabvoices::Tone;
 
@@ -94,9 +95,15 @@ impl Callback {
             "pod" => value.parse().ok().map(Callback::Podcast),
             "radio" => radio_id(value).map(Callback::Radio),
             "unsched" => value.parse().ok().map(Callback::Unschedule),
-            "confirm" => Command::from_name(value)
-                .and_then(Power::of)
-                .map(|power| Callback::Confirm(Some(power))),
+            "restart" => Unit::from_name(value).map(Callback::Restart),
+            "confirm" => match value.split_once(':') {
+                Some((command, unit)) if command == Command::Restart.name() => {
+                    Unit::from_name(unit).map(Power::Restart)
+                }
+                Some(_) => None,
+                None => Command::from_name(value).and_then(Power::of),
+            }
+            .map(|power| Callback::Confirm(Some(power))),
             _ => None,
         }
     }
@@ -111,21 +118,23 @@ impl Callback {
             Callback::Tone(None) => "tone:cancel".to_owned(),
             Callback::Tone(Some(tone)) => format!("tone:{}", tone.as_str()),
             Callback::Confirm(None) => "confirm:cancel".to_owned(),
-            // `/relancer` is of Nostr only: its « OUI » is never a button.
-            Callback::Confirm(Some(Power::Restart(_))) => String::new(),
+            // `/relancer` and its service: « confirm:relancer:nabd-rs ».
+            Callback::Confirm(Some(Power::Restart(unit))) => {
+                format!("confirm:{}:{}", Command::Restart.name(), unit.name())
+            }
             Callback::Confirm(Some(power)) => format!("confirm:{}", power.command().name()),
             Callback::Dance(name) => format!("chor:{name}"),
             Callback::Podcast(id) => format!("pod:{id}"),
             Callback::Radio(id) => format!("radio:{id}"),
             Callback::Unschedule(id) => format!("unsched:{id}"),
+            Callback::Restart(unit) => format!("restart:{}", unit.name()),
             // Commands of Nostr only (`Command::offered`): never a button.
             Callback::Think(_)
             | Callback::DanceFor(_)
             | Callback::GiveDance(..)
             | Callback::ShareKind(_)
             | Callback::Share(_)
-            | Callback::ShareTo(..)
-            | Callback::Restart(_) => String::new(),
+            | Callback::ShareTo(..) => String::new(),
         }
     }
 }
@@ -205,13 +214,22 @@ mod tests {
     #[test]
     fn menu_has_every_command_but_start() {
         let menu = menu();
-        // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau; the
-        // ears (/oreilles) are the warren's, not offered here.
-        assert_eq!(menu.len(), 16);
+        // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau;
+        // 1.20.0: the remote help, /recaler. The ears (/oreilles) are the
+        // warren's, not offered here.
+        assert_eq!(menu.len(), 20);
         assert!(
             menu.iter()
                 .all(|(name, _)| *name != "start" && *name != "oreilles")
         );
+        for name in ["mettreajour", "relancer", "journal", "recaler"] {
+            assert!(menu.iter().any(|(listed, _)| *listed == name), "{name}");
+        }
+        // Telegram refuses a command without its description (1 to 256
+        // characters).
+        for (name, description) in &menu {
+            assert!((1..=256).contains(&description.chars().count()), "{name}");
+        }
     }
 
     #[test]
@@ -248,6 +266,26 @@ mod tests {
         // Only power commands are confirmed; garbage is ignored.
         assert_eq!(Callback::parse("tone:joyeux"), None);
         assert_eq!(Callback::parse("confirm:taichi"), None);
+        // 1.20.0: the service of `/relancer`, from its list only.
+        assert_eq!(
+            Callback::parse("restart:nabd-rs"),
+            Some(Callback::Restart(Unit::NabdRs))
+        );
+        assert_eq!(
+            Callback::parse("confirm:relancer:nabz-bt"),
+            Some(Callback::Confirm(Some(Power::Restart(Unit::NabzBt))))
+        );
+        for refused in [
+            "restart:postgresql",
+            "restart:",
+            "confirm:relancer",
+            "confirm:relancer:",
+            "confirm:relancer:sshd",
+            "confirm:redemarrer:nabz",
+            "confirm:mettreajour:nabz",
+        ] {
+            assert_eq!(Callback::parse(refused), None, "{refused}");
+        }
         assert_eq!(Callback::parse("to:x"), None);
         assert_eq!(Callback::parse("nimporte"), None);
         // 1.10.1: the radios, by their id in the list.
@@ -277,12 +315,19 @@ mod tests {
             Callback::Tone(Some(Tone::Calme)),
             Callback::Confirm(None),
             Callback::Confirm(Some(Power::Reboot)),
+            Callback::Confirm(Some(Power::Upgrade)),
             Callback::Dance("fete".to_owned()),
             Callback::Podcast(3),
             Callback::Radio(2),
             Callback::Unschedule(12),
-        ] {
+        ]
+        .into_iter()
+        .chain(Unit::ALL.map(Callback::Restart))
+        .chain(Unit::ALL.map(|unit| Callback::Confirm(Some(Power::Restart(unit)))))
+        {
             assert_eq!(Callback::parse(&action.data()), Some(action.clone()));
+            // Telegram keeps 64 bytes of a button.
+            assert!(action.data().len() <= 64, "{action:?}");
         }
     }
 

@@ -54,7 +54,7 @@ mémoire totale moins mémoire disponible).
 | Telegram | Piloter le lapin depuis Telegram : état de santé, messages, coucher, réveil, tai chi, redémarrage… | [Telegram](telegram.md) |
 | Commandes vocales | On maintient le bouton, on dit un mot-clé, le lapin agit. | [Commandes vocales](commandes-vocales.md) |
 | Messages | Le lapin lit à voix haute les messages écrits pour lui sur un serveur de messages. | [Messages](messages.md) |
-| Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire ». | [Anniversaires](anniversaires.md) |
+| Anniversaires | Le jour venu, le lapin dit un vœu et chante « Joyeux anniversaire » ; il fête aussi la Journée internationale du lapin. | [Anniversaires](anniversaires.md) |
 | Radios | Des radios sur Internet, en liste, jouées depuis la page Services, Telegram, la voix ou un tag NFC. | [Radios](radios.md) |
 | Livres audio | Des livres du domaine public lus par les bénévoles de LibriVox, choisis sur une page, lancés par un tag NFC, repris là où ils ont été laissés. | [Livres audio](livres-audio.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
@@ -63,6 +63,7 @@ mémoire totale moins mémoire disponible).
 | Accueil au retour à la maison | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil au retour à la maison](accueil.md) |
 | Enceinte Bluetooth | Un téléphone appairé joue sa musique par le lapin ; les alertes et le réveil attendent la fin, l'heure du coucher l'arrête. Éteinte par défaut. | [Enceinte Bluetooth](enceinte-bluetooth.md) |
 | Wi-Fi | Le lapin retrouve ses réseaux connus, sinon ouvre un point d'accès pour qu'on lui en donne un. | [Wi-Fi](wifi.md) |
+| Ce que le lapin envoie | Ce que le lapin envoie de lui-même sur Internet : le compte des lapins, demandé une fois, rien sans votre oui, et ses autres contacts. | [Ce que le lapin envoie](envois.md) |
 | Mises à jour | Une section de la page Système pour installer la dernière version publiée, vérifiée et réversible. | [Mises à jour](mise-a-jour.md) |
 | Installation | Flasher l'image de nabz sur une carte SD, installer nabz sur un lapin neuf, ou passer un lapin de pynab à nabz. | [Installation](installation.md) |
 | Démarrage | Les LED au démarrage et à l'arrêt, la détection du lecteur NFC ou RFID. | [Démarrage](demarrage.md) |

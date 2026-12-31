@@ -2546,9 +2546,12 @@ mod tests {
         )
         .await?;
         let card = body_text(post(&[("action", "cancel")]).await?).await?;
-        let upgrade = card.find("Mise à jour lancée (Tom)");
-        let restart = card.find("Lumières, oreilles et sons relancés (Tom)");
-        assert!(card.contains("Dernières erreurs envoyées (Tom)"), "{card}");
+        let upgrade = card.find("Mise à jour lancée, par Tom");
+        let restart = card.find("Lumières, oreilles et sons relancés, par Tom");
+        assert!(
+            card.contains("Dernières erreurs envoyées, par Tom"),
+            "{card}"
+        );
         assert!(
             restart.is_some() && upgrade.is_some() && restart < upgrade,
             "{card}"

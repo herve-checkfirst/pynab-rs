@@ -3,7 +3,8 @@
 # Birthdays
 
 The Birthdays service, not in pynab, makes the rabbit sing on each person's birthday: it says
-a wish, then sings "Joyeux anniversaire" (Happy birthday) with its lights.
+a wish, then sings "Joyeux anniversaire" (Happy birthday) with its lights. It also celebrates the
+wedding of the rabbit and International Rabbit Day.
 
 [Back to contents](README.md)
 
@@ -46,6 +47,42 @@ The anniversaries have a name for years 1 (clover), 2 (alfalfa), 3 (carrot), 4 (
 15 (dew), 20 (old oak), 25 (silver carrot), 30 (flowering meadow), 40 (moonlight) and 50 (golden
 carrot); the other years, the number of years ("11 years of marriage"), and the wish starts with
 "Happy wedding anniversary!".
+
+## International Rabbit Day (1.20)
+
+Every year, on the fourth Saturday of September (25 September 2027, 23 September 2028,
+22 September 2029), the rabbit celebrates International Rabbit Day, at the same singing times as
+the birthdays:
+
+- it dances in the colours of the carrot (the nose and the center orange, the sides green), its
+  ears forward and back;
+- if it is enrolled on a [message server](messages.md), it says a phrase, a new one each year,
+  for instance "International Rabbit Day: ears in the wind, I wish you a lovely day!"; without a
+  server, it dances without a word;
+- all day long, from midnight to midnight, its three top lights glow softly orange and green, in
+  turn with the weather or a podcast episode. The bottom light keeps its colour (orange there
+  means a connection problem);
+- if it has a family in the [Warren](garenne.md), it greets it: each rabbit of the family dances
+  a moment in the colours of the carrot (see [In the family](garenne.md#in-the-family)).
+
+The celebration is on by default for every rabbit. The Birthdays row shows it in the list, at
+its date ("International Rabbit Day", "25 September", how long until it, the phrase), with the
+note "To set below, in “International Rabbit Day”.". Below, the **International Rabbit Day**
+part, with the date of the next one ("Next one: Saturday 25 September 2027."):
+
+- **Celebrate International Rabbit Day**: the switch saves itself; off, the rabbit does not
+  celebrate it, keeps no glow, and does not dance when its family greets it;
+- "Phrase": "Default" (the phrase of the year), or "Custom": a message said in its place, 200
+  characters at most, kept by **Save the phrase**. The rabbit says it as written: `{prénom}` is
+  not replaced in it. It is said by the rabbit only, never sent to the family;
+- **Try now** makes the rabbit dance at once, with its phrase if it is ready; on another day than
+  the Day, it greets nobody.
+
+The day is read in the time zone of the rabbit. If the rabbit sleeps at the singing time, it
+celebrates the Day when it wakes up, until the end of the day. The family is greeted the first
+time it celebrates the Day that day, once only even with several times; a rabbit of the family
+that sleeps then dances when it wakes up, until the end of its day. As for a birthday, the phrase
+is prepared in advance ("Phrase ready").
 
 ## Singing times
 

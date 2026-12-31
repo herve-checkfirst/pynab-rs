@@ -28,6 +28,7 @@
 - [Paquets `gestalt`, `test`, `config-update` et `shutdown`](#paquets-gestalt-test-config-update-et-shutdown)
 - [Paquets `mic_test`, `mic_apply` et `mic_restore`](#paquets-mic_test-mic_apply-et-mic_restore)
 - [Paquets `song_signature`](#paquets-song_signature)
+- [Paquets `ears_home`](#paquets-ears_home)
 - [Paquets `tone`](#paquets-tone)
 - [Paquets `sim`](#paquets-sim)
 - [Paquets `watch` et `visual`](#paquets-watch-et-visual)
@@ -427,22 +428,23 @@ Après un geste de l'accéléromètre, rien pendant 1 s. Les oreilles qui tourne
 pas de geste. Sans accéléromètre (une carte qui n'en a pas), aucun `gesture_event` ; la réponse à
 `gestalt` le dit (voir plus bas).
 
-Depuis nabz 1.12, nabd-rs fait aussi lui-même l'action choisie pour un geste dans la rubrique
-Gestes de la page Lapin (table `nabd_gesture`, lue au démarrage et à chaque `config-update` au
-slot `"gestures"`) : après le `gesture_event`, il envoie l'`asr_event` de la commande vocale du
-mot choisi (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`,
-`"taichi"`, `"dodo"`, `"dis_moi"` : `nabclient::gestures::ACTIONS`), le même, avec le même
-`"time"` que le geste, aux services qui demandent `"asr/<app>"`. L'action `"climate"` n'est pas
-une commande vocale : son `asr_event` a l'intent `"nabz/climate"` (`"asr/nabz"`), et nabz dit la
-température de la pièce (voir [Le capteur de la pièce](#le-capteur-de-la-pièce)). L'action
-`"ears_home"` (nabz 1.14) n'envoie rien aux services : nabd-rs recale lui-même les oreilles, la
-commande `#` du pilote tagtagtag-ears 1.1 (le tour du démarrage, qui retrouve la position), puis
-les remet à leur position de repos ; les paquets qui arrivent pendant ce temps attendent la fin,
-et rien n'est envoyé à un pilote plus ancien (`/sys/module/tagtagtag_ears/version` absent). Seulement
-quand le lapin est au repos, comme pour la voix : rien pendant qu'il joue, écoute une commande
-vocale ou qu'un service est interactif, et rien n'est mis en attente. Après une action, les gestes
-n'en font plus pendant 5 s (un geste refait parce que la réponse tarde ne la fait pas deux fois) ;
-leur `gesture_event` est envoyé quand même. Au départ, aucun geste n'a d'action.
+Depuis nabz 1.12, nabd-rs fait aussi lui-même l'action choisie pour un geste dans la rubrique Gestes
+de la page Lapin (table `nabd_gesture`, lue au démarrage et à chaque `config-update` au slot
+`"gestures"`) : après le `gesture_event`, il envoie l'`asr_event` de la commande vocale du mot
+choisi (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`, `"taichi"`,
+`"dodo"`, `"dis_moi"` : `nabclient::gestures::ACTIONS`), le même, avec le même `"time"` que le
+geste, aux services qui demandent `"asr/<app>"`. L'action `"climate"` n'est pas une commande
+vocale : son `asr_event` a l'intent `"nabz/climate"` (`"asr/nabz"`), et nabz dit la température de
+la pièce (voir [Le capteur de la pièce](#le-capteur-de-la-pièce)). L'action `"ears_home"` (nabz
+1.14) n'envoie rien aux services : nabd-rs recale lui-même les oreilles (comme pour le paquet
+[`ears_home`](#paquets-ears_home)), la commande `#` du pilote tagtagtag-ears 1.1 (le tour du
+démarrage, qui retrouve la position), puis les remet à leur position de repos ; les paquets qui
+arrivent pendant ce temps attendent la fin, et rien n'est envoyé à un pilote plus ancien
+(`/sys/module/tagtagtag_ears/version` absent). Seulement quand le lapin est au repos, comme pour la
+voix : rien pendant qu'il joue, écoute une commande vocale ou qu'un service est interactif, et rien
+n'est mis en attente. Après une action, les gestes n'en font plus pendant 5 s (un geste refait parce
+que la réponse tarde ne la fait pas deux fois) ; leur `gesture_event` est envoyé quand même. Au
+départ, aucun geste n'a d'action.
 
 ## Champ `time` des événements
 
@@ -750,6 +752,30 @@ kilooctets) ; `"samplems"` : la durée enregistrée, en millisecondes ; `"peaks"
 pics (0 pour un silence). `"StateError"` : le lapin n'est pas au repos, ou des paquets attendent
 (`"state"` vaut alors `"idle"`), comme pour `mic_test`. `"MicrophoneError"` : l'enregistrement a
 échoué (micro occupé, arecord absent).
+
+## Paquets `ears_home`
+
+Propre à nabd-rs (nabz 1.20) : le recalage des oreilles de l'action `"ears_home"` d'un geste (voir
+[Paquets `gesture_event`](#paquets-gesture_event)), demandé par un service ; c'est la commande
+`/recaler` des bots de nabz.
+
+Émetteurs: services (nabz)
+
+- `{"type":"ears_home","request_id":request_id}`
+
+Réponses, en 2 s au plus (le tour des oreilles n'est pas attendu) :
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"StateError","message":message,"state":state}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"EarsError","message":message}`
+
+`"ok"` : le recalage commence (ou il était déjà en cours), sûrement : nabd-rs a déjà pris le verrou
+du repos ; LED cyan, la commande `#` à chaque oreille, puis leur position de repos, comme pour le
+geste. `"StateError"` : le lapin n'est pas au repos (il dort, joue, écoute une commande vocale, un
+service est interactif, ou ce qu'il faisait ne finit pas dans les 2 s) ; rien n'est mis en attente.
+nabz dit de réessayer plus tard, ou, si `"state"` vaut `"playing"` (une radio, par exemple),
+d'arrêter d'abord ce qui joue d'un appui sur la tête. `"EarsError"` : le pilote des oreilles ne
+prend pas `#` (avant tagtagtag-ears 1.1) ; rien ne lui est envoyé.
 
 ## Paquets `tone`
 

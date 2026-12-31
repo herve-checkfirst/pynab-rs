@@ -50,12 +50,14 @@ pub async fn run(
     mut reload: watch::Receiver<()>,
 ) -> Result<()> {
     let http = reqwest::Client::builder().build()?;
+    // The answers written later (`/journal`).
+    let (rabbit, mut later) = RealRabbit::new(Arc::clone(&db), nabd, nabd_state, common)?;
     let mut bot = Bot::new(
         RealTelegram {
             api: Api::new(http.clone(), String::new()),
             db: Arc::clone(&db),
         },
-        RealRabbit::new(Arc::clone(&db), nabd, nabd_state, common)?,
+        rabbit,
     );
     let mut current_token = String::new();
     let voices = data_path(nabvoices::VOICES_DIR);
@@ -90,10 +92,12 @@ pub async fn run(
                 }
             }
         }
-        // A change on the card stops the long polling at once.
+        // A change on the card, or an answer written later, stops the
+        // long polling at once (the updates not confirmed come again).
         let updates = tokio::select! {
             updates = bot.telegram.api.get_updates(offset) => updates,
             changed = reload.changed() => { changed?; continue; }
+            Some(answer) = later.recv() => { bot.send_later(&answer).await; continue; }
         };
         match updates {
             Ok(updates) => {

@@ -2,24 +2,30 @@
 //! voice.py): the list, the singing times, and "Sing now!" (PUT). The
 //! wishes are said by the message server of the Messages row; nabz prepares
 //! their voices (the crate nabvoices), the card only shows whether they are
-//! ready.
+//! ready. Since 1.20, the International Rabbit Day: in the list, and its
+//! setting (table `nabbirthdayd_rabbit_day`, migration 0027): its switch,
+//! saved alone, its phrase, and « Try now » (the PUT of "Sing now!",
+//! `?feast=rabbit_day`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use askama::Template;
 use axum::Extension;
-use axum::extract::{Form, State};
+use axum::extract::{Form, Query, State};
 use axum::response::Response;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use nabpresence::warren::{anniversary_wish, named};
-use nabvoices::{MAX_TEXT, PLACEHOLDER, Tone, default_wish, wish_text};
-use nabweb_settings::calendar::next_anniversary;
+use nabvoices::{
+    MAX_TEXT, PLACEHOLDER, RabbitDay, Tone, default_wish, is_french, rabbit_day_name,
+    rabbit_day_phrase, rabbit_day_text, wish_text,
+};
+use nabweb_settings::calendar::{next_anniversary, next_rabbit_day};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_ok, refused_asleep};
+use crate::app::{App, AppError, html, json_error, json_ok, refused_asleep};
 use crate::auth::Session;
 use crate::dates;
 use crate::db;
@@ -154,13 +160,16 @@ fn next_names(rows: &[Row], today: Date) -> Vec<String> {
 }
 
 pub struct Birthday {
-    /// A wedding (the Warren or Mastodon), shown, never edited here: where
-    /// it changes. None: a birthday of the table.
-    wedding: Option<&'static str>,
+    /// A feast shown, never edited in the list (a wedding of the Warren or
+    /// of Mastodon, the Rabbit Day): where it changes. None: a birthday of
+    /// the table.
+    elsewhere: Option<&'static str>,
     id: i64,
     name: String,
     wish_text: String,
     voice: &'static str,
+    /// « Wish ready », or « Phrase ready » (the Rabbit Day).
+    ready: &'static str,
     days: i32,
     /// `j F`.
     date: String,
@@ -189,6 +198,24 @@ struct Settings {
     times_help: Html,
     presets: Vec<(&'static str, &'static str)>,
     next_song: Option<Html>,
+    rabbit_day: RabbitDay,
+    /// The phrase of the year of the next Rabbit Day.
+    default_phrase: Html,
+    /// « Next one: Saturday 25 September 2027. »
+    next_rabbit_day: Option<Html>,
+    /// An example of a phrase of the card, and what becomes of it.
+    phrase_placeholder: &'static str,
+    phrase_help: Html,
+}
+
+/// The setting of the International Rabbit Day (1.20), as nabz reads it
+/// (`nabvoices::SQL_RABBIT_DAY`); its row exists ([`ensure`]).
+async fn rabbit_day(db: &Client) -> Result<RabbitDay, AppError> {
+    let row = db.query_one(nabvoices::SQL_RABBIT_DAY, &[]).await?;
+    Ok(RabbitDay {
+        enabled: row.try_get(0)?,
+        phrase: row.try_get(1)?,
+    })
 }
 
 /// The wedding of this rabbit, celebrated as a birthday (nabz sings it),
@@ -219,6 +246,7 @@ async fn wedding(db: &Client, zone: &jiff::tz::TimeZone) -> Result<Option<Weddin
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
     db::singleton(db, "nabbirthdayd_config").await?;
+    db::singleton(db, "nabbirthdayd_rabbit_day").await?;
     Ok(())
 }
 
@@ -271,9 +299,10 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             });
         let date_time = date.at(0, 0, 0, 0);
         items.push(Birthday {
-            wedding: None,
+            elsewhere: None,
             id: row.id,
             voice: voice_status(ready, enrolled),
+            ready: lang.t("Wish ready"),
             date: dates::format(lang, date_time, "j F"),
             fill: json!({
                 "id": row.id,
@@ -305,7 +334,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                 anniversary_wish(years, &wedding.me, &wedding.spouse, french).unwrap_or_default();
             let ready = nabvoices::path(&app.voices_dir(), &text, Tone::Normal).exists();
             items.push(Birthday {
-                wedding: Some(lang.t(if wedding.on_mastodon {
+                elsewhere: Some(lang.t(if wedding.on_mastodon {
                     "Wedding made on Mastodon."
                 } else {
                     "Date to change in the Warren row."
@@ -317,6 +346,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                 ),
                 wish_text: text,
                 voice: voice_status(ready, enrolled),
+                ready: lang.t("Wish ready"),
                 days,
                 date: dates::format(lang, wedding.day.at(0, 0, 0, 0), "j F"),
                 fill: String::new(),
@@ -324,6 +354,28 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                 when: when(days),
             });
         }
+    }
+    // The Rabbit Day (1.20), if celebrated: its phrase as nabz says it.
+    let setting = rabbit_day(&db).await?;
+    let french = is_french(&card.locale);
+    let next_day = next_rabbit_day(today);
+    if let (true, Some(next)) = (setting.enabled, next_day) {
+        let days = today.until(next).map_or(0, |span| span.get_days());
+        let text = rabbit_day_text(&setting.phrase, next.year(), french);
+        let ready = nabvoices::path(&app.voices_dir(), &text, Tone::Normal).exists();
+        items.push(Birthday {
+            elsewhere: Some(lang.t("To set below, in “International Rabbit Day”.")),
+            id: 0,
+            name: lang.t("International Rabbit Day").to_owned(),
+            wish_text: text,
+            voice: voice_status(ready, enrolled),
+            ready: lang.t("Phrase ready"),
+            days,
+            date: dates::format(lang, next.at(0, 0, 0, 0), "j F"),
+            fill: String::new(),
+            age: None,
+            when: when(days),
+        });
     }
     items.sort_by_key(|item| (item.days, item.name.to_lowercase()));
     let next_song = next_performance.map(|instant| {
@@ -363,6 +415,23 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             .map(|(times, label)| (*times, lang.t(label)))
             .collect(),
         next_song,
+        default_phrase: lang.blocktrans(
+            "Default: <em>%(wish)s</em>",
+            [(
+                "wish",
+                rabbit_day_phrase(next_day.map_or(today.year(), |next| next.year()), french),
+            )],
+        ),
+        next_rabbit_day: next_day.map(|next| {
+            let date = dates::format(lang, next.at(0, 0, 0, 0), "l j F Y");
+            lang.blocktrans("Next one: %(date)s.", [("date", date.as_str())])
+        }),
+        phrase_placeholder: lang.t("Happy day to all rabbits!"),
+        phrase_help: lang.blocktrans(
+            "The rabbit says this text as written, %(max)s characters at most.",
+            [("max", WISH_MAX_LENGTH.to_string().as_str())],
+        ),
+        rabbit_day: setting,
         lang,
         csrf_token: card.csrf_token,
     };
@@ -381,6 +450,52 @@ struct Refusal(String);
 
 fn refuse<T>(lang: Lang, msgid: &str, values: &[(&str, &str)]) -> Result<T, Refusal> {
     Err(Refusal(interpolate(lang.t(msgid), values)))
+}
+
+/// The custom text of the field `field` (its choice `<field>_kind`
+/// custom: 1 to [`WISH_MAX_LENGTH`] characters, trimmed, else refused with
+/// `msgid`), or "" for the default one.
+fn custom<'a>(
+    lang: Lang,
+    form: &'a HashMap<String, String>,
+    field: &str,
+    msgid: &str,
+) -> Result<&'a str, Refusal> {
+    let value = |name: &str| form.get(name).map_or("", String::as_str);
+    if value(&format!("{field}_kind")) != "custom" {
+        return Ok("");
+    }
+    let text = value(field).trim();
+    if !(1..=WISH_MAX_LENGTH).contains(&text.chars().count()) {
+        let max = WISH_MAX_LENGTH.to_string();
+        return refuse(lang, msgid, &[("max", &max)]);
+    }
+    Ok(text)
+}
+
+/// The phrase of the Rabbit Day: that of the year, or a message of the
+/// card. Its switch is saved alone (`rabbit_day_enabled`): never refused
+/// for a phrase being written.
+async fn save_rabbit_day(
+    db: &Client,
+    lang: Lang,
+    form: &HashMap<String, String>,
+) -> Result<Result<(), Refusal>, AppError> {
+    let phrase = match custom(
+        lang,
+        form,
+        "phrase",
+        "Enter a phrase (%(max)s characters at most).",
+    ) {
+        Ok(phrase) => phrase,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    db.execute(
+        "UPDATE nabbirthdayd_rabbit_day SET phrase = $1 WHERE id = 1",
+        &[&phrase],
+    )
+    .await?;
+    Ok(Ok(()))
 }
 
 async fn save_birthday(
@@ -410,18 +525,15 @@ async fn save_birthday(
     if !unknown_year && date > rabbit_today(app) {
         return Ok(refuse(lang, "The date of birth is in the future.", &[]));
     }
-    let mut wish = "";
-    if field("wish_kind") == "custom" {
-        wish = field("wish").trim();
-        if !(1..=WISH_MAX_LENGTH).contains(&wish.chars().count()) {
-            let max = WISH_MAX_LENGTH.to_string();
-            return Ok(refuse(
-                lang,
-                "Enter a wish (%(max)s characters at most).",
-                &[("max", &max)],
-            ));
-        }
-    }
+    let wish = match custom(
+        lang,
+        form,
+        "wish",
+        "Enter a wish (%(max)s characters at most).",
+    ) {
+        Ok(wish) => wish,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
     if wish_text(name, wish, default_wish(&app.locale().await?))
         .chars()
         .count()
@@ -472,6 +584,17 @@ pub async fn save(
     let lang = Lang::of_locale(&app.locale().await?);
     let done = match form.get("action").map(String::as_str) {
         Some("save") => save_birthday(&app, &db, lang, &form).await?,
+        Some("rabbit_day") => save_rabbit_day(&db, lang, &form).await?,
+        Some("rabbit_day_enabled") => {
+            // The switch (data-bool): "true" or "false".
+            let enabled = form.get("enabled").is_some_and(|value| value == "true");
+            db.execute(
+                "UPDATE nabbirthdayd_rabbit_day SET enabled = $1 WHERE id = 1",
+                &[&enabled],
+            )
+            .await?;
+            Ok(())
+        }
         Some("delete") => match form.get("id").and_then(|id| id.trim().parse::<i64>().ok()) {
             Some(id) => {
                 db.execute(
@@ -511,16 +634,45 @@ pub async fn save(
     render(&app, &session, error).await
 }
 
-/// PUT, "Sing now!": due at once, with the names of the next birthday.
-pub async fn sing_now(State(app): State<Arc<App>>) -> Result<Response, AppError> {
+/// The query of the PUT: « Sing now! » without one, « Try now » with
+/// `?feast=rabbit_day`; any other feast refused.
+#[derive(Debug, serde::Deserialize)]
+pub struct SingNow {
+    feast: Option<SungFeast>,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SungFeast {
+    RabbitDay,
+}
+
+/// PUT, "Sing now!": due at once, with the names of the next birthday;
+/// « Try now » (`?feast=rabbit_day`), with the Rabbit Day, if celebrated
+/// (the family is greeted on its day only: nabz).
+pub async fn sing_now(
+    State(app): State<Arc<App>>,
+    Query(query): Query<SingNow>,
+) -> Result<Response, AppError> {
     if let Some(refused) = refused_asleep(&app).await {
         return Ok(refused);
     }
     let db = app.db.client().await?;
     ensure(&db).await?;
-    let mut names = next_names(&birthdays(&db).await?, rabbit_today(&app));
+    let locale = app.locale().await?;
+    let lang = Lang::of_locale(&locale);
+    let mut names = if query.feast == Some(SungFeast::RabbitDay) {
+        if !rabbit_day(&db).await?.enabled {
+            return Ok(json_error(
+                axum::http::StatusCode::CONFLICT,
+                lang.t("International Rabbit Day is off: turn it on first."),
+            ));
+        }
+        vec![rabbit_day_name(is_french(&locale)).to_owned()]
+    } else {
+        next_names(&birthdays(&db).await?, rabbit_today(&app))
+    };
     if names.is_empty() {
-        let lang = Lang::of_locale(&app.locale().await?);
         names.push(lang.t("test").to_owned());
     }
     db.execute(
@@ -699,6 +851,108 @@ mod tests {
                 .await?
                 .len(),
             0
+        );
+        Ok(())
+    }
+
+    /// The International Rabbit Day (1.20): on by default, in the list
+    /// (no Edit, no Delete) and in its form, its switch saved alone; turned
+    /// off, gone from the list, without « Try now », the phrase kept; a
+    /// phrase empty or too long refused; « Try now » names the Day for
+    /// nabz, refused once it is off (said why), and any other feast.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn rabbit_day_card() -> anyhow::Result<()> {
+        let test = &TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        crate::db::set_locale(&db, "fr_FR").await?;
+        let card = body_text(test.get("/nabbirthdayd/settings").await?).await?;
+        let listed = "À régler plus bas, dans « Journée internationale du lapin ».";
+        assert!(card.contains(listed), "{card}");
+        assert!(card.contains("data-autosave checked>"), "{card}");
+        assert!(
+            card.contains("<p class=\"note\">À venir : samedi "),
+            "{card}"
+        );
+        assert!(card.contains("Bonne fête à tous les lapins !"), "{card}");
+        assert!(card.contains("Essayer maintenant"), "{card}");
+        assert!(!card.contains("data-fill="), "{card}");
+        assert!(
+            card.contains("<span class=\"tag ok\">"),
+            "on: it will do something"
+        );
+        let save = |fields: &'static [(&'static str, &'static str)]| async move {
+            body_text(test.post_form("/nabbirthdayd/settings", fields).await?).await
+        };
+        let long = "a".repeat(WISH_MAX_LENGTH + 1);
+        for phrase in ["  ", long.as_str()] {
+            let fields = [
+                ("action", "rabbit_day"),
+                ("phrase_kind", "custom"),
+                ("phrase", phrase),
+            ];
+            let card = body_text(test.post_form("/nabbirthdayd/settings", &fields).await?).await?;
+            assert!(
+                card.contains("Saisissez une phrase (200 caractères au plus)."),
+                "{card}"
+            );
+        }
+        let card = save(&[
+            ("action", "rabbit_day"),
+            ("phrase_kind", "custom"),
+            ("phrase", " Bonne fête {prénom} ! "),
+        ])
+        .await?;
+        assert!(card.contains("<em>Bonne fête {prénom} !</em>"), "{card}");
+        let row = db
+            .query_one("SELECT enabled, phrase FROM nabbirthdayd_rabbit_day", &[])
+            .await?;
+        assert_eq!(
+            (row.try_get::<_, bool>(0)?, row.try_get::<_, String>(1)?),
+            (true, "Bonne fête {prénom} !".to_owned())
+        );
+        let put = |url: &'static str| async move {
+            let request = test.request("PUT", url)?.body(axum::body::Body::empty())?;
+            test.send(request).await
+        };
+        let try_now = || put("/nabbirthdayd/settings?feast=rabbit_day");
+        assert_eq!(try_now().await?.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            put("/nabbirthdayd/settings?feast=noel").await?.status(),
+            axum::http::StatusCode::BAD_REQUEST
+        );
+        let names = db
+            .query_one("SELECT next_names FROM nabbirthdayd_config", &[])
+            .await?
+            .try_get::<_, Value>(0)?;
+        assert_eq!(names, json!(["Journée internationale du lapin"]));
+        // Off by its switch: the phrase kept.
+        let card = save(&[("action", "rabbit_day_enabled"), ("enabled", "false")]).await?;
+        assert!(!card.contains(listed), "{card}");
+        assert!(!card.contains("Essayer maintenant"), "{card}");
+        assert!(card.contains("Aucun anniversaire"), "{card}");
+        let refused = try_now().await?;
+        assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
+        assert_eq!(
+            body_json(refused).await?["message"],
+            "La Journée internationale du lapin est éteinte : allumez-la d'abord."
+        );
+        let row = db
+            .query_one("SELECT enabled, phrase FROM nabbirthdayd_rabbit_day", &[])
+            .await?;
+        assert_eq!(
+            (row.try_get::<_, bool>(0)?, row.try_get::<_, String>(1)?),
+            (false, "Bonne fête {prénom} !".to_owned())
+        );
+        // The phrase of the year again; on again.
+        save(&[("action", "rabbit_day"), ("phrase_kind", "default")]).await?;
+        save(&[("action", "rabbit_day_enabled"), ("enabled", "true")]).await?;
+        let row = db
+            .query_one("SELECT enabled, phrase FROM nabbirthdayd_rabbit_day", &[])
+            .await?;
+        assert_eq!(
+            (row.try_get::<_, bool>(0)?, row.try_get::<_, String>(1)?),
+            (true, String::new())
         );
         Ok(())
     }

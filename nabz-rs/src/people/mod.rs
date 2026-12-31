@@ -58,9 +58,6 @@ const TICK: Duration = Duration::from_secs(5);
 /// A stored event refused for want of budget, or lost: the relays are
 /// asked again for them after this long.
 const ASK_AGAIN: Duration = Duration::from_secs(30);
-/// The answers written later (`/journal`, one at a time) that wait for the
-/// service.
-const LATER_WAITING: usize = 4;
 /// The most tags of an event read (a list of relays has one a relay).
 const MAX_TAGS: usize = 32;
 /// A stranger is named in the log at most once in this long (her other
@@ -230,7 +227,14 @@ struct Session {
 }
 
 impl Session {
-    fn open(mut world: RealRabbit, hub: &Hub, keys: Keys, settings: Settings) -> Session {
+    /// `later`: the answers written later to the people, given with the
+    /// world ([`RealRabbit::new`]).
+    fn open(
+        (mut world, later): (RealRabbit, mpsc::Receiver<Later>),
+        hub: &Hub,
+        keys: Keys,
+        settings: Settings,
+    ) -> Session {
         let started = now();
         let mut postbox = Postbox::new(keys, started, hub.budget());
         postbox.set_people(settings.people.clone(), started);
@@ -238,8 +242,6 @@ impl Session {
         nostr.subscribe(postbox.subscriptions());
         nostr.set_relays(postbox.relays(&settings.relays));
         world.says_texts = settings.speak_messages;
-        let (later, answers) = mpsc::channel(LATER_WAITING);
-        world.later = Some(later);
         Session {
             postbox,
             world,
@@ -248,7 +250,7 @@ impl Session {
             ask_again_at: None,
             strangers: StrangerLog::default(),
             pending: Pending::default(),
-            later: answers,
+            later,
         }
     }
 

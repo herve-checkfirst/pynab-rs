@@ -6,7 +6,7 @@
 //! On Nostr, a person answers a list by its number, a confirmation by
 //! « OUI » (or « NON »), and a text that is no command is said aloud; on
 //! Telegram, the buttons do it all and a text that is no command shows the
-//! help, as in 1.6.
+//! help, as in 1.6 (a « oui » typed to a question: where its button is).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
@@ -35,6 +35,10 @@ pub const VOICE_PER_HOUR: usize = 5;
 const VOICE_WINDOW: SignedDuration = SignedDuration::from_hours(1);
 /// Too many texts said for this person.
 const TOO_MUCH_VOICE: &str = "Trop de messages vocaux pour l'instant, réessaie plus tard.";
+
+/// Telegram: a « oui » (or « non ») typed to a question asked with its
+/// buttons.
+pub const PRESS_YES: &str = "Appuie sur le bouton « Oui » sous ma question (ou « Non »).";
 
 /// `/journal` asked of root: its answer comes in another message.
 pub const JOURNAL_ASKED: &str =
@@ -253,6 +257,14 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 Some(Conversation::Writing) => {
                     Some(self.choose_recipient(world, person, text).await)
                 }
+                // A « oui » typed to a question that waits for its button:
+                // the question still waits.
+                Some(confirming @ Conversation::Confirming { .. })
+                    if self.channel == Channel::Telegram && yes_or_no(text).is_some() =>
+                {
+                    self.conversations.insert(person.clone(), confirming);
+                    Some(Reply::text(PRESS_YES))
+                }
                 _ => match self.channel {
                     Channel::Telegram => Some(self.help(world, admin).await),
                     Channel::Nostr => self.say_aloud(world, person, text).await,
@@ -349,6 +361,8 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Action::ShareTo(shared, to) => {
                 gift(world, &Gift::Share(shared.clone()), to.as_deref()).await
             }
+            // A list of services shown before the switch went off.
+            Action::Restart(_) if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
             Action::Restart(unit) => self.ask_power(world, person, Power::Restart(*unit)),
         })
     }
@@ -405,6 +419,10 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 world.send_nabd(packet).await;
                 Reply::text("Une humeur au hasard ! 🎲")
             }
+            Command::EarsHome => match world.home_ears().await {
+                Ok(()) => Reply::text(EARS_HOMING),
+                Err(why) => Reply::text(why),
+            },
             Command::Weather => self.weather(world, person, argument).await,
             Command::Dance => {
                 let saved = world.choreographies().saved().await;
@@ -1077,6 +1095,9 @@ async fn gift<W: World>(world: &mut W, gift: &Gift, to: Option<&str>) -> Reply {
         Err(why) => why,
     })
 }
+
+/// `/recaler`: the search of the ears started.
+pub const EARS_HOMING: &str = "Je refais un tour de chaque oreille, puis je les remets droites. 🐰";
 
 /// Too many texts wait to be said (the queue of the voice is full).
 const BUSY: &str = "Le lapin en dit déjà d'autres : réessaie dans un moment.";

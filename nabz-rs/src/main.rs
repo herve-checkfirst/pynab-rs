@@ -17,6 +17,7 @@
 mod actions;
 mod automations;
 mod birthdays;
+mod census;
 mod choreographies;
 mod climate;
 mod commands;
@@ -135,7 +136,8 @@ struct Shared {
     scheduled_reload: watch::Receiver<()>,
     /// The Nostr hub: shared by every service that speaks Nostr (the warren,
     /// the people, the doorbell of the messages), no connection until one
-    /// asks for relays.
+    /// asks for relays; the count of the rabbits sends on connections of
+    /// its own (`Hub::publish_once`).
     nostr: nostr_hub::Hub,
     /// What the commands share (Telegram, Nostr): the texts to say (also
     /// MQTT's), the questions to Météo-France, the asks of the warren.
@@ -178,6 +180,8 @@ impl Shared {
                 scheduled_changed: Arc::clone(scheduled_reload),
                 songs,
                 bedtime: Arc::clone(&bedtime),
+                journal: commands::world::JournalTurn::default(),
+                ears_home: commands::world::EarsTurn::default(),
             },
             texts,
             songs_asked,
@@ -263,7 +267,10 @@ fn start_services(
         Box::pin(messages::run(s.db, s.nabd, s.nostr, s.reload))
     });
     start("birthdays", "Anniversaires", |s| {
-        Box::pin(birthdays::run(s.db, s.nabd, s.reload))
+        Box::pin(birthdays::run(s.db, s.nabd, s.reload, s.commands.asks))
+    });
+    start("rabbit day glow", "Anniversaires", |s| {
+        Box::pin(birthdays::rabbit_day::glow(s.db, s.nabd, s.reload))
     });
     start("voices prepared", "Messages", |s| {
         Box::pin(messages::prepare::run(s.db, s.scheduled_reload))
@@ -350,6 +357,9 @@ fn start_services(
     });
     start("weather", "Météo", |s| {
         Box::pin(async move { info::run(Weather::new()?, s.db, s.nabd, s.reload).await })
+    });
+    start("census", "Système", |s| {
+        Box::pin(census::run(s.db, s.nostr, s.reload))
     });
     services
 }
@@ -478,7 +488,8 @@ mod tests {
 
     /// The alert of a service that keeps failing names its row as the
     /// interface does: each service of nabz has the French title of a row
-    /// of the Services page (or of the Room row, of the NFC tags page), from
+    /// of the Services page (or of the Room row, of the NFC tags page, of the
+    /// System page: the count of the rabbits), from
     /// the catalogs of nabweb-rs, never its name in the journal.
     #[test]
     fn rows_of_the_services_page() -> Result<()> {
@@ -495,7 +506,8 @@ mod tests {
         let rows: Vec<&String> = french
             .iter()
             .filter(|(id, _)| {
-                page.contains(&format!("\"{id}\",")) || ["Room", "NFC tags"].contains(&id.as_str())
+                page.contains(&format!("\"{id}\","))
+                    || ["Room", "NFC tags", "System"].contains(&id.as_str())
             })
             .map(|(_, row)| row)
             .collect();
@@ -511,7 +523,7 @@ mod tests {
                 Some((name, row))
             })
             .collect();
-        assert_eq!(started.len(), 28);
+        assert_eq!(started.len(), 30);
         for (name, row) in started {
             assert!(rows.iter().any(|known| *known == row), "{name}: {row}");
         }
@@ -552,7 +564,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 28);
+        assert_eq!(services.len(), 30);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs.text();

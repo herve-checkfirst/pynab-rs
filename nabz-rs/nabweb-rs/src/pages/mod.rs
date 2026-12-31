@@ -6,6 +6,7 @@ pub mod automations;
 pub mod backup;
 pub mod birthdays;
 pub mod books;
+pub mod census;
 pub mod choreographies;
 pub mod climate;
 pub mod clock;

@@ -17,7 +17,7 @@ nabz).
 | Fichier | Rôle |
 |---|---|
 | `mod.rs` | `Hub` : le socle Nostr du lapin, un par processus (créé par `main.rs`) ; `Client` : ce que tient un service. |
-| `relay.rs` | Une tâche par relais : WebSocket (tokio-tungstenite sur notre rustls), reconnexion de 2 s à 5 min (± 20 %), ping toutes les 60 s, abandon après 150 s de silence, messages de 80 Kio au plus, tampon de lecture de 16 Kio. |
+| `relay.rs` | Une tâche par relais : WebSocket (tokio-tungstenite sur notre rustls), reconnexion de 2 s à 5 min (± 20 %), ping toutes les 60 s, abandon après 150 s de silence, messages de 80 Kio au plus, tampon de lecture de 16 Kio. Et `publish_once` (`Hub::publish_once`, 1.20) : un événement sur une connexion à part, ouverte puis fermée pour lui, qui attend son `OK` 10 s et ne répond jamais à `AUTH` ; la même poignée de main (`open`) que les liens. |
 | `auth.rs` | L'authentification auprès d'un relais qui la demande (NIP-42) : réponse signée par la clé du lapin (donnée au socle par `Hub::set_keys`), quatre défis au plus par connexion ; abonnements et événements remplaçables refusés faute d'elle renvoyés une fois acceptée. |
 | `gate.rs` | Le contrôle de tout événement reçu : rejeu, âge, débit par auteur (30 par minute, chaque tentative comptée, même mal signée), signature ; budget de vérifications coûteuses **commun** à tous les services, payé d'un coup avant qu'un événement soit mémorisé ; plafond à part pour les gift wraps, qui ne prennent jamais la moitié du budget gardée aux auteurs attendus ; mémoire bornée. |
 | `letters.rs` | Les messages privés des personnes autorisées : NIP-17 (enveloppe, sceau, rumeur) et NIP-04 (Damus) ; date, auteur et « déjà lu » vérifiés avant toute signature, fenêtre de dix minutes, pas d'avant le démarrage, anti-rejeu, six par minute et par personne. Et les réponses du lapin (`write`) : NIP-17 (rumeur 14, sceau 13, enveloppe 1059 d'une clé jetable datée au hasard dans les deux jours passés) ou NIP-04. |
@@ -64,27 +64,28 @@ sur un serveur de messages qui a une sonnette, Garenne active ou non (voir plus 
 
 Les commandes elles-mêmes sont à part du canal, dans `src/commands/` (analyse, aide, exécution,
 conversations en mémoire), communes à Telegram et à Nostr. `people` passe chaque lettre ouverte à
-son `Desk` et chiffre la réponse ; il envoie `/oreilles`, `/pense`, `/fairedanser` et
-`/partager` (1.16) à la Garenne par un canal (`warren::Asks`, `main.rs`), qui bouge les oreilles
-comme à la main ou envoie le cadeau à la famille (kind 20934) ; `Asks` retient aussi l'heure du
-dernier cadeau à chaque membre, pour dire d'attendre une minute plutôt que de l'envoyer pour
-rien. Le bouton « Partager avec la famille » de la page Tags NFC passe par la base
+son `Desk` et chiffre la réponse ; il envoie `/oreilles`, `/pense`, `/fairedanser` et `/partager`
+(1.16) à la Garenne par un canal (`warren::Asks`, `main.rs`), qui bouge les oreilles comme à la main
+ou envoie le cadeau à la famille (kind 20934) ; `Asks` retient aussi l'heure du dernier cadeau à
+chaque membre, pour dire d'attendre une minute plutôt que de l'envoyer pour rien. Le bouton
+« Partager avec la famille » de la page Tags NFC passe par la base
 (`nabwarrend_config.share_request`) et SIGUSR1, comme « Quitter la famille » ; ce que les autres
-lapins partagent est gardé dans `nabwarrend_offer` pour la page (`src/warren/share.rs`). Depuis
-la 1.15, `people` écrit aussi de lui-même les alertes (`people::alerts`, levées par
+lapins partagent est gardé dans `nabwarrend_offer` pour la page (`src/warren/share.rs`). Depuis la
+1.15, `people` écrit aussi de lui-même les alertes (`people::alerts`, levées par
 `services::supervise`, le climat et la recherche d'une nouvelle version), envoyées comme des
-réponses aux personnes qui les reçoivent, une fois chacune, gardées une heure au plus quand
-aucun relais n'est connecté. L'aide à distance (`commands/remote.rs`) passe par un fichier d'un
-mot, lu par une unité systemd de root (`nabz-aide-distance.path`) : nabz ne gagne aucun droit.
-Pour `/journal` (1.19), root répond par un fichier que nabz relit dans une tâche à part :
-`commands/journal.rs` le met en forme et masque les adresses, e-mails et jetons, et le texte
-revient à `people` par un canal (`commands::world::Later`), sans retenir les autres messages.
-Le socle lui-même n'a pas changé. La Garenne n'ouvre plus aucun message privé. La météo
-d'ailleurs (`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le lapin, partagée par
-Telegram et Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même limite de 10
-demandes par heure à Météo-France. Les textes dits (texte libre d'une personne, météo dite,
-MQTT) passent tous par un seul `messages::Speaker`, une file de quatre (voir
-[Les messages](messages.md#les-textes-dits-sur-demande)).
+réponses aux personnes qui les reçoivent, une fois chacune, gardées une heure au plus quand aucun
+relais n'est connecté. L'aide à distance (`commands/remote.rs`) passe par un fichier d'un mot, lu
+par une unité systemd de root (`nabz-aide-distance.path`) : nabz ne gagne aucun droit. Pour
+`/journal` (1.19), root répond par un fichier que nabz relit dans une tâche à part :
+`commands/journal.rs` le met en forme et masque les adresses, e-mails et jetons, et le texte revient
+au service qui l'a demandé (`people`, ou le bot Telegram) par un canal (`commands::world::Later`),
+sans retenir les autres messages ; un seul `/journal` à la fois pour les deux
+(`commands::world::JournalTurn`). Le socle lui-même n'a pas changé. La Garenne n'ouvre plus aucun
+message privé. La météo d'ailleurs (`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le
+lapin, partagée par Telegram et Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même
+limite de 10 demandes par heure à Météo-France. Les textes dits (texte libre d'une personne, météo
+dite, MQTT) passent tous par un seul `messages::Speaker`, une file de quatre (voir [Les
+messages](messages.md#les-textes-dits-sur-demande)).
 
 Pour un autre service : un nom de client dans `RANKS`, un `Admit` étroit, son propre `Gate`
 (ou une `Postbox`, `src/people/postbox.rs`, s'il lit les messages des personnes), le budget du

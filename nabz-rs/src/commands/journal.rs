@@ -481,7 +481,7 @@ mod tests {
             ("mail to lea.martin+nabz@example.org.", "mail to [e-mail]."),
             ("GET /lea.martin%40example.org/x", "GET /[e-mail]/x"),
             (
-                "GET /bot123456789:AAAAbbbbCCCCdddd1111eeeeFFFF2222ggg/getUpdates",
+                "GET /bot42:FAKEtokenFAKEtokenFAKEtoken000000/getUpdates",
                 "GET /[jeton]/getUpdates",
             ),
             // The names of the house.

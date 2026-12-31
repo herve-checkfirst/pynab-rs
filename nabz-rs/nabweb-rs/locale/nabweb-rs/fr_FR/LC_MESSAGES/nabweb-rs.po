@@ -1733,7 +1733,7 @@ msgid "Type the name of a place, then choose it in the list."
 msgstr "Tapez le nom d'un lieu, puis choisissez-le dans la liste."
 
 msgid "Next:"
-msgstr "Prochain :"
+msgstr "À venir :"
 
 msgid "Add a birthday"
 msgstr "Ajouter un anniversaire"
@@ -2757,8 +2757,8 @@ msgstr "Donnez le mot de passe de l'interface à son nouveau propriétaire."
 msgid "Forget the Wi-Fi networks and shut the rabbit down?"
 msgstr "Oublier les réseaux Wi-Fi et éteindre le lapin ?"
 
-msgid "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before."
-msgstr "Cette page ne répondra plus, et le lapin ne reviendra pas sur votre Wi-Fi : pour l'y remettre, il faudra le régler à nouveau, comme au premier jour. Dans la nouvelle maison : branchez-le, attendez une minute (son nez devient rouge), puis, avec un téléphone, choisissez le réseau %(name)s dans la liste. La famille de la Garenne suit le lapin : pour quitter la famille, passez avant par la ligne Garenne."
+msgid "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before. It will ask its new owner whether it may be counted among the nabz rabbits."
+msgstr "Cette page ne répondra plus, et le lapin ne reviendra pas sur votre Wi-Fi : pour l'y remettre, il faudra le régler à nouveau, comme au premier jour. Dans la nouvelle maison : branchez-le, attendez une minute (son nez devient rouge), puis, avec un téléphone, choisissez le réseau %(name)s dans la liste. La famille de la Garenne suit le lapin : pour quitter la famille, passez avant par la ligne Garenne. Il demandera à son nouveau propriétaire s'il peut être compté parmi les lapins nabz."
 
 msgid "Forget and shut down"
 msgstr "Oublier et éteindre"
@@ -3411,8 +3411,8 @@ msgstr "Quand l'air de la pièce est trop sec ou trop humide (ligne Pièce)"
 msgid "Remote help"
 msgstr "Aide à distance"
 
-msgid "For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal), by private message. Nothing else: neither files nor settings."
-msgstr "Pour un proche qui aide de loin. Allumée, les personnes qui peuvent redémarrer le lapin peuvent aussi lancer sa mise à jour (/mettreajour), relancer un de ses services (/relancer) et recevoir ses dernières erreurs (/journal), par message privé. Rien d'autre : ni fichiers ni réglages."
+msgid "For someone close who helps from afar. When on, two kinds of people can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal): the people who can restart the rabbit, by private message, and every paired Telegram account (Telegram row). Nothing else: no files, no settings."
+msgstr "Pour un proche qui aide de loin. Allumée, deux sortes de personnes peuvent aussi lancer la mise à jour du lapin (/mettreajour), relancer un de ses services (/relancer) et recevoir ses dernières erreurs (/journal) : les personnes qui peuvent redémarrer le lapin, par message privé, et tous les comptes Telegram associés (ligne Telegram). Rien d'autre : ni fichiers ni réglages."
 
 msgid "Allow the remote help"
 msgstr "Permettre l'aide à distance"
@@ -3420,8 +3420,8 @@ msgstr "Permettre l'aide à distance"
 msgid "Last remote help"
 msgstr "Dernières aides à distance"
 
-msgid "%(when)s: %(what)s (%(person)s)"
-msgstr "%(when)s : %(what)s (%(person)s)"
+msgid "%(when)s: %(what)s, by %(person)s"
+msgstr "%(when)s : %(what)s, par %(person)s"
 
 msgid "Upgrade started"
 msgstr "Mise à jour lancée"
@@ -4142,3 +4142,112 @@ msgstr "Mariage fait sur Mastodon."
 
 msgid "Date to change in the Warren row."
 msgstr "Date à changer dans la ligne Garenne."
+
+# The International Rabbit Day (1.20), in the card of the birthdays (pages/birthdays.rs).
+msgid "International Rabbit Day"
+msgstr "Journée internationale du lapin"
+
+msgid "To set below, in “International Rabbit Day”."
+msgstr "À régler plus bas, dans « Journée internationale du lapin »."
+
+msgid "Phrase ready"
+msgstr "Phrase prête"
+
+msgid "Every year, on the fourth Saturday of September, the rabbit celebrates International Rabbit Day at the singing times: it dances in the colours of the carrot, and its top lights glow orange and green all day long."
+msgstr "Chaque année, le quatrième samedi de septembre, le lapin fête la Journée internationale du lapin aux heures de chant : il danse aux couleurs de la carotte, et ses lumières du haut brillent en orange et vert toute la journée."
+
+msgid "It also says a phrase."
+msgstr "Il dit aussi une phrase."
+
+msgid "Without a message server, it dances without a word: to hear a phrase, enrol the rabbit in the Messages row."
+msgstr "Sans serveur de messages, il danse sans rien dire : pour entendre une phrase, inscrivez le lapin dans la ligne Messages."
+
+msgid "If it has a family in the Warren, it greets it."
+msgstr "S'il a une famille dans la Garenne, il la salue."
+
+#, python-format
+msgid "Next one: %(date)s."
+msgstr "À venir : %(date)s."
+
+msgid "Celebration"
+msgstr "Fête"
+
+msgid "Celebrate International Rabbit Day"
+msgstr "Fêter la Journée internationale du lapin"
+
+msgid "Phrase"
+msgstr "Phrase"
+
+msgctxt "phrase"
+msgid "Custom"
+msgstr "Personnalisée"
+
+msgid "Try now"
+msgstr "Essayer maintenant"
+
+msgid "Save the phrase"
+msgstr "Enregistrer la phrase"
+
+msgid "Happy day to all rabbits!"
+msgstr "Bonne fête à tous les lapins !"
+
+#, python-format
+msgid "The rabbit says this text as written, %(max)s characters at most."
+msgstr "Le lapin dit ce texte tel quel, %(max)s caractères au plus."
+
+msgid "International Rabbit Day is off: turn it on first."
+msgstr "La Journée internationale du lapin est éteinte : allumez-la d'abord."
+
+#, python-format
+msgid "Enter a phrase (%(max)s characters at most)."
+msgstr "Saisissez une phrase (%(max)s caractères au plus)."
+
+# The count of the rabbits (1.20): the box of the Rabbit page (index.html) and the section of the
+# System page (census.html, pages/census.rs).
+msgid "Count this rabbit?"
+msgstr "Compter ce lapin ?"
+
+msgid "To know how many rabbits use nabz, this rabbit can send a small public message once a day: its version of nabz and the model of its electronic board (Raspberry Pi), nothing else. The server that receives it sees the IP address of your home box. The rabbit sends this message only after you say yes."
+msgstr "Pour savoir combien de lapins utilisent nabz, ce lapin peut envoyer une fois par jour un petit message public : sa version de nabz et le modèle de sa carte électronique (Raspberry Pi), rien d'autre. Le serveur qui le reçoit voit l'adresse IP de votre box. Le lapin n'envoie ce message qu'après votre oui."
+
+msgid "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/envois.md' rel='noopener noreferrer'>Learn more<span class='visually-hidden'> (opens in a new tab)</span></a>"
+msgstr "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/envois.md' rel='noopener noreferrer'>En savoir plus<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>"
+
+msgid "Yes, count this rabbit"
+msgstr "Oui, compter ce lapin"
+
+msgid "No thanks"
+msgstr "Non merci"
+
+msgid "You can change your mind later on the System page."
+msgstr "Vous pourrez changer d'avis sur la page Système."
+
+msgid "Noted: this rabbit will be counted, once a day."
+msgstr "C'est noté : ce lapin sera compté, une fois par jour."
+
+msgid "Noted: this rabbit will not be counted."
+msgstr "C'est noté : ce lapin ne sera pas compté."
+
+msgid "To change your mind: the <a href='/system-info/#census'>System</a> page, section Count the rabbits."
+msgstr "Pour changer d'avis : page <a href='/system-info/#census'>Système</a>, section Compter les lapins."
+
+msgid "Count the rabbits"
+msgstr "Compter les lapins"
+
+msgid "Count this rabbit among the nabz rabbits"
+msgstr "Compter ce lapin parmi les lapins nabz"
+
+msgid "Not answered yet: the rabbit is not counted."
+msgstr "Pas encore répondu : le lapin n'est pas compté."
+
+msgid "Switched on, once a day, at a time drawn at random, the rabbit sends a small message to two public servers of the Nostr network: “a nabz rabbit is on”, with its version of nabz and the model of its electronic board (Raspberry Pi Zero W or Zero 2 W). Nothing else: not its name, nor yours, nor its settings."
+msgstr "Allumé, le lapin envoie une fois par jour, à une heure tirée au hasard, un petit message à deux serveurs publics du réseau Nostr : « un lapin nabz est en marche », avec sa version de nabz et le modèle de sa carte électronique (Raspberry Pi Zero W ou Zero 2 W). Rien d'autre : ni son nom, ni le vôtre, ni ses réglages."
+
+msgid "The message changes its number every day: whoever reads it cannot follow your rabbit from one day to the next. As for anything sent on the Internet, the server that receives it sees the IP address of your home box. If the address of your box does not change, this server can link the days."
+msgstr "Le message change de numéro chaque jour : qui le lit ne peut pas suivre votre lapin d'un jour à l'autre. Comme pour tout envoi sur Internet, le serveur qui le reçoit voit l'adresse IP de votre box. Si l'adresse de votre box ne change pas, ce serveur peut relier les jours."
+
+msgid "These messages are public: they tell how many rabbits use nabz. Switched off, the rabbit does not send its count."
+msgstr "Ces messages sont publics : ils servent à savoir combien de lapins utilisent nabz. Éteint, le lapin n'envoie pas son compte."
+
+msgid "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/envois.md' rel='noopener noreferrer'>What the rabbit sends<span class='visually-hidden'> (opens in a new tab)</span></a>"
+msgstr "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/envois.md' rel='noopener noreferrer'>Ce que le lapin envoie<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>"

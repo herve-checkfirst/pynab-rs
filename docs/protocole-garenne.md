@@ -47,7 +47,7 @@ Tous sont des événements Nostr signés (NIP-01).
 | kind | Nature | Signé par | Tags | Contenu |
 |---|---|---|---|---|
 | 10934 | remplaçable : **état** (le dernier de chaque lapin) | un membre | `p` de chaque destinataire | enveloppe |
-| 20934 | éphémère : **clin d'œil**, depuis la 1.15 **« je pense à toi »** et **chorégraphie**, depuis la 1.16 **partage d'un tag** | un membre | `p` de chaque destinataire | enveloppe |
+| 20934 | éphémère : **clin d'œil**, depuis la 1.15 **« je pense à toi »** et **chorégraphie**, depuis la 1.16 **partage d'un tag**, depuis la 1.20 **salut de la Journée du lapin** | un membre | `p` de chaque destinataire | enveloppe |
 | 20935 | éphémère : **appairage** | la clé du code | aucun | NIP-44 de la clé du code vers elle-même |
 | 10935 | remplaçable : **livret de famille** (1.17) | un membre | `p` de chaque destinataire | enveloppe |
 | 1059 | message d'une personne (NIP-17), et réponse du lapin | une clé jetable (NIP-59) | `p` du destinataire | sceau chiffré |
@@ -91,6 +91,14 @@ Le contenu en clair est du JSON, avec `"v": 1` :
   ou occupé, il l'oublie. Il joue un cadeau (« je pense à toi » ou chorégraphie) par minute et par
   membre au plus (`GIFT_EVERY_SECS`), le clin d'œil toujours : les autres sont refusés (débit). Un lapin 1.14 ou plus ancien ouvre ces deux messages, ne sait pas les lire
   et les jette ;
+- salut de la Journée du lapin (1.20) : `{"v":1,"type":"rabbit_day"}`, sans texte, envoyé à
+  toute la famille par un lapin qui fête la Journée, la première fois qu'il la fête ce jour-là
+  (jamais en réponse à un salut : pas de boucle). Compté comme un cadeau (une minute par membre),
+  et joué une fois en 20 heures au plus, tous membres confondus (`RABBIT_DAY_EVERY_SECS`), avec
+  une expiration à la fin du jour du lapin qui le reçoit, dans son fuseau : endormi, il le joue à
+  son réveil ; refusé d'un béguin. Un lapin qui
+  ne fête pas la Journée l'ouvre et ne le joue pas ; un lapin 1.19 ou plus ancien ne sait pas le
+  lire et le jette ;
 - partage d'un tag (1.16), de quatre sortes seulement, compté comme un cadeau (une minute par
   membre) :
   - radio : `{"v":1,"type":"radio","name":"FIP","url":"https://…"}` ;

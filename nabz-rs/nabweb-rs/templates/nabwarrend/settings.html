@@ -209,14 +209,14 @@
         </div>
       </div>
       <div class="setting">
-        <div><span class="label">{{ lang.t("Remote help") }}</span><p class="note">{{ lang.t("For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal), by private message. Nothing else: neither files nor settings.") }}</p></div>
+        <div><span class="label">{{ lang.t("Remote help") }}</span><p class="note">{{ lang.t("For someone close who helps from afar. When on, two kinds of people can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal): the people who can restart the rabbit, by private message, and every paired Telegram account (Telegram row). Nothing else: no files, no settings.") }}</p></div>
         <div class="field"><label class="switch"><input type="checkbox" name="remote_help" data-autosave{% if remote_help %} checked{% endif %}><span class="track"></span>{{ lang.t("Allow the remote help") }}</label></div>
       </div>
       {% if !helped.is_empty() %}
       <div class="setting">
         <div><span class="label">{{ lang.t("Last remote help") }}</span></div>
         <div class="field stack">
-          {% for help in helped %}<span>{{ lang.blocktrans("%(when)s: %(what)s (%(person)s)", [("when", help.when.as_str()), ("what", help.what.as_str()), ("person", help.person.as_str())]) }}</span>{% endfor %}
+          {% for help in helped %}<span>{{ lang.blocktrans("%(when)s: %(what)s, by %(person)s", [("when", help.when.as_str()), ("what", help.what.as_str()), ("person", help.person.as_str())]) }}</span>{% endfor %}
         </div>
       </div>
       {% endif %}

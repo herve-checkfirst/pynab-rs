@@ -706,23 +706,47 @@ async fn no_phrase_voices_with_the_welcome_off_postgres() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The cleaning keeps the same voices whatever the clock says (not set
-/// yet: 1970): only their order changes.
+/// The same voices whatever the clock says (not set yet: 1970), but the
+/// phrase of the Rabbit Day, that of the year: so the cleaning waits for
+/// the clock, and the voice of the right year stays.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
-async fn cleaning_ignores_the_clock_postgres() -> anyhow::Result<()> {
+async fn cleaning_waits_for_the_clock_postgres() -> anyhow::Result<()> {
     let db = crate::testdb::scratch_database("nabz_voix_horloge").await?;
     fill_tables(&db).await?;
+    db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = true")
+        .await?;
     let zone = TimeZone::get("Europe/Paris")?;
-    let keys = |voices: Vec<Voice>| {
-        let mut keys: Vec<String> = voices.iter().map(|voice| voice.key().to_owned()).collect();
-        keys.sort();
-        keys
+    let texts = |voices: &[Voice], day: &str| {
+        let mut texts: Vec<String> = voices
+            .iter()
+            .map(|voice| voice.text.clone())
+            .filter(|text| text != day)
+            .collect();
+        texts.sort();
+        texts
     };
-    let right = keys(wanted(&db, "2026-12-12T10:00:00Z".parse()?, &zone, false).await?);
-    let unset = keys(wanted(&db, Timestamp::UNIX_EPOCH, &zone, false).await?);
-    assert_eq!(right, unset);
-    assert_eq!(right.len(), 8);
+    let (right_day, unset_day) = (
+        nabvoices::rabbit_day_phrase(2027, true),
+        nabvoices::rabbit_day_phrase(1970, true),
+    );
+    assert_ne!(right_day, unset_day);
+    let right = wanted(&db, "2026-12-12T10:00:00Z".parse()?, &zone, false).await?;
+    let unset = wanted(&db, Timestamp::UNIX_EPOCH, &zone, false).await?;
+    assert!(right.iter().any(|voice| voice.text == right_day));
+    assert!(unset.iter().any(|voice| voice.text == unset_day));
+    assert_eq!(texts(&right, right_day), texts(&unset, unset_day));
+    assert_eq!(right.len(), 9);
+    let folder = tempfile::tempdir()?;
+    for voice in &right {
+        touch(&voice.path(folder.path()));
+    }
+    clean(folder.path(), &unset, false).await?;
+    assert_eq!(files(folder.path()).len(), 9, "the clock not set: kept");
+    clean(folder.path(), &right, true).await?;
+    assert_eq!(files(folder.path()).len(), 9);
+    clean(folder.path(), &unset, true).await?;
+    assert_eq!(files(folder.path()).len(), 8);
     Ok(())
 }
 
@@ -733,6 +757,8 @@ async fn cleaning_ignores_the_clock_postgres() -> anyhow::Result<()> {
 #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
 async fn room_phrases_with_a_sensor_postgres() -> anyhow::Result<()> {
     let db = crate::testdb::scratch_database("nabz_voix_piece").await?;
+    db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = false")
+        .await?;
     let zone = TimeZone::get("Europe/Paris")?;
     let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
     let texts = |voices: Vec<Voice>| -> Vec<String> {
@@ -752,6 +778,33 @@ async fn room_phrases_with_a_sensor_postgres() -> anyhow::Result<()> {
         texts(wanted(&db, now, &zone, true).await?),
         nabclient::climate::phrases(false)
     );
+    Ok(())
+}
+
+/// The voice of the Rabbit Day (1.20), on by default: the phrase of the
+/// year of the next one, due at its midnight in the zone of the rabbit;
+/// the message of the card in its place; none once it is turned off.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn rabbit_day_voice_postgres() -> anyhow::Result<()> {
+    let db = crate::testdb::scratch_database("nabz_voix_jour_lapin").await?;
+    let zone = TimeZone::get("Europe/Paris")?;
+    let now: Timestamp = "2027-09-25T21:59:59Z".parse()?;
+    let voices = wanted(&db, now, &zone, false).await?;
+    assert_eq!(voices.len(), 1);
+    assert_eq!(voices[0].text, nabvoices::RABBIT_DAY_PHRASES[3]);
+    assert_eq!(voices[0].due, "2027-09-24T22:00:00Z".parse()?);
+    // A second later, the next Day (2028, in Paris): its phrase.
+    let after = wanted(&db, "2027-09-25T22:00:00Z".parse()?, &zone, false).await?;
+    assert_eq!(after[0].text, nabvoices::RABBIT_DAY_PHRASES[0]);
+    assert_eq!(after[0].due, "2028-09-22T22:00:00Z".parse()?);
+    db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET phrase = 'Coucou {prénom} !'")
+        .await?;
+    let voices = wanted(&db, now, &zone, false).await?;
+    assert_eq!(voices[0].text, "Coucou {prénom} !");
+    db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = false")
+        .await?;
+    assert!(wanted(&db, now, &zone, false).await?.is_empty());
     Ok(())
 }
 
@@ -785,10 +838,12 @@ async fn deleted_phone_voices_removed_postgres() -> anyhow::Result<()> {
 
 /// Two birthdays (Léa tomorrow, default wish; Tom in March, his own), two
 /// scheduled messages (one said this morning), two phones: Léa says the
-/// three phrases for everyone and her own, Tom says none.
+/// three phrases for everyone and her own, Tom says none. The Rabbit Day
+/// off (its voice: `rabbit_day_voice_postgres`).
 async fn fill_tables(db: &Client) -> anyhow::Result<()> {
     db.batch_execute(
-        "INSERT INTO nabbirthdayd_birthday (name, month, day, wish, voice_request_text, voice_error) \
+        "UPDATE nabbirthdayd_rabbit_day SET enabled = false; \
+         INSERT INTO nabbirthdayd_birthday (name, month, day, wish, voice_request_text, voice_error) \
          VALUES ('Léa', 12, 13, '', '', ''), ('Tom', 3, 4, 'Bravo {prénom} !', '', ''), \
          ('Faux', 4, 31, '', '', ''); \
          INSERT INTO nabmessagesd_scheduled (text, tone, at, asked_by, said) VALUES \

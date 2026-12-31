@@ -1,6 +1,7 @@
 //! System page (pynab: `NabWebSytemInfoView`, `NabWebHardwareTestView`,
 //! `NabWebShutdownView`, nabweb/views.py): the upgrade (pages/upgrade.rs),
-//! the system, nabd and the hardware, tests of the LEDs and ears, SSH
+//! the count of the rabbits (pages/census.rs), the system, nabd and the
+//! hardware, tests of the LEDs and ears, SSH
 //! (pages/ssh.rs), the password of the interface, the backup
 //! (pages/backup.rs), reboot and shutdown, and the hand-over of the rabbit
 //! to someone else (its Wi-Fi networks forgotten, then shutdown).
@@ -311,7 +312,7 @@ async fn access_point(app: &App) -> Option<AccessPoint> {
 
 /// The note of the confirmation of the hand-over, `%(name)s` the access
 /// point: plain text, escaped by the template (in an attribute).
-const HAND_OVER_NOTE: &str = "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before.";
+const HAND_OVER_NOTE: &str = "This page will no longer answer, and the rabbit will not come back on your Wi-Fi: to put it back on it, it will have to be set up again, as on the first day. At the new home: plug it in, wait a minute (its nose turns red), then, with a phone, choose the network %(name)s in the list. Its family of the Warren goes with it: to leave the family, use the Warren row before. It will ask its new owner whether it may be counted among the nabz rabbits.";
 
 impl SystemInfo {
     /// The name of the access point, as the page shows it.
@@ -664,7 +665,8 @@ async fn busy(app: &App) -> bool {
 /// request: the unit takes no argument. Refused at once while something
 /// started from the page runs ([`busy`]); the unit checks the lock again
 /// (an upgrade started over SSH, for instance) and then leaves the rabbit
-/// on.
+/// on. Once the unit started, the answer to the count of the rabbits is
+/// forgotten (during its pause): the new owner is asked again.
 pub async fn hand_over(State(app): State<Arc<App>>) -> Response {
     if app.installing() {
         let lang = page_lang(&app).await;
@@ -677,6 +679,9 @@ pub async fn hand_over(State(app): State<Arc<App>>) -> Response {
     match app.privileged.run(&HAND_OVER, None).await {
         Ok(_) => {
             tracing::info!("hand-over started: the Wi-Fi networks are forgotten, then power-off");
+            if let Err(error) = crate::pages::census::forget(&app).await {
+                tracing::error!("hand-over: the answer to the count not forgotten: {error:#}");
+            }
             json_ok(json!({}))
         }
         Err(error) => {
@@ -1185,6 +1190,49 @@ mod tests {
             std::fs::read_to_string(&started)?,
             format!("{command}\n{command}\n")
         );
+        Ok(())
+    }
+
+    /// Handed over, the rabbit forgets the yes of its owner to the count:
+    /// the Rabbit page asks its new owner again, and the confirmation says
+    /// so.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn hand_over_forgets_the_count() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let started = directory.path().join("started");
+        let written = started.clone();
+        let test = TestApp::with_database(move |settings| {
+            settings.sudo = vec![
+                "sh".into(),
+                "-c".into(),
+                format!("echo \"$@\" >> '{}'", written.display()),
+                "sudo".into(),
+            ];
+        })
+        .await?;
+        let db = test.app.db.client().await?;
+        crate::db::set_locale(&db, "fr_FR").await?;
+        db.execute("UPDATE nabz_census SET answer = true WHERE id = 1", &[])
+            .await?;
+        let home = body_text(test.get("/").await?).await?;
+        assert!(!home.contains("id=\"census-question\""), "{home}");
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(page.contains("compté parmi les lapins nabz"), "{page}");
+        let answer = test
+            .send(
+                test.request("POST", "/system-info/hand-over")?
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert!(started.exists());
+        let row = db
+            .query_one("SELECT answer FROM nabz_census WHERE id = 1", &[])
+            .await?;
+        assert_eq!(row.try_get::<_, Option<bool>>(0)?, None);
+        let home = body_text(test.get("/").await?).await?;
+        assert!(home.contains("id=\"census-question\""), "{home}");
         Ok(())
     }
 

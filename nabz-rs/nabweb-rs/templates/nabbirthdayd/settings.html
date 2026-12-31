@@ -1,7 +1,9 @@
 {#- The card of the birthdays (pages/birthdays.rs): the list, the form that adds or edits one
     (filled by its Edit button), the singing times, and the song now. Since 1.17, the wedding of
     the rabbit (Warren or Mastodon) in the list too, celebrated the same way: shown only, with its
-    wish and where it changes (its date in the Warren row). #}
+    wish and where it changes (its date in the Warren row). Since 1.20, the International Rabbit
+    Day too, if celebrated, and its form: its switch (saved alone, by its own form), its phrase,
+    Try now. #}
 <details class="service" id="nabbirthdayd" data-card="/nabbirthdayd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -21,11 +23,11 @@
           {% if b.days == 0 %}<strong>{{ b.name }}</strong>{% else %}{{ b.name }}{% endif %}
           <span class="note">{{ b.date }}{% if let Some(age) = b.age %} · {{ age }}{% endif %} · {{ b.when }}</span>
           <span class="note"><em>{{ b.wish_text }}</em>
-            {% if b.voice == "ready" %} · {{ lang.t("Wish ready") }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else %} · {{ lang.t("no message server") }}{% endif %}
+            {% if b.voice == "ready" %} · {{ b.ready }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else %} · {{ lang.t("no message server") }}{% endif %}
           </span>
-          {% if let Some(changed) = b.wedding %}<span class="note">{{ changed }}</span>{% endif %}
+          {% if let Some(changed) = b.elsewhere %}<span class="note">{{ changed }}</span>{% endif %}
         </span>
-        {% if b.wedding.is_none() %}
+        {% if b.elsewhere.is_none() %}
         <button type="button" class="btn small" data-fill="{{ b.fill }}">{{ lang.t("Edit") }}</button>
         <button type="button" class="btn small danger" data-action="delete" data-id="{{ b.id }}" data-confirm="{{ lang.t("Delete this birthday?") }}">{{ lang.t("Delete") }}</button>
         {% endif %}
@@ -51,9 +53,9 @@
         </div>
       </div>
       <div class="setting">
-        <div><span class="label">{{ lang.t("Wish") }}</span></div>
+        <div><span class="label" id="birthdayWish">{{ lang.t("Wish") }}</span></div>
         <div class="field stack">
-          <div class="choices">
+          <div class="choices" role="radiogroup" aria-labelledby="birthdayWish">
             <label class="check"><input type="radio" name="wish_kind" value="default" checked><span>{{ default_wish }}</span></label>
             <label class="check"><input type="radio" name="wish_kind" value="custom">{{ lang.t("Custom") }}</label>
           </div>
@@ -65,6 +67,38 @@
         <button type="button" class="btn" data-reload data-editing hidden>{{ lang.t("Do not change") }}</button>
         <button type="submit" class="btn primary" data-adding>{{ lang.t("Add") }}</button>
         <button type="submit" class="btn primary" data-editing hidden>{{ lang.t("Save the birthday") }}</button>
+      </div>
+    </form>
+
+    <form id="nabbirthdayd-rabbit-day-switch" action="/nabbirthdayd/settings" data-card-form data-action="rabbit_day_enabled">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    </form>
+    <form action="/nabbirthdayd/settings" data-card-form data-action="rabbit_day">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <h4>{{ lang.t("International Rabbit Day") }}</h4>
+      {% if let Some(next) = next_rabbit_day %}<p class="note">{{ next }}</p>{% endif %}
+      <p class="note">{{ lang.t("Every year, on the fourth Saturday of September, the rabbit celebrates International Rabbit Day at the singing times: it dances in the colours of the carrot, and its top lights glow orange and green all day long.") }}
+        {% if voice_enrolled %}{{ lang.t("It also says a phrase.") }}{% else %}{{ lang.t("Without a message server, it dances without a word: to hear a phrase, enrol the rabbit in the Messages row.") }}{% endif %}
+        {{ lang.t("If it has a family in the Warren, it greets it.") }}</p>
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Celebration") }}</span></div>
+        <div class="field"><label class="switch"><input type="checkbox" name="enabled" form="nabbirthdayd-rabbit-day-switch" data-bool data-autosave{% if rabbit_day.enabled %} checked{% endif %}><span class="track"></span>{{ lang.t("Celebrate International Rabbit Day") }}</label></div>
+      </div>
+      <div class="setting">
+        <div><span class="label" id="rabbitDayPhrase">{{ lang.t("Phrase") }}</span></div>
+        <div class="field stack">
+          <div class="choices" role="radiogroup" aria-labelledby="rabbitDayPhrase">
+            <label class="check"><input type="radio" name="phrase_kind" value="default"{% if rabbit_day.phrase.is_empty() %} checked{% endif %}><span>{{ default_phrase }}</span></label>
+            <label class="check"><input type="radio" name="phrase_kind" value="custom"{% if !rabbit_day.phrase.is_empty() %} checked{% endif %}>{{ lang.pt("phrase", "Custom") }}</label>
+          </div>
+          <textarea name="phrase" rows="2" maxlength="{{ wish_max_length }}" placeholder="{{ phrase_placeholder }}" aria-label="{{ lang.t("Phrase") }}" aria-describedby="rabbitDayPhraseHelp" data-shown-when="phrase_kind=custom">{{ rabbit_day.phrase }}</textarea>
+          <p class="note" id="rabbitDayPhraseHelp" data-shown-when="phrase_kind=custom">{{ phrase_help }}</p>
+        </div>
+      </div>
+      <div class="form-actions">
+        {% if rabbit_day.enabled %}<button type="button" class="btn" data-put="/nabbirthdayd/settings?feast=rabbit_day" data-done="{{ lang.t("Here we go: watch the rabbit dance.") }}">{{ lang.t("Try now") }}</button>{% endif %}
+        <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+        <button type="submit" class="btn primary">{{ lang.t("Save the phrase") }}</button>
       </div>
     </form>
 

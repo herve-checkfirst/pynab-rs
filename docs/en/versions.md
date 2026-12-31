@@ -7,6 +7,45 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.20.0
+
+**Count the rabbits**: to know how many rabbits use nabz, the interface asks once, at the top of
+the Rabbit page, whether this rabbit may be counted. This message does not go without a yes.
+With a yes, the rabbit sends once a day, at a time drawn at random, a small public message to
+two Nostr relays of the Warren row (even off): its version of nabz and the model of its
+electronic board, nothing else, under a number that changes every day. The relay sees the IP
+address of the home box, as for anything sent on the Internet. The System page, section **Count
+the rabbits**, lets you change your mind; handing the rabbit over to someone else erases the
+answer. See [What the rabbit sends](envois.md).
+
+**International Rabbit Day**: every year, on the fourth Saturday of September (the next one:
+Saturday 25 September 2027), the rabbit celebrates International Rabbit Day, at the singing times
+of the birthdays: it dances in the colours of the carrot, says a phrase (with a message server; a
+new one each year) and keeps an orange and green glow on its top lights all day long. If it has
+a family in the Warren, it greets it the first time it celebrates the Day that day: each rabbit
+dances a moment, when it wakes up if it sleeps. It is on by default for every rabbit; the
+Birthdays row turns it off, or puts a message of your own in place of the phrase. See
+[International Rabbit Day](anniversaires.md#international-rabbit-day-120).
+
+**Telegram: the remote help**: `/mettreajour`, `/relancer` and `/journal` work on Telegram too, with
+the same rules as by Nostr private message: only if **Allow the remote help** is on (one switch for
+both, in the Warren row, which must be on), for every paired account (as `/redemarrer`),
+`/mettreajour` and `/relancer` confirmed by a button **Oui, …** (yes, …) within 2 minutes,
+`/journal` once a minute at most, Telegram and Nostr together. Each action is noted in the Warren
+row before it is asked, with the name of the account followed by "(Telegram)". The three commands
+join the menu of the bot. See [The remote help](telegram.md#the-remote-help-120).
+
+**Recalibrating the ears by message**: the command `/recaler` ("Remettre les oreilles droites", put
+the ears back upright, in the menu of the bot) does what the gesture Recalibrate the ears does: each
+ear makes a full turn, as at start, then goes back to its place at rest. By Telegram and by Nostr
+private message, for the whole family, without the right to restart, once a minute at most. The
+rabbit answers "Je refais un tour de chaque oreille, puis je les remets droites." (I turn each ear
+round again, then put them back upright) when the turn really starts; asleep, it first asks to be
+woken up (`/reveiller`); during a radio or a sound, to stop it with a press on its head; otherwise
+busy (it speaks or listens), to try again later. It needs the ears driver of nabz 1.14: with an
+older one, the rabbit answers that it cannot put its ears back upright from afar yet and asks to
+upgrade it (System page). See [The gestures](interface-web.md#the-gestures).
+
 ## 1.19.0
 
 **Messages**: the last messages received can be removed from the list, one by one (**Remove**)
@@ -18,13 +57,14 @@ the server offers it once more; its sound stays in the rabbit up to two days, as
 shown as a warning. The button **Send a test** sends a `test` event at once and says what became
 of it: received, or the error returned, with its code.
 
-**Remote help**: `/journal` sends by private message the last errors of the rabbit (the warnings
-and errors of its services, over 24 hours, the twenty most recent, IP and MAC addresses, e-mails
-and tokens masked), to understand from afar a rabbit that no longer does what is expected, when
-nobody on the spot has a terminal. Like `/mettreajour` and `/relancer`: only if **Allow the remote
-help** is on, for the people who can restart the rabbit, and each request is noted in the Warren
-row. See [The remote help](garenne.md#the-remote-help). The rabbit first answers that it reads its
-log, then sends the errors in a second message; one request a minute at most.
+**Remote help**: `/journal`, sent to the rabbit as a Nostr private message (not on Telegram), sends
+back the last errors of the rabbit (the warnings and errors of its services, over 24 hours, the
+twenty most recent, IP and MAC addresses, e-mails and tokens masked), to understand from afar a
+rabbit that no longer does what is expected, when nobody on the spot has a terminal. Like
+`/mettreajour` and `/relancer`: only if **Allow the remote help** is on, for the people who can
+restart the rabbit, and each request is noted in the Warren row. See [The remote
+help](garenne.md#the-remote-help). The rabbit first answers that it reads its log, then sends the
+errors in a second message; one request a minute at most.
 
 **Interface**: one more theme, **VT323**, named after its pixel font: an amber phosphor screen
 of the eighties with the layout of a Minitel, amber text on black, bulged glass and scan lines,

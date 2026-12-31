@@ -5,8 +5,8 @@
 //!
 //! A rabbit of 1.16.3 must read the augmented `join` and `welcome` as
 //! before (the fields added are ignored), the state of 1.17 as its own,
-//! and drop `knock`, `crush`, `no`, `meadow` and `adieu` (unreadable: the
-//! event is refused, nothing else).
+//! and drop `knock`, `crush`, `no`, `meadow` and `adieu`, as the
+//! `rabbit_day` of 1.20 (unreadable: the event is refused, nothing else).
 
 #![allow(
     dead_code,
@@ -196,10 +196,11 @@ mod tests {
     }
 
     /// The signals of a crush are unreadable for 1.16.3 (never sent to
-    /// it: a crush is of 1.17); the others read as before.
+    /// it: a crush is of 1.17), as the greeting of the Rabbit Day (1.20);
+    /// the others read as before.
     #[test]
     fn signals_of_crushes_dropped() -> anyhow::Result<()> {
-        for signal in [Signal::Meadow, Signal::Adieu] {
+        for signal in [Signal::Meadow, Signal::Adieu, Signal::RabbitDay] {
             let clear = signal.clear().ok_or_else(|| anyhow::anyhow!("clear"))?;
             assert_eq!(from_json_116::<Signal116>(&clear), None, "{clear}");
         }

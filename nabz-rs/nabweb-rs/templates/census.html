@@ -1,0 +1,24 @@
+{#- The count of the rabbits (pages/census.rs; nabz: src/census.rs). Place Home: the box of the
+    Rabbit page just answered (the question itself is in index.html), which says what was noted
+    and where to change it. Place System: the section of the System page, its switch an answer
+    (data-bool: true or false); not answered yet, it says so, and the rabbit is not counted. #}
+<div id="census-card" data-card="/system-info/census">
+{%- if place == Place::Home %}
+  <p class="alert ok" data-card-message>{% if answer == Some(true) %}{{ lang.t("Noted: this rabbit will be counted, once a day.") }}{% else %}{{ lang.t("Noted: this rabbit will not be counted.") }}{% endif %} {{ lang.t_html("To change your mind: the <a href='/system-info/#census'>System</a> page, section Count the rabbits.") }}</p>
+{%- else %}
+  <form class="setting" action="/system-info/census" data-card-form>
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div>
+      <span class="label">{{ lang.t("Count this rabbit among the nabz rabbits") }}</span>
+      {% if answer.is_none() %}<p class="note" id="census-unanswered"><strong>{{ lang.t("Not answered yet: the rabbit is not counted.") }}</strong></p>{% endif %}
+      <p class="note">{{ lang.t("Switched on, once a day, at a time drawn at random, the rabbit sends a small message to two public servers of the Nostr network: “a nabz rabbit is on”, with its version of nabz and the model of its electronic board (Raspberry Pi Zero W or Zero 2 W). Nothing else: not its name, nor yours, nor its settings.") }}</p>
+      <p class="note">{{ lang.t("The message changes its number every day: whoever reads it cannot follow your rabbit from one day to the next. As for anything sent on the Internet, the server that receives it sees the IP address of your home box. If the address of your box does not change, this server can link the days.") }}</p>
+      <p class="note">{{ lang.t("These messages are public: they tell how many rabbits use nabz. Switched off, the rabbit does not send its count.") }} {{ lang.t_html("<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/envois.md' rel='noopener noreferrer'>What the rabbit sends<span class='visually-hidden'> (opens in a new tab)</span></a>") }}</p>
+    </div>
+    <div class="field">
+      <p class="alert bad" data-card-error role="alert" hidden></p>
+      <label class="switch"><input type="checkbox" name="answer" data-bool data-autosave{% if answer.is_none() %} aria-describedby="census-unanswered"{% endif %}{% if answer == Some(true) %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Count this rabbit among the nabz rabbits") }}</span></label>
+    </div>
+  </form>
+{%- endif %}
+</div>

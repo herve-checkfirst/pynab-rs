@@ -118,6 +118,10 @@ pub enum Effect {
     /// The meeting of a crush at meadow time (1.17): an ear quivers from
     /// the last ears of the family, a pale glow at the nose, no sound.
     Frisson { left: u8, right: u8 },
+    /// The greeting of the Rabbit Day from a member (1.20): the beat of
+    /// « je pense à toi » in the colours of the carrot, if this rabbit
+    /// celebrates the Day (the service reads it).
+    RabbitDay,
 }
 
 /// What a call produced: to apply, always (the service publishes, plays
@@ -232,6 +236,9 @@ pub struct Family {
     /// When the last gift of each member was played (s): one each
     /// [`protocol::GIFT_EVERY_SECS`].
     gifts: BTreeMap<PublicKey, u64>,
+    /// When the last greeting of the Rabbit Day was played (s, 1.20): one
+    /// each [`protocol::RABBIT_DAY_EVERY_SECS`], of any member.
+    rabbit_day_at: Option<u64>,
     /// The record of this rabbit (1.17), with its own part.
     own: Record,
     /// … as last signed (or saved).
@@ -298,6 +305,7 @@ impl Family {
             last_state,
             join_every: JOIN_EVERY_SECS,
             gifts: BTreeMap::new(),
+            rabbit_day_at: None,
             own: Record::default(),
             signed: Record::default(),
             record_at: 0,
@@ -1323,7 +1331,9 @@ impl Family {
     /// A signal of a member: a wink, a gift (one a minute of each member, a
     /// dance of one minute at most), or an offer (1.16, counted with the
     /// gifts), kept if it is valid and leads neither to the rabbit nor to
-    /// its local network. From a crush (1.17): its meeting (one each
+    /// its local network; the greeting of the Rabbit Day (1.20, counted
+    /// with the gifts, and one each twenty hours of the whole family),
+    /// answered by nothing. From a crush (1.17): its meeting (one each
     /// twenty hours) or its adieu, nothing else.
     fn on_signal(&mut self, event: &Event, now: u64, output: &mut Output) -> Result<(), Refusal> {
         let clear = protocol::open(&self.keys, event).ok_or(Refusal::Unreadable)?;
@@ -1354,6 +1364,12 @@ impl Family {
                 return Ok(());
             }
             Signal::Thinking => (Some(Effect::Thinking), None),
+            Signal::RabbitDay => {
+                if protocol::too_soon(self.rabbit_day_at, protocol::RABBIT_DAY_EVERY_SECS, now) {
+                    return Err(Refusal::Flood);
+                }
+                (Some(Effect::RabbitDay), None)
+            }
             Signal::Dance { choreography } => {
                 choreography.check().map_err(|_| Refusal::Unreadable)?;
                 (Some(Effect::Dance(choreography)), None)
@@ -1368,14 +1384,14 @@ impl Family {
                 (None, Some(offer))
             }
         };
-        // A clock gone back does not hold the next gift.
         let last = self.gifts.get(&event.pubkey).copied();
-        if last.is_some_and(|last| {
-            (last..last.saturating_add(protocol::GIFT_EVERY_SECS)).contains(&now)
-        }) {
+        if protocol::too_soon(last, protocol::GIFT_EVERY_SECS, now) {
             return Err(Refusal::Flood);
         }
         self.gifts.insert(event.pubkey, now);
+        if effect == Some(Effect::RabbitDay) {
+            self.rabbit_day_at = Some(now);
+        }
         output.effects.extend(effect);
         output
             .offers
@@ -2256,6 +2272,81 @@ mod tests {
         assert!(
             rabbit("Seul")
                 .give(&Signal::Thinking, None, NOW)
+                .publish
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    /// The greeting of the Rabbit Day (1.20): played by each member, once
+    /// in twenty hours whoever sends it (a family that greets all at once),
+    /// counted with the gifts; answered by nothing (no loop); refused from
+    /// a crush.
+    #[test]
+    fn rabbit_day_greeted_once() -> anyhow::Result<()> {
+        let (mut anis, mut bao, mut carol) = (rabbit("Anis"), rabbit("Bao"), rabbit("Carol"));
+        let _ = marry(&mut anis, &mut bao, "carotte-lune-violon-tambour", NOW)?;
+        let answer = marry(&mut bao, &mut carol, "pomme-lune-violon-tambour", NOW + 60)?;
+        let _ = deliver(&mut anis, &state(&answer)?, NOW + 60);
+        let day = NOW + 3600;
+        let from_anis = anis.give(&Signal::RabbitDay, None, day);
+        assert_eq!(from_anis.publish.len(), 1, "one event for the family");
+        let got = deliver(&mut bao, &from_anis.publish, day);
+        assert_eq!(got.effects, vec![Effect::RabbitDay]);
+        assert!(got.publish.is_empty() && got.state.is_none(), "no answer");
+        assert_eq!(
+            deliver(&mut carol, &from_anis.publish, day).effects,
+            vec![Effect::RabbitDay]
+        );
+        // Carol greets too: Bao danced already, Anis not yet.
+        let from_carol = carol.give(&Signal::RabbitDay, None, day + 5);
+        let got = deliver(&mut bao, &from_carol.publish, day + 5);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Flood]);
+        assert_eq!(
+            deliver(&mut anis, &from_carol.publish, day + 5).effects,
+            vec![Effect::RabbitDay]
+        );
+        // A gift of Carol is not held by the greeting refused…
+        let gift = carol.give(&Signal::Thinking, Some(bao.public_key()), day + 70);
+        assert_eq!(
+            deliver(&mut bao, &gift.publish, day + 70).effects,
+            vec![Effect::Thinking]
+        );
+        // … nor the next Day by this one.
+        let later = day + protocol::RABBIT_DAY_EVERY_SECS;
+        let next = carol.give(&Signal::RabbitDay, None, later);
+        assert_eq!(
+            deliver(&mut bao, &next.publish, later).effects,
+            vec![Effect::RabbitDay]
+        );
+        Ok(())
+    }
+
+    /// A crush does not greet: refused, as everything but its meeting.
+    #[test]
+    fn rabbit_day_not_from_a_crush() -> anyhow::Result<()> {
+        let (mut anis, mut bao) = (rabbit("Anis"), rabbit("Bao"));
+        let _ = propose(
+            &mut anis,
+            &mut bao,
+            Intent::Crush,
+            "carotte-lune-violon-tambour",
+            NOW,
+        )?;
+        let mut greeting = Output::default();
+        anis.signal(
+            &Signal::RabbitDay,
+            &[bao.public_key()],
+            NOW + 60,
+            &mut greeting,
+        );
+        let got = deliver(&mut bao, &greeting.publish, NOW + 60);
+        assert!(got.effects.is_empty());
+        assert_eq!(got.refused, vec![Refusal::Unreadable]);
+        // The family of nobody: nothing goes.
+        assert!(
+            anis.give(&Signal::RabbitDay, None, NOW + 61)
                 .publish
                 .is_empty()
         );

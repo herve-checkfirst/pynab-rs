@@ -552,11 +552,11 @@ async fn announce(db: &Client, nabd: &Nabd) -> Result<()> {
         )
         .await?;
     let shown = row.try_get::<_, bool>(0)? && row.try_get::<_, bool>(1)?;
-    let mut packet = json!({"type": "info", "info_id": INFO_ID});
-    if shown {
-        packet["animation"] = new_episode_animation();
-    }
-    nabd.send(&packet).await
+    nabd.send(&crate::services::info::packet(
+        INFO_ID,
+        shown.then(new_episode_animation),
+    ))
+    .await
 }
 
 /// Runs until nabz stops: the feeds checked every hour or when a card is

@@ -88,7 +88,9 @@ passwords. Before handing it over, make it forget them.
 
 To put it back on your Wi-Fi, it has to be set up again, as on the first day.
 
-Only the Wi-Fi is forgotten: an Ethernet cable still works, and the rest does not change (your
+Only the Wi-Fi and the answer to "Count this rabbit?" are forgotten: the rabbit will ask its
+new owner whether it may be counted among the nabz rabbits ([What the rabbit
+sends](envois.md)). An Ethernet cable still works, and the rest does not change (your
 services, your town, your linked accounts such as Mastodon or Telegram, your scheduled messages,
 the interface password). First remove what you do not want to leave in it. Give the new owner
 the interface password if there is one, and the access point one if you set it (`ap_password`,

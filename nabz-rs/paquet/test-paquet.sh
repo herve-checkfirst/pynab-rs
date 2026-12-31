@@ -74,7 +74,8 @@
 #    DietPi n'a pas démarré, nom choisi laissé, relance après une coupure ; clés générées
 #    (nabz-cle-secrete), second passage sans rien refaire, reprise après une coupure
 #    (certificat incomplet, clés vides), échec sans marque ;
-#  - export-public.sh : un .chor binaire avec un motif interdit fait échouer l'export.
+#  - export-public.sh : un .chor binaire avec un motif interdit fait échouer l'export, un jeton
+#    Telegram dans le texte aussi (pas la table d'une image JPEG, qui lui ressemble).
 #
 #   nabz-rs/paquet/test-paquet.sh
 set -eu
@@ -2848,6 +2849,7 @@ mkdir -p "$d/outils" "$d/nabz-rs/paquet" "$d/donnees/nabd/choreographies"
 cp /depot/outils/export-public.sh "$d/outils/"
 echo "name: Release" > "$d/nabz-rs/paquet/github-release.yml"
 echo "name: Pilotes" > "$d/nabz-rs/paquet/github-pilotes-noyaux.yml"
+echo "name: Site" > "$d/nabz-rs/paquet/github-site.yml"
 echo "version 10.2.3" > "$d/README.md"
 printf '\001\002\377\000chorégraphie propre\000' > "$d/donnees/nabd/choreographies/a.chor"
 deposer() { git -C "$d" add -A && git -C "$d" -c user.name=essai -c user.email=essai@exemple.invalid commit -q -m essai; }
@@ -2872,6 +2874,16 @@ git -C "$d" rm -q donnees/nabd/choreographies/b.chor
 touch "$d/donnees/nabd/machine-10.$((19 + 1)).30.40"
 deposer
 refuse "sh $d/outils/export-public.sh $t/public3 >/dev/null 2>sortie" "export : nom de fichier avec motif refusé"
+git -C "$d" rm -q "donnees/nabd/machine-10.$((19 + 1)).30.40"
+# Un jeton de bot Telegram, même inventé, refusé dans le texte ; la table de Huffman d'une
+# image JPEG, qui lui ressemble, acceptée. Écrits en morceaux, comme l'adresse.
+printf '\377\330\377\333 %s:%s \000' 456789 CDEFGHIJSTUVWXYZcdefghijstuvwxyz > "$d/donnees/image.jpg"
+deposer
+verifie "sh $d/outils/export-public.sh $t/public4 >/dev/null 2>&1" "export : table d'une image JPEG acceptée"
+printf 'jeton = "%s:%s"\n' 42424 FAKEtoken_-FAKEtoken_-FAKEtoken_- > "$d/exemple.md"
+deposer
+refuse "sh $d/outils/export-public.sh $t/public5 >/dev/null 2>sortie" "export : jeton Telegram refusé"
+verifie "grep -q \"exemple.md\" sortie" "export : le fichier du jeton est nommé"
 
 # L'aide à distance (nabz-aide-distance) : un mot de sa liste fermée, rien d'autre ; la demande
 # toujours effacée, sortie d'abord du dossier de nabz (/run/nabz) vers /run, à root.

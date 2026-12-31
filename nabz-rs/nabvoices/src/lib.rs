@@ -90,6 +90,81 @@ pub fn localized_phrases(current: &[&str], locale: &str) -> Option<[&'static str
     (!is_french(locale) && current == DEFAULT_PHRASES).then_some(DEFAULT_PHRASES_EN)
 }
 
+/// The name of the International Rabbit Day (1.20), as nabz sings it: the
+/// name of its performance (`next_names` of `nabbirthdayd_config`, written
+/// by nabz and by « Try now » of the card), in French or in English.
+pub fn rabbit_day_name(french: bool) -> &'static str {
+    if french {
+        "Journée internationale du lapin"
+    } else {
+        "International Rabbit Day"
+    }
+}
+
+/// The number of phrases of the International Rabbit Day: one a year, in
+/// turn (the year modulo this number).
+const RABBIT_DAY_YEARS: i16 = 4;
+
+/// The phrases of the International Rabbit Day, one a year
+/// ([`rabbit_day_phrase`]), in French: no name in them, nor a gender of the
+/// rabbit.
+pub const RABBIT_DAY_PHRASES: [&str; RABBIT_DAY_YEARS as usize] = [
+    "C'est la Journée internationale du lapin ! Je remue le nez pour te dire bonjour.",
+    "Bonne Journée internationale du lapin ! Aujourd'hui, je fais des petits bonds de joie.",
+    "Aujourd'hui, c'est la fête de tous les lapins. Merci de prendre soin de moi !",
+    "Journée internationale du lapin : oreilles au vent, je te souhaite une belle journée !",
+];
+/// The same, for a rabbit in another language.
+pub const RABBIT_DAY_PHRASES_EN: [&str; RABBIT_DAY_YEARS as usize] = [
+    "It's International Rabbit Day! I'm twitching my nose to say hello.",
+    "Happy International Rabbit Day! Today, I'm hopping for joy.",
+    "Today is the day of all rabbits. Thank you for taking care of me!",
+    "International Rabbit Day: ears in the wind, I wish you a lovely day!",
+];
+
+/// The phrase of the International Rabbit Day of `year`.
+pub fn rabbit_day_phrase(year: i16, french: bool) -> &'static str {
+    let phrases = if french {
+        RABBIT_DAY_PHRASES
+    } else {
+        RABBIT_DAY_PHRASES_EN
+    };
+    phrases[usize::from(year.rem_euclid(RABBIT_DAY_YEARS).unsigned_abs())]
+}
+
+/// For SQL, the setting of the International Rabbit Day (table
+/// `nabbirthdayd_rabbit_day`, migration 0027 of nabweb-rs), as nabz and
+/// its card read it: `enabled`, then `phrase` ([`RabbitDay`]).
+pub const SQL_RABBIT_DAY: &str = "SELECT enabled, phrase FROM nabbirthdayd_rabbit_day WHERE id = 1";
+
+/// The setting of the International Rabbit Day: celebrated (by default),
+/// and the phrase of the card said in place of the phrase of the year
+/// ("": that phrase; [`rabbit_day_text`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RabbitDay {
+    pub enabled: bool,
+    pub phrase: String,
+}
+
+impl Default for RabbitDay {
+    fn default() -> RabbitDay {
+        RabbitDay {
+            enabled: true,
+            phrase: String::new(),
+        }
+    }
+}
+
+/// The text said on the International Rabbit Day of `year`: the message of
+/// the card (trimmed) in place of the phrase of the year, said as written
+/// (no name put in: [`PLACEHOLDER`] stays).
+pub fn rabbit_day_text(message: &str, year: i16, french: bool) -> String {
+    match message.trim() {
+        "" => rabbit_day_phrase(year, french).to_owned(),
+        message => message.to_owned(),
+    }
+}
+
 /// How the message server says a text (field `ton`). A server that cannot
 /// vary its voice says every text in the normal tone.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -298,6 +373,26 @@ pub fn schedulable(text: &str, at: Timestamp, now: Timestamp) -> Result<&str, Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One phrase a year, the same in both languages; short (the server
+    /// takes [`MAX_TEXT`]), without a name to put in; the message of the
+    /// card in its place, as written.
+    #[test]
+    fn rabbit_day_phrases() {
+        for phrase in RABBIT_DAY_PHRASES.iter().chain(&RABBIT_DAY_PHRASES_EN) {
+            assert!(phrase.chars().count() < 100, "{phrase}");
+            assert!(!phrase.contains(PLACEHOLDER), "{phrase}");
+        }
+        assert_eq!(rabbit_day_phrase(2027, true), RABBIT_DAY_PHRASES[3]);
+        assert_eq!(rabbit_day_phrase(2028, false), RABBIT_DAY_PHRASES_EN[0]);
+        assert_eq!(rabbit_day_phrase(-1, true), RABBIT_DAY_PHRASES[3]);
+        assert_eq!(rabbit_day_text(" \n", 2029, true), RABBIT_DAY_PHRASES[1]);
+        assert_eq!(
+            rabbit_day_text(" Bravo {prénom} ! ", 2029, true),
+            "Bravo {prénom} !"
+        );
+        assert_ne!(rabbit_day_name(true), rabbit_day_name(false));
+    }
 
     #[test]
     fn same_name_as_the_python_version() {

@@ -3,7 +3,8 @@
 # Les anniversaires
 
 Le service Anniversaires, absent de pynab, fait chanter le lapin le jour de l'anniversaire de
-chacun : il dit un vœu, puis chante « Joyeux anniversaire » avec ses lumières.
+chacun : il dit un vœu, puis chante « Joyeux anniversaire » avec ses lumières. Il fête aussi les
+noces du lapin et la Journée internationale du lapin.
 
 [Retour au sommaire](README.md)
 
@@ -46,6 +47,44 @@ Les noces ont un nom les années 1 (trèfle), 2 (luzerne), 3 (carotte), 4 (pisse
 20 (vieux chêne), 25 (carotte d'argent), 30 (pré fleuri), 40 (clair de lune) et 50 (carotte d'or) ;
 les autres années, le nombre d'années (« 11 ans de mariage »), et le vœu commence par « Joyeux
 anniversaire de mariage ! ».
+
+## La Journée internationale du lapin (1.20)
+
+Chaque année, le quatrième samedi de septembre (le 25 septembre 2027, le 23 septembre 2028, le
+22 septembre 2029), le lapin fête la Journée internationale du lapin, aux mêmes heures de chant
+que les anniversaires :
+
+- il danse aux couleurs de la carotte (le nez et le centre en orange, les côtés en vert), les
+  oreilles en avant puis en arrière ;
+- s'il est inscrit sur un [serveur de messages](messages.md), il dit une phrase, une nouvelle
+  chaque année, par exemple « Journée internationale du lapin : oreilles au vent, je te souhaite
+  une belle journée ! » ; sans serveur, il danse sans rien dire ;
+- toute la journée, de minuit à minuit, ses trois lumières du haut brillent doucement en orange
+  et vert, à tour de rôle avec la météo ou un épisode de podcast. La lumière du bas garde sa
+  couleur (orange y veut dire un problème de connexion) ;
+- s'il a une famille dans la [Garenne](garenne.md), il la salue : chaque lapin de la famille
+  danse un instant aux couleurs de la carotte (voir [Dans la famille](garenne.md#dans-la-famille)).
+
+La fête est allumée par défaut sur chaque lapin. La ligne Anniversaires la montre dans la liste,
+à sa date (« Journée internationale du lapin », « 25 septembre », le délai, la phrase), avec la
+note « À régler plus bas, dans « Journée internationale du lapin ». ». Plus bas, la partie
+**Journée internationale du lapin**, avec la date de la prochaine (« À venir : samedi 25
+septembre 2027. ») :
+
+- **Fêter la Journée internationale du lapin** : l'interrupteur s'enregistre tout seul ; éteint,
+  le lapin ne la fête pas, ne garde pas la lueur, et ne danse pas quand sa famille le salue ;
+- « Phrase » : « Par défaut » (la phrase de l'année), ou « Personnalisée » : un message à dire à
+  la place, 200 caractères au plus, gardé par **Enregistrer la phrase**. Le lapin le dit tel
+  quel : `{prénom}` n'y est pas remplacé. Il est dit par le lapin seulement, jamais envoyé à la
+  famille ;
+- **Essayer maintenant** fait danser le lapin tout de suite, avec sa phrase si elle est prête ; un
+  autre jour que la Journée, il ne salue personne.
+
+Le jour se lit dans le fuseau horaire du lapin. Si le lapin dort à l'heure de chant, il fête la
+Journée à son réveil, jusqu'à la fin de la journée. La famille, elle, est saluée la première fois
+qu'il la fête ce jour-là, une seule fois même avec plusieurs heures ; un lapin de la famille qui
+dort à ce moment danse à son réveil, jusqu'à la fin de sa journée. Comme pour un anniversaire, la
+phrase est préparée à l'avance (« Phrase prête »).
 
 ## Les heures de chant
 

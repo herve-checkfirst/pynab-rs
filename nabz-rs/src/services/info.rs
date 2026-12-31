@@ -124,6 +124,18 @@ pub fn message_packet(service: &str, sounds: &[String]) -> Value {
     })
 }
 
+/// The packet of the info `info_id` of nabd: its `animation` on the LEDs
+/// (nabd shows the infos in turn), or the info taken away (None). The
+/// infos of this module, the new episodes of the podcasts, the glow of the
+/// Rabbit Day.
+pub fn packet(info_id: &str, animation: Option<Value>) -> Value {
+    let mut packet = json!({"type": "info", "info_id": info_id});
+    if let Some(animation) = animation {
+        packet["animation"] = animation;
+    }
+    packet
+}
+
 /// How the download of a performance went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Download {
@@ -147,11 +159,7 @@ async fn perform<I: Info>(
         }
     };
     for (info_id, animation) in service.animations(data.as_ref(), settings) {
-        let mut packet = json!({"type": "info", "info_id": info_id});
-        if let Some(animation) = animation {
-            packet["animation"] = animation;
-        }
-        nabd.send(&packet).await?;
+        nabd.send(&packet(&info_id, animation)).await?;
     }
     if kind != INFO
         && let Some(message) = service.message(kind, data.as_ref(), settings)

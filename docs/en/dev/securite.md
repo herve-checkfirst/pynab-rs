@@ -148,6 +148,32 @@ password and shows a warning. Such an application is only a service, without a p
 the same origin as the interface, a page could read the interface. The details: [the trust
 model](../applications-tierces.md#the-trust-model).
 
+## The count of the rabbits (1.20)
+
+Only after a yes of the owner (table `nabz_census`, `NULL` until answered: nothing goes), once a
+day, nabz sends a public event (kind 10937) to the first two public relays of `nabwarrend_relay`
+(`src/census.rs`, see [What the rabbit sends](../envois.md)):
+
+- **a connection of its own** (`Hub::publish_once`), opened for this event then closed: never
+  the one of the Warren, no subscription, and never an answer to `AUTH` (NIP-42): the key of the
+  rabbit does not show there, even if the relay asks for it;
+- **no TLS session resumed**: its TLS configuration is a copy of the one of the links, with
+  `Resumption::disabled()` (no ticket nor session id given back), else the relay would tie the
+  send to the connections of the Warren or to the send of the day before;
+- **a key of the day**, HMAC-SHA256 (key: the secret of `nostr.key`; message: `nabz census v1 `
+  followed by the UTC date, YYYY-MM-DD), its seed written straight into a buffer wiped after use
+  (`Zeroizing`); the inner copies of `hmac` and of the secp256k1 key are not, as for the key of
+  the rabbit itself. Without `nostr.key`, it is tied neither to the rabbit nor to the day
+  before;
+- **what the relay sees**: the IP address of the box and the time, enough to link the days of a
+  box with a stable address, and to bring the count close to the Warren if it serves it too;
+- **handing the rabbit over** (`/system-info/hand-over`) erases the answer: the new owner does not
+  inherit the yes of the former one;
+- **fake counts** are possible, for free (the code is public): the figure is an order of
+  magnitude;
+- a hostile relay can only refuse, lie about its `OK` or send bounded messages (`MAX_MESSAGE`);
+  nothing it says is logged, but the reason of a refusal, bounded.
+
 ## What stays open, on purpose
 
 - **nabd's port 10543** and `/run/nabd-applis.sock` are open to every program of the rabbit
@@ -157,3 +183,7 @@ model](../applications-tierces.md#the-trust-model).
   can set up the rabbit. Setting a password prevents this, if you want.
 - **HTTP without TLS** on the home network: no certificate to manage on a Pi Zero. A proxy in
   HTTPS in front of the rabbit is possible (see above).
+- **The Nostr relays are not guarded against DNS rebinding** (`relay::connect`): a public relay
+  whose name later pointed at the house would get the connection. The relays come from the
+  Warren row, filled in by the owner; for the count of the rabbits, it would only get a public
+  event of a few bytes.

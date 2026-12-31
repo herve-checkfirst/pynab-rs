@@ -28,6 +28,7 @@
 - [`gestalt`, `test`, `config-update` and `shutdown` packets](#gestalt-test-config-update-and-shutdown-packets)
 - [`mic_test`, `mic_apply` and `mic_restore` packets](#mic_test-mic_apply-and-mic_restore-packets)
 - [`song_signature` packets](#song_signature-packets)
+- [`ears_home` packets](#ears_home-packets)
 - [`tone` packets](#tone-packets)
 - [`sim` packets](#sim-packets)
 - [`watch` and `visual` packets](#watch-and-visual-packets)
@@ -426,22 +427,23 @@ After a gesture of the accelerometer, nothing for 1 s. The ears turning and the 
 gesture. Without an accelerometer (a board that has none), no `gesture_event`; the answer to
 `gestalt` says so (see below).
 
-Since nabz 1.12, nabd-rs itself also does the action chosen for a gesture in the Gestures section
-of the Rabbit page (table `nabd_gesture`, read at start and at each `config-update` of the
-`"gestures"` slot): after the `gesture_event`, it sends the `asr_event` of the voice command of
-the chosen word (`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`,
-`"taichi"`, `"dodo"`, `"dis_moi"`: `nabclient::gestures::ACTIONS`), the same one, with the same
-`"time"` as the gesture, to the services that ask for `"asr/<app>"`. The action `"climate"` is
-not a voice command: its `asr_event` has the intent `"nabz/climate"` (`"asr/nabz"`), and nabz
-tells the temperature of the room (see [The sensor of the room](#the-sensor-of-the-room)). The
-action `"ears_home"` (nabz 1.14) sends nothing to the services: nabd-rs recalibrates the ears
-itself, with the command `#` of the tagtagtag-ears driver 1.1 (the turn of start-up, which finds
-the position again), then puts them back at their idle position; the packets that come meanwhile
-wait for the end, and nothing is sent to an older driver (`/sys/module/tagtagtag_ears/version`
-absent). Only while the rabbit is idle, as for the voice: nothing while it plays, listens to a voice command or
-a service is interactive, and nothing is queued. After an action, the gestures do none for 5 s (a
-gesture made again because the answer is slow to come does not do it twice); their
-`gesture_event` is sent all the same. At first, no gesture has an action.
+Since nabz 1.12, nabd-rs itself also does the action chosen for a gesture in the Gestures section of
+the Rabbit page (table `nabd_gesture`, read at start and at each `config-update` of the `"gestures"`
+slot): after the `gesture_event`, it sends the `asr_event` of the voice command of the chosen word
+(`"heure"`, `"meteo"`, `"meteo_demain"`, `"pollution"`, `"radio"`, `"surprise"`, `"taichi"`,
+`"dodo"`, `"dis_moi"`: `nabclient::gestures::ACTIONS`), the same one, with the same `"time"` as the
+gesture, to the services that ask for `"asr/<app>"`. The action `"climate"` is not a voice command:
+its `asr_event` has the intent `"nabz/climate"` (`"asr/nabz"`), and nabz tells the temperature of
+the room (see [The sensor of the room](#the-sensor-of-the-room)). The action `"ears_home"` (nabz
+1.14) sends nothing to the services: nabd-rs recalibrates the ears itself (as for the packet
+[`ears_home`](#ears_home-packets)), with the command `#` of the tagtagtag-ears driver 1.1 (the turn
+of start-up, which finds the position again), then puts them back at their idle position; the
+packets that come meanwhile wait for the end, and nothing is sent to an older driver
+(`/sys/module/tagtagtag_ears/version` absent). Only while the rabbit is idle, as for the voice:
+nothing while it plays, listens to a voice command or a service is interactive, and nothing is
+queued. After an action, the gestures do none for 5 s (a gesture made again because the answer is
+slow to come does not do it twice); their `gesture_event` is sent all the same. At first, no gesture
+has an action.
 
 ## `time` field of events
 
@@ -746,6 +748,30 @@ to `"idle"` before the response. The microphone gains are those in place. Respon
 silence). `"StateError"`: the rabbit is not idle, or packets are waiting (`"state"` is then
 `"idle"`), as for `mic_test`. `"MicrophoneError"`: the recording failed (microphone busy, arecord
 missing).
+
+## `ears_home` packets
+
+Specific to nabd-rs (nabz 1.20): the recalibration of the ears of the action `"ears_home"` of a
+gesture (see [`gesture_event` packets](#gesture_event-packets)), asked by a service; it is the
+command `/recaler` of nabz's bots.
+
+Senders: services (nabz)
+
+- `{"type":"ears_home","request_id":request_id}`
+
+Responses, within 2 s (the turn of the ears is not waited for):
+
+- `{"type":"response","request_id":request_id,"status":"ok"}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"StateError","message":message,"state":state}`
+- `{"type":"response","request_id":request_id,"status":"error","class":"EarsError","message":message}`
+
+`"ok"`: the recalibration starts (or it was already under way), surely: nabd-rs has already taken
+the idle lock; LEDs cyan, the command `#` to each ear, then their idle position, as for the gesture.
+`"StateError"`: the rabbit is not idle (it sleeps, plays, listens to a voice command, a service is
+interactive, or what it was doing does not end within the 2 s); nothing is queued. nabz says to try
+again later, or, if `"state"` is `"playing"` (a radio, for example), to stop first what plays with a
+press on the head. `"EarsError"`: the ears driver does not take `#` (before tagtagtag-ears 1.1);
+nothing is sent to it.
 
 ## `tone` packets
 

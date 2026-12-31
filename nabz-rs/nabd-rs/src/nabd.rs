@@ -64,6 +64,10 @@ const SLEEP_EAR_POSITION: u8 = 10;
 const INIT_EAR_POSITION: u8 = 0;
 /// Wait after an ear moved by hand, in case it keeps moving.
 const EAR_MOVEMENT_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a search of the ears waits for the idle lock (the ears going
+/// back to their place after a packet), less than the bots wait for the
+/// answer (5 s).
+const HOME_LOCK_WAIT: Duration = Duration::from_secs(2);
 const DEFAULT_RFID_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest wait for the tag of a rfid_write packet (a longer timeout slot
 /// is shortened to it): the nose stays red, and the writes queue meanwhile.
@@ -641,8 +645,9 @@ pub struct Nabd {
     model: Model,
     shared: Mutex<Shared>,
     /// Held by the idle worker while it plays a queued packet, and by the
-    /// state transitions asked by the services.
-    idle_lock: AsyncMutex<()>,
+    /// state transitions asked by the services (in an Arc: the search of
+    /// the ears holds it in a task of its own, [`Nabd::home_ears`]).
+    idle_lock: Arc<AsyncMutex<()>>,
     /// Wakes the idle worker up (a permit is kept if it is busy).
     wake: Notify,
     started: std::time::Instant,
@@ -706,7 +711,7 @@ impl Nabd {
                 gesture_actions: BTreeMap::new(),
                 gesture_acted: None,
             }),
-            idle_lock: AsyncMutex::new(()),
+            idle_lock: Arc::new(AsyncMutex::new(())),
             wake: Notify::new(),
             started: std::time::Instant::now(),
             next_id: AtomicU64::new(1),
@@ -1384,6 +1389,10 @@ impl Nabd {
                 }
             },
             "tone" => self.tone(packet, connection),
+            nabclient::gestures::EARS_HOME_PACKET => {
+                let answer = self.home_ears().await;
+                self.respond(Some(&packet), answer, connection);
+            }
             "mic_restore" => {
                 if self.microphone_in_use() {
                     self.respond(Some(&packet), busy(self.state(), None), connection);
@@ -1890,7 +1899,9 @@ impl Nabd {
         };
         tracing::info!(gesture = gesture.name(), action, "gesture");
         if action == nabclient::gestures::EARS_HOME {
-            return self.home_ears();
+            let nabd = Arc::clone(self);
+            tokio::spawn(async move { nabd.home_ears().await });
+            return;
         }
         let Some(nlu) = voice::nlu(action, &jiff::Zoned::now()) else {
             return;
@@ -1902,29 +1913,55 @@ impl Nabd {
     }
 
     /// The ears find their position again, as when the rabbit starts (the
-    /// action `ears_home` of a gesture): never with a driver that does not
-    /// take it, one search at a time, and at rest only, checked again under
-    /// the idle lock, held until the end as for a packet: a command or a
-    /// sleep that comes meanwhile waits. LEDs cyan, then the ears back to
-    /// their idle position, as at start; unless a service or a voice
-    /// command took the rabbit meanwhile (it places the ears).
-    fn home_ears(self: &Arc<Self>) {
+    /// action `ears_home` of a gesture, the packet `ears_home`): never with
+    /// a driver that does not take it, one search at a time, and at rest
+    /// only, checked under the idle lock (waited for [`HOME_LOCK_WAIT`] at
+    /// most: the ears going back after a packet; still held, busy), kept
+    /// until the end as for a packet: a command or a sleep that comes
+    /// meanwhile waits. LEDs cyan, then the ears back to their idle
+    /// position, as at start; unless a service or a voice command took the
+    /// rabbit meanwhile (it places the ears). Returns the answer to the
+    /// packet (the gesture drops it), once the search started or was
+    /// refused: "ok" never comes for a search that will not be done (but
+    /// for one under way, asked twice at once).
+    async fn home_ears(self: &Arc<Self>) -> Packet {
         if !self.hw.ears.can_home() {
             tracing::warn!("ears: no search with a driver before tagtagtag-ears 1.1");
-            return;
+            return error(
+                "EarsError",
+                "The ears driver cannot search their position (tagtagtag-ears 1.1 or later)",
+            );
         }
         if self.homing.swap(true, Ordering::SeqCst) {
             tracing::info!("ears: already searching their position");
-            return;
+            return status("ok");
         }
+        let idle = Arc::clone(&self.idle_lock).lock_owned();
+        let refused = match tokio::time::timeout(HOME_LOCK_WAIT, idle).await {
+            Err(_) => Err(self.state()),
+            Ok(idle) => {
+                let shared = self.shared();
+                if shared.at_rest() {
+                    Ok(idle)
+                } else {
+                    Err(shared.state)
+                }
+            }
+        };
+        let idle = match refused {
+            Ok(idle) => idle,
+            Err(state) => {
+                tracing::info!("ears: the rabbit is busy, position not searched");
+                self.homing.store(false, Ordering::SeqCst);
+                return busy(state, None);
+            }
+        };
         let nabd = Arc::clone(self);
         tokio::spawn(async move {
+            let _idle = idle;
+            // Lowered before the lock is released (dropped first): a
+            // search asked then waits for the lock, not answered "ok".
             let _homing = Lowered(&nabd.homing);
-            let _idle = nabd.idle_lock.lock().await;
-            if !nabd.shared().at_rest() {
-                tracing::info!("ears: the rabbit is busy, position not searched");
-                return;
-            }
             tracing::info!("ears: searching their position");
             nabd.hw.leds.set_all(CYAN);
             nabd.hw.ears.home().await;
@@ -1932,6 +1969,7 @@ impl Nabd {
                 nabd.do_transition_to_idle().await;
             }
         });
+        status("ok")
     }
 
     /// The actions of the gestures, from the rows of the table: a gesture
@@ -5027,7 +5065,7 @@ mod tests {
     async fn no_home_with_an_old_driver() -> Result<()> {
         let (daemon, written) = daemon_on_devices(false).await?;
         assert!(!daemon.nabd.hw.ears.can_home());
-        daemon.nabd.home_ears();
+        assert_eq!(daemon.nabd.home_ears().await["class"], "EarsError");
         assert!(!daemon.nabd.homing.load(Ordering::SeqCst));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(homes(&written()?), [0, 0]);
@@ -5036,29 +5074,88 @@ mod tests {
         Ok(())
     }
 
+    /// The packet `ears_home` (the bots' /recaler) does what the gesture
+    /// does: "ok" and a search; asleep, playing, or the idle lock held, a
+    /// StateError and none; with an old driver, an EarsError and none.
+    #[tokio::test]
+    async fn packet_homes_the_ears() -> Result<()> {
+        let (daemon, written) = daemon_on_devices(true).await?;
+        let mut service = Service::connect(&daemon).await?;
+        service
+            .send(json!({"type": "ears_home", "request_id": "h"}))
+            .await?;
+        assert_eq!(service.response("h").await?["status"], "ok");
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [1, 1]);
+        daemon.nabd.shared().state = State::Asleep;
+        service
+            .send(json!({"type": "ears_home", "request_id": "a"}))
+            .await?;
+        let asleep = service.response("a").await?;
+        assert_eq!(asleep["class"], "StateError", "{asleep}");
+        assert_eq!(asleep["state"], "asleep", "{asleep}");
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [1, 1]);
+        // A radio: a StateError that says so, and no search.
+        daemon.nabd.shared().state = State::Playing;
+        service
+            .send(json!({"type": "ears_home", "request_id": "p"}))
+            .await?;
+        let playing = service.response("p").await?;
+        assert_eq!(playing["state"], "playing", "{playing}");
+        // Idle, but something holds the idle lock longer than the wait:
+        // refused, never "ok" for a search that would not start.
+        daemon.nabd.shared().state = State::Idle;
+        let held = daemon.nabd.idle_lock.lock().await;
+        service
+            .send(json!({"type": "ears_home", "request_id": "l"}))
+            .await?;
+        let locked = service.response("l").await?;
+        assert_eq!(locked["class"], "StateError", "{locked}");
+        drop(held);
+        homed(&daemon.nabd).await;
+        assert_eq!(homes(&written()?), [1, 1]);
+
+        let (old, written) = daemon_on_devices(false).await?;
+        let mut service = Service::connect(&old).await?;
+        service
+            .send(json!({"type": "ears_home", "request_id": "o"}))
+            .await?;
+        assert_eq!(service.response("o").await?["class"], "EarsError");
+        assert_eq!(homes(&written()?), [0, 0]);
+        Ok(())
+    }
+
     /// Asked while something holds the rabbit (the idle lock, as a packet
     /// playing) that ends asleep, or playing, or for an interactive
-    /// service: no search, once the lock is free.
+    /// service: once the lock is free, a StateError with that state, and
+    /// no search.
     #[tokio::test]
     async fn no_home_unless_at_rest() -> Result<()> {
         let (daemon, written) = daemon_on_devices(true).await?;
         for busy in [State::Asleep, State::Playing, State::Interactive] {
-            {
+            let asked = {
                 let _playing = daemon.nabd.idle_lock.lock().await;
-                daemon.nabd.home_ears();
+                let nabd = Arc::clone(&daemon.nabd);
+                let asked = tokio::spawn(async move { nabd.home_ears().await });
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 daemon.nabd.shared().state = busy;
-            }
+                asked
+            };
+            let answer = asked.await?;
+            assert_eq!(answer["class"], "StateError", "{busy:?}");
+            assert_eq!(answer["state"], busy.name(), "{busy:?}");
             homed(&daemon.nabd).await;
             assert_eq!(homes(&written()?), [0, 0], "{busy:?}");
             daemon.nabd.shared().state = State::Idle;
         }
         // The button held for a voice command.
         daemon.nabd.shared().listening = Some(CancellationToken::new());
-        daemon.nabd.home_ears();
+        assert_eq!(daemon.nabd.home_ears().await["class"], "StateError");
         homed(&daemon.nabd).await;
         assert_eq!(homes(&written()?), [0, 0]);
         daemon.nabd.shared().listening = None;
-        daemon.nabd.home_ears();
+        assert_eq!(daemon.nabd.home_ears().await["status"], "ok");
         homed(&daemon.nabd).await;
         assert_eq!(homes(&written()?), [1, 1]);
         Ok(())

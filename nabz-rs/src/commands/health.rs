@@ -284,6 +284,21 @@ pub fn newer_release() -> Option<String> {
 /// Where the version of nabz is, under the root of the system.
 const NABZ_VERSION: &str = "opt/nabz/VERSION";
 
+/// The version of nabz installed under `root` (`/opt/nabz/VERSION`, written
+/// by its installation), if any (blocking).
+pub fn installed_version(root: &Path) -> Option<String> {
+    read(root, NABZ_VERSION).filter(|text| !text.is_empty())
+}
+
+/// The model of the board under `root`, as the device tree names it
+/// ("Raspberry Pi Zero 2 W Rev 1.0"), if any (blocking).
+pub fn board(root: &Path) -> Option<String> {
+    // The device tree ends the model with a NUL byte.
+    read(root, "proc/device-tree/model")
+        .map(|model| model.trim_end_matches('\0').trim().to_owned())
+        .filter(|model| !model.is_empty())
+}
+
 /// Reads the figures under `root`, the root of the system (blocking).
 pub fn read_health(root: &Path) -> Health {
     let meminfo_text = read(root, "proc/meminfo").unwrap_or_default();
@@ -311,14 +326,11 @@ pub fn read_health(root: &Path) -> Health {
         under_voltage: under_voltage(root),
         hostname: read(root, "etc/hostname").filter(|name| !name.is_empty()),
         system: read(root, "etc/os-release").and_then(|text| os_name(&text)),
-        // The device tree ends the model with a NUL byte.
-        board: read(root, "proc/device-tree/model")
-            .map(|model| model.trim_end_matches('\0').trim().to_owned())
-            .filter(|model| !model.is_empty()),
+        board: board(root),
         dietpi_version: read(root, "boot/dietpi/.version").and_then(|text| dietpi_version(&text)),
         dietpi_update: read(root, "run/dietpi/.update_available").filter(|text| !text.is_empty()),
         apt_updates: read(root, "run/dietpi/.apt_updates").and_then(|text| text.parse().ok()),
-        nabz_version: read(root, NABZ_VERSION).filter(|text| !text.is_empty()),
+        nabz_version: installed_version(root),
         // A date in the future (a clock not set yet): none.
         nabz_installed_ago_s: fs::metadata(root.join(NABZ_VERSION))
             .and_then(|metadata| metadata.modified())

@@ -224,6 +224,19 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "messages_removed",
         sql: include_str!("../migrations/0026_messages_removed.sql"),
     },
+    // The International Rabbit Day: on or off, its message (new in 1.20).
+    Migration {
+        version: 27,
+        name: "rabbit_day",
+        sql: include_str!("../migrations/0027_rabbit_day.sql"),
+    },
+    // The count of the rabbits: the answer of the owner, asked once (new
+    // in 1.20).
+    Migration {
+        version: 28,
+        name: "census",
+        sql: include_str!("../migrations/0028_census.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -1029,6 +1042,8 @@ pub(crate) mod tests {
         assert!(created.contains("nabautomationsd_config"));
         assert!(created.contains("nabclockd_chime"));
         assert!(created.contains("nabmessagesd_removed"));
+        assert!(created.contains("nabbirthdayd_rabbit_day"));
+        assert!(created.contains("nabz_census"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1213,7 +1228,8 @@ pub(crate) mod tests {
              DROP TABLE nabradio_directory; \
              DROP TABLE nabwarrend_offer; DROP TABLE nabwarrend_record; \
              DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
-             DROP TABLE nabclockd_chime; DROP TABLE nabmessagesd_removed",
+             DROP TABLE nabclockd_chime; DROP TABLE nabmessagesd_removed; \
+             DROP TABLE nabbirthdayd_rabbit_day; DROP TABLE nabz_census",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1283,6 +1299,8 @@ pub(crate) mod tests {
             "nabradio_directory",
             "nabclockd_chime",
             "nabmessagesd_removed",
+            "nabbirthdayd_rabbit_day",
+            "nabz_census",
         ] {
             assert!(after.remove(table), "{table}");
         }

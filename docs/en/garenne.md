@@ -170,6 +170,13 @@ These two gifts are **ephemeral**: a rabbit asleep, busy for more than a minute 
 connected at that moment does not see them, and does not keep them for its waking up. A rabbit
 still on 1.14 or older ignores them too. A rabbit plays **one gift a minute** of each rabbit of
 the family at most: the others of the same minute are ignored (the wink always goes through).
+- **The greeting of Rabbit Day** (1.20): on the fourth Saturday of September, each rabbit that
+  celebrates [International Rabbit Day](anniversaires.md#international-rabbit-day-120) greets its
+  whole family, the first time it celebrates it that day; each rabbit greeted beats its body in the
+  colours of the carrot, with a small sound. A rabbit dances one greeting in 20 hours, wherever it
+  comes from (eight rabbits greeting one another at once each dance once), and answers nothing. The
+  greeting is ephemeral like the gifts, and carries no text; a rabbit that does not celebrate the
+  Day does not play it, a rabbit from before 1.20 ignores it.
 - **Sharing a tag** (1.16): a radio, a podcast, an audio book or a choreography, put by the
   other rabbit on one of its tags (see [below](#sharing-a-tag-116)).
 - **Leave the family**: see [Divorce, leave, stop waiting](#divorce-leave-stop-waiting).
@@ -271,6 +278,7 @@ What the rabbit does with a message:
 | `/meteo Moscou dimanche` | Météo-France's forecast for a city and a day, as a written answer; also said by the rabbit if it is enrolled on a message server (as on [Telegram](telegram.md#the-weather-of-elsewhere-on-a-given-day-17)). |
 | `/dormir`, `/reveiller` | The rabbit falls asleep or wakes up, overriding the schedule of the Clock (as on [Telegram](telegram.md#sleep-and-wake-up)). |
 | `/taichi`, `/humeur` | Its tai chi; a mood at random. |
+| `/recaler` | The ears of the rabbit make a full turn, then come back upright, as the gesture [Recalibrate the ears](interface-web.md#the-gestures) (1.20); nothing moves on the family. Once a minute at most; with an ears driver too old, the rabbit asks to be upgraded. |
 | `/danse` | A choreography: the rabbit sends the numbered list; `/danse 2` or `/danse valse` picks it at once. |
 | `/podcast` | The last episode of a podcast (Podcasts row), likewise. |
 | `/radio` | A radio (Radio row, see [Radios](radios.md)), likewise (`/radio fip`). |
@@ -360,10 +368,11 @@ no alert goes: the alerts do not replace a real monitoring system.
 
 ## The remote help
 
-For a close one who helps from afar, for example with the rabbit of a parent. **Off by
+For someone close who helps from afar, for example with the rabbit of a parent. **Off by
 default**: on the parent's rabbit, someone on the spot turns on **Allow the remote help** in the
 settings of the Warren row (on). Then the people whose box **Can restart and shut down the rabbit** is ticked
-can, by private message:
+can, by private message, and, since 1.20.0, the accounts paired with the [Telegram
+bot](telegram.md#the-remote-help-120) of the rabbit, in Telegram:
 
 - `/etat`: see the state of the rabbit (version and date of the last installation, memory,
   temperature, services…), as before;
@@ -394,12 +403,22 @@ always sends the same thing). Switch off, these commands answer "L'aide à dista
 activée sur ce lapin…" (the remote help is not on for this rabbit), even in the middle of a
 question (the switch is checked at the time of the action).
 
-Each action is **logged**: the journal of nabz (`journalctl -u nabz | grep "remote help"`,
-without a name or a key), the one of the script of root (`journalctl -u nabz-aide-distance`:
-what it did or refused, "demande refusée", "trop ancienne") and the Warren row of the rabbit,
-which shows the last five ("December 28, 10:15: Upgrade started (Tom)", "Lights, ears and sounds
-restarted (Tom)", "Last errors sent (Tom)"). The rabbit does not say it aloud: an upgrade or a
-service restarted would cut its sentence.
+**One switch for Telegram and Nostr** (1.20.0): **Allow the remote help** stands for both, with
+the same rules (the same question, the same two minutes, the same `/journal` a minute at most,
+whichever channel asks). On Telegram, the confirmation is the button **Oui, mettre à jour** (or
+**Oui, relancer**) instead of OUI, and the right is that of `/redemarrer`: every paired account.
+The switch counts only with the Warren row on, as the page shows: row off, it is hidden, and the
+remote help is cut on both channels. A rabbit driven by Telegram only thus turns on the Warren
+row to allow it, without marrying the rabbit nor adding anybody.
+
+Each action is **logged**: the journal of nabz (`journalctl -u nabz | grep "remote help"`, without a
+name or a key), the one of the script of root (`journalctl -u nabz-aide-distance`: what it did or
+refused, "demande refusée", "trop ancienne") and the Warren row of the rabbit, which shows the last
+five ("December 28, 10:15: Upgrade started, by Tom", "Lights, ears and sounds restarted, by Tom",
+"Last errors sent, by Léa (Telegram)"). A Telegram account is followed there by "(Telegram)", so
+that it does not pass for a person of the Warren (its name cut if too long). The action is noted
+before it is asked of root: no action without its trace. The rabbit does not say it aloud: an
+upgrade or a service restarted would cut its sentence.
 
 How it works: nabz has no right on the system. It writes a single word (`upgrade`, or the name
 of the service) in `/run/nabz/aide-distance` (in memory: never on the SD card nor in a backup);
@@ -467,6 +486,10 @@ address; `ws://`, unencrypted, only for a relay of the house: a name without a d
 or `.lan`, or a private address). A relay that requires authentication (NIP-42, often to read the
 private messages) works too: the rabbit proves its identity with its key, automatically. A lost
 relay is called back on its own, more and more spaced out (up to 5 minutes).
+
+If you agreed that the rabbit be counted (System page, section **Count the rabbits**), the first
+two public relays of this list also get its count, once a day, even when the Warren is off: see
+[What the rabbit sends](envois.md).
 
 ## Privacy and security
 

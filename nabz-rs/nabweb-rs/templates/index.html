@@ -1,4 +1,5 @@
-{#- The Rabbit page: the state of the rabbit and quick actions, its clock (the card of
+{#- The Rabbit page: the question of the count of the rabbits until answered, the state of the
+    rabbit and quick actions, its clock (the card of
     nabclockd), the room (the card of the temperature sensor), its voice (language, volume,
     sounds), its lights and its gestures. #}
 {% extends "base.html" %}
@@ -8,6 +9,26 @@
     <h1>{{ page.lang.t("Rabbit") }}</h1>
     <p class="note">{{ page.lang.t("What it does right now, its hours, the room it is in, its voice and the gestures it obeys.") }}</p>
   </div>
+
+  {#- The count of the rabbits (1.20, pages/census.rs): asked once, until answered, never in the
+      way. A card: the answer (a button, `answer`) replaces the box with what was noted. Both
+      buttons alike: neither is the expected one. #}
+  {%- if census_to_ask %}
+  <section class="alert info" id="census-question" data-card="/system-info/census" aria-labelledby="census-title">
+    <form action="/system-info/census" data-card-form>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">
+      <input type="hidden" name="place" value="home">
+      <h2 class="label" id="census-title">{{ page.lang.t("Count this rabbit?") }}</h2>
+      <p>{{ page.lang.t("To know how many rabbits use nabz, this rabbit can send a small public message once a day: its version of nabz and the model of its electronic board (Raspberry Pi), nothing else. The server that receives it sees the IP address of your home box. The rabbit sends this message only after you say yes.") }} {{ page.lang.t_html("<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/envois.md' rel='noopener noreferrer'>Learn more<span class='visually-hidden'> (opens in a new tab)</span></a>") }}</p>
+      <p class="alert bad" data-card-error role="alert" hidden></p>
+      <div class="form-actions left">
+        <button type="submit" class="btn" name="answer" value="true">{{ page.lang.t("Yes, count this rabbit") }}</button>
+        <button type="submit" class="btn" name="answer" value="false">{{ page.lang.t("No thanks") }}</button>
+      </div>
+      <p class="note">{{ page.lang.t("You can change your mind later on the System page.") }}</p>
+    </form>
+  </section>
+  {%- endif %}
 
   {%- if offers_waiting %}
   <p class="alert info">{% if rfid_reader %}{{ page.lang.t("The family shared something with this rabbit, to put on a tag.") }}{% else %}{{ page.lang.t("The family shared something with this rabbit.") }}{% endif %} <a href="/rfid/#offers">{{ page.lang.t("Open the NFC tags page") }}</a></p>

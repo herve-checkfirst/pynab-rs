@@ -60,9 +60,19 @@ pub const GIFT_MAX_MS: u64 = 60 * 1000;
 /// A rabbit plays one gift (« Je pense à toi » or a choreography) of each
 /// member this often at most (s); the wink is free, as in 1.14.
 pub const GIFT_EVERY_SECS: u64 = 60;
+/// A rabbit plays one greeting of the Rabbit Day (1.20) this often at most
+/// (s), whoever of the family sends it: eight rabbits greeting at once make
+/// each one dance once.
+pub const RABBIT_DAY_EVERY_SECS: u64 = 20 * 3600;
 /// Departures kept in the members (so that a late message of the one who
 /// left does not bring them back), then forgotten.
 pub const TOMBSTONE_SECS: u64 = 30 * 24 * 3600;
+
+/// Is `now` less than `every` after `last` (s)? A clock gone back does not
+/// hold the next one: `now` before `last` is not.
+pub fn too_soon(last: Option<u64>, every: u64, now: u64) -> bool {
+    last.is_some_and(|last| (last..last.saturating_add(every)).contains(&now))
+}
 
 /// A Nostr kind of ours.
 pub fn kind(number: u16) -> Kind {
@@ -290,7 +300,8 @@ impl Members {
 /// A live message between the members (kind [`KIND_SIGNAL`]); the ears and
 /// the members travel in the state. A rabbit before 1.15 knows the wink
 /// only: it opens a gift, cannot read it, and drops it; a rabbit of 1.15
-/// drops an offer the same way.
+/// drops an offer the same way, a rabbit before 1.20 the greeting of the
+/// Rabbit Day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Signal {
@@ -305,6 +316,10 @@ pub enum Signal {
     Meadow,
     /// A crush let pass (1.17), to that crush only: the tie passes.
     Adieu,
+    /// The greeting of the International Rabbit Day (1.20), to every
+    /// other member, once on that day: no text.
+    #[serde(rename = "rabbit_day")]
+    RabbitDay,
     /// Something to put on a tag (1.16): its own `type` (`radio`,
     /// `podcast`, `book`, `choreography`), read after the others.
     #[serde(untagged)]
@@ -909,6 +924,46 @@ mod tests {
             from_json::<Signal>(r#"{"v":1,"type":"dance","choreography":{"steps":[]}}"#),
             None
         );
+    }
+
+    /// The greeting of the Rabbit Day on the wire (no text), and as a
+    /// rabbit of 1.17 to 1.19 reads it: unknown, dropped (`from_json`
+    /// fails: counted unreadable, nothing done, nothing answered).
+    #[test]
+    fn rabbit_day_on_the_wire_and_for_1_19() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "lowercase")]
+        #[allow(dead_code, reason = "read by serde only")]
+        enum Signal119 {
+            Wink,
+            Thinking,
+            Dance {
+                choreography: nabchor::Choreography,
+            },
+            Meadow,
+            Adieu,
+            #[serde(untagged)]
+            Offer(Offer),
+        }
+        let wire = Signal::RabbitDay.clear().unwrap_or_default();
+        assert_eq!(wire, r#"{"v":1,"type":"rabbit_day"}"#);
+        assert_eq!(from_json::<Signal>(&wire), Some(Signal::RabbitDay));
+        assert!(from_json::<Signal119>(&wire).is_none());
+        assert!(from_json::<Signal119>(r#"{"v":1,"type":"meadow"}"#).is_some());
+        // Not the name serde would make of it.
+        assert_eq!(from_json::<Signal>(r#"{"v":1,"type":"rabbitday"}"#), None);
+    }
+
+    /// One each `every` seconds: from `last` on, a clock gone back does
+    /// not hold the next one.
+    #[test]
+    fn too_soon_after_the_last() {
+        assert!(!too_soon(None, 60, 1000));
+        assert!(too_soon(Some(1000), 60, 1000));
+        assert!(too_soon(Some(1000), 60, 1059));
+        assert!(!too_soon(Some(1000), 60, 1060));
+        assert!(!too_soon(Some(1000), 60, 999));
+        assert!(too_soon(Some(u64::MAX - 1), 60, u64::MAX - 1));
     }
 
     /// The offers of 1.16 on the wire, and as a rabbit of 1.15 reads them:

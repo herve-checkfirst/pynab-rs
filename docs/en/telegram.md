@@ -5,7 +5,8 @@
 The nabz Telegram service lets you drive the rabbit from the Telegram app, on a phone or a computer,
 at home or elsewhere: check its health, have it say a message, now or at a chosen time, have it give
 the weather, send it to sleep, wake it up, start the tai chi or a mood, play a choreography or the
-latest episode of a podcast, restart it or shut it down.
+latest episode of a podcast, restart it or shut it down, and, if you allow it, help it from afar
+(its upgrade, restarting a service, its last errors).
 
 The rabbit has its own Telegram bot, which you create in a few minutes. It only obeys the
 Telegram accounts you have paired, one by one, from the web interface.
@@ -98,6 +99,7 @@ press the buttons the bot shows below the help.
 | `/reveiller` | Réveiller (Wake up) | Wakes up. |
 | `/taichi` | Tai chi | Does its tai chi (or the choreography chosen for the tai chi, see [Choreographies](choregraphies.md)). |
 | `/humeur` | Humeur (Mood) | Plays a random mood (with the choreography chosen for moods, if there is one). |
+| `/recaler` | | Puts the ears back upright: each ear makes a full turn, then goes back to its place at rest, as the gesture [Recalibrate the ears](interface-web.md#the-gestures) (1.20). |
 | `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's; followed by a city or a day, writes it for that day (1.7). |
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
@@ -105,6 +107,9 @@ press the buttons the bot shows below the help.
 | `/morceau` | Quel est ce morceau ? | Listens for 10 seconds, then writes the song playing (1.10.0, experimental, see below). |
 | `/redemarrer` | Redémarrer (Restart) | Restarts, after confirmation; it comes back in 2 to 3 minutes. |
 | `/eteindre` | Éteindre (Shut down) | Shuts down, after confirmation. |
+| `/mettreajour` | | Upgrades itself, after confirmation, if the [remote help](#the-remote-help-120) is allowed (1.20). |
+| `/relancer` | | Restarts one of its services, as chosen, after confirmation, if the remote help is allowed (1.20). |
+| `/journal` | | Sends its last errors, if the remote help is allowed (1.20). |
 | `/aide` | | Shows the help and the buttons. |
 
 A text that is not a command, sent outside of writing a message, shows the help.
@@ -116,8 +121,8 @@ like the "dodo" (sleep) NFC tag: the rabbit stays asleep (or awake) until the sc
 with its state. Otherwise, the clock would immediately undo an order given outside the
 schedule. `/dormir` also stops the music of a phone ([Bluetooth speaker](enceinte-bluetooth.md)).
 
-While the rabbit sleeps, what plays (`/taichi`, `/humeur`, `/meteo` alone, `/danse`, `/podcast`,
-`/radio`, `/morceau`, and their buttons) answers "Le lapin dort : réveille-le d'abord
+While the rabbit sleeps, what plays (`/taichi`, `/humeur`, `/recaler`, `/meteo` alone, `/danse`,
+`/podcast`, `/radio`, `/morceau`, and their buttons) answers "Le lapin dort : réveille-le d'abord
 (/reveiller)." (The rabbit is asleep: wake it up first) and starts nothing (1.15); `/meteo`
 followed by a city or a day still answers in writing.
 
@@ -289,6 +294,39 @@ that, or for an old question, the bot answers "Demande expirée, recommence la c
 Beware: once shut down, the rabbit only starts again when you unplug it and plug it back in.
 The bot reminds you of this before asking for confirmation.
 
+### The remote help (1.20)
+
+For someone close who helps from afar, for example with the rabbit of a parent, the same three
+commands as by Nostr private message, with the same rules (see [The remote
+help](garenne.md#the-remote-help)):
+
+- `/mettreajour`: starts the upgrade of the rabbit, the same as the button of the System page,
+  after confirmation: "Vraiment mettre à jour le lapin ?" (Really upgrade the rabbit?), buttons
+  **Oui, mettre à jour** (Yes, upgrade) and **Non** (No);
+- `/relancer`: offers its services, one per button (nabz, nabd-rs, nabweb, nabz-bt), then asks
+  for confirmation ("Vraiment relancer nabd-rs (lumières, oreilles, sons) ?", really restart…?,
+  button **Oui, relancer**, yes, restart); `/relancer 2` or `/relancer nabd-rs` picks at once;
+- `/journal`: answers "Je lis le journal du lapin…" (I am reading the journal of the rabbit),
+  then sends its last errors in a second message, addresses and tokens masked. Without
+  confirmation (it changes nothing); one request at a time, one a minute at most, Telegram and
+  Nostr together.
+
+**Off by default.** On the rabbit, someone on the spot turns on the **Warren** row (Services page),
+then, in its settings, **Allow the remote help**. It is the same switch as for Nostr: it stands for
+both. Turning on the Warren row is enough, without marrying the rabbit nor adding anybody. While the
+switch is off, or the Warren row off, the three commands answer "L'aide à distance n'est pas activée
+sur ce lapin…" (the remote help is not on for this rabbit), and say what to do. A "oui" typed
+instead of the button answers "Appuie sur le bouton « Oui » sous ma question (ou « Non »)." (press
+the button Oui under my question, or Non), and the question still waits for its button.
+
+As `/redemarrer`, they are allowed to **every paired account**. The question is valid for 2 minutes:
+after that, the bot answers "Demande expirée, recommence la commande." (Request expired, run the
+command again.). Each action is noted in the Warren row, before it is asked, with the name of the
+Telegram account followed by "(Telegram)", so that it does not pass for a person of the Warren
+("Upgrade started, by Léa (Telegram)"); a name too long is cut there. The last errors go through the
+servers of Telegram, as every message of the bot (a conversation with a bot is not end-to-end
+encrypted): this is why everything that could name the house is masked in them.
+
 ### Having a message said
 
 1. Send `/message` followed by the text, for example `/message À table !`. Or send `/message`
@@ -440,11 +478,12 @@ A line whose value cannot be read is left out (for example DietPi on another sys
   it. After five wrong codes, a conversation gets no more replies for that code.
 - **Private conversations only.** The bot ignores everything that comes from a group or a
   channel: in a group, any member could drive the rabbit.
-- **All paired accounts have the same rights**, restart and shutdown included. Only pair
-  people you trust, and remove an account as soon as it no longer needs access (lost phone,
-  someone moving out).
-- **Heavy actions are confirmed**: restart and shutdown require a "yes" within 2 minutes. A
-  command is never run twice, even after an outage.
+- **All paired accounts have the same rights**, restart and shutdown included, and the [remote
+  help](#the-remote-help-120) when it is allowed. Only pair people you trust, and remove an
+  account as soon as it no longer needs access (lost phone, someone moving out).
+- **Heavy actions are confirmed**: restart, shutdown, upgrade and restarting a service require
+  pressing the button **Oui** (yes) within 2 minutes. A command is never run twice, even after an
+  outage.
 - **The token is a secret.** The row does not show it again once saved. If it has leaked,
   revoke it with @BotFather, click **Forget this bot**, then give the new token and pair the
   accounts again.

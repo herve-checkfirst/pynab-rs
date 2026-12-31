@@ -13,6 +13,9 @@
 //! - [`auth`]: the answer to a relay that asks the rabbit to prove its key
 //!   (NIP-42), with the key given by [`Hub::set_keys`] (by `main.rs`, at
 //!   the start of nabz).
+//! - [`Hub::publish_once`]: one event sent on a connection of its own, open
+//!   only for it, without the links nor the key of the rabbit (the count of
+//!   the rabbits, `crate::census`: a relay must not tie it to the rabbit).
 //!
 //! The hub connects to the relays its clients ask (at most [`MAX_RELAYS`],
 //! the clients taken in the order of their [`RANKS`]), and to none without
@@ -128,6 +131,9 @@ impl Drop for Aborting {
 /// What the hub, its clients and (for the channels) its links share.
 struct Shared {
     tls: Arc<rustls::ClientConfig>,
+    /// The TLS of [`Hub::publish_once`]: that of the links, without the
+    /// resumption of sessions (see [`relay::without_resumption`]).
+    once_tls: Arc<rustls::ClientConfig>,
     publications: broadcast::Sender<Publication>,
     clients: watch::Sender<Clients>,
     replaceables: watch::Sender<Vec<Replaceable>>,
@@ -174,8 +180,10 @@ pub struct Hub(Arc<Shared>);
 impl Hub {
     pub fn new() -> Result<Hub> {
         let (publications, _) = broadcast::channel(64);
+        let tls = relay::tls_config()?;
         Ok(Hub(Arc::new(Shared {
-            tls: relay::tls_config()?,
+            once_tls: relay::without_resumption(&tls),
+            tls,
             publications,
             clients: watch::channel(Clients::new()).0,
             replaceables: watch::channel(Vec::new()).0,
@@ -241,6 +249,15 @@ impl Hub {
     /// that sign or are addressed with it.
     pub fn keys(&self) -> Option<Keys> {
         self.0.keys.borrow().clone()
+    }
+
+    /// Sends `event` to `url` on a connection of its own, opened and closed
+    /// for it: never the links of the clients, never an answer to a relay
+    /// that asks the rabbit to prove its key, never a TLS session resumed
+    /// (which would tie it to another connection of the rabbit). Ok: the relay took it; an
+    /// error says why not (the connection, a refusal, no answer in time).
+    pub async fn publish_once(&self, url: &RelayUrl, event: &Event) -> Result<()> {
+        relay::publish_once(url, &self.0.once_tls, event).await
     }
 
     /// The budget of costly checks, shared by the gates of every service.

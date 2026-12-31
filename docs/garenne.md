@@ -176,6 +176,13 @@ qui n'est pas connecté à ce moment ne les voit pas, et ne les garde pas pour s
 lapin encore en 1.14 ou avant les ignore aussi. Un lapin joue **un cadeau par minute** de chaque
 lapin de la famille au plus : les autres de la même minute sont ignorés (le clin d'œil, lui,
 passe toujours).
+- **Le salut de la Journée du lapin** (1.20) : le quatrième samedi de septembre, chaque lapin qui
+  fête la [Journée internationale du lapin](anniversaires.md#la-journée-internationale-du-lapin-120)
+  salue toute sa famille, la première fois qu'il la fête ce jour-là ; chaque lapin salué fait battre
+  son corps aux couleurs de la carotte, avec un petit son. Un lapin ne danse qu'un salut en 20
+  heures, d'où qu'il vienne (huit lapins qui se saluent en même temps dansent chacun une fois), et
+  ne répond rien. Le salut est éphémère comme les cadeaux, et ne porte aucun texte ; un lapin qui ne
+  fête pas la Journée ne le joue pas, un lapin d'avant la 1.20 l'ignore.
 - **Partager un tag** (1.16) : une radio, un podcast, un livre audio ou une chorégraphie, mis
   par l'autre lapin sur un de ses tags (voir [plus bas](#partager-un-tag-116)).
 - **Quitter la famille** : voir [Divorcer, quitter, ne plus attendre](#divorcer-quitter-ne-plus-attendre).
@@ -278,6 +285,7 @@ Ce que le lapin fait d'un message :
 | `/meteo Moscou dimanche` | La prévision de Météo-France pour une ville et un jour, en réponse écrite ; dite aussi par le lapin s'il est inscrit sur un serveur de messages (comme sur [Telegram](telegram.md#la-météo-dailleurs-un-jour-donné-17)). |
 | `/dormir`, `/reveiller` | Le lapin s'endort ou se réveille, en passant outre l'horaire de l'Horloge (comme sur [Telegram](telegram.md#dormir-et-réveiller)). |
 | `/taichi`, `/humeur` | Son tai chi ; une humeur au hasard. |
+| `/recaler` | Les oreilles du lapin font un tour complet, puis reviennent droites, comme le geste [Recaler les oreilles](interface-web.md#les-gestes) (1.20) ; rien ne bouge chez la famille. Une fois par minute au plus ; avec un pilote des oreilles trop ancien, le lapin demande d'être mis à jour. |
 | `/danse` | Une chorégraphie : le lapin envoie la liste numérotée ; `/danse 2` ou `/danse valse` la choisit tout de suite. |
 | `/podcast` | Le dernier épisode d'un podcast (ligne Podcasts), de même au choix. |
 | `/radio` | Une radio (ligne Radio, voir [Radios](radios.md)), de même au choix (`/radio fip`). |
@@ -371,7 +379,8 @@ système de surveillance.
 Pour un proche qui aide de loin, par exemple pour le lapin d'un parent. **Désactivée par
 défaut** : sur le lapin du parent, quelqu'un sur place allume **Permettre l'aide à distance**
 dans les réglages de la ligne Garenne (allumée). Ensuite, les personnes dont la case **Peut redémarrer et éteindre
-le lapin** est cochée peuvent, par message privé :
+le lapin** est cochée peuvent, par message privé, et, depuis la 1.20.0, les comptes associés au
+[bot Telegram](telegram.md#laide-à-distance-120) du lapin, dans Telegram :
 
 - `/etat` : voir l'état du lapin (version et date de la dernière installation, mémoire,
   température, services…), comme avant ;
@@ -401,12 +410,23 @@ réglage : il envoie toujours la même chose). Interrupteur éteint, ces command
 « L'aide à distance n'est pas activée sur ce lapin… », même au milieu d'une question
 (l'interrupteur est vérifié au moment de l'action).
 
-Chaque action est **journalisée** : le journal de nabz (`journalctl -u nabz | grep "remote
-help"`, sans nom ni clé), celui du script de root (`journalctl -u nabz-aide-distance` : ce qu'il
-a fait ou refusé, « demande refusée », « trop ancienne ») et la ligne Garenne du lapin, qui
-montre les cinq dernières (« 28 décembre, 10:15 : Mise à jour lancée (Tom) », « Lumières,
-oreilles et sons relancés (Tom) », « Dernières erreurs envoyées (Tom) »). Le lapin ne le dit
-pas à voix haute : une mise à jour ou un service relancé couperait sa phrase.
+**Un seul interrupteur pour Telegram et Nostr** (1.20.0) : **Permettre l'aide à distance** vaut pour
+les deux, avec les mêmes règles (la même question, les mêmes deux minutes, le même `/journal` par
+minute au plus, quel que soit le canal qui le demande). Sur Telegram, la confirmation est le bouton
+**Oui, mettre à jour** (ou **Oui, relancer**) au lieu de OUI, et le droit est celui de
+`/redemarrer` : tout compte associé. L'interrupteur ne compte que si la ligne Garenne est allumée,
+comme la page le montre : ligne éteinte, il est caché, et l'aide à distance est coupée sur les deux
+canaux. Un lapin piloté seulement par Telegram allume donc la ligne Garenne pour la permettre, sans
+marier le lapin ni ajouter personne.
+
+Chaque action est **journalisée** : le journal de nabz (`journalctl -u nabz | grep "remote help"`,
+sans nom ni clé), celui du script de root (`journalctl -u nabz-aide-distance` : ce qu'il a fait ou
+refusé, « demande refusée », « trop ancienne ») et la ligne Garenne du lapin, qui montre les cinq
+dernières (« 28 décembre, 10:15 : Mise à jour lancée, par Tom », « Lumières, oreilles et sons
+relancés, par Tom », « Dernières erreurs envoyées, par Léa (Telegram) »). Un compte Telegram y est
+suivi de « (Telegram) », pour qu'il ne passe pas pour une personne de la Garenne (son nom coupé s'il
+est trop long). L'action est notée avant d'être demandée à root : pas d'action sans trace. Le lapin
+ne le dit pas à voix haute : une mise à jour ou un service relancé couperait sa phrase.
 
 Comment ça marche : nabz n'a aucun droit sur le système. Il écrit un seul mot (`upgrade`, ou le
 nom du service) dans `/run/nabz/aide-distance` (en mémoire : jamais sur la carte SD ni dans une
@@ -476,6 +496,10 @@ un nom sans point, en `.local` ou `.lan`, ou une adresse privée). Un relais qui
 authentification (NIP-42, souvent pour lire les messages privés) convient aussi : le lapin lui
 prouve sa clé, tout seul. Un relais perdu est rappelé de lui-même, de plus en plus espacé (jusqu'à 5
 minutes).
+
+Si vous avez accepté que le lapin soit compté (page Système, section **Compter les lapins**), les
+deux premiers relais publics de cette liste reçoivent aussi, une fois par jour, son compte, même
+quand la Garenne est éteinte : voir [Ce que le lapin envoie](envois.md).
 
 ## Vie privée et sécurité
 

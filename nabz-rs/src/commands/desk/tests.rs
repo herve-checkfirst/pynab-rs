@@ -11,6 +11,7 @@ use super::*;
 use crate::actions::Radio;
 use crate::choreographies::Library;
 use crate::commands::remote::{Request, Unit};
+use crate::commands::world::{JOURNAL_TOO_SOON, JournalTurn};
 use crate::commands::{
     CLOCK_NOT_SET, NOT_ENROLLED, SCHEDULE_USAGE, refused, scheduled_list, warning,
 };
@@ -29,6 +30,9 @@ pub(crate) struct FakeRabbit {
     /// The warren is not running: the ears are refused.
     pub warren_off: bool,
     pub winks: usize,
+    /// The searches of the ears (`/recaler`), and why nabd refuses them.
+    pub ears_homed: usize,
+    pub ears_refused: Option<String>,
     /// « Les lire à voix haute ».
     pub says_texts: bool,
     /// The texts given to the voice, and what becomes of them.
@@ -70,6 +74,9 @@ pub(crate) struct FakeRabbit {
     pub remote_help_on: bool,
     /// What the remote help did, and for whom.
     pub remote_helps: Vec<(Request, String)>,
+    /// The turn of `/journal` (the real one), shared with the rabbit of
+    /// another channel by a clone.
+    pub journal: JournalTurn,
 }
 
 /// The time zone of the fake rabbit.
@@ -175,6 +182,13 @@ impl World for FakeRabbit {
     async fn wink(&mut self) {
         self.winks += 1;
     }
+    async fn home_ears(&mut self) -> Result<(), String> {
+        if let Some(why) = &self.ears_refused {
+            return Err(why.clone());
+        }
+        self.ears_homed += 1;
+        Ok(())
+    }
     fn says_texts(&self) -> bool {
         self.says_texts
     }
@@ -272,7 +286,9 @@ impl World for FakeRabbit {
         Ok(())
     }
     async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String> {
-        self.remote_help(Request::Journal, asked_by).await
+        let turn = self.journal.clone();
+        turn.take(self.remote_help(Request::Journal, asked_by), || async {})
+            .await
     }
 }
 
@@ -463,6 +479,20 @@ async fn ears() {
     assert_eq!(test.rabbit.ears.len(), 2);
 }
 
+/// `/recaler` asks nabd for the search of the ears, without the role of
+/// rebooting; nabd's refusal (busy) is said as the world says it.
+#[tokio::test]
+async fn ears_home_for_the_family() {
+    let mut test = Test::new();
+    let homing = test.send(LEA, false, "/recaler").await;
+    assert_eq!(homing.as_deref(), Some(EARS_HOMING));
+    assert_eq!(test.rabbit.ears_homed, 1);
+    test.rabbit.ears_refused = Some("Le lapin est occupé.".to_owned());
+    let busy = test.send(LEA, false, "/recaler").await;
+    assert_eq!(busy.as_deref(), Some("Le lapin est occupé."));
+    assert_eq!(test.rabbit.ears_homed, 1);
+}
+
 #[tokio::test]
 async fn lists_answered_by_number() {
     let mut test = Test::new();
@@ -572,10 +602,18 @@ async fn telegram_answers_no_number_nor_yes() {
     };
     desk.handle(&mut rabbit, &42_i64, true, Input::Text("/eteindre"))
         .await;
+    // A « oui » typed: where the button is, nothing done.
     let yes = desk
         .handle(&mut rabbit, &42, true, Input::Text("oui"))
         .await;
-    assert!(yes.is_some_and(|reply| reply.choices == Choices::Menu));
+    assert_eq!(
+        yes.map(|reply| reply.text).as_deref(),
+        Some(super::PRESS_YES)
+    );
+    assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
+    // A number: the help, as in 1.6 (no list answered by number).
+    let number = desk.handle(&mut rabbit, &42, true, Input::Text("1")).await;
+    assert!(number.is_some_and(|reply| reply.choices == Choices::Menu));
     assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
 }
 
@@ -1306,7 +1344,12 @@ async fn remote_journal_without_yes_and_kept() {
         asked_by.starts_with(nabvoices::ASKED_BY_NOSTR),
         "{asked_by}"
     );
+    // Twice in a minute: the second waits, nothing more asked of root.
+    let again = test.send(LEA, true, "/journal").await;
+    assert_eq!(again.as_deref(), Some(JOURNAL_TOO_SOON));
+    assert_eq!(test.rabbit.remote_helps.len(), 1);
     // An argument changes nothing (no unit, no number of lines to choose).
+    test.rabbit.journal = JournalTurn::default();
     let journal = test.send(LEA, true, "/journal nabz 1000").await;
     assert_eq!(journal.as_deref(), Some(JOURNAL_ASKED));
     // Who may not restart the rabbit: refused, nothing asked of root.
@@ -1346,6 +1389,15 @@ async fn remote_upgrade_confirmed_by_yes() {
     test.rabbit.remote_help_on = true;
     test.send(LEA, true, "/mettreajour").await;
     test.send(LEA, false, "OUI").await;
+    assert_eq!(test.rabbit.remote_helps.len(), 1);
+    // Two minutes to answer: later, « OUI » does nothing.
+    test.send(LEA, true, "/mettreajour").await;
+    test.later(3);
+    let late = test.send(LEA, true, "OUI").await;
+    assert_eq!(
+        late.as_deref(),
+        Some("Demande expirée, recommence la commande.")
+    );
     assert_eq!(test.rabbit.remote_helps.len(), 1);
 }
 
@@ -1447,6 +1499,7 @@ async fn asleep_refuses_what_plays() -> anyhow::Result<()> {
         "/danse fete",
         "/taichi",
         "/humeur",
+        "/recaler",
         "/meteo",
         "/radio",
         "/radio fip",
@@ -1470,6 +1523,7 @@ async fn asleep_refuses_what_plays() -> anyhow::Result<()> {
         assert_eq!(reply.as_deref(), Some(ASLEEP), "{action:?}");
     }
     assert!(test.rabbit.nabd.is_empty());
+    assert_eq!(test.rabbit.ears_homed, 0);
     assert_eq!(test.rabbit.weather_said, 0);
     // Written, not played.
     let written = test

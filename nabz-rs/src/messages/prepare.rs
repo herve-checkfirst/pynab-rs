@@ -10,9 +10,9 @@
 //! limits of the server ([`RATE`]: the other half for the texts said at
 //! once), backing off when it refuses ([`BACKOFF_429`]). Each round:
 //!
-//! 1. the voices wanted are read ([`wanted`]), and the files of the folder
-//!    that are not one of them removed (unfinished downloads included):
-//!    whatever the clock and the enrolment say;
+//! 1. the voices wanted are read ([`wanted`]), and, once the clock is
+//!    right, the files of the folder that are not one of them removed
+//!    (unfinished downloads included), whatever the enrolment says;
 //! 2. not enrolled on a message server: nothing more until the settings
 //!    change;
 //! 3. a request being made: followed (its state read every [`CHECK`], and
@@ -40,7 +40,7 @@ use tokio_postgres::Client;
 
 use super::{Synthesized, doorbell, wait_ready};
 use crate::birthdays::{read_wishes, schedule};
-use crate::services::{data_path, wait_or_reload};
+use crate::services::{clock, data_path, wait_or_reload};
 use crate::voice::{self, AUDIO_NOT_WRITTEN, Enrolment, VoiceError};
 
 /// Requests asked of the server, at most, in an hour and in a day: half of
@@ -118,15 +118,17 @@ impl Voice {
 
 /// The voices wanted, from the tables that say texts in advance, the
 /// soonest needed first, each once ([`merge`]): the wishes of the
-/// birthdays (due their next celebration), the scheduled messages (due
+/// birthdays, of the anniversary of the wedding and of the International
+/// Rabbit Day (due their next celebration), the scheduled messages (due
 /// when they are said; said ones kept until the service of the scheduled
 /// messages removes them, the day after), the resumptions of the audio
 /// books (one for each book left on the way, at any time), the phrases of
 /// the phones whose welcome says one (theirs and those for everyone, with
 /// their name; at any time), and the five phrases of the room in the
 /// language of the rabbit if its board has a `sensor` ([`room_phrases`];
-/// at any time). `now` and `zone` order them only: the same voices whatever
-/// the clock says.
+/// at any time). `now` and `zone` order them, and choose the phrase of the
+/// year of the Rabbit Day: [`run`] cleans the voices once the clock is
+/// right only.
 pub async fn wanted(
     db: &Client,
     now: Timestamp,
@@ -135,9 +137,8 @@ pub async fn wanted(
 ) -> Result<Vec<Voice>> {
     let mut voices = Vec::new();
     let today = now.to_zoned(zone.clone()).date();
-    for wish in read_wishes(db).await? {
-        let Some(date) = nabweb_settings::calendar::next_celebration(wish.month, wish.day, today)
-        else {
+    for wish in read_wishes(db, today).await? {
+        let Some(date) = wish.next_celebration(today) else {
             continue; // a day of no year: never sung
         };
         let midnight = schedule::local_timestamp(date, jiff::civil::Time::midnight(), zone)
@@ -217,6 +218,18 @@ pub fn remove_unused(folder: &Path, voices: &[Voice]) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Removes the voices no longer wanted ([`remove_unused`]), once the clock
+/// is `synchronized` only: a Pi without a battery boots in another year,
+/// whose phrase of the Rabbit Day would take the place of the voice
+/// prepared for the right one.
+async fn clean(folder: &Path, voices: &[Voice], synchronized: bool) -> Result<()> {
+    if synchronized {
+        let (folder, voices) = (folder.to_owned(), voices.to_vec());
+        tokio::task::spawn_blocking(move || remove_unused(&folder, &voices)).await?;
+    }
+    Ok(())
 }
 
 /// The request being made.
@@ -447,8 +460,7 @@ pub async fn run(db: Arc<Client>, mut reload: watch::Receiver<()>) -> Result<()>
                 continue;
             }
         };
-        let (cleaned, kept) = (folder.clone(), voices.clone());
-        tokio::task::spawn_blocking(move || remove_unused(&cleaned, &kept)).await?;
+        clean(&folder, &voices, clock::synchronized_since_boot()).await?;
         let enrolment = crate::db::enrolment(&db).await;
         let wait = advance(
             &mut preparer,

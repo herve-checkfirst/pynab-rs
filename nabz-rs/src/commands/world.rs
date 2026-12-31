@@ -17,7 +17,7 @@ use tokio_postgres::Client;
 
 use super::health;
 use super::remote::{self, Request};
-use super::{Gift, NOT_IN_THE_FAMILY, REMOTE_HELP_OFF};
+use super::{Channel, Gift, NOT_IN_THE_FAMILY, REMOTE_HELP_OFF};
 use crate::actions::{PodcastRefusal, Radio, WeatherRefusal};
 use crate::choreographies::Library;
 use crate::db::enrolment;
@@ -95,6 +95,9 @@ pub trait World {
     fn move_ears(&mut self, left: u8, right: u8) -> Result<(), String>;
     /// The wink that greets a person's text (Nostr).
     async fn wink(&mut self);
+    /// The ears find their position again, as the gesture « Recaler les
+    /// oreilles » does (nabd's packet `ears_home`); Err: why not.
+    async fn home_ears(&mut self) -> Result<(), String>;
     /// « Les lire à voix haute », in the warren row: are the texts of the
     /// people said aloud?
     fn says_texts(&self) -> bool;
@@ -123,7 +126,8 @@ pub trait World {
     /// Sends `gift` to the member `to` (her key in hexadecimal; None: every
     /// other member), through the warren; Err: why not.
     async fn give(&mut self, gift: &Gift, to: Option<&str>) -> Result<(), String>;
-    /// Is the box « Aide à distance » of the warren row ticked?
+    /// Is the switch « Permettre l'aide à distance » of the warren row on
+    /// (for every channel), the row itself on?
     async fn remote_help_on(&mut self) -> bool;
     /// The remote help does `request` for `asked_by` (checked again, kept
     /// in the row, written for root, `commands::remote`); Err: why not.
@@ -147,6 +151,47 @@ pub struct Later {
 /// `/morceau`…: `Command::needs_awake`).
 pub const ASLEEP: &str = "Le lapin dort : réveille-le d'abord (/reveiller).";
 
+/// The rabbit speaks or listens: the ears are not searched.
+const EARS_BUSY: &str = "Le lapin est occupé : réessaie quand il aura fini.";
+/// The rabbit plays (a radio, a podcast, a message…): it stops with a
+/// press on its head.
+const EARS_PLAYING: &str = "Le lapin joue quelque chose (la radio, par exemple) : appuie \
+                            d'abord sur sa tête pour l'arrêter, puis réessaie.";
+/// A driver of the ears before tagtagtag-ears 1.1 (nabz 1.14).
+const EARS_OLD_DRIVER: &str = "Ce lapin ne sait pas encore remettre ses oreilles droites à \
+                               distance : mets-le à jour (page Système), puis réessaie.";
+/// nabd did not answer, or not as expected.
+const EARS_FAILED: &str = "Je n'arrive pas à remettre les oreilles droites : réessaie dans un \
+                           moment.";
+/// `/recaler` again within [`EARS_HOME_EVERY_SECS`].
+const EARS_TOO_SOON: &str = "Je viens de remettre mes oreilles droites : réessaie dans une minute.";
+/// The ears are searched once a minute at most by the commands, whatever
+/// the channel (s): a person writing `/recaler` in a loop does not wear
+/// out their motors.
+const EARS_HOME_EVERY_SECS: u64 = 60;
+/// How long nabd may take to answer `ears_home` (2 s at most for its idle
+/// lock: the search itself is not waited for).
+const EARS_HOME_WAIT: Duration = Duration::from_secs(5);
+
+/// What nabd answered to `ears_home`, as the commands say it.
+fn ears_homed(answer: anyhow::Result<Value>) -> Result<(), String> {
+    let answer = answer.map_err(|error| {
+        tracing::warn!("ears_home: {error:#}");
+        EARS_FAILED.to_owned()
+    })?;
+    match (answer["status"].as_str(), answer["class"].as_str()) {
+        (Some("ok"), _) => Ok(()),
+        (_, Some("StateError")) if answer["state"] == "asleep" => Err(ASLEEP.to_owned()),
+        (_, Some("StateError")) if answer["state"] == "playing" => Err(EARS_PLAYING.to_owned()),
+        (_, Some("StateError")) => Err(EARS_BUSY.to_owned()),
+        (_, Some("EarsError")) => Err(EARS_OLD_DRIVER.to_owned()),
+        _ => {
+            tracing::warn!(%answer, "ears_home");
+            Err(EARS_FAILED.to_owned())
+        }
+    }
+}
+
 /// The warren is not running (its row off, the clock not set yet).
 const WARREN_NOT_READY: &str = "La Garenne n'est pas encore prête : réessaie dans un moment.";
 /// The rabbits of the family could not be read.
@@ -158,7 +203,8 @@ const REMOTE_HELP_FAILED: &str =
 const JOURNAL_FAILED: &str =
     "Je n'arrive pas à lire le journal du lapin : réessaie dans quelques minutes.";
 /// `/journal` asked again too soon ([`JOURNAL_EVERY`]).
-const JOURNAL_TOO_SOON: &str = "Je viens de lire le journal du lapin : réessaie dans une minute.";
+pub const JOURNAL_TOO_SOON: &str =
+    "Je viens de lire le journal du lapin : réessaie dans une minute.";
 /// Root reads the journal once in this long at most: a person writing
 /// `/journal` in a loop does not keep journalctl running on the Pi Zero.
 const JOURNAL_EVERY: Duration = Duration::from_secs(60);
@@ -189,6 +235,10 @@ pub struct Common {
     pub songs: crate::song::Requests,
     /// Rung by `/dormir`: the music of a phone stops (the Bluetooth speaker).
     pub bedtime: Arc<crate::speaker::Bedtime>,
+    /// The last `/journal` asked of root, whatever the channel.
+    pub journal: JournalTurn,
+    /// The last `/recaler` done, whatever the channel.
+    pub ears_home: EarsTurn,
 }
 
 /// The real rabbit.
@@ -202,14 +252,17 @@ pub struct RealRabbit {
     /// « Les lire à voix haute » (the people's service keeps it up to date).
     pub says_texts: bool,
     /// Where the answers written later go: to the service of the channel
-    /// (`people` on Nostr; none on Telegram, which has no `/journal`).
-    pub later: Option<mpsc::Sender<Later>>,
-    /// The last `/journal` asked of root.
-    journal: Option<JournalAsked>,
+    /// (the receiver given by [`RealRabbit::new`]).
+    later: mpsc::Sender<Later>,
 }
+
+/// The answers written later (`/journal`, one at a time) that wait for the
+/// service of the channel.
+const LATER_WAITING: usize = 4;
 
 /// A `/journal` asked of root: when, and the task that waits for its
 /// answer.
+#[derive(Debug)]
 struct JournalAsked {
     at: Instant,
     task: JoinHandle<()>,
@@ -223,14 +276,74 @@ impl JournalAsked {
     }
 }
 
+/// The turn of `/journal`, shared by the channels (Telegram and Nostr):
+/// root has one answer file, and journalctl runs once a minute at most on
+/// the Pi Zero, whoever asks. Cheap to clone.
+#[derive(Debug, Clone, Default)]
+pub struct JournalTurn(Arc<tokio::sync::Mutex<Option<JournalAsked>>>);
+
+impl JournalTurn {
+    /// If it is the turn of a `/journal` ([`JournalAsked::over`]): `ask`
+    /// (the remote help, checked), then `wait` for the answer of root in a
+    /// task of its own. The turn is held meanwhile: two channels asking at
+    /// once get one journal, and a refused `ask` takes no turn.
+    pub(crate) async fn take<W>(
+        &self,
+        ask: impl Future<Output = Result<(), String>>,
+        wait: impl FnOnce() -> W,
+    ) -> Result<(), String>
+    where
+        W: Future<Output = ()> + Send + 'static,
+    {
+        let mut last = self.0.lock().await;
+        if last.as_ref().is_some_and(|asked| !asked.over()) {
+            return Err(JOURNAL_TOO_SOON.to_owned());
+        }
+        ask.await?;
+        *last = Some(JournalAsked {
+            at: Instant::now(),
+            task: tokio::spawn(wait()),
+        });
+        Ok(())
+    }
+}
+
+/// When the commands last had the ears searched (Unix s), shared by the
+/// channels: one search a minute at most ([`EARS_HOME_EVERY_SECS`]). Cheap
+/// to clone.
+#[derive(Debug, Clone, Default)]
+pub struct EarsTurn(Arc<tokio::sync::Mutex<Option<u64>>>);
+
+impl EarsTurn {
+    /// `home` (nabd's search) at `now` (Unix s), unless the last one was
+    /// within [`EARS_HOME_EVERY_SECS`]; a refused `home` (busy, asleep…)
+    /// takes no turn.
+    async fn take(
+        &self,
+        now: u64,
+        home: impl Future<Output = Result<(), String>>,
+    ) -> Result<(), String> {
+        let mut last = self.0.lock().await;
+        if crate::warren::protocol::too_soon(*last, EARS_HOME_EVERY_SECS, now) {
+            return Err(EARS_TOO_SOON.to_owned());
+        }
+        home.await?;
+        *last = Some(now);
+        Ok(())
+    }
+}
+
 impl RealRabbit {
+    /// The rabbit of a channel, and the answers written later to its
+    /// people (`/journal`), for its service to send.
     pub fn new(
         db: Arc<Client>,
         nabd: Arc<Nabd>,
         nabd_state: watch::Receiver<Option<String>>,
         common: Common,
-    ) -> reqwest::Result<RealRabbit> {
-        Ok(RealRabbit {
+    ) -> reqwest::Result<(RealRabbit, mpsc::Receiver<Later>)> {
+        let (later, answers) = mpsc::channel(LATER_WAITING);
+        let rabbit = RealRabbit {
             db,
             nabd,
             nabd_state,
@@ -238,9 +351,9 @@ impl RealRabbit {
             choreographies: Library::default(),
             common,
             says_texts: false,
-            later: None,
-            journal: None,
-        })
+            later,
+        };
+        Ok((rabbit, answers))
     }
 
     async fn enrolled(&self) -> Result<Enrolment, String> {
@@ -431,6 +544,16 @@ impl World for RealRabbit {
         }
     }
 
+    async fn home_ears(&mut self) -> Result<(), String> {
+        let ears_home = nabclient::gestures::EARS_HOME_PACKET;
+        let packet = serde_json::json!({"type": ears_home, "request_id": ears_home});
+        let now = u64::try_from(self.now().as_second()).unwrap_or(0);
+        let home = async {
+            ears_homed(nabclient::request(crate::nabd::ADDRESS, &packet, EARS_HOME_WAIT).await)
+        };
+        self.common.ears_home.take(now, home).await
+    }
+
     fn says_texts(&self) -> bool {
         self.says_texts
     }
@@ -498,10 +621,7 @@ impl World for RealRabbit {
     }
 
     async fn listen_song(&mut self, asked_by: &str) -> Result<(), String> {
-        let Some(chat_id) = asked_by
-            .strip_prefix(nabvoices::ASKED_BY_TELEGRAM)
-            .and_then(|chat| chat.parse::<i64>().ok())
-        else {
+        let Some(chat_id) = Channel::telegram_chat(asked_by) else {
             return Err("Je ne peux répondre que sur Telegram.".to_owned());
         };
         match crate::song::enabled(&self.db).await {
@@ -594,26 +714,21 @@ impl World for RealRabbit {
     }
 
     async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String> {
-        if self.journal.as_ref().is_some_and(|asked| !asked.over()) {
-            return Err(JOURNAL_TOO_SOON.to_owned());
-        }
-        let Some(later) = self.later.clone() else {
-            return Err(JOURNAL_FAILED.to_owned());
-        };
+        let later = self.later.clone();
+        let zone = self.zone();
+        let turn = self.common.journal.clone();
         let asked = SystemTime::now();
-        self.remote_help(Request::Journal, asked_by).await?;
-        let task = tokio::spawn(journal_later(
-            PathBuf::from(remote::JOURNAL),
-            asked,
-            asked_by.to_owned(),
-            self.zone(),
-            later,
-        ));
-        self.journal = Some(JournalAsked {
-            at: Instant::now(),
-            task,
-        });
-        Ok(())
+        let ask = self.remote_help(Request::Journal, asked_by);
+        let wait = || {
+            journal_later(
+                PathBuf::from(remote::JOURNAL),
+                asked,
+                asked_by.to_owned(),
+                zone,
+                later,
+            )
+        };
+        turn.take(ask, wait).await
     }
 }
 
@@ -639,11 +754,13 @@ async fn journal_later(
     }
 }
 
-/// The box « Aide à distance » of the warren row (off if unreadable).
+/// The switch « Permettre l'aide à distance » of the warren row, for
+/// Telegram as for Nostr (off if unreadable). The row off hides it on the
+/// page, where it is kept as it was: off too, as it shows.
 async fn remote_help_on(db: &Client) -> bool {
     match db
         .query_one(
-            "SELECT remote_help FROM nabwarrend_config WHERE id = 1",
+            "SELECT enabled AND remote_help FROM nabwarrend_config WHERE id = 1",
             &[],
         )
         .await
@@ -656,9 +773,55 @@ async fn remote_help_on(db: &Client) -> bool {
     }
 }
 
-/// Asks root for `request` in the file `path`, if the box is ticked and
-/// `asked_by` may still restart the rabbit; kept for the row with the name
-/// of the person (never her key), the last [`REMOTE_HELP_KEPT`] only.
+/// The width of `nabwarrend_help.person`, in characters.
+const HELPER_WIDTH: usize = 40;
+/// After the name of a Telegram account in the row: a Telegram name does
+/// not pass for a person of the warren.
+const FROM_TELEGRAM: &str = " (Telegram)";
+
+/// The name of who asks the remote help (`asked_by`, as the channel gives
+/// it), as the row shows it, if she may still restart the rabbit: on
+/// Nostr, a person whose box « Peut redémarrer et éteindre le lapin » is
+/// ticked; on Telegram, an account still paired (one level, as
+/// `/redemarrer`), its name cut to fit with [`FROM_TELEGRAM`] in
+/// [`HELPER_WIDTH`] characters. None: removed, or no longer allowed,
+/// meanwhile.
+async fn helper(db: &Client, asked_by: &str) -> Result<Option<String>, tokio_postgres::Error> {
+    if let Some(key) = Channel::Nostr.person(asked_by) {
+        let row = db
+            .query_opt(
+                "SELECT name FROM nabwarrend_human WHERE public_key = $1 AND admin",
+                &[&key],
+            )
+            .await?;
+        return row.map(|row| row.try_get(0)).transpose();
+    }
+    let Some(chat) = Channel::telegram_chat(asked_by) else {
+        return Ok(None);
+    };
+    let row = db
+        .query_opt(
+            "SELECT name FROM nabtelegramd_account WHERE chat_id = $1",
+            &[&chat],
+        )
+        .await?;
+    let name: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
+    Ok(name.map(|name| from_telegram(&name)))
+}
+
+/// The name of a Telegram account as the row shows it: cut to fit with
+/// [`FROM_TELEGRAM`] in [`HELPER_WIDTH`] characters.
+fn from_telegram(name: &str) -> String {
+    let room = HELPER_WIDTH - FROM_TELEGRAM.chars().count();
+    let mut shown: String = name.chars().take(room).collect();
+    shown.push_str(FROM_TELEGRAM);
+    shown
+}
+
+/// Asks root for `request` in the file `path`, if the switch is on and
+/// `asked_by` may still restart the rabbit ([`helper`]); kept for the row
+/// first (no action without its trace), with the name of the person (never
+/// her key nor her chat), the last [`REMOTE_HELP_KEPT`] only.
 async fn remote_help(
     db: &Client,
     path: &Path,
@@ -668,25 +831,34 @@ async fn remote_help(
     if !remote_help_on(db).await {
         return Err(REMOTE_HELP_OFF.to_owned());
     }
-    // The name of the person, for the row: never her key.
-    let key = asked_by
-        .strip_prefix(nabvoices::ASKED_BY_NOSTR)
-        .unwrap_or_default();
-    let person: String = match db
-        .query_opt(
-            "SELECT name FROM nabwarrend_human WHERE public_key = $1 AND admin",
-            &[&key],
-        )
-        .await
-    {
-        Ok(Some(row)) => row.try_get(0).map_err(|_| REMOTE_HELP_FAILED.to_owned())?,
-        // Removed, or no longer allowed to restart the rabbit, meanwhile.
+    let person = match helper(db, asked_by).await {
+        Ok(Some(person)) => person,
         Ok(None) => return Err("Demande expirée, recommence la commande.".to_owned()),
         Err(error) => {
             tracing::warn!(%error, "remote help: reading the person");
             return Err(REMOTE_HELP_FAILED.to_owned());
         }
     };
+    if let Err(error) = db
+        .execute(
+            "INSERT INTO nabwarrend_help (person, action) VALUES ($1, $2)",
+            &[&person, &request.word()],
+        )
+        .await
+    {
+        tracing::error!(%error, "remote help: not kept for the row, not asked");
+        return Err(REMOTE_HELP_FAILED.to_owned());
+    }
+    if let Err(error) = db
+        .execute(
+            "DELETE FROM nabwarrend_help WHERE id NOT IN \
+             (SELECT id FROM nabwarrend_help ORDER BY id DESC LIMIT $1)",
+            &[&REMOTE_HELP_KEPT],
+        )
+        .await
+    {
+        tracing::warn!(%error, "remote help: the old actions not removed");
+    }
     let path = path.to_owned();
     let written = tokio::task::spawn_blocking(move || remote::write(&path, request)).await;
     if let Err(error) = written
@@ -697,22 +869,6 @@ async fn remote_help(
         return Err(REMOTE_HELP_FAILED.to_owned());
     }
     tracing::info!(action = request.word(), "remote help asked");
-    let kept = async {
-        db.execute(
-            "INSERT INTO nabwarrend_help (person, action) VALUES ($1, $2)",
-            &[&person, &request.word()],
-        )
-        .await?;
-        db.execute(
-            "DELETE FROM nabwarrend_help WHERE id NOT IN \
-             (SELECT id FROM nabwarrend_help ORDER BY id DESC LIMIT $1)",
-            &[&REMOTE_HELP_KEPT],
-        )
-        .await
-    };
-    if let Err(error) = kept.await {
-        tracing::warn!(%error, "remote help: not kept for the row");
-    }
     Ok(())
 }
 
@@ -723,6 +879,52 @@ mod tests {
     /// The key of the person, in `asked_by` as the Nostr channel gives it.
     fn asked_by(key: &str) -> String {
         format!("{}{key}", nabvoices::ASKED_BY_NOSTR)
+    }
+
+    /// Each answer of nabd to `ears_home`, as `/recaler` says it: the
+    /// sleep, the busy rabbit, the old driver, anything else (pynab's nabd
+    /// does not know the packet) and no answer.
+    #[test]
+    fn ears_homed_answers() {
+        let answered = |answer: Value| ears_homed(Ok(answer));
+        assert_eq!(answered(serde_json::json!({"status": "ok"})), Ok(()));
+        let state = |state: &str| serde_json::json!({"status": "error", "class": "StateError", "state": state});
+        assert_eq!(answered(state("asleep")), Err(ASLEEP.to_owned()));
+        assert_eq!(answered(state("playing")), Err(EARS_PLAYING.to_owned()));
+        assert_eq!(answered(state("recording")), Err(EARS_BUSY.to_owned()));
+        assert_eq!(answered(state("idle")), Err(EARS_BUSY.to_owned()));
+        assert_eq!(
+            answered(serde_json::json!({"status": "error", "class": "EarsError"})),
+            Err(EARS_OLD_DRIVER.to_owned())
+        );
+        assert_eq!(
+            answered(serde_json::json!({"status": "error", "class": "MalformedPacket"})),
+            Err(EARS_FAILED.to_owned())
+        );
+        assert_eq!(
+            ears_homed(Err(anyhow::anyhow!("nabd did not answer"))),
+            Err(EARS_FAILED.to_owned())
+        );
+    }
+
+    /// `/recaler` twice in a minute, whatever the channel: the second is
+    /// told to wait, nabd is not asked; a refused search (busy) takes no
+    /// turn; a minute later, the ears are searched again.
+    #[tokio::test]
+    async fn ears_home_once_a_minute() {
+        let turn = EarsTurn::default();
+        let (telegram, nostr) = (turn.clone(), turn.clone());
+        let busy = telegram.take(1000, async { Err(EARS_BUSY.to_owned()) });
+        assert_eq!(busy.await, Err(EARS_BUSY.to_owned()));
+        assert_eq!(telegram.take(1000, async { Ok(()) }).await, Ok(()));
+        let asked = std::sync::atomic::AtomicBool::new(false);
+        let again = nostr.take(1059, async {
+            asked.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        });
+        assert_eq!(again.await, Err(EARS_TOO_SOON.to_owned()));
+        assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(nostr.take(1060, async { Ok(()) }).await, Ok(()));
     }
 
     /// `/journal` hands the waiting to a task of its own: the service goes
@@ -782,6 +984,38 @@ mod tests {
         Ok(())
     }
 
+    /// The turn of `/journal`, whatever the channel: twice in a minute,
+    /// the second waits; two channels at once, one journal; a refused ask
+    /// (the switch off, the role taken away) takes no turn.
+    #[tokio::test]
+    async fn journal_turn_shared_by_the_channels() -> anyhow::Result<()> {
+        let turn = JournalTurn::default();
+        // Refused: no turn taken, the next one may ask.
+        let refused = turn
+            .take(async { Err(REMOTE_HELP_OFF.to_owned()) }, || async {})
+            .await;
+        assert_eq!(refused, Err(REMOTE_HELP_OFF.to_owned()));
+        // Telegram and Nostr at once (as two services, one clone each):
+        // one asks root, the other is told to wait.
+        let (telegram, nostr) = (turn.clone(), turn.clone());
+        let slow = || async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(())
+        };
+        let (first, second) = tokio::join!(
+            telegram.take(slow(), || async {}),
+            nostr.take(slow(), || async {})
+        );
+        let mut answers = [first, second];
+        answers.sort();
+        assert_eq!(answers, [Ok(()), Err(JOURNAL_TOO_SOON.to_owned())]);
+        // Root answered, within the minute: still too soon.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let again = turn.take(async { Ok(()) }, || async {}).await;
+        assert_eq!(again, Err(JOURNAL_TOO_SOON.to_owned()));
+        Ok(())
+    }
+
     /// The actions kept for the row, the most recent first.
     async fn kept(db: &Client) -> anyhow::Result<Vec<(String, String)>> {
         let rows = db
@@ -795,8 +1029,9 @@ mod tests {
             .collect()
     }
 
-    /// The box not ticked: no action is asked of root, nothing kept; ticked, a person no longer allowed to restart
-    /// the rabbit is refused the same way.
+    /// The switch off (or on, the warren row off): no action is asked of
+    /// root, nothing kept, on Telegram as on Nostr; on, a person no longer
+    /// allowed to restart the rabbit is refused the same way.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
     async fn remote_help_off_refuses_postgres() -> anyhow::Result<()> {
@@ -810,19 +1045,47 @@ mod tests {
             &[&lea],
         )
         .await?;
-        assert!(!remote_help_on(&db).await);
-        for request in [Request::Upgrade, Request::Restart(remote::Unit::Nabz)] {
-            assert_eq!(
-                remote_help(&db, &path, request, &asked_by(&lea)).await,
-                Err(REMOTE_HELP_OFF.to_owned()),
-                "{request:?}"
-            );
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, 'Zoé', now())",
+            &[],
+        )
+        .await?;
+        let zoe = format!("{}42", nabvoices::ASKED_BY_TELEGRAM);
+        // Off; then on, but the warren row off (the switch hidden).
+        for row in ["", "UPDATE nabwarrend_config SET remote_help = true"] {
+            if !row.is_empty() {
+                db.execute(row, &[]).await?;
+            }
+            assert!(!remote_help_on(&db).await);
+            for request in [
+                Request::Upgrade,
+                Request::Restart(remote::Unit::Nabz),
+                Request::Journal,
+            ] {
+                for asked_by in [asked_by(&lea), zoe.clone()] {
+                    assert_eq!(
+                        remote_help(&db, &path, request, &asked_by).await,
+                        Err(REMOTE_HELP_OFF.to_owned()),
+                        "{request:?} {asked_by}"
+                    );
+                }
+            }
         }
-        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
+        db.execute("UPDATE nabwarrend_config SET enabled = true", &[])
             .await?;
         assert!(remote_help_on(&db).await);
         let tom = "b".repeat(64);
-        for asked_by in [asked_by(&tom), asked_by("inconnue"), String::new()] {
+        let unpaired = format!("{}43", nabvoices::ASKED_BY_TELEGRAM);
+        for asked_by in [
+            asked_by(&tom),
+            asked_by("inconnue"),
+            String::new(),
+            unpaired,
+            format!("{}Zoé", nabvoices::ASKED_BY_TELEGRAM),
+            // A Nostr key given as a Telegram chat, and the other way.
+            format!("{}{lea}", nabvoices::ASKED_BY_TELEGRAM),
+            asked_by("42"),
+        ] {
             let refused = remote_help(&db, &path, Request::Upgrade, &asked_by).await;
             assert!(
                 refused.as_ref().is_err_and(|text| text.contains("expirée")),
@@ -848,8 +1111,11 @@ mod tests {
             &[&lea],
         )
         .await?;
-        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
-            .await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET enabled = true, remote_help = true",
+            &[],
+        )
+        .await?;
         remote_help(
             &db,
             &path,
@@ -868,6 +1134,118 @@ mod tests {
         Ok(())
     }
 
+    /// On Telegram, an account paired is allowed, as `/redemarrer`: kept
+    /// for the row with its name, never its chat.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_from_telegram_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_telegram").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) \
+             VALUES (987654321, 'Zoé', now())",
+            &[],
+        )
+        .await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET enabled = true, remote_help = true",
+            &[],
+        )
+        .await?;
+        let zoe = format!("{}987654321", nabvoices::ASKED_BY_TELEGRAM);
+        remote_help(&db, &path, Request::Upgrade, &zoe)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(std::fs::read_to_string(&path)?, "upgrade\n");
+        assert_eq!(
+            kept(&db).await?,
+            [("Zoé (Telegram)".to_owned(), "upgrade".to_owned())]
+        );
+        let row: String = db
+            .query_one("SELECT h::text FROM nabwarrend_help h", &[])
+            .await?
+            .try_get(0)?;
+        assert!(!row.contains("987654321"), "{row}");
+        Ok(())
+    }
+
+    /// A Telegram name too long for the row (up to 100 characters, many
+    /// of two bytes): cut, by characters, to fit with « (Telegram) » in
+    /// 40, and the action kept.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_long_telegram_name_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_nom_long").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        let name = "Éléonore-Hélène ".repeat(7);
+        let name: String = name.chars().take(100).collect();
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, $1, now())",
+            &[&name],
+        )
+        .await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET enabled = true, remote_help = true",
+            &[],
+        )
+        .await?;
+        let asked_by = format!("{}42", nabvoices::ASKED_BY_TELEGRAM);
+        remote_help(&db, &path, Request::Upgrade, &asked_by)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let kept = kept(&db).await?;
+        let shown: String = name.chars().take(29).collect();
+        assert_eq!(
+            kept,
+            [(format!("{shown} (Telegram)"), "upgrade".to_owned())]
+        );
+        assert_eq!(kept[0].0.chars().count(), HELPER_WIDTH);
+        Ok(())
+    }
+
+    /// No action without its trace: the row cannot be written, root is
+    /// asked nothing.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_not_kept_not_asked_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_sans_trace").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, 'Zoé', now())",
+            &[],
+        )
+        .await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET enabled = true, remote_help = true",
+            &[],
+        )
+        .await?;
+        db.execute("DROP TABLE nabwarrend_help", &[]).await?;
+        let asked_by = format!("{}42", nabvoices::ASKED_BY_TELEGRAM);
+        assert_eq!(
+            remote_help(&db, &path, Request::Upgrade, &asked_by).await,
+            Err(REMOTE_HELP_FAILED.to_owned())
+        );
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    /// The name of a Telegram account in the row: short, kept whole; long,
+    /// cut by characters (not bytes), always with « (Telegram) ».
+    #[test]
+    fn telegram_name_in_the_row() {
+        assert_eq!(from_telegram("Léa"), "Léa (Telegram)");
+        assert_eq!(from_telegram(""), " (Telegram)");
+        let long = from_telegram(&"é".repeat(41));
+        assert_eq!(long, format!("{} (Telegram)", "é".repeat(29)));
+        assert_eq!(long.chars().count(), HELPER_WIDTH);
+        let exact = "a".repeat(29);
+        assert_eq!(from_telegram(&exact), format!("{exact} (Telegram)"));
+    }
+
     /// The row keeps the last REMOTE_HELP_KEPT actions only.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
@@ -881,8 +1259,11 @@ mod tests {
             &[&lea],
         )
         .await?;
-        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
-            .await?;
+        db.execute(
+            "UPDATE nabwarrend_config SET enabled = true, remote_help = true",
+            &[],
+        )
+        .await?;
         let units = remote::Unit::ALL;
         for index in 0..25 {
             let request = Request::Restart(units[index % units.len()]);

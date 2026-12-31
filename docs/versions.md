@@ -7,6 +7,47 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.20.0
+
+**Compter les lapins** : pour savoir combien de lapins utilisent nabz, l'interface demande une
+fois, en haut de la page Lapin, si ce lapin peut être compté. Ce message ne part pas sans un
+oui. Avec un oui, le lapin envoie une fois par jour, à une heure tirée au hasard, un petit
+message public à deux relais Nostr de la ligne Garenne (même éteinte) : sa version de nabz et le
+modèle de sa carte électronique, rien d'autre, sous un numéro qui change chaque jour. Le relais
+voit l'adresse IP de la box, comme pour tout envoi sur Internet. La page Système, section
+**Compter les lapins**, permet de changer d'avis ; confier le lapin à quelqu'un d'autre efface la
+réponse. Voir [Ce que le lapin envoie](envois.md).
+
+**Journée internationale du lapin** : chaque année, le quatrième samedi de septembre (la
+prochaine : le samedi 25 septembre 2027), le lapin fête la Journée internationale du lapin, aux
+heures de chant des anniversaires : il danse aux couleurs de la carotte, dit une phrase (avec un
+serveur de messages ; une nouvelle chaque année) et garde une lueur orange et verte sur ses
+lumières du haut toute la journée. S'il a une famille dans la Garenne, il la salue la première
+fois qu'il la fête ce jour-là : chaque lapin danse un instant, à son réveil s'il dort. C'est
+allumé par défaut sur chaque lapin ; la ligne Anniversaires l'éteint, ou remplace la phrase par
+un message à soi. Voir [La Journée
+internationale du lapin](anniversaires.md#la-journée-internationale-du-lapin-120).
+
+**Telegram : l'aide à distance** : `/mettreajour`, `/relancer` et `/journal` marchent aussi sur
+Telegram, avec les mêmes règles que par message privé Nostr : seulement si **Permettre l'aide à
+distance** est allumé (un seul interrupteur pour les deux, dans la ligne Garenne, qui doit être
+allumée), pour tout compte associé (comme `/redemarrer`), `/mettreajour` et `/relancer` confirmées
+par un bouton **Oui, …** dans les 2 minutes, `/journal` une fois par minute au plus, Telegram et
+Nostr ensemble. Chaque action est notée dans la ligne Garenne avant d'être demandée, avec le nom du
+compte suivi de « (Telegram) ». Les trois commandes entrent dans le menu du bot. Voir [L'aide à
+distance](telegram.md#laide-à-distance-120).
+
+**Recaler les oreilles par message** : la commande `/recaler` (« Remettre les oreilles droites »
+dans le menu du bot) fait ce que fait le geste Recaler les oreilles : chaque oreille fait un tour
+complet, comme au démarrage, puis revient à sa place de repos. Par Telegram et par message privé
+Nostr, pour toute la famille, sans le droit de redémarrer, une fois par minute au plus. Le lapin
+répond « Je refais un tour de chaque oreille, puis je les remets droites. » quand le tour commence
+vraiment ; endormi, il demande d'abord de le réveiller (`/reveiller`) ; pendant une radio ou un son,
+de l'arrêter d'un appui sur sa tête ; occupé autrement (il parle ou écoute), de réessayer plus tard.
+Il faut le pilote des oreilles de nabz 1.14 : avec un plus ancien, le lapin répond qu'il ne sait pas
+encore remettre ses oreilles droites à distance et demande de le mettre à jour (page Système). Voir
+[Les gestes](interface-web.md#les-gestes).
+
 ## 1.19.0
 
 **Messages** : les derniers messages reçus se retirent de la liste, un par un (**Retirer**) ou tous
@@ -18,14 +59,14 @@ s'il est bien arrivé (reçu, refusé par l'automatisation, adresse injoignable,
 temps) ; un envoi raté s'affiche en avertissement. Le bouton **Envoyer un essai** envoie tout de
 suite un événement `test` et dit ce qu'il est devenu : reçu, ou l'erreur renvoyée, avec son code.
 
-**Aide à distance** : `/journal` envoie par message privé les dernières erreurs du lapin (les
-avertissements et les erreurs de ses services, sur 24 heures, les vingt plus récents, adresses IP
-et MAC, e-mails et jetons masqués), pour comprendre de loin un lapin qui ne fait plus ce qu'on
-attend, quand personne sur place n'a de terminal. Comme `/mettreajour` et `/relancer` : seulement
-si **Permettre l'aide à distance** est allumé, pour les personnes qui peuvent redémarrer le lapin,
-et chaque demande est notée dans la ligne Garenne. Voir [L'aide à
-distance](garenne.md#laide-à-distance). Le lapin répond d'abord qu'il lit son journal, puis envoie
-les erreurs dans un second message ; une demande par minute au plus.
+**Aide à distance** : `/journal`, envoyé au lapin en message privé Nostr (pas sur Telegram),
+renvoie les dernières erreurs du lapin (les avertissements et les erreurs de ses services, sur 24
+heures, les vingt plus récents, adresses IP et MAC, e-mails et jetons masqués), pour comprendre de
+loin un lapin qui ne fait plus ce qu'on attend, quand personne sur place n'a de terminal. Comme
+`/mettreajour` et `/relancer` : seulement si **Permettre l'aide à distance** est allumé, pour les
+personnes qui peuvent redémarrer le lapin, et chaque demande est notée dans la ligne Garenne. Voir
+[L'aide à distance](garenne.md#laide-à-distance). Le lapin répond d'abord qu'il lit son journal,
+puis envoie les erreurs dans un second message ; une demande par minute au plus.
 
 **Interface** : un thème de plus, **VT323**, du nom de sa police à pixels : un écran à
 phosphore ambre des années 80 avec la mise en page d'un Minitel, texte ambre sur fond noir, verre

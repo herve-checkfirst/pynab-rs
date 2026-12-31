@@ -11,6 +11,9 @@
 //! (NIP-42) is answered ([`super::auth`]). A relay that fails changes
 //! nothing for the others. Nothing of what goes through is logged: only
 //! the relay's number and what went wrong.
+//!
+//! [`publish_once`] sends one event on a connection of its own, without
+//! the hub's links nor the key of the rabbit (the count of the rabbits).
 
 use std::collections::BTreeSet;
 use std::pin::Pin;
@@ -77,6 +80,15 @@ pub fn tls_config() -> Result<Arc<rustls::ClientConfig>> {
     ))
 }
 
+/// `tls` without the resumption of its sessions (no ticket, no session id
+/// given back): a connection made with it is not tied by the relay to
+/// another one, neither of the hub's links nor of another day.
+pub fn without_resumption(tls: &rustls::ClientConfig) -> Arc<rustls::ClientConfig> {
+    let mut once = tls.clone();
+    once.resumption = rustls::client::Resumption::disabled();
+    Arc::new(once)
+}
+
 pub(super) trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
@@ -141,20 +153,7 @@ impl Link {
         // What is published from now on goes once connected (the older
         // publications, made while no relay was there, are lost).
         self.publications = self.publications.resubscribe();
-        let stream = tokio::time::timeout(CONNECT_TIMEOUT, connect(&self.url, &self.tls))
-            .await
-            .context("connection timeout")??;
-        let config = WebSocketConfig::default()
-            .read_buffer_size(READ_BUFFER)
-            .max_message_size(Some(MAX_MESSAGE))
-            .max_frame_size(Some(MAX_MESSAGE));
-        let (mut socket, _) = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            tokio_tungstenite::client_async_with_config(request(&self.url), stream, Some(config)),
-        )
-        .await
-        .context("handshake timeout")?
-        .context("WebSocket")?;
+        let mut socket = open(&self.url, &self.tls).await?;
         self.connected.store(true, Ordering::Relaxed);
         let _connected = Connected(Arc::clone(&self.connected));
         // Subscriptions and replaceables at once, then the publications.
@@ -483,15 +482,80 @@ where
     Ok(())
 }
 
-/// A WebSocket to `url`, without the hub (the test of public relays).
-#[cfg(test)]
-pub(super) async fn open(
+/// A WebSocket to a relay.
+pub(super) type Socket = tokio_tungstenite::WebSocketStream<Pin<Box<dyn Io>>>;
+
+/// A WebSocket to `url`: the connection, then the handshake, each within
+/// [`CONNECT_TIMEOUT`]; its messages bounded by [`MAX_MESSAGE`]. Shared by
+/// the links of the hub, [`publish_once`] and the trial of public relays.
+pub(super) async fn open(url: &RelayUrl, tls: &Arc<rustls::ClientConfig>) -> Result<Socket> {
+    let stream = tokio::time::timeout(CONNECT_TIMEOUT, connect(url, tls))
+        .await
+        .context("connection timeout")??;
+    let config = WebSocketConfig::default()
+        .read_buffer_size(READ_BUFFER)
+        .max_message_size(Some(MAX_MESSAGE))
+        .max_frame_size(Some(MAX_MESSAGE));
+    let (socket, _) = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        tokio_tungstenite::client_async_with_config(request(url), stream, Some(config)),
+    )
+    .await
+    .context("handshake timeout")?
+    .context("WebSocket")?;
+    Ok(socket)
+}
+
+/// How long [`publish_once`] waits for the answer of the relay.
+pub(super) const OK_WAIT: Duration = Duration::from_secs(10);
+/// The longest reason of a refusal kept for the logs.
+const MAX_REASON: usize = 100;
+
+/// Sends `event` to `url` on a WebSocket of its own, opened and closed here
+/// (never one of the links: nothing ties it to their subscriptions nor to
+/// the key of the rabbit), and waits [`OK_WAIT`] for the `OK` of this
+/// event. Never answers a challenge (NIP-42): nothing is proved. Ok: the
+/// relay took it; an error says why not (the connection, a refusal with
+/// its reason, bounded, or no answer in time). The rest of what the relay
+/// says (AUTH, NOTICE…) is read and dropped, never logged.
+pub(super) async fn publish_once(
     url: &RelayUrl,
     tls: &Arc<rustls::ClientConfig>,
-) -> Result<tokio_tungstenite::WebSocketStream<Pin<Box<dyn Io>>>> {
-    let stream = connect(url, tls).await?;
-    let (socket, _) = tokio_tungstenite::client_async(request(url), stream).await?;
-    Ok(socket)
+    event: &Event,
+) -> Result<()> {
+    let mut socket = open(url, tls).await?;
+    socket
+        .send(Message::text(ClientMessage::event(event.clone()).as_json()))
+        .await?;
+    let answer = tokio::time::timeout(OK_WAIT, ok_of(&mut socket, event.id)).await;
+    // Closed in any case; a relay already gone changes nothing.
+    let _ = socket.close(None).await;
+    match answer.context("no answer from the relay")?? {
+        (true, _) => Ok(()),
+        (false, reason) => {
+            let reason: String = reason.chars().take(MAX_REASON).collect();
+            bail!("refused: {reason:?}")
+        }
+    }
+}
+
+/// The answer of the relay to the event `id`: accepted, and its reason.
+async fn ok_of(socket: &mut Socket, id: EventId) -> Result<(bool, String)> {
+    while let Some(message) = socket.next().await {
+        let Message::Text(text) = message? else {
+            continue;
+        };
+        if let Ok(RelayMessage::Ok {
+            event_id,
+            status,
+            message,
+        }) = RelayMessage::from_json(text.as_str())
+            && event_id == id
+        {
+            return Ok((status, message.into_owned()));
+        }
+    }
+    bail!("closed by the relay")
 }
 
 #[cfg(test)]

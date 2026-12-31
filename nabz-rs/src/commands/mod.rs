@@ -43,7 +43,8 @@ use crate::weather_query::{Lang, date_written};
 /// The channel a command comes by: what it offers, and how it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// The bot: buttons, one level (every account paired may do all).
+    /// The bot: buttons, one level (every account paired may do all,
+    /// the remote help too).
     Telegram,
     /// The private messages of the people of the warren row: answers by
     /// number or by « OUI », two levels (the box « Peut redémarrer et
@@ -61,6 +62,16 @@ impl Channel {
             Channel::Nostr => nabvoices::ASKED_BY_NOSTR,
         }
     }
+
+    /// The key of the person in `asked_by`, if it is of this channel.
+    pub fn person(self, asked_by: &str) -> Option<&str> {
+        asked_by.strip_prefix(self.asked_by_prefix())
+    }
+
+    /// The Telegram chat in `asked_by`, if it is of Telegram.
+    pub fn telegram_chat(asked_by: &str) -> Option<i64> {
+        Channel::Telegram.person(asked_by)?.parse().ok()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +87,9 @@ pub enum Command {
     WakeUp,
     Taichi,
     Mood,
+    /// The ears find their position again, as the gesture « Recaler les
+    /// oreilles » (1.20).
+    EarsHome,
     Weather,
     Dance,
     /// « Je pense à toi » to a rabbit of the family (1.15).
@@ -126,7 +140,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 25] = [
+    pub const ALL: [Entry; 26] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -167,6 +181,13 @@ impl Command {
         entry(Command::WakeUp, "reveiller", "Réveiller le lapin", ""),
         entry(Command::Taichi, "taichi", "Tai chi", "/taichi, /humeur"),
         entry(Command::Mood, "humeur", "Une humeur au hasard", ""),
+        entry(
+            Command::EarsHome,
+            "recaler",
+            "Remettre les oreilles droites",
+            "/recaler : si mes oreilles sont de travers, je les remets droites (un tour de \
+             chaque oreille)",
+        ),
         entry(
             Command::Weather,
             "meteo",
@@ -233,12 +254,22 @@ impl Command {
         entry(
             Command::Upgrade,
             "mettreajour",
-            "",
+            "Mettre à jour le lapin (aide à distance)",
             "/mettreajour, /relancer, /journal : l'aide à distance, si elle est permise sur le \
              lapin (sa mise à jour, relancer un de ses services, ses dernières erreurs)",
         ),
-        entry(Command::Restart, "relancer", "", ""),
-        entry(Command::Journal, "journal", "", ""),
+        entry(
+            Command::Restart,
+            "relancer",
+            "Relancer un service du lapin (aide à distance)",
+            "",
+        ),
+        entry(
+            Command::Journal,
+            "journal",
+            "Les dernières erreurs du lapin (aide à distance)",
+            "",
+        ),
         entry(Command::Help, "aide", "Ce que je sais faire", ""),
         entry(Command::Start, "start", "", ""),
     ];
@@ -277,11 +308,13 @@ impl Command {
 
     /// Does it need the rabbit awake? What it plays (or listens to) would
     /// wait in nabd's queue until it expires, unplayed: refused asleep
-    /// ([`world::ASLEEP`]). `/meteo` with a city or a day is written.
+    /// ([`world::ASLEEP`]). `/meteo` with a city or a day is written;
+    /// `/recaler`, nabd would refuse it.
     pub fn needs_awake(self, argument: &str) -> bool {
         match self {
             Command::Taichi
             | Command::Mood
+            | Command::EarsHome
             | Command::Dance
             | Command::Podcast
             | Command::Radio
@@ -295,8 +328,8 @@ impl Command {
     /// reboot and shut down the rabbit)?
     pub fn offered(self, channel: Channel, admin: bool) -> bool {
         match channel {
-            // The ears and the gifts belong to the warren, the remote help
-            // to its people: Nostr only.
+            // The ears and the gifts belong to the warren: Nostr only. The
+            // remote help is of both, as `/redemarrer`.
             Channel::Telegram => !matches!(
                 self,
                 Command::Ears
@@ -304,9 +337,6 @@ impl Command {
                     | Command::Think
                     | Command::GiveDance
                     | Command::Share
-                    | Command::Upgrade
-                    | Command::Restart
-                    | Command::Journal
             ),
             // The answer of a song comes later, written to Telegram only.
             Channel::Nostr => {
@@ -339,7 +369,7 @@ pub enum PowerDone {
 
 impl Power {
     /// The power of a command, if it is one by itself (`/relancer` needs
-    /// its service: Nostr only, never a button).
+    /// its service: [`Power::Restart`]).
     pub fn of(command: Command) -> Option<Power> {
         match command {
             Command::Reboot => Some(Power::Reboot),
@@ -709,9 +739,10 @@ pub const NO_FAMILY: &str = "Ce lapin n'a pas encore de famille : marie-le à un
      dans la ligne Garenne de son interface.";
 
 /// The switch « Permettre l'aide à distance » of the rabbit is off.
-pub const REMOTE_HELP_OFF: &str = "L'aide à distance n'est pas activée sur ce lapin : \
-     demande à quelqu'un sur place d'allumer « Permettre l'aide à distance » dans la ligne \
-     Garenne de l'interface du lapin.";
+pub const REMOTE_HELP_OFF: &str = "L'aide à distance n'est pas activée sur ce lapin. Demande \
+     à quelqu'un sur place d'ouvrir l'interface du lapin, d'allumer la ligne Garenne (pas besoin \
+     de famille), puis, dans ses réglages, « Permettre l'aide à distance ». Ensuite, renvoie la \
+     commande.";
 
 /// The podcasts with an episode: (feed id, name), one per row.
 pub fn podcast_choices(feeds: &[(i32, String)]) -> Vec<Vec<Choice>> {
@@ -1065,8 +1096,18 @@ mod tests {
 
     #[test]
     fn two_levels_on_nostr_one_on_telegram() {
-        for command in [Command::Health, Command::Reboot, Command::Shutdown] {
+        // On Telegram, the remote help is allowed as `/etat` and
+        // `/redemarrer`: to every account paired.
+        for command in [
+            Command::Health,
+            Command::Reboot,
+            Command::Shutdown,
+            Command::Upgrade,
+            Command::Restart,
+            Command::Journal,
+        ] {
             assert!(command.offered(Channel::Telegram, false), "{command:?}");
+            assert!(command.offered(Channel::Telegram, true), "{command:?}");
         }
         for command in [
             Command::Health,
@@ -1079,15 +1120,13 @@ mod tests {
             assert!(!command.offered(Channel::Nostr, false), "{command:?}");
             assert!(command.offered(Channel::Nostr, true), "{command:?}");
         }
-        // The warren and the remote help: Nostr only.
+        // The warren: Nostr only.
         for command in [
             Command::Ears,
+            Command::Family,
             Command::Think,
             Command::GiveDance,
             Command::Share,
-            Command::Upgrade,
-            Command::Restart,
-            Command::Journal,
         ] {
             assert!(!command.offered(Channel::Telegram, true), "{command:?}");
         }
@@ -1115,7 +1154,7 @@ mod tests {
         assert!(telegram.contains("/morceau") && !admin.contains("/morceau"));
         assert!(family.contains("/pense") && family.contains("/fairedanser"));
         assert!(!family.contains("/mettreajour") && admin.contains("/mettreajour"));
-        assert!(!telegram.contains("/pense") && !telegram.contains("/relancer"));
+        assert!(!telegram.contains("/pense") && telegram.contains("/relancer"));
         // The same lines on both channels, those of one channel aside.
         let common = |help: &str| -> Vec<String> {
             help.lines()
@@ -1129,7 +1168,6 @@ mod tests {
                             "/pense",
                             "/fairedanser",
                             "/partager",
-                            "/mettreajour",
                         ]
                         .iter()
                         .any(|start| line.starts_with(start))
@@ -1151,6 +1189,14 @@ mod tests {
             assert_eq!(Power::of(power.command()), Some(power));
         }
         assert_eq!(Power::of(Command::Taichi), None);
+        // The key of a person, by its channel only.
+        assert_eq!(Channel::Nostr.person("nostr:abc"), Some("abc"));
+        assert_eq!(Channel::Nostr.person("telegram:42"), None);
+        assert_eq!(Channel::telegram_chat("telegram:42"), Some(42));
+        assert_eq!(Channel::telegram_chat("telegram:-7"), Some(-7));
+        for other in ["nostr:42", "telegram:", "telegram:4x", "42"] {
+            assert_eq!(Channel::telegram_chat(other), None, "{other}");
+        }
     }
 
     /// The bot names the switch of the warren row as the card shows it.

@@ -1,6 +1,6 @@
-{#- The System page: the upgrade, the state of the computer and of nabd, the hardware and its
-    tests, the access (SSH, password of the interface), the backup (download, restore),
-    reboot, shutdown and the hand-over of the rabbit. #}
+{#- The System page: the upgrade, the count of the rabbits, the state of the computer and of
+    nabd, the hardware and its tests, the access (SSH, password of the interface), the backup
+    (download, restore), reboot, shutdown and the hand-over of the rabbit. #}
 {% extends "base.html" %}
 {% block subtitle %}{{ page.lang.t("System") }}{% endblock %}
 {% block content %}
@@ -103,6 +103,15 @@
       <p data-upgrade-status role="status">…</p>
       <p data-progress-close hidden><button type="button" class="btn">{{ page.lang.t("Close") }}</button></p>
     </dialog>
+  </section>
+
+  {#- The count of the rabbits (1.20): a card (pages/census.rs), right after the upgrade, where
+      the notes of the version lead. #}
+  <section class="section" id="census">
+    <h2>{{ page.lang.t("Count the rabbits") }}</h2>
+    <div data-card="/system-info/census" data-pending>
+      <p class="note intro">{{ page.lang.t("Loading…") }}</p>
+    </div>
   </section>
 
   <section class="section" id="state">

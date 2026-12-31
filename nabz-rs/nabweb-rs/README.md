@@ -254,7 +254,10 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   mot de plus, `journal`, dans le CHECK de `nabwarrend_help.action` : les dernières erreurs
   envoyées par l'aide à distance), `0026_messages_removed.sql` (table `nabmessagesd_removed`,
   les messages reçus retirés de la liste par la carte, leur ligne de `nabmessagesd_received`
-  gardée pour nabz),
+  gardée pour nabz), `0027_rabbit_day.sql` (table `nabbirthdayd_rabbit_day`, avec sa ligne
+  unique : la Journée internationale du lapin fêtée ou non, et le message dit à la place de la
+  phrase de l'année), `0028_census.sql` (table `nabz_census`, avec sa ligne unique : la réponse
+  du propriétaire au compte des lapins, `answer` NULL tant qu'il n'a pas répondu, vrai ou faux),
   tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
@@ -413,7 +416,7 @@ les appelle :
 | nabradio | `settings` GET, POST ; `play` POST ; `rfid-data` GET, POST (la ligne Radio, nouvelle en 1.10.1 : voir « Radios » ci-dessous) |
 | nabwebhook | `rfid-data` GET, POST (pas de ligne, comme avec Django) |
 | nabbookd | `settings` GET, POST ; `rfid-data` GET, POST |
-| nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT |
+| nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT (nabbirthdayd, nabz 1.20 : `action=rabbit_day_enabled` (son interrupteur) et `action=rabbit_day` (sa phrase) en POST, la Journée internationale du lapin, et `PUT ?feast=rabbit_day`, **Essayer maintenant**, toute autre fête refusée) |
 | nabtelegramd | `settings` GET, POST |
 | nabmastodond | `settings` GET ; `connect` POST, DELETE ; `oauthcb` GET ; `login` GET ; `wedding` PUT, POST, DELETE |
 
@@ -422,7 +425,7 @@ Phase 3 (faite) : le reste de l'interface.
 | Page | Routes |
 |---|---|
 | Tags NFC | `/rfid/` GET ; `/rfid/read` POST (mode interactif de nabd, nez rouge, premier tag posé, 30 s) ; `/rfid/write` POST ; nouveaux : `/rfid/remember`, `/rfid/forget` POST (voir « Tags retenus » ci-dessous) ; nabz 1.16, le partage d'un tag dans la Garenne (`src/pages/offers.rs`) : `/rfid/offers/accept` POST (`id`, et `uid`, `picture` du tag lu ; `name` quand le nom est pris : réponse `taken` avec un nom proposé), `/rfid/offers/decline` POST (`id`), table `nabwarrend_offer` (écrite par nabz) ; `/rfid/share` POST (`type`, `ref`, `to`) et GET (`state`, `message`), colonnes `share_request`, `share_asked`, `share_state` de `nabwarrend_config`, puis SIGUSR1 ; `/rfid/read` donne aussi `shareable` |
-| Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST ; nouveaux : `/system-info/password` POST (mot de passe de l'interface, section Accès), `/system-info/backup` POST (voir « Sauvegarde » ci-dessous) |
+| Système | `/system-info/` GET ; `/system-info/test/<leds|ears>` POST ; `/system-info/shutdown/<shutdown|reboot>` POST ; nouveaux : `/system-info/password` POST (mot de passe de l'interface, section Accès), `/system-info/backup` POST (voir « Sauvegarde » ci-dessous) ; nabz 1.20 : `/system-info/census` GET (section Compter les lapins), POST `answer=true\|false` (et `place=home` pour l'encadré de la page Lapin) |
 | Mise à jour (refaite) | `/upgrade/` GET (depuis nabz 1.4 : 301 vers `/system-info/#upgrade`, la section Mise à jour de la page Système) ; `/upgrade/status` GET ; `/upgrade/checknow` POST ; `/upgrade/now` GET (progression), POST (lance `nabweb-upgrade.service`) ; `/upgrade/system` GET (progression), POST (lance `nabweb-systeme.service`, la mise à jour du système du lapin, depuis nabz 1.10.0) |
 | Aide | `/help/`, `/help/weather`, `/help/airquality` |
 | Adresses sans `/` final | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (et `/services`, `/connections`) GET : 301 vers la même adresse suivie de `/` (`APPEND_SLASH` de Django) |

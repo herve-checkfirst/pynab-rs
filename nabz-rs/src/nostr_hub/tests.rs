@@ -80,6 +80,13 @@ impl FakeRelay {
             .context("relay stopped")
     }
 
+    /// The next thing heard, however long it takes: no timer of the test,
+    /// so that with time paused the clock moves only for the code tested
+    /// (None: the relay stopped).
+    pub(crate) async fn wait(&mut self) -> Option<String> {
+        self.heard.recv().await
+    }
+
     /// The kind of message heard next: `+`, `R` a subscription, `E` an
     /// event, `C` a close.
     async fn next_kind(&mut self) -> Result<char> {
@@ -787,9 +794,128 @@ async fn publish_on_reaches_those_relays_only() -> Result<()> {
     Ok(())
 }
 
+/// The `OK` of a relay to `event`.
+fn ok(event: &Event, taken: bool, reason: &str) -> String {
+    format!(r#"["OK","{}",{taken},"{reason}"]"#, event.id)
+}
+
+/// [`Hub::publish_once`] of `event` to `relay`, in a task of its own.
+fn publish_once(
+    hub: &Hub,
+    relay: &FakeRelay,
+    event: &Event,
+) -> tokio::task::JoinHandle<Result<()>> {
+    let (hub, url, event) = (hub.clone(), relay.url.clone(), event.clone());
+    tokio::spawn(async move { hub.publish_once(&url, &event).await })
+}
+
+/// One event on a connection of its own: the notices and the answers to
+/// other events passed over, it waits for its `OK`, then closes; a relay
+/// that refuses says why. Nothing else is sent: no subscription, no event
+/// of a client of the hub.
+#[tokio::test]
+async fn publish_once_waits_for_its_ok() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    let keys = Keys::generate();
+    let event = EventBuilder::new(Kind::from(10937), "{}").finalize(&keys)?;
+    let other = EventBuilder::new(Kind::from(1), "autre").finalize(&keys)?;
+    let sent = publish_once(&hub, &relay, &event);
+    assert_eq!(relay.next().await?, "+");
+    assert_eq!(
+        relay.next().await?,
+        ClientMessage::event(event.clone()).as_json()
+    );
+    relay.say.send(r#"["NOTICE","bonjour"]"#.to_owned())?;
+    relay.say.send(ok(&other, true, ""))?;
+    relay.say.send(ok(&event, true, ""))?;
+    sent.await??;
+    // The close of the WebSocket, and nothing before it.
+    assert_eq!(relay.next().await?, "");
+    assert_eq!(hub.connected(), 0);
+    let refused = publish_once(&hub, &relay, &event);
+    assert_eq!(relay.next().await?, "+");
+    assert_eq!(relay.next_kind().await?, 'E');
+    relay.say.send(ok(&other, false, "blocked: not this one"))?;
+    relay
+        .say
+        .send(ok(&event, false, "rate-limited: slow down"))?;
+    let error = refused.await?.err().context("taken")?;
+    assert!(
+        format!("{error:#}").contains("rate-limited: slow down"),
+        "{error:#}"
+    );
+    Ok(())
+}
+
+/// A relay that asks the rabbit to prove its key (NIP-42) is never
+/// answered on this connection, even with the key given to the hub: its
+/// refusal for want of it is a refusal.
+#[tokio::test]
+async fn publish_once_never_proves_the_key() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    hub.set_keys(&Keys::generate());
+    let event = EventBuilder::new(Kind::from(10937), "{}").finalize(&Keys::generate())?;
+    let sent = publish_once(&hub, &relay, &event);
+    assert_eq!(relay.next().await?, "+");
+    assert_eq!(relay.next_kind().await?, 'E');
+    relay.say.send(r#"["AUTH","défi"]"#.to_owned())?;
+    relay
+        .say
+        .send(ok(&event, false, "auth-required: sign in first"))?;
+    let error = sent.await?.err().context("taken")?;
+    assert!(format!("{error:#}").contains("auth-required"), "{error:#}");
+    // No AUTH: the close comes next.
+    assert_eq!(relay.next().await?, "");
+    Ok(())
+}
+
+/// A relay that never answers is given up after OK_WAIT (paused time); a
+/// relay that cannot be reached fails at once.
+#[tokio::test]
+async fn publish_once_gives_up() -> Result<()> {
+    let mut relay = FakeRelay::start(usize::MAX).await?;
+    let hub = Hub::new()?;
+    let event = EventBuilder::new(Kind::from(10937), "{}").finalize(&Keys::generate())?;
+    let sent = publish_once(&hub, &relay, &event);
+    assert_eq!(relay.next().await?, "+");
+    assert_eq!(relay.next_kind().await?, 'E');
+    tokio::time::pause();
+    let start = Instant::now();
+    let error = sent.await?.err().context("taken")?;
+    assert!(start.elapsed() >= relay::OK_WAIT);
+    assert!(format!("{error:#}").contains("no answer"), "{error:#}");
+    tokio::time::resume();
+    let closed = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let port = listener.local_addr()?.port();
+        RelayUrl::parse(&format!("ws://127.0.0.1:{port}")).context("url")?
+    };
+    assert!(hub.publish_once(&closed, &event).await.is_err());
+    Ok(())
+}
+
+/// The connection of [`Hub::publish_once`] resumes no TLS session: its
+/// configuration is not the one of the links (whose sessions the relay
+/// would recognize), and its resumption is disabled; that of the links is
+/// left as it was.
+#[test]
+fn publish_once_resumes_no_session() -> Result<()> {
+    let hub = Hub::new()?;
+    assert!(!Arc::ptr_eq(&hub.0.tls, &hub.0.once_tls));
+    let once = format!("{:?}", hub.0.once_tls.resumption);
+    assert!(once.contains("NoClientSessionStorage"), "{once}");
+    assert!(once.contains("Disabled"), "{once}");
+    let links = format!("{:?}", hub.0.tls.resumption);
+    assert!(!links.contains("NoClientSessionStorage"), "{links}");
+    Ok(())
+}
+
 /// Tries public relays (NABZ_ESSAI_RELAIS, addresses separated by spaces)
 /// with throwaway keys and a few events: connection, an ephemeral event
-/// forwarded, a replaceable one kept, a gift wrap kept and given back.
+/// forwarded, a replaceable one kept, a gift wrap kept and given back, an
+/// event of the count of the rabbits kept and given back.
 /// Prints the measures; never run by the suites.
 #[tokio::test]
 #[ignore = "Internet: NABZ_ESSAI_RELAIS=\"wss://… wss://…\""]
@@ -897,7 +1023,10 @@ async fn essai(url: &RelayUrl, tls: &Arc<rustls::ClientConfig>) -> Result<String
     let wrap = EventBuilder::new(Kind::from(KIND_GIFT_WRAP), "essai")
         .tag(Tag::public_key(bob.public_key()))
         .finalize(&Keys::generate())?;
-    for event in [&state, &wrap] {
+    // An event of the count of the rabbits (a throwaway rabbit), as nabz
+    // sends it (crate::census).
+    let census = crate::census::event(&Keys::generate(), jiff::Timestamp::now(), "dev", "other")?;
+    for event in [&state, &wrap, &census] {
         writer
             .send(Message::text(ClientMessage::event(event.clone()).as_json()))
             .await?;
@@ -925,6 +1054,13 @@ async fn essai(url: &RelayUrl, tls: &Arc<rustls::ClientConfig>) -> Result<String
             Filter::new()
                 .kind(Kind::from(KIND_GIFT_WRAP))
                 .pubkey(bob.public_key()),
+        ),
+        (
+            "compte",
+            Filter::new()
+                .kind(Kind::from(crate::census::KIND))
+                .hashtag(crate::census::TAG)
+                .author(census.pubkey),
         ),
     ] {
         let request = ClientMessage::req(SubscriptionId::new(name), vec![filter]);

@@ -252,6 +252,10 @@ signature, RSA and EC keys, invalid PEM.
   more word, `journal`, in the CHECK of `nabwarrend_help.action`: the last errors sent by the
   remote help), `0026_messages_removed.sql` (table `nabmessagesd_removed`, the messages received
   removed from the list by the card, their row of `nabmessagesd_received` kept for nabz),
+  `0027_rabbit_day.sql` (table `nabbirthdayd_rabbit_day`, with its single row: International
+  Rabbit Day celebrated or not, and the message said in place of the phrase of the year),
+  `0028_census.sql` (table `nabz_census`, with its single row: the answer of the owner to the
+  count of the rabbits, `answer` NULL until answered, true or false),
   tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
@@ -408,7 +412,7 @@ calls them:
 | nabradio | `settings` GET, POST; `play` POST; `rfid-data` GET, POST (the Radio row, new in 1.10.1: see "Radios" below) |
 | nabwebhook | `rfid-data` GET, POST (no row, as with Django) |
 | nabbookd | `settings` GET, POST; `rfid-data` GET, POST |
-| nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT |
+| nabbirthdayd, nabmessagesd | `settings` GET, POST, PUT (nabbirthdayd, nabz 1.20: `action=rabbit_day_enabled` (its switch) and `action=rabbit_day` (its phrase) in POST, International Rabbit Day, and `PUT ?feast=rabbit_day`, **Try now**, any other feast refused) |
 | nabtelegramd | `settings` GET, POST |
 | nabmastodond | `settings` GET; `connect` POST, DELETE; `oauthcb` GET; `login` GET; `wedding` PUT, POST, DELETE |
 
@@ -417,7 +421,7 @@ Phase 3 (done): the rest of the interface.
 | Page | Routes |
 |---|---|
 | NFC tags | `/rfid/` GET; `/rfid/read` POST (nabd's interactive mode, red nose, first tag laid down, 30 s); `/rfid/write` POST; new: `/rfid/remember`, `/rfid/forget` POST (see "Remembered tags" below); nabz 1.16, sharing a tag in the Warren (`src/pages/offers.rs`): `/rfid/offers/accept` POST (`id`, and `uid`, `picture` of the tag read; `name` when the name is taken: answer `taken` with a name proposed), `/rfid/offers/decline` POST (`id`), table `nabwarrend_offer` (written by nabz); `/rfid/share` POST (`type`, `ref`, `to`) and GET (`state`, `message`), columns `share_request`, `share_asked`, `share_state` of `nabwarrend_config`, then SIGUSR1; `/rfid/read` also gives `shareable` |
-| System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below) |
+| System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below); nabz 1.20: `/system-info/census` GET (Count the rabbits section), POST `answer=true\|false` (and `place=home` for the box of the Rabbit page) |
 | Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`); `/upgrade/system` GET (progress), POST (starts `nabweb-systeme.service`, the update of the rabbit's system, since nabz 1.10.0) |
 | Help | `/help/`, `/help/weather`, `/help/airquality` |
 | Addresses without a final `/` | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (and `/services`, `/connections`) GET: 301 to the same address followed by `/` (Django's `APPEND_SLASH`) |

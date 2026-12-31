@@ -47,7 +47,7 @@ All are signed Nostr events (NIP-01).
 | kind | Nature | Signed by | Tags | Content |
 |---|---|---|---|---|
 | 10934 | replaceable: **state** (the last one of each rabbit) | a member | `p` of each recipient | envelope |
-| 20934 | ephemeral: **wink**, since 1.15 **"thinking of you"** and **choreography**, since 1.16 **sharing a tag** | a member | `p` of each recipient | envelope |
+| 20934 | ephemeral: **wink**, since 1.15 **"thinking of you"** and **choreography**, since 1.16 **sharing a tag**, since 1.20 **greeting of Rabbit Day** | a member | `p` of each recipient | envelope |
 | 20935 | ephemeral: **pairing** | the key of the code | none | NIP-44 from the key of the code to itself |
 | 10935 | replaceable: **family record** (1.17) | a member | `p` of each recipient | envelope |
 | 1059 | message of a person (NIP-17), and answer of the rabbit | a throwaway key (NIP-59) | `p` of the recipient | encrypted seal |
@@ -89,6 +89,13 @@ The clear content is JSON, with `"v": 1`:
   receiving rabbit plays it once, with an expiration of one minute: asleep or busy, it forgets
   it. It plays one gift ("thinking of you" or choreography) a minute per member at most
   (`GIFT_EVERY_SECS`), the wink always: the others are refused (rate). A rabbit on 1.14 or older opens these two messages, cannot read them and drops them;
+- greeting of Rabbit Day (1.20): `{"v":1,"type":"rabbit_day"}`, without a text, sent to the
+  whole family by a rabbit that celebrates the Day, the first time it celebrates it that day
+  (never in answer to a greeting: no loop). Counted as a gift (one a minute per member), and
+  played once in 20 hours at most, whoever the member (`RABBIT_DAY_EVERY_SECS`), with an
+  expiration at the end of the day of the receiving rabbit, in its time zone: asleep, it plays it
+  when it wakes up; refused from a crush. A rabbit that does not celebrate the Day opens
+  it and does not play it; a rabbit on 1.19 or older cannot read it and drops it;
 - sharing a tag (1.16), of four kinds only, counted as a gift (one a minute per member):
   - radio: `{"v":1,"type":"radio","name":"FIP","url":"https://…"}`;
   - podcast: `{"v":1,"type":"podcast","name":"…","url":"https://…"}`;

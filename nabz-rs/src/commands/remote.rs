@@ -41,6 +41,11 @@ impl Unit {
         }
     }
 
+    /// The unit of this name (the data of a Telegram button).
+    pub fn from_name(name: &str) -> Option<Unit> {
+        Unit::ALL.into_iter().find(|unit| unit.name() == name)
+    }
+
     /// What it is, for the person who chooses (40 characters at most: a
     /// choice of a list).
     pub fn label(self) -> &'static str {

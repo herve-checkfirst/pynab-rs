@@ -300,14 +300,19 @@ mod tests {
     use crate::http::tests::serve;
     use axum::routing::post;
 
-    const TOKEN: &str = "123456789:AAbbccddeeffgghhiijjkkllmmnnoopp_-";
+    /// A token of the shape Telegram gives, made here: written whole, even
+    /// invented, it would pass for a real one (outils/export-public.sh).
+    fn token(bot: &str) -> String {
+        format!("{bot}:{}", "FAKEtoken_-".repeat(3))
+    }
 
     #[test]
     fn tokens_and_codes() -> anyhow::Result<()> {
-        assert!(valid_token(TOKEN));
-        assert!(!valid_token("1234:AAbbccddeeffgghhiijjkkllmmnnoopp"));
-        assert!(!valid_token("123456789:short"));
-        assert!(!valid_token("123456789:AAbbccddeeffgghhiijjkkllmmnnoopp/x"));
+        assert!(valid_token(&token("42424")));
+        assert!(!valid_token(&token("4242")));
+        assert!(!valid_token("42424:FAKEtoken"));
+        assert!(!valid_token(&format!("{}/x", token("42424"))));
+        assert!(!valid_token(&token("42a24")));
         let code = new_pairing_code().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         assert_eq!(code.len(), 9);
         assert_eq!(code.as_bytes()[4], b'-');
@@ -372,7 +377,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn bot_and_accounts() -> anyhow::Result<()> {
-        let path = format!("/bot{TOKEN}/getMe");
+        let good = token("42424");
+        let path = format!("/bot{good}/getMe");
         let routes = axum::Router::new()
             .route(
                 &path,
@@ -390,7 +396,7 @@ mod tests {
         let test = TestApp::with_database(|settings| settings.telegram_url = telegram).await?;
         let db = test.app.db.client().await?;
         crate::db::set_locale(&db, "en_US").await?;
-        let bad = format!("987654321:{}", &TOKEN[10..]);
+        let bad = token("24242");
         let card = body_text(
             test.post_form(
                 "/nabtelegramd/settings",
@@ -406,7 +412,7 @@ mod tests {
         let card = body_text(
             test.post_form(
                 "/nabtelegramd/settings",
-                &[("action", "token"), ("token", TOKEN)],
+                &[("action", "token"), ("token", &good)],
             )
             .await?,
         )

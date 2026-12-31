@@ -13,6 +13,7 @@ use jiff::Timestamp;
 use super::api::{Buttons, Update, User};
 use super::commands::{self, Callback};
 use crate::commands::desk::Input;
+use crate::commands::world::Later;
 use crate::commands::{Channel, Command, Desk, Parsed, Reply, World};
 use crate::scheduled::Warning;
 
@@ -34,7 +35,8 @@ pub trait Telegram {
 pub struct Bot<T: Telegram, W: World> {
     pub telegram: T,
     pub world: W,
-    /// The commands, by chat (one level: every account paired may do all).
+    /// The commands, by chat (one level: every account paired may do all,
+    /// the remote help too).
     desk: Desk<i64>,
     /// Wrong codes per conversation, for the code below.
     pairing_failures: HashMap<i64, u32>,
@@ -106,26 +108,45 @@ impl<T: Telegram, W: World> Bot<T, W> {
     /// whether it is done (sent, or nobody to send it to); not sent, it is
     /// tried again later.
     pub async fn warn(&mut self, warning: &Warning) -> bool {
-        let chat_id = warning
-            .asked_by
-            .strip_prefix(Channel::Telegram.asked_by_prefix())
-            .and_then(|id| id.parse::<i64>().ok());
-        let Some(chat_id) = chat_id else { return true };
-        if !self.telegram.is_paired(chat_id).await {
-            tracing::debug!(id = warning.message.id, "warning: account removed");
-            return true;
-        }
         let text = crate::commands::warning(&warning.message, &self.world.zone());
-        let sent = self.telegram.reply(chat_id, &text, Vec::new()).await;
-        if sent {
-            tracing::info!(id = warning.message.id, "warning sent");
-        } else {
-            tracing::info!(
-                id = warning.message.id,
-                "warning not sent, tried again later"
-            );
+        let id = warning.message.id;
+        match self.reply_if_paired(&warning.asked_by, &text).await {
+            None => {
+                tracing::debug!(id, "warning: account removed");
+                true
+            }
+            Some(true) => {
+                tracing::info!(id, "warning sent");
+                true
+            }
+            Some(false) => {
+                tracing::info!(id, "warning not sent, tried again later");
+                false
+            }
         }
-        sent
+    }
+
+    /// Writes an answer that came later (`/journal`) to the account that
+    /// asked, if it is still paired.
+    pub async fn send_later(&mut self, later: &Later) {
+        if self
+            .reply_if_paired(&later.asked_by, &later.text)
+            .await
+            .is_none()
+        {
+            tracing::debug!("an answer written later: account removed");
+        }
+    }
+
+    /// Writes `text` to the account of `asked_by` (as the channel gives
+    /// it), without buttons: whether Telegram took it; None: no such
+    /// account paired (removed since, or not of Telegram).
+    async fn reply_if_paired(&mut self, asked_by: &str, text: &str) -> Option<bool> {
+        let chat_id = Channel::telegram_chat(asked_by)?;
+        if !self.telegram.is_paired(chat_id).await {
+            return None;
+        }
+        Some(self.telegram.reply(chat_id, text, Vec::new()).await)
     }
 
     async fn send(&mut self, chat_id: i64, reply: &Reply) {
@@ -193,7 +214,11 @@ impl<T: Telegram, W: World> Bot<T, W> {
 mod tests {
     use super::*;
     use crate::choreographies::Library;
+    use crate::commands::CONFIRM_VALIDITY;
+    use crate::commands::desk::PRESS_YES;
     use crate::commands::desk::tests::{FakeRabbit, fip, start};
+    use crate::commands::remote::{Request, Unit};
+    use crate::commands::world::JOURNAL_TOO_SOON;
     use crate::telegram::api::{CallbackQuery, Chat, Message};
     use jiff::SignedDuration;
     use nabvoices::MAX_TEXT;
@@ -558,6 +583,27 @@ mod tests {
         assert_eq!(bot.world.nabd[1]["type"], "message");
     }
 
+    /// `/recaler`, typed or from the menu: the search of the ears, and
+    /// its answer; asleep, refused at once, as `/taichi`.
+    #[tokio::test]
+    async fn ears_home_typed_or_from_the_menu() {
+        let mut bot = paired();
+        bot.handle(&text(42, "/recaler")).await;
+        bot.handle(&button(42, "cmd:recaler")).await;
+        assert_eq!(bot.world.ears_homed, 2);
+        assert_eq!(
+            bot.telegram.replies.last().map(String::as_str),
+            Some(crate::commands::desk::EARS_HOMING)
+        );
+        bot.world.asleep = true;
+        bot.handle(&text(42, "/recaler")).await;
+        assert_eq!(bot.world.ears_homed, 2);
+        assert_eq!(
+            bot.telegram.replies.last().map(String::as_str),
+            Some(crate::commands::world::ASLEEP)
+        );
+    }
+
     #[tokio::test]
     async fn weather_said_or_why_not() {
         let mut bot = paired();
@@ -800,6 +846,232 @@ mod tests {
                 said: false,
             },
         }
+    }
+
+    /// The last answer of the bot, and its buttons.
+    fn last(bot: &Bot<FakeTelegram, FakeRabbit>) -> (String, Buttons) {
+        (
+            bot.telegram.replies.last().cloned().unwrap_or_default(),
+            bot.telegram.buttons.last().cloned().unwrap_or_default(),
+        )
+    }
+
+    fn buttons_data(buttons: &Buttons) -> Vec<String> {
+        buttons
+            .iter()
+            .flatten()
+            .map(|(_, data)| data.clone())
+            .collect()
+    }
+
+    /// 1.20.0: the remote help on Telegram, as on Nostr: refused while the
+    /// switch is off, even by its buttons; never to an account not paired.
+    #[tokio::test]
+    async fn remote_help_refused_switch_off_or_not_paired() {
+        let mut bot = paired();
+        for command in ["/mettreajour", "/relancer", "/relancer 2", "/journal"] {
+            bot.handle(&text(42, command)).await;
+            assert_eq!(last(&bot).0, crate::commands::REMOTE_HELP_OFF, "{command}");
+        }
+        // The buttons too, a service of an old list among them: no question.
+        for data in [
+            "cmd:mettreajour",
+            "cmd:relancer",
+            "cmd:journal",
+            "restart:nabz",
+        ] {
+            bot.handle(&button(42, data)).await;
+            assert_eq!(
+                last(&bot),
+                (crate::commands::REMOTE_HELP_OFF.to_owned(), Vec::new()),
+                "{data}"
+            );
+        }
+        // A list shown while on, the switch off before a service is chosen.
+        bot.world.remote_help_on = true;
+        bot.handle(&text(42, "/relancer")).await;
+        bot.world.remote_help_on = false;
+        bot.handle(&button(42, "restart:nabd-rs")).await;
+        assert_eq!(last(&bot).0, crate::commands::REMOTE_HELP_OFF);
+        bot.handle(&button(42, "confirm:relancer:nabd-rs")).await;
+        assert_eq!(last(&bot).0, "Demande expirée, recommence la commande.");
+        assert!(bot.world.remote_helps.is_empty());
+        // The right of Telegram, as `/redemarrer`: an account paired. A
+        // stranger gets no answer, the switch on or not.
+        bot.world.remote_help_on = true;
+        let answered = bot.telegram.replies.len();
+        for command in ["/mettreajour", "/relancer 2", "/journal"] {
+            bot.handle(&text(7, command)).await;
+        }
+        bot.handle(&button(7, "confirm:mettreajour")).await;
+        bot.handle(&button(7, "restart:nabz")).await;
+        assert_eq!(bot.telegram.replies.len(), answered);
+        assert!(bot.world.remote_helps.is_empty());
+        // The help and the menu speak of it.
+        bot.handle(&text(42, "/aide")).await;
+        assert!(last(&bot).0.contains("/mettreajour, /relancer, /journal"));
+    }
+
+    #[tokio::test]
+    async fn remote_upgrade_confirmed_by_its_button() {
+        let mut bot = paired();
+        bot.world.remote_help_on = true;
+        bot.handle(&text(42, "/mettreajour")).await;
+        let (question, buttons) = last(&bot);
+        assert!(
+            question.starts_with("Vraiment mettre à jour le lapin ?"),
+            "{question}"
+        );
+        assert_eq!(
+            buttons,
+            vec![vec![
+                (
+                    "Oui, mettre à jour".to_owned(),
+                    "confirm:mettreajour".to_owned()
+                ),
+                ("Non".to_owned(), "confirm:cancel".to_owned()),
+            ]]
+        );
+        // No.
+        bot.handle(&button(42, "confirm:cancel")).await;
+        assert_eq!(last(&bot).0, "D'accord, pas de mise à jour.");
+        // Too late: two minutes to answer.
+        bot.handle(&text(42, "/mettreajour")).await;
+        bot.world.now = now() + SignedDuration::from_mins(3);
+        bot.handle(&button(42, "confirm:mettreajour")).await;
+        assert_eq!(last(&bot).0, "Demande expirée, recommence la commande.");
+        // A « oui » (or « non ») typed is no answer on Telegram: where the
+        // button is, and the question still waits for it.
+        bot.handle(&text(42, "/mettreajour")).await;
+        for typed in ["OUI", "non !"] {
+            bot.handle(&text(42, typed)).await;
+            assert_eq!(last(&bot), (PRESS_YES.to_owned(), Vec::new()), "{typed}");
+        }
+        assert!(bot.world.remote_helps.is_empty());
+        // Another text: the help, as in 1.6.
+        bot.handle(&text(42, "bonjour")).await;
+        assert!(last(&bot).0.starts_with("Je suis Nabz"));
+        // Yes, at the last second of the two minutes; then yes again: one
+        // upgrade asked of root, the second button is too late.
+        bot.handle(&text(42, "/mettreajour")).await;
+        bot.world.now = now() + SignedDuration::from_mins(3) + CONFIRM_VALIDITY;
+        bot.handle(&button(42, "confirm:mettreajour")).await;
+        assert!(last(&bot).0.starts_with("La mise à jour commence"));
+        bot.handle(&button(42, "confirm:mettreajour")).await;
+        assert_eq!(last(&bot).0, "Demande expirée, recommence la commande.");
+        assert_eq!(
+            bot.world.remote_helps,
+            [(Request::Upgrade, "telegram:42".to_owned())]
+        );
+        // The switch off between the question and the button.
+        bot.handle(&text(42, "/mettreajour")).await;
+        bot.world.remote_help_on = false;
+        bot.handle(&button(42, "confirm:mettreajour")).await;
+        assert_eq!(last(&bot).0, crate::commands::REMOTE_HELP_OFF);
+        // The account removed between the question and the button.
+        bot.world.remote_help_on = true;
+        bot.handle(&text(42, "/mettreajour")).await;
+        bot.telegram.accounts.clear();
+        let answered = bot.telegram.replies.len();
+        bot.handle(&button(42, "confirm:mettreajour")).await;
+        assert_eq!(bot.telegram.replies.len(), answered);
+        assert_eq!(bot.world.remote_helps.len(), 1);
+        assert!(bot.world.nabd.is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_restart_by_buttons() {
+        let mut bot = paired();
+        bot.world.remote_help_on = true;
+        bot.handle(&text(42, "/relancer")).await;
+        let (question, buttons) = last(&bot);
+        assert_eq!(question, "Quel service relancer ?");
+        assert_eq!(
+            buttons_data(&buttons),
+            [
+                "restart:nabz",
+                "restart:nabd-rs",
+                "restart:nabweb",
+                "restart:nabz-bt"
+            ]
+        );
+        // A service chosen asks first: nothing is done yet.
+        bot.handle(&button(42, "restart:nabd-rs")).await;
+        let (question, buttons) = last(&bot);
+        assert_eq!(
+            question,
+            "Vraiment relancer nabd-rs (lumières, oreilles, sons) ?"
+        );
+        assert_eq!(
+            buttons_data(&buttons),
+            ["confirm:relancer:nabd-rs", "confirm:cancel"]
+        );
+        assert!(bot.world.remote_helps.is_empty());
+        // The « yes » of another service is not this one.
+        bot.handle(&button(42, "confirm:relancer:nabweb")).await;
+        assert_eq!(last(&bot).0, "Demande expirée, recommence la commande.");
+        bot.handle(&text(42, "/relancer 2")).await;
+        bot.handle(&button(42, "confirm:cancel")).await;
+        assert_eq!(last(&bot).0, "D'accord, je ne relance rien.");
+        bot.handle(&text(42, "/relancer nabd-rs")).await;
+        bot.handle(&button(42, "confirm:relancer:nabd-rs")).await;
+        assert_eq!(
+            last(&bot).0,
+            "Je relance nabd-rs (lumières, oreilles, sons) dans quelques secondes."
+        );
+        assert_eq!(
+            bot.world.remote_helps,
+            [(Request::Restart(Unit::NabdRs), "telegram:42".to_owned())]
+        );
+        // A forged button, without its question: nothing.
+        bot.handle(&button(42, "confirm:relancer:nabz")).await;
+        assert_eq!(bot.world.remote_helps.len(), 1);
+    }
+
+    /// `/journal`: no « oui »; once a minute, one at a time, whatever the
+    /// channel; the errors come later, to the account if still paired.
+    #[tokio::test]
+    async fn remote_journal_on_telegram_and_nostr() {
+        let mut bot = paired();
+        bot.world.remote_help_on = true;
+        bot.handle(&text(42, "/journal")).await;
+        assert_eq!(last(&bot).0, crate::commands::desk::JOURNAL_ASKED);
+        assert_eq!(
+            bot.world.remote_helps,
+            [(Request::Journal, "telegram:42".to_owned())]
+        );
+        // Twice in a minute, by its button too.
+        bot.handle(&button(42, "cmd:journal")).await;
+        assert_eq!(last(&bot).0, JOURNAL_TOO_SOON);
+        // Nostr at the same time (its own desk and rabbit, the same turn).
+        let mut nostr = Desk::<u8>::new(Channel::Nostr);
+        let mut rabbit = FakeRabbit {
+            now: now(),
+            remote_help_on: true,
+            journal: bot.world.journal.clone(),
+            ..FakeRabbit::default()
+        };
+        let reply = nostr
+            .handle(&mut rabbit, &1, true, Input::Text("/journal"))
+            .await
+            .map(|reply| reply.text);
+        assert_eq!(reply.as_deref(), Some(JOURNAL_TOO_SOON));
+        assert!(rabbit.remote_helps.is_empty());
+        assert_eq!(bot.world.remote_helps.len(), 1);
+        // The errors, written later.
+        let answer = |asked_by: &str| Later {
+            asked_by: asked_by.to_owned(),
+            text: "Rien à signaler.".to_owned(),
+        };
+        let answered = bot.telegram.replies.len();
+        bot.send_later(&answer("telegram:42")).await;
+        assert_eq!(last(&bot), ("Rien à signaler.".to_owned(), Vec::new()));
+        for other in ["telegram:7", "nostr:42", "telegram:x"] {
+            bot.send_later(&answer(other)).await;
+        }
+        bot.telegram.accounts.clear();
+        bot.send_later(&answer("telegram:42")).await;
+        assert_eq!(bot.telegram.replies.len(), answered + 1);
     }
 
     /// A warning goes to its account if still paired; to an account

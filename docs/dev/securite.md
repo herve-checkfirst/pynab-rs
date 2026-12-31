@@ -149,6 +149,33 @@ application n'est qu'un service, sans page : servie sur la même origine que l'i
 pourrait lire l'interface. Le détail : [le modèle de
 confiance](../applications-tierces.md#le-modèle-de-confiance).
 
+## Le compte des lapins (1.20)
+
+Seulement après un oui du propriétaire (table `nabz_census`, `NULL` tant qu'il n'a pas répondu :
+rien ne part), une fois par jour, nabz envoie un événement public (kind 10937) aux deux premiers
+relais publics de `nabwarrend_relay` (`src/census.rs`, voir [Ce que le lapin
+envoie](../envois.md)) :
+
+- **une connexion à part** (`Hub::publish_once`), ouverte pour cet événement puis fermée : jamais
+  celle de la Garenne, aucun abonnement, et jamais de réponse à `AUTH` (NIP-42) : la clé du lapin
+  ne s'y montre pas, même si le relais la demande ;
+- **aucune reprise de session TLS** : sa configuration TLS est une copie de celle des liens, avec
+  `Resumption::disabled()` (ni ticket ni identifiant de session rendu), sinon le relais
+  relierait l'envoi aux connexions de la Garenne ou à l'envoi de la veille ;
+- **une clé du jour**, HMAC-SHA256 (clé : le secret de `nostr.key` ; message : `nabz census v1 `
+  suivi de la date UTC, AAAA-MM-JJ), sa graine écrite directement dans un tampon effacé après
+  usage (`Zeroizing`) ; les copies internes de `hmac` et de la clé secp256k1 ne le sont pas,
+  comme pour la clé du lapin elle-même. Sans `nostr.key`, elle ne se relie ni au lapin ni à la
+  veille ;
+- **ce que voit le relais** : l'adresse IP de la box et l'heure, de quoi relier les jours d'une
+  box à l'adresse stable, et rapprocher le compte de la Garenne s'il sert aussi celle-ci ;
+- **la remise du lapin** (`/system-info/hand-over`) efface la réponse : le nouveau propriétaire
+  n'hérite pas du oui de l'ancien ;
+- **de faux comptes** sont possibles, gratuits (le code est public) : le chiffre est un ordre de
+  grandeur ;
+- un relais hostile peut seulement refuser, mentir sur son `OK` ou envoyer des messages bornés
+  (`MAX_MESSAGE`) ; rien de ce qu'il dit n'est journalisé, sauf la raison d'un refus, bornée.
+
 ## Ce qui reste ouvert, exprès
 
 - **Le port 10543 de nabd** et `/run/nabd-applis.sock` sont ouverts à tout programme du lapin
@@ -158,3 +185,7 @@ confiance](../applications-tierces.md#le-modèle-de-confiance).
   le Wi-Fi peut régler le lapin. Un mot de passe l'empêche, pour qui le souhaite.
 - **HTTP sans TLS** sur le réseau de la maison : pas de certificat à gérer sur un Pi Zero. Un
   proxy en HTTPS devant le lapin est possible (voir plus haut).
+- **Les relais Nostr ne sont pas gardés du rebinding DNS** (`relay::connect`) : un relais public
+  dont le nom pointerait plus tard vers la maison recevrait la connexion. Les relais viennent de
+  la ligne Garenne, remplie par le propriétaire ; pour le compte des lapins, il n'y recevrait
+  qu'un événement public de quelques octets.

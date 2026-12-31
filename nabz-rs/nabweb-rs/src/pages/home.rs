@@ -5,6 +5,9 @@
 //! itself (`static/nabweb/nabz/nabz.js`), from the places of
 //! `crate::services`.
 //!
+//! At the top, the question of the count of the rabbits while it is not
+//! answered (`pages::census`).
+//!
 //! The forms of `/` take the language, or the colour of the heartbeat (up
 //! to nabz 1.3 the language form took the password of the interface too:
 //! now on the System page).
@@ -138,6 +141,9 @@ struct Index {
     /// to the NFC tags page; it says « on a tag » with an NFC reader only.
     offers_waiting: bool,
     rfid_reader: bool,
+    /// The count of the rabbits (1.20) not answered yet: the box that asks,
+    /// at the top (`pages::census`).
+    census_to_ask: bool,
 }
 
 #[derive(Template)]
@@ -280,7 +286,16 @@ async fn render_index(
             selected: *code == locale,
         })
         .collect();
-    let (clock, at_home, heartbeat, no_gesture, fahrenheit, correction, offers_waiting) = {
+    let (
+        clock,
+        at_home,
+        heartbeat,
+        no_gesture,
+        fahrenheit,
+        correction,
+        offers_waiting,
+        census_to_ask,
+    ) = {
         let db = app.db.client().await?;
         (
             ClockConfig::load(&db).await?,
@@ -297,6 +312,7 @@ async fn render_index(
                 .map(|settings| settings.correction)
                 .unwrap_or_default(),
             crate::pages::offers::waiting(&db).await,
+            crate::pages::census::to_ask(&db).await,
         )
     };
     let heartbeats: Vec<HeartbeatChoice> = HEARTBEATS
@@ -351,6 +367,7 @@ async fn render_index(
         room,
         offers_waiting,
         rfid_reader,
+        census_to_ask,
         page,
     };
     html(&index, locale)
@@ -517,7 +534,13 @@ mod tests {
         assert!(page.contains("Anglais des États-Unis"));
         assert_eq!(
             cards_of_page(&page),
-            ["/nabclockd/settings", "/nabd/climate", "/nabd/gestures"]
+            // The question of the count of the rabbits, not answered yet.
+            [
+                "/system-info/census",
+                "/nabclockd/settings",
+                "/nabd/climate",
+                "/nabd/gestures"
+            ]
         );
         assert!(
             page.contains("<a href=\"/\" aria-current=\"page\">Lapin</a>"),
@@ -659,8 +682,9 @@ mod tests {
             .await?;
         assert_eq!(english.status(), StatusCode::OK);
         let page = body_text(english).await?;
-        // No refusal: the page keeps its notes, never an error.
-        assert!(!page.contains("role=\"alert\""), "{page}");
+        // No refusal: the page keeps its notes, never an error (the empty,
+        // hidden alerts of the cards wait for one).
+        assert!(!page.contains("role=\"alert\">"), "{page}");
         assert_eq!(db::locale(&*test.app.db.client().await?).await?, "en_US");
         assert!(test.app.auth.check_password(PASSWORD.into()).await);
         Ok(())

@@ -112,10 +112,7 @@ impl Crushes {
         else {
             return false;
         };
-        if crush
-            .last_meadow
-            .is_some_and(|last| (last..last.saturating_add(every)).contains(&now))
-        {
+        if super::protocol::too_soon(crush.last_meadow, every, now) {
             return false;
         }
         crush.last_meadow = Some(now);

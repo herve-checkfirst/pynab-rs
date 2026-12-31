@@ -91,7 +91,9 @@ et leurs mots de passe. Avant de le donner, faites-les-lui oublier.
 
 Pour le remettre sur votre Wi-Fi, il faut le régler à nouveau, comme au premier jour.
 
-Seul le Wi-Fi est oublié : un câble Ethernet reste utilisable, et le reste ne change pas (vos
+Seuls le Wi-Fi et la réponse à « Compter ce lapin ? » sont oubliés : le lapin demandera à son
+nouveau propriétaire s'il peut être compté parmi les lapins nabz ([Ce que le lapin
+envoie](envois.md)). Un câble Ethernet reste utilisable, et le reste ne change pas (vos
 services, votre ville, vos comptes reliés comme Mastodon ou Telegram, vos messages programmés,
 le mot de passe de l'interface). Retirez d'abord ce que vous ne voulez pas lui laisser. Donnez au
 nouveau propriétaire le mot de passe de l'interface s'il y en a un, et celui du point d'accès si
