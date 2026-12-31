@@ -122,6 +122,12 @@ The row keeps track of the last ten messages received: the text, the sender ("fr
 the date. The three most recent are shown; the others are folded under "Older messages",
 which opens with a click.
 
+Each message has its **Remove** button, and **Remove all**, under the list, removes all those
+that were shown (the older ones, beyond the ten, included); a message arrived meanwhile stays. A
+question asks to confirm first. The message leaves the list for good, but the rabbit keeps track
+of its number, so as never to say it again if the server offers it once more. Its sound stays in
+the rabbit up to two days after it was received, then nabz deletes it by itself, as before.
+
 ## Writing to a rabbit
 
 From the Messages row, "Write to a rabbit" section:

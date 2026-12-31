@@ -28,7 +28,7 @@ télécharge le dernier épisode, qui remplace le précédent : le lapin garde u
 podcast.
 
 - Les épisodes en mp3, en AAC (les fichiers `.m4a`, par exemple ceux de Radio France ou
-  d'Apple), en Ogg Vorbis ou en FLAC sont téléchargés. L'Opus n'est pas pris en charge.
+  d'Apple), en Ogg Vorbis, en Opus (depuis la 1.19) ou en FLAC sont téléchargés.
 - Un épisode fait 200 Mo au plus. Le lapin garde 500 Mo libres sur sa carte SD une fois
   l'ancien épisode remplacé, et jamais moins de 100 Mo pendant que les deux y sont.
 - Seul le début d'un flux est lu (2 Mo) : les flux très longs marchent aussi. Les flux en
@@ -55,7 +55,6 @@ rouge, le problème rencontré à la dernière consultation :
 - « Le dernier épisode est trop gros, ou la carte SD trop pleine. »
 - « Le dernier épisode n'est pas un fichier audio (une page web ?). » (par exemple la page d'un
   portail captif)
-- « Le dernier épisode est en Opus, que le lapin ne sait pas jouer. »
 - « L'épisode n'a pas pu être enregistré sur la carte SD. »
 
 ## Un nouvel épisode sur les LED

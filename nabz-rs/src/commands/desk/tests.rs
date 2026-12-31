@@ -271,6 +271,9 @@ impl World for FakeRabbit {
         self.remote_helps.push((request, asked_by.to_owned()));
         Ok(())
     }
+    async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String> {
+        self.remote_help(Request::Journal, asked_by).await
+    }
 }
 
 /// The answer to the first text of a person, said aloud.
@@ -1262,12 +1265,12 @@ async fn shared_in_three_steps_or_fewer() -> anyhow::Result<()> {
 async fn remote_help_only_ticked_and_for_the_role() {
     let mut test = Test::new();
     // The role first: who may not restart the rabbit learns nothing more.
-    for command in ["/mettreajour", "/relancer"] {
+    for command in ["/mettreajour", "/relancer", "/journal"] {
         let refused = test.send(TOM, false, command).await.unwrap_or_default();
         assert!(refused.contains("réservée"), "{command} {refused}");
     }
     // The box not ticked.
-    for command in ["/mettreajour", "/relancer", "/relancer 2"] {
+    for command in ["/mettreajour", "/relancer", "/relancer 2", "/journal"] {
         let off = test.send(LEA, true, command).await;
         assert_eq!(
             off.as_deref(),
@@ -1277,10 +1280,40 @@ async fn remote_help_only_ticked_and_for_the_role() {
     }
     // The help of an admin speaks of it; the help of the others, not.
     let help = test.send(LEA, true, "/aide").await.unwrap_or_default();
-    assert!(help.contains("/mettreajour"), "{help}");
+    assert!(
+        help.contains("/mettreajour") && help.contains("/journal"),
+        "{help}"
+    );
     let help = test.send(TOM, false, "/aide").await.unwrap_or_default();
-    assert!(!help.contains("/mettreajour"), "{help}");
+    assert!(
+        !help.contains("/mettreajour") && !help.contains("/journal"),
+        "{help}"
+    );
     assert!(test.rabbit.remote_helps.is_empty());
+}
+
+#[tokio::test]
+async fn remote_journal_without_yes_and_kept() {
+    let mut test = Test::new();
+    test.rabbit.remote_help_on = true;
+    // Read only: no « OUI » asked; the last errors come later.
+    let journal = test.send(LEA, true, "/journal").await;
+    assert_eq!(journal.as_deref(), Some(JOURNAL_ASKED));
+    assert_eq!(test.rabbit.remote_helps.len(), 1);
+    let (request, asked_by) = &test.rabbit.remote_helps[0];
+    assert_eq!(*request, Request::Journal);
+    assert!(
+        asked_by.starts_with(nabvoices::ASKED_BY_NOSTR),
+        "{asked_by}"
+    );
+    // An argument changes nothing (no unit, no number of lines to choose).
+    let journal = test.send(LEA, true, "/journal nabz 1000").await;
+    assert_eq!(journal.as_deref(), Some(JOURNAL_ASKED));
+    // Who may not restart the rabbit: refused, nothing asked of root.
+    let refused = test.send(TOM, false, "/journal").await.unwrap_or_default();
+    assert!(refused.contains("réservée"), "{refused}");
+    assert_eq!(test.rabbit.remote_helps.len(), 2);
+    assert!(test.rabbit.nabd.is_empty());
 }
 
 #[tokio::test]

@@ -2,7 +2,9 @@
     without MQTT, Make… both ways. On or off from the switch of its row, which saves the whole
     form, sent as a browser does ("on", or absent), as MQTT; a new address, or the commands allowed,
     switch it on too. A refused address is shown again as typed. The secret and the token are shown
-    only in the answer of the action that made them (data-card-message): never again. #}
+    only in the answer of the action that made them (data-card-message): never again. The last
+    send (a warning when it failed), and the button that saves the form then sends a test (the answer in data-card-message),
+    only once there is an address. #}
 <div class="service-row" id="nabautomationsd" data-card="/nabautomationsd/settings">
 <label class="switch row-switch"><input type="checkbox" name="enabled" form="nabautomationsd-form" data-autosave{% if config.enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Link the rabbit to an automation") }}</span></label>
 <details class="service">
@@ -26,6 +28,7 @@
       {% endif %}
     </div>
     {% else if saved %}<p class="alert ok" role="status" data-card-message>{{ lang.t("Saved: the rabbit applies these settings.") }}</p>{% endif %}
+    {% if let Some(tested) = tested %}<p class="alert {{ tested.kind.class() }}" role="{{ tested.kind.role() }}" data-card-message>{{ tested.text }}</p>{% endif %}
     {% if clear_text_warning %}<p class="alert warn">{{ lang.t("Without https, the events go in clear text: fine on the local network, not to a server on the Internet.") }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
@@ -44,6 +47,15 @@
       </div>
       <div class="field">{% if config.has_secret %}<button type="button" class="btn" data-action="new_secret">{{ lang.t("New secret") }}</button>{% endif %}</div>
     </div>
+    {% if !config.webhook_url.is_empty() %}
+    <div class="setting">
+      <div>
+        <span class="label">{{ lang.t("Last send") }}</span>
+        {% if last_send_failed %}<p class="alert warn">{{ last_send }}</p>{% else %}<p class="note">{{ last_send }}</p>{% endif %}
+      </div>
+      <div class="field"><button type="button" class="btn" data-action="test">{{ lang.t("Send a test") }}</button></div>
+    </div>
+    {% endif %}
 
     <h4>{{ lang.t("From the automation to the rabbit") }}</h4>
     <div class="setting">

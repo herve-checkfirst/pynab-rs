@@ -9,14 +9,14 @@
 //! file is read as any file (the decoder can seek in it), and the sound to
 //! preload (slot `"preload"`, the next chapter) is downloaded in its turn.
 //!
-//! curl runs as nobody and writes on its standard output; nabd-rs writes
-//! the file: neither curl nor the decoder can write in the cache. The cache
-//! holds the sound playing and the one to preload, nothing else: every
-//! other file goes when a sound kept starts. Together at most
-//! [`MAX_BYTES`], and [`MIN_FREE_BYTES`] always left free on the SD card
-//! (the rule of the podcasts). Without room, or a download refused before
-//! its first byte (a chapter too long for the cache), the sound is read as
-//! a stream, as without a cache.
+//! curl runs as nobody, at addresses checked ([`super::fetch`]), and writes
+//! on its standard output; nabd-rs writes the file: neither curl nor the
+//! decoder can write in the cache. The cache holds the sound playing and the
+//! one to preload, nothing else: every other file goes when a sound kept
+//! starts. Together at most [`MAX_BYTES`], and [`MIN_FREE_BYTES`] always
+//! left free on the SD card (the rule of the podcasts). Without room, or a
+//! download refused before its first byte (a chapter too long for the
+//! cache), the sound is read as a stream, as without a cache.
 //!
 //! Names: `<key>.part` while downloading, `<key>` once complete, `<key>`
 //! the start of the SHA-256 of the address. A `.part` found after a restart
@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -34,8 +33,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use super::lock;
-use super::sound::{curl_options, unprivileged};
+use super::fetch::{self, Answer, Opened, Reach};
+use super::{Feeder, lock};
 
 /// The cache of the rabbit: under /var, writable by nabd-rs
 /// (`ProtectSystem=full`), out of the backups of nabzctl.
@@ -59,7 +58,7 @@ const RETRY_WAIT: Duration = Duration::from_secs(10);
 const RETRY_WAIT: Duration = Duration::from_millis(100);
 /// curl gives up on a transfer stalled this long (the Wi-Fi gone without a
 /// word): a try that failed.
-const STALLED: &str = "30";
+const STALLED: u32 = 30;
 /// The waits of the reader of a file still downloading: it looks again at
 /// least this often (a stop, a new byte).
 const READ_WAIT: Duration = Duration::from_millis(200);
@@ -92,6 +91,9 @@ enum State {
 /// A sound being downloaded into the cache.
 pub struct Download {
     url: String,
+    /// What the download may reach (that of the sound playing for its
+    /// preload).
+    reach: Reach,
     part: PathBuf,
     complete: PathBuf,
     /// Bytes the file may take, at most.
@@ -99,7 +101,7 @@ pub struct Download {
     state: Mutex<State>,
     changed: Condvar,
     stop: AtomicBool,
-    curl: Mutex<Option<Child>>,
+    curl: Mutex<Option<Feeder>>,
 }
 
 impl Download {
@@ -152,7 +154,7 @@ impl Download {
     fn cancel(&self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(curl) = lock(&self.curl).as_mut() {
-            let _ = curl.kill();
+            let _ = curl.0.kill();
         }
         self.changed.notify_all();
     }
@@ -176,7 +178,7 @@ impl Download {
         if state == State::Done
             && let (Some(cache), Some(preload)) = (cache.upgrade(), preload)
         {
-            cache.preload(&preload);
+            cache.preload(&preload, self.reach);
         }
     }
 
@@ -223,20 +225,26 @@ impl Download {
     /// (None: killed, or the file full).
     fn try_once(&self, file: &mut File, offset: u64) -> Result<(u64, Option<i32>)> {
         let room = self.limit.saturating_sub(offset);
-        let mut command = Command::new("curl");
-        command
-            .args(curl_options())
-            .args(["--connect-timeout", "15", "--speed-limit", "1"])
-            .args(["--speed-time", STALLED])
-            .args(["--max-filesize", &room.to_string()]);
+        let mut options: Vec<&dyn std::fmt::Display> = vec![
+            &"--connect-timeout",
+            &15,
+            &"--speed-limit",
+            &1,
+            &"--speed-time",
+            &STALLED,
+            &"--max-filesize",
+            &room,
+        ];
         if offset > 0 {
-            command.args(["-C", &offset.to_string()]);
+            options.extend([&"-C" as &dyn std::fmt::Display, &offset]);
         }
-        let mut curl = unprivileged(command.arg("--").arg(&self.url).stdout(Stdio::piped()))
-            .stdin(Stdio::null())
-            .spawn()
-            .context("curl")?;
-        let mut output = curl.stdout.take().context("curl output")?;
+        let Answer {
+            curl,
+            body: mut output,
+        } = match fetch::open(&self.url, self.reach, &options, &|| self.stopped())? {
+            Opened::Answer(answer) => answer,
+            Opened::Ended(code) => return Ok((0, code)),
+        };
         *lock(&self.curl) = Some(curl);
         if self.stopped() {
             self.cancel();
@@ -261,9 +269,9 @@ impl Download {
         };
         let mut curl = lock(&self.curl).take().context("curl gone")?;
         if copied.is_err() {
-            let _ = curl.kill();
+            let _ = curl.0.kill();
         }
-        let status = curl.wait()?;
+        let status = curl.0.wait()?;
         copied.context("writing the cache")?;
         Ok((received, status.code()))
     }
@@ -325,9 +333,10 @@ impl Cache {
     }
 
     /// Where to read `url`, which starts now, `preload` to download once it
-    /// is complete; None: read it as a stream (no room, no cache folder).
-    /// Everything else leaves the cache.
-    pub fn source(&self, url: &str, preload: Option<&str>) -> Option<Source> {
+    /// is complete, both for `reach` (`url` checked for it before: a file
+    /// kept is read without a check); None: read it as a stream (no room,
+    /// no cache folder). Everything else leaves the cache.
+    pub fn source(&self, url: &str, preload: Option<&str>, reach: Reach) -> Option<Source> {
         if let Err(error) = std::fs::create_dir_all(&self.dir) {
             tracing::warn!(%error, dir = %self.dir.display(), "cache");
             return None;
@@ -346,7 +355,7 @@ impl Cache {
         if complete.is_file() {
             drop(downloads);
             if let Some(preload) = preload {
-                self.preload(preload);
+                self.preload(preload, reach);
             }
             return Some(Source::File(complete));
         }
@@ -355,16 +364,16 @@ impl Cache {
         {
             return Some(Source::Growing(Arc::clone(download)));
         }
-        let download = self.start(&mut downloads, url, preload)?;
+        let download = self.start(&mut downloads, url, preload, reach)?;
         Some(Source::Growing(download))
     }
 
     /// Downloads `url` after the sound playing, if not there yet and if
     /// there is room.
-    fn preload(&self, url: &str) {
+    fn preload(&self, url: &str, reach: Reach) {
         let mut downloads = lock(&self.downloads);
         if !self.complete(url).is_file() && !downloads.contains_key(url) {
-            self.start(&mut downloads, url, None);
+            self.start(&mut downloads, url, None, reach);
         }
     }
 
@@ -375,6 +384,7 @@ impl Cache {
         downloads: &mut HashMap<String, Arc<Download>>,
         url: &str,
         preload: Option<&str>,
+        reach: Reach,
     ) -> Option<Arc<Download>> {
         let part = self.part(url);
         let others: u64 = self
@@ -392,6 +402,7 @@ impl Cache {
         }
         let download = Arc::new(Download {
             url: url.to_owned(),
+            reach,
             part,
             complete: self.complete(url),
             limit: room,
@@ -601,7 +612,7 @@ pub(crate) mod tests {
         let second = serve(body(1000), Vec::new())?;
         let cache = cache(folder.path());
         let source = cache
-            .source(&first.address, Some(&second.address))
+            .source(&first.address, Some(&second.address), Reach::House)
             .context("no source")?;
         assert!(matches!(source, Source::Growing(_)));
         assert_eq!(read_all(source)?, body(300_000));
@@ -612,7 +623,9 @@ pub(crate) mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let source = cache.source(&second.address, None).context("no source")?;
+        let source = cache
+            .source(&second.address, None, Reach::House)
+            .context("no source")?;
         assert!(matches!(source, Source::File(_)));
         assert_eq!(read_all(source)?, body(1000));
         // The first left the cache with the next sound.
@@ -630,7 +643,9 @@ pub(crate) mod tests {
         // second 50 000 bytes later.
         let server = serve(body(300_000), vec![50_000, 100_000])?;
         let cache = cache(folder.path());
-        let source = cache.source(&server.address, None).context("no source")?;
+        let source = cache
+            .source(&server.address, None, Reach::House)
+            .context("no source")?;
         assert_eq!(read_all(source)?, body(300_000));
         assert_eq!(*lock(&server.requests), [0, 100_000, 150_000]);
         Ok(())
@@ -645,12 +660,16 @@ pub(crate) mod tests {
         let server = serve(body(200_000), Vec::new())?;
         let cache = cache(folder.path());
         std::fs::write(cache.part(&server.address), &body(200_000)[..80_000])?;
-        let source = cache.source(&server.address, None).context("no source")?;
+        let source = cache
+            .source(&server.address, None, Reach::House)
+            .context("no source")?;
         assert_eq!(read_all(source)?, body(200_000));
         assert_eq!(*lock(&server.requests), [80_000]);
         let longer = serve(body(1000), Vec::new())?;
         std::fs::write(cache.part(&longer.address), body(5000))?;
-        let source = cache.source(&longer.address, None).context("no source")?;
+        let source = cache
+            .source(&longer.address, None, Reach::House)
+            .context("no source")?;
         // Not the 5000 bytes left there: the file of the server.
         assert_eq!(read_all(source)?, body(1000));
         assert_eq!(*lock(&longer.requests), [5000, 0]);
@@ -665,18 +684,19 @@ pub(crate) mod tests {
         let folder = tempfile::tempdir()?;
         let server = serve(body(1000), Vec::new())?;
         let full = Cache::with_limits(folder.path(), MAX_BYTES, u64::MAX);
-        assert!(full.source(&server.address, None).is_none());
+        assert!(full.source(&server.address, None, Reach::House).is_none());
         // Larger than its room: curl refuses it before its first byte.
         let large = serve(body(HOLDS as usize + 1), Vec::new())?;
         let cache = cache(folder.path());
-        let Some(Source::Growing(download)) = cache.source(&large.address, None) else {
+        let Some(Source::Growing(download)) = cache.source(&large.address, None, Reach::House)
+        else {
             bail!("not a download");
         };
         assert!(!download.started(&|| false));
         // Nothing listens there: the tries, then a failure (tested with
         // one try: TRIES x RETRY_WAIT is a minute).
         let gone = "http://127.0.0.1:9/chapitre.mp3";
-        let Some(Source::Growing(download)) = cache.source(gone, None) else {
+        let Some(Source::Growing(download)) = cache.source(gone, None, Reach::House) else {
             bail!("not a download");
         };
         download.cancel();

@@ -1,6 +1,6 @@
 [package]
 name = "nabd-rs"
-version = "1.18.0"
+version = "1.19.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "nabd du Nabaztag en Rust (commandes vocales par nabz-kws)"
@@ -24,6 +24,10 @@ kws = { path = "../kws", default-features = false }
 nabclient = { path = "../nabclient" }
 # The NFC tags remembered by the rabbit (file written by nabweb-rs).
 nabtags = { path = "../nabtags" }
+# The one rule of the addresses a sound read at an address may reach
+# (`address::allowed`, `address::is_house_host`: hw/fetch.rs), that of nabz and
+# nabweb-rs.
+nabweb-settings = { path = "../nabweb-settings" }
 # fs: the flags of the files opened by nabd.rs (also needed when nabd-rs is
 # built alone); thread: no_new_privs of the decoder of the sounds; pipe: the
 # size of the pipe to aplay.
@@ -33,16 +37,20 @@ rustfft = { version = "6", default-features = false }
 serde_json.workspace = true
 # The names of the files of the cache of the sounds (hw/cache.rs).
 sha2.workspace = true
-# Besides mp3 and wav: the podcasts' episodes and the radios in AAC-LC (m4a,
-# ADTS of MPEG-4 or MPEG-2), Ogg Vorbis or FLAC. Not Opus (symphonia 0.6 has no
-# decoder for it); HE-AAC played without its SBR part (its AAC-LC core).
+# Besides mp3 and wav: the podcasts' episodes and the radios in AAC-LC (m4a, ADTS of
+# MPEG-4 or MPEG-2), Ogg Vorbis, Opus (symphonia-opus: none in symphonia 0.6) or
+# FLAC; HE-AAC played without its SBR part (its AAC-LC core).
 symphonia = { workspace = true, features = ["aac", "flac", "isomp4", "ogg", "vorbis"] }
 symphonia-common.workspace = true
+symphonia-opus.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-postgres.workspace = true
 tokio-util = { version = "0.7", default-features = false }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# The addresses of the sounds read at an address, and of their redirections,
+# read as nabz and nabweb-rs read them (WHATWG: hw/fetch.rs).
+url.workspace = true
 ws281x-sys = { path = "../ws281x-sys" }
 
 [dev-dependencies]

@@ -7,15 +7,15 @@
   <summary>
     <span class="chevron" aria-hidden="true"></span>
     <span><span class="name" role="heading" aria-level="3">{{ lang.t("What's this song?") }}</span><span class="summary-text">{{ lang.t("Names the song playing near the rabbit") }}</span></span>
-    <span class="tag warn">{{ lang.t("experimental") }}</span>
-    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <span class="tags"><span class="tag warn">{{ lang.t("experimental") }}</span>
+    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}</span>
   </summary>
   <div class="service-body">
     <form id="nabsongd-form" action="/nabsongd/settings" data-card-form>
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     </form>
     <p class="alert bad" data-card-error role="alert" hidden></p>
-    {% if let Some(message) = message %}<p class="alert {{ message.kind }}" role="status" data-card-message>{{ message.text }}</p>{% endif %}
+    {% if let Some(message) = message %}<p class="alert {{ message.kind.class() }}" role="{{ message.kind.role() }}" data-card-message>{{ message.text }}</p>{% endif %}
     <p class="note intro">{{ lang.t("On request, the rabbit listens for 10 seconds to the music around it, then says the title and the artist of the song.") }}</p>
     <p class="alert warn">{{ lang.t("Experimental: a fingerprint of the sound (never the sound itself) is sent to Shazam, an unofficial service that may stop working at any time.") }}</p>
     {% if enabled %}

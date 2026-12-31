@@ -17,10 +17,12 @@ use nabz_bt::link::{DEVICE, Link};
 use nabz_bt::server::{IDLE_EXIT, serve};
 
 fn main() -> ExitCode {
-    // Info and above, without date (the journal dates the lines); no filter
+    // Info and above, without date (the journal dates the lines) nor colour
+    // (`/journal` looks for the level at the head of the line); no filter
     // from the environment (its parser would double the size of the program).
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
+        .with_ansi(false)
         .without_time()
         .init();
     let arguments: Vec<String> = std::env::args().skip(1).collect();

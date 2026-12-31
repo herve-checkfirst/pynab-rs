@@ -118,17 +118,89 @@ réinstaller le lapin depuis l'image.
 
 ## Le cadre
 
-En haut, le nom du lapin sur le réseau, le choix du **thème** et **Déconnexion**. Le thème :
-**Comme l'appareil** (clair ou sombre selon le réglage de l'ordinateur ou du téléphone, par
-défaut), **Clair**, **Sombre**, ou **Psyché** (l'habillage années 70 de nabz, avec son décor).
-Le choix est gardé par le navigateur ; `#nabz=psyche` à la fin de l'adresse l'impose pour une
-visite.
+En haut, le nom du lapin sur le réseau, le choix du **thème** et **Déconnexion**. Le thème : **Comme
+l'appareil** (clair ou sombre selon le réglage de l'ordinateur ou du téléphone, par défaut),
+**Clair**, **Sombre**, **Psyché** (l'habillage années 70 de nabz, avec son décor), **Aqua** (voir
+[plus bas](#le-thème-aqua)) ou **VT323** (du nom de sa police à pixels : un écran à phosphore ambre
+des années 80 avec la mise en page d'un Minitel ; texte ambre sur fond noir, verre bombé et lignes
+de balayage, titres en double hauteur avec un curseur, boutons en touches de clavier). Le choix est
+gardé par le navigateur ; `#nabz=psyche`, `#nabz=aqua` ou `#nabz=vt323` à la fin de l'adresse
+l'impose pour une visite.
 
-À gauche (en haut sur un téléphone), le menu. Des pastilles y signalent ce qui attend : à côté
-de **Système**, une nouvelle version publiée (son numéro), ou « ! » si les versions publiées ne
-peuvent pas être lues ; à côté de **Services**, le nombre de services à vérifier (l'accueil par
-le téléphone allumé avec un problème de Bluetooth, les messages quand le lapin est inscrit et
-que la dernière relève a échoué).
+Les polices sont servies par le lapin, sous licence SIL Open Font License 1.1 (le texte de
+chaque licence est à côté d'elles, dans `nabweb-rs/static/nabweb/nabz/polices/`) : Overpass et
+Overpass Mono (The Overpass Project Authors, Red Hat), pour tous les thèmes ; DynaPuff
+(Toshi Omagari et Jennifer Daniel) et DM Sans (Colophon Foundry), pour Psyché ; VT323 (Peter
+Hull), pour VT323, réduite aux lettres latines (20 Ko).
+
+Les couleurs du thème VT323 et leur contraste (WCAG 2.2 AA : 4,5 pour un texte, 3 pour un bord
+ou l'anneau du focus). La dernière colonne donne le pire cas sous le verre : une ligne de
+balayage (12 % plus sombre), le bord haut ou bas de l'écran (7 % plus sombre au plus) et le
+reflet du haut (4,5 % plus clair), ensemble. Les coins et les côtés, nettement plus sombres,
+restent dans la marge de la page, où il n'y a pas de texte ; aucun liseré n'est tracé au bord
+du verre, sous lequel le texte défile.
+
+| Couleur | Rôle | Sur le noir `#000000` | Sur les cases `#140b04` | Au pire sous le verre |
+|---|---|---|---|---|
+| `#ff8c33` | le texte, les cadres, le fond des boutons principaux | 9,05 | 8,39 | 5,57 |
+| `#ffb877` | les titres | 12,37 | — | 8,02 |
+| `#e8883d` | les textes secondaires | 8,02 | 7,43 | 5,02 |
+| `#ffd08a` | ce qui va bien | 14,64 | 13,56 | 8,59 |
+| `#ffa64d` | ce qui est à vérifier | 10,81 | 10,02 | 6,54 |
+| `#ff6a45` | ce qui a échoué | 7,40 | 6,86 | 4,65 |
+| `#b8621f` | le bord des champs et des interrupteurs | 4,80 | 4,45 | 3,24 |
+| `#ffd9b3` | l'anneau du focus | 15,83 | — | 10,01 |
+| `#000000` | le texte des boutons principaux et des pastilles, sur `#ff8c33` | 9,05 | — | 7,60 |
+
+Une ligne survolée ou choisie a le fond `#261404` : le texte `#ff8c33` y garde 7,64 (5,04 au
+pire), le texte secondaire 6,77 (4,54 au pire).
+
+Un état ne se dit pas qu'avec une nuance d'ambre : il se dit aussi par son mot, comme dans tous
+les thèmes, et par une forme (le voyant de l'état : un disque plein éveillé, un anneau endormi,
+un losange inconnu) ou un trait (les messages : plein, tirets, pointillés, double pour un
+échec). Le dessin du lapin est ambre comme le reste de l'écran, mais ses LED et les couleurs
+choisies gardent leurs vraies couleurs. Avec « réduire les animations », rien ne bouge : ni
+l'allumage de l'écran, ni le curseur (qui ne clignote de toute façon que quatre secondes). Avec
+« augmenter le contraste », le halo et les lignes de balayage disparaissent. En couleurs
+forcées, le verre et les lignes de balayage disparaissent aussi. Le signe de la touche Entrée,
+`[<-']`, après le nom du bouton principal, n'est montré qu'avec une souris.
+
+### Le thème Aqua
+
+Inspiré de la couleur Pantone de l'année 2027, PANTONE 14-4812 Aqua Splash, dans une ambiance
+méditerranéenne : blanc chaulé, turquoise, terracotta, sable. Il ne change que les couleurs : les
+polices, les mots qui disent les états, les couleurs des LED et le dessin du lapin restent ceux des
+autres thèmes, comme le respect des couleurs forcées et de « réduire les animations ». Il a une
+version jour et une version nuit, qui suivent le réglage clair ou sombre de l'appareil. Le jour :
+un fond blanc chaulé, une encre bleu de mer presque noire, l'aqua en aplats (la page en cours du
+menu, le cadre d'état du lapin, la bande sous les titres, les interrupteurs allumés, les lignes
+choisies), les boutons pleins en terracotta, le sable pour les pastilles, les boutons survolés et
+le week-end. La nuit : un bleu nuit profond, un texte clair un peu aqua, l'aqua pour les boutons,
+les interrupteurs allumés et la bande sous les titres, le terracotta pour les pastilles, les
+boutons survolés et les lignes choisies.
+
+Chaque paire est calculée selon WCAG 2.2 : au moins 4.5:1 pour un texte, 3:1 pour un bord de
+champ, un trait fort et l'anneau de focus. La bande aqua sous les titres est décorative : le
+titre suffit.
+
+| Paire | Jour | Nuit |
+|---|---|---|
+| Texte (`--ink`) sur le fond, la surface, une ligne choisie, le cadre d'état, le sable ou le terracotta | #0a2530 : 14.4, 15.7, 8.9, 8.9, 10.1 | #e4f3f3 : 15.7, 13.8, 11.6, 13.8 (pastilles : texte foncé, ci-dessous) |
+| Texte secondaire (`--ink-2`), mêmes fonds (sauf pastilles) | #304a54 : 8.5, 9.3, 5.3, 5.3 | #aaabc4 : 7.9, 7.0, 5.9, 7.0 |
+| Bon (`--ok`), mêmes fonds | #1d5a40 : 7.3, 8.0, 4.5, 4.5 | #6fcfa6 : 9.5, 8.3, 7.0, 8.3 |
+| Attention (`--warn`), mêmes fonds ; `--action-ink` dessus | #604600 : 8.0, 8.7, 5.0, 5.0 ; 8.9 | #e0b84a : 9.5, 8.3, 7.0, 8.3 ; 9.5 |
+| Problème (`--bad`), mêmes fonds ; `--action-ink` dessus | #99113a : 7.6, 8.3, 4.7, 4.7 ; 8.4 | #f2779a : 6.7, 5.9, 5.0, 5.9 ; 6.7 |
+| Action et anneau de focus (`--action`) sur le fond, la surface ; l'anneau sur l'aqua | #a84d27 : 5.1, 5.5 ; 3.1 | #86ced1 : 10.0, 8.8 ; 7.4 sur une ligne choisie |
+| Texte d'un bouton plein (`--action-ink` sur `--action`) | #ffffff : 5.6 | #0b1828 : 10.0 |
+| Pastilles, boutons survolés : texte sur leur fond | #0a2530 sur #dfcbb2 : 10.1 | #0b1828 sur #e08a5f : 6.8 |
+| Page en cours du menu : texte sur son fond ; son liseré d'encre contre le fond de la page | #0a2530 sur #86ced1 : 8.9 ; 14.4 | #0b1828 sur #e4f3f3 : 15.7 (comme les autres thèmes) |
+| Interrupteur allumé : son bord contre le fond ; son bouton sur l'aqua ; éteint, bord (`--control-line`) | #0a2530 : 14.4 ; #0a2530 : 8.9 ; 3.8 | aqua contre le fond : 10.0 ; #0b1828 : 10.0 ; 4.7 |
+| Bord des champs (`--control-line`) sur le fond, la surface | #857a6b : 3.8, 4.1 | #76849b : 4.7, 4.1 |
+| Trait fort (`--line-strong`) sur le fond | #0a2530 : 14.4 | #e4f3f3 : 15.7 |
+
+Fonds : jour #f7f3ec (blanc chaulé), surface #fffdf9, aqua #86ced1 (lignes choisies, cadre
+d'état, page en cours, bande, interrupteurs), sable #dfcbb2 ; nuit #0b1828, surface #12243a,
+lignes choisies #45291f (terracotta assombri), terracotta #e08a5f.
 
 ## Les pages
 
@@ -200,7 +272,8 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Messages** : voir [Messages](messages.md). Une fois le lapin inscrit, la ligne a les
   rubriques « Écrire à un lapin » et « Derniers messages » : des dix derniers messages reçus, elle
   montre les trois plus récents ; les autres sont repliés sous « Messages plus anciens », qui
-  s'ouvre d'un clic. Dessous, inscrit ou non, la rubrique « Faire dire par ce lapin, plus tard » :
+  s'ouvre d'un clic. Chacun se retire de la liste par son bouton **Retirer**, ou tous par **Tout
+  retirer**, après confirmation ; leur son reste dans le lapin jusqu'à deux jours. Dessous, inscrit ou non, la rubrique « Faire dire par ce lapin, plus tard » :
   la liste des messages programmés, avec leur origine et l'état de leur voix, puis le formulaire,
   grisé sans serveur de messages (voir
   [Faire dire un message plus tard](messages.md#faire-dire-un-message-plus-tard)).

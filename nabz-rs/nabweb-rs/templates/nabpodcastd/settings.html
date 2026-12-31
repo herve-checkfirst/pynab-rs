@@ -4,10 +4,10 @@
   <summary>
     <span class="chevron" aria-hidden="true"></span>
     <span><span class="name" role="heading" aria-level="3">{{ lang.t("Podcasts") }}</span><span class="summary-text">{% if feeds.is_empty() %}{{ lang.t("No podcast yet") }}{% else %}{% for feed in feeds %}{% if !loop.first %}, {% endif %}{{ feed.name }}{% endfor %}{% endif %}</span></span>
-    {% if feeds.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}
+    <span class="tags">{% if feeds.is_empty() %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% else %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% endif %}</span>
   </summary>
   <div class="service-body">
-    <p class="note intro">{{ lang.t("The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis or FLAC; not Opus), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant.") }}</p>
+    <p class="note intro">{{ lang.t("The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis, Opus or FLAC), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant.") }}</p>
     {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
     <ul class="lines">

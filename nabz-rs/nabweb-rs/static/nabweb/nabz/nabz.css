@@ -3,7 +3,8 @@
    section titles underlined with a thick rule, one signal orange for the actions,
    green and amber only for states, bright colours only for the LEDs of the rabbit.
    Light and dark themes follow the device; data-theme on <html> ("light", "dark",
-   "psyche", set by theme-head.html and nabz.js) forces one. Psyché: nabz-psyche.css. */
+   "psyche", "vt323", "aqua", set by theme-head.html and nabz.js) forces one. Psyché:
+   nabz-psyche.css; VT323: nabz-vt323.css; Aqua: nabz-aqua.css. */
 
 @font-face {
   font-family: "Overpass";
@@ -315,6 +316,9 @@ summary .summary-text { display: block; font-size: var(--t-s); color: var(--ink-
 .tag.ok { border-color: var(--ok); color: var(--ok); }
 .tag.warn { border-color: var(--warn); color: var(--warn); }
 .tag.bad { border-color: var(--bad); color: var(--bad); }
+/* The tags of a row that has several (« experimental », « on »): side by side, wrapped when
+   narrow, never on top of each other. */
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The colours of the LED of the base (Help page): the colours of the rabbit, whatever the theme. */
 .led-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 /* The History page: the note [a] is written before each note; long addresses of the sources
@@ -453,7 +457,7 @@ dialog .field { margin-top: 14px; }
   .service-body { padding-left: 0; }
   /* The state of a service ("to check"…) under its name, the description whole. */
   details.service > summary { grid-template-columns: 22px minmax(0, 1fr) auto; row-gap: 6px; }
-  details.service > summary .tag { grid-column: 2; grid-row: 2; justify-self: start; }
+  details.service > summary > .tag, details.service > summary > .tags { grid-column: 2; grid-row: 2; justify-self: start; }
   summary .summary-text { white-space: normal; }
   .page-head h1 { font-size: var(--t-xl); }
   .chor-layout { grid-template-columns: minmax(0, 1fr); }

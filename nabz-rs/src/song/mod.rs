@@ -33,9 +33,6 @@ use crate::telegram::api::Api;
 
 /// The songs kept in the history; the older ones are deleted.
 pub const KEPT_SONGS: i64 = 100;
-/// A request of the row is served within this time, never later (a
-/// reload long after is no request).
-const CARD_REQUEST_VALIDITY: &str = "60 seconds";
 /// The longest wait for the signature: nabd's start sound, 10 s of
 /// recording, the computation (a few seconds on a Pi Zero W) and its end
 /// sound.
@@ -175,15 +172,10 @@ pub async fn enabled(db: &Client) -> Result<bool> {
     })
 }
 
-/// The request of the row not answered yet, if recent.
+/// The request of the card not answered yet, if recent
+/// ([`crate::services::card_request`]).
 async fn card_request(db: &Client) -> Result<Option<Timestamp>> {
-    let query = format!(
-        "SELECT asked_at FROM nabsongd_config WHERE id = 1 AND enabled \
-         AND asked_at > now() - interval '{CARD_REQUEST_VALIDITY}' \
-         AND answered_at IS DISTINCT FROM asked_at"
-    );
-    let row = db.query_opt(&query, &[]).await?;
-    Ok(row.map(|row| row.try_get(0)).transpose()?)
+    crate::services::card_request(db, "nabsongd_config", "asked_at", "answered_at").await
 }
 
 /// The service: waits for a request, listens, answers.

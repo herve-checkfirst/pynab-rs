@@ -1,2 +1,4 @@
-{#- A received message in the list of the Messages row (settings.html). #}
-<li><span class="grow"><span class="note">{{ message.received_at }}{% if let Some(sender) = message.sender %} · {{ sender }}{% endif %}</span>{{ message.text }}</span></li>
+{#- A received message in the list of the Messages row (settings.html), and its button that removes
+    it from the list (its name tells the messages apart, for a screen reader). #}
+<li><span class="grow"><span class="note">{{ message.received_at }}{% if let Some(sender) = message.sender %} · {{ sender }}{% endif %}</span>{{ message.text }}</span>
+  <button type="button" class="btn small danger" data-action="remove" data-id="{{ message.id }}" data-confirm="{{ lang.t("Remove this message from the list?") }}" data-confirm-note="{{ lang.t("It disappears from this list for good.") }}" aria-label="{{ lang.t("Remove") }} · {{ message.received_at }}{% if let Some(sender) = message.sender %} · {{ sender }}{% endif %}">{{ lang.t("Remove") }}</button></li>

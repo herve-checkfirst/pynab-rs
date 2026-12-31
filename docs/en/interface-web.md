@@ -117,15 +117,87 @@ access, the only way left is to reinstall the rabbit from the image.
 
 ## The frame
 
-At the top, the name of the rabbit on the network, the choice of the **theme** and **Log out**.
-The theme: **Like the device** (light or dark as the computer or phone is set, by default),
-**Light**, **Dark**, or **Psyché** (nabz's seventies look, with its decor). The choice is kept by
-the browser; `#nabz=psyche` at the end of the address forces it for a visit.
+At the top, the name of the rabbit on the network, the choice of the **theme** and **Log out**. The
+theme: **Like the device** (light or dark as the computer or phone is set, by default), **Light**,
+**Dark**, **Psyché** (nabz's seventies look, with its decor), **Aqua** (see
+[below](#the-aqua-theme)) or **VT323** (named after its pixel font: an amber phosphor screen of the
+eighties with the layout of a Minitel; amber text on black, bulged glass and scan lines,
+double-height titles with a cursor, buttons as keys of a keyboard). The choice is kept by the
+browser; `#nabz=psyche`, `#nabz=aqua` or `#nabz=vt323` at the end of the address forces it for a
+visit.
 
-On the left (at the top on a phone), the menu. Badges show what is waiting: next to **System**,
-a new published version (its number), or "!" when the published versions cannot be read; next
-to **Services**, the number of services that need attention (Welcome home turned on
-with a Bluetooth problem, the messages when the rabbit is enrolled and their last check failed).
+The fonts are served by the rabbit, under the SIL Open Font License 1.1 (the text of each
+licence is beside them, in `nabweb-rs/static/nabweb/nabz/polices/`): Overpass and Overpass Mono
+(The Overpass Project Authors, Red Hat), for every theme; DynaPuff (Toshi Omagari and Jennifer
+Daniel) and DM Sans (Colophon Foundry), for Psyché; VT323 (Peter Hull), for VT323, cut to the
+Latin letters (20 KB).
+
+The colours of the VT323 theme and their contrast (WCAG 2.2 AA: 4.5 for a text, 3 for a border
+or the focus ring). The last column gives the worst case under the glass: a scan line (12%
+darker), the top or bottom edge of the screen (7% darker at most) and the reflection at the
+top (4.5% lighter), together. The corners and the sides, much darker, stay in the margin of
+the page, where there is no text; no rim is drawn at the edge of the glass, under which the
+text scrolls.
+
+| Colour | Role | On the black `#000000` | On the boxes `#140b04` | At worst under the glass |
+|---|---|---|---|---|
+| `#ff8c33` | the text, the frames, the background of the main buttons | 9.05 | 8.39 | 5.57 |
+| `#ffb877` | the titles | 12.37 | — | 8.02 |
+| `#e8883d` | the secondary texts | 8.02 | 7.43 | 5.02 |
+| `#ffd08a` | what is fine | 14.64 | 13.56 | 8.59 |
+| `#ffa64d` | what is to check | 10.81 | 10.02 | 6.54 |
+| `#ff6a45` | what failed | 7.40 | 6.86 | 4.65 |
+| `#b8621f` | the border of the fields and of the switches | 4.80 | 4.45 | 3.24 |
+| `#ffd9b3` | the focus ring | 15.83 | — | 10.01 |
+| `#000000` | the text of the main buttons and of the badges, on `#ff8c33` | 9.05 | — | 7.60 |
+
+A hovered or chosen row has the background `#261404`: the text `#ff8c33` keeps 7.64 on it
+(5.04 at worst), the secondary text 6.77 (4.54 at worst).
+
+A state is not told by a shade of amber alone: by its word, as in every theme, and by a shape
+(the light of the state: a full disc when awake, a ring when asleep, a diamond when unknown) or
+a line (the messages: solid, dashed, dotted, double for a failure). The drawing of the rabbit is
+amber like the rest of the screen, but its LEDs and the colours chosen keep their real colours.
+With "reduce motion", nothing moves: neither the screen lighting up nor the cursor (which blinks
+for four seconds only anyway). With "increase contrast", the glow and the scan lines go away. In
+forced colours, the glass and the scan lines go away too. The sign of the Enter key, `[<-']`,
+after the name of the main button, is shown only with a mouse.
+
+### The Aqua theme
+
+Inspired by the Pantone Color of the Year 2027, PANTONE 14-4812 Aqua Splash, in a Mediterranean
+mood: whitewash, turquoise, terracotta, sand. It only changes colours: the fonts, the words that
+tell the states, the colours of the LEDs and the drawing of the rabbit stay those of the other
+themes, as does the respect of forced colours and of "reduce motion". It has a day version and a
+night version, which follow the light or dark setting of the device. By day: a whitewashed
+background, a deep sea ink almost black, the aqua in flat areas (the current page of the menu, the
+state panel of the rabbit, the band under the titles, the switches turned on, the chosen rows),
+terracotta filled buttons, sand for the badges, the hovered buttons and the week-end. By night: a
+deep night blue, a light text with a hint of aqua, aqua for the buttons, the switches turned on and
+the band under the titles, terracotta for the badges, the hovered buttons and the chosen rows.
+
+Each pair is computed as WCAG 2.2 does: 4.5:1 at least for a text, 3:1 for the border of a
+field, a strong rule and the focus ring. The aqua band under the titles is decorative: the title
+says it all.
+
+| Pair | Day | Night |
+|---|---|---|
+| Text (`--ink`) on the background, the surface, a chosen row, the state panel, the sand or the terracotta | #0a2530: 14.4, 15.7, 8.9, 8.9, 10.1 | #e4f3f3: 15.7, 13.8, 11.6, 13.8 (badges: dark text, below) |
+| Secondary text (`--ink-2`), same backgrounds (badges aside) | #304a54: 8.5, 9.3, 5.3, 5.3 | #aaabc4: 7.9, 7.0, 5.9, 7.0 |
+| Good (`--ok`), same backgrounds | #1d5a40: 7.3, 8.0, 4.5, 4.5 | #6fcfa6: 9.5, 8.3, 7.0, 8.3 |
+| Warning (`--warn`), same backgrounds; `--action-ink` on it | #604600: 8.0, 8.7, 5.0, 5.0; 8.9 | #e0b84a: 9.5, 8.3, 7.0, 8.3; 9.5 |
+| Problem (`--bad`), same backgrounds; `--action-ink` on it | #99113a: 7.6, 8.3, 4.7, 4.7; 8.4 | #f2779a: 6.7, 5.9, 5.0, 5.9; 6.7 |
+| Action and focus ring (`--action`) on the background, the surface; the ring on the aqua | #a84d27: 5.1, 5.5; 3.1 | #86ced1: 10.0, 8.8; 7.4 on a chosen row |
+| Text of a filled button (`--action-ink` on `--action`) | #ffffff: 5.6 | #0b1828: 10.0 |
+| Badges, hovered buttons: text on their background | #0a2530 on #dfcbb2: 10.1 | #0b1828 on #e08a5f: 6.8 |
+| Current page of the menu: text on its background; its ink edge against the background of the page | #0a2530 on #86ced1: 8.9; 14.4 | #0b1828 on #e4f3f3: 15.7 (as in the other themes) |
+| Switch on: its border against the background; its knob on the aqua; off, border (`--control-line`) | #0a2530: 14.4; #0a2530: 8.9; 3.8 | aqua against the background: 10.0; #0b1828: 10.0; 4.7 |
+| Border of fields (`--control-line`) on the background, the surface | #857a6b: 3.8, 4.1 | #76849b: 4.7, 4.1 |
+| Strong rule (`--line-strong`) on the background | #0a2530: 14.4 | #e4f3f3: 15.7 |
+
+Backgrounds: day #f7f3ec (whitewash), surface #fffdf9, aqua #86ced1 (chosen rows, state panel,
+current page, band, switches), sand #dfcbb2; night #0b1828, surface #12243a, chosen rows #45291f
+(terracotta, darkened), terracotta #e08a5f.
 
 ## The pages
 
@@ -191,9 +263,11 @@ New or redone pages and settings, each described separately:
 - **Messages**: see [Messages](messages.md). Once the rabbit is enrolled, the row has the
   sections "Write to a rabbit" and "Last messages": of the last ten messages received, it shows
   the three most recent; the others are folded under "Older messages", which opens with a click.
-  Below, enrolled or not, the section "Have this rabbit say it later": the list of the scheduled
-  messages, with their origin and the state of their voice, then the form, greyed out without a
-  message server (see [Having a message said later](messages.md#having-a-message-said-later)).
+  Each is removed from the list by its **Remove** button, or all of them by **Remove all**, once
+  confirmed; their sound stays in the rabbit up to two days. Below, enrolled or not, the section
+  "Have this rabbit say it later": the list of the scheduled messages, with their origin and the
+  state of their voice, then the form, greyed out without a message server (see
+  [Having a message said later](messages.md#having-a-message-said-later)).
 - **Birthdays**: see [Birthdays](anniversaires.md). Each birthday shows the state of its wish:
   "Wish ready", "voice in preparation…" or "no message server".
 - **Podcasts**: see [Podcasts](podcasts.md).

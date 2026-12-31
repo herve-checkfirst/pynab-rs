@@ -12,5 +12,5 @@
   </div>
 </div>
 {% else %}
-<p class="alert {{ reply.kind.class() }}" role="{% if reply.kind == Alert::Bad %}alert{% else %}status{% endif %}" data-card-message>{{ reply.text }}</p>
+<p class="alert {{ reply.kind.class() }}" role="{{ reply.kind.role() }}" data-card-message>{{ reply.text }}</p>
 {% endif %}

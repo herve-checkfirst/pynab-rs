@@ -66,7 +66,11 @@ fn problem_text(lang: Lang, code: &str) -> String {
         }
         "too-large" => "The latest episode is too large, or the SD card too full.",
         "not-audio" => "The latest episode is not an audio file (a web page?).",
-        "opus" => "The latest episode is in Opus, which the rabbit cannot play.",
+        // Written by 1.18, which could not play Opus: true until the next
+        // check.
+        "opus" => {
+            "The latest episode is in Opus, which the rabbit now plays: it downloads it at the next check."
+        }
         "storage" => "The episode could not be saved on the SD card.",
         other => return other.to_owned(),
     };
@@ -454,6 +458,9 @@ mod tests {
             problem_text(english, "un message ancien"),
             "un message ancien"
         );
+        // A line written by 1.18: a sentence, never the word.
+        let french = Lang::of_locale("fr_FR");
+        assert!(problem_text(french, "opus").contains("au prochain relevé"));
         assert_eq!(
             Refusal::Full.message(english),
             format!("{MAX_FEEDS} podcasts at most.")

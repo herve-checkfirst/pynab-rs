@@ -245,7 +245,13 @@ signature, RSA and EC keys, invalid PEM.
   requests of the row read then cleared by nabz, `family_name_request`, `wed_at_request`,
   `forget_request`, `let_pass_request`; every date in milliseconds),
   `0023_chime.sql` (table `nabclockd_chime`, with its single row: the announcement of the
-  hours, just the time or with a short remark),
+  hours, just the time or with a short remark), `0024_automations_sent.sql` (columns of
+  `nabautomationsd_config`: the last send written by nabz, `sent_at`, `sent_outcome`,
+  `sent_status`, and the button "Send a test", `test_asked_at` written by the row,
+  `test_answered_at`, `test_outcome` and `test_status` by nabz), `0025_remote_journal.sql` (one
+  more word, `journal`, in the CHECK of `nabwarrend_help.action`: the last errors sent by the
+  remote help), `0026_messages_removed.sql` (table `nabmessagesd_removed`, the messages received
+  removed from the list by the card, their row of `nabmessagesd_received` kept for nabz),
   tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
@@ -360,6 +366,12 @@ the `nabz` map (nabz, nabweb and root → pynab, `pg_ident.conf`) on a fresh ins
   table locked, on a connection of its own, as nabz does for Telegram and Nostr (which also have
   `MAX_SCHEDULED_EACH` per person). Removing a Telegram account, forgetting the bot or removing
   a person of the Warren deletes in the same query their scheduled messages not said yet.
+- Messages (new in 1.19): each message received has its button "Remove" (`action=remove`,
+  `id`), and "Remove all" (`action=remove_all`, `id`: the largest id shown, so that a message
+  arrived since stays) removes them all. Removing writes the row down in `nabmessagesd_removed`
+  (migration `0026_messages_removed`) without deleting that of `nabmessagesd_received`, which
+  nabz reads so as never to say again a message whose acknowledgement had failed. The sound of
+  the message stays in the rabbit up to two days after it was received, then nabz deletes it.
 - System page (System information with Django): outside a Raspberry Pi, the computer is
   `Linux-<noyau>-<machine>`, without the C library that `platform.platform()` gave; the Pi
   model is read without its final null byte.
@@ -423,7 +435,7 @@ New, with no Django equivalent:
 | Backup | `/system-info/backup` POST `password` (form, CSRF token; password asked again): the archive of `nabzctl backup -`, downloaded; see "Backup" below |
 | MQTT | `/nabmqttd/settings` GET, POST (row of the Connections page): see "MQTT" below |
 | Bluetooth speaker (nabz 1.15) | `/nabspeaker/settings` GET, POST (row of the Services page; `action=on`, `off`, `pair`, `forget` with `id`): nothing in the database; the state is read from systemd and BlueZ (`busctl`), turning on and off go through the two exact rules of `nabweb.sudoers`; a phone to forget must be one of the paired phones. See docs/enceinte-bluetooth.md |
-| Automations (nabz 1.15) | `/nabautomationsd/settings` GET, POST (row of the Connections page; `action=new_secret`, `action=new_token`): table `nabautomationsd_config`; the secret and the token made by the card are shown only in the answer that makes them, the token kept by its SHA-256 only; a refused address (not http(s), or the rabbit itself): nothing saved. See docs/automatisations.md |
+| Automations (nabz 1.15) | `/nabautomationsd/settings` GET, POST (row of the Connections page; `action=new_secret`, `action=new_token`, `action=test`: saves, then waits for the test sent by nabz, 20 s at most): table `nabautomationsd_config`; the secret and the token made by the card are shown only in the answer that makes them, the token kept by its SHA-256 only; a refused address (not http(s), or the rabbit itself): nothing saved. See docs/automatisations.md |
 | Interface of nabz 1.4 | `/connections/` GET (and `/connections` → 301): the Connections page; `/services/status` GET: `{"status": "ok", "problems": N}`, the services that need attention (badge of the menu); `/nabz/state` GET: the state of the rabbit (nabd's gestalt: asleep or not, position of the ears; with nabd-rs, `simulated` and the colours of the LEDs: `leds`, with `nose`, `left`, `center`, `right` and `bottom`, each `{"color": "#rrggbb", "pulse": bool}`, `"#000000"` when off; `leds` is `null` with pynab's nabd or an unreadable list), for the Rabbit page, which draws these colours only for a simulated rabbit, followed every second while it is visible; `/nabz/sleep` POST `{"asleep": true\|false}`: sleep or wake up now, as the tag and Telegram do (`sleep_wakeup_override` of the clock, then `sleep` or `wakeup` to nabd); `/system-info/password` POST: the form of the password of the interface (System page) |
 | Interface of nabz 1.10.0 | `/nabz/stop` POST: the Stop button of the Rabbit page, shown during a playback (`playing` of `/nabz/state`); `stop` to nabd, as a click on the head; answers the state once the playback is over (2 s at most); nothing to stop: the state, no error; a click would not stop it either: 409 |
 | Interface of nabz 1.11 | `/nabz/live` GET (session required): a stream of events (Server-Sent Events) that follows the rabbit for the Rabbit page, while it is visible. nabweb-rs opens a `watch` connection to nabd-rs (PROTOCOL.md) and sends each `visual` packet received: the object of `/nabz/state`, plus `motion` (left and right ears, each `{"target": N, "remaining_ms": ms}`: where it stops and the time it has left, negative when it turns backward; `null` when nabd-rs does not know it), `turn_ms` (how long a turn of an ear takes) and, for a pulsing LED, `phase_ms` (where it is in its 4 s cycle); `ears` gives both `target` there when they are known. 503 with pynab's nabd, which does not know `watch`, or when 4 streams are already open. A stream ends after 10 min (the browser opens another, and the session is checked again), when nabd closes the connection or is silent for 15 s, and when the server stops. Since 1.12, before `watch`, nabweb-rs sends a `mode` packet (`"idle"`, `"gesture"` events): each `gesture_event` received goes out as an event named `gesture` (`{"gesture": "tap"}`), for the Try it box of the Gestures section; the object of `/nabz/state` also has the field `idle` (`true` if the rabbit is awake and doing nothing: a gesture would do its action) |

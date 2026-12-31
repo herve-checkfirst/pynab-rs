@@ -10,9 +10,12 @@
 //! case nor accents and names joined in a sentence ([`text`]), the days of
 //! the birthdays and of the anniversaries of a wedding ([`calendar`]), the languages of the LibriVox catalogue
 //! ([`librivox`]), the rules of the radios and of their directory
-//! ([`radios`]), and the secrets of the automations ([`secret`]).
+//! ([`radios`]), the secrets of the automations ([`secret`]) and what
+//! became of their last send ([`automations`]), and how long a request of
+//! a card waits for nabz ([`CARD_REQUEST_VALIDITY`]).
 
 pub mod address;
+pub mod automations;
 pub mod calendar;
 mod external;
 pub mod librivox;
@@ -27,6 +30,11 @@ mod zone;
 pub use external::ExternalPaths;
 pub use settings::Settings;
 pub use zone::{TIMEZONE_FILE, rabbit_zone};
+
+/// A button of a card that asks nabz (« Send a test », « Listen »: a time
+/// in the row, then SIGUSR1) is served within this, or never: the card no
+/// longer waits for an older request.
+pub const CARD_REQUEST_VALIDITY: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// The third-party applications delivered with nabz, `<name>/`.
 pub const NABZ_APPLIS_DIR: &str = "/opt/nabz/applis";

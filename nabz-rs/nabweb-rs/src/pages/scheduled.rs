@@ -22,7 +22,7 @@ use crate::dates;
 use crate::i18n::{Lang, interpolate};
 use crate::pages::clock::{ClockConfig, Times};
 use crate::pages::messages::{
-    Outcome, WRITE_THE_MESSAGE, tone_of_field, typed_text, voice_enrolled, voice_status,
+    Outcome, WRITE_THE_MESSAGE, one_row, tone_of_field, typed_text, voice_enrolled, voice_status,
 };
 
 /// A scheduled message in the list.
@@ -303,25 +303,16 @@ pub async fn unschedule(
     lang: Lang,
     form: &HashMap<String, String>,
 ) -> Result<Outcome, AppError> {
-    let id = form_id(form);
-    let mut deleted = 0;
-    if let Some(id) = id {
-        deleted = db
-            .execute(
-                "DELETE FROM nabmessagesd_scheduled WHERE id = $1 AND NOT said",
-                &[&id],
-            )
-            .await?;
-    }
-    // Gone already: said meanwhile, or deleted from another page.
-    Ok(if deleted == 1 {
-        Outcome::Done(Some(lang.t("Scheduled message deleted.").to_owned()))
-    } else {
-        Outcome::Refused(
-            lang.t("This message is no longer in the list: it was said or deleted meanwhile.")
-                .to_owned(),
-        )
-    })
+    one_row(
+        db,
+        lang,
+        form_id(form),
+        "DELETE FROM nabmessagesd_scheduled WHERE id = $1 AND NOT said",
+        "Scheduled message deleted.",
+        // Gone already: said meanwhile, or deleted from another page.
+        "This message is no longer in the list: it was said or deleted meanwhile.",
+    )
+    .await
 }
 
 #[cfg(test)]

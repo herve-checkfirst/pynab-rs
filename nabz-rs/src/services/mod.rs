@@ -44,6 +44,28 @@ pub fn lang_prefix(lang: &str) -> String {
     }
 }
 
+/// The request of a card not answered yet (a button that asks nabz, the
+/// card polling for the answer meanwhile): the time in the column `asked`
+/// of the row of `table`, with the service `enabled`, not answered yet
+/// (the column `answered`), and asked within
+/// [`nabweb_settings::CARD_REQUEST_VALIDITY`]: the card no longer waits
+/// for an older one. The names are written by the code, never typed.
+pub async fn card_request(
+    db: &tokio_postgres::Client,
+    table: &str,
+    asked: &str,
+    answered: &str,
+) -> Result<Option<Timestamp>> {
+    let query = format!(
+        "SELECT {asked} FROM {table} WHERE id = 1 AND enabled \
+         AND {asked} > now() - make_interval(secs => $1) \
+         AND {answered} IS DISTINCT FROM {asked}"
+    );
+    let validity = nabweb_settings::CARD_REQUEST_VALIDITY.as_secs_f64();
+    let row = db.query_opt(&query, &[&validity]).await?;
+    Ok(row.map(|row| row.try_get(0)).transpose()?)
+}
+
 /// Waits for `delay` (None: no limit) or a change of the settings
 /// (SIGUSR1); an error only when the daemon stops.
 pub async fn wait_or_reload(

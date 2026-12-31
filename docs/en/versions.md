@@ -7,6 +7,52 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.19.0
+
+**Messages**: the last messages received can be removed from the list, one by one (**Remove**)
+or all together (**Remove all**), once confirmed. A message removed is never said again, even if
+the server offers it once more; its sound stays in the rabbit up to two days, as before.
+
+**Automations**: the row says when the rabbit last sent an event, and whether it arrived
+(received, refused by the automation, address unreachable, no answer in time); a failed send is
+shown as a warning. The button **Send a test** sends a `test` event at once and says what became
+of it: received, or the error returned, with its code.
+
+**Remote help**: `/journal` sends by private message the last errors of the rabbit (the warnings
+and errors of its services, over 24 hours, the twenty most recent, IP and MAC addresses, e-mails
+and tokens masked), to understand from afar a rabbit that no longer does what is expected, when
+nobody on the spot has a terminal. Like `/mettreajour` and `/relancer`: only if **Allow the remote
+help** is on, for the people who can restart the rabbit, and each request is noted in the Warren
+row. See [The remote help](garenne.md#the-remote-help). The rabbit first answers that it reads its
+log, then sends the errors in a second message; one request a minute at most.
+
+**Interface**: one more theme, **VT323**, named after its pixel font: an amber phosphor screen
+of the eighties with the layout of a Minitel, amber text on black, bulged glass and scan lines,
+double-height titles with a cursor, buttons as keys of a keyboard, the drawing of the rabbit in
+amber (its LEDs keep their colours). It is chosen in the **Theme** menu, like Psyché (see
+[The web interface](interface-web.md#the-frame)).
+
+**Interface**: another theme, **Aqua**, inspired by the Pantone Color of the Year 2027, PANTONE
+14-4812 Aqua Splash, in a Mediterranean mood: whitewash, turquoise, terracotta, sand. Its day and
+night versions follow the light or dark setting of the device; all its contrasts reach the AA
+level. It is chosen in the **Theme** menu too (see [The Aqua
+theme](interface-web.md#the-aqua-theme)).
+
+**Radios**: the rabbit checks the address of a radio each time it plays it, no longer only when
+it is added. It looks up the IP address of its name itself, checks it, and connects only to it;
+it follows the redirections itself, checked the same way. A name of the Internet that would
+later point to the house ("DNS rebinding") no longer leads the rabbit there. A radio of the
+house is accepted if its address says so (an IP address of the house, a `.local`, `.lan`,
+`.home`… name, or one without a dot); a name of the Internet leads to the Internet only, even
+typed by hand: a radio of the house added under a name of the Internet is to be added again
+with its IP address or its local name. The same rule holds for the chapters of the audio books
+and the sounds read at an address by a service; a sound asked by a third-party application never
+leads to the house. See
+[Radios](radios.md#when-the-rabbit-plays-a-radio).
+
+**Sound**: Opus is played (crate symphonia-opus, in safe Rust, in the confined decoding process like
+the other formats): podcasts in Opus are downloaded, instead of being refused.
+
 ## 1.18.0
 
 **Clock**: the announcement of the hours can be chosen, as on the original Nabaztag: just the

@@ -247,7 +247,14 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   seul, demandes de la ligne lues puis effacées par nabz, `family_name_request`,
   `wed_at_request`, `forget_request`, `let_pass_request` ; toutes les dates en millisecondes),
   `0023_chime.sql` (table `nabclockd_chime`, avec sa ligne unique : l'annonce des heures,
-  l'heure seulement ou avec une petite phrase),
+  l'heure seulement ou avec une petite phrase), `0024_automations_sent.sql` (colonnes de
+  `nabautomationsd_config` : le dernier envoi écrit par nabz, `sent_at`, `sent_outcome`,
+  `sent_status`, et le bouton « Envoyer un essai », `test_asked_at` écrit par la ligne,
+  `test_answered_at`, `test_outcome` et `test_status` par nabz), `0025_remote_journal.sql` (un
+  mot de plus, `journal`, dans le CHECK de `nabwarrend_help.action` : les dernières erreurs
+  envoyées par l'aide à distance), `0026_messages_removed.sql` (table `nabmessagesd_removed`,
+  les messages reçus retirés de la liste par la carte, leur ligne de `nabmessagesd_received`
+  gardée pour nabz),
   tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
@@ -291,7 +298,7 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
 - Contrôle de l'en-tête `Host` (comme `ALLOWED_HOSTS` de Django) : seuls le nom du lapin,
   ce nom suivi de `.local`, `localhost` et une adresse IP sont acceptés ; sinon 400 et un
   message qui dit d'ouvrir l'interface au nom en `.local` ou à l'adresse IP. Cela ferme la porte
-  aux pages d'autres sites qui feraient passer leur nom pour celui du lapin (DNS rebinding).
+  aux pages d'autres sites qui feraient passer leur nom pour celui du lapin (rebinding DNS).
 - Ligne Horloge : une heure invalide (hors `HH:MM`, 0-23, 0-59) répond 400 sans rien
   enregistrer (Django enregistrait n'importe quel nombre, ou répondait 500) ; sans
   `/etc/timezone`, la ligne s'affiche quand même. L'enregistrement n'écrit plus
@@ -364,6 +371,12 @@ la carte `nabz` (nabz, nabweb et root → pynab, `pg_ident.conf`) sur une instal
   comme nabz pour Telegram et Nostr (qui ont en plus `MAX_SCHEDULED_EACH` par personne). Retirer
   un compte Telegram, oublier le bot ou retirer une personne de la Garenne supprime dans la même
   requête ses messages programmés pas encore dits.
+- Messages (nouveau en 1.19) : chaque message reçu a son bouton « Retirer » (`action=remove`,
+  `id`), et « Tout retirer » (`action=remove_all`, `id` : le plus grand id affiché, pour qu'un
+  message arrivé depuis reste) les retire tous. Retirer note la ligne dans `nabmessagesd_removed`
+  (migration `0026_messages_removed`) sans supprimer celle de `nabmessagesd_received`, que nabz
+  lit pour ne jamais redire un message dont l'accusé de réception avait échoué. Le son du message
+  reste dans le lapin jusqu'à deux jours après sa réception, puis nabz le supprime.
 - Page Système (Information système avec Django) : hors d'un Raspberry Pi, l'ordinateur est
   `Linux-<noyau>-<machine>`, sans la bibliothèque C que donnait `platform.platform()` ; le
   modèle du Pi est lu sans son octet nul final.
@@ -427,7 +440,7 @@ Nouveau, sans équivalent Django :
 | Sauvegarde | `/system-info/backup` POST `password` (formulaire, jeton CSRF ; mot de passe redemandé) : l'archive de `nabzctl backup -`, téléchargée ; voir « Sauvegarde » ci-dessous |
 | MQTT | `/nabmqttd/settings` GET, POST (ligne de la page Connexions) : voir « MQTT » ci-dessous |
 | Enceinte Bluetooth (nabz 1.15) | `/nabspeaker/settings` GET, POST (ligne de la page Services ; `action=on`, `off`, `pair`, `forget` avec `id`) : rien en base ; l'état est lu chez systemd et chez BlueZ (`busctl`), allumer et éteindre passent par les deux règles exactes de `nabweb.sudoers` ; un téléphone à oublier doit être l'un des téléphones appairés. Voir docs/enceinte-bluetooth.md |
-| Automatisations (nabz 1.15) | `/nabautomationsd/settings` GET, POST (ligne de la page Connexions ; `action=new_secret`, `action=new_token`) : table `nabautomationsd_config` ; le secret et le jeton faits par la carte ne sont montrés que dans la réponse qui les fait, le jeton gardé par son SHA-256 seulement ; une adresse refusée (pas http(s), ou le lapin lui-même) : rien d'enregistré. Voir docs/automatisations.md |
+| Automatisations (nabz 1.15) | `/nabautomationsd/settings` GET, POST (ligne de la page Connexions ; `action=new_secret`, `action=new_token`, `action=test` : enregistre puis attend l'essai envoyé par nabz, 20 s au plus) : table `nabautomationsd_config` ; le secret et le jeton faits par la carte ne sont montrés que dans la réponse qui les fait, le jeton gardé par son SHA-256 seulement ; une adresse refusée (pas http(s), ou le lapin lui-même) : rien d'enregistré. Voir docs/automatisations.md |
 | Interface de nabz 1.4 | `/connections/` GET (et `/connections` → 301) : la page Connexions ; `/services/status` GET : `{"status": "ok", "problems": N}`, les services à vérifier (pastille du menu) ; `/nabz/state` GET : l'état du lapin (gestalt de nabd : endormi ou non, position des oreilles ; avec nabd-rs, `simulated` et les couleurs des LED : `leds`, avec `nose`, `left`, `center`, `right` et `bottom`, chacune `{"color": "#rrggbb", "pulse": bool}`, `"#000000"` pour éteinte ; `leds` vaut `null` avec le nabd de pynab ou une liste illisible), pour la page Lapin, qui ne dessine ces couleurs que pour un lapin simulé, suivi chaque seconde tant qu'elle est visible ; `/nabz/sleep` POST `{"asleep": true\|false}` : endormir ou réveiller tout de suite, comme le tag et Telegram (`sleep_wakeup_override` de l'horloge, puis `sleep` ou `wakeup` à nabd) ; `/system-info/password` POST : le formulaire du mot de passe de l'interface (page Système) |
 | Interface de nabz 1.10.0 | `/nabz/stop` POST : le bouton Arrêter de la page Lapin, montré pendant une lecture (`playing` de `/nabz/state`) ; `stop` à nabd, comme un clic sur la tête ; répond l'état une fois la lecture finie (2 s au plus) ; rien à arrêter : l'état, sans erreur ; un clic ne l'arrêterait pas non plus : 409 |
 | Interface de nabz 1.11 | `/nabz/live` GET (session requise) : un flux d'événements (Server-Sent Events) qui suit le lapin pour la page Lapin, tant qu'elle est visible. nabweb-rs ouvre une connexion `watch` à nabd-rs (PROTOCOL.md) et envoie chaque paquet `visual` reçu : l'objet de `/nabz/state`, plus `motion` (oreilles gauche et droite, chacune `{"target": N, "remaining_ms": ms}` : où elle s'arrête et le temps qu'il lui reste, négatif quand elle tourne en arrière ; `null` quand nabd-rs ne la connaît pas), `turn_ms` (la durée d'un tour d'oreille) et, pour une LED qui pulse, `phase_ms` (où elle en est de son cycle de 4 s) ; `ears` y donne les deux `target` quand elles sont connues. 503 avec le nabd de pynab, qui ne connaît pas `watch`, ou quand 4 flux sont déjà ouverts. Un flux se termine après 10 min (le navigateur en rouvre un, et la session est de nouveau vérifiée), quand nabd ferme la connexion ou se tait 15 s, et quand le serveur s'arrête. Depuis la 1.12, avant `watch`, nabweb-rs envoie un paquet `mode` (`"idle"`, événements `"gesture"`) : chaque `gesture_event` reçu part en événement nommé `gesture` (`{"gesture": "tap"}`), pour l'encadré Essayer de la rubrique Gestes ; l'objet de `/nabz/state` a aussi le champ `idle` (`true` si le lapin est éveillé et ne fait rien : un geste ferait son action) |

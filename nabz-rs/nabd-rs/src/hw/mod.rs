@@ -8,6 +8,7 @@ pub mod button;
 pub mod cache;
 pub mod climate;
 pub mod ears;
+pub mod fetch;
 pub mod leds;
 pub mod sound;
 pub mod supply;
@@ -36,6 +37,17 @@ pub const STACK: usize = 64 * 1024;
 /// guards stays usable, the devices go on.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A program that feeds another (curl reading a sound, bluealsa-cli the PCM
+/// of a phone): stopped and reaped when dropped, whatever ends its use.
+pub struct Feeder(pub std::process::Child);
+
+impl Drop for Feeder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// Everything the performances use; cheap to clone.
@@ -564,10 +576,11 @@ impl Hardware {
         crate::resources::find(&self.data_dir, kind, &self.locale(), resource)
     }
 
-    /// Location of a sound to play (URL as is), None if not found. `sounds`:
-    /// the folder of the third-party service that asks, the only one where
-    /// `file:<path>` is looked for (`crate::resources::peer_sounds`); without
-    /// it, such a sound is not found.
+    /// Location of a sound to play (URL as is: what it may reach is judged
+    /// when it is read, `sound::Options::reach`), None if not found.
+    /// `sounds`: the folder of the third-party service that asks, the only
+    /// one where `file:<path>` is looked for (`crate::resources::peer_sounds`);
+    /// without it, such a sound is not found.
     pub fn sound_location(&self, resource: &str, sounds: Option<&Path>) -> Option<String> {
         // Settings typed by hand may keep spaces ("  http://…").
         let resource = resource.trim();

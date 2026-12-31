@@ -31,7 +31,8 @@
 
   var THEME_KEY = 'nabz-theme';
 
-  // The theme in place: the data-theme of theme-head.html (light, dark, psyche), or none
+  // The theme in place: the data-theme of theme-head.html (light, dark, psyche, vt323, aqua), or
+  // none
   // (auto: the theme of the device).
   function currentTheme() {
     return root.getAttribute('data-theme') || 'auto';

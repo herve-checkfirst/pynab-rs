@@ -31,7 +31,7 @@ use serde_json::json;
 
 use crate::app::{App, json_error, page_lang};
 use crate::commands::{EXIT_LOCK_HELD, error_tail, output_of};
-use crate::dates::timesince;
+use crate::dates::ago;
 use crate::i18n::{Html, Lang};
 
 const UNIT: &str = "nabweb-upgrade.service";
@@ -292,14 +292,8 @@ pub struct UpgradeSection {
 /// How long ago the last check was: « just now » under a minute (never
 /// « 0 minutes ago »).
 fn checked_ago(lang: Lang, age: Duration) -> Html {
-    if age < Duration::from_secs(60) {
-        return Html(lang.t("just now").to_owned());
-    }
-    let since = timesince(lang, i64::try_from(age.as_secs()).unwrap_or(i64::MAX));
-    lang.blocktrans(
-        "%(last_check_since)s ago",
-        [("last_check_since", since.as_str())],
-    )
+    // Digits and names of units only: nothing to escape.
+    Html(ago(lang, i64::try_from(age.as_secs()).unwrap_or(i64::MAX)))
 }
 
 pub async fn section(app: &Arc<App>, lang: Lang) -> UpgradeSection {

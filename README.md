@@ -255,7 +255,9 @@ garde.
   [nostr](https://github.com/rust-nostr/nostr) (MIT) et la liste française de
   [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039/french.txt) (MIT) pour la
   [Garenne](docs/garenne.md#crédits), la configuration du point d'accès de
-  [comitup](https://github.com/davesteele/comitup) (GPL 2 ou plus) pour nabz-wifi.
+  [comitup](https://github.com/davesteele/comitup) (GPL 2 ou plus) pour nabz-wifi, le décodeur
+  [symphonia-opus](https://github.com/jiztastamablastamarang/symphonia-opus) (MPL 2.0) pour
+  l'Opus.
 
 ## Licence
 

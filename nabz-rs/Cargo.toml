@@ -36,6 +36,9 @@ sha2 = "0.11"
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "wav", "pcm"] }
 # The configuration of an AAC track (nabd-rs: the core of an HE-AAC track).
 symphonia-common = { version = "0.6.1", default-features = false }
+# Opus for nabd-rs (none in symphonia 0.6), pinned exactly (a young crate, read before each
+# update): safe Rust (forbid(unsafe_code)), no build script.
+symphonia-opus = "=0.1.3"
 tokio = { version = "1", features = ["rt", "net", "time", "signal", "macros", "io-util", "sync"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
@@ -60,7 +63,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.18.0"
+version = "1.19.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"

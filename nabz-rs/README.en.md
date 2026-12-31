@@ -120,9 +120,9 @@ NTAG tags (T2T, NDEF).
 
 - **LEDs**: `ws281x-sys` (GPIO 13, DMA 12), cleanly released on shutdown.
 - **Sound**: mp3, wav, AAC-LC (m4a or ADTS, of MPEG-4 or MPEG-2), Ogg Vorbis (including the
-  chained Ogg streams of radios) and FLAC, decoded by symphonia (Rust), played by `aplay` on the `tagtagtagsound`
-  card; no ALAC, no Opus; HE-AAC is played without its SBR part (muffled sound, right
-  duration). Decoding runs in a child process, nabd-rs itself (`nabd-rs decode`, hidden,
+  chained Ogg streams of radios), Opus and FLAC, decoded by symphonia (Rust; symphonia-opus for
+  Opus), played by `aplay` on the `tagtagtagsound` card; no ALAC; HE-AAC is played without its
+  SBR part (muffled sound, right duration). Decoding runs in a child process, nabd-rs itself (`nabd-rs decode`, hidden,
   internal), as `nobody`, with `no_new_privs` and an address space limited to 48 MiB; nabd-rs
   opens the file and gives it on the child's standard input. Radios go through `curl`, also as
   `nobody`. A panic or a forged file ends that sound only (module `nabd-rs/src/hw/sound.rs`).

@@ -4,7 +4,6 @@
 //! server speaks French (texte, nom, jeton…).
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::Arc;
 
 use askama::Template;
@@ -13,16 +12,17 @@ use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
 use nabvoices::{DOORBELL_POLL_MINUTES, MAX_TEXT, Tone};
+use nabweb_settings::address::is_house_host;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_ok};
+use crate::app::{App, AppError, form_id, html, json_ok};
 use crate::auth::Session;
 use crate::dates;
 use crate::db;
 use crate::http::{MAX_JSON_BYTES, read_limited};
 use crate::i18n::{Html, Lang, interpolate};
-use crate::pages::scheduled;
+use crate::pages::{Alert, scheduled};
 
 const API: &str = "/api/v1";
 const RABBIT_NAME_MAX_LENGTH: usize = 60;
@@ -35,27 +35,11 @@ const ALL_RABBITS: &str = "all";
 /// NABZ-XXXX-XXXX-XXXX without dashes (the server accepts both).
 const CODE_MIN_LENGTH: usize = 16;
 
-/// Host on a private network: plain http is accepted there.
+/// Host on a private network, where plain http is accepted: a host of the
+/// house ([`is_house_host`]), or a name of a VPN (`.vpn`, a suffix no
+/// public DNS serves either).
 fn is_private(host: &str) -> bool {
-    if host == "localhost"
-        || [".local", ".lan", ".vpn"]
-            .iter()
-            .any(|end| host.ends_with(end))
-    {
-        return true;
-    }
-    match host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<IpAddr>()
-    {
-        Ok(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
-        Ok(IpAddr::V6(ip)) => {
-            let first = ip.segments()[0];
-            ip.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
-        }
-        Err(_) => false,
-    }
+    is_house_host(host) || host.trim_end_matches('.').ends_with(".vpn")
 }
 
 /// Base URL of a server (`https://host[:port]`), without path: plain http
@@ -359,6 +343,7 @@ pub struct Rabbit {
 }
 
 pub struct Received {
+    id: i32,
     received_at: String,
     sender: Option<Html>,
     text: String,
@@ -399,25 +384,8 @@ pub enum Place {
     Enrol,
     Send,
     Schedule,
-}
-
-/// The kind of a reply, and the class of its alert.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Alert {
-    Ok,
-    Warn,
-    Bad,
-}
-
-impl Alert {
-    /// The class of the alert (nabz.css).
-    pub fn class(self) -> &'static str {
-        match self {
-            Alert::Ok => "ok",
-            Alert::Warn => "warn",
-            Alert::Bad => "bad",
-        }
-    }
+    /// Above the last messages received (their buttons are in the list).
+    Received,
 }
 
 /// The answer to an action, shown just above the button of its form; the
@@ -455,6 +423,9 @@ struct Settings {
     /// then the older ones, folded.
     shown: Vec<Received>,
     older: Vec<Received>,
+    /// The largest id of the messages listed: « Remove all » removes up to
+    /// it, not a message arrived since the page was shown.
+    upto: i32,
     message_max_length: usize,
     rabbit_name_max_length: usize,
     poll_minutes_min: i32,
@@ -534,18 +505,21 @@ async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response
     }
     let rows = db
         .query(
-            "SELECT received_at, sender, text FROM nabmessagesd_received ORDER BY received_at DESC LIMIT $1",
+            "SELECT id, received_at, sender, text FROM nabmessagesd_received \
+             WHERE id NOT IN (SELECT received_id FROM nabmessagesd_removed) \
+             ORDER BY received_at DESC, id DESC LIMIT $1",
             &[&LAST_MESSAGES],
         )
         .await?;
     let mut shown = Vec::new();
     for row in rows {
-        let sender: String = row.try_get(1)?;
+        let sender: String = row.try_get(2)?;
         shown.push(Received {
-            received_at: dates::format_utc(lang, row.try_get(0)?, "j F, H:i"),
+            id: row.try_get(0)?,
+            received_at: dates::format_utc(lang, row.try_get(1)?, "j F, H:i"),
             sender: (!sender.is_empty())
                 .then(|| lang.blocktrans("from %(sender)s", [("sender", sender.as_str())])),
-            text: row.try_get(2)?,
+            text: row.try_get(3)?,
         });
     }
     let enrolled_as = lang.blocktrans(
@@ -575,6 +549,7 @@ async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response
         last_check,
         rabbits,
         rabbits_error,
+        upto: shown.iter().map(|message| message.id).max().unwrap_or(0),
         older: shown.split_off(SHOWN_MESSAGES.min(shown.len())),
         shown,
         message_max_length: MAX_TEXT,
@@ -649,6 +624,11 @@ enum Action {
     Send,
     Schedule,
     Unschedule,
+    /// A message received removed from the list (field `id`), or all of
+    /// those shown (field `id`: the largest id shown, so that a message
+    /// arrived since stays).
+    Remove,
+    RemoveAll,
 }
 
 impl Action {
@@ -660,6 +640,8 @@ impl Action {
             "send" => Action::Send,
             "schedule" => Action::Schedule,
             "unschedule" => Action::Unschedule,
+            "remove" => Action::Remove,
+            "remove_all" => Action::RemoveAll,
             _ => return None,
         })
     }
@@ -674,6 +656,7 @@ impl Action {
             Action::Send => Place::Send,
             // The deletion: its button is in the list, just above the form.
             Action::Schedule | Action::Unschedule => Place::Schedule,
+            Action::Remove | Action::RemoveAll => Place::Received,
             Action::Enrol | Action::Forget | Action::Interval => Place::Card,
         }
     }
@@ -793,7 +776,60 @@ async fn act(
         Action::Send => send(app, db, lang, form).await,
         Action::Schedule => scheduled::schedule(app, db, lang, form).await,
         Action::Unschedule => scheduled::unschedule(db, lang, form).await,
+        // The rows stay in nabmessagesd_received: nabz reads them so as
+        // never to say a message twice (its acknowledgement lost). nabz
+        // removes the audio itself, two days after it was received, and
+        // nabweb cannot write its folder.
+        Action::Remove => {
+            one_row(
+                db,
+                lang,
+                form_id(form),
+                "INSERT INTO nabmessagesd_removed (received_id) \
+                 SELECT id FROM nabmessagesd_received WHERE id = $1 ON CONFLICT DO NOTHING",
+                "Message removed.",
+                // Gone already: removed from another page, or all of them
+                // meanwhile.
+                "This message is no longer in the list: it was removed meanwhile.",
+            )
+            .await
+        }
+        Action::RemoveAll => {
+            let Some(upto) = form_id(form) else {
+                return Ok(refusal(lang, "Invalid value", &[]));
+            };
+            db.execute(
+                "INSERT INTO nabmessagesd_removed (received_id) \
+                 SELECT id FROM nabmessagesd_received WHERE id <= $1 ON CONFLICT DO NOTHING",
+                &[&upto],
+            )
+            .await?;
+            Ok(Outcome::Done(Some(
+                lang.t("All the messages received are removed.").to_owned(),
+            )))
+        }
     }
+}
+
+/// An action on one row of a list, `id` of the form ([`form_id`]): the
+/// `statement` run with it changes that row, and `done` is said; no id, or
+/// no row changed (gone meanwhile), the refusal `gone`.
+pub async fn one_row(
+    db: &Client,
+    lang: Lang,
+    id: Option<i32>,
+    statement: &str,
+    done: &str,
+    gone: &str,
+) -> Result<Outcome, AppError> {
+    let Some(id) = id else {
+        return Ok(refusal(lang, gone, &[]));
+    };
+    Ok(if db.execute(statement, &[&id]).await? == 1 {
+        Outcome::Done(Some(lang.t(done).to_owned()))
+    } else {
+        refusal(lang, gone, &[])
+    })
 }
 
 /// Action `send`: the message of the form (recipient, tone, text), written
@@ -956,7 +992,23 @@ mod tests {
             normalize_url("http://169.254.1.5:8000").as_deref(),
             Some("http://169.254.1.5:8000")
         );
-        assert_eq!(normalize_url("http://192.0.2.5:8000"), None);
+        assert_eq!(normalize_url("http://8.8.8.8:8000"), None);
+        // The names of the house (is_house_host), and of a VPN.
+        for local in [
+            "http://voix",
+            "http://voix.home",
+            "http://voix.home.arpa",
+            "http://voix.internal",
+            "http://voix.local.",
+            "http://voix.maison.vpn",
+            "http://[fd00::5]:8000",
+        ] {
+            assert_eq!(normalize_url(local).as_deref(), Some(local), "{local}");
+        }
+        // Under a name of the Internet ending like one: refused.
+        for public in ["http://voix.local.example.org", "http://vpn.example.org"] {
+            assert_eq!(normalize_url(public), None, "{public}");
+        }
         assert_eq!(
             normalize_url("http://example.lan").as_deref(),
             Some("http://example.lan")
@@ -1076,6 +1128,8 @@ mod tests {
         assert_eq!(place("enrol", true), Some(Place::Card));
         assert_eq!(place("schedule", false), Some(Place::Schedule));
         assert_eq!(place("unschedule", true), Some(Place::Schedule));
+        assert_eq!(place("remove", false), Some(Place::Received));
+        assert_eq!(place("remove_all", true), Some(Place::Received));
         assert_eq!(place("interval", true), Some(Place::Card));
         assert_eq!(place("forget", true), Some(Place::Card));
         assert_eq!(place("Send", false), None);
@@ -1144,6 +1198,7 @@ mod tests {
                 rabbits_error,
                 shown: Vec::new(),
                 older: Vec::new(),
+                upto: 0,
                 message_max_length: MAX_TEXT,
                 rabbit_name_max_length: RABBIT_NAME_MAX_LENGTH,
                 poll_minutes_min: 1,
@@ -1551,6 +1606,7 @@ mod tests {
             folded.contains("Plus récent") && folded.contains("Bonjour"),
             "{card}"
         );
+        remove_received(&test).await?;
         let card = body_text(
             test.post_form(
                 "/nabmessagesd/settings",
@@ -1571,6 +1627,198 @@ mod tests {
             .await?
             .try_get(0)?;
         assert_eq!(token, "");
+        Ok(())
+    }
+
+    /// The messages received of [`enrol_and_send`] (five, the card
+    /// enrolled): each removed by its button, then all those shown at
+    /// once; a forged removal (no token) and an id unknown or invalid
+    /// remove nothing. The rows stay, for nabz ([`message_efface_jamais_redit`]).
+    async fn remove_received(test: &TestApp) -> anyhow::Result<()> {
+        let db = test.app.db.client().await?;
+        let removed = || async {
+            let row = db
+                .query_one("SELECT count(*) FROM nabmessagesd_removed", &[])
+                .await?;
+            anyhow::Ok(row.try_get::<_, i64>(0)?)
+        };
+        let id: i32 = db
+            .query_one(
+                "SELECT id FROM nabmessagesd_received WHERE message_id = 1",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        assert!(
+            card.contains(&format!(
+                "class=\"btn small danger\" data-action=\"remove\" data-id=\"{id}\""
+            )),
+            "{card}"
+        );
+        assert_eq!(card.matches("data-action=\"remove\"").count(), 5, "{card}");
+        // Each button named apart: the time and the sender of its message.
+        assert!(
+            card.contains("aria-label=\"Remove · 5 March, 09:07 · from Pom\""),
+            "{card}"
+        );
+        let upto: i32 = db
+            .query_one("SELECT max(id) FROM nabmessagesd_received", &[])
+            .await?
+            .try_get(0)?;
+        assert!(
+            card.contains(&format!("data-action=\"remove_all\" data-id=\"{upto}\"")),
+            "{card}"
+        );
+        // Without the token of the session: refused before the card.
+        let (cookie, _) = test.login()?;
+        let forged = axum::http::Request::post("/nabmessagesd/settings")
+            .header(axum::http::header::ORIGIN, "http://lapin.local")
+            .header(axum::http::header::COOKIE, cookie)
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(axum::body::Body::from(format!("action=remove&id={id}")))?;
+        let response = test.send(forged).await?;
+        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(removed().await?, 0);
+        let id = id.to_string();
+        let card = body_text(
+            test.post_form(
+                "/nabmessagesd/settings",
+                &[("action", "remove"), ("id", &id)],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("role=\"status\" data-card-message>Message removed.</p>"),
+            "{card}"
+        );
+        assert!(!card.contains("Bonjour &#60;b&#62;"), "{card}");
+        assert!(card.contains("Older messages (1)"), "{card}");
+        assert_eq!(removed().await?, 1);
+        // Removed already, unknown, not a number, none: refused, nothing
+        // removed.
+        for id in [id.as_str(), "999999", "x", ""] {
+            let card = body_text(
+                test.post_form(
+                    "/nabmessagesd/settings",
+                    &[("action", "remove"), ("id", id)],
+                )
+                .await?,
+            )
+            .await?;
+            assert!(
+                card.contains("This message is no longer in the list"),
+                "{card}"
+            );
+        }
+        assert_eq!(removed().await?, 1);
+        // « Remove all » without its bound: refused, nothing removed.
+        let card = body_text(
+            test.post_form("/nabmessagesd/settings", &[("action", "remove_all")])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("Invalid value"), "{card}");
+        assert_eq!(removed().await?, 1);
+        // A message arrived after the card was shown: « Remove all » leaves
+        // it in the list.
+        db.execute(
+            "INSERT INTO nabmessagesd_received (message_id, text, sender, received_at) \
+             VALUES (6, 'Arrivé après', 'Pom', now())",
+            &[],
+        )
+        .await?;
+        let upto = upto.to_string();
+        let card = body_text(
+            test.post_form(
+                "/nabmessagesd/settings",
+                &[("action", "remove_all"), ("id", &upto)],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(
+            card.contains("All the messages received are removed."),
+            "{card}"
+        );
+        assert!(card.contains("Arrivé après"), "{card}");
+        assert_eq!(card.matches("data-action=\"remove\"").count(), 1, "{card}");
+        assert_eq!(removed().await?, 5);
+        db.execute(
+            "DELETE FROM nabmessagesd_received WHERE message_id = 6",
+            &[],
+        )
+        .await?;
+        // An empty list: no heading, no button.
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        assert!(!card.contains("Last messages"), "{card}");
+        assert!(!card.contains("data-action=\"remove"), "{card}");
+        // The rows stay: nabz reads them.
+        let rows: i64 = db
+            .query_one("SELECT count(*) FROM nabmessagesd_received", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(rows, 5);
+        // In French.
+        assert_eq!(Lang::French.t("Remove all"), "Tout retirer");
+        for msgid in [
+            "Remove this message from the list?",
+            "It disappears from this list for good.",
+            "Remove all the messages received?",
+            "Message removed.",
+            "All the messages received are removed.",
+            "This message is no longer in the list: it was removed meanwhile.",
+        ] {
+            assert!(crate::i18n::has_french(msgid), "{msgid}");
+        }
+        Ok(())
+    }
+
+    /// A message removed from the list keeps its row in
+    /// nabmessagesd_received, which nabz reads before saying a message
+    /// (src/messages, `poll`): the server listing it again (its
+    /// acknowledgement lost) never has it said twice. Its row deleted (as
+    /// a 1.18 gone back does), the removal goes with it.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn message_efface_jamais_redit() -> anyhow::Result<()> {
+        let test = TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        let id: i32 = db
+            .query_one(
+                "INSERT INTO nabmessagesd_received (message_id, text, sender, received_at) \
+                 VALUES (42, 'Coucou', 'Pom', now()) RETURNING id",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        let id = id.to_string();
+        test.post_form(
+            "/nabmessagesd/settings",
+            &[("action", "remove"), ("id", &id)],
+        )
+        .await?;
+        let removed = || async {
+            let row = db
+                .query_one("SELECT count(*) FROM nabmessagesd_removed", &[])
+                .await?;
+            anyhow::Ok(row.try_get::<_, i64>(0)?)
+        };
+        assert_eq!(removed().await?, 1);
+        // The query of nabz.
+        let said = db
+            .query_opt(
+                "SELECT 1 FROM nabmessagesd_received WHERE message_id = $1",
+                &[&42_i32],
+            )
+            .await?;
+        assert!(said.is_some());
+        db.execute("DELETE FROM nabmessagesd_received", &[]).await?;
+        assert_eq!(removed().await?, 0);
         Ok(())
     }
 }

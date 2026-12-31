@@ -236,9 +236,10 @@ l'essaie par Internet seulement, comme une radio de l'[annuaire](radios.md) : un
 à la maison, même par son nom, ne répond pas. Un podcast reçu est lu de même par Internet
 seulement, à chaque relève de son flux : ni son adresse, ni son nom, ni une redirection ne mènent
 le lapin à la maison. L'adresse entière part chez l'autre lapin : une adresse qui porte un jeton
-(`?token=…`) le donne avec elle. Pour une radio, un nom de machine public qui mènerait plus tard
-vers la maison (« rebinding DNS ») n'est pas arrêté, comme pour une radio ajoutée à la main. Le
-détail est dans le [protocole de la Garenne](protocole-garenne.md#les-événements).
+(`?token=…`) le donne avec elle. Un nom de machine public qui mènerait plus tard vers la maison
+(« rebinding DNS ») n'y mène pas non plus : le lapin vérifie de nouveau l'adresse chaque fois
+qu'il joue la radio (1.19, voir [Radios](radios.md#quand-le-lapin-joue-une-radio)). Le détail est
+dans le [protocole de la Garenne](protocole-garenne.md#les-événements).
 
 ## Les personnes autorisées à écrire au lapin
 
@@ -288,7 +289,7 @@ Ce que le lapin fait d'un message :
 | `/fairedanser` | Une chorégraphie de ce lapin, dansée par un lapin de la famille (1.15) : le lapin demande laquelle, puis à quel lapin. |
 | `/partager` | Une radio, un podcast, un livre audio ou une chorégraphie de ce lapin, envoyé à un lapin de la famille pour qu'il le mette sur un tag (1.16) : le lapin demande quoi, lequel, puis à quel lapin ; `/partager fip` le choisit tout de suite. Voir [Partager un tag](#partager-un-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Seulement pour une personne dont la case **Peut redémarrer et éteindre le lapin** est cochée : l'état du lapin (version de nabz et date de son installation, mémoire, température, services…), le redémarrer, l'éteindre. |
-| `/mettreajour`, `/relancer` | L'[aide à distance](#laide-à-distance) (1.15) : seulement si l'interrupteur **Permettre l'aide à distance** du lapin est allumé, et pour une personne qui peut redémarrer le lapin. |
+| `/mettreajour`, `/relancer`, `/journal` | L'[aide à distance](#laide-à-distance) (1.15, `/journal` en 1.19) : seulement si l'interrupteur **Permettre l'aide à distance** du lapin est allumé, et pour une personne qui peut redémarrer le lapin. |
 | Une autre commande (`/xyz`) | « Je ne connais pas cette commande », avec un rappel de `/aide`. Elle n'est pas lue à voix haute. |
 | Tout autre texte | Un clin d'œil rose ; puis le texte est lu à voix haute si **Les lire à voix haute** est coché (coupé à 280 caractères). Au premier texte de chaque personne depuis le démarrage du lapin, il répond « Je le dis à voix haute. /aide pour mes commandes. » (ou « Clin d'œil ! /aide pour mes commandes. » s'il ne le lit pas) ; ensuite, pas de réponse, sauf si le texte ne peut pas être lu (voir plus bas). |
 
@@ -381,18 +382,31 @@ le lapin** est cochée peuvent, par message privé :
   services : météo, Garenne…), nabd-rs (lumières, oreilles, sons), nabweb (l'interface web),
   nabz-bt (le Bluetooth). Le lapin demande aussi de répondre **OUI** dans les deux minutes
   (« Vraiment relancer nabd-rs (lumières, oreilles, sons) ? »). Relancer nabz coupe aussi la
-  conversation une minute.
+  conversation une minute ;
+- `/journal` (1.19) : recevoir les dernières erreurs du lapin, pour comprendre une panne de
+  loin quand personne sur place n'a de terminal (un lapin qui ne dit plus ses messages, par
+  exemple). Sans OUI (il ne change rien) : le lapin répond « Je lis le journal du lapin… »,
+  puis, quelques secondes plus tard, envoie les avertissements et les erreurs des dernières
+  24 heures de ses services (nabz, nabd-rs, nabweb, nabz-wifi, nabz-bt, la mise à jour…), les
+  vingt plus récents, ou « Rien à signaler ». Chacun tient en deux lignes, faites pour un
+  téléphone : l'heure et le service (« 30/12 15:05, nabz, avertissement : »), puis le message.
+  Ce qui pourrait nommer la maison y est masqué : les adresses IP et MAC (« [IP] »,
+  « [MAC] »), les e-mails (« [e-mail] »), les noms des machines de la maison (« [machine] »),
+  les identifiants écrits dans une adresse web (« [identifiants] »), ce qui ressemble à un
+  jeton (« [jeton] ») et les valeurs des réglages (« [valeur] », « [réseau] » pour le nom du
+  Wi-Fi). Une demande à la fois, une par minute au plus.
 
-**Rien d'autre** : ni commande du système, ni fichier, ni réglage. Interrupteur éteint, ces
-commandes répondent « L'aide à distance n'est pas activée sur ce lapin… », même au milieu d'une
-question (l'interrupteur est vérifié au moment de l'action).
+**Rien d'autre** : ni commande du système, ni fichier, ni réglage (`/journal` ne prend aucun
+réglage : il envoie toujours la même chose). Interrupteur éteint, ces commandes répondent
+« L'aide à distance n'est pas activée sur ce lapin… », même au milieu d'une question
+(l'interrupteur est vérifié au moment de l'action).
 
 Chaque action est **journalisée** : le journal de nabz (`journalctl -u nabz | grep "remote
 help"`, sans nom ni clé), celui du script de root (`journalctl -u nabz-aide-distance` : ce qu'il
 a fait ou refusé, « demande refusée », « trop ancienne ») et la ligne Garenne du lapin, qui
 montre les cinq dernières (« 28 décembre, 10:15 : Mise à jour lancée (Tom) », « Lumières,
-oreilles et sons relancés (Tom) »). Le lapin ne le dit pas à voix haute : une mise à
-jour ou un service relancé couperait sa phrase.
+oreilles et sons relancés (Tom) », « Dernières erreurs envoyées (Tom) »). Le lapin ne le dit
+pas à voix haute : une mise à jour ou un service relancé couperait sa phrase.
 
 Comment ça marche : nabz n'a aucun droit sur le système. Il écrit un seul mot (`upgrade`, ou le
 nom du service) dans `/run/nabz/aide-distance` (en mémoire : jamais sur la carte SD ni dans une
@@ -401,7 +415,16 @@ sauvegarde) ; une unité systemd de root (`nabz-aide-distance.path`) le voit, et
 `/run`, à root : nabz ne peut plus la changer), vérifie que c'est un fichier ordinaire de moins
 de deux minutes, lit ce mot, le compare à sa liste fermée, efface le fichier, puis lance
 `nabweb-upgrade.service` (la mise à jour de la page Système) ou relance le service. Tout autre
-contenu est ignoré ; le script est arrêté s'il dure plus de 30 secondes.
+contenu est ignoré ; le script est arrêté s'il dure plus de 15 secondes.
+
+Pour `/journal`, le script lance lui-même `journalctl`, toujours avec les mêmes arguments (les
+services de nabz, 24 heures, 20 lignes au plus, celles d'un avertissement ou d'une erreur, les
+plus récentes d'abord), et écrit la réponse dans `/run/nabz-aide-distance.journal` (en
+mémoire ; à root, lisible par le groupe nabz seulement, 32 Kio au plus), que nabz relit, met en
+forme et masque (`src/commands/journal.rs`). nabz l'attend 20 secondes au plus, à part : les
+autres messages ne l'attendent pas. nabz ne gagne ainsi aucun droit : ni sudo (impossible sous
+`NoNewPrivileges`), ni le groupe `systemd-journal`, qui lui ouvrirait tout le journal du
+système.
 
 ## Piloter le lapin depuis la maison, sans port ouvert
 

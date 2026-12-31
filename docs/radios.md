@@ -25,10 +25,16 @@ Avant d'ajouter la radio, le lapin essaie son adresse (10 secondes au plus) : il
 qui ne donne pas un son qu'il sait jouer (une page web, une liste de lecture, une image), en disant
 de coller l'adresse du direct, et une adresse qu'il n'arrive pas à joindre (une faute de frappe, une
 radio arrêtée), en disant de la vérifier ou de réessayer plus tard. Il ne lit que le début de la
-réponse, sans écouter la radio. Une radio d'une autre machine de la maison est acceptée ; une
-adresse du lapin lui-même, non. Une petite radio SHOUTcast, dont le serveur répond « ICY 200 OK »,
-est acceptée aussi. Un nom ou une adresse déjà dans la liste est refusé tout de suite, sans essai.
-Après un refus, le nom et l'adresse tapés restent dans le formulaire, pour les corriger.
+réponse, sans écouter la radio. Une radio d'une autre machine de la maison est acceptée quand
+son adresse le dit : une adresse IP de la maison (`http://192.0.2.20:8000/flux`) ou un nom de la
+maison, sans point (`http://nas:8000/flux`) ou finissant par `.local`, `.lan`, `.home`,
+`.home.arpa`, `.internal` ou `.localdomain`. Un nom de l'Internet (`radio.example.org`) mène à
+l'Internet seulement, à l'essai comme chaque fois que le lapin joue la radio : s'il mène à la
+maison, la radio ne répond pas (pour une radio de la maison derrière un nom de l'Internet, tapez
+son adresse IP ou son nom local). Une adresse du lapin lui-même est toujours refusée. Une petite
+radio SHOUTcast, dont le serveur répond « ICY 200 OK », est acceptée aussi. Un nom ou une adresse
+déjà dans la liste est refusé tout de suite, sans essai. Après un refus, le nom et l'adresse tapés
+restent dans le formulaire, pour les corriger.
 
 **Renommer**, à côté d'une radio, met son nom dans le formulaire : changez-le, puis cliquez sur
 **Enregistrer le nom** (ou **Ne pas modifier**). L'adresse ne change pas, et les tags NFC de la
@@ -61,10 +67,9 @@ bénévoles, sous licence MIT).
 Le lapin essaie chaque radio avant de la jouer ou de l'ajouter : l'annuaire est tenu à la main et
 certaines radios se sont arrêtées depuis. Une radio qui ne répond pas, ou pas avec un son que le
 lapin sait jouer, est refusée en le disant : essayez-en une autre. Une radio de l'annuaire n'est
-jamais cherchée sur le réseau de la maison ni sur le lapin lui-même au moment de l'essai ; comme
-pour une radio ajoutée à la main, un nom qui viserait la maison plus tard n'est pas arrêté. Quand
-vos 30 radios sont là,
-la page le dit et n'ajoute plus rien : retirez-en une d'abord.
+jamais cherchée sur le réseau de la maison ni sur le lapin lui-même, ni à l'essai, ni plus tard
+quand le lapin la joue (voir [Quand le lapin joue une radio](#quand-le-lapin-joue-une-radio)).
+Quand vos 30 radios sont là, la page le dit et n'ajoute plus rien : retirez-en une d'abord.
 
 **L'annuaire, sur le lapin.** Le lapin garde une copie de l'annuaire, qu'il cherche sans rien
 demander à Internet. Il la fait la première fois que vous ouvrez la page **Trouver une radio**,
@@ -124,6 +129,29 @@ Si le lapin reste muet après **Écouter**, l'adresse n'est sans doute pas celle
   (voir [Tags NFC](tags-nfc.md)).
 
 Un appui sur la tête du lapin, ou le bouton **Arrêter** de la page Lapin, arrête aussi la radio.
+
+## Quand le lapin joue une radio
+
+Une radio qui vient d'un appareil de chez vous (un NAS, un ordinateur) s'ajoute avec l'adresse de
+cet appareil sur votre réseau, par exemple `http://192.0.2.20:8000/radio.mp3` : vous la trouvez
+dans l'appli de votre box ou de l'appareil.
+
+Chaque fois qu'il joue une radio (nouveau en 1.19), le lapin cherche de nouveau l'adresse IP de
+son nom et la vérifie avant de s'y connecter, avec la même règle qu'à l'essai : un nom de
+l'Internet ne mène qu'à l'Internet (toutes ses adresses, IPv4 et IPv6), et rien ne mène au lapin
+lui-même. Il suit lui-même les redirections, cinq au plus, vérifiées de même. Un site qui ferait
+pointer plus tard le nom de sa radio vers la maison (« rebinding DNS ») n'y mène donc pas le
+lapin : la radio ne joue pas.
+
+La même règle vaut pour tout son que le lapin lit à une adresse : les chapitres des
+[livres audio](livres-audio.md), les sons envoyés par pynab_cli. Une adresse IP de la maison, ou
+un nom de la maison, mène à la maison ; un nom de l'Internet, à l'Internet seulement. Un son
+envoyé par une [application tierce](applications-tierces.md) ne mène jamais à la maison, même
+avec une adresse de la maison : à l'Internet seulement.
+
+Une radio de la maison ajoutée avant la 1.19 sous un nom de l'Internet (un nom à vous, que votre
+box fait pointer vers la maison) ne joue plus : ajoutez-la de nouveau avec son adresse IP ou son
+nom local.
 
 ## Après la mise à jour
 

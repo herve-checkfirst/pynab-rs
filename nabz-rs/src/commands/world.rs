@@ -3,13 +3,16 @@
 //! (PostgreSQL, nabd, the message server and its voice, the clock,
 //! Météo-France, the warren), the same for every channel.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nabvoices::Tone;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
 use tokio_postgres::Client;
 
 use super::health;
@@ -125,6 +128,19 @@ pub trait World {
     /// The remote help does `request` for `asked_by` (checked again, kept
     /// in the row, written for root, `commands::remote`); Err: why not.
     async fn remote_help(&mut self, request: Request, asked_by: &str) -> Result<(), String>;
+    /// Asks root for the last errors of the rabbit, for `asked_by`, as the
+    /// other actions of the remote help ([`World::remote_help`]); their
+    /// text (`commands::journal`) comes later, in a [`Later`], not to hold
+    /// the other messages while root reads the journal. Err: why not.
+    async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String>;
+}
+
+/// An answer written later to the person who asked (`/journal`): who
+/// (`asked_by`, as the channel gives it) and the text.
+#[derive(Debug)]
+pub struct Later {
+    pub asked_by: String,
+    pub text: String,
 }
 
 /// The answer to what the rabbit does not do asleep (`/radio`, `/podcast`,
@@ -138,6 +154,14 @@ const FAMILY_UNREADABLE: &str = "Je n'arrive pas à lire la famille du lapin : r
 /// The remote help could not be asked of root.
 const REMOTE_HELP_FAILED: &str =
     "Je n'arrive pas à transmettre la demande : réessaie plus tard, ou redémarre le lapin.";
+/// The last errors could not be read (root did not answer, or failed).
+const JOURNAL_FAILED: &str =
+    "Je n'arrive pas à lire le journal du lapin : réessaie dans quelques minutes.";
+/// `/journal` asked again too soon ([`JOURNAL_EVERY`]).
+const JOURNAL_TOO_SOON: &str = "Je viens de lire le journal du lapin : réessaie dans une minute.";
+/// Root reads the journal once in this long at most: a person writing
+/// `/journal` in a loop does not keep journalctl running on the Pi Zero.
+const JOURNAL_EVERY: Duration = Duration::from_secs(60);
 /// The actions of the remote help kept for the row.
 const REMOTE_HELP_KEPT: i64 = 20;
 
@@ -177,6 +201,26 @@ pub struct RealRabbit {
     pub common: Common,
     /// « Les lire à voix haute » (the people's service keeps it up to date).
     pub says_texts: bool,
+    /// Where the answers written later go: to the service of the channel
+    /// (`people` on Nostr; none on Telegram, which has no `/journal`).
+    pub later: Option<mpsc::Sender<Later>>,
+    /// The last `/journal` asked of root.
+    journal: Option<JournalAsked>,
+}
+
+/// A `/journal` asked of root: when, and the task that waits for its
+/// answer.
+struct JournalAsked {
+    at: Instant,
+    task: JoinHandle<()>,
+}
+
+impl JournalAsked {
+    /// May another be asked? Not while this one waits for root (one at a
+    /// time), nor within [`JOURNAL_EVERY`].
+    fn over(&self) -> bool {
+        self.task.is_finished() && self.at.elapsed() >= JOURNAL_EVERY
+    }
 }
 
 impl RealRabbit {
@@ -194,6 +238,8 @@ impl RealRabbit {
             choreographies: Library::default(),
             common,
             says_texts: false,
+            later: None,
+            journal: None,
         })
     }
 
@@ -318,7 +364,7 @@ impl World for RealRabbit {
             address: health::local_address(),
             failed_services: health::failed_services(),
             newer_release: health::newer_release(),
-            ..health::read_health(std::path::Path::new("/"))
+            ..health::read_health(Path::new("/"))
         });
         // nabd-rs asked in parallel (2 s at most if it does not answer).
         let (figures, gestalt) = tokio::join!(read, nabclient::gestalt(crate::nabd::ADDRESS));
@@ -540,74 +586,319 @@ impl World for RealRabbit {
     }
 
     async fn remote_help_on(&mut self) -> bool {
-        match self
-            .db
-            .query_one(
-                "SELECT remote_help FROM nabwarrend_config WHERE id = 1",
-                &[],
-            )
-            .await
-        {
-            Ok(row) => row.try_get(0).unwrap_or(false),
-            Err(error) => {
-                tracing::warn!(%error, "reading the remote help");
-                false
-            }
-        }
+        remote_help_on(&self.db).await
     }
 
     async fn remote_help(&mut self, request: Request, asked_by: &str) -> Result<(), String> {
-        if !self.remote_help_on().await {
-            return Err(REMOTE_HELP_OFF.to_owned());
+        remote_help(&self.db, Path::new(remote::REQUEST), request, asked_by).await
+    }
+
+    async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String> {
+        if self.journal.as_ref().is_some_and(|asked| !asked.over()) {
+            return Err(JOURNAL_TOO_SOON.to_owned());
         }
-        // The name of the person, for the row: never her key.
-        let key = asked_by
-            .strip_prefix(nabvoices::ASKED_BY_NOSTR)
-            .unwrap_or_default();
-        let person: String = match self
-            .db
-            .query_opt(
-                "SELECT name FROM nabwarrend_human WHERE public_key = $1 AND admin",
-                &[&key],
-            )
-            .await
-        {
-            Ok(Some(row)) => row.try_get(0).map_err(|_| REMOTE_HELP_FAILED.to_owned())?,
-            // Removed, or no longer allowed to restart the rabbit, meanwhile.
-            Ok(None) => return Err("Demande expirée, recommence la commande.".to_owned()),
-            Err(error) => {
-                tracing::warn!(%error, "remote help: reading the person");
-                return Err(REMOTE_HELP_FAILED.to_owned());
-            }
+        let Some(later) = self.later.clone() else {
+            return Err(JOURNAL_FAILED.to_owned());
         };
-        let path = std::path::Path::new(remote::REQUEST);
-        let written = tokio::task::spawn_blocking(move || remote::write(path, request)).await;
-        if let Err(error) = written
-            .map_err(std::io::Error::other)
-            .and_then(|written| written)
-        {
-            tracing::error!(%error, "remote help: request not written");
+        let asked = SystemTime::now();
+        self.remote_help(Request::Journal, asked_by).await?;
+        let task = tokio::spawn(journal_later(
+            PathBuf::from(remote::JOURNAL),
+            asked,
+            asked_by.to_owned(),
+            self.zone(),
+            later,
+        ));
+        self.journal = Some(JournalAsked {
+            at: Instant::now(),
+            task,
+        });
+        Ok(())
+    }
+}
+
+/// Waits for the answer of root to `/journal` (in `path`, asked at
+/// `asked`), then hands its text, or why there is none, to `later` for
+/// `asked_by`.
+async fn journal_later(
+    path: PathBuf,
+    asked: SystemTime,
+    asked_by: String,
+    zone: TimeZone,
+    later: mpsc::Sender<Later>,
+) {
+    let text = match remote::answer(&path, asked, remote::JOURNAL_PATIENCE).await {
+        Ok(entries) => super::journal::text(&entries, &zone),
+        Err(error) => {
+            tracing::warn!(%error, "remote help: no journal from root");
+            JOURNAL_FAILED.to_owned()
+        }
+    };
+    if later.send(Later { asked_by, text }).await.is_err() {
+        tracing::debug!("remote help: the journal came after the service stopped");
+    }
+}
+
+/// The box « Aide à distance » of the warren row (off if unreadable).
+async fn remote_help_on(db: &Client) -> bool {
+    match db
+        .query_one(
+            "SELECT remote_help FROM nabwarrend_config WHERE id = 1",
+            &[],
+        )
+        .await
+    {
+        Ok(row) => row.try_get(0).unwrap_or(false),
+        Err(error) => {
+            tracing::warn!(%error, "reading the remote help");
+            false
+        }
+    }
+}
+
+/// Asks root for `request` in the file `path`, if the box is ticked and
+/// `asked_by` may still restart the rabbit; kept for the row with the name
+/// of the person (never her key), the last [`REMOTE_HELP_KEPT`] only.
+async fn remote_help(
+    db: &Client,
+    path: &Path,
+    request: Request,
+    asked_by: &str,
+) -> Result<(), String> {
+    if !remote_help_on(db).await {
+        return Err(REMOTE_HELP_OFF.to_owned());
+    }
+    // The name of the person, for the row: never her key.
+    let key = asked_by
+        .strip_prefix(nabvoices::ASKED_BY_NOSTR)
+        .unwrap_or_default();
+    let person: String = match db
+        .query_opt(
+            "SELECT name FROM nabwarrend_human WHERE public_key = $1 AND admin",
+            &[&key],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.try_get(0).map_err(|_| REMOTE_HELP_FAILED.to_owned())?,
+        // Removed, or no longer allowed to restart the rabbit, meanwhile.
+        Ok(None) => return Err("Demande expirée, recommence la commande.".to_owned()),
+        Err(error) => {
+            tracing::warn!(%error, "remote help: reading the person");
             return Err(REMOTE_HELP_FAILED.to_owned());
         }
-        tracing::info!(action = request.word(), "remote help asked");
-        let kept = async {
-            self.db
-                .execute(
-                    "INSERT INTO nabwarrend_help (person, action) VALUES ($1, $2)",
-                    &[&person, &request.word()],
-                )
-                .await?;
-            self.db
-                .execute(
-                    "DELETE FROM nabwarrend_help WHERE id NOT IN \
-                     (SELECT id FROM nabwarrend_help ORDER BY id DESC LIMIT $1)",
-                    &[&REMOTE_HELP_KEPT],
-                )
-                .await
+    };
+    let path = path.to_owned();
+    let written = tokio::task::spawn_blocking(move || remote::write(&path, request)).await;
+    if let Err(error) = written
+        .map_err(std::io::Error::other)
+        .and_then(|written| written)
+    {
+        tracing::error!(%error, "remote help: request not written");
+        return Err(REMOTE_HELP_FAILED.to_owned());
+    }
+    tracing::info!(action = request.word(), "remote help asked");
+    let kept = async {
+        db.execute(
+            "INSERT INTO nabwarrend_help (person, action) VALUES ($1, $2)",
+            &[&person, &request.word()],
+        )
+        .await?;
+        db.execute(
+            "DELETE FROM nabwarrend_help WHERE id NOT IN \
+             (SELECT id FROM nabwarrend_help ORDER BY id DESC LIMIT $1)",
+            &[&REMOTE_HELP_KEPT],
+        )
+        .await
+    };
+    if let Err(error) = kept.await {
+        tracing::warn!(%error, "remote help: not kept for the row");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The key of the person, in `asked_by` as the Nostr channel gives it.
+    fn asked_by(key: &str) -> String {
+        format!("{}{key}", nabvoices::ASKED_BY_NOSTR)
+    }
+
+    /// `/journal` hands the waiting to a task of its own: the service goes
+    /// on with the other messages while root reads the journal, and the
+    /// answer comes later, for the person who asked.
+    #[tokio::test]
+    async fn journal_does_not_hold_the_other_messages() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("journal");
+        let (later, mut answers) = mpsc::channel(1);
+        let asked = SystemTime::now();
+        let task = tokio::spawn(journal_later(
+            path.clone(),
+            asked,
+            asked_by("a"),
+            TimeZone::UTC,
+            later,
+        ));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        // Root has not answered yet: nothing, and nothing held.
+        assert!(answers.try_recv().is_err());
+        assert!(!task.is_finished());
+        std::fs::write(&path, "ok\n")?;
+        let answer = tokio::time::timeout(Duration::from_secs(5), answers.recv()).await?;
+        let answer = answer.ok_or_else(|| anyhow::anyhow!("no answer"))?;
+        assert_eq!(answer.asked_by, asked_by("a"));
+        assert_eq!(answer.text, crate::commands::journal::NOTHING);
+        Ok(())
+    }
+
+    /// One `/journal` at a time, and one a minute at most.
+    #[tokio::test]
+    async fn journal_once_a_minute() -> anyhow::Result<()> {
+        let waiting = tokio::spawn(std::future::pending::<()>());
+        let long_ago = Instant::now()
+            .checked_sub(JOURNAL_EVERY)
+            .ok_or_else(|| anyhow::anyhow!("too early a clock"))?;
+        let asked = JournalAsked {
+            at: long_ago,
+            task: waiting,
         };
-        if let Err(error) = kept.await {
-            tracing::warn!(%error, "remote help: not kept for the row");
+        // Still waiting for root, a minute later.
+        assert!(!asked.over());
+        asked.task.abort();
+        let finished = JournalAsked {
+            at: Instant::now(),
+            task: tokio::spawn(async {}),
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Answered, but within the minute.
+        assert!(finished.task.is_finished() && !finished.over());
+        let over = JournalAsked {
+            at: long_ago,
+            task: finished.task,
+        };
+        assert!(over.over());
+        Ok(())
+    }
+
+    /// The actions kept for the row, the most recent first.
+    async fn kept(db: &Client) -> anyhow::Result<Vec<(String, String)>> {
+        let rows = db
+            .query(
+                "SELECT person, action FROM nabwarrend_help ORDER BY id DESC",
+                &[],
+            )
+            .await?;
+        rows.iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect()
+    }
+
+    /// The box not ticked: no action is asked of root, nothing kept; ticked, a person no longer allowed to restart
+    /// the rabbit is refused the same way.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_off_refuses_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_eteinte").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        let lea = "a".repeat(64);
+        db.execute(
+            "INSERT INTO nabwarrend_human (name, public_key, admin) VALUES ('Léa', $1, true), \
+             ('Tom', repeat('b', 64), false)",
+            &[&lea],
+        )
+        .await?;
+        assert!(!remote_help_on(&db).await);
+        for request in [Request::Upgrade, Request::Restart(remote::Unit::Nabz)] {
+            assert_eq!(
+                remote_help(&db, &path, request, &asked_by(&lea)).await,
+                Err(REMOTE_HELP_OFF.to_owned()),
+                "{request:?}"
+            );
         }
+        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
+            .await?;
+        assert!(remote_help_on(&db).await);
+        let tom = "b".repeat(64);
+        for asked_by in [asked_by(&tom), asked_by("inconnue"), String::new()] {
+            let refused = remote_help(&db, &path, Request::Upgrade, &asked_by).await;
+            assert!(
+                refused.as_ref().is_err_and(|text| text.contains("expirée")),
+                "{asked_by} {refused:?}"
+            );
+        }
+        assert!(!path.exists());
+        assert!(kept(&db).await?.is_empty());
+        Ok(())
+    }
+
+    /// An action done: the word written for root, kept for the row with
+    /// the name of the person, never her key.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_kept_by_name_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_nom").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        let lea = "c".repeat(64);
+        db.execute(
+            "INSERT INTO nabwarrend_human (name, public_key, admin) VALUES ('Léa', $1, true)",
+            &[&lea],
+        )
+        .await?;
+        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
+            .await?;
+        remote_help(
+            &db,
+            &path,
+            Request::Restart(remote::Unit::NabdRs),
+            &asked_by(&lea),
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
+        assert_eq!(std::fs::read_to_string(&path)?, "nabd-rs\n");
+        assert_eq!(kept(&db).await?, [("Léa".to_owned(), "nabd-rs".to_owned())]);
+        let row: String = db
+            .query_one("SELECT h::text FROM nabwarrend_help h", &[])
+            .await?
+            .try_get(0)?;
+        assert!(!row.contains(&lea), "{row}");
+        Ok(())
+    }
+
+    /// The row keeps the last REMOTE_HELP_KEPT actions only.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn remote_help_keeps_the_last_20_postgres() -> anyhow::Result<()> {
+        let db = crate::testdb::scratch_database("nabz_aide_vingt").await?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("aide-distance");
+        let lea = "d".repeat(64);
+        db.execute(
+            "INSERT INTO nabwarrend_human (name, public_key, admin) VALUES ('Léa', $1, true)",
+            &[&lea],
+        )
+        .await?;
+        db.execute("UPDATE nabwarrend_config SET remote_help = true", &[])
+            .await?;
+        let units = remote::Unit::ALL;
+        for index in 0..25 {
+            let request = Request::Restart(units[index % units.len()]);
+            remote_help(&db, &path, request, &asked_by(&lea))
+                .await
+                .map_err(anyhow::Error::msg)?;
+        }
+        remote_help(&db, &path, Request::Upgrade, &asked_by(&lea))
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let kept = kept(&db).await?;
+        assert_eq!(kept.len(), usize::try_from(REMOTE_HELP_KEPT)?);
+        // The most recent first: the upgrade, then the restarts 24 down to 6.
+        assert_eq!(kept[0].1, "upgrade");
+        assert_eq!(kept[1].1, units[24 % units.len()].name());
+        assert_eq!(kept[19].1, units[6 % units.len()].name());
         Ok(())
     }
 }

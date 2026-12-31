@@ -45,6 +45,8 @@ In the web interface, **Connections** page, **Automations** row:
 | Link the rabbit to an automation | The switch of the row, visible without opening it: without it, the rabbit sends nothing and refuses every command. Saving a new address, or turning on **Let the automation drive the rabbit**, turns it on too. |
 | Address where the rabbit sends its events (webhook) | The address the automation gives (in n8n: the **Webhook** node, method POST, its "Production URL"). Empty: the rabbit sends nothing. |
 | Secret (proves that the sends come from the rabbit) | Made by the rabbit when you save an address, **shown once**: copy it into the automation. **New secret** replaces it at once. |
+| Last send | When the rabbit last sent an event, and what became of it: received by the automation, refused (it answered with an error), address unreachable, or no answer in time; a failed send is shown as a warning. Shown once there is an address. |
+| Send a test | Saves the row, then sends a `test` event at once and says what became of it: received, or why not (the address unreachable, the error returned, with its code, no answer within 5 seconds). Refused while the row is off or without an address. |
 | Let the automation drive the rabbit | Off at first: the address of the rabbit then refuses every command. |
 | Address to call | The address of the rabbit for the commands, for example `http://nabaztag.local/api/command`. |
 | Token | Made by the rabbit when you turn on **Let the automation drive the rabbit**, **shown once**: copy it into the automation. **New token** replaces it at once: the old one no longer works. |
@@ -73,6 +75,7 @@ The body is written as it is: the keys in alphabetical order, without spaces.
 | `welcome_home` | — | Somebody comes home after the absence set in the [Welcome home](accueil.md) row, quiet hours included (the automation chooses what to do then). Neither the phone nor the person is told. |
 | `room_alert` | `too_dry`, `too_humid` | The room says an alert (if the alerts are on, see [Web interface](interface-web.md#the-room)). |
 | `asleep`, `awake` | — | The rabbit falls asleep, or wakes up. |
+| `test` | — | The button **Send a test** of the row. |
 
 `id` is drawn at random for each event (16 hexadecimal digits), `rabbit` is the name of the
 rabbit on the network, `time` the time of the sending (seconds since 1970, UTC).

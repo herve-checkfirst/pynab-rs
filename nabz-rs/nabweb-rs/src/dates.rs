@@ -170,6 +170,20 @@ pub fn timesince(lang: Lang, seconds: i64) -> String {
     parts.join(", ")
 }
 
+/// How long ago, from `timesince`: "just now" under a minute (never
+/// "0 minutes ago").
+pub fn ago(lang: Lang, seconds: i64) -> String {
+    if seconds < 60 {
+        return lang.t("just now").to_owned();
+    }
+    // The msgid of the System page of pynab (nabweb's catalog, « il y a
+    // %(last_check_since)s »), taken again for every "ago" of the cards.
+    crate::i18n::interpolate(
+        lang.t("%(last_check_since)s ago"),
+        &[("last_check_since", timesince(lang, seconds).as_str())],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +220,11 @@ mod tests {
             "2\u{a0}hours, 5\u{a0}minutes"
         );
         assert_eq!(timesince(Lang::French, 86400 + 60), "1\u{a0}jour");
+        // Never « 0 minutes ago »; a clock gone back: just now.
+        assert_eq!(ago(Lang::English, 59), "just now");
+        assert_eq!(ago(Lang::French, -5), "à l'instant");
+        assert_eq!(ago(Lang::English, 180), "3\u{a0}minutes ago");
+        assert_eq!(ago(Lang::French, 2 * 3600), "il y a 2\u{a0}heures");
     }
 
     #[test]

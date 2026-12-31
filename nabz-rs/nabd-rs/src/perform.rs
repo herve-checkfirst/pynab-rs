@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use nabclient::colours::{OFF, led_colour};
 
 use crate::choreography::{Choreographer, STREAMING_URN};
+use crate::hw::fetch::Reach;
 use crate::hw::sound::{Options, Position};
 use crate::hw::{Hardware, ears, leds};
 
@@ -42,8 +43,9 @@ const MAX_START: f64 = 1e7;
 
 /// How to play the sounds of an item: from `"start"` seconds (a number;
 /// anything else, or less than 0, is 0), kept in the cache if `"cache"` is
-/// true, `"preload"` (an address) downloaded after them.
-fn options(item: &Value) -> Options {
+/// true, `"preload"` (an address) downloaded after them; their addresses
+/// reach what `reach` allows.
+fn options(item: &Value, reach: Reach) -> Options {
     let start = item
         .get("start")
         .and_then(Value::as_f64)
@@ -57,6 +59,7 @@ fn options(item: &Value) -> Options {
             .map(str::trim)
             .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
             .map(str::to_owned),
+        reach,
     }
 }
 
@@ -95,6 +98,12 @@ async fn play_items(
     cancel: &CancellationToken,
     performed: &mut Performed,
 ) {
+    // A third-party service never reaches the house (hw::fetch).
+    let reach = if sounds.is_some() {
+        Reach::Internet
+    } else {
+        Reach::House
+    };
     for item in items {
         if cancel.is_cancelled() {
             break;
@@ -118,7 +127,7 @@ async fn play_items(
             performed.played &= locations.len() == resources.len();
             let listened = hw
                 .sound
-                .play(&locations, &options(item), Some(cancel))
+                .play(&locations, &options(item, reach), Some(cancel))
                 .await;
             performed.played &= listened.played;
             let sound = ranks

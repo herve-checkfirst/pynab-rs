@@ -25,8 +25,8 @@ The rabbit checks the feeds every hour, and whenever a row of the interface is s
 first time, one minute after the rabbit starts. For each podcast, it downloads the latest
 episode, which replaces the previous one: the rabbit keeps a single episode per podcast.
 
-- Episodes in mp3, AAC (`.m4a` files, for example those from Radio France or Apple), Ogg Vorbis
-  or FLAC are downloaded. Opus is not supported.
+- Episodes in mp3, AAC (`.m4a` files, for example those from Radio France or Apple), Ogg Vorbis,
+  Opus (since 1.19) or FLAC are downloaded.
 - An episode is 200 MB at most. The rabbit keeps 500 MB free on its SD card once the old
   episode is replaced, and never less than 100 MB while both are on it.
 - Only the start of a feed is read (2 MB): very long feeds work too. Feeds in ISO-8859-1 are
@@ -53,7 +53,6 @@ problem met at the last check:
 - "The latest episode is too large, or the SD card too full."
 - "The latest episode is not an audio file (a web page?)." (for example the page of a captive
   portal)
-- "The latest episode is in Opus, which the rabbit cannot play."
 - "The episode could not be saved on the SD card."
 
 ## A new episode on the LEDs

@@ -7,7 +7,7 @@
   <summary>
     <span class="chevron" aria-hidden="true"></span>
     <span><span class="name" role="heading" aria-level="3">{{ lang.t("Bluetooth speaker") }}</span><span class="summary-text">{{ lang.t("A phone plays its music through the rabbit") }}</span></span>
-    {% match power %}{% when Power::On %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% when Power::Off %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% when Power::TurningOn %}<span class="tag">{{ lang.pt("speaker", "turning on…") }}</span>{% when Power::Broken %}<span class="tag bad">{{ lang.pt("speaker", "broken") }}</span>{% when Power::Missing %}<span class="tag">{{ lang.pt("speaker", "missing") }}</span>{% when Power::Unknown %}<span class="tag">{{ lang.pt("speaker", "unknown") }}</span>{% endmatch %}
+    <span class="tags">{% match power %}{% when Power::On %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% when Power::Off %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% when Power::TurningOn %}<span class="tag">{{ lang.pt("speaker", "turning on…") }}</span>{% when Power::Broken %}<span class="tag bad">{{ lang.pt("speaker", "broken") }}</span>{% when Power::Missing %}<span class="tag">{{ lang.pt("speaker", "missing") }}</span>{% when Power::Unknown %}<span class="tag">{{ lang.pt("speaker", "unknown") }}</span>{% endmatch %}</span>
   </summary>
   <form class="service-body" action="/nabspeaker/settings">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

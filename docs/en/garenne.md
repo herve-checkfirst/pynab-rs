@@ -228,9 +228,10 @@ sent. Before adding a radio, the rabbit that receives it tries it by the Interne
 of the [directory](radios.md): a radio that leads to the house, even by its name, does not answer.
 A podcast received is read the same way, by the Internet only, at each check of its feed:
 neither its address, nor its name, nor a redirection lead the rabbit to the house. The whole
-address goes to the other rabbit: an address that holds a token (`?token=…`) gives it along. For
-a radio, a public host name that would later lead to the house ("DNS rebinding") is not stopped,
-as for a radio added by hand. The details are in the
+address goes to the other rabbit: an address that holds a token (`?token=…`) gives it along. A
+public host name that would later lead to the house ("DNS rebinding") does not lead there
+either: the rabbit checks the address again each time it plays the radio (1.19, see
+[Radios](radios.md#when-the-rabbit-plays-a-radio)). The details are in the
 [Warren protocol](protocole-garenne.md#the-events).
 
 ## The people allowed to write to the rabbit
@@ -281,7 +282,7 @@ What the rabbit does with a message:
 | `/fairedanser` | A choreography of this rabbit, danced by a rabbit of the family (1.15): the rabbit asks which one, then to which rabbit. |
 | `/partager` | A radio, a podcast, an audio book or a choreography of this rabbit, sent to a rabbit of the family to put on a tag (1.16): the rabbit asks what, which one, then to which rabbit; `/partager fip` chooses it at once. See [Sharing a tag](#sharing-a-tag-116). |
 | `/etat`, `/redemarrer`, `/eteindre` | Only for a person whose box **Can restart and shut down the rabbit** is ticked: the state of the rabbit (version of nabz and date of its installation, memory, temperature, services…), restart it, shut it down. |
-| `/mettreajour`, `/relancer` | The [remote help](#the-remote-help) (1.15): only if the switch **Allow the remote help** of the rabbit is on, and for a person who can restart the rabbit. |
+| `/mettreajour`, `/relancer`, `/journal` | The [remote help](#the-remote-help) (1.15, `/journal` in 1.19): only if the switch **Allow the remote help** of the rabbit is on, and for a person who can restart the rabbit. |
 | Another command (`/xyz`) | "Je ne connais pas cette commande" (I do not know this command), with a reminder of `/aide`. It is not read aloud. |
 | Any other text | A pink wink; then the text is read aloud if **Read them aloud** is ticked (cut at 280 characters). To the first text of each person since the rabbit started, it answers "Je le dis à voix haute. /aide pour mes commandes." (I say it aloud. /aide for my commands.), or "Clin d'œil ! /aide pour mes commandes." (Wink! …) if it does not read it; then no answer, unless the text cannot be read (see below). |
 
@@ -374,17 +375,30 @@ can, by private message:
   Warren…), nabd-rs (lights, ears, sounds), nabweb (the web interface), nabz-bt (Bluetooth).
   The rabbit also asks to answer **OUI** within two minutes ("Vraiment relancer nabd-rs
   (lumières, oreilles, sons) ?", really restart…?). Restarting nabz also cuts the conversation
-  for a minute.
+  for a minute;
+- `/journal` (1.19): receive the last errors of the rabbit, to understand a failure from afar
+  when nobody on the spot has a terminal (a rabbit that no longer says its messages, for
+  example). Without OUI (it changes nothing): the rabbit answers "Je lis le journal du
+  lapin…" (I am reading the journal of the rabbit), then, a few seconds later, sends the
+  warnings and errors of the last 24 hours of its services (nabz, nabd-rs, nabweb, nabz-wifi,
+  nabz-bt, the upgrade…), the twenty most recent, or "Rien à signaler" (nothing to report).
+  Each takes two lines, made for a phone: the time and the service ("30/12 15:05, nabz,
+  avertissement :", a warning), then the message. What could name the house is masked: the IP
+  and MAC addresses ("[IP]", "[MAC]"), the e-mails ("[e-mail]"), the names of the machines of
+  the house ("[machine]"), the credentials written in a web address ("[identifiants]"), what
+  looks like a token ("[jeton]") and the values of the settings ("[valeur]", "[réseau]" for the
+  name of the Wi-Fi). One request at a time, one a minute at most.
 
-**Nothing else**: no system command, no file, no setting. Switch off, these commands answer
-"L'aide à distance n'est pas activée sur ce lapin…" (the remote help is not on for this rabbit),
-even in the middle of a question (the switch is checked at the time of the action).
+**Nothing else**: no system command, no file, no setting (`/journal` takes no setting: it
+always sends the same thing). Switch off, these commands answer "L'aide à distance n'est pas
+activée sur ce lapin…" (the remote help is not on for this rabbit), even in the middle of a
+question (the switch is checked at the time of the action).
 
 Each action is **logged**: the journal of nabz (`journalctl -u nabz | grep "remote help"`,
 without a name or a key), the one of the script of root (`journalctl -u nabz-aide-distance`:
 what it did or refused, "demande refusée", "trop ancienne") and the Warren row of the rabbit,
 which shows the last five ("December 28, 10:15: Upgrade started (Tom)", "Lights, ears and sounds
-restarted (Tom)"). The rabbit does not say it aloud: an upgrade or a
+restarted (Tom)", "Last errors sent (Tom)"). The rabbit does not say it aloud: an upgrade or a
 service restarted would cut its sentence.
 
 How it works: nabz has no right on the system. It writes a single word (`upgrade`, or the name
@@ -394,7 +408,15 @@ a systemd unit of root (`nabz-aide-distance.path`) sees it, and the script
 `/run`, root's: nabz can no longer change it), checks that it is a plain file less than two
 minutes old, reads that word, compares it with its closed list, deletes the file, then starts
 `nabweb-upgrade.service` (the upgrade of the System page) or restarts the service. Any other
-content is ignored; the script is stopped if it lasts more than 30 seconds.
+content is ignored; the script is stopped if it lasts more than 15 seconds.
+
+For `/journal`, the script runs `journalctl` itself, always with the same arguments (the
+services of nabz, 24 hours, 20 lines at most, those of a warning or an error, the most recent
+first), and writes the answer in `/run/nabz-aide-distance.journal` (in memory; root's, readable
+by the group nabz only, 32 KiB at most), which nabz reads back, formats and masks
+(`src/commands/journal.rs`). nabz waits for it 20 seconds at most, aside: the other messages
+do not wait for it. So nabz gains no right: neither sudo (impossible under `NoNewPrivileges`)
+nor the group `systemd-journal`, which would open the whole journal of the system to it.
 
 ## Driving the rabbit from the house, without an open port
 

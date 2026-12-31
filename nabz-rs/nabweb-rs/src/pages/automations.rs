@@ -12,28 +12,43 @@
 //!
 //! A new secret or a new token (actions `new_secret`, `new_token`) replaces
 //! the old one at once.
+//!
+//! The last send (new in 1.19): when nabz last sent an event, and what
+//! became of it, as nabz wrote it (migration 0024). The button « Send a
+//! test » (action `test`) saves the card as the others do, then asks nabz
+//! for an event `test` (`test_asked_at` and SIGUSR1) and waits for its
+//! answer (`test_answered_at`, `test_outcome`, `test_status`) to say what
+//! became of it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use nabweb_settings::automations::{SEND_WITHIN, Sent};
 use nabweb_settings::secret::{hex, token_hash};
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html};
 use crate::auth::Session;
 use crate::db;
-use crate::i18n::Lang;
+use crate::i18n::{Lang, interpolate};
+use crate::pages::{Message, ask_nabz};
 
 /// The bound of the column webhook_url (migration 0019): longer than
 /// `nabtags::MAX_URL`, a webhook may carry a long query.
 const MAX_WEBHOOK_URL: usize = 2048;
 /// The path of the HTTP address on the rabbit (nabz-rs/src/automations/api.rs).
 const COMMAND_PATH: &str = "/api/command";
+/// How long the card waits for the test: nabz serves the request within
+/// its validity (at once: SIGUSR1), then sends within [`SEND_WITHIN`];
+/// below the 60 s nginx waits for nabweb-rs.
+const TEST_WAIT: Duration =
+    Duration::from_secs(nabweb_settings::CARD_REQUEST_VALIDITY.as_secs() + SEND_WITHIN.as_secs());
 
 async fn ensure(db: &Client) -> Result<(), AppError> {
     db::singleton(db, "nabautomationsd_config").await?;
@@ -49,6 +64,50 @@ struct Config {
     commands: bool,
     has_token: bool,
     allow_reboot: bool,
+    /// What became of the last send, and how many seconds ago (None:
+    /// never).
+    sent: Option<(Sent, i64)>,
+}
+
+/// The last send, in words: what became of it, and when; a failure is
+/// told as a warning, with what to do.
+fn last_send(lang: Lang, sent: Option<(Sent, i64)>) -> (String, bool) {
+    let Some((sent, ago)) = sent else {
+        return (
+            lang.t("The rabbit has not sent anything yet.").to_owned(),
+            false,
+        );
+    };
+    let msgid = match sent {
+        Sent::Received => "Received by the automation, %(time)s.",
+        Sent::Refused => "The automation answered with an error, %(time)s.",
+        Sent::Unreachable => "The address could not be reached, %(time)s.",
+        Sent::Late => "The automation did not answer in time, %(time)s.",
+    };
+    let said = interpolate(lang.t(msgid), &[("time", &crate::dates::ago(lang, ago))]);
+    if sent == Sent::Received {
+        (said, false)
+    } else {
+        let hint = lang.t("Press “Send a test” to find out more.");
+        (format!("{said} {hint}"), true)
+    }
+}
+
+/// What became of the test, for the person who pressed the button: the
+/// outcome and the HTTP status nabz wrote (None: nabz did not answer in
+/// time).
+fn tested(lang: Lang, sent: Option<(Sent, Option<i32>)>) -> Message {
+    let bad = |msgid: &str| Message::bad(lang.t(msgid));
+    match sent {
+        Some((Sent::Received, _)) => Message::ok(lang.t("The test arrived: the automation received it.")),
+        Some((Sent::Refused, status)) => Message::bad(interpolate(
+            lang.t("The automation answered the test with an error (code %(status)s): check that it is active and that the address is the right one (in n8n: the “Production URL” of the node Webhook, not the “Test URL”)."),
+            &[("status", &status.map_or_else(|| "?".to_owned(), |status| status.to_string()))],
+        )),
+        Some((Sent::Unreachable, _)) => bad("The address could not be reached: check it, and that the automation is running and reachable from the rabbit."),
+        Some((Sent::Late, _)) => bad("The automation did not answer within 5 seconds: check that it is running, then try again."),
+        None => bad("The rabbit did not answer in time. Try again in a moment."),
+    }
 }
 
 /// What has just been made, shown once.
@@ -56,6 +115,17 @@ struct Config {
 struct Made {
     secret: Option<String>,
     token: Option<String>,
+}
+
+/// The answer of the action just done.
+#[derive(Default)]
+struct Done {
+    /// The address refused (the card shows what was typed).
+    error: Option<String>,
+    saved: bool,
+    made: Made,
+    /// What became of the test.
+    tested: Option<Message>,
 }
 
 #[derive(Template)]
@@ -67,6 +137,10 @@ struct Card {
     saved: bool,
     config: Config,
     made: Made,
+    tested: Option<Message>,
+    /// The last send, in words, and whether it failed (a warning).
+    last_send: String,
+    last_send_failed: bool,
     /// The host of the webhook, for the summary of the row.
     webhook_host: String,
     /// The address the automation calls (`http://<the rabbit>/api/command`).
@@ -80,10 +154,14 @@ async fn config(db: &Client) -> Result<Config, AppError> {
     let row = db
         .query_one(
             "SELECT enabled, webhook_url, webhook_secret <> '', commands, token_hash <> '', \
-             allow_reboot FROM nabautomationsd_config WHERE id = 1",
+             allow_reboot, sent_outcome::text, \
+             extract(epoch FROM now() - sent_at)::bigint \
+             FROM nabautomationsd_config WHERE id = 1",
             &[],
         )
         .await?;
+    let outcome: String = row.try_get(6)?;
+    let ago: Option<i64> = row.try_get(7)?;
     Ok(Config {
         enabled: row.try_get(0)?,
         webhook_url: row.try_get(1)?,
@@ -91,6 +169,8 @@ async fn config(db: &Client) -> Result<Config, AppError> {
         commands: row.try_get(3)?,
         has_token: row.try_get(4)?,
         allow_reboot: row.try_get(5)?,
+        // A row written by hand: an outcome without a date is none.
+        sent: Sent::from_word(&outcome).zip(ago),
     })
 }
 
@@ -144,9 +224,7 @@ async fn render(
     app: &App,
     session: &Session,
     headers: &HeaderMap,
-    error: Option<String>,
-    saved: bool,
-    made: Made,
+    done: Done,
     typed: Option<Config>,
 ) -> Result<Response, AppError> {
     let config = match typed {
@@ -164,15 +242,20 @@ async fn render(
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_default();
     let clear_text_warning = url.as_ref().is_some_and(|url| {
-        url.scheme() == "http" && !super::mqtt::local_host(url.host_str().unwrap_or_default())
+        url.scheme() == "http"
+            && !nabweb_settings::address::is_house_host(url.host_str().unwrap_or_default())
     });
+    let (last_send, last_send_failed) = last_send(card.lang, config.sent);
     html(
         &Card {
             lang: card.lang,
             csrf_token: card.csrf_token,
-            error,
-            saved,
-            made,
+            error: done.error,
+            saved: done.saved,
+            made: done.made,
+            tested: done.tested,
+            last_send,
+            last_send_failed,
             webhook_host,
             command_url: format!("http://{}{COMMAND_PATH}", rabbit_host(headers)),
             clear_text_warning,
@@ -187,7 +270,7 @@ pub async fn settings(
     Extension(session): Extension<Session>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    render(&app, &session, &headers, None, false, Made::default(), None).await
+    render(&app, &session, &headers, Done::default(), None).await
 }
 
 pub async fn save(
@@ -208,7 +291,10 @@ pub async fn save(
     let webhook_url = match checked_url(typed_url) {
         Ok(url) => url,
         Err(msgid) => {
-            let error = Some(lang.t(msgid).to_owned());
+            let done = Done {
+                error: Some(lang.t(msgid).to_owned()),
+                ..Done::default()
+            };
             // The card again, as typed: the address to correct, the switches.
             let typed = Config {
                 enabled: checked_box("enabled"),
@@ -217,8 +303,7 @@ pub async fn save(
                 allow_reboot,
                 ..before
             };
-            let made = Made::default();
-            return render(&app, &session, &headers, error, false, made, Some(typed)).await;
+            return render(&app, &session, &headers, done, Some(typed)).await;
         }
     };
     // A new address, or the commands just allowed, switch the row on: they
@@ -253,12 +338,68 @@ pub async fn save(
     )
     .await?;
     app.privileged.reload("nabautomationsd").await;
-    render(&app, &session, &headers, None, true, made, None).await
+    let tested = if action == "test" {
+        // The pooled connection goes back while nabz sends.
+        drop(db);
+        Some(send_test(&app, lang, enabled, !webhook_url.is_empty()).await?)
+    } else {
+        None
+    };
+    let done = Done {
+        saved: tested.is_none(),
+        made,
+        tested,
+        ..Done::default()
+    };
+    render(&app, &session, &headers, done, None).await
+}
+
+/// Has nabz send a test now (the row just saved: `enabled`, `has_address`),
+/// and waits for what became of it.
+async fn send_test(
+    app: &App,
+    lang: Lang,
+    enabled: bool,
+    has_address: bool,
+) -> Result<Message, AppError> {
+    if !has_address {
+        return Ok(Message::bad(lang.t(
+            "Paste the address where the rabbit sends its events first, then send a test.",
+        )));
+    }
+    if !enabled {
+        return Ok(Message::bad(lang.t(
+            "Switch on the row first (the switch beside its name), then send a test.",
+        )));
+    }
+    let answer = ask_nabz(
+        app,
+        "nabautomationsd",
+        "UPDATE nabautomationsd_config SET test_asked_at = now() WHERE id = 1 \
+         RETURNING test_asked_at",
+        "SELECT test_answered_at IS NOT DISTINCT FROM $1, test_outcome::text, test_status \
+         FROM nabautomationsd_config WHERE id = 1",
+        TEST_WAIT,
+    )
+    .await?;
+    let sent = match answer {
+        Some(row) => {
+            let outcome: Option<String> = row.try_get(1)?;
+            let status: Option<i32> = row.try_get(2)?;
+            outcome
+                .as_deref()
+                .and_then(Sent::from_word)
+                .map(|sent| (sent, status))
+        }
+        None => None,
+    };
+    Ok(tested(lang, sent))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pages::Alert;
 
     #[test]
     fn addresses_of_webhooks() {
@@ -300,6 +441,60 @@ mod tests {
             long.as_str(),
         ] {
             assert!(checked_url(refused).is_err(), "{refused}");
+        }
+    }
+
+    /// The last send and the test, in words: never sent, each outcome, in
+    /// both languages; a failure warned, with what to do.
+    #[test]
+    fn sends_in_words() {
+        assert_eq!(
+            last_send(Lang::French, None),
+            ("Le lapin n'a encore rien envoyé.".to_owned(), false)
+        );
+        assert_eq!(
+            last_send(Lang::French, Some((Sent::Received, 10))),
+            ("Reçu par l'automatisation, à l'instant.".to_owned(), false)
+        );
+        assert_eq!(
+            last_send(Lang::English, Some((Sent::Unreachable, 3 * 3600))),
+            (
+                "The address could not be reached, 3\u{a0}hours ago. Press “Send a test” to \
+                 find out more."
+                    .to_owned(),
+                true
+            )
+        );
+        for sent in [Sent::Refused, Sent::Late] {
+            let (french, failed) = last_send(Lang::French, Some((sent, 120)));
+            assert!(failed);
+            assert!(
+                french.ends_with(
+                    ", il y a 2\u{a0}minutes. Appuyez sur « Envoyer un essai » pour en savoir plus."
+                ),
+                "{french}"
+            );
+        }
+        let refused = tested(Lang::French, Some((Sent::Refused, Some(404))));
+        assert_eq!(refused.kind, Alert::Bad);
+        assert!(refused.text.contains("(code 404)"), "{}", refused.text);
+        assert!(
+            tested(Lang::English, Some((Sent::Refused, None)))
+                .text
+                .contains("(code ?)")
+        );
+        assert_eq!(
+            tested(Lang::English, Some((Sent::Received, Some(200)))).kind,
+            Alert::Ok
+        );
+        for sent in [
+            Some((Sent::Unreachable, None)),
+            Some((Sent::Late, None)),
+            None,
+        ] {
+            let message = tested(Lang::French, sent);
+            assert_eq!(message.kind, Alert::Bad);
+            assert_ne!(message.text, tested(Lang::English, sent).text, "{sent:?}");
         }
     }
 
@@ -440,6 +635,102 @@ mod tests {
             "https://n8n.example.org/webhook/x"
         );
         assert!(!kept.try_get::<_, bool>(1)?);
+        Ok(())
+    }
+
+    /// The button « Send a test »: refused without an address or with the
+    /// row off (nothing asked of nabz); else asked, answered by nabz (here,
+    /// a task), said; the last send then shown on the card.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn carte_envoie_un_essai() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let test = TestApp::with_database(|_| {}).await?;
+        let (nabz, connection) =
+            tokio_postgres::connect(&test.app.settings.database, tokio_postgres::NoTls).await?;
+        tokio::spawn(connection);
+        let asked = || async {
+            let row = nabz
+                .query_one(
+                    "SELECT test_asked_at IS NOT NULL FROM nabautomationsd_config",
+                    &[],
+                )
+                .await?;
+            Ok::<_, anyhow::Error>(row.try_get::<_, bool>(0)?)
+        };
+        // Never sent: no address, no line of the last send.
+        let card = body_text(test.get("/nabautomationsd/settings").await?).await?;
+        assert!(!card.contains("data-action=\"test\""), "{card}");
+        // No address: refused, nothing asked.
+        let card = body_text(
+            test.post_form(
+                "/nabautomationsd/settings",
+                &[("enabled", "on"), ("action", "test")],
+            )
+            .await?,
+        )
+        .await?;
+        assert!(card.contains("Collez d&#39;abord l&#39;adresse"), "{card}");
+        assert!(!asked().await?);
+        // An address, the row switched off by the same form: refused.
+        let url = ("webhook_url", "https://n8n.example.org/webhook/x");
+        test.post_form("/nabautomationsd/settings", &[("enabled", "on"), url])
+            .await?;
+        let card = body_text(
+            test.post_form("/nabautomationsd/settings", &[url, ("action", "test")])
+                .await?,
+        )
+        .await?;
+        assert!(card.contains("Allumez d&#39;abord la ligne"), "{card}");
+        assert!(!asked().await?);
+        assert!(
+            card.contains("Le lapin n&#39;a encore rien envoyé."),
+            "{card}"
+        );
+        assert!(card.contains("data-action=\"test\""), "{card}");
+        // On: asked; nabz answers that the automation refused it.
+        let answering = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let answered = nabz
+                    .execute(
+                        "UPDATE nabautomationsd_config SET test_answered_at = test_asked_at, \
+                         sent_at = now(), sent_outcome = 'refused', sent_status = 404, \
+                         test_outcome = 'refused', test_status = 404 \
+                         WHERE test_asked_at IS NOT NULL",
+                        &[],
+                    )
+                    .await?;
+                if answered == 1 {
+                    return anyhow::Ok(());
+                }
+            }
+        });
+        let card = body_text(
+            test.post_form(
+                "/nabautomationsd/settings",
+                &[("enabled", "on"), url, ("action", "test")],
+            )
+            .await?,
+        )
+        .await?;
+        answering.await??;
+        assert!(
+            card.contains("class=\"alert bad\" role=\"alert\" data-card-message"),
+            "{card}"
+        );
+        assert!(card.contains("par une erreur (code 404)"), "{card}");
+        // Not « Saved »: the answer of the test only.
+        assert!(!card.contains("Enregistré : le lapin"), "{card}");
+        let card = body_text(test.get("/nabautomationsd/settings").await?).await?;
+        assert!(
+            card.contains(
+                "<p class=\"alert warn\">L&#39;automatisation a répondu par une erreur, \
+                 à l&#39;instant. Appuyez sur « Envoyer un essai » pour en savoir plus.</p>"
+            ),
+            "{card}"
+        );
+        assert!(!card.contains("data-card-message"), "{card}");
         Ok(())
     }
 }

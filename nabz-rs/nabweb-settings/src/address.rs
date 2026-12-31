@@ -6,6 +6,10 @@
 //! the warren ([`leads_home`], [`is_local_host`]). And those of the rabbit
 //! itself ([`is_the_rabbit`]), which an address given by its owner (a
 //! webhook, a radio, often on the local network) must not lead to either.
+//! And whether an address chosen by the owner may reach the local network
+//! at all ([`is_house_host`]): the radios typed (nabweb-rs) and every sound
+//! read at an address by nabd-rs, at each name resolved and each
+//! redirection.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
@@ -114,6 +118,49 @@ fn literal(host: &str) -> Option<IpAddr> {
 /// ([`is_local_host`]).
 pub fn allowed(address: IpAddr, allow_private: bool) -> bool {
     (is_public(address) || allow_private) && !is_the_rabbit(address)
+}
+
+/// Suffixes that only a local network resolves: `.local` (mDNS), the names
+/// boxes give their devices (`.lan`, `.home`, `.localdomain`), RFC 8375
+/// (`.home.arpa`), ICANN's private use (`.internal`). Public DNS never
+/// answers them, so a site of the Internet cannot borrow them: the names
+/// of the rabbit (nabweb-rs, the check of `Host`) and of the house
+/// ([`is_house_host`]).
+pub const LOCAL_SUFFIXES: [&str; 6] = [
+    "local",
+    "lan",
+    "home",
+    "home.arpa",
+    "internal",
+    "localdomain",
+];
+
+/// Whether the host of a URL (as [`is_rabbit_host`] takes it) says the
+/// local network. It does if it is an address written as such that is not
+/// public. It does if it is a name of the house: a name without a dot
+/// (`nas`), or under a suffix no public DNS serves (`nas.local`,
+/// `radio.home.arpa`: [`LOCAL_SUFFIXES`]). Any other name is a name of the
+/// Internet: anyone can buy it and point it anywhere, again and again, so it
+/// must lead to the Internet only.
+///
+/// The one rule of a sound chosen by the owner (1.19): a radio typed in the
+/// card (nabweb-rs), a sound read at an address by nabd-rs. Its names and
+/// redirections are then judged by [`allowed`], with the local network
+/// allowed only if the first host is of the house. So a name of the
+/// Internet resolved again later cannot lead to the house (DNS rebinding).
+///
+/// Also where the cards of nabweb-rs let plain http go without a word: the
+/// message server, the MQTT broker and the webhook of the automations.
+pub fn is_house_host(host: &str) -> bool {
+    if let Some(address) = literal(host) {
+        return !is_public(address);
+    }
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    !name.contains('.')
+        || LOCAL_SUFFIXES.iter().any(|suffix| {
+            name.strip_suffix(suffix)
+                .is_some_and(|rest| rest.ends_with('.'))
+        })
 }
 
 /// Whether an address of the web, as another rabbit of the warren sends
@@ -270,6 +317,42 @@ mod tests {
             "https://[2a01:cb00::1]/rss",
         ] {
             assert!(!leads_home(address), "{address}");
+        }
+    }
+
+    /// The hosts that say the house (the local network written as such,
+    /// IPv4 hidden in IPv6 too, the names no public DNS serves), and the
+    /// names of the Internet, whatever they point to.
+    #[test]
+    fn hosts_of_the_house() {
+        for host in [
+            "10.0.2.15",
+            "[::ffff:a00:20f]",
+            "[fd12:3456::1]",
+            "192.0.2.10",
+            "nas",
+            "nas.",
+            "NAS.Local",
+            "radio.local.",
+            "radio.home.arpa",
+            "icecast.lan",
+            "radio.home",
+            "radio.internal",
+            "radio.localdomain",
+        ] {
+            assert!(is_house_host(host), "{host}");
+        }
+        for host in [
+            "radio.example.org",
+            "radio.example.org.",
+            "local.example.org",
+            "radio.mylan",
+            "home.arpa.example.org",
+            "100.128.0.1",
+            "[2a01:cb00::1]",
+            "[::ffff:101:101]",
+        ] {
+            assert!(!is_house_host(host), "{host}");
         }
     }
 

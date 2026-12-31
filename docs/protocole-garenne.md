@@ -108,7 +108,8 @@ Le contenu en clair est du JSON, avec `"v": 1` :
   et de nouveau quand la personne accepte. Un nom de machine, ou une redirection, est jugé quand
   le lapin qui l'accepte va le chercher, par Internet seulement : la radio quand elle est essayée,
   le podcast à chaque relève de son flux. Un nom public qui pointerait plus tard vers la maison
-  (« rebinding ») n'est pas écarté pour une radio, que le lecteur rejoue sans garde. Rien d'autre
+  (« rebinding DNS ») est écarté aussi pour une radio : nabd-rs (1.19) vérifie de nouveau chaque
+  adresse et chaque redirection quand il la joue. Rien d'autre
   ne voyage : ni webhook, ni IFTTT, ni extinction. Un partage qui, réécrit par le lapin qui le
   reçoit, dépasserait 5000 octets (la borne d'un signal envoyé) est refusé. Le lapin qui le reçoit
   le garde (huit au plus, le même envoi d'un même membre une fois) pour sa page Tags NFC, avec un

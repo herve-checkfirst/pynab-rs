@@ -71,17 +71,19 @@ dernier cadeau à chaque membre, pour dire d'attendre une minute plutôt que de 
 rien. Le bouton « Partager avec la famille » de la page Tags NFC passe par la base
 (`nabwarrend_config.share_request`) et SIGUSR1, comme « Quitter la famille » ; ce que les autres
 lapins partagent est gardé dans `nabwarrend_offer` pour la page (`src/warren/share.rs`). Depuis
-la 1.15, `people` écrit aussi de lui-même :
-les alertes (`people::alerts`, levées par `services::supervise`, le climat et la recherche
-d'une nouvelle version), envoyées comme des réponses aux personnes qui les reçoivent, une fois
-chacune, gardées une heure au plus quand aucun relais n'est connecté. L'aide à distance
-(`commands/remote.rs`) passe par un fichier d'un mot, lu par une unité systemd de root
-(`nabz-aide-distance.path`) : nabz ne gagne aucun droit. Le socle lui-même n'a pas changé. La
-Garenne n'ouvre plus aucun message privé. La météo d'ailleurs
-(`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le lapin, partagée par Telegram et
-Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même limite de 10 demandes par
-heure à Météo-France. Les textes dits (texte libre d'une personne, météo dite, MQTT) passent tous
-par un seul `messages::Speaker`, une file de quatre (voir
+la 1.15, `people` écrit aussi de lui-même les alertes (`people::alerts`, levées par
+`services::supervise`, le climat et la recherche d'une nouvelle version), envoyées comme des
+réponses aux personnes qui les reçoivent, une fois chacune, gardées une heure au plus quand
+aucun relais n'est connecté. L'aide à distance (`commands/remote.rs`) passe par un fichier d'un
+mot, lu par une unité systemd de root (`nabz-aide-distance.path`) : nabz ne gagne aucun droit.
+Pour `/journal` (1.19), root répond par un fichier que nabz relit dans une tâche à part :
+`commands/journal.rs` le met en forme et masque les adresses, e-mails et jetons, et le texte
+revient à `people` par un canal (`commands::world::Later`), sans retenir les autres messages.
+Le socle lui-même n'a pas changé. La Garenne n'ouvre plus aucun message privé. La météo
+d'ailleurs (`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le lapin, partagée par
+Telegram et Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même limite de 10
+demandes par heure à Météo-France. Les textes dits (texte libre d'une personne, météo dite,
+MQTT) passent tous par un seul `messages::Speaker`, une file de quatre (voir
 [Les messages](messages.md#les-textes-dits-sur-demande)).
 
 Pour un autre service : un nom de client dans `RANKS`, un `Admit` étroit, son propre `Gate`

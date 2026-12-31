@@ -165,7 +165,7 @@ pub struct Helped {
 }
 
 /// What the remote help did (`nabwarrend_help.action`), told to the person.
-/// The words are those of the CHECK of the table (migration 0018); a word
+/// The words are those of the CHECK of the table (migrations 0018, 0025); a word
 /// it did not know, by its name.
 fn helped_text(lang: Lang, action: &str) -> String {
     match action {
@@ -174,6 +174,7 @@ fn helped_text(lang: Lang, action: &str) -> String {
         "nabd-rs" => lang.t("Lights, ears and sounds restarted").to_owned(),
         "nabweb" => lang.t("Web interface restarted").to_owned(),
         "nabz-bt" => lang.t("Bluetooth restarted").to_owned(),
+        "journal" => lang.t("Last errors sent").to_owned(),
         service => interpolate(lang.t("%(service)s restarted"), &[("service", service)]),
     }
 }
@@ -2541,12 +2542,13 @@ mod tests {
         assert_eq!(boxes().await?, [false, false, true, true]);
         db.batch_execute(
             "INSERT INTO nabwarrend_help (person, action) VALUES ('Tom', 'upgrade'), \
-             ('Tom', 'nabd-rs')",
+             ('Tom', 'nabd-rs'), ('Tom', 'journal')",
         )
         .await?;
         let card = body_text(post(&[("action", "cancel")]).await?).await?;
         let upgrade = card.find("Mise à jour lancée (Tom)");
         let restart = card.find("Lumières, oreilles et sons relancés (Tom)");
+        assert!(card.contains("Dernières erreurs envoyées (Tom)"), "{card}");
         assert!(
             restart.is_some() && upgrade.is_some() && restart < upgrade,
             "{card}"

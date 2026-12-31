@@ -33,6 +33,7 @@ use crate::pages::{
     speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren, weather,
 };
 use nabweb_settings::Settings;
+use nabweb_settings::address::LOCAL_SUFFIXES;
 
 /// Pages reachable without logging in: the login page, the shutdown
 /// webhook of the NFC tag, which only answers the rabbit itself, the
@@ -576,6 +577,8 @@ impl Page {
 pub struct Statics {
     pub css: String,
     pub psyche_css: String,
+    pub vt323_css: String,
+    pub aqua_css: String,
     pub js: String,
     /// The images of the rabbit (rabbit.html): its body and its sheet of ear views.
     pub rabbit: String,
@@ -587,6 +590,8 @@ impl Statics {
         Statics {
             css: nabz_static(static_dir, "nabweb/nabz/nabz.css"),
             psyche_css: nabz_static(static_dir, "nabweb/nabz/nabz-psyche.css"),
+            vt323_css: nabz_static(static_dir, "nabweb/nabz/nabz-vt323.css"),
+            aqua_css: nabz_static(static_dir, "nabweb/nabz/nabz-aqua.css"),
             js: nabz_static(static_dir, "nabweb/nabz/nabz.js"),
             rabbit: nabz_static(static_dir, "nabweb/nabz/rabbit.webp"),
             ears: nabz_static(static_dir, "nabweb/nabz/ears.webp"),
@@ -928,18 +933,6 @@ fn system_name() -> String {
         hostname()
     }
 }
-
-/// Suffixes that only a local network resolves: `.local` (mDNS) and the
-/// names boxes give their devices (`.lan`, `.home`…). Public DNS never
-/// answers them, so a site of the Internet cannot borrow them.
-const LOCAL_SUFFIXES: [&str; 6] = [
-    "local",
-    "lan",
-    "home",
-    "home.arpa",
-    "internal",
-    "localdomain",
-];
 
 /// The short name that nabz-wifi publishes beside the own name of the
 /// rabbit, while no other machine has it (nabz-wifi/src/alias.rs, the same

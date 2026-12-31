@@ -1,8 +1,9 @@
 {#- The card of the voice messages (pages/messages.rs): the enrolment on a message server, the
     check interval, a message to write to a rabbit, the messages this rabbit says later (scheduled.html,
     right after the immediate message so that the two are not mixed up; shown without a server too,
-    those waiting stay), the last messages received. The reply to an action (reply.html) is just
-    above the button of its form; the other actions have it at the top. #}
+    those waiting stay), the last messages received (each removed by its button, or all those shown at once). The
+    reply to an action (reply.html) is just above the button of its form; the other actions have it
+    at the top, and the removals above the list. #}
 <details class="service" id="nabmessagesd" data-card="/nabmessagesd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -81,6 +82,8 @@
 
     {% include "nabmessagesd/scheduled.html" %}
 
+    {#- The reply to a removal: above the list (gone once all are removed). #}
+    {% if let Some(reply) = reply %}{% if reply.place == Place::Received %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
     {% if !shown.is_empty() %}
     <h4>{{ lang.t("Last messages") }}</h4>
     {#- The latest ones are shown; the older ones open on a click, so that the card stays short. #}
@@ -95,6 +98,7 @@
       </ul>
     </details>
     {% endif %}
+    <div class="form-actions"><button type="button" class="btn danger" data-action="remove_all" data-id="{{ upto }}" data-confirm="{{ lang.t("Remove all the messages received?") }}" data-confirm-note="{{ lang.t("They disappear from this list for good.") }}">{{ lang.t("Remove all") }}</button></div>
     {% endif %}
 
     {% else %}

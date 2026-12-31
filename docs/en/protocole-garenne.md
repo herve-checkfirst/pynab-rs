@@ -104,10 +104,10 @@ The clear content is JSON, with `"v": 1`:
   `http://2130706433/` is 127.0.0.1) is refused when sent, when received, and again when the
   person accepts it. A host name, or a redirection, is judged when the rabbit that accepts it
   fetches it, by the Internet only: the radio when it is tried, the podcast at each check of its
-  feed. A public name that would later point to the house ("rebinding") is not ruled out for a
-  radio, which the player plays again without a guard. Nothing else travels: no webhook, no
-  IFTTT, no shut-down. An offer that, written again by the rabbit that receives it, would be
-  longer than 5000 bytes (the bound of a signal sent) is refused. The rabbit that receives it
+  feed. A public name that would later point to the house ("DNS rebinding") is ruled out for a
+  radio too: nabd-rs (1.19) checks every address and every redirection again when it plays it.
+  Nothing else travels: no webhook, no IFTTT, no shut-down. An offer that, written again by the
+  rabbit that receives it, would be longer than 5000 bytes (the bound of a signal sent) is refused. The rabbit that receives it
   keeps it (eight at most, the same
   offer of the same member once) for its NFC tags page, with a pink wink, without sound; asleep,
   it keeps it without a wink. The offers of a member who leaves the family go with them. A rabbit

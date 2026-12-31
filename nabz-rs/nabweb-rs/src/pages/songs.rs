@@ -22,13 +22,12 @@ use crate::dates;
 use crate::db;
 use crate::i18n::{Lang, interpolate};
 use crate::pages::messages::voice_enrolled;
+use crate::pages::{Alert, Message, ask_nabz};
 
 /// How long the card waits for the answer of nabz: the sound (about 11 s),
 /// its signature (a few seconds on a Pi Zero W), the recognition (15 s at
 /// most); below the 60 s nginx waits for nabweb-rs.
 const LISTEN_WAIT: Duration = Duration::from_secs(45);
-/// How often the card looks for the answer meanwhile.
-const LISTEN_POLL: Duration = Duration::from_millis(500);
 
 #[derive(Template)]
 #[template(path = "nabsongd/settings.html")]
@@ -40,12 +39,6 @@ struct Settings {
     songs: Vec<Song>,
     /// What the action just done gave (`data-card-message`).
     message: Option<Message>,
-}
-
-struct Message {
-    /// Class of the alert: ok, warn or bad.
-    kind: &'static str,
-    text: String,
 }
 
 struct Song {
@@ -200,105 +193,90 @@ enum Outcome {
 
 /// Has nabz listen once, and waits for its answer.
 async fn listen(app: &App, lang: Lang) -> Result<Message, AppError> {
-    let asked: Timestamp = {
-        let db = app.db.client().await?;
-        db.query_one(
-            "UPDATE nabsongd_config SET asked_at = now() WHERE id = 1 RETURNING asked_at",
-            &[],
-        )
-        .await?
-        .try_get(0)?
+    let answer = ask_nabz(
+        app,
+        "nabsongd",
+        "UPDATE nabsongd_config SET asked_at = now() WHERE id = 1 RETURNING asked_at",
+        "SELECT answered_at IS NOT DISTINCT FROM $1, outcome::text FROM nabsongd_config \
+         WHERE id = 1",
+        LISTEN_WAIT,
+    )
+    .await?;
+    let outcome = match answer {
+        Some(row) => outcome_of(app, row.try_get(1)?).await?,
+        None => Outcome::Silent,
     };
-    app.privileged.reload("nabsongd").await;
-    let outcome = tokio::time::timeout(LISTEN_WAIT, answer_of(app, asked))
-        .await
-        .unwrap_or(Ok(Outcome::Silent))?;
     Ok(message(lang, &outcome))
 }
 
-/// The answer of nabz to the request made at `asked` (polled: nabz writes
-/// it in the table).
-async fn answer_of(app: &App, asked: Timestamp) -> Result<Outcome, AppError> {
-    loop {
-        tokio::time::sleep(LISTEN_POLL).await;
-        let db = app.db.client().await?;
-        let row = db
-            .query_one(
-                "SELECT answered_at IS NOT DISTINCT FROM $1, outcome::text FROM nabsongd_config \
-                 WHERE id = 1",
-                &[&asked],
-            )
-            .await?;
-        if !row.try_get::<_, bool>(0)? {
-            continue;
-        }
-        let outcome: String = row.try_get(1)?;
-        return Ok(match outcome.as_str() {
-            "found" => {
-                // The song nabz has just kept: the latest one.
-                let song = db
-                    .query_opt(
-                        "SELECT title, artist FROM nabsongd_song ORDER BY heard_at DESC, id DESC LIMIT 1",
-                        &[],
-                    )
-                    .await?;
-                match song {
-                    Some(song) => Outcome::Found {
-                        title: song.try_get(0)?,
-                        artist: song.try_get(1)?,
-                    },
-                    // Deleted at once from another page: still found.
-                    None => Outcome::Found {
-                        title: String::new(),
-                        artist: String::new(),
-                    },
-                }
+/// The answer of nabz, as it wrote it in the row (`outcome`).
+async fn outcome_of(app: &App, outcome: String) -> Result<Outcome, AppError> {
+    Ok(match outcome.as_str() {
+        "found" => {
+            // The song nabz has just kept: the latest one.
+            let db = app.db.client().await?;
+            let song = db
+                .query_opt(
+                    "SELECT title, artist FROM nabsongd_song ORDER BY heard_at DESC, id DESC LIMIT 1",
+                    &[],
+                )
+                .await?;
+            match song {
+                Some(song) => Outcome::Found {
+                    title: song.try_get(0)?,
+                    artist: song.try_get(1)?,
+                },
+                // Deleted at once from another page: still found.
+                None => Outcome::Found {
+                    title: String::new(),
+                    artist: String::new(),
+                },
             }
-            "unknown" => Outcome::Unknown,
-            "limited" => Outcome::Limited,
-            "busy" => Outcome::Busy,
-            "microphone" => Outcome::Microphone,
-            _ => Outcome::Failed,
-        });
-    }
+        }
+        "unknown" => Outcome::Unknown,
+        "limited" => Outcome::Limited,
+        "busy" => Outcome::Busy,
+        "microphone" => Outcome::Microphone,
+        _ => Outcome::Failed,
+    })
 }
 
 fn message(lang: Lang, outcome: &Outcome) -> Message {
     let (kind, text) = match outcome {
         Outcome::Found { title, artist } => (
-            "ok",
+            Alert::Ok,
             interpolate(
                 lang.t("It's “%(title)s” by %(artist)s."),
                 &[("title", title), ("artist", artist)],
             ),
         ),
         Outcome::Unknown => (
-            "warn",
+            Alert::Warn,
             lang.t("The rabbit does not know this song. Try again closer to the music, or a little later in the song.")
                 .to_owned(),
         ),
         Outcome::Failed => (
-            "bad",
+            Alert::Bad,
             lang.t("The recognition service did not answer. Check that the rabbit is connected to the Internet, then try again.")
                 .to_owned(),
         ),
         Outcome::Limited => (
-            "bad",
+            Alert::Bad,
             lang.t("The recognition service refuses too many requests for now: try again in a few minutes.")
                 .to_owned(),
         ),
         Outcome::Busy => (
-            "warn",
+            Alert::Warn,
             lang.t("The rabbit is busy: try again once it has finished.")
                 .to_owned(),
         ),
         Outcome::Microphone => (
-            "bad",
+            Alert::Bad,
             lang.t("The rabbit could not listen: its microphone did not record. Restart the rabbit, then try again.")
                 .to_owned(),
         ),
         Outcome::Silent => (
-            "bad",
+            Alert::Bad,
             lang.t("The rabbit did not answer in time. Try again in a moment.")
                 .to_owned(),
         ),

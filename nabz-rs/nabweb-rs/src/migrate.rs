@@ -203,6 +203,27 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "chime",
         sql: include_str!("../migrations/0023_chime.sql"),
     },
+    // The last send of the automations, and the button that sends a test
+    // (new in 1.19).
+    Migration {
+        version: 24,
+        name: "automations_sent",
+        sql: include_str!("../migrations/0024_automations_sent.sql"),
+    },
+    // The remote help sends the last errors of the rabbit: one more
+    // action in nabwarrend_help (new in 1.19).
+    Migration {
+        version: 25,
+        name: "remote_journal",
+        sql: include_str!("../migrations/0025_remote_journal.sql"),
+    },
+    // The messages received removed from the list of the card, their
+    // rows kept for nabz (new in 1.19).
+    Migration {
+        version: 26,
+        name: "messages_removed",
+        sql: include_str!("../migrations/0026_messages_removed.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -960,6 +981,21 @@ pub(crate) mod tests {
         Ok(client)
     }
 
+    /// The names of the migrations from `version` on, in order: those a
+    /// database migrated up to `version - 1` gets.
+    fn names_from(version: i32) -> Vec<&'static str> {
+        MIGRATIONS
+            .iter()
+            .filter(|migration| migration.version >= version)
+            .map(|migration| migration.name)
+            .collect()
+    }
+
+    /// The number of the last migration of this binary.
+    fn last_version() -> i32 {
+        MIGRATIONS.last().map_or(0, |migration| migration.version)
+    }
+
     fn applied(names: &[&'static str]) -> Outcome {
         Outcome::Applied {
             applied: names.to_vec(),
@@ -975,34 +1011,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn base_neuve_puis_idempotence() -> Result<()> {
         let mut db = scratch_database("nabz_migrate_neuve").await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "django",
-                "mqtt",
-                "bookmarks",
-                "podcasts",
-                "presence",
-                "warren",
-                "settings",
-                "people",
-                "voices",
-                "heartbeat",
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(1)));
         let created = tables(&db).await?;
         assert!(created.contains("nabd_config"));
         assert!(created.contains("nabmqttd_config"));
@@ -1019,6 +1028,7 @@ pub(crate) mod tests {
         assert!(created.contains("nabd_gesture_tuning"));
         assert!(created.contains("nabautomationsd_config"));
         assert!(created.contains("nabclockd_chime"));
+        assert!(created.contains("nabmessagesd_removed"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1203,7 +1213,7 @@ pub(crate) mod tests {
              DROP TABLE nabradio_directory; \
              DROP TABLE nabwarrend_offer; DROP TABLE nabwarrend_record; \
              DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
-             DROP TABLE nabclockd_chime",
+             DROP TABLE nabclockd_chime; DROP TABLE nabmessagesd_removed",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -1232,30 +1242,7 @@ pub(crate) mod tests {
             migrate(&mut db).await?,
             Outcome::Adopted {
                 extra: vec![],
-                applied: vec![
-                    "mqtt",
-                    "bookmarks",
-                    "podcasts",
-                    "presence",
-                    "warren",
-                    "settings",
-                    "people",
-                    "voices",
-                    "heartbeat",
-                    "songs",
-                    "radios",
-                    "gestures",
-                    "climate",
-                    "librivox",
-                    "gesture_tuning",
-                    "climate_steady",
-                    "nostr_help",
-                    "automations",
-                    "radio_directory",
-                    "tag_offers",
-                    "kin",
-                    "chime"
-                ]
+                applied: names_from(2)
             }
         );
         let row = db
@@ -1295,6 +1282,7 @@ pub(crate) mod tests {
             "nabradio_directory_config",
             "nabradio_directory",
             "nabclockd_chime",
+            "nabmessagesd_removed",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -1334,27 +1322,7 @@ pub(crate) mod tests {
         let tom = "2".repeat(64);
         let insert_1_6 = "INSERT INTO nabwarrend_human (name, public_key) VALUES ($1, $2)";
         db.execute(insert_1_6, &[&"Léa", &lea]).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "people",
-                "voices",
-                "heartbeat",
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(8)));
         db.execute(insert_1_6, &[&"Tom", &tom]).await?;
         let people = db
             .query(
@@ -1396,26 +1364,7 @@ pub(crate) mod tests {
         let insert_1_7 = "INSERT INTO nabpresenced_phone (name, address, greeting) VALUES ($1, $2, $3) RETURNING id";
         db.execute(insert_1_7, &[&"Léa", &"AA:BB:CC:DD:EE:01", &"taichi"])
             .await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "voices",
-                "heartbeat",
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(9)));
         let tom: i32 = db
             .query_one(
                 insert_1_7,
@@ -1632,25 +1581,7 @@ pub(crate) mod tests {
         let mut db = migrated_up_to("nabz_migrate_battement", 9).await?;
         db.execute("UPDATE nabd_config SET locale = 'en_GB' WHERE id = 1", &[])
             .await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "heartbeat",
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(10)));
         let row = db
             .query_one(
                 "SELECT locale, colour::text FROM nabd_config, nabd_heartbeat",
@@ -1676,24 +1607,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn morceaux_de_la_1_10_0_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_morceaux", 10).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(11)));
         let row = db
             .query_one(
                 "SELECT enabled, outcome::text, asked_at IS NULL FROM nabsongd_config WHERE id = 1",
@@ -1725,22 +1639,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn gestes_de_la_1_11_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_gestes", 12).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(13)));
         let count: i64 = db
             .query_one("SELECT count(*) FROM nabd_gesture", &[])
             .await?
@@ -1771,21 +1670,7 @@ pub(crate) mod tests {
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn piece_de_la_1_11_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_piece", 13).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(14)));
         let row = db
             .query_one(
                 "SELECT temperature_offset, humidity_offset, corrected_at IS NULL, alerts, too_dry, too_humid \
@@ -1826,25 +1711,13 @@ pub(crate) mod tests {
     /// A 1.13 (migrations 1 to 15) gets the tuning of the gestures, one
     /// row with the setting of origin, which nabclient::gestures reads so,
     /// and the steady temperature of the room; a 1.13 put back on the
-    /// database keeps working (the unknown migrations 16 to 23 are only
+    /// database keeps working (the unknown migrations 16 and later are only
     /// told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn reglage_des_gestes_de_la_1_13_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_reglage_gestes", 15).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(16)));
         let row = db
             .query_one(
                 "SELECT tilt, tap, swap_sides FROM nabd_gesture_tuning WHERE id = 1",
@@ -1873,19 +1746,20 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_13 = &MIGRATIONS[..15];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_13, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_13, &applied_now),
-            [16, 17, 18, 19, 20, 21, 22, 23]
+            (16..=last).collect::<Vec<_>>()
         );
         Ok(())
     }
 
     /// A 1.14 (migrations 1 to 17) gets the alerts and the remote help:
     /// nobody alerted, every alert ticked, the remote help off; a 1.14 put
-    /// back on the database keeps working (the unknown migrations 18 to
-    /// 23 are only told) and adds people as before.
+    /// back on the database keeps working (the unknown migrations 18 and
+    /// later are only told) and adds people as before.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn alertes_et_aide_de_la_1_15_postgres() -> Result<()> {
@@ -1895,17 +1769,7 @@ pub(crate) mod tests {
             &[],
         )
         .await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(18)));
         let row = db
             .query_one(
                 "SELECT alert_upgrade, alert_failure, alert_room, alerted_release, remote_help \
@@ -1932,44 +1796,37 @@ pub(crate) mod tests {
             .try_get(0)?;
         assert_eq!(alerted, 0);
         db.execute(
-            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'upgrade')",
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'upgrade'), \
+             ('Léa', 'journal')",
             &[],
         )
         .await?;
         for refused in [
             "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'shell')",
             "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'nabz ')",
+            "INSERT INTO nabwarrend_help (person, action) VALUES ('Léa', 'journal2')",
         ] {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_14, &applied_now),
-            [18, 19, 20, 21, 22, 23]
+            (18..=last).collect::<Vec<_>>()
         );
         Ok(())
     }
 
     /// A 1.14 (migrations 1 to 17) gets the row of the automations, all of
     /// it off; gone back to 1.14.1, the database keeps working (the unknown
-    /// migrations 18 to 21 are only told).
+    /// migrations 18 and later are only told).
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn automatisations_de_la_1_14_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_automatisations", 17).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&[
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(18)));
         let row = db
             .query_one(
                 "SELECT enabled, webhook_url, webhook_secret, commands, token_hash, allow_reboot \
@@ -1991,18 +1848,19 @@ pub(crate) mod tests {
             assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
         }
         let release_1_14 = &MIGRATIONS[..17];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_14, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_14, &applied_now),
-            [18, 19, 20, 21, 22, 23]
+            (18..=last).collect::<Vec<_>>()
         );
         Ok(())
     }
 
     /// A 1.15 (migrations 1 to 19) gets the favourites, none marked, and
     /// the directory of radios, empty, never asked; gone back to 1.15.2,
-    /// the database keeps working (the unknown migrations 20 to 23 are
+    /// the database keeps working (the unknown migrations 20 and later are
     /// only told) and its radios keep the order they were added in.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -2013,10 +1871,7 @@ pub(crate) mod tests {
              ('Jazz', 'https://jazz.example.org/live.mp3'), ('FIP', 'https://fip.example.org/fip.mp3')",
         )
         .await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin", "chime"])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(20)));
         let favorites: i64 = db
             .query_one("SELECT count(*) FROM nabradio_station WHERE favorite", &[])
             .await?
@@ -2063,27 +1918,25 @@ pub(crate) mod tests {
             .collect::<Result<_, _>>()?;
         assert_eq!(names, ["Jazz", "FIP"]);
         let release_1_15 = &MIGRATIONS[..19];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_15, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_15, &applied_now),
-            [20, 21, 22, 23]
+            (20..=last).collect::<Vec<_>>()
         );
         Ok(())
     }
 
     /// A 1.15 (migrations 1 to 19) gets the offers of the warren, none
     /// kept, nothing asked; gone back to 1.15.2, the database keeps working
-    /// (the unknown migrations 20 to 23 are only told) and its rows of the
+    /// (the unknown migrations 20 and later are only told) and its rows of the
     /// warren read as before.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn partage_de_la_1_15_postgres() -> Result<()> {
         let mut db = migrated_up_to("nabz_migrate_partage", 19).await?;
-        assert_eq!(
-            migrate(&mut db).await?,
-            applied(&["radio_directory", "tag_offers", "kin", "chime"])
-        );
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(20)));
         let row = db
             .query_one(
                 "SELECT share_request, share_asked IS NULL, share_state, \
@@ -2127,11 +1980,12 @@ pub(crate) mod tests {
             .try_get(0)?;
         assert!(!elsewhere);
         let release_1_15 = &MIGRATIONS[..19];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_15, &applied_now).is_empty());
         assert_eq!(
             unknown_versions(release_1_15, &applied_now),
-            [20, 21, 22, 23]
+            (20..=last).collect::<Vec<_>>()
         );
         Ok(())
     }
@@ -2140,7 +1994,7 @@ pub(crate) mod tests {
     /// warren: no role, no family name, no wedding, no request, no record,
     /// no lineage, no crush (every date in milliseconds, the payload
     /// bounded in bytes); gone back to 1.16.3, the database keeps working
-    /// (the unknown migrations 22 and 23 are only told), even with a pairing state
+    /// (the unknown migrations 22 and later are only told), even with a pairing state
     /// it does not know.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
@@ -2152,7 +2006,7 @@ pub(crate) mod tests {
             &[],
         )
         .await?;
-        assert_eq!(migrate(&mut db).await?, applied(&["kin", "chime"]));
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(22)));
         let row = db
             .query_one(
                 "SELECT pairing_intent, family_name, family_name_at, \
@@ -2224,9 +2078,75 @@ pub(crate) mod tests {
         )
         .await?;
         let release_1_16 = &MIGRATIONS[..21];
-        let applied_now: BTreeSet<i32> = (1..=23).collect();
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
         assert!(pending(release_1_16, &applied_now).is_empty());
-        assert_eq!(unknown_versions(release_1_16, &applied_now), [22, 23]);
+        assert_eq!(
+            unknown_versions(release_1_16, &applied_now),
+            (22..=last).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// A 1.18 (migrations 1 to 23) gets the last send of the automations:
+    /// never sent, no test asked; gone back to 1.18.0, the database keeps
+    /// working (the unknown migrations 24 and later are only told), its row read and
+    /// saved as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn envois_des_automatisations_de_la_1_18_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_envois", 23).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(24)));
+        let row = db
+            .query_one(
+                "SELECT test_asked_at IS NULL AND test_answered_at IS NULL AND sent_at IS NULL \
+                 AND sent_status IS NULL AND test_outcome IS NULL AND test_status IS NULL, \
+                 sent_outcome::text FROM nabautomationsd_config",
+                &[],
+            )
+            .await?;
+        assert!(row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, String>(1)?, "none");
+        for accepted in [
+            "UPDATE nabautomationsd_config SET sent_at = now(), sent_outcome = 'refused', \
+             sent_status = 404, test_asked_at = now(), test_answered_at = test_asked_at",
+            "UPDATE nabautomationsd_config SET sent_outcome = 'late', sent_status = NULL",
+            "UPDATE nabautomationsd_config SET sent_outcome = 'received', \
+             test_outcome = 'received', test_status = 204",
+        ] {
+            db.execute(accepted, &[]).await?;
+        }
+        for refused in [
+            "UPDATE nabautomationsd_config SET sent_outcome = 'lost'",
+            "UPDATE nabautomationsd_config SET sent_outcome = NULL",
+            "UPDATE nabautomationsd_config SET sent_status = 42",
+            "UPDATE nabautomationsd_config SET sent_outcome = 'sent'",
+            "UPDATE nabautomationsd_config SET test_outcome = 'none'",
+            "UPDATE nabautomationsd_config SET test_status = 42",
+        ] {
+            assert!(db.execute(refused, &[]).await.is_err(), "{refused}");
+        }
+        // What a 1.18 reads and writes of the row (every column named).
+        db.execute(
+            "UPDATE nabautomationsd_config SET enabled = true, webhook_url = '', commands = false, \
+             allow_reboot = false WHERE id = 1",
+            &[],
+        )
+        .await?;
+        db.query_one(
+            "SELECT enabled, webhook_url, webhook_secret, commands, token_hash, allow_reboot \
+             FROM nabautomationsd_config WHERE id = 1",
+            &[],
+        )
+        .await?;
+        let release_1_18 = &MIGRATIONS[..23];
+        let last = last_version();
+        let applied_now: BTreeSet<i32> = (1..=last).collect();
+        assert!(pending(release_1_18, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(release_1_18, &applied_now),
+            (24..=last).collect::<Vec<_>>()
+        );
         Ok(())
     }
 
@@ -2241,28 +2161,7 @@ pub(crate) mod tests {
         let reference = signature(&new).await?;
         let mut pynab = django_database("nabz_quatre_pynab", 0).await?;
         let mut release_1_4 = migrated_up_to("nabz_quatre_1_4", 6).await?;
-        assert_eq!(
-            migrate(&mut release_1_4).await?,
-            applied(&[
-                "settings",
-                "people",
-                "voices",
-                "heartbeat",
-                "songs",
-                "radios",
-                "gestures",
-                "climate",
-                "librivox",
-                "gesture_tuning",
-                "climate_steady",
-                "nostr_help",
-                "automations",
-                "radio_directory",
-                "tag_offers",
-                "kin",
-                "chime"
-            ])
-        );
+        assert_eq!(migrate(&mut release_1_4).await?, applied(&names_from(7)));
         for (name, db) in [("pynab", &mut pynab), ("1.4.0", &mut release_1_4)] {
             migrate(db).await?;
             assert_eq!(signature(db).await?, reference, "{name}");

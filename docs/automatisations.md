@@ -46,6 +46,8 @@ Dans l'interface web, page **Connexions**, ligne **Automatisations** :
 | Relier le lapin à une automatisation | L'interrupteur de la ligne, visible sans l'ouvrir : sans lui, le lapin n'envoie rien et refuse toute commande. Enregistrer une nouvelle adresse, ou allumer **Laisser l'automatisation piloter le lapin**, l'allume aussi. |
 | Adresse où le lapin envoie ses événements (webhook) | L'adresse que donne l'automatisation (dans n8n : le nœud **Webhook**, méthode POST, son « Production URL »). Vide : le lapin n'envoie rien. |
 | Secret (prouve que les envois viennent du lapin) | Fait par le lapin quand vous enregistrez une adresse, **montré une seule fois** : copiez-le dans l'automatisation. **Nouveau secret** le remplace aussitôt. |
+| Dernier envoi | Quand le lapin a envoyé un événement pour la dernière fois, et ce qu'il est devenu : reçu par l'automatisation, refusé (elle a répondu par une erreur), adresse injoignable, ou pas de réponse à temps ; un envoi raté s'affiche en avertissement. Visible dès qu'il y a une adresse. |
+| Envoyer un essai | Enregistre la ligne, puis envoie tout de suite un événement `test` et dit ce qu'il est devenu : reçu, ou pourquoi pas (l'adresse injoignable, l'erreur renvoyée, avec son code, pas de réponse en 5 secondes). Refusé tant que la ligne est éteinte ou sans adresse. |
 | Laisser l'automatisation piloter le lapin | Éteint au départ : l'adresse du lapin refuse alors toute commande. |
 | Adresse à appeler | L'adresse du lapin pour les commandes, par exemple `http://nabaztag.local/api/command`. |
 | Jeton | Fait par le lapin quand vous allumez **Laisser l'automatisation piloter le lapin**, **montré une seule fois** : copiez-le dans l'automatisation. **Nouveau jeton** le remplace aussitôt : l'ancien ne marche plus. |
@@ -74,6 +76,7 @@ Le corps est écrit tel quel : les clés dans l'ordre alphabétique, sans espace
 | `welcome_home` | — | Quelqu'un rentre après l'absence réglée dans la ligne [Accueil](accueil.md), même pendant les heures calmes (l'automatisation choisit quoi en faire). Ni le téléphone ni la personne ne sont dits. |
 | `room_alert` | `too_dry`, `too_humid` | La pièce dit une alerte (si les alertes sont allumées, voir [Interface web](interface-web.md#la-pièce)). |
 | `asleep`, `awake` | — | Le lapin s'endort, ou se réveille. |
+| `test` | — | Le bouton **Envoyer un essai** de la ligne. |
 
 `id` est tiré au hasard pour chaque événement (16 chiffres hexadécimaux), `rabbit` est le nom du
 lapin sur le réseau, `time` l'heure de l'envoi (secondes depuis 1970, UTC).

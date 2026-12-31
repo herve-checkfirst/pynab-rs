@@ -7,6 +7,53 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.19.0
+
+**Messages** : les derniers messages reçus se retirent de la liste, un par un (**Retirer**) ou tous
+ensemble (**Tout retirer**), après confirmation. Un message retiré n'est jamais redit, même si le
+serveur le présente de nouveau ; son son reste dans le lapin jusqu'à deux jours, comme avant.
+
+**Automatisations** : la ligne dit quand le lapin a envoyé un événement pour la dernière fois, et
+s'il est bien arrivé (reçu, refusé par l'automatisation, adresse injoignable, pas de réponse à
+temps) ; un envoi raté s'affiche en avertissement. Le bouton **Envoyer un essai** envoie tout de
+suite un événement `test` et dit ce qu'il est devenu : reçu, ou l'erreur renvoyée, avec son code.
+
+**Aide à distance** : `/journal` envoie par message privé les dernières erreurs du lapin (les
+avertissements et les erreurs de ses services, sur 24 heures, les vingt plus récents, adresses IP
+et MAC, e-mails et jetons masqués), pour comprendre de loin un lapin qui ne fait plus ce qu'on
+attend, quand personne sur place n'a de terminal. Comme `/mettreajour` et `/relancer` : seulement
+si **Permettre l'aide à distance** est allumé, pour les personnes qui peuvent redémarrer le lapin,
+et chaque demande est notée dans la ligne Garenne. Voir [L'aide à
+distance](garenne.md#laide-à-distance). Le lapin répond d'abord qu'il lit son journal, puis envoie
+les erreurs dans un second message ; une demande par minute au plus.
+
+**Interface** : un thème de plus, **VT323**, du nom de sa police à pixels : un écran à
+phosphore ambre des années 80 avec la mise en page d'un Minitel, texte ambre sur fond noir, verre
+bombé et lignes de balayage, titres en double hauteur avec un curseur, boutons en touches de
+clavier, le dessin du lapin en ambre (ses LED gardent leurs couleurs). Il se choisit dans le menu
+**Thème**, comme Psyché (voir [L'interface web](interface-web.md#le-cadre)).
+
+**Interface** : un autre thème, **Aqua**, inspiré de la couleur Pantone de l'année 2027, PANTONE
+14-4812 Aqua Splash, dans une ambiance méditerranéenne : blanc chaulé, turquoise, terracotta,
+sable. Sa version jour et sa version nuit suivent le réglage clair ou sombre de l'appareil ; tous
+ses contrastes atteignent le niveau AA. Il se choisit aussi dans le menu **Thème** (voir [Le thème
+Aqua](interface-web.md#le-thème-aqua)).
+
+**Radios** : le lapin vérifie l'adresse d'une radio chaque fois qu'il la joue, plus seulement
+quand elle est ajoutée. Il cherche lui-même l'adresse IP de son nom, la vérifie, et ne se connecte
+qu'à elle ; il suit lui-même les redirections, vérifiées de même. Un nom de l'Internet qui
+pointerait plus tard vers la maison (« rebinding DNS ») n'y mène plus le lapin. Une radio de la
+maison est acceptée si son adresse le dit (une adresse IP de la maison, un nom `.local`, `.lan`,
+`.home`… ou sans point) ; un nom de l'Internet mène à l'Internet seulement, même tapé à la main :
+une radio de la maison ajoutée sous un nom de l'Internet est à ajouter de nouveau avec son adresse
+IP ou son nom local. La même règle vaut pour les chapitres des livres audio et les sons lus à une
+adresse par un service ; un son demandé par une application tierce ne mène jamais à la maison.
+Voir [Radios](radios.md#quand-le-lapin-joue-une-radio).
+
+**Son** : l'Opus se joue (crate symphonia-opus, en Rust sûr, dans le processus de décodage
+confiné comme les autres formats) : les podcasts en Opus sont téléchargés, au lieu d'être
+refusés.
+
 ## 1.18.0
 
 **Horloge** : l'annonce des heures se choisit, comme sur le Nabaztag d'origine : l'heure

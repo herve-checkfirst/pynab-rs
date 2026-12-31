@@ -17,12 +17,21 @@
 //! one sent once, within [`SEND_WITHIN`], never again: a slow or absent
 //! automation holds nothing up. The logs name the host of the address and
 //! the answer only, never the event (a return home is private).
+//!
+//! What became of the last send, a test included, is written in the row
+//! (`sent_at`, `sent_outcome`, `sent_status`, migration 0024), for the card
+//! to say it. The button « Send a test » of the card writes
+//! `test_asked_at` and reloads the services: an event `test` goes at once,
+//! and its `test_answered_at`, `test_outcome` and `test_status` tell the
+//! card what became of it (not of an event sent meanwhile).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::Timestamp;
+use nabweb_settings::automations::Sent;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -38,7 +47,7 @@ use crate::services::wait_or_reload;
 /// Events waiting to be sent; beyond them, dropped.
 pub const QUEUE: usize = 8;
 /// An event is sent within this, or never.
-pub const SEND_WITHIN: Duration = Duration::from_secs(5);
+pub use nabweb_settings::automations::SEND_WITHIN;
 /// The row unreadable: read again after this.
 const RETRY: Duration = Duration::from_secs(120);
 
@@ -66,6 +75,8 @@ pub enum Event {
     /// The rabbit fell asleep, or woke up.
     Asleep,
     Awake,
+    /// The button « Send a test » of the card.
+    Test,
 }
 
 impl Event {
@@ -118,6 +129,7 @@ impl Event {
             Event::RoomAlert(air) => ("room_alert", Some(*air), None),
             Event::Asleep => ("asleep", None, None),
             Event::Awake => ("awake", None, None),
+            Event::Test => ("test", None, None),
         };
         let mut body = json!({"event": name, "id": id, "rabbit": rabbit, "time": time});
         if let Some(value) = value {
@@ -195,32 +207,57 @@ impl Target {
     }
 }
 
+/// An event waiting to be sent: its body, made at `time` (Unix seconds),
+/// and, for a test, the request of the card it answers.
+#[derive(Debug)]
+struct Pending {
+    time: i64,
+    body: String,
+    test: Option<Timestamp>,
+}
+
 /// The events waiting to be sent.
 #[derive(Debug)]
-pub struct Queue(mpsc::Sender<(i64, String)>);
+pub struct Queue(mpsc::Sender<Pending>);
 
 impl Queue {
-    /// Adds a body made at `time`; false if the queue is full (dropped).
-    pub fn push(&self, time: i64, body: String) -> bool {
-        self.0.try_send((time, body)).is_ok()
+    /// Adds a body made at `time`, `test` the request of the card for a
+    /// test; false if the queue is full (dropped).
+    pub fn push(&self, time: i64, body: String, test: Option<Timestamp>) -> bool {
+        self.0.try_send(Pending { time, body, test }).is_ok()
     }
 }
 
-/// Starts the sender of `target`: the queue to fill, and its task (aborted
-/// when the settings change).
-pub fn start(client: reqwest::Client, target: Target) -> (Queue, tokio::task::JoinHandle<()>) {
-    let (queue, bodies) = mpsc::channel(QUEUE);
-    (Queue(queue), tokio::spawn(deliver(client, target, bodies)))
+/// A send done: what became of it, and the request of the card for a test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delivery {
+    pub outcome: Sent,
+    /// The HTTP status of the answer, if there was one.
+    pub status: Option<u16>,
+    pub test: Option<Timestamp>,
 }
 
-/// Sends each body once, one after the other.
+/// Starts the sender of `target`: the queue to fill, what became of each
+/// send, and its task (aborted when the settings change).
+pub fn start(
+    client: reqwest::Client,
+    target: Target,
+) -> (Queue, mpsc::Receiver<Delivery>, tokio::task::JoinHandle<()>) {
+    let (queue, bodies) = mpsc::channel(QUEUE);
+    let (delivered, deliveries) = mpsc::channel(QUEUE);
+    let task = tokio::spawn(deliver(client, target, bodies, delivered));
+    (Queue(queue), deliveries, task)
+}
+
+/// Sends each body once, one after the other, and tells what became of it.
 async fn deliver(
     client: reqwest::Client,
     target: Target,
-    mut bodies: mpsc::Receiver<(i64, String)>,
+    mut bodies: mpsc::Receiver<Pending>,
+    delivered: mpsc::Sender<Delivery>,
 ) {
     let host = target.url.host_str().unwrap_or_default().to_owned();
-    while let Some((time, body)) = bodies.recv().await {
+    while let Some(Pending { time, body, test }) = bodies.recv().await {
         let signature = sign(&target.secret, time, &body);
         let sent = client
             .post(target.url.clone())
@@ -230,18 +267,84 @@ async fn deliver(
             .body(body)
             .send()
             .await;
-        match sent {
+        let (outcome, status) = match sent {
             Ok(answer) if answer.status().is_success() => {
                 tracing::debug!(host, status = %answer.status(), "automations: event sent");
+                (Sent::Received, Some(answer.status().as_u16()))
             }
             Ok(answer) => {
                 tracing::warn!(host, status = %answer.status(), "automations: event refused");
+                (Sent::Refused, Some(answer.status().as_u16()))
             }
-            Err(error) => tracing::warn!(
-                host,
-                timeout = error.is_timeout(),
-                "automations: webhook unreachable"
-            ),
+            Err(error) => {
+                tracing::warn!(
+                    host,
+                    timeout = error.is_timeout(),
+                    "automations: webhook unreachable"
+                );
+                let outcome = if error.is_timeout() {
+                    Sent::Late
+                } else {
+                    Sent::Unreachable
+                };
+                (outcome, None)
+            }
+        };
+        // Full only if nabz no longer writes them down: the send is done
+        // all the same.
+        let _ = delivered.try_send(Delivery {
+            outcome,
+            status,
+            test,
+        });
+    }
+}
+
+/// Writes down the last send in the row, for the card; a test also as
+/// the answer to its request.
+async fn note(db: &Client, delivery: Delivery) {
+    let status = delivery.status.map(i32::from);
+    let outcome = delivery.outcome.word();
+    let noted = match delivery.test {
+        None => {
+            db.execute(
+                "UPDATE nabautomationsd_config SET sent_at = now(), sent_outcome = $1, \
+                 sent_status = $2 WHERE id = 1",
+                &[&outcome, &status],
+            )
+            .await
+        }
+        Some(asked) => {
+            db.execute(
+                "UPDATE nabautomationsd_config SET sent_at = now(), sent_outcome = $1, \
+                 sent_status = $2, test_answered_at = $3, test_outcome = $1, \
+                 test_status = $2 WHERE id = 1",
+                &[&outcome, &status, &asked],
+            )
+            .await
+        }
+    };
+    if let Err(error) = noted {
+        tracing::warn!(%error, "automations: last send not written down");
+    }
+}
+
+/// The test asked by the card and not sent yet, if recent
+/// ([`crate::services::card_request`]; `served`: the last one put in the
+/// queue, not answered yet). The row unreadable: none, told in the log.
+async fn test_request(db: &Client, served: Option<Timestamp>) -> Option<Timestamp> {
+    match crate::services::card_request(
+        db,
+        "nabautomationsd_config",
+        "test_asked_at",
+        "test_answered_at",
+    )
+    .await
+    {
+        Ok(asked) => asked.filter(|asked| Some(*asked) != served),
+        Err(error) => {
+            tracing::warn!(%error, "automations: test request unreadable");
+            None
         }
     }
 }
@@ -256,6 +359,8 @@ pub async fn run(
 ) -> Result<()> {
     let identity = crate::mqtt::Identity::read();
     let client = crate::http::to_the_owner(SEND_WITHIN)?;
+    // The last test put in a queue: never sent twice.
+    let mut served = None;
     loop {
         let settings = match super::settings(&db).await {
             Ok(settings) => settings,
@@ -272,9 +377,20 @@ pub async fn run(
         let mut events = nabd.events();
         let mut ours = happenings.subscribe();
         let mut before = state.borrow().clone();
-        let (queue, sender) = start(client.clone(), target.clone());
+        let (queue, mut deliveries, sender) = start(client.clone(), target.clone());
+        // A test asked before the target was (re)read.
+        let mut test = test_request(&db, served).await;
         let outcome = async {
             loop {
+                if let Some(asked) = test.take() {
+                    let time = jiff::Timestamp::now().as_second();
+                    let body = Event::Test.body(&event_id(), &identity.host, time);
+                    if queue.push(time, body, Some(asked)) {
+                        served = Some(asked);
+                    } else {
+                        tracing::warn!("automations: {QUEUE} events already wait, test dropped");
+                    }
+                }
                 let event = tokio::select! {
                     event = events.recv() => match event {
                         Ok(event) => {
@@ -295,19 +411,27 @@ pub async fn run(
                         Err(broadcast::error::RecvError::Lagged(_)) => None,
                         Err(broadcast::error::RecvError::Closed) => bail!("no more happenings"),
                     },
+                    Some(delivery) = deliveries.recv() => {
+                        note(&db, delivery).await;
+                        None
+                    }
                     changed = reload.changed() => {
                         changed?;
-                        // Another card saved: the same target keeps the
-                        // sender and the events waiting.
+                        // Another card saved, or the button « Send a test »:
+                        // the same target keeps the sender and the events
+                        // waiting.
                         match super::settings(&db).await {
-                            Ok(new) if Target::of(&new).as_ref() == Some(&target) => None,
+                            Ok(new) if Target::of(&new).as_ref() == Some(&target) => {
+                                test = test_request(&db, served).await;
+                                None
+                            }
                             _ => return Ok(()),
                         }
                     }
                 };
                 if let Some(event) = event {
                     let time = jiff::Timestamp::now().as_second();
-                    if !queue.push(time, event.body(&event_id(), &identity.host, time)) {
+                    if !queue.push(time, event.body(&event_id(), &identity.host, time), None) {
                         tracing::warn!("automations: {QUEUE} events already wait, one dropped");
                     }
                 }
@@ -315,6 +439,13 @@ pub async fn run(
         }
         .await;
         sender.abort();
+        // Ended: what it sent before is written down; a test still waiting
+        // in its queue went with it, asked again of the new target.
+        let _ = sender.await;
+        while let Ok(delivery) = deliveries.try_recv() {
+            note(&db, delivery).await;
+        }
+        served = None;
         outcome?;
     }
 }
@@ -578,7 +709,7 @@ mod tests {
 
     /// An automation that never answers: the events beyond the queue are
     /// dropped at once, nothing waits for it; each request ends within
-    /// SEND_WITHIN.
+    /// SEND_WITHIN, told late.
     #[tokio::test]
     async fn a_slow_webhook_holds_nothing_up() -> anyhow::Result<()> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -599,25 +730,43 @@ mod tests {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_millis(300))
             .build()?;
-        let (queue, sender) = start(client, target);
+        let (queue, mut deliveries, sender) = start(client, target);
         let started = std::time::Instant::now();
-        let pushed = (0..100).filter(|_| queue.push(0, "{}".to_owned())).count();
+        let pushed = (0..100)
+            .filter(|_| queue.push(0, "{}".to_owned(), None))
+            .count();
         assert!(started.elapsed() < Duration::from_millis(100));
         assert_eq!(pushed, QUEUE);
         // Each one given up after its time (a request that hung would keep
         // the others waiting): the queue empties by itself, without any new
         // attempt.
         tokio::time::sleep(Duration::from_millis(300 * (QUEUE as u64 + 3))).await;
-        let pushed = (0..100).filter(|_| queue.push(0, "{}".to_owned())).count();
+        let pushed = (0..100)
+            .filter(|_| queue.push(0, "{}".to_owned(), None))
+            .count();
         assert_eq!(pushed, QUEUE);
         sender.abort();
+        let mut late = 0;
+        while let Ok(delivery) = deliveries.try_recv() {
+            assert_eq!(
+                delivery,
+                Delivery {
+                    outcome: Sent::Late,
+                    status: None,
+                    test: None
+                }
+            );
+            late += 1;
+        }
+        assert!(late >= QUEUE, "{late}");
         Ok(())
     }
 
-    /// The request as an automation receives it: POST, JSON, the two
-    /// headers, a signature it can check.
-    #[tokio::test]
-    async fn requests_are_signed() -> anyhow::Result<()> {
+    /// An automation that answers `answer` to one request: its address,
+    /// and the request it received.
+    async fn automation(
+        answer: &'static [u8],
+    ) -> anyhow::Result<(std::net::SocketAddr, tokio::sync::oneshot::Receiver<String>)> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let (received, request) = tokio::sync::oneshot::channel();
@@ -648,20 +797,38 @@ mod tests {
                     }
                 }
             }
-            let _ = socket
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-                .await;
+            let _ = socket.write_all(answer).await;
             let _ = received.send(String::from_utf8_lossy(&bytes).to_string());
         });
+        Ok((address, request))
+    }
+
+    /// The request as an automation receives it: POST, JSON, the two
+    /// headers, a signature it can check; told sent, with the request of
+    /// the card it answers.
+    #[tokio::test]
+    async fn requests_are_signed() -> anyhow::Result<()> {
+        let (address, request) =
+            automation(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await?;
         let target = Target {
             url: reqwest::Url::parse(&format!("http://{address}/webhook/lapin"))?,
             secret: "le secret".to_owned(),
         };
-        let (queue, sender) = start(reqwest::Client::new(), target);
+        let (queue, mut deliveries, sender) = start(reqwest::Client::new(), target);
         let body = Event::WelcomeHome.body("0123456789abcdef", "nabaztag", 1_800_000_000);
-        assert!(queue.push(1_800_000_000, body.clone()));
+        let asked = Timestamp::from_second(1_800_000_000)?;
+        assert!(queue.push(1_800_000_000, body.clone(), Some(asked)));
         let request = tokio::time::timeout(Duration::from_secs(5), request).await??;
+        let delivery = tokio::time::timeout(Duration::from_secs(5), deliveries.recv()).await?;
         sender.abort();
+        assert_eq!(
+            delivery,
+            Some(Delivery {
+                outcome: Sent::Received,
+                status: Some(200),
+                test: Some(asked)
+            })
+        );
         let (head, sent) = request.split_once("\r\n\r\n").unwrap_or_default();
         assert!(head.starts_with("POST /webhook/lapin HTTP/1.1"), "{head}");
         assert!(head.contains("content-type: application/json"), "{head}");
@@ -679,6 +846,173 @@ mod tests {
             sent,
             1_800_000_060
         ));
+        Ok(())
+    }
+
+    /// An automation that answers with an error, an address where nothing
+    /// listens: each told as it is, for the card.
+    #[tokio::test]
+    async fn refusals_and_absences_told() -> anyhow::Result<()> {
+        let (address, _request) =
+            automation(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await?;
+        // Bound then let go: nothing listens there any more.
+        let nobody = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await?
+            .local_addr()?;
+        for (address, outcome, status) in [
+            (address, Sent::Refused, Some(404)),
+            (nobody, Sent::Unreachable, None),
+        ] {
+            let target = Target {
+                url: reqwest::Url::parse(&format!("http://{address}/webhook"))?,
+                secret: "s".to_owned(),
+            };
+            let (queue, mut deliveries, sender) = start(reqwest::Client::new(), target);
+            assert!(queue.push(0, Event::Test.body("", "n", 0), None));
+            let delivery = tokio::time::timeout(Duration::from_secs(5), deliveries.recv()).await?;
+            sender.abort();
+            assert_eq!(
+                delivery,
+                Some(Delivery {
+                    outcome,
+                    status,
+                    test: None
+                }),
+                "{address}"
+            );
+        }
+        Ok(())
+    }
+
+    /// The test of the card: asked once, put in a queue once, written down
+    /// with the last send; never while the row is off, nor once too old.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn last_send_and_tests_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_envois_automatisations").await?;
+        let row = || async {
+            let row = db
+                .query_one(
+                    "SELECT sent_at IS NOT NULL, sent_outcome::text, sent_status, \
+                     test_answered_at IS NOT DISTINCT FROM test_asked_at \
+                     FROM nabautomationsd_config",
+                    &[],
+                )
+                .await?;
+            Ok::<_, anyhow::Error>((
+                row.try_get::<_, bool>(0)?,
+                row.try_get::<_, String>(1)?,
+                row.try_get::<_, Option<i32>>(2)?,
+                row.try_get::<_, bool>(3)?,
+            ))
+        };
+        // Never sent, nothing asked.
+        assert_eq!(row().await?, (false, "none".to_owned(), None, true));
+        assert_eq!(test_request(&db, None).await, None);
+        // Asked, the row off: not served.
+        db.execute(
+            "UPDATE nabautomationsd_config SET test_asked_at = now()",
+            &[],
+        )
+        .await?;
+        assert_eq!(test_request(&db, None).await, None);
+        db.execute("UPDATE nabautomationsd_config SET enabled = true", &[])
+            .await?;
+        let asked = test_request(&db, None).await;
+        assert!(asked.is_some());
+        // In a queue already: not twice.
+        assert_eq!(test_request(&db, asked).await, None);
+        // Refused by the automation: written down, the test answered.
+        note(
+            &db,
+            Delivery {
+                outcome: Sent::Refused,
+                status: Some(500),
+                test: asked,
+            },
+        )
+        .await;
+        assert_eq!(row().await?, (true, "refused".to_owned(), Some(500), true));
+        assert_eq!(test_request(&db, None).await, None);
+        // An event, later: the last send, the test still answered.
+        for (outcome, status) in [
+            (Sent::Received, Some(204)),
+            (Sent::Unreachable, None),
+            (Sent::Late, None),
+        ] {
+            note(
+                &db,
+                Delivery {
+                    outcome,
+                    status,
+                    test: None,
+                },
+            )
+            .await;
+            assert_eq!(
+                row().await?,
+                (true, outcome.word().to_owned(), status.map(i32::from), true)
+            );
+        }
+        // Too old: the card no longer waits.
+        let older = nabweb_settings::CARD_REQUEST_VALIDITY.as_secs_f64() + 1.0;
+        db.execute(
+            "UPDATE nabautomationsd_config SET test_asked_at = now() - make_interval(secs => $1)",
+            &[&older],
+        )
+        .await?;
+        assert_eq!(test_request(&db, None).await, None);
+        Ok(())
+    }
+
+    /// The answer to a test is its own: an event sent after it (a return
+    /// home) changes the last send, not what the card says of the test.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn essai_pas_confondu_avec_un_evenement() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_essai_automatisations").await?;
+        let asked: Timestamp = db
+            .query_one(
+                "UPDATE nabautomationsd_config SET enabled = true, test_asked_at = now() \
+                 RETURNING test_asked_at",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        let test = || async {
+            let row = db
+                .query_one(
+                    "SELECT test_answered_at IS NOT DISTINCT FROM test_asked_at, \
+                     test_outcome::text, test_status FROM nabautomationsd_config",
+                    &[],
+                )
+                .await?;
+            Ok::<_, anyhow::Error>((
+                row.try_get::<_, bool>(0)?,
+                row.try_get::<_, Option<String>>(1)?,
+                row.try_get::<_, Option<i32>>(2)?,
+            ))
+        };
+        // Not answered yet: nothing to say of it.
+        assert_eq!(test().await?, (false, None, None));
+        let refused = Delivery {
+            outcome: Sent::Refused,
+            status: Some(404),
+            test: Some(asked),
+        };
+        note(&db, refused).await;
+        let event = Delivery {
+            outcome: Sent::Received,
+            status: Some(200),
+            test: None,
+        };
+        note(&db, event).await;
+        assert_eq!(test().await?, (true, Some("refused".to_owned()), Some(404)));
+        let last: String = db
+            .query_one("SELECT sent_outcome::text FROM nabautomationsd_config", &[])
+            .await?
+            .try_get(0)?;
+        assert_eq!(last, "received");
         Ok(())
     }
 }

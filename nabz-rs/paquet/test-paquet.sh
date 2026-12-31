@@ -178,10 +178,11 @@ fabriquer
 archive=forge/nabz-0.2.0-armv6.tar.gz
 verifie "[ -f $archive ] && grep -q \"  nabz-0.2.0-armv6.tar.gz\$\" forge/SHA256SUMS" "archive et SHA256SUMS"
 contenu() { tar -tzf $archive | grep -qx "nabz-0.2.0/$1"; }
-verifie "contenu share/nabweb/static/nabweb/nabz/nabz.css" "statiques dans l archive"
+verifie "contenu share/nabweb/static/nabweb/nabz/nabz.css && contenu share/nabweb/static/nabweb/nabz/nabz-psyche.css && contenu share/nabweb/static/nabweb/nabz/nabz-aqua.css" \
+  "statiques dans l archive, thèmes compris"
 verifie "contenu share/nabweb/static/nabweb/nabz/nabz.js && ! tar -tzf $archive | grep -q -i -E 'jquery|bootstrap|popper|less(\.min)?\.js|nabz-outils'" \
   "plus de jQuery, Bootstrap, Popper, less.js ni nabz-outils.js dans les statiques"
-verifie "contenu share/nabweb/static/nabweb/nabz/polices/OFL-Overpass.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DMSans.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DynaPuff.txt" \
+verifie "contenu share/nabweb/static/nabweb/nabz/polices/OFL-Overpass.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DMSans.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-DynaPuff.txt && contenu share/nabweb/static/nabweb/nabz/polices/OFL-VT323.txt" \
   "licence OFL de chaque police livrée"
 verifie "contenu SHA256SUMS" "sommes du contenu"
 verifie "contenu share/nabz-upgrade/signature-versions.pub" "clé publique dans l archive"
@@ -237,6 +238,23 @@ for chemin in ../etc/passwd donnees/nabweatherd/sounds/../../etc/x.mp3 donnees/n
 done
 deballe=$t/deballe
 mkdir "$deballe" && tar -C "$deballe" -xzf $archive
+# Chaque url(...) de chaque feuille de style de l'archive désigne un fichier de l'archive (une
+# police renommée ou oubliée ne se voit qu'avec le thème qui la prend) ; data:, http(s):, // et
+# les ancres ne sont pas des fichiers. Au moins une adresse lue : un motif cassé ne passe pas.
+urls_css() {
+  find "$1" -name '*.css' -exec grep -Ho 'url([^)]*)' {} + | sed "s/:url(/ /; s/)\$//; s/[\"']//g; s/[?#].*//" > urls-css
+  _vues=0
+  while read -r _css _url; do
+    case $_url in data:* | http:* | https:* | //* | '') continue ;; esac
+    [ -f "$(dirname "$_css")/$_url" ] || { echo "absent : $_url ($_css)"; return 1; }
+    _vues=$((_vues + 1))
+  done < urls-css
+  [ "$_vues" -gt 0 ]
+}
+verifie "urls_css $deballe" "chaque url() des CSS de l archive désigne un fichier de l archive"
+cp -a "$deballe/nabz-0.2.0/share/nabweb" url-absente
+rm url-absente/static/nabweb/nabz/polices/VT323-latin-*.woff2
+refuse "urls_css url-absente >/dev/null" "une police citée par un CSS et absente : refus"
 "$deballe/nabz-0.2.0/installer-paquet.sh" --liste "$deballe/nabz-0.2.0" > liste
 verifie "grep -qx /opt/nabz/bin/nabz-wifi liste && grep -qx /etc/systemd/system/nabz-wifi.service liste && grep -qx /opt/nabz/share/nabz-wifi liste && grep -qx /etc/nabz-wifi.conf liste" \
   "installer-paquet.sh --liste : les chemins de nabz-wifi"
@@ -2891,7 +2909,54 @@ echo nabz > "$demande" && touch -d '-10 minutes' "$demande"
 verifie "aide_distance && ! grep -q restart $aide/appel && [ ! -e $demande ]" \
   "aide à distance : une demande de plus de deux minutes ignorée"
 verifie "aide_distance && [ ! -s $aide/appel ]" "aide à distance : rien à faire sans demande"
-verifie "grep -qx 'TimeoutStartSec=30s' $P/nabz-aide-distance.service && grep -qx 'NoNewPrivileges=yes' $P/nabz-aide-distance.service" \
+
+# Les dernières erreurs (journal, 1.19) : journalctl aux mots figés, la réponse à root lisible
+# par le groupe de nabz, « ok » puis 32 Kio au plus (les plus récentes), ou « échec » ; jamais
+# rien de relancé. Le faux journalctl donne l'ordre des dates, ou l'inverse avec --reverse.
+reponse=$aide/run/nabz-aide-distance.journal
+faux_journalctl=$aide/journalctl
+cat > "$faux_journalctl" <<'FIN'
+#!/bin/sh
+printf '%s\n' "$@" > "${0%/*}/arguments"
+case ${FAUX_JOURNAL:-} in
+  rien) exit 1 ;;
+  panne) echo "Compiled without pattern matching support" >&2; exit 1 ;;
+  long) head -c 100000 /dev/zero | tr '\0' x; echo ;;
+  ordre)
+    for quand in ancienne récente; do
+      printf '{"MESSAGE":"%s %s"}\n' "$quand" "$(head -c 40000 /dev/zero | tr '\0' x)"
+    done > "${0%/*}/lignes"
+    case " $* " in
+      *" --reverse "*) tac "${0%/*}/lignes" ;;
+      *) cat "${0%/*}/lignes" ;;
+    esac
+    ;;
+  *) echo '{"MESSAGE":" WARN nabz: relais perdu"}' ;;
+esac
+FIN
+chmod +x "$faux_journalctl"
+aide_journal() {
+  echo journal > "$demande"
+  FAUX_JOURNAL=$1 RACINE=$aide SYSTEMCTL=echo JOURNALCTL=$faux_journalctl GROUPE=${2:-$(id -gn)} \
+    ATTENTE=0 timeout 5 sh "$P/nabz-aide-distance" > "$aide/appel" 2>&1
+}
+printf 'ok\nancienne réponse\n' > "$reponse"
+verifie "aide_journal '' && [ \"\$(cat $reponse)\" = \"\$(printf 'ok\\n{\"MESSAGE\":\" WARN nabz: relais perdu\"}')\" ] && [ \"\$(stat -c %a $reponse)\" = 640 ] && [ ! -e $demande ] && ! grep -q -e start -e restart $aide/appel && [ -z \"\$(ls $aide/run | grep -v -x -e nabz -e nabz-aide-distance.journal)\" ]" \
+  "aide à distance : les dernières erreurs écrites pour nabz (0640), l'ancienne réponse remplacée"
+verifie "grep -qx -- '--since=-24h' $aide/arguments && grep -qx -- '--lines=20' $aide/arguments && grep -q -- '^--grep=' $aide/arguments && grep -qx nabz.service $aide/arguments && grep -qx nabz-wifi.service $aide/arguments && ! grep -q journal $aide/arguments" \
+  "aide à distance : journalctl aux mots figés (24 heures, 20 lignes, les services de nabz)"
+verifie "aide_journal rien && [ \"\$(cat $reponse)\" = ok ]" \
+  "aide à distance : journalctl sans correspondance, « ok » sans ligne"
+verifie "aide_journal panne && [ \"\$(cat $reponse)\" = échec ] && grep -q 'without pattern' $aide/appel" \
+  "aide à distance : journalctl en panne, « échec » et son message au journal du script"
+verifie "aide_journal long && [ \"\$(wc -c < $reponse)\" -eq \$((3 + 32768)) ]" \
+  "aide à distance : la réponse bornée à 32 Kio"
+verifie "aide_journal ordre && grep -q récente $reponse && ! grep -q ancienne $reponse" \
+  "aide à distance : la borne garde les dernières erreurs (les plus récentes d'abord)"
+rm -f "$aide/lignes" "$aide/arguments"
+verifie "aide_journal '' groupe-inconnu-de-nabz && [ ! -e $reponse ] && [ -z \"\$(ls $aide/run | grep -v -x nabz)\" ] && grep -q 'non transmises' $aide/appel" \
+  "aide à distance : le groupe refusé, aucun fichier laissé, l'échec dit au journal du script"
+verifie "grep -qx 'TimeoutStartSec=15s' $P/nabz-aide-distance.service && grep -qx 'NoNewPrivileges=yes' $P/nabz-aide-distance.service" \
   "aide à distance : un délai maximal, sans privilège nouveau"
 
 echo "$reussis vérifications réussies"

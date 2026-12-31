@@ -20,6 +20,7 @@ use axum::extract::{Form, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use nabtags::{MAX_URL, valid_url};
+use nabweb_settings::address::{is_house_host, is_rabbit_host};
 pub use nabweb_settings::radios::MAX_NAME;
 use nabweb_settings::radios::valid_name;
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ use tokio_postgres::Client;
 
 use crate::app::{App, AppError, form_id, html, json_error, page_lang, play_now, refused_asleep};
 use crate::auth::Session;
-use crate::fetch::Fetcher;
+use crate::fetch::{FetchError, Fetcher};
 use crate::i18n::{Lang, interpolate};
 use crate::pages::tags::TAGS_OBJECT;
 
@@ -185,8 +186,10 @@ fn playable(content_type: Option<&str>) -> bool {
 /// Where a radio added comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// Typed by the owner in the card: the local network allowed (a radio
-    /// of the house), its name refused if taken.
+    /// Typed by the owner in the card: the local network allowed if its
+    /// address says the house (`is_house_host`: an IP address of the local
+    /// network, a name such as `nas.local`; the rule nabd-rs applies when
+    /// it plays the radio), its name refused if taken.
     Typed,
     /// From elsewhere (the page Find a radio, a rabbit of the family):
     /// tried by the Internet only, at each name resolved and each
@@ -199,7 +202,9 @@ pub enum Origin {
 /// the type of content it answers ([`playable`]), the headers only.
 async fn check_stream(url: &str, origin: Origin) -> Result<(), Refusal> {
     let url = reqwest::Url::parse(url).map_err(|_| Refusal::Url)?;
-    let fetcher = Fetcher::radio(origin == Origin::Typed);
+    let typed = origin == Origin::Typed;
+    let house = is_house_host(url.host_str().unwrap_or_default());
+    let fetcher = Fetcher::radio(typed && house);
     // The radios of the tests are served on 127.0.0.1.
     #[cfg(test)]
     let fetcher = fetcher.with_loopback();
@@ -208,6 +213,13 @@ async fn check_stream(url: &str, origin: Origin) -> Result<(), Refusal> {
         Ok(content_type) => {
             tracing::info!(?content_type, "radio refused: not a sound");
             Err(Refusal::NotASound)
+        }
+        // Typed under a name of the Internet that leads to the house (not
+        // the rabbit itself, refused whatever is typed): its IP address or
+        // its local name would be accepted.
+        Err(FetchError::Private(host)) if typed && !house && !is_rabbit_host(&host) => {
+            tracing::info!(%host, "radio refused: a name of the Internet leading home");
+            Err(Refusal::LeadsHome)
         }
         Err(error) => {
             tracing::info!(%error, "radio refused: unreachable");
@@ -240,7 +252,8 @@ fn free_name(name: &str, taken: &[String]) -> String {
 /// Adds the radio `name` at `url` to the list, the one way to do so: the
 /// name and the address checked, the list not full, the address not
 /// already in it, the stream tried (the local network allowed only for a
-/// radio [`Origin::Typed`]), then written, the count in the same statement.
+/// radio [`Origin::Typed`] whose address says the house), then written, the
+/// count in the same statement.
 /// The radio added, with the name it was given (numbered for a radio from
 /// [`Origin::Elsewhere`] whose name is taken); or why it was not.
 pub async fn add(
@@ -321,6 +334,9 @@ pub enum Refusal {
     NotASound,
     /// The address does not answer (or the rabbit itself).
     Unreachable,
+    /// Typed under a name of the Internet that leads to the house
+    /// (`is_house_host`, 1.19): its IP address or local name would do.
+    LeadsHome,
     Full,
     Taken,
     /// From elsewhere: its address is already in the list.
@@ -337,7 +353,9 @@ impl Refusal {
         match self {
             Refusal::Name => Some(Field::Name),
             Refusal::Taken if renaming => Some(Field::Name),
-            Refusal::Url | Refusal::NotASound | Refusal::Unreachable => Some(Field::Url),
+            Refusal::Url | Refusal::NotASound | Refusal::Unreachable | Refusal::LeadsHome => {
+                Some(Field::Url)
+            }
             _ => None,
         }
     }
@@ -361,6 +379,9 @@ impl Refusal {
                 .to_owned(),
             Refusal::Unreachable => lang
                 .t("The rabbit cannot reach this address: check it, or try again later.")
+                .to_owned(),
+            Refusal::LeadsHome => lang
+                .t("This Internet name points to a device in the house, and the rabbit refuses it out of caution. If the radio does come from a device at home, type its address on the home network: its IP address, or its local name, for example http://nas.local:8000/radio.mp3.")
                 .to_owned(),
             Refusal::Full => counted("%(count)s radios at most.", MAX_RADIOS),
             Refusal::Taken => lang
@@ -683,6 +704,7 @@ mod tests {
             Refusal::Url,
             Refusal::NotASound,
             Refusal::Unreachable,
+            Refusal::LeadsHome,
             Refusal::Full,
             Refusal::Listed,
             Refusal::Gone,
@@ -1148,10 +1170,13 @@ mod tests {
 
     /// A radio from elsewhere (the directory, the family: [`Origin::Elsewhere`])
     /// is never tried on the local network, written as such, by a name or
-    /// reached by a redirection; the same addresses typed by the owner
-    /// ([`Origin::Typed`]) are accepted, so the test tells both apart (the
-    /// house is `fetch::TEST_HOME`). Its name taken is numbered, its
-    /// address listed said.
+    /// reached by a redirection. Typed by the owner ([`Origin::Typed`]), an
+    /// address that says the house (written as such, a name of the house)
+    /// is accepted, so the test tells both apart (the house is
+    /// `fetch::TEST_HOME`); a name of the Internet that leads home, or its
+    /// redirection, is refused (DNS rebinding, 1.19), saying to type its IP
+    /// address or local name ([`Refusal::LeadsHome`]). Its
+    /// name taken is numbered, its address listed said.
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn radio_from_elsewhere_never_home() -> anyhow::Result<()> {
@@ -1177,21 +1202,33 @@ mod tests {
         let server = crate::http::tests::serve(routes).await?;
         let internet_port = port_of(&server);
         let internet = |path: &str| format!("http://radio.internet.test:{internet_port}{path}");
-        let homes = [
+        let of_the_house = [
             format!("http://{house}/fip.mp3"),
+            format!("http://radio.lan:{port}/nom.mp3"),
+        ];
+        let rebound = [
             format!("http://radio.maison.test:{port}/nom.mp3"),
             internet("/maison"),
         ];
-        for home in &homes {
+        for home in of_the_house.iter().chain(&rebound) {
             let refused = add_from(&db, "Maison", home, Origin::Elsewhere)
                 .await?
                 .err();
             assert_eq!(refused, Some(Refusal::Unreachable), "{home}");
         }
-        for (number, home) in homes.iter().enumerate() {
+        for (number, home) in of_the_house.iter().enumerate() {
             let typed = add_from(&db, &format!("Maison {number}"), home, Origin::Typed).await?;
             assert!(typed.is_ok(), "{home}: {:?}", typed.err());
         }
+        // Typed: said so, the IP address or the local name to type instead.
+        for home in &rebound {
+            let typed = add_from(&db, "Maison", home, Origin::Typed).await?;
+            assert_eq!(typed.err(), Some(Refusal::LeadsHome), "{home}");
+        }
+        // Not a name of the Internet leading home: the usual refusal.
+        let nowhere = format!("http://radio.lan:{internet_port}/rien.mp3");
+        let typed = add_from(&db, "Nulle part", &nowhere, Origin::Typed).await?;
+        assert_eq!(typed.err(), Some(Refusal::Unreachable));
         let Ok(fip) = from_elsewhere(&db, "FIP", &internet("/fip.mp3")).await? else {
             anyhow::bail!("FIP refused");
         };
@@ -1205,7 +1242,7 @@ mod tests {
             .query_one("SELECT count(*) FROM nabradio_station", &[])
             .await?
             .try_get(0)?;
-        assert_eq!(count, 5);
+        assert_eq!(count, 4);
         Ok(())
     }
 

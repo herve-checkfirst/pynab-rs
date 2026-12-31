@@ -244,6 +244,30 @@ msgstr "Le mot de passe a été changé : connectez-vous avec le nouveau."
 msgid "Older messages"
 msgstr "Messages plus anciens"
 
+msgid "Remove this message from the list?"
+msgstr "Retirer ce message de la liste ?"
+
+msgid "It disappears from this list for good."
+msgstr "Il disparaît de cette liste pour de bon."
+
+msgid "Remove all"
+msgstr "Tout retirer"
+
+msgid "Remove all the messages received?"
+msgstr "Retirer tous les messages reçus ?"
+
+msgid "They disappear from this list for good."
+msgstr "Ils disparaissent de cette liste pour de bon."
+
+msgid "Message removed."
+msgstr "Message retiré."
+
+msgid "All the messages received are removed."
+msgstr "Tous les messages reçus sont retirés."
+
+msgid "This message is no longer in the list: it was removed meanwhile."
+msgstr "Ce message n'est plus dans la liste : il a été retiré entre-temps."
+
 # The tone of a message written to a rabbit (pages/messages.rs).
 msgid "Tone"
 msgstr "Ton"
@@ -719,8 +743,8 @@ msgstr "Podcasts"
 msgid "Podcast"
 msgstr "Podcast"
 
-msgid "The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis or FLAC; not Opus), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant."
-msgstr "Le lapin suit les podcasts ci-dessous : il télécharge le dernier épisode de chacun (mp3, AAC/m4a, Ogg Vorbis ou FLAC ; pas Opus), et le joue à la demande d'un tag NFC, de Telegram (/podcast) ou de Home Assistant."
+msgid "The rabbit follows the podcasts below: it downloads the latest episode of each one (mp3, AAC/m4a, Ogg Vorbis, Opus or FLAC), and plays it when asked by an NFC tag, Telegram (/podcast) or Home Assistant."
+msgstr "Le lapin suit les podcasts ci-dessous : il télécharge le dernier épisode de chacun (mp3, AAC/m4a, Ogg Vorbis, Opus ou FLAC), et le joue à la demande d'un tag NFC, de Telegram (/podcast) ou de Home Assistant."
 
 msgid "Podcast name"
 msgstr "Nom du podcast"
@@ -809,6 +833,9 @@ msgstr "Cette adresse ne donne pas un son que le lapin sait jouer (c'est peut-ê
 msgid "The rabbit cannot reach this address: check it, or try again later."
 msgstr "Le lapin n'arrive pas à joindre cette adresse : vérifiez-la, ou réessayez plus tard."
 
+msgid "This Internet name points to a device in the house, and the rabbit refuses it out of caution. If the radio does come from a device at home, type its address on the home network: its IP address, or its local name, for example http://nas.local:8000/radio.mp3."
+msgstr "Ce nom d'Internet renvoie vers un appareil de la maison, et le lapin le refuse par prudence. Si la radio vient bien d'un appareil chez vous, tapez son adresse sur le réseau de la maison : son adresse IP, ou son nom local, par exemple http://nas.local:8000/radio.mp3."
+
 msgid "Save the name"
 msgstr "Enregistrer le nom"
 
@@ -828,6 +855,9 @@ msgstr "Le flux n'a aucun épisode avec un fichier audio."
 msgid "The latest episode is in a format the rabbit cannot play."
 msgstr "Le dernier épisode est dans un format que le lapin ne sait pas jouer."
 
+msgid "The latest episode is in Opus, which the rabbit now plays: it downloads it at the next check."
+msgstr "Le dernier épisode est en Opus, que le lapin sait jouer maintenant : il le télécharge au prochain relevé."
+
 msgid "The latest episode could not be downloaded."
 msgstr "Le dernier épisode n'a pas pu être téléchargé."
 
@@ -839,9 +869,6 @@ msgstr "Le dernier épisode est trop gros, ou la carte SD trop pleine."
 
 msgid "The latest episode is not an audio file (a web page?)."
 msgstr "Le dernier épisode n'est pas un fichier audio (une page web ?)."
-
-msgid "The latest episode is in Opus, which the rabbit cannot play."
-msgstr "Le dernier épisode est en Opus, que le lapin ne sait pas jouer."
 
 msgid "The episode could not be saved on the SD card."
 msgstr "L'épisode n'a pas pu être enregistré sur la carte SD."
@@ -3384,8 +3411,8 @@ msgstr "Quand l'air de la pièce est trop sec ou trop humide (ligne Pièce)"
 msgid "Remote help"
 msgstr "Aide à distance"
 
-msgid "For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour) and restart one of its services (/relancer), by private message. Nothing else: neither files nor settings."
-msgstr "Pour un proche qui aide de loin. Allumée, les personnes qui peuvent redémarrer le lapin peuvent aussi lancer sa mise à jour (/mettreajour) et relancer un de ses services (/relancer), par message privé. Rien d'autre : ni fichiers ni réglages."
+msgid "For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal), by private message. Nothing else: neither files nor settings."
+msgstr "Pour un proche qui aide de loin. Allumée, les personnes qui peuvent redémarrer le lapin peuvent aussi lancer sa mise à jour (/mettreajour), relancer un de ses services (/relancer) et recevoir ses dernières erreurs (/journal), par message privé. Rien d'autre : ni fichiers ni réglages."
 
 msgid "Allow the remote help"
 msgstr "Permettre l'aide à distance"
@@ -3410,6 +3437,9 @@ msgstr "Interface web relancée"
 
 msgid "Bluetooth restarted"
 msgstr "Bluetooth relancé"
+
+msgid "Last errors sent"
+msgstr "Dernières erreurs envoyées"
 
 msgid "Services restarted"
 msgstr "Services relancés"
@@ -3510,6 +3540,52 @@ msgstr "Autoriser le redémarrage par l'automatisation"
 
 msgid "This address is not valid: paste the full address given by the automation, which starts with http:// or https:// (not the address of the rabbit itself)."
 msgstr "Cette adresse n'est pas valable : collez l'adresse complète donnée par l'automatisation, qui commence par http:// ou https:// (pas l'adresse du lapin lui-même)."
+
+msgid "Last send"
+msgstr "Dernier envoi"
+
+msgid "Send a test"
+msgstr "Envoyer un essai"
+
+msgid "The rabbit has not sent anything yet."
+msgstr "Le lapin n'a encore rien envoyé."
+
+#. %(time)s: when, as said by the cards: « il y a 5 minutes », « à l'instant ».
+msgid "Received by the automation, %(time)s."
+msgstr "Reçu par l'automatisation, %(time)s."
+
+#. %(time)s: when, as said by the cards: « il y a 5 minutes », « à l'instant ».
+msgid "The automation answered with an error, %(time)s."
+msgstr "L'automatisation a répondu par une erreur, %(time)s."
+
+#. %(time)s: when, as said by the cards: « il y a 5 minutes », « à l'instant ».
+msgid "The address could not be reached, %(time)s."
+msgstr "L'adresse n'a pas pu être jointe, %(time)s."
+
+#. %(time)s: when, as said by the cards: « il y a 5 minutes », « à l'instant ».
+msgid "The automation did not answer in time, %(time)s."
+msgstr "L'automatisation n'a pas répondu à temps, %(time)s."
+
+msgid "Press “Send a test” to find out more."
+msgstr "Appuyez sur « Envoyer un essai » pour en savoir plus."
+
+msgid "The test arrived: the automation received it."
+msgstr "L'essai est arrivé : l'automatisation l'a reçu."
+
+msgid "The automation answered the test with an error (code %(status)s): check that it is active and that the address is the right one (in n8n: the “Production URL” of the node Webhook, not the “Test URL”)."
+msgstr "L'automatisation a répondu à l'essai par une erreur (code %(status)s) : vérifiez qu'elle est active et que l'adresse est la bonne (dans n8n : le « Production URL » du nœud Webhook, pas le « Test URL »)."
+
+msgid "The address could not be reached: check it, and that the automation is running and reachable from the rabbit."
+msgstr "L'adresse n'a pas pu être jointe : vérifiez-la, et que l'automatisation est lancée et joignable depuis le lapin."
+
+msgid "The automation did not answer within 5 seconds: check that it is running, then try again."
+msgstr "L'automatisation n'a pas répondu en 5 secondes : vérifiez qu'elle est lancée, puis réessayez."
+
+msgid "Paste the address where the rabbit sends its events first, then send a test."
+msgstr "Collez d'abord l'adresse où le lapin envoie ses événements, puis envoyez un essai."
+
+msgid "Switch on the row first (the switch beside its name), then send a test."
+msgstr "Allumez d'abord la ligne (l'interrupteur à côté de son nom), puis envoyez un essai."
 
 msgid "Favourite"
 msgstr "Favorite"

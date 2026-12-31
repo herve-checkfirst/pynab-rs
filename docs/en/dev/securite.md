@@ -58,6 +58,33 @@ Each answer carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: same-origin` and `Cross-Origin-Opener-Policy: same-origin` (`guard`, same
 file).
 
+## The addresses the rabbit fetches
+
+An address given by a third party (the directory of radios, a rabbit of the Warren, a podcast,
+an application) must lead neither to the rabbit itself nor to the home network: otherwise, a site
+of the Internet would have the rabbit send requests to the box or the printer. There is only one
+rule, in `nabz-rs/nabweb-settings/src/address.rs`: `allowed` (never the rabbit, the local network only if
+permitted), `is_house_host` (does the address say the house?). It applies to each name resolved
+and each redirection, not only to the address written: nabz and nabweb-rs through
+`GuardedResolver` (`nabhttp`), nabd-rs (1.19) by resolving the name itself and starting `curl` on
+the checked addresses only (`--resolve`), without letting it follow the redirections
+(`nabz-rs/nabd-rs/src/hw/fetch.rs`). curl runs there as nobody, without a configuration file
+(`-q`), with an emptied environment (but `PATH` and the location of the certificates); it gets
+the address on its standard input (`--config -`), never on its command line, which any process
+reads in `/proc`: the user and password an address may hold stay secret.
+
+For a radio, the address is checked twice: when it is added (nabweb-rs tries it) and each time
+the rabbit plays it (nabd-rs). A name of the Internet that would later point to the house (DNS
+rebinding) does not lead there. A radio typed by its owner may be on the home network if its
+address says so (a local IP address, a `.local`, `.lan`… name); a name of the Internet leads to
+the Internet only, even typed by them. The same rule holds for every sound nabd-rs reads at an
+address (the audio books, the sounds of pynab_cli): a sound of the house is still read by its IP
+address or its local name; the sounds of files (`file:`, the episodes of the podcasts already
+downloaded) do not go through the network. A sound asked by a third-party application (on its
+Unix socket) never leads to the house, even with an address of the house (`Reach::Internet`):
+otherwise the application, whose local network systemd closes, would have the rabbit send its
+requests to the house.
+
 ## Without root, as far as possible
 
 | Program | User | Bounds |

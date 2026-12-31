@@ -1,0 +1,332 @@
+/* The optional "VT323" theme, on top of nabz.css, named after its font: an amber phosphor
+   screen of the eighties, with the layout of a Minitel page (videotex). One amber on black
+   and its shades (brighter for the titles, darker for the secondary texts and the frames);
+   filled amber for what is chosen, black text on it. Titles in double height (the "double
+   hauteur" of the Minitel) with a block cursor; buttons as keys of the keyboard, the main one
+   with a key hint; frames of one pixel with a title bar; mosaic marks in the corners; bars of
+   progress as [=====.....]. The tube: fine scan lines over the page, the glow of the phosphor
+   around the text, rounded corners and dark edges. CSS only: no image, no script, the HTML of
+   every theme.
+   Accessibility: every pair of colours below is 4.5:1 at least for a text, 3:1 for a border
+   or the focus ring, under the scan lines and the edges of the glass too (docs/interface-web.md
+   lists them). States are told by a word, as in every theme, and here also by a shape (the
+   light of the state) or a line (the alerts). The drawing of the rabbit is amber like the
+   rest; its LEDs and every colour picked by the user are above the scan lines, in their real
+   colours. With reduced motion, nothing moves (nabz.css) and the cursor does not blink. With
+   more contrast asked, no glow and no scan lines. In forced colours, the tube goes away.
+   Its font, below, is hosted by the rabbit (polices/, SIL OFL 1.1: VT323 by Peter Hull, cut
+   to the Latin letters); a browser downloads it only once a text uses it, so only with this
+   theme. */
+
+/* VT323 (one weight): Basic Latin, Latin-1, Latin Extended-A, the punctuation and the euro. */
+@font-face {
+  font-family: "VT323";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(polices/VT323-latin-f436e343.woff2) format("woff2");
+  unicode-range: U+0000-017F, U+0192, U+0218-021B, U+02C6-02C7, U+02D8-02DD, U+2000-206F, U+20AC, U+2122, U+2212, U+2215;
+}
+
+:root[data-theme="vt323"] {
+  --vt-amber: #ff8c33;        /* the phosphor: 9.05:1 on the black */
+  --vt-bright: #ffb877;       /* titles, strong texts */
+  --vt-pale: #ffd9b3;         /* the focus ring */
+  --vt-dim: #e8883d;          /* secondary texts: 8.02:1 on the black, 5.02:1 at worst */
+  --vt-frame: #8a4a17;        /* the frames: decorative */
+  --vt-glow: 0 0 3px rgb(255 140 51 / .55), 0 0 10px rgb(255 140 51 / .22);
+  --vt-scan: rgb(0 0 0 / .12);
+  /* The side margin of the page: the dark corners and sides of the glass stay in it. */
+  --vt-gutter: max(20px, 4vw);
+  /* The margin without text beside the page: the gutter, or more beside the frame of 1180 px
+     of a wide screen (less 16 px, for a scroll bar). */
+  --vt-margin: max(var(--vt-gutter), calc((100vw - 1180px) / 2 - 16px));
+
+  --bg: #000000;
+  --surface: #140b04;
+  --ink: var(--vt-amber);
+  --ink-2: var(--vt-dim);
+  --line: #4a2a0f;
+  --line-strong: var(--vt-amber);
+  --control-line: #b8621f;    /* 4.80:1 on the black, 3.24:1 at worst */
+  --action: var(--vt-amber);
+  --action-ink: #000000;
+  --action-soft: #261404;     /* a hovered or chosen row: the amber texts 4.54:1 at worst */
+  --ok: #ffd08a;
+  --warn: #ffa64d;
+  --bad: #ff6a45;
+  --led-off: #2e1a0a;
+  --backdrop: rgb(0 0 0 / .75);
+  --font-title: "VT323", ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  --font-text: var(--font-title);
+  --font-data: var(--font-title);
+  /* VT323 is small for its size: everything a step larger. */
+  --t-xs: .95rem; --t-s: 1.1rem; --t-m: 1.25rem; --t-l: 1.5rem; --t-xl: 2rem; --t-xxl: 2.5rem;
+  --radius: 0;
+  color-scheme: dark;
+}
+
+/* ---------- The tube ---------- */
+/* A faint light in the middle of the glass, behind the page. */
+:root[data-theme="vt323"] body {
+  background: radial-gradient(ellipse at 50% 40%, #120902 0, #000 75%) fixed var(--bg);
+  text-shadow: var(--vt-glow);
+  font-synthesis: none;       /* one weight: no bold drawn by the browser */
+  overflow-x: hidden;
+  padding-left: max(var(--vt-gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--vt-gutter), env(safe-area-inset-right, 0px));
+}
+/* Above the page, letting the clicks through: the scan lines, then the glass. The glass looks
+   bulged by an illusion only, the text is not distorted: rounded corners (black beyond them),
+   the four corners and the sides dark within the side margin of the page (where no text is),
+   the top and bottom edges a little darker (7% at most: every text keeps 4.5:1 there, see
+   docs/interface-web.md), and a pale reflection high in the middle. No rim drawn inside the
+   glass: the text scrolls under its top and bottom edges. */
+:root[data-theme="vt323"] body::before,
+:root[data-theme="vt323"] body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 5;
+}
+:root[data-theme="vt323"] body::before {
+  background: repeating-linear-gradient(to bottom, var(--vt-scan) 0 1px, transparent 1px 3px);
+}
+:root[data-theme="vt323"] body::after {
+  border-radius: 4vmin;
+  box-shadow: 0 0 0 80px #000;
+  background:
+    radial-gradient(ellipse 70% 32% at 50% 6%, rgb(255 214 170 / .045), transparent 70%),
+    radial-gradient(circle at 0 0, rgb(0 0 0 / .9), rgb(0 0 0 / .45) calc(var(--vt-margin) / 2), transparent var(--vt-margin)),
+    radial-gradient(circle at 100% 0, rgb(0 0 0 / .9), rgb(0 0 0 / .45) calc(var(--vt-margin) / 2), transparent var(--vt-margin)),
+    radial-gradient(circle at 0 100%, rgb(0 0 0 / .9), rgb(0 0 0 / .45) calc(var(--vt-margin) / 2), transparent var(--vt-margin)),
+    radial-gradient(circle at 100% 100%, rgb(0 0 0 / .9), rgb(0 0 0 / .45) calc(var(--vt-margin) / 2), transparent var(--vt-margin)),
+    linear-gradient(to right, rgb(0 0 0 / .7), transparent var(--vt-margin) calc(100% - var(--vt-margin)), rgb(0 0 0 / .7)),
+    radial-gradient(ellipse 75% 70% at 50% 50%, transparent 70%, rgb(0 0 0 / .07) 100%);
+}
+/* The shell and the ears of the rabbit (its <image>s, the poses of the sheet of ears too) seen
+   on the screen: amber, with a little glow. Not its LEDs nor its nose. */
+:root[data-theme="vt323"] svg.rabbit image {
+  filter: grayscale(1) sepia(1) saturate(5) hue-rotate(-24deg) brightness(.86) drop-shadow(0 0 6px rgb(255 140 51 / .45));
+}
+/* Real colours: the rabbit (its LEDs keep theirs), the colours of the help and of the
+   choreographies, the colour chosen for the heartbeat, the pictures; above the scan lines and
+   the glass, without glow. */
+:root[data-theme="vt323"] svg.rabbit,
+:root[data-theme="vt323"] .led,
+:root[data-theme="vt323"] .chor-cell,
+:root[data-theme="vt323"] .chor-brush,
+:root[data-theme="vt323"] input[type="color"],
+:root[data-theme="vt323"] .picture,
+:root[data-theme="vt323"] .gallery img { position: relative; z-index: 6; text-shadow: none; }
+/* The screen lights up when the page opens (half a second). */
+:root[data-theme="vt323"] .frame,
+:root[data-theme="vt323"] .login { animation: vt-power .5s ease-out; }
+@keyframes vt-power {
+  from { opacity: 0; filter: brightness(2.2); }
+  40% { opacity: 1; }
+  to { filter: none; }
+}
+:root[data-theme="vt323"] ::selection { background: var(--vt-amber); color: #000; text-shadow: none; }
+:root[data-theme="vt323"] :focus-visible { outline: 2px solid var(--vt-pale); outline-offset: 3px; }
+
+/* ---------- Titles: capitals, double height, the cursor ---------- */
+:root[data-theme="vt323"] h1,
+:root[data-theme="vt323"] h2,
+:root[data-theme="vt323"] h3,
+:root[data-theme="vt323"] h4,
+:root[data-theme="vt323"] .status-title,
+:root[data-theme="vt323"] nav.menu,
+:root[data-theme="vt323"] .btn,
+:root[data-theme="vt323"] .tag,
+:root[data-theme="vt323"] .badge,
+:root[data-theme="vt323"] .chart-tabs label { text-transform: uppercase; letter-spacing: .04em; font-weight: 400; }
+:root[data-theme="vt323"] h1,
+:root[data-theme="vt323"] h2,
+:root[data-theme="vt323"] .status-title,
+:root[data-theme="vt323"] .brand b { color: var(--vt-bright); }
+
+/* Double height: the letters drawn twice as large, then half as wide; the title is laid out
+   on twice the width, so that it wraps at the edge of the page, not halfway. */
+:root[data-theme="vt323"] .page-head h1,
+:root[data-theme="vt323"] .login-box header h1 {
+  font-size: calc(2 * var(--t-xxl)); line-height: 1;
+  width: 200%; transform: scaleX(.5); transform-origin: left top;
+}
+/* The block cursor after the title: four blinks of a second, then steady (WCAG 2.2.2: less
+   than five seconds). */
+:root[data-theme="vt323"] .page-head h1::after,
+:root[data-theme="vt323"] .login-box header h1::after {
+  content: ""; display: inline-block; width: .5em; height: .72em; margin-left: .12em;
+  background: currentColor; vertical-align: -.04em;
+  animation: vt-blink 1s steps(1) 4;
+}
+@keyframes vt-blink { 50% { opacity: 0; } }
+:root[data-theme="vt323"] .brand { border-bottom: 1px solid var(--vt-amber); align-items: center; }
+:root[data-theme="vt323"] .brand b {
+  display: inline-block; font-size: var(--t-xl); line-height: 1;
+  transform: scaleY(2); transform-origin: center; margin-block: .35em; letter-spacing: .08em;
+}
+
+/* ---------- Windows: a frame of one pixel, the title in a bar ---------- */
+:root[data-theme="vt323"] .section,
+:root[data-theme="vt323"] .category,
+:root[data-theme="vt323"] .status-panel {
+  position: relative; border: 1px solid var(--vt-amber); background: transparent; padding: 0 16px 12px;
+  box-shadow: 0 0 6px rgb(255 140 51 / .35), inset 0 0 6px rgb(255 140 51 / .15);
+}
+:root[data-theme="vt323"] .status-panel { padding: 16px; }
+/* The bar of the title: across the window, a line under it, a mosaic mark at the right
+   (2 by 3 blocks, as the semigraphics of the Minitel). */
+:root[data-theme="vt323"] .section > h2,
+:root[data-theme="vt323"] details.section > summary > h2,
+:root[data-theme="vt323"] .category > h2 {
+  margin: 0 -16px 4px; padding: 6px 44px 6px 16px; border-bottom: 1px solid var(--vt-amber);
+  font: 400 var(--t-l)/1.2 var(--font-title); letter-spacing: .06em; color: var(--vt-bright);
+  position: relative;
+}
+:root[data-theme="vt323"] .section > h2::before,
+:root[data-theme="vt323"] details.section > summary > h2::before,
+:root[data-theme="vt323"] .category > h2::before {
+  content: ""; position: absolute; right: 14px; top: 50%; width: 12px; height: 18px; margin-top: -9px;
+  background:
+    linear-gradient(var(--vt-amber) 0 0) 0 0 / 6px 6px no-repeat,
+    linear-gradient(var(--vt-amber) 0 0) 6px 6px / 6px 6px no-repeat,
+    linear-gradient(var(--vt-amber) 0 0) 0 12px / 6px 6px no-repeat;
+  opacity: .8;
+}
+:root[data-theme="vt323"] details.section > summary > h2::after { color: var(--vt-amber); }
+:root[data-theme="vt323"] .section > h2 small { font-size: var(--t-s); text-transform: none; letter-spacing: 0; }
+/* Separators: thin horizontal lines, dashed. */
+:root[data-theme="vt323"] .setting,
+:root[data-theme="vt323"] details.service,
+:root[data-theme="vt323"] ul.lines > li,
+:root[data-theme="vt323"] dl.facts dt,
+:root[data-theme="vt323"] dl.facts dd,
+:root[data-theme="vt323"] table.table th,
+:root[data-theme="vt323"] table.table td,
+:root[data-theme="vt323"] .chart { border-bottom: 1px dashed var(--line); }
+
+/* ---------- The menu: inverse video for the page shown ---------- */
+:root[data-theme="vt323"] nav.menu a { font-weight: 400; }
+:root[data-theme="vt323"] nav.menu a:hover { background: var(--action-soft); }
+:root[data-theme="vt323"] nav.menu a[aria-current="page"],
+:root[data-theme="vt323"] .chart-tabs input:checked + label {
+  background: var(--vt-amber); color: #000; text-shadow: none; box-shadow: 0 0 8px rgb(255 140 51 / .6);
+}
+:root[data-theme="vt323"] nav.menu a[aria-current="page"] { justify-content: flex-start; gap: 0; }
+:root[data-theme="vt323"] nav.menu a[aria-current="page"] .badge { margin-left: auto; background: #000; color: var(--vt-amber); }
+:root[data-theme="vt323"] nav.menu a[aria-current="page"]::before { content: ">\a0" / ""; }
+:root[data-theme="vt323"] nav.menu .menu-group { color: var(--vt-dim); border-top: 1px dashed var(--line); margin-top: 8px; }
+:root[data-theme="vt323"] nav.menu .menu-discreet a { color: var(--vt-dim); }
+:root[data-theme="vt323"] nav.menu .menu-discreet a[aria-current="page"] { color: #000; }
+
+/* ---------- Buttons: keys of the keyboard ---------- */
+:root[data-theme="vt323"] .btn {
+  font: 400 var(--t-m)/1 var(--font-text); padding: 8px 14px 7px; background: #000;
+  border: 1px solid var(--vt-amber); color: var(--vt-amber);
+  box-shadow: 0 3px 0 0 var(--vt-frame);
+}
+:root[data-theme="vt323"] .btn:hover { background: var(--action-soft); color: var(--vt-bright); }
+:root[data-theme="vt323"] .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 0 var(--vt-frame); }
+:root[data-theme="vt323"] .btn.primary,
+:root[data-theme="vt323"] .btn[aria-pressed="true"]:not(:hover) {
+  background: var(--vt-amber); color: #000; text-shadow: none; box-shadow: 0 3px 0 0 var(--vt-frame), 0 0 8px rgb(255 140 51 / .55);
+}
+:root[data-theme="vt323"] .btn.primary:hover { background: var(--vt-bright); color: #000; filter: none; }
+/* The hint of the Enter key, after the name of the main button: drawn, not read (empty
+   alternative text), never in place of the name, and only with a mouse (a keyboard is likely
+   there; a finger has no Enter key). Drawn with letters of the font, which has no arrow. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="vt323"] .btn.primary:not(.busy)::after { content: "[<-']" / ""; opacity: .75; }
+}
+:root[data-theme="vt323"] .btn.danger { color: var(--bad); border-color: var(--bad); }
+:root[data-theme="vt323"] .btn.danger:hover { background: var(--bad); color: #000; text-shadow: none; }
+:root[data-theme="vt323"] .link-button { color: var(--vt-dim); }
+:root[data-theme="vt323"] .link-button:hover { color: var(--vt-bright); }
+:root[data-theme="vt323"] a.btn:not(.primary) { color: var(--vt-amber); }
+
+/* ---------- Fields ---------- */
+:root[data-theme="vt323"] input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+:root[data-theme="vt323"] select,
+:root[data-theme="vt323"] textarea { background: #000; color: var(--vt-bright); caret-color: var(--vt-bright); text-shadow: var(--vt-glow); }
+:root[data-theme="vt323"] input:focus,
+:root[data-theme="vt323"] select:focus,
+:root[data-theme="vt323"] textarea:focus { border-color: var(--vt-bright); }
+:root[data-theme="vt323"] .switch .track { border-color: var(--control-line); }
+:root[data-theme="vt323"] .switch input:checked + .track { background: var(--vt-amber); }
+:root[data-theme="vt323"] .switch .track::after { background: #000; box-shadow: inset 0 0 0 1px var(--control-line); }
+
+/* ---------- States: a word, and a shape or a line ---------- */
+/* The light of the state: a full disc when awake, a ring when
+   asleep, a diamond when unknown. */
+:root[data-theme="vt323"] .light { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+:root[data-theme="vt323"] .light.asleep { background: transparent; border: 2px solid var(--vt-dim); box-shadow: none; }
+:root[data-theme="vt323"] .light.unknown { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
+:root[data-theme="vt323"] .tag { border-radius: 0; border-color: var(--line); color: var(--vt-dim); }
+:root[data-theme="vt323"] .tag.warn { border-style: dashed; }
+:root[data-theme="vt323"] .tag.bad { border-style: double; border-width: 3px; }
+:root[data-theme="vt323"] .badge { border-radius: 0; color: #000; text-shadow: none; }
+:root[data-theme="vt323"] .alert { border: 1px solid var(--line); border-left: 4px solid var(--vt-dim); background: var(--surface); }
+:root[data-theme="vt323"] .alert.ok { border-left-style: solid; }
+:root[data-theme="vt323"] .alert.warn { border-left-style: dashed; }
+:root[data-theme="vt323"] .alert.bad { border-left: 6px double var(--bad); }
+:root[data-theme="vt323"] .alert.info { border-left-style: dotted; }
+:root[data-theme="vt323"] .toast { text-shadow: none; }
+:root[data-theme="vt323"] .week { border-color: var(--line); }
+
+/* ---------- Bars of progress: [=====.....] ---------- */
+:root[data-theme="vt323"] .progress {
+  height: 14px; border: 0; border-left: 2px solid var(--vt-amber); border-right: 2px solid var(--vt-amber);
+  background: radial-gradient(circle, var(--vt-frame) 0 1.5px, transparent 2px) 0 50% / 9px 9px repeat-x #000;
+}
+:root[data-theme="vt323"] .progress > div {
+  background: repeating-linear-gradient(90deg, var(--vt-amber) 0 6px, transparent 6px 9px) 0 50% / 100% 6px no-repeat;
+}
+:root[data-theme="vt323"] .progress.failed > div {
+  background: repeating-linear-gradient(90deg, var(--bad) 0 6px, transparent 6px 9px) 0 50% / 100% 6px no-repeat;
+}
+
+/* ---------- The charts of the room: the two lines told apart by their dashes too ---------- */
+:root[data-theme="vt323"] .chart .h { stroke: var(--ok); stroke-dasharray: 6 4; }
+:root[data-theme="vt323"] .pictogram { color: var(--vt-dim); }
+
+/* ---------- Dialogs ---------- */
+:root[data-theme="vt323"] dialog { border: 1px solid var(--vt-amber); background: #000; box-shadow: 0 0 14px rgb(255 140 51 / .45); text-shadow: var(--vt-glow); }
+
+/* ---------- Narrow screens ---------- */
+@media (max-width: 820px) {
+  :root[data-theme="vt323"] .page-head h1,
+  :root[data-theme="vt323"] .login-box header h1 { font-size: calc(2 * var(--t-xl)); }
+  :root[data-theme="vt323"] .section,
+  :root[data-theme="vt323"] .category { padding-inline: 12px; }
+  :root[data-theme="vt323"] .section > h2,
+  :root[data-theme="vt323"] details.section > summary > h2,
+  :root[data-theme="vt323"] .category > h2 { margin-inline: -12px; padding-left: 12px; }
+}
+
+/* Reduced motion: nabz.css stops every animation; the cursor stays lit, the screen is on. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="vt323"] .page-head h1::after,
+  :root[data-theme="vt323"] .login-box header h1::after,
+  :root[data-theme="vt323"] .frame,
+  :root[data-theme="vt323"] .login { animation: none !important; }
+  :root[data-theme="vt323"] .btn:active { transform: none; }
+}
+/* More contrast: the sharp letters, without the glow nor the scan lines. */
+@media (prefers-contrast: more) {
+  :root[data-theme="vt323"] body,
+  :root[data-theme="vt323"] dialog,
+  :root[data-theme="vt323"] input,
+  :root[data-theme="vt323"] select,
+  :root[data-theme="vt323"] textarea { text-shadow: none; }
+  :root[data-theme="vt323"] body::before { display: none; }
+}
+/* Forced colours: the colours of the system, without the tube; the light of the state and the
+   bars of progress drawn again with them (their colours and gradients are gone). */
+@media (forced-colors: active) {
+  :root[data-theme="vt323"] body::before,
+  :root[data-theme="vt323"] body::after { display: none; }
+  :root[data-theme="vt323"] body { text-shadow: none; }
+  :root[data-theme="vt323"] .light,
+  :root[data-theme="vt323"] .light.unknown { background: CanvasText; border-color: CanvasText; }
+  :root[data-theme="vt323"] .progress { border: 1px solid CanvasText; }
+  :root[data-theme="vt323"] .progress > div { background: Highlight; }
+}

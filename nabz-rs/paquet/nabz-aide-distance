@@ -16,15 +16,30 @@
 #  - upgrade : la mise à jour de la page Système (nabweb-upgrade.service : nabz-upgrade
 #    installer, un verrou n'en laisse passer qu'une) ;
 #  - nabz, nabd-rs, nabweb, nabz-bt : systemctl try-restart de ce service (un service arrêté
-#    le reste).
+#    le reste) ;
+#  - journal (nouveau en 1.19, /journal) : tout de suite, les avertissements et les erreurs des
+#    dernières 24 heures des services de nabz, les 20 derniers, lus par journalctl, ses mots
+#    figés (rien ne vient de la demande), écrits en JSON dans /run/nabz-aide-distance.journal
+#    (à root, groupe nabz, 0640 : nabz le lit, ne peut pas l'écrire), les plus récents d'abord
+#    (--reverse : la borne de 32 Kio garde ceux-là), précédés de « ok » (ou seulement
+#    « échec ») ; nabz le met en forme et masque les adresses (src/commands/journal.rs). Les
+#    services de nabz écrivent leur niveau en tête de ligne (« WARN », « ERROR »), sans date ni
+#    couleur, sans priorité syslog : journalctl --grep les cherche, avec les échecs que systemd
+#    dit d'eux et les paniques.
 # Rien d'autre : ni commande, ni fichier, ni réglage. Variables pour les essais : RACINE (un
-# dossier à la place de /), SYSTEMCTL (à la place de systemctl), ATTENTE (secondes).
+# dossier à la place de /), SYSTEMCTL (à la place de systemctl), JOURNALCTL (à la place de
+# journalctl), GROUPE (à la place de nabz), ATTENTE (secondes).
 set -eu
 
 DEMANDE=${RACINE:-}/run/nabz/aide-distance
 LUE=${RACINE:-}/run/nabz-aide-distance.lue
+JOURNAL=${RACINE:-}/run/nabz-aide-distance.journal
 SYSTEMCTL=${SYSTEMCTL:-/bin/systemctl}
+JOURNALCTL=${JOURNALCTL:-/bin/journalctl}
+GROUPE=${GROUPE:-nabz}
 ATTENTE=${ATTENTE:-5}
+# Les lignes d'un avertissement ou d'une erreur (tracing de nabz, systemd, une panique de Rust).
+ALERTES='^ *(WARN|ERROR) |panicked at|Failed with result|Failed to start|Start request repeated'
 
 rm -rf "$LUE"
 mv -fT "$DEMANDE" "$LUE" 2>/dev/null || exit 0
@@ -50,6 +65,31 @@ case $mot in
     echo "aide à distance : $mot relancé"
     sleep "$ATTENTE"
     $SYSTEMCTL try-restart --no-block "$mot.service"
+    ;;
+  journal)
+    echo "aide à distance : dernières erreurs lues"
+    rm -f "$JOURNAL" "$JOURNAL.nouveau" "$JOURNAL.tout" "$JOURNAL.erreur"
+    umask 077
+    # Sans correspondance, journalctl peut finir en échec sans rien dire : seul un message
+    # d'erreur dit un vrai échec (pas de prise en charge de --grep, journal illisible).
+    if $JOURNALCTL --no-pager --quiet --output=json --output-fields=MESSAGE,UNIT,_SYSTEMD_UNIT \
+      --since=-24h --lines=20 --reverse --case-sensitive=yes --grep="$ALERTES" \
+      -u nabz.service -u nabd-rs.service -u nabweb.service -u nabz-wifi.service \
+      -u nabz-bt.service -u nabboot.service -u nabweb-upgrade.service \
+      -u nabz-upgrade-reprise.service -u nabweb-systeme.service \
+      > "$JOURNAL.tout" 2> "$JOURNAL.erreur" || [ ! -s "$JOURNAL.erreur" ]; then
+      { echo ok; head -c 32768 "$JOURNAL.tout"; } > "$JOURNAL.nouveau"
+    else
+      head -n 3 "$JOURNAL.erreur" >&2
+      echo échec > "$JOURNAL.nouveau"
+    fi
+    rm -f "$JOURNAL.tout" "$JOURNAL.erreur"
+    if chgrp "$GROUPE" "$JOURNAL.nouveau" && chmod 0640 "$JOURNAL.nouveau"; then
+      mv -f "$JOURNAL.nouveau" "$JOURNAL"
+    else
+      rm -f "$JOURNAL.nouveau"
+      echo "aide à distance : dernières erreurs non transmises (groupe $GROUPE)" >&2
+    fi
     ;;
   *)
     echo "aide à distance : demande inconnue, ignorée" >&2

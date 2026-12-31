@@ -450,7 +450,9 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
                 Failure::Internal
             }
         };
-        tracing::warn!(ssid = %profile.ssid, ?failure, "network of the portal failed");
+        // The name of the network in the info line above only: warnings
+        // are sent by `/journal`.
+        tracing::warn!(?failure, "network of the portal failed");
         if let Some(ssid) = self.client().await {
             return Ok(Step::Connected(ssid));
         }

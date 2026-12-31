@@ -47,8 +47,8 @@ use crate::app::{App, AppError, html};
 use crate::auth::Session;
 use crate::dates::timesince;
 use crate::i18n::{Lang, interpolate};
-use crate::pages::choreographies;
 use crate::pages::messages::voice_enrolled;
+use crate::pages::{Alert, choreographies};
 
 /// A phone, as the card shows it.
 pub struct Phone {
@@ -115,37 +115,12 @@ enum Place {
     Phrases,
 }
 
-/// The tone of a message of the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AlertKind {
-    Ok,
-    Bad,
-}
-
-impl AlertKind {
-    /// The class of its `.alert`.
-    fn class(self) -> &'static str {
-        match self {
-            AlertKind::Ok => "ok",
-            AlertKind::Bad => "bad",
-        }
-    }
-
-    /// Its role: a refusal is announced at once, a confirmation politely.
-    fn role(self) -> &'static str {
-        match self {
-            AlertKind::Ok => "status",
-            AlertKind::Bad => "alert",
-        }
-    }
-}
-
 /// What the card says after an action (templates/nabpresenced/message.html,
 /// the element `data-card-message`): one at most.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CardMessage {
     place: Place,
-    kind: AlertKind,
+    kind: Alert,
     text: String,
 }
 
@@ -1043,7 +1018,7 @@ fn notices(
             return Notices {
                 message: done.confirmation(lang).map(|text| CardMessage {
                     place: Action::place(action, false),
-                    kind: AlertKind::Ok,
+                    kind: Alert::Ok,
                     text,
                 }),
                 ..Notices::default()
@@ -1053,7 +1028,7 @@ fn notices(
     };
     let message = Some(CardMessage {
         place: Action::place(action, true),
-        kind: AlertKind::Bad,
+        kind: Alert::Bad,
         text: refusal.message(lang),
     });
     if action != Some(Action::Add) {
@@ -1376,7 +1351,7 @@ mod tests {
             Err(Refusal::Address(Typo::Character('G'))),
         );
         assert_eq!(place(&refused), Some(Place::Add));
-        assert_eq!(kind(&refused), Some(AlertKind::Bad));
+        assert_eq!(kind(&refused), Some(Alert::Bad));
         assert_eq!(
             refused.typed,
             Typed {
@@ -1440,7 +1415,7 @@ mod tests {
             added.message,
             Some(CardMessage {
                 place: Place::Phones,
-                kind: AlertKind::Ok,
+                kind: Alert::Ok,
                 text: "Léa's phone added. Welcome home is now on.".to_owned(),
             })
         );

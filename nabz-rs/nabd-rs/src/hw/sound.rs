@@ -1,13 +1,14 @@
 //! Sound: mp3, wav, AAC-LC (m4a or ADTS, of MPEG-4 or MPEG-2; HE-AAC by
-//! its AAC-LC core), Ogg Vorbis or FLAC files, or radio streams (http),
+//! its AAC-LC core), Ogg Vorbis, Opus or FLAC files, or radio streams (http),
 //! played by aplay on the rabbit's sound card (pynab:
 //! nabd/sound_alsa.py). One sound at a time: starting a sound stops the
 //! current one.
 //!
-//! The decoding (symphonia, pure Rust) runs in a child process, nabd-rs
-//! itself (`nabd-rs decode`, hidden), without root, without new privileges
-//! and with its address space limited: a panic of a decoder, or a forged
-//! file asking for a huge allocation, ends that sound, never the daemon.
+//! The decoding (symphonia, pure Rust; Opus by symphonia-opus) runs in a
+//! child process, nabd-rs itself (`nabd-rs decode`, hidden), without root,
+//! without new privileges and with its address space limited: a panic of a
+//! decoder, or a forged file asking for a huge allocation, ends that sound,
+//! never the daemon.
 //! The child reads the sound on its standard input (the file, opened by
 //! nabd-rs, or the output of curl for a stream) and writes chunks of PCM on
 //! its standard output: a header (rate, channels, length in bytes: u32
@@ -48,7 +49,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use nabclient::phone::{self, Phone};
 use symphonia::core::audio::GenericAudioBufferRef;
-use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_OPUS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::{Error as SymphoniaError, SeekErrorKind};
 use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
@@ -60,7 +61,8 @@ use tokio_util::sync::CancellationToken;
 pub use nabclient::Position;
 
 use super::cache::{self, Cache, Source};
-use super::lock;
+use super::fetch::{self, Opened, Reach};
+use super::{Feeder, lock};
 use crate::tone::{Filter, ToneSetting};
 
 /// The sound card of the TagTagTag (wm8960); aplay converts rate and
@@ -209,6 +211,19 @@ pub struct Options {
     /// `"cache"`), and this one downloaded after them (slot `"preload"`).
     pub cache: bool,
     pub preload: Option<String>,
+    /// What its sounds read at an address may reach: the house for the
+    /// owner, the Internet only for a third-party service (the default).
+    pub reach: Reach,
+}
+
+impl Options {
+    /// The options of the sounds of the owner, played from their start.
+    fn of_the_owner() -> Options {
+        Options {
+            reach: Reach::House,
+            ..Options::default()
+        }
+    }
 }
 
 /// How a list of sounds ended: whether each one could be played (a stopped
@@ -230,17 +245,6 @@ fn loggable(location: &str) -> &str {
     }
 }
 
-/// The program that feeds the decoder (curl reading a radio stream,
-/// bluealsa-cli the PCM of a phone); stopped and reaped when dropped.
-struct Feeder(Child);
-
-impl Drop for Feeder {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 /// Length of the ID3v2 tag at the start of a file (0: none). Symphonia 0.5
 /// fails on some of them (empty tags of the nabradio jingles): skipped.
 pub fn id3v2_length(header: &[u8; 10]) -> u64 {
@@ -256,31 +260,6 @@ pub fn id3v2_length(header: &[u8; 10]) -> u64 {
 
 fn is_stream(location: &str) -> bool {
     location.starts_with("http://") || location.starts_with("https://")
-}
-
-/// Options of curl for every sound read at an address: http(s) only,
-/// redirects included (a sound must not reach file:// or other protocols),
-/// at most 3 of them, no globbing of the URL.
-pub(super) fn curl_options() -> [&'static str; 8] {
-    [
-        "-sfL",
-        "--globoff",
-        "--proto",
-        "=http,https",
-        "--proto-redir",
-        "=http,https",
-        "--max-redirs",
-        "3",
-    ]
-}
-
-/// curl reading a radio stream, for a day at most.
-fn stream_command(location: &str) -> Command {
-    let mut command = Command::new("curl");
-    command
-        .args(curl_options())
-        .args(["--max-time", "86400", "--", location]);
-    command
 }
 
 /// Extension of a location, a hint for the decoder: 1 to 4 letters or
@@ -422,11 +401,13 @@ impl Feed {
 
 /// The input of the decoder: the file, opened here (the decoder runs as
 /// nobody), the output of curl for a stream, or a pipe from the cache for
-/// a sound to keep (`cache`: the cache, and the sound to preload). A sound
-/// of a third-party service is opened without any link, beneath its folder
-/// ([`crate::resources::open_service_sound`]).
+/// a sound to keep (`cache`: the cache, and the sound to preload), an
+/// address checked for `reach` first (a sound kept in the cache too). A
+/// sound of a third-party service is opened without any link, beneath its
+/// folder ([`crate::resources::open_service_sound`]).
 fn decoder_input(
     location: &str,
+    reach: Reach,
     cache: Option<(&Cache, Option<&str>)>,
     playback: &Arc<Playback>,
     programs: &Programs,
@@ -445,7 +426,8 @@ fn decoder_input(
     if !is_stream(location) {
         return Ok((Stdio::from(open_file(location)?), Feed::Nothing));
     }
-    match cache.and_then(|(cache, preload)| cache.source(location, preload)) {
+    fetch::check(location, reach)?;
+    match cache.and_then(|(cache, preload)| cache.source(location, preload, reach)) {
         Some(Source::File(path)) => return Ok((Stdio::from(open_file(&path)?), Feed::Nothing)),
         Some(Source::Growing(download)) if download.started(&|| playback.stopped()) => {
             let (reader, mut writer) = io::pipe()?;
@@ -458,12 +440,13 @@ fn decoder_input(
         // No room, or not even a byte: read as a stream.
         _ => {}
     }
-    // A stream: curl reads it, the decoder decodes as it comes.
-    let mut curl = unprivileged(stream_command(location).stdout(Stdio::piped()))
-        .spawn()
-        .context("curl")?;
-    let output = curl.stdout.take().context("curl output")?;
-    Ok((Stdio::from(output), Feed::Stream(Feeder(curl))))
+    // A stream: curl reads it (for a day at most, at addresses checked:
+    // super::fetch), the decoder decodes as it comes.
+    let stopped = || playback.stopped();
+    match fetch::open(location, reach, &[&"--max-time", &86400], &stopped)? {
+        Opened::Answer(answer) => Ok((Stdio::from(answer.body), Feed::Stream(answer.curl))),
+        Opened::Ended(code) => bail!("curl ended before an answer: {code:?}"),
+    }
 }
 
 fn open_file(location: impl AsRef<std::path::Path>) -> Result<File> {
@@ -622,11 +605,12 @@ fn pump(
     finish_player(input, playback)
 }
 
-/// A sound to play: where, from when, and the cache with the sound to
-/// preload if it is to be kept.
+/// A sound to play: where, from when, what it may reach, and the cache with
+/// the sound to preload if it is to be kept.
 struct Job {
     location: String,
     start: Duration,
+    reach: Reach,
     cache: Option<(Arc<Cache>, Option<String>)>,
 }
 
@@ -642,7 +626,7 @@ fn play_blocking(
         .cache
         .as_ref()
         .map(|(cache, preload)| (cache.as_ref(), preload.as_deref()));
-    let (input, feed) = decoder_input(location, cache, playback, programs)?;
+    let (input, feed) = decoder_input(location, job.reach, cache, playback, programs)?;
     let mut decoder = spawn_decoder(programs, location, job.start, input)?;
     let output = decoder.stdout.take().context("decoder output")?;
     *lock(&playback.decoder) = Some(decoder);
@@ -735,9 +719,9 @@ impl Sound {
         &self.tone
     }
 
-    /// Starts a sound (path or URL), stopping the current one.
+    /// Starts a sound of the owner (path or URL), stopping the current one.
     pub fn start(&self, location: &str) {
-        self.launch(location, Duration::ZERO, &Options::default());
+        self.launch(location, Duration::ZERO, &Options::of_the_owner());
     }
 
     fn launch(&self, location: &str, start: Duration, options: &Options) -> Arc<Playback> {
@@ -757,6 +741,7 @@ impl Sound {
         let job = Job {
             location: location.to_owned(),
             start,
+            reach: options.reach,
             cache: options
                 .cache
                 .then(|| self.cache.clone())
@@ -810,14 +795,14 @@ impl Sound {
         }
     }
 
-    /// Plays sounds one after the other (until `cancel`); false if one of
-    /// them failed.
+    /// Plays sounds of the owner one after the other (until `cancel`);
+    /// false if one of them failed.
     pub async fn play_list(
         &self,
         locations: &[String],
         cancel: Option<&CancellationToken>,
     ) -> bool {
-        self.play(locations, &Options::default(), cancel)
+        self.play(locations, &Options::of_the_owner(), cancel)
             .await
             .played
     }
@@ -972,6 +957,11 @@ fn track_decoder(format: &dyn FormatReader) -> Result<(u32, Box<dyn AudioDecoder
     // only estimated without a Xing header (its end would be lost).
     let options = AudioDecoderOptions::default().gapless(false);
     let decoder = match codecs.make_audio_decoder(parameters, &options) {
+        // symphonia 0.6 has no Opus decoder: use symphonia-opus.
+        Err(_) if parameters.codec == CODEC_ID_OPUS => {
+            symphonia_opus::OpusDecoder::try_new(parameters, &options)
+                .map(|decoder| Box::new(decoder) as Box<dyn AudioDecoder>)
+        }
         Err(error @ SymphoniaError::Unsupported(_)) => match aac_lc_core(parameters) {
             Some(core) => codecs.make_audio_decoder(&core, &options),
             None => Err(error),
@@ -1299,27 +1289,6 @@ fn pace(input: &mut impl Read, format: Format) -> Result<()> {
 pub mod tests {
     use super::*;
 
-    #[test]
-    fn curl_reste_en_http() {
-        let command = stream_command("http://radio/stream?a=[1]");
-        let arguments: Vec<&str> = command
-            .get_args()
-            .filter_map(std::ffi::OsStr::to_str)
-            .collect();
-        for pair in [
-            ["--proto", "=http,https"],
-            ["--proto-redir", "=http,https"],
-            ["--max-redirs", "3"],
-        ] {
-            assert!(arguments.windows(2).any(|window| window == pair));
-        }
-        assert!(arguments.contains(&"--globoff"));
-        assert_eq!(
-            arguments[arguments.len() - 2..],
-            ["--", "http://radio/stream?a=[1]"]
-        );
-    }
-
     /// The music of a phone (its address in the path of the PCM) is never
     /// logged but as its prefix; other sounds as they are.
     #[test]
@@ -1632,10 +1601,22 @@ pub mod tests {
         Ok(())
     }
 
-    /// Opus has no decoder in symphonia (0.6): refused, never played as noise.
+    /// Opus (a quarter of a second of 440 Hz, made by ffmpeg), by
+    /// symphonia-opus: at 48 kHz.
     #[test]
-    fn opus_refused() {
-        assert!(decoded("son.opus").is_err());
+    fn opus_decoded() -> Result<()> {
+        let formats = decoded("son.opus")?;
+        assert_eq!(formats.len(), 1, "{formats:?}");
+        let (format, frames) = formats[0];
+        assert_eq!(
+            format,
+            Format {
+                rate: 48_000,
+                channels: 1
+            }
+        );
+        assert!((11_000..14_000).contains(&frames), "{frames}");
+        Ok(())
     }
 
     /// HE-AAC (made by libfdk_aac, 48 kHz): its AAC-LC core only
@@ -1937,7 +1918,8 @@ pub mod tests {
             "{elapsed:?}"
         );
         // An unreadable sound still fails.
-        assert!(!sound.play_list(&[testdata("son.opus")], None).await);
+        let not_a_sound = format!("{}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
+        assert!(!sound.play_list(&[not_a_sound], None).await);
         Ok(())
     }
 
@@ -2005,6 +1987,7 @@ pub mod tests {
             start: Duration::from_secs(2),
             cache: true,
             preload: None,
+            reach: Reach::House,
         };
         let address = [server.address.clone()];
         for _ in 0..2 {
@@ -2029,13 +2012,42 @@ pub mod tests {
             sound
                 .play(
                     std::slice::from_ref(&other.address),
-                    &Options::default(),
+                    &Options::of_the_owner(),
                     None
                 )
                 .await
                 .played
         );
         assert_eq!(std::fs::read_dir(folder.path())?.count(), 1);
+        Ok(())
+    }
+
+    /// A sound of a third-party service at an address of the house (here
+    /// 127.0.0.1, written as such) is never read: neither at its address,
+    /// nor in the cache where the owner kept it.
+    #[tokio::test]
+    async fn son_d_un_service_jamais_maison() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let server =
+            super::super::cache::tests::serve(std::fs::read(testdata("son.mp3"))?, Vec::new())?;
+        let sound = Sound::default()
+            .simulated_at(&nabd_rs()?)
+            .with_cache(super::super::cache::tests::cache(folder.path()));
+        let address = [server.address.clone()];
+        let service = Options {
+            cache: true,
+            ..Options::default()
+        };
+        assert!(!sound.play(&address, &service, None).await.played);
+        assert_eq!(std::fs::read_dir(folder.path())?.count(), 0);
+        let owner = Options {
+            reach: Reach::House,
+            ..service.clone()
+        };
+        assert!(sound.play(&address, &owner, None).await.played);
+        assert_eq!(std::fs::read_dir(folder.path())?.count(), 1);
+        assert!(!sound.play(&address, &service, None).await.played);
+        assert!(!sound.play(&address, &Options::default(), None).await.played);
         Ok(())
     }
 

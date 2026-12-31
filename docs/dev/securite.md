@@ -29,7 +29,7 @@ Pourquoi ouverte : le réseau de la maison est la frontière, comme pour la box 
 Ce qui pourrait sortir le lapin de cette frontière est refusé par défaut, même sans mot de
 passe : les deux contrôles suivants, SSH, l'installation depuis une adresse.
 
-### Le contrôle de Host (DNS rebinding)
+### Le contrôle de Host (rebinding DNS)
 
 Un site de l'Internet peut faire pointer un de ses noms vers l'adresse du lapin, puis lire
 l'interface depuis le navigateur d'une personne de la maison. nabweb-rs refuse donc toute
@@ -57,6 +57,34 @@ remplacer l'origine par une valeur fixe : une page d'un autre site passerait le 
 Chaque réponse porte `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: same-origin` et `Cross-Origin-Opener-Policy: same-origin` (`guard`, même
 fichier).
+
+## Les adresses que le lapin va chercher
+
+Une adresse donnée par un tiers (l'annuaire des radios, un lapin de la Garenne, un podcast, une
+application) ne doit mener ni au lapin lui-même ni au réseau de la maison : sinon, un site de
+l'Internet ferait faire au lapin des requêtes vers la box ou l'imprimante. Il n'y a qu'une règle,
+dans `nabz-rs/nabweb-settings/src/address.rs` : `allowed` (jamais le lapin, le réseau local seulement
+si on le permet), `is_house_host` (l'adresse dit-elle la maison ?). Elle est appliquée à chaque nom
+résolu et à chaque redirection, pas seulement à l'adresse écrite : nabz et nabweb-rs par
+`GuardedResolver` (`nabhttp`), nabd-rs (1.19) en résolvant lui-même le nom et en lançant `curl`
+sur les adresses vérifiées seulement (`--resolve`), sans le laisser suivre les redirections
+(`nabz-rs/nabd-rs/src/hw/fetch.rs`). curl y tourne en nobody, sans fichier de configuration
+(`-q`), avec un environnement vidé (sauf `PATH` et l'emplacement des certificats) ; il reçoit
+l'adresse sur son entrée standard (`--config -`), jamais sur sa ligne de commande, que tout
+processus lit dans `/proc` : l'utilisateur et le mot de passe qu'une adresse peut porter restent
+secrets.
+
+Pour une radio, l'adresse est vérifiée deux fois : quand elle est ajoutée (nabweb-rs l'essaie) et
+chaque fois que le lapin la joue (nabd-rs). Un nom de l'Internet qui pointerait plus tard vers la
+maison (rebinding DNS) n'y mène donc pas. Une radio tapée par son propriétaire peut être sur le
+réseau de la maison si son adresse le dit (une adresse IP locale, un nom `.local`, `.lan`…) ; un
+nom de l'Internet mène à l'Internet seulement, même tapé par lui. La même règle vaut pour tout son
+que nabd-rs lit à une adresse (les livres audio, les sons de pynab_cli) : un son de la maison reste
+lu par son adresse IP ou son nom local ; les sons des fichiers (`file:`, les épisodes des podcasts
+déjà téléchargés) ne passent pas par le réseau. Un son demandé par une application tierce (sur
+son socket Unix) ne mène jamais à la maison, même avec une adresse de la maison
+(`Reach::Internet`) : sinon, l'application, dont le réseau local est fermé par systemd, ferait
+faire au lapin ses requêtes vers la maison.
 
 ## Sans root, autant que possible
 

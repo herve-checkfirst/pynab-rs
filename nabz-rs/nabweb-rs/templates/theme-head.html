@@ -5,6 +5,6 @@
   try {
     var theme = (/[#&]nabz=(\w+)/.exec(location.hash) || [])[1] || localStorage.getItem("nabz-theme");
     theme = { jour: "light", nuit: "dark" }[theme] || theme;
-    if (theme === "light" || theme === "dark" || theme === "psyche") document.documentElement.setAttribute("data-theme", theme);
+    if (["light", "dark", "psyche", "vt323", "aqua"].indexOf(theme) >= 0) document.documentElement.setAttribute("data-theme", theme);
   } catch (e) { /* no storage: the theme of the device */ }
 </script>

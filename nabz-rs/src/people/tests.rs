@@ -365,13 +365,13 @@ fn warning_skipped_for_a_key_removed() {
     let lea_key = lea.public_key();
     assert_eq!(format!("{lea_key}"), lea_key.to_hex());
     let asked_by = |key: PublicKey| format!("{}{key}", Channel::Nostr.asked_by_prefix());
-    assert_eq!(warned(&postbox, &asked_by(lea_key)), Some(lea_key));
-    assert_eq!(warned(&postbox, &asked_by(tom.public_key())), None);
+    assert_eq!(allowed_person(&postbox, &asked_by(lea_key)), Some(lea_key));
+    assert_eq!(allowed_person(&postbox, &asked_by(tom.public_key())), None);
     assert_eq!(
-        warned(&postbox, &format!("telegram:{}", lea_key.to_hex())),
+        allowed_person(&postbox, &format!("telegram:{}", lea_key.to_hex())),
         None
     );
-    assert_eq!(warned(&postbox, "nostr:xyz"), None);
+    assert_eq!(allowed_person(&postbox, "nostr:xyz"), None);
 }
 
 /// An alert goes to the people who receive the alerts only, and only if it

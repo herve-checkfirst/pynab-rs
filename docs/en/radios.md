@@ -25,10 +25,15 @@ Before adding the radio, the rabbit tries its address (10 seconds at most): it r
 that does not give a sound it can play (a web page, a playlist, an image), saying to paste the
 address of the live stream, and an address it cannot reach (a typo, a radio off the air), saying to
 check it or to try again later. It reads only the start of the answer, without listening to the
-radio. A radio on another machine of the house is accepted; an address of the rabbit itself is not.
-A small SHOUTcast radio, whose server answers "ICY 200 OK", is accepted too. A name or an address
-already in the list is refused at once, without a try. After a refusal, the name and the address
-typed stay in the form, to correct them.
+radio. A radio on another machine of the house is accepted when its address says so: an IP
+address of the house (`http://192.0.2.20:8000/stream`) or a name of the house, without a dot
+(`http://nas:8000/stream`) or ending with `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or
+`.localdomain`. A name of the Internet (`radio.example.org`) leads to the Internet only, for the
+try as each time the rabbit plays the radio: if it leads to the house, the radio does not answer
+(for a radio of the house behind a name of the Internet, type its IP address or its local name).
+An address of the rabbit itself is always refused. A small SHOUTcast radio, whose server answers
+"ICY 200 OK", is accepted too. A name or an address already in the list is refused at once,
+without a try. After a refusal, the name and the address typed stay in the form, to correct them.
 
 **Rename**, next to a radio, puts its name in the form: change it, then click **Save the name** (or
 **Do not change**). The address does not change, and the NFC tags of the radio keep playing it. To
@@ -59,9 +64,9 @@ radios from all over the world, from the [IPRD](https://iprd-org.github.io/iprd/
 The rabbit tries each radio before playing or adding it: the directory is kept by hand and some
 radios have stopped since. A radio that does not answer, or not with a sound the rabbit can
 play, is refused with a word: try another one. A radio of the directory is never looked for on
-the home network nor on the rabbit itself when it is tried; as for a radio added by hand, a name
-that would later lead home is not stopped. When your 30 radios are there, the page says so and
-adds nothing more: remove one first.
+the home network nor on the rabbit itself, neither when it is tried nor later when the rabbit
+plays it (see [When the rabbit plays a radio](#when-the-rabbit-plays-a-radio)). When your 30
+radios are there, the page says so and adds nothing more: remove one first.
 
 **The directory, on the rabbit.** The rabbit keeps a copy of the directory, which it searches
 without asking the Internet anything. It makes it the first time you open the **Find a radio**
@@ -121,6 +126,28 @@ If the rabbit stays silent after **Listen**, the address is probably not that of
   [NFC tags](tags-nfc.md)).
 
 A press on the rabbit's head, or the **Stop** button of the Rabbit page, also stops the radio.
+
+## When the rabbit plays a radio
+
+A radio that comes from a device in your home (a NAS, a computer) is added with the address of
+that device on your network, for instance `http://192.0.2.20:8000/radio.mp3`: you find it in the
+app of your box or of the device.
+
+Each time it plays a radio (new in 1.19), the rabbit looks up the IP address of its name again
+and checks it before connecting, with the same rule as for the try: a name of the Internet leads
+to the Internet only (all its addresses, IPv4 and IPv6), and nothing leads to the rabbit itself.
+It follows the redirections itself, five at most, checked the same way. A site that would later
+point the name of its radio at the house ("DNS rebinding") does not lead the rabbit there: the
+radio does not play.
+
+The same rule holds for every sound the rabbit reads at an address: the chapters of the
+[audio books](livres-audio.md), the sounds sent by pynab_cli. An IP address of the house, or a
+name of the house, leads to the house; a name of the Internet, to the Internet only. A sound sent
+by a [third-party application](applications-tierces.md) never leads to the house, even with an
+address of the house: to the Internet only.
+
+A radio of the house added before 1.19 under a name of the Internet (a name of yours, which your
+box points at the house) no longer plays: add it again with its IP address or its local name.
 
 ## After the upgrade
 

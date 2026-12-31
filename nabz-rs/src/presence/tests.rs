@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::testlogs::Logs;
 
 fn card(absence_minutes: u64) -> Settings {
     Settings {
@@ -285,22 +286,6 @@ impl Rabbit for FakeRabbit {
     }
 }
 
-/// A writer of the logs, kept for the test.
-#[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Logs {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if let Ok(mut logs) = self.0.lock() {
-            logs.extend_from_slice(bytes);
-        }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 /// The whole loop, in paused time: Alice at home, then away (the rabbit is
 /// sent to sleep once she is gone, over a Clock that wants it awake), then
 /// back after 12 minutes: one greeting, the override emptied (the Clock
@@ -372,7 +357,7 @@ async fn run_loop_postgres() -> Result<()> {
         .unwrap_or_default();
     assert_eq!(sent.len(), 1, "one greeting: {sent:?}");
     assert_eq!(sent[0]["request_id"], greeting::REQUEST_ID);
-    let logs = String::from_utf8(logs.0.lock().map(|l| l.clone()).unwrap_or_default())?;
+    let logs = logs.text();
     // Nothing of the comings and goings either, even at debug level.
     for personal in [
         "Alice", "AA:BB", "EE:01", "phone=", "id=", "greeting", "sleep",
@@ -539,7 +524,7 @@ async fn two_phones_back(database: &str) -> Result<Returns> {
         .lock()
         .map(|sent| sent.clone())
         .unwrap_or_default();
-    let logs = String::from_utf8(logs.0.lock().map(|l| l.clone()).unwrap_or_default())?;
+    let logs = logs.text();
     let mut welcomed = 0;
     while let Ok(happening) = heard.try_recv() {
         assert_eq!(happening, Happening::WelcomeHome);

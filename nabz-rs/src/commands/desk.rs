@@ -36,6 +36,10 @@ const VOICE_WINDOW: SignedDuration = SignedDuration::from_hours(1);
 /// Too many texts said for this person.
 const TOO_MUCH_VOICE: &str = "Trop de messages vocaux pour l'instant, réessaie plus tard.";
 
+/// `/journal` asked of root: its answer comes in another message.
+pub const JOURNAL_ASKED: &str =
+    "Je lis le journal du lapin… Je t'écris ses dernières erreurs dans un moment.";
+
 /// State of a conversation between two messages.
 #[derive(Debug, Clone, PartialEq)]
 enum Conversation {
@@ -487,6 +491,12 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Command::Upgrade if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
             Command::Upgrade => self.ask_power(world, person, Power::Upgrade),
             Command::Restart if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
+            // Read only: no « OUI » (the access checked again by the world);
+            // the last errors are written later.
+            Command::Journal => match world.remote_journal(&self.asked_by(person)).await {
+                Ok(()) => Reply::text(JOURNAL_ASKED),
+                Err(why) => Reply::text(why),
+            },
             Command::Restart => {
                 let choices = super::unit_choices();
                 match pick(&choices, argument) {

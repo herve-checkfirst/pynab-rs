@@ -1,7 +1,9 @@
 //! Downloading a publication of a third-party application
 //! (`crate::externes`) from the address given in the interface, and
 //! checking the address of a radio ([`Fetcher::radio`], which takes
-//! `http://`, and the local network for a radio typed by the owner).
+//! `http://`, and the local network for a radio typed by the owner whose
+//! address says the house: `nabweb_settings::address::is_house_host`, the
+//! rule nabd-rs applies again when it plays it).
 //! HTTPS only, redirections included (five at most); never an address of
 //! the rabbit itself (loopback, link-local, or one of its interfaces:
 //! `nabweb_settings::address::is_the_rabbit`), and none of the local
@@ -128,15 +130,15 @@ impl Policy {
 }
 
 /// The tests: 127.0.0.2 plays the network of the house (Linux answers on
-/// the whole of 127/8), the names `*.maison.test` lead there,
-/// `*.internet.test` to 127.0.0.1 (the Internet); there is no DNS in the
-/// tests.
+/// the whole of 127/8), the names `*.maison.test` (names of the Internet)
+/// and `radio.lan` (a name of the house) lead there, `*.internet.test` to
+/// 127.0.0.1 (the Internet); there is no DNS in the tests.
 #[cfg(test)]
 pub(crate) const TEST_HOME: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 0, 0, 2);
 
 #[cfg(test)]
 fn test_names(name: &str) -> Option<IpAddr> {
-    if name.ends_with(".maison.test") {
+    if name.ends_with(".maison.test") || name == "radio.lan" {
         Some(IpAddr::V4(TEST_HOME))
     } else if name.ends_with(".internet.test") {
         Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
@@ -204,7 +206,8 @@ impl Fetcher {
     /// For the address of a radio, which the rabbit will play: `http://`
     /// too, never the rabbit itself nor a link-local address; the local
     /// network only if `allow_private` (a radio of the house, typed by its
-    /// owner; not one from elsewhere: the directory, the family).
+    /// owner, its address saying the house: `is_house_host`; not one from
+    /// elsewhere: the directory, the family).
     pub fn radio(allow_private: bool) -> Fetcher {
         Fetcher {
             policy: Policy {

@@ -13,6 +13,7 @@ use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
+use nabweb_settings::address::is_house_host;
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html};
@@ -90,21 +91,6 @@ async fn config(db: &Client) -> Result<Config, AppError> {
     })
 }
 
-/// A broker on the local network (or the rabbit itself): its name ends in
-/// .local or .lan, has no dot, or is a private or loopback address (the
-/// webhook of the automations too).
-pub(crate) fn local_host(host: &str) -> bool {
-    if let Ok(address) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
-        return match address {
-            std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
-            std::net::IpAddr::V6(v6) => {
-                v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()
-            }
-        };
-    }
-    !host.contains('.') || host.ends_with(".local") || host.ends_with(".lan")
-}
-
 /// A host name or an address: letters, digits, `.`, `-`, `:` (IPv6), at
 /// most 253 characters.
 fn valid_host(host: &str) -> bool {
@@ -136,7 +122,7 @@ async fn render(
     let config = config(&db).await?;
     let card = app.card(session).await?;
     let clear_text_warning =
-        config.enabled && !config.tls && !config.host.is_empty() && !local_host(&config.host);
+        config.enabled && !config.tls && !config.host.is_empty() && !is_house_host(&config.host);
     html(
         &Card {
             lang: card.lang,
@@ -269,6 +255,8 @@ mod tests {
             .collect()
     }
 
+    /// The brokers without the warning of clear text: those of the house
+    /// (`is_house_host`, also the rule of the webhooks of the automations).
     #[test]
     fn local_hosts() {
         for host in [
@@ -276,13 +264,21 @@ mod tests {
             "10.41.0.2",
             "169.254.10.20",
             "127.0.0.1",
+            "localhost",
             "ha.local",
+            "HA.LAN.",
+            "ha.home.arpa",
             "[fd00::1]",
         ] {
-            assert!(local_host(host), "{host}");
+            assert!(is_house_host(host), "{host}");
         }
-        for host in ["broker.example.org", "8.8.8.8", "2001:db8::1"] {
-            assert!(!local_host(host), "{host}");
+        for host in [
+            "broker.example.org",
+            "ha.local.example.org",
+            "8.8.8.8",
+            "[2606:4700::1111]",
+        ] {
+            assert!(!is_house_host(host), "{host}");
         }
     }
 

@@ -209,7 +209,7 @@
         </div>
       </div>
       <div class="setting">
-        <div><span class="label">{{ lang.t("Remote help") }}</span><p class="note">{{ lang.t("For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour) and restart one of its services (/relancer), by private message. Nothing else: neither files nor settings.") }}</p></div>
+        <div><span class="label">{{ lang.t("Remote help") }}</span><p class="note">{{ lang.t("For a close one who helps from afar. On, the people who can restart the rabbit can also start its upgrade (/mettreajour), restart one of its services (/relancer) and receive its last errors (/journal), by private message. Nothing else: neither files nor settings.") }}</p></div>
         <div class="field"><label class="switch"><input type="checkbox" name="remote_help" data-autosave{% if remote_help %} checked{% endif %}><span class="track"></span>{{ lang.t("Allow the remote help") }}</label></div>
       </div>
       {% if !helped.is_empty() %}

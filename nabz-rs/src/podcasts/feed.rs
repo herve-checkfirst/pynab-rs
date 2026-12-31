@@ -8,7 +8,7 @@ use quick_xml::events::{BytesStart, Event as Xml};
 
 /// Extensions of the episodes on the SD card, one per format nabd-rs plays
 /// (it finds the format from the content; the extension only helps it).
-pub const EXTENSIONS: [&str; 5] = ["mp3", "m4a", "aac", "ogg", "flac"];
+pub const EXTENSIONS: [&str; 6] = ["mp3", "m4a", "aac", "ogg", "opus", "flac"];
 /// Longest title kept (column `episode_title` of migration 0004_podcasts).
 pub const MAX_TITLE: usize = 300;
 /// Longest guid kept (column `episode_guid` of migration 0004_podcasts).
@@ -34,8 +34,8 @@ pub enum NoEpisode {
     Unreadable,
     /// No episode with an audio file at an http(s) address.
     Empty,
-    /// The latest episode is in a format the rabbit cannot play (Opus,
-    /// video…).
+    /// The latest episode is in a format the rabbit cannot play (video,
+    /// wma…).
     Unsupported,
 }
 
@@ -87,19 +87,19 @@ impl Item {
     }
 }
 
-/// The extension of an enclosure the rabbit plays, from its MIME type (a
-/// parameter `codecs=opus` included), else, for a missing or vague type,
-/// from the extension of its path (lowercase, without the query).
+/// The extension of an enclosure the rabbit plays, from its MIME type
+/// (its parameters left out), else, for a missing or vague type, from the
+/// extension of its path (lowercase, without the query).
 fn audio_extension(mime_type: &str, path: &str) -> Option<&'static str> {
-    let (mime, parameters) = mime_type.split_once(';').unwrap_or((mime_type, ""));
-    if parameters.contains("opus") || path.ends_with(".opus") {
-        return None;
-    }
+    let mime = mime_type
+        .split_once(';')
+        .map_or(mime_type, |(mime, _)| mime);
     match mime.trim() {
         "audio/mpeg" | "audio/mp3" | "audio/mpeg3" | "audio/x-mp3" | "audio/x-mpeg" => Some("mp3"),
         "audio/mp4" | "audio/x-m4a" | "audio/m4a" => Some("m4a"),
         "audio/aac" | "audio/x-aac" | "audio/aacp" => Some("aac"),
         "audio/ogg" | "audio/vorbis" | "audio/x-vorbis" | "application/ogg" => Some("ogg"),
+        "audio/opus" => Some("opus"),
         "audio/flac" | "audio/x-flac" => Some("flac"),
         // A missing or vague type: the extension of the path tells.
         "" | "application/octet-stream" | "binary/octet-stream" => {
@@ -110,7 +110,7 @@ fn audio_extension(mime_type: &str, path: &str) -> Option<&'static str> {
                 .find(|known| **known == extension)
                 .copied()
         }
-        // Any other type is no audio the rabbit plays (video, Opus…).
+        // Any other type is no audio the rabbit plays (video, wma…).
         _ => None,
     }
 }
@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(latest(local), Err(NoEpisode::Empty));
     }
 
-    /// The formats nabd-rs decodes, by type or by extension; Opus refused.
+    /// The formats nabd-rs decodes, by type or by extension.
     #[test]
     fn audio_formats() {
         for (mime_type, path, extension) in [
@@ -378,10 +378,10 @@ mod tests {
             ("application/octet-stream", "/e.oga", Some("ogg")),
             ("", "/e", None),
             ("", "/e.wav", None),
-            ("audio/ogg; codecs=opus", "/e.ogg", None),
-            ("audio/ogg", "/e.opus", None),
-            ("", "/e.opus", None),
-            ("audio/opus", "/e", None),
+            ("audio/ogg; codecs=opus", "/e.ogg", Some("ogg")),
+            ("audio/ogg", "/e.opus", Some("ogg")),
+            ("", "/e.opus", Some("opus")),
+            ("audio/opus", "/e", Some("opus")),
             ("video/mp4", "/e.m4a", None),
             ("audio/x-ms-wma", "/e.wma", None),
         ] {

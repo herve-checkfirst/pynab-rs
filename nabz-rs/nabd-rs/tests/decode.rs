@@ -88,11 +88,30 @@ fn flux_decode() -> Result<()> {
     Ok(())
 }
 
-/// A sound it cannot decode: a failure, no PCM.
+/// Opus: decoded at 48 kHz within the limited address space.
 #[test]
-fn opus_en_echec() -> Result<()> {
+fn opus_decode() -> Result<()> {
     let output = decoder(Some("opus"))
         .stdin(std::fs::File::open(testdata("son.opus"))?)
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        chunks(&output.stdout)?
+            .iter()
+            .all(|(rate, channels, _)| (*rate, *channels) == (48_000, 1))
+    );
+    assert!((11_000..14_000).contains(&frames(&output)?));
+    Ok(())
+}
+
+/// A file that is no sound: a failure, no PCM.
+#[test]
+fn pas_un_son_en_echec() -> Result<()> {
+    let output = decoder(None)
+        .stdin(std::fs::File::open(format!(
+            "{}/Cargo.toml",
+            env!("CARGO_MANIFEST_DIR")
+        ))?)
         .output()?;
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());

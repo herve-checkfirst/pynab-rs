@@ -125,6 +125,13 @@ La ligne garde la trace des dix derniers messages reçus : le texte, l'expédite
 date. Les trois plus récents sont affichés ; les autres sont repliés sous « Messages plus
 anciens », qui s'ouvre d'un clic.
 
+Chaque message a son bouton **Retirer**, et **Tout retirer**, sous la liste, retire tous ceux
+qui étaient affichés (les plus anciens, au-delà des dix, compris) ; un message arrivé entre-temps
+reste. Une question demande de confirmer avant. Le message disparaît de la liste pour de bon,
+mais le lapin garde la trace de son numéro, pour ne jamais le redire si le serveur le lui
+présente de nouveau. Son son reste dans le lapin jusqu'à deux jours après sa réception, puis nabz
+le supprime de lui-même, comme avant.
+
 ## Écrire à un lapin
 
 Depuis la ligne Messages, rubrique « Écrire à un lapin » :

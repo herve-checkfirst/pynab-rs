@@ -41,6 +41,8 @@ mod sun;
 mod telegram;
 #[cfg(test)]
 mod testdb;
+#[cfg(test)]
+mod testlogs;
 // The French catalogs of nabweb-rs, read by the test of the rows named in
 // the alerts (`tests::rows_of_the_services_page`).
 #[cfg(test)]
@@ -447,28 +449,12 @@ async fn check() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
     use std::time::Duration;
 
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     use super::*;
-
-    /// The logs of the test, kept to be read.
-    #[derive(Clone, Default)]
-    struct Logs(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Logs {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if let Ok(mut logs) = self.0.lock() {
-                logs.extend_from_slice(bytes);
-            }
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
+    use crate::testlogs::Logs;
 
     /// A fake nabd on its address: the state "idle" on each connection,
     /// then whatever nabz sends is read and dropped.
@@ -569,11 +555,7 @@ mod tests {
         assert_eq!(services.len(), 28);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
-        let logs = logs
-            .0
-            .lock()
-            .map(|logs| String::from_utf8_lossy(&logs).into_owned())
-            .unwrap_or_default();
+        let logs = logs.text();
         for failure in ["service failed", "service stopped", "service panicked"] {
             assert!(!logs.contains(failure), "{logs}");
         }

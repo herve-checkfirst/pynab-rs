@@ -1,9 +1,10 @@
 # L'aide à distance (nouveau en 1.15) : lancée par nabz-aide-distance.path quand nabz écrit une
 # demande ; nabz-aide-distance la sort du dossier de nabz, la lit, l'efface, et ne fait que ce
 # qu'elle nomme dans sa liste fermée (la mise à jour, ou relancer un service). Posée par
-# installer-paquet.sh. Le script attend 5 secondes : au-delà de 30, il est arrêté (une demande
-# qui bloquerait sa lecture ne fige pas l'aide à distance). systemctl passe par D-Bus : rien
-# ne lui manque sous NoNewPrivileges.
+# installer-paquet.sh. Le script attend 5 secondes : au-delà de 15, il est arrêté (une demande
+# qui bloquerait sa lecture ne fige pas l'aide à distance ; nabz attend les dernières erreurs
+# 20 secondes, plus longtemps). systemctl passe par D-Bus : rien ne lui manque sous
+# NoNewPrivileges.
 [Unit]
 Description=Nabaztag: remote help (upgrade, restart of a service)
 
@@ -11,7 +12,7 @@ Description=Nabaztag: remote help (upgrade, restart of a service)
 Type=oneshot
 User=root
 ExecStart=/opt/nabz/bin/nabz-aide-distance
-TimeoutStartSec=30s
+TimeoutStartSec=15s
 PrivateTmp=yes
 ProtectHome=yes
 NoNewPrivileges=yes

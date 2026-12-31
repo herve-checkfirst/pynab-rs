@@ -160,8 +160,6 @@ pub enum Problem {
     TooLarge,
     /// What was downloaded is not audio (a web page…).
     NotAudio,
-    /// The episode is in Opus, which the rabbit cannot play.
-    Opus,
     /// Writing on the SD card failed.
     Storage,
 }
@@ -179,7 +177,6 @@ impl Problem {
             Self::LocalAddress => "local-address",
             Self::TooLarge => "too-large",
             Self::NotAudio => "not-audio",
-            Self::Opus => "opus",
             Self::Storage => "storage",
         }
     }
@@ -235,11 +232,6 @@ fn room(free: u64, replaced: u64) -> u64 {
         .min(MAX_EPISODE_BYTES)
 }
 
-/// An Ogg file holding Opus: its first page carries `OpusHead`.
-fn is_ogg_opus(head: &[u8]) -> bool {
-    head.starts_with(b"OggS") && head.windows(8).any(|window| window == b"OpusHead")
-}
-
 /// The start of an audio file of the formats played: ID3 tag or mp3/ADTS
 /// frame, MP4 (`ftyp`), Ogg or FLAC. A web page (captive portal, expired
 /// link) is not.
@@ -261,7 +253,7 @@ fn is_text(content_type: &str) -> bool {
 }
 
 /// Downloads `url` to `path` (through `<id>.part`), at most `room` bytes;
-/// never in memory. The episode must be audio, and not Opus.
+/// never in memory. The episode must be audio.
 async fn download(
     http: &reqwest::Client,
     url: &str,
@@ -307,9 +299,6 @@ async fn download(
             nabhttp::CopyError::Body(error) => Failure::new(Problem::EpisodeUnreachable, error),
             nabhttp::CopyError::Write(error) => Failure::new(Problem::Storage, error),
         })?;
-        if is_ogg_opus(&head) {
-            return Err(Failure::new(Problem::Opus, "OpusHead"));
-        }
         if !is_audio(&head) {
             return Err(Failure::new(Problem::NotAudio, "start of the file"));
         }
@@ -710,7 +699,7 @@ mod tests {
     /// Only names written by nabz make a path.
     #[test]
     fn episode_names() {
-        for good in ["7.mp3", "12.m4a", "3.ogg", "4.flac", "5.aac"] {
+        for good in ["7.mp3", "12.m4a", "3.ogg", "4.flac", "5.aac", "6.opus"] {
             assert!(
                 episode_file(good).is_some_and(|path| path.ends_with(good)),
                 "{good}"
@@ -721,7 +710,7 @@ mod tests {
             "7",
             ".mp3",
             "7.part",
-            "7.opus",
+            "7.wav",
             "../7.mp3",
             "7.mp3/..",
             "/etc/passwd",
@@ -734,19 +723,12 @@ mod tests {
 
     #[test]
     fn formats_told_from_their_start() {
-        let mut ogg = b"OggS\0\x02".to_vec();
-        ogg.extend([0; 20]);
-        let mut vorbis = ogg.clone();
-        ogg.extend(b"\x13OpusHead\x01\x01");
-        vorbis.extend(b"\x01vorbis\0\0\0\0");
-        assert!(is_ogg_opus(&ogg) && is_audio(&ogg));
-        assert!(!is_ogg_opus(&vorbis) && is_audio(&vorbis));
-        assert!(!is_ogg_opus(b"ID3\x04OpusHead"));
         for audio in [
             &b"ID3\x04\0"[..],
             b"\xff\xfb\x90\x00",
             b"\xff\xf1\x50\x80",
             b"\0\0\0\x20ftypM4A ",
+            b"OggS\0\x02",
             b"fLaC\0",
         ] {
             assert!(is_audio(audio), "{audio:?}");
@@ -863,14 +845,16 @@ mod tests {
         Ok(())
     }
 
+    /// Opus is downloaded since 1.19 (nabd-rs decodes it); a large episode
+    /// is refused.
     #[tokio::test]
-    async fn opus_and_large_episodes_are_refused() -> Result<()> {
+    async fn opus_is_downloaded_and_large_episodes_refused() -> Result<()> {
         let mut opus = b"OggS\0\x02".to_vec();
         opus.extend([0; 20]);
         opus.extend(b"\x13OpusHead\x01\x01");
         assert_eq!(
             download_test(http_response("audio/ogg", opus.len(), &opus)).await?,
-            Err(Problem::Opus)
+            Ok(opus)
         );
         assert_eq!(
             download_test(http_response("audio/mpeg", 2 * 1024 * 1024, b"ID3")).await?,
@@ -1022,7 +1006,6 @@ mod tests {
             Problem::LocalAddress,
             Problem::TooLarge,
             Problem::NotAudio,
-            Problem::Opus,
             Problem::Storage,
         ];
         let mut codes: Vec<&str> = problems.iter().map(|problem| problem.code()).collect();

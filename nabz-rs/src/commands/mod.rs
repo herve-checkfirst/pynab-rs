@@ -11,11 +11,13 @@
 //! - [`desk`]: the conversations and what each command does;
 //! - [`world`]: the rabbit as the commands see it (a trait, and the real one);
 //! - [`health`]: the figures of `/etat`;
-//! - [`remote`]: the remote help (`/mettreajour`, `/relancer`);
+//! - [`remote`]: the remote help (`/mettreajour`, `/relancer`, `/journal`);
+//! - [`journal`]: the last errors of `/journal`, written and masked;
 //! - [`when`]: the day and the hour of `/programmer`.
 
 pub mod desk;
 pub mod health;
+pub mod journal;
 pub mod remote;
 pub mod when;
 pub mod world;
@@ -90,9 +92,11 @@ pub enum Command {
     Song,
     Reboot,
     Shutdown,
-    /// The remote help (1.15): the upgrade, a service restarted.
+    /// The remote help (1.15): the upgrade, a service restarted; its last
+    /// errors (1.19).
     Upgrade,
     Restart,
+    Journal,
 }
 
 /// A command as people see it: its French name, its description in the
@@ -122,7 +126,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 24] = [
+    pub const ALL: [Entry; 25] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -230,10 +234,11 @@ impl Command {
             Command::Upgrade,
             "mettreajour",
             "",
-            "/mettreajour, /relancer : l'aide à distance, si elle est permise sur le lapin \
-             (sa mise à jour, relancer un de ses services)",
+            "/mettreajour, /relancer, /journal : l'aide à distance, si elle est permise sur le \
+             lapin (sa mise à jour, relancer un de ses services, ses dernières erreurs)",
         ),
         entry(Command::Restart, "relancer", "", ""),
+        entry(Command::Journal, "journal", "", ""),
         entry(Command::Help, "aide", "Ce que je sais faire", ""),
         entry(Command::Start, "start", "", ""),
     ];
@@ -266,6 +271,7 @@ impl Command {
                 | Command::Shutdown
                 | Command::Upgrade
                 | Command::Restart
+                | Command::Journal
         )
     }
 
@@ -300,6 +306,7 @@ impl Command {
                     | Command::Share
                     | Command::Upgrade
                     | Command::Restart
+                    | Command::Journal
             ),
             // The answer of a song comes later, written to Telegram only.
             Channel::Nostr => {
@@ -941,6 +948,15 @@ pub const SCHEDULE_USAGE: &str = "Écris /programmer, le jour, l'heure, puis le 
 /// whole would not fit in a Telegram message.
 const LISTED_TEXT: usize = 60;
 
+/// `text` cut to `max` characters, then « … » when it is cut.
+pub fn shortened(text: &str, max: usize) -> String {
+    let mut shortened: String = text.chars().take(max).collect();
+    if text.chars().nth(max).is_some() {
+        shortened.push('…');
+    }
+    shortened
+}
+
 /// The scheduled messages of a person, numbered (`/programmes`).
 pub fn scheduled_list(messages: &[Scheduled], zone: &TimeZone) -> Reply {
     if messages.is_empty() {
@@ -951,10 +967,7 @@ pub fn scheduled_list(messages: &[Scheduled], zone: &TimeZone) -> Reply {
     }
     let mut text = "Tes messages programmés :".to_owned();
     for (number, message) in messages.iter().enumerate() {
-        let mut said: String = message.text.chars().take(LISTED_TEXT).collect();
-        if message.text.chars().nth(LISTED_TEXT).is_some() {
-            said.push('…');
-        }
+        let said = shortened(&message.text, LISTED_TEXT);
         text.push_str(&format!(
             "\n{}. {} : « {} »{}",
             number + 1,
@@ -1061,6 +1074,7 @@ mod tests {
             Command::Shutdown,
             Command::Upgrade,
             Command::Restart,
+            Command::Journal,
         ] {
             assert!(!command.offered(Channel::Nostr, false), "{command:?}");
             assert!(command.offered(Channel::Nostr, true), "{command:?}");
@@ -1073,6 +1087,7 @@ mod tests {
             Command::Share,
             Command::Upgrade,
             Command::Restart,
+            Command::Journal,
         ] {
             assert!(!command.offered(Channel::Telegram, true), "{command:?}");
         }

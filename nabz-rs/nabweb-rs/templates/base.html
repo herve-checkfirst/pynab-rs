@@ -33,6 +33,8 @@
             <option value="light">{{ page.lang.t("Light") }}</option>
             <option value="dark">{{ page.lang.t("Dark") }}</option>
             <option value="psyche">Psyché</option>
+            <option value="aqua">Aqua</option>
+            <option value="vt323">VT323</option>
           </select>
           {% if page.password_set %}<form method="post" action="/logout">
             <input type="hidden" name="csrfmiddlewaretoken" value="{{ page.csrf_token }}">

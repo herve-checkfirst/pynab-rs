@@ -122,9 +122,10 @@ ST25TB et NTAG (T2T, NDEF).
 
 - **LED** : `ws281x-sys` (GPIO 13, DMA 12), libérées proprement à l'arrêt.
 - **Son** : mp3, wav, AAC-LC (m4a ou ADTS, de MPEG-4 ou de MPEG-2), Ogg Vorbis (y compris
-  les flux Ogg enchaînés des radios) et FLAC, décodés par symphonia (Rust), joués par `aplay` sur la carte
-  `tagtagtagsound` ; ni ALAC, ni Opus ; le HE-AAC est joué sans sa partie SBR (son étouffé,
-  durée juste). Le décodage tourne dans un processus enfant, nabd-rs lui-même (`nabd-rs
+  les flux Ogg enchaînés des radios), Opus et FLAC, décodés par symphonia (Rust ; symphonia-opus
+  pour l'Opus), joués par `aplay` sur la carte `tagtagtagsound` ; pas d'ALAC ; le HE-AAC est
+  joué sans sa partie SBR (son étouffé, durée juste). Le décodage tourne dans un processus
+  enfant, nabd-rs lui-même (`nabd-rs
   decode`, caché, interne), en `nobody`, avec `no_new_privs` et un espace d'adressage limité à
   48 Mio ; nabd-rs ouvre le fichier et le lui donne sur son entrée standard. Les radios passent
   par `curl`, en `nobody` lui aussi. Une panique ou un fichier forgé n'arrête que ce son-là

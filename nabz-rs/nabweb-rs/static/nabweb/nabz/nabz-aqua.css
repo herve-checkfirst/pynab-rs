@@ -1,0 +1,81 @@
+/* The optional "Aqua" theme, on top of nabz.css: colours only, a day version and a night version
+   that follow the light or dark setting of the device. Inspired by the Pantone Color of the
+   Year 2027, PANTONE 14-4812 Aqua Splash (#86ced1), in a Mediterranean mood: whitewashed walls,
+   turquoise, terracotta, sand. By day the aqua is laid in flat areas, terracotta for the actions;
+   by night a deep night blue, the aqua for the actions, terracotta for the warm touches.
+   The fonts, the LEDs, the drawing of the rabbit, the forced colours and the reduced motion are
+   those of nabz.css. Contrasts (WCAG 2.2 AA, computed, listed in docs/interface-web.md): texts
+   4.5:1 at least against --bg, --surface, --action-soft and the aqua of the state panel;
+   --control-line, --line-strong and the focus ring (--action) 3:1 at least against what they
+   stand on. The aqua band under the titles is decorative: the title says it all. */
+
+:root[data-theme="aqua"] {
+  --bg: #f7f3ec;            /* whitewash, a little warm */
+  --surface: #fffdf9;       /* linen white */
+  --ink: #0a2530;           /* deep sea, almost black */
+  --ink-2: #304a54;
+  --line: #e2d6c4;          /* sand, lightened: decorative */
+  --line-strong: #0a2530;
+  --control-line: #857a6b;
+  --action: #a84d27;        /* terracotta, dark enough for white on it */
+  --action-ink: #ffffff;
+  --action-soft: #86ced1;   /* Aqua Splash itself: chosen rows, pressed buttons */
+  --ok: #1d5a40;
+  --warn: #604600;          /* ochre, darkened */
+  --bad: #99113a;
+  --led-off: #e4dccf;
+  --backdrop: rgb(10 37 48 / .45);
+  /* Used only by the rules below. */
+  --aqua: #86ced1;          /* the flat areas: menu, state panel, band, switches */
+  --aqua-panel: var(--aqua);
+  --aqua-current: var(--aqua);
+  --aqua-current-ink: var(--ink);
+  --aqua-knob: var(--ink);  /* the knob of a switch turned on */
+  --aqua-accent: #dfcbb2;   /* sand: badges, hovered buttons, week-ends */
+  --aqua-accent-ink: var(--ink);
+  --aqua-weekend: var(--aqua-accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="aqua"] {
+    --bg: #0b1828;          /* #294c7b, far darker: deep night blue */
+    --surface: #12243a;
+    --ink: #e4f3f3;         /* light, a little aqua */
+    --ink-2: #aaabc4;
+    --line: #25405c;
+    --line-strong: #e4f3f3;
+    --control-line: #76849b;
+    --action: #86ced1;      /* Aqua Splash itself, dark text on it */
+    --action-ink: #0b1828;
+    --action-soft: #45291f; /* terracotta, darkened */
+    --ok: #6fcfa6;
+    --warn: #e0b84a;
+    --bad: #f2779a;
+    --led-off: #2c3f57;
+    --backdrop: rgb(0 0 0 / .6);
+    --aqua-panel: var(--surface);
+    --aqua-current: var(--ink);  /* as in nabz.css: light on dark */
+    --aqua-current-ink: var(--bg);
+    --aqua-knob: var(--bg);
+    --aqua-accent: #e08a5f;      /* terracotta, lightened */
+    --aqua-accent-ink: var(--bg);
+    --aqua-weekend: var(--action-soft);
+    color-scheme: dark;
+  }
+}
+
+/* The current page of the menu, edged with the ink: the aqua alone stands out too little from
+   the whitewash. */
+:root[data-theme="aqua"] nav.menu a[aria-current="page"] {
+  background: var(--aqua-current); color: var(--aqua-current-ink); box-shadow: inset 0 0 0 2px var(--line-strong);
+}
+:root[data-theme="aqua"] .status-panel { background: var(--aqua-panel); }
+:root[data-theme="aqua"] .section > h2,
+:root[data-theme="aqua"] details.section > summary > h2,
+:root[data-theme="aqua"] .category > h2 { border-bottom: 4px solid var(--aqua); }
+/* A switch turned on: aqua, edged with the ink, its knob dark. */
+:root[data-theme="aqua"] .switch input:checked + .track { background: var(--aqua); border-color: var(--line-strong); }
+:root[data-theme="aqua"] .switch input:checked + .track::after { background: var(--aqua-knob); }
+:root[data-theme="aqua"] .badge:not(.warn) { background: var(--aqua-accent); color: var(--aqua-accent-ink); }
+:root[data-theme="aqua"] .btn:not(.primary, .danger):hover { background: var(--aqua-accent); color: var(--aqua-accent-ink); }
+:root[data-theme="aqua"] .week .weekend { background: var(--aqua-weekend); }

@@ -37,12 +37,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use nostr::prelude::*;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio_postgres::Client;
 use zeroize::Zeroizing;
 
 use crate::commands::desk::Input;
-use crate::commands::world::{Common, RealRabbit};
+use crate::commands::world::{Common, Later, RealRabbit};
 use crate::commands::{Channel, Desk, WARN_EVERY};
 use crate::happenings::{Happening, Happenings};
 use crate::nabd::Nabd;
@@ -58,6 +58,9 @@ const TICK: Duration = Duration::from_secs(5);
 /// A stored event refused for want of budget, or lost: the relays are
 /// asked again for them after this long.
 const ASK_AGAIN: Duration = Duration::from_secs(30);
+/// The answers written later (`/journal`, one at a time) that wait for the
+/// service.
+const LATER_WAITING: usize = 4;
 /// The most tags of an event read (a list of relays has one a relay).
 const MAX_TAGS: usize = 32;
 /// A stranger is named in the log at most once in this long (her other
@@ -111,10 +114,10 @@ fn key_start(key: &PublicKey) -> String {
         .unwrap_or_default()
 }
 
-/// Whom the warning of a message scheduled by `asked_by` goes to: the
-/// person of that key, if she is still allowed (removed since: nobody, her
-/// message is said all the same).
-fn warned(postbox: &Postbox, asked_by: &str) -> Option<PublicKey> {
+/// The person of the key in `asked_by`, if she is still allowed: whom the
+/// warning of a message she scheduled goes to (removed since: nobody, her
+/// message is said all the same), or an answer written later.
+fn allowed_person(postbox: &Postbox, asked_by: &str) -> Option<PublicKey> {
     let key = asked_by.strip_prefix(Channel::Nostr.asked_by_prefix())?;
     let key = PublicKey::from_hex(key).ok()?;
     postbox.is_allowed(&key).then_some(key)
@@ -222,6 +225,8 @@ struct Session {
     strangers: StrangerLog,
     /// The alerts waiting for a relay.
     pending: Pending,
+    /// The answers written later (`/journal`), from the world.
+    later: mpsc::Receiver<Later>,
 }
 
 impl Session {
@@ -233,6 +238,8 @@ impl Session {
         nostr.subscribe(postbox.subscriptions());
         nostr.set_relays(postbox.relays(&settings.relays));
         world.says_texts = settings.speak_messages;
+        let (later, answers) = mpsc::channel(LATER_WAITING);
+        world.later = Some(later);
         Session {
             postbox,
             world,
@@ -241,6 +248,7 @@ impl Session {
             ask_again_at: None,
             strangers: StrangerLog::default(),
             pending: Pending::default(),
+            later: answers,
         }
     }
 
@@ -324,6 +332,20 @@ impl Session {
         }
     }
 
+    /// Writes an answer that came later to the person who asked, if she
+    /// may still have it (still allowed, still able to restart the rabbit:
+    /// `/journal`).
+    fn send_later(&mut self, later: Later) {
+        match allowed_person(&self.postbox, &later.asked_by)
+            .filter(|person| self.postbox.is_admin(person))
+        {
+            Some(person) => {
+                self.send(&person, &Zeroizing::new(later.text));
+            }
+            None => tracing::debug!("people: an answer written later: person removed"),
+        }
+    }
+
     /// Warns the people whose scheduled message has no voice ready the day
     /// before (`scheduled::warnings_due`), the voices in `folder`: a
     /// warning not sent (too many answers this hour) is tried again later;
@@ -336,7 +358,7 @@ impl Session {
             crate::scheduled::warnings_due(&db, prefix, jiff::Timestamp::now(), folder).await
         {
             let id = warning.message.id;
-            let done = match warned(&self.postbox, &warning.asked_by) {
+            let done = match allowed_person(&self.postbox, &warning.asked_by) {
                 Some(person) => {
                     let text = crate::commands::warning(&warning.message, &zone);
                     let sent = self.send(&person, &Zeroizing::new(text));
@@ -476,6 +498,7 @@ impl Session {
                     self.tick(started);
                     self.send_pending().await;
                 }
+                Some(later) = self.later.recv() => self.send_later(later),
                 _ = release.tick() => self.look_for_release().await?,
                 _ = warn.tick() => self.warn(&voices).await,
                 changed = reload.changed() => {

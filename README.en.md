@@ -248,7 +248,9 @@ tests (`test-web.sh`) use a frozen snapshot of the database Django created on a 
   [nostr](https://github.com/rust-nostr/nostr) crate (MIT) and the French
   [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039/french.txt) list (MIT) for the
   [Warren](docs/en/garenne.md#credits), the access point configuration of
-  [comitup](https://github.com/davesteele/comitup) (GPL 2 or later) for nabz-wifi.
+  [comitup](https://github.com/davesteele/comitup) (GPL 2 or later) for nabz-wifi, the decoder
+  [symphonia-opus](https://github.com/jiztastamablastamarang/symphonia-opus) (MPL 2.0) for
+  Opus.
 
 ## Licence
 
