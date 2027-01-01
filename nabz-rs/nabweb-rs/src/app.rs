@@ -27,11 +27,11 @@ use crate::db::{self, Database};
 use crate::i18n::{Lang, to_language};
 use crate::nabd::Nabd;
 use crate::pages::{
-    applis, automations, backup, birthdays, books, census, choreographies, climate, clock,
-    eightball, externes, frequency, gestures, help, home, librivox, login, mastodon, messages,
-    micro, mqtt, nabblockly, nabz, offers, podcasts, presence, radio_directory, radios, restore,
-    rfid, songs, speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade, warren,
-    weather,
+    applis, automations, backup, birthdays, books, cadavres, census, choreographies, climate,
+    clock, eightball, externes, frequency, gestures, help, home, librivox, login, mastodon,
+    messages, micro, mqtt, nabblockly, nabz, offers, podcasts, presence, radio_directory, radios,
+    restore, rfid, songs, speaker, ssh, ssh_access, system, system_update, tags, telegram, upgrade,
+    warren, weather,
 };
 use nabweb_settings::Settings;
 use nabweb_settings::address::LOCAL_SUFFIXES;
@@ -380,6 +380,11 @@ pub fn router(app: Arc<App>) -> Router {
         )
         // New in nabz: « What's this song? » (experimental).
         .route("/nabsongd/settings", get(songs::settings).post(songs::save))
+        // New in 1.25: the exquisite corpses.
+        .route(
+            "/nabcadavred/settings",
+            get(cadavres::settings).post(cadavres::save),
+        )
         .route(
             "/nabsurprised/settings",
             get(frequency::surprise_settings)
@@ -1120,6 +1125,8 @@ pub mod tests {
         DELETE FROM nabtelegramd_config; DELETE FROM nabtelegramd_account; \
         DELETE FROM nabmastodond_config; \
         DELETE FROM nabsongd_config; DELETE FROM nabsongd_song; \
+        DELETE FROM nabcadavred_config; DELETE FROM nabcadavred_name; \
+        DELETE FROM nabcadavred_phrase; \
         DELETE FROM nabradio_station; DELETE FROM nabd_gesture; \
         DELETE FROM nabd_climate_reading; DELETE FROM nabd_climate; \
         INSERT INTO nabd_climate (id) VALUES (1); \

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabhttp", "nablog", "nabnm", "nabpresence", "nabtags", "nabvoices", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-piper", "nabz-wifi", "nabzctl", "ws281x-sys"]
+members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabcadavre", "nabchor", "nabclient", "nabd-rs", "nabhttp", "nablog", "nabnm", "nabpresence", "nabtags", "nabvoices", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-piper", "nabz-wifi", "nabzctl", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88 ; nabz-piper, pour rten :
 # 1.94, donc 1.94 pour tout l'espace de travail), licence.
@@ -68,7 +68,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.24.0"
+version = "1.25.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -98,6 +98,8 @@ nablog = { path = "nablog" }
 nabnm = { path = "nabnm" }
 # The voices prepared in advance (folder, names, texts, tones), shared with the cards.
 nabvoices = { path = "nabvoices" }
+# The exquisite corpses (the sentences, the names of the family), shared with the card.
+nabcadavre = { path = "nabcadavre" }
 clap.workspace = true
 # The HTTP address of the automations (src/automations/api.rs), on a unix socket behind nginx.
 axum.workspace = true

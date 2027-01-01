@@ -1,0 +1,102 @@
+{#- The card of the exquisite corpses (pages/cadavres.rs), new in 1.25: on or off from the switch
+    of its row, an example drawn afresh (another one on request, read out by screen readers), how
+    many sentences a day and « Say one now » (greyed while nobody prepares the voices, noted as
+    voice-note.html says), the kinds of sentences, the names of the family and the pets. #}
+<div class="service-row" id="nabcadavred" data-card="/nabcadavred/settings">
+<label class="switch row-switch"><input type="checkbox" name="enabled" form="nabcadavred-form" data-bool data-autosave{% if enabled %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Say exquisite corpses") }}</span></label>
+<details class="service">
+  <summary>
+    <span class="chevron" aria-hidden="true"></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Exquisite corpses") }}</span><span class="summary-text">{{ lang.t("Funny sentences made of words drawn at random") }}</span></span>
+    {% if enabled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+  </summary>
+  <div class="service-body">
+    <form id="nabcadavred-form" action="/nabcadavred/settings" data-card-form>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    </form>
+    <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if let Some(message) = message %}<p class="alert {{ message.kind.class() }}" role="{{ message.kind.role() }}" data-card-message>{{ message.text }}</p>{% endif %}
+    <p class="note intro">{{ lang.t("Like the game of the same name, the rabbit puts words drawn at random together to make up funny sentences, then says them. On Telegram or through the Warren, /cadavre writes one at once.") }}</p>
+    {% if !enabled %}<p class="note">{{ lang.t("To hear them, turn on the switch of this row.") }}</p>{% endif %}
+
+    <form action="/nabcadavred/settings" data-card-form data-no-saved-toast>
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><span class="label">{{ lang.t("For example") }}</span></div>
+        <div class="field stack">
+          <p class="text" aria-live="polite"><em>{{ example }}</em></p>
+          <button type="button" class="btn small" data-action="example">{{ lang.t("Another one") }}</button>
+        </div>
+      </div>
+    </form>
+
+    <form action="/nabcadavred/settings" data-card-form data-action="save">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <fieldset class="bare"{% if !maker.exists() %} disabled{% endif %}>
+        <legend class="visually-hidden">{{ lang.t("Said by the rabbit") }}</legend>
+        <div class="setting">
+          <div>
+            <label for="nabcadavredFrequency">{{ lang.t("How often") }}</label>
+            <p class="note" id="nabcadavredWhen">{{ lang.t("At moments drawn at random, while the rabbit is awake.") }}</p>
+            {%- if unready || !maker.exists() %}
+            {%- let by_rabbit_note = lang.t("The rabbit prepares the voice of its sentences itself, at night: the first ones are ready the next day.") %}
+            {%- let preparing_note = lang.t("The rabbit is preparing its sentences.") %}
+            {%- let note_id = "nabcadavredVoice" %}
+            {% include "voice-note.html" %}
+            {%- endif %}
+          </div>
+          <div class="field">
+            <select name="frequency" id="nabcadavredFrequency" aria-describedby="{{ self.frequency_described_by() }}">
+              <option value="1"{% if frequency == 1 %} selected{% endif %}>{{ lang.t("Once a day") }}</option>
+              <option value="2"{% if frequency == 2 %} selected{% endif %}>{{ lang.t("Twice a day") }}</option>
+              <option value="3"{% if frequency == 3 %} selected{% endif %}>{{ lang.t("Three times a day") }}</option>
+              <option value="0"{% if frequency == 0 %} selected{% endif %}>{{ lang.t("Never (only with “Say one now”)") }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="setting">
+          <div><span class="label">{{ lang.t("Right now") }}</span></div>
+          <div class="field">
+            <button type="button" class="btn" data-action="now">{{ lang.t("Say one now") }}</button>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset class="bare">
+        <legend class="label">{{ lang.t("Kinds of sentences") }}</legend>
+        <div class="choices stack">
+          {%- for style in styles %}
+          <label class="check"><input type="checkbox" name="{{ style.field }}" data-bool{% if style.checked %} checked{% endif %}><span>{{ style.label }} <span class="note">({{ style.example }})</span></span></label>
+          {%- endfor %}
+        </div>
+      </fieldset>
+      <div class="form-actions">
+        <button type="button" class="btn" data-reload>{{ lang.t("Reset") }}</button>
+        <button type="submit" class="btn primary">{{ lang.t("Save") }}</button>
+      </div>
+    </form>
+
+    <h4>{{ lang.t("Family and pet names") }}</h4>
+    <p class="note" id="nabcadavredNamesHow">{{ lang.t("First names of the family and names of the pets: the sentences sometimes speak of them.") }}</p>
+    <p class="note" id="nabcadavredNamesSent">{{ lang.t("With the message server, the sentences, names included, go to it to be spoken; without it, nothing leaves the rabbit.") }}</p>
+    <ul class="lines">
+      {% for name in names %}
+      <li>
+        <span class="grow">{{ name.name }}</span>
+        <button type="button" class="btn small danger" data-action="delete" data-id="{{ name.id }}" data-confirm="{{ lang.t("Remove this name?") }}">{{ lang.t("Remove") }}<span class="visually-hidden"> {{ name.name }}</span></button>
+      </li>
+      {% else %}
+      <li class="empty">{{ lang.t("No name yet.") }}</li>
+      {% endfor %}
+    </ul>
+    {% if !names_full %}
+    <form action="/nabcadavred/settings" data-card-form data-action="add">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting">
+        <div><label for="nabcadavredName">{{ lang.t("Add a name") }}</label></div>
+        <div class="field"><input type="text" id="nabcadavredName" name="name" maxlength="{{ max_name }}" required class="grow" aria-describedby="nabcadavredNamesHow nabcadavredNamesSent"><button type="submit" class="btn primary">{{ lang.t("Add") }}</button></div>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</details>
+</div>

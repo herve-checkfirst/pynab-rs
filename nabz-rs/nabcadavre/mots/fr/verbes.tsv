@@ -1,0 +1,107 @@
+# Verbes du français pour les cadavres exquis de nabz.
+# Licence : CC0 1.0 (domaine public, https://creativecommons.org/publicdomain/zero/1.0/deed.fr) :
+# libre pour tous, sans condition.
+# Colonnes, séparées par une tabulation : le présent à la 3e personne du singulier (il), puis
+# du pluriel (ils), puis la construction : direct (un complément d'objet direct : « chatouille le
+# chat »), seul (sans complément : « ronfle »), ou la préposition de son complément (à, de,
+# avec, sur…) ; « à » et « de » se contractent avec l'article (« au », « du », « aux », « des »).
+# Enfin son complément : tout (un prénom, un être vivant ou une chose), ou chose (jamais un
+# prénom ni un être vivant : « mange », « vend », « attrape » ; tout pour un verbe seul).
+# Rien qui fasse peur, blesse ou se moque de quelqu'un, qu'il soit sujet ou complément.
+mange	mangent	direct	chose
+chatouille	chatouillent	direct	tout
+caresse	caressent	direct	tout
+admire	admirent	direct	tout
+dessine	dessinent	direct	tout
+collectionne	collectionnent	direct	chose
+cherche	cherchent	direct	chose
+trouve	trouvent	direct	chose
+cache	cachent	direct	chose
+décore	décorent	direct	chose
+repeint	repeignent	direct	chose
+gonfle	gonflent	direct	chose
+arrose	arrosent	direct	chose
+coiffe	coiffent	direct	tout
+brosse	brossent	direct	tout
+lave	lavent	direct	tout
+berce	bercent	direct	tout
+console	consolent	direct	tout
+réveille	réveillent	direct	tout
+invite	invitent	direct	tout
+salue	saluent	direct	tout
+imite	imitent	direct	chose
+avale	avalent	direct	chose
+goûte	goûtent	direct	chose
+renifle	reniflent	direct	chose
+emprunte	empruntent	direct	chose
+vend	vendent	direct	chose
+achète	achètent	direct	chose
+transporte	transportent	direct	chose
+pousse	poussent	direct	chose
+porte	portent	direct	chose
+attrape	attrapent	direct	chose
+photographie	photographient	direct	tout
+apprivoise	apprivoisent	direct	chose
+écoute	écoutent	direct	tout
+regarde	regardent	direct	tout
+félicite	félicitent	direct	tout
+tricote	tricotent	direct	chose
+épluche	épluchent	direct	chose
+emballe	emballent	direct	chose
+couve	couvent	direct	chose
+range	rangent	direct	chose
+astique	astiquent	direct	chose
+taquine	taquinent	direct	chose
+hypnotise	hypnotisent	direct	chose
+surveille	surveillent	direct	tout
+fait rire	font rire	direct	tout
+danse	dansent	seul	tout
+ronfle	ronflent	seul	tout
+chante	chantent	seul	tout
+rit	rient	seul	tout
+sautille	sautillent	seul	tout
+galope	galopent	seul	tout
+nage	nagent	seul	tout
+plane	planent	seul	tout
+rêvasse	rêvassent	seul	tout
+bâille	bâillent	seul	tout
+éternue	éternuent	seul	tout
+rougit	rougissent	seul	tout
+brille	brillent	seul	tout
+clignote	clignotent	seul	tout
+flotte	flottent	seul	tout
+tourbillonne	tourbillonnent	seul	tout
+papote	papotent	seul	tout
+médite	méditent	seul	tout
+hiberne	hibernent	seul	tout
+rebondit	rebondissent	seul	tout
+siffle	sifflent	seul	tout
+fait la sieste	font la sieste	seul	tout
+fait la roue	font la roue	seul	tout
+fait des bulles	font des bulles	seul	tout
+fait du patin à roulettes	font du patin à roulettes	seul	tout
+parle	parlent	à	tout
+pense	pensent	à	tout
+sourit	sourient	à	tout
+écrit une lettre	écrivent une lettre	à	tout
+téléphone	téléphonent	à	tout
+fait un clin d'œil	font un clin d'œil	à	tout
+raconte une blague	racontent une blague	à	tout
+chante une berceuse	chantent une berceuse	à	tout
+rêve	rêvent	de	tout
+parle	parlent	de	tout
+s'occupe	s'occupent	de	tout
+se souvient	se souviennent	de	tout
+a besoin	ont besoin	de	tout
+joue	jouent	avec	tout
+danse la valse	dansent la valse	avec	tout
+jongle	jonglent	avec	chose
+se promène	se promènent	avec	tout
+discute	discutent	avec	tout
+saute	sautent	sur	chose
+s'assoit	s'assoient	sur	chose
+veille	veillent	sur	tout
+se cache	se cachent	derrière	tout
+cuisine	cuisinent	pour	tout
+tricote une écharpe	tricotent une écharpe	pour	tout
+fait la course	font la course	contre	tout

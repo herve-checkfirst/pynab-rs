@@ -108,7 +108,7 @@ vérifie la règle.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | La section « Accès avancé (SSH) » de la page Système, repliée : mot de passe de root et de dietpi, clés publiques. L'outil root `nabweb-ssh` (installé dans `/usr/local/sbin`, quatre actions permises par sa règle sudo) lit tout sur son entrée standard et revérifie la forme ; rien n'est journalisé. Avec un mot de passe sur l'interface, il est redemandé. |
 | `src/files.rs` | Écriture tout ou rien des fichiers partagés avec les autres programmes (chorégraphies, tags retenus). |
 | `src/services.rs` | Les services et leurs lignes (ordre de Django). |
-| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, tags radio, webhook), `radios` (ligne Radio), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne), `speaker` (ligne Enceinte Bluetooth), `automations` (ligne Automatisations), `offers` (partage d'un tag dans la Garenne, page Tags NFC). |
+| `src/pages/` | Une page ou ligne par module : `home`, `login`, `nabz`, `clock` (horloge), `eightball` (Gourou), `songs` (Quel est ce morceau ?), `cadavres` (Cadavres exquis), `frequency` (humeurs et tai chi), `weather` (météo et qualité de l'air), `tags` (IFTTT, tags radio, webhook), `radios` (ligne Radio), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (tags NFC, et les tags retenus par le lapin), `system` (et le tag « Éteindre le lapin »), `upgrade`, `help`, `micro`, `choreographies` (le modèle et son encodage sont dans la crate commune `nabchor`), `nabblockly`, `applis` (lignes des applications tierces, route `/session`), `externes` (installer une application tierce depuis une adresse), `ssh` (ligne SSH de la page Système), `ssh_access` (section Accès avancé de la page Système), `tool_log` (journal de l'outil dans les lignes), `mqtt` (ligne MQTT et Home Assistant), `podcasts` (ligne Podcasts et tags de podcast), `presence` (ligne de l'accueil au retour à la maison), `warren` (ligne Garenne), `speaker` (ligne Enceinte Bluetooth), `automations` (ligne Automatisations), `offers` (partage d'un tag dans la Garenne, page Tags NFC). |
 | `data/common_timezones.txt` | `pytz.common_timezones` de pytz 2024.1 (version de `requirements.txt` de pynab), liste des fuseaux de la ligne Horloge. |
 
 Vocabulaire : une *ligne* est un bloc d'une page de l'interface (la ligne Horloge, la ligne
@@ -268,7 +268,13 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `rain_aloud` et `rain_ahead` de `nabweatherd_config` : la pluie dans l'heure annoncée à voix
   haute, 15, 30 ou 45 minutes avant ; colonne `rain_alerts` de `nabtelegramd_account` : l'alerte
   écrite demandée par ce compte avec /pluie ; les premières colonnes que nabz ajoute à des
-  tables de pynab, que la 1.23 et la branche python ignorent), tables nommées `<app>_<modèle>` comme celles de Django ;
+  tables de pynab, que la 1.23 et la branche python ignorent), `0033_exquisite_corpses.sql`
+  (tables `nabcadavred_config`, avec sa ligne unique : les cadavres exquis dits ou non, combien
+  par jour au plus, les sortes de phrases cochées, le prochain moment, les phrases dites ce
+  jour-là et le bouton « En dire une maintenant » ; `nabcadavred_name` : les prénoms de la
+  famille et les noms des animaux ; `nabcadavred_phrase` : les phrases tirées d'avance par nabz,
+  pour que leur voix soit prête ; `nabcadavred_voice` : leurs voix, retirées quand la phrase
+  n'est plus là), tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant
@@ -465,6 +471,7 @@ Nouveau, sans équivalent Django :
 | Accueil au retour à la maison | `/nabpresenced/settings` GET, POST (ligne de la page Services, rubrique Maison) : voir « Accueil au retour à la maison » ci-dessous |
 | Garenne | `/nabwarrend/settings` GET, POST (ligne de la page Services, rubrique Messages) : voir « Garenne » ci-dessous |
 | Quel est ce morceau ? | `/nabsongd/settings` GET, POST (ligne de la page Services, rubrique Jeux et surprises) : `enabled` (interrupteur) ; `action=listen` (une écoute : `asked_at` écrit, nabz rechargé, la réponse attendue 45 s au plus) ; `action=delete` et `id` (retirer un morceau). Voir [docs/morceau.md](../../docs/morceau.md) |
+| Cadavres exquis | `/nabcadavred/settings` GET, POST (ligne de la page Services, rubrique Jeux et surprises ; nouveau en 1.25) : `enabled` (interrupteur) ; `action=save`, `frequency` (0 à 3) et `style_<style>` (une sorte de phrases, `true` ou `false`, une au moins) ; `action=now` (« En dire une maintenant » : `asked_at` écrit, nabz rechargé, la réponse attendue 20 s au plus, la phrase dite écrite sur la carte) ; `action=example` (une autre phrase d'exemple) ; `action=add` et `name` (un prénom de la famille ou le nom d'un animal, vérifié par `nabcadavre::valid_name`, 30 au plus, la table verrouillée le temps de les compter) ; `action=delete` et `id` (retirer un nom). Voir [docs/cadavres.md](../../docs/cadavres.md) |
 
 Comme avec Django, les paquets pour nabd sont construits en JSON, leurs valeurs prises dans des
 listes fixes (`test` : leds ou ears ; `mode` : shutdown ou reboot ; sinon 400). Toutes les

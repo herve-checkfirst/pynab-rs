@@ -278,6 +278,7 @@ What the rabbit does with a message:
 | `/meteo Moscou dimanche` | Météo-France's forecast for a city and a day, as a written answer; also said by the rabbit if it is enrolled on a message server (as on [Telegram](telegram.md#the-weather-of-elsewhere-on-a-given-day-17)). |
 | `/dormir`, `/reveiller` | The rabbit falls asleep or wakes up, overriding the schedule of the Clock (as on [Telegram](telegram.md#sleep-and-wake-up)). |
 | `/taichi`, `/humeur` | Its tai chi; a mood at random. |
+| `/cadavre` | A funny sentence drawn at random, an [exquisite corpse](cadavres.md), written as the answer (1.25). |
 | `/recaler` | The ears of the rabbit make a full turn, then come back upright, as the gesture [Recalibrate the ears](interface-web.md#the-gestures) (1.20); nothing moves on the family. Once a minute at most; with an ears driver too old, the rabbit asks to be upgraded. |
 | `/danse` | A choreography: the rabbit sends the numbered list; `/danse 2` or `/danse valse` picks it at once. |
 | `/podcast` | The last episode of a podcast (Podcasts row), likewise. |

@@ -248,7 +248,7 @@ mod tests {
             }
         }
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].len(), 18);
+        assert_eq!(sent[0].len(), 19);
         assert_eq!(sent_for, Some(false));
         // The switch on again: the full menu.
         assert!(menu_due(sent_for, true));

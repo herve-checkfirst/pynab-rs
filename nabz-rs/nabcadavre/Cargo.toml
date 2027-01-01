@@ -1,0 +1,15 @@
+[package]
+name = "nabcadavre"
+version = "1.25.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Cadavres exquis : phrases drôles tirées au hasard (français et anglais, accords justes), listes de mots sous CC0, sans entrée ni sortie ; partagé par nabz et nabweb-rs"
+license.workspace = true
+publish.workspace = true
+
+# Aucune dépendance : les mots sont dans la crate (mots/, include_str!), le tirage a son
+# petit générateur, reproductible depuis sa graine.
+[dependencies]
+
+[lints]
+workspace = true

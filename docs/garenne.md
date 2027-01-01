@@ -286,6 +286,7 @@ Ce que le lapin fait d'un message :
 | `/meteo Moscou dimanche` | La prévision de Météo-France pour une ville et un jour, en réponse écrite ; dite aussi par le lapin s'il est inscrit sur un serveur de messages (comme sur [Telegram](telegram.md#la-météo-dailleurs-un-jour-donné-17)). |
 | `/dormir`, `/reveiller` | Le lapin s'endort ou se réveille, en passant outre l'horaire de l'Horloge (comme sur [Telegram](telegram.md#dormir-et-réveiller)). |
 | `/taichi`, `/humeur` | Son tai chi ; une humeur au hasard. |
+| `/cadavre` | Une phrase drôle tirée au hasard, un [cadavre exquis](cadavres.md), écrite en réponse (1.25). |
 | `/recaler` | Les oreilles du lapin font un tour complet, puis reviennent droites, comme le geste [Recaler les oreilles](interface-web.md#les-gestes) (1.20) ; rien ne bouge chez la famille. Une fois par minute au plus ; avec un pilote des oreilles trop ancien, le lapin demande d'être mis à jour. |
 | `/danse` | Une chorégraphie : le lapin envoie la liste numérotée ; `/danse 2` ou `/danse valse` la choisit tout de suite. |
 | `/podcast` | Le dernier épisode d'un podcast (ligne Podcasts), de même au choix. |

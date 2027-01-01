@@ -19,7 +19,7 @@ pub enum Category {
     /// audio books.
     News,
     /// Tai chi, surprises, the magic 8 ball, « What's this song? », the
-    /// applications delivered with nabz (the Sudoku).
+    /// exquisite corpses, the applications delivered with nabz (the Sudoku).
     Fun,
     /// Voice messages, Telegram, Mastodon, the warren.
     Messages,
@@ -81,7 +81,7 @@ const fn service(
 }
 
 /// Every service, in the order of the cards on their page.
-pub const SERVICES: [Service; 23] = [
+pub const SERVICES: [Service; 24] = [
     service("nabclockd", "Clock", Place::Rabbit, Some("Clock")),
     service(
         "nabpresenced",
@@ -158,6 +158,12 @@ pub const SERVICES: [Service; 23] = [
     service(
         "nabsongd",
         "What's this song?",
+        Place::Services(Category::Fun),
+        None,
+    ),
+    service(
+        "nabcadavred",
+        "Exquisite corpses",
         Place::Services(Category::Fun),
         None,
     ),
@@ -247,7 +253,13 @@ mod tests {
         );
         assert_eq!(
             names(Place::Services(Category::Fun)),
-            ["nabtaichid", "nabsurprised", "nab8balld", "nabsongd"]
+            [
+                "nabtaichid",
+                "nabsurprised",
+                "nab8balld",
+                "nabsongd",
+                "nabcadavred"
+            ]
         );
         assert_eq!(
             names(Place::Services(Category::Messages)),
@@ -300,10 +312,10 @@ mod tests {
     fn docs_count_the_services() -> std::io::Result<()> {
         assert_eq!(
             SERVICES.len(),
-            23,
+            24,
             "write the new count here and in the docs"
         );
-        let (french, english) = ("vingt-trois services", "twenty-three services");
+        let (french, english) = ("vingt-quatre services", "twenty-four services");
         let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
         for (doc, words) in [
             ("README.md", french),

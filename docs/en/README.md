@@ -18,7 +18,7 @@ available memory).
 
 ## What changes compared with pynab
 
-- **No more Python on the rabbit.** The twenty-three services (eleven from pynab, twelve added) run in
+- **No more Python on the rabbit.** The twenty-four services (eleven from pynab, thirteen added) run in
   a single program (`nabz`), the hardware is driven by `nabd-rs`, and the web interface is
   `nabweb-rs`.
 - **An open web interface, as with pynab**, which an optional password set on the **System**
@@ -58,6 +58,7 @@ available memory).
 | Audio books | Books of the public domain read by the volunteers of LibriVox, chosen on a page, started by an NFC tag, resumed where they were left. | [Audio books](livres-audio.md) |
 | Podcasts | The rabbit downloads the latest episode of the podcasts it follows, shows it on its LEDs and plays it on request: NFC tag, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | What's this song? | Experimental: on request, the rabbit listens for 10 seconds and says the title and the artist of the song playing (recognised by Shazam, which only gets a fingerprint of the sound); a history in the interface. | [What's this song?](morceau.md) |
+| Exquisite corpses | The rabbit makes up funny sentences with words drawn at random, and says them one to three times a day; /cadavre writes one on Telegram or through the Warren (1.25). | [Exquisite corpses](cadavres.md) |
 | Warren | Rabbits married into a family over Nostr: an ear moved on one moves on the others, a press on the head makes a pink wink; chosen people write to the rabbit. | [Warren](garenne.md) |
 | Welcome home | The rabbit notices that someone of the house is back from their phone (Bluetooth, no pairing) and greets them; it can sleep while everyone is away. | [Welcome home](accueil.md) |
 | Bluetooth speaker | A paired phone plays its music through the rabbit; alerts and the alarm wait for the end, bedtime stops it. Off by default. | [Bluetooth speaker](enceinte-bluetooth.md) |
@@ -76,7 +77,7 @@ available memory).
 | Program | Role |
 |---|---|
 | `nabd-rs` | Drives the hardware (LEDs, ears, button, sound, NFC reader, microphone) and talks to the services. |
-| `nabz` | The twenty-three services, including the MQTT link with Home Assistant, in a single process. |
+| `nabz` | The twenty-four services, including the MQTT link with Home Assistant, in a single process. |
 | `nabz-kws` | Keyword recognition, started only for the duration of a listening session. |
 | `nabweb-rs` | The web interface. |
 | `nabz-wifi` | Wi-Fi: known networks, access point and portal. |

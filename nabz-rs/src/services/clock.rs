@@ -172,6 +172,12 @@ pub(crate) async fn bedtime(db: &Client) -> Result<bool> {
     Ok(override_.or(scheduled) == Some(true))
 }
 
+/// The times of sleep of the Clock card (the exquisite corpses draw their
+/// moments while the rabbit is awake).
+pub(crate) async fn sleep_schedule(db: &Client) -> Result<SleepSchedule> {
+    Ok(read_settings(db).await?.sleep_schedule())
+}
+
 /// Day whose settings apply: until 3 am (wall clock), the previous one.
 pub fn settings_day(now: &jiff::Zoned) -> Weekday {
     sleep::settings_day(now.datetime())

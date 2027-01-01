@@ -1,6 +1,7 @@
 //! The services of pynab rewritten in Rust (their settings cards are in
 //! nabweb-rs).
 
+pub mod cadavres;
 pub mod clock;
 pub mod copy;
 pub mod info;
@@ -108,21 +109,35 @@ pub fn awake(state: &watch::Receiver<Option<String>>) -> bool {
         .is_some_and(|state| state != "asleep")
 }
 
-/// Says `text`, its voice prepared in `folder` (`nabvoices`), dropped by
-/// nabd if not played within `minutes`: Ok(false) when its voice is not
-/// ready. The alerts of the room and the rain within the hour.
+/// Says `text`, its voice prepared in `folder` (`nabvoices`), after the
+/// choreography `before` if there is one (a resource, or a data URI),
+/// dropped by nabd if not played within `minutes`: Ok(false) when its
+/// voice is not ready. The alerts of the room, the rain within the hour,
+/// the exquisite corpses.
 pub async fn say_prepared(
     nabd: &crate::nabd::Nabd,
     folder: &Path,
     text: &str,
     minutes: i64,
+    before: Option<&str>,
 ) -> Result<bool> {
     let Some(resource) = nabvoices::ready(folder, text, nabvoices::Tone::Normal) else {
         return Ok(false);
     };
-    nabd.send(&nabclient::command(vec![resource], &expires_in(minutes)))
+    nabd.send(&said_after(resource, before, &expires_in(minutes)))
         .await?;
     Ok(true)
+}
+
+/// The command that plays `resource`, after the choreography `before`.
+fn said_after(resource: String, before: Option<&str>, expiration: &str) -> serde_json::Value {
+    let mut packet = nabclient::command(vec![resource], expiration);
+    if let Some(choreography) = before
+        && let Some(sequence) = packet["sequence"].as_array_mut()
+    {
+        sequence.insert(0, serde_json::json!({"choreography": choreography}));
+    }
+    packet
 }
 
 /// Expiration of a nabd packet, `minutes` after `start` (RFC 3339).
@@ -226,6 +241,25 @@ mod tests {
     use super::*;
     use crate::{messages::RECEIVED_DIR, nostr_hub::identity::KEY_DIR, podcasts::EPISODES_DIR};
     use nabvoices::VOICES_DIR;
+
+    /// A phrase prepared alone, or after a choreography (the exquisite
+    /// corpses: the ears first).
+    #[test]
+    fn phrase_after_a_choreography() {
+        let expiration = "2027-01-01T10:05:00+00:00";
+        let alone = said_after("voices/a.mp3".to_owned(), None, expiration);
+        assert_eq!(
+            alone["sequence"],
+            serde_json::json!([{"audio": ["voices/a.mp3"]}])
+        );
+        let after = said_after("voices/a.mp3".to_owned(), Some("data:x"), expiration);
+        assert_eq!(
+            after["sequence"],
+            serde_json::json!([{"choreography": "data:x"}, {"audio": ["voices/a.mp3"]}])
+        );
+        assert_eq!(after["expiration"], expiration);
+        assert_eq!(after["type"], "command");
+    }
 
     /// The folders of the data directory where nabz writes are exactly the
     /// ones its unit lets it write (`ProtectSystem=strict`, then

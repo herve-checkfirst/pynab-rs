@@ -7,6 +7,28 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.25.0
+
+**The exquisite corpses**: a new row, **Exquisite corpses** (Services page, Games and surprises
+category, off by default), has the rabbit make up funny sentences with words drawn at random, as
+in the game of the same name ("For sale: a polite teapot, very chatty. Reason for selling: a
+trampoline."), and say them once, twice or three times a day at most, at moments drawn at random
+while it is awake, after a salute of its ears. Five kinds of sentences (classics, twisted
+proverbs, fake weather forecasts, "Did you know?", small ads), in English or in French as the
+rabbit speaks, with the right agreements; the names of the family and of the pets sometimes slip
+in. A button **Say one now**, which also writes the sentence said, and an example sentence each
+time the row opens. The voices are prepared in advance, as those of the messages: by the message
+server, or by the rabbit itself, at night. The lists of words, written for children of 6 (nobody
+and no animal is eaten or sold in them, nothing frightens or mocks), are under the CC0 licence
+(public domain). See [Exquisite corpses](cadavres.md).
+
+**/cadavre on Telegram** (and through the Warren): a new sentence, written at once. See [The
+exquisite corpses](telegram.md#the-exquisite-corpses-125).
+
+**Database**: migration 0033 (tables `nabcadavred_config`, `nabcadavred_name`,
+`nabcadavred_phrase` and `nabcadavred_voice`, no column added to the tables of pynab); going back
+to 1.24 ignores them.
+
 ## 1.24.0
 
 **The rain within the hour, announced**: the Weather row sums up, under **Within the hour**, the

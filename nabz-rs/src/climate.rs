@@ -380,7 +380,7 @@ impl RoomWatch {
         let Some(text) = air.alert(speech.french) else {
             return;
         };
-        match crate::services::say_prepared(nabd, &folder, text, SAID_WITHIN_MINUTES).await {
+        match crate::services::say_prepared(nabd, &folder, text, SAID_WITHIN_MINUTES, None).await {
             Ok(true) => {
                 tracing::info!(?air, "room: alert said");
                 happenings.tell(Happening::RoomAlert(air));

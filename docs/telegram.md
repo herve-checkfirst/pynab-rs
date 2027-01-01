@@ -104,6 +104,7 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/recaler` | | Remet les oreilles droites : chaque oreille fait un tour complet, puis revient à sa place de repos, comme le geste [Recaler les oreilles](interface-web.md#les-gestes) (1.20). |
 | `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain ; suivie d'une ville ou d'un jour, l'écrit pour ce jour (1.7). |
 | `/pluie` | Pluie | Écrit la pluie dans l'heure qui vient, avec un bouton pour être prévenu quand il va pleuvoir (1.24, voir plus bas). |
+| `/cadavre` | Cadavre exquis | Écrit une phrase drôle tirée au hasard, un [cadavre exquis](cadavres.md), dans la langue du lapin (1.25, voir plus bas). |
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
 | `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
 | `/radio` | Radio | Propose les radios de la liste (ligne Radio), une par bouton ; le lapin joue celle choisie. |
@@ -261,6 +262,15 @@ métropolitaine, où Météo-France ne donne pas la pluie dans l'heure : « La p
 donnée qu'en France métropolitaine : pas pour la ville du lapin. » Quand Météo-France est en
 panne : « Météo-France ne répond pas : réessaie dans un moment. » `/pluie` répond aussi pendant le
 sommeil (c'est écrit). La commande n'existe que sur Telegram, pas par Nostr.
+
+### Les cadavres exquis (1.25)
+
+`/cadavre` (ou le bouton Cadavre exquis) écrit tout de suite une phrase nouvelle, tirée au
+hasard comme celles que dit le lapin : « Le saviez-vous ? Les pingouins ronflent dans le frigo. »
+Elle suit les réglages de la ligne [Cadavres exquis](cadavres.md) (les sortes de phrases cochées,
+les prénoms et les animaux) et la langue du lapin, même quand la ligne est éteinte. Rien n'est
+dit à voix haute, et la commande répond aussi pendant le sommeil du lapin. Elle marche aussi par
+la Garenne.
 
 ### Les podcasts
 

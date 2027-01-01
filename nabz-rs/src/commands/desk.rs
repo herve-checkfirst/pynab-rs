@@ -438,6 +438,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             },
             Command::Weather => self.weather(world, person, argument).await,
             Command::Rain => self.rain(world, person).await,
+            Command::Corpse => Reply::text(world.corpse().await.unwrap_or_else(|why| why)),
             Command::Dance => {
                 let saved = world.choreographies().saved().await;
                 if saved.is_empty() {

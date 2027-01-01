@@ -1,0 +1,102 @@
+# English verbs for the exquisite corpses of nabz.
+# Licence: CC0 1.0 (public domain, https://creativecommons.org/publicdomain/zero/1.0/):
+# free for everyone, without any condition.
+# Columns, separated by a tab: the present with he or she, with they, then the construction:
+# direct (a direct object: "tickles the cat"), alone (no object: "snores"), or the
+# preposition before its object (to, with, of…). Last, its object: any (a name, a living
+# being or a thing), or thing (never a name nor a living being: "eats", "sells", "catches";
+# any for a verb alone).
+# Nothing frightening, hurtful or mocking anyone, whether subject or object.
+tickles	tickle	direct	any
+hugs	hug	direct	any
+admires	admire	direct	any
+draws	draw	direct	any
+collects	collect	direct	thing
+looks for	look for	direct	thing
+finds	find	direct	thing
+hides	hide	direct	thing
+decorates	decorate	direct	thing
+paints	paint	direct	thing
+inflates	inflate	direct	thing
+waters	water	direct	thing
+combs	comb	direct	any
+brushes	brush	direct	any
+washes	wash	direct	any
+rocks	rock	direct	any
+comforts	comfort	direct	any
+wakes up	wake up	direct	any
+invites	invite	direct	any
+greets	greet	direct	any
+imitates	imitate	direct	thing
+swallows	swallow	direct	thing
+tastes	taste	direct	thing
+sniffs	sniff	direct	thing
+borrows	borrow	direct	thing
+sells	sell	direct	thing
+buys	buy	direct	thing
+carries	carry	direct	thing
+pushes	push	direct	thing
+catches	catch	direct	thing
+photographs	photograph	direct	any
+tames	tame	direct	thing
+listens to	listen to	direct	any
+watches	watch	direct	any
+congratulates	congratulate	direct	any
+knits	knit	direct	thing
+peels	peel	direct	thing
+wraps	wrap	direct	thing
+polishes	polish	direct	thing
+teases	tease	direct	thing
+hypnotises	hypnotise	direct	thing
+keeps an eye on	keep an eye on	direct	any
+eats	eat	direct	thing
+juggles	juggle	direct	thing
+dances	dance	alone	any
+snores	snore	alone	any
+sings	sing	alone	any
+giggles	giggle	alone	any
+hops	hop	alone	any
+gallops	gallop	alone	any
+swims	swim	alone	any
+glides	glide	alone	any
+daydreams	daydream	alone	any
+yawns	yawn	alone	any
+sneezes	sneeze	alone	any
+blushes	blush	alone	any
+sparkles	sparkle	alone	any
+blinks	blink	alone	any
+floats	float	alone	any
+spins	spin	alone	any
+chatters	chatter	alone	any
+meditates	meditate	alone	any
+hibernates	hibernate	alone	any
+bounces	bounce	alone	any
+whistles	whistle	alone	any
+takes a nap	take a nap	alone	any
+does cartwheels	do cartwheels	alone	any
+blows bubbles	blow bubbles	alone	any
+goes roller-skating	go roller-skating	alone	any
+hatches	hatch	alone	any
+talks	talk	to	any
+whispers	whisper	to	any
+smiles	smile	at	any
+waves	wave	at	any
+winks	wink	at	any
+writes a letter	write a letter	to	any
+tells a joke	tell a joke	to	any
+sings a lullaby	sing a lullaby	to	any
+dreams	dream	of	any
+thinks	think	about	any
+worries	worry	about	any
+plays	play	with	any
+waltzes	waltz	with	any
+goes for a walk	go for a walk	with	any
+chats	chat	with	any
+jumps	jump	on	thing
+sits	sit	on	thing
+hides	hide	behind	any
+cooks	cook	for	any
+knits a scarf	knit a scarf	for	any
+races	race	against	any
+looks after	look after	direct	any
+laughs	laugh	at	thing

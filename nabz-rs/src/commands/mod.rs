@@ -93,6 +93,8 @@ pub enum Command {
     Weather,
     /// The rain within the hour, and its alert written (1.24).
     Rain,
+    /// An exquisite corpse, written (1.25).
+    Corpse,
     Dance,
     /// « Je pense à toi » to a rabbit of the family (1.15).
     Think,
@@ -142,7 +144,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 27] = [
+    pub const ALL: [Entry; 28] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -203,6 +205,12 @@ impl Command {
             "La pluie dans l'heure",
             "/pluie : la pluie dans l'heure qui vient ; je peux aussi te prévenir quand il va \
              pleuvoir",
+        ),
+        entry(
+            Command::Corpse,
+            "cadavre",
+            "Une phrase drôle au hasard",
+            "/cadavre : une phrase drôle tirée au hasard, un cadavre exquis",
         ),
         entry(
             Command::Dance,
@@ -1165,6 +1173,10 @@ mod tests {
         assert!(Command::Rain.offered(Channel::Telegram, false));
         assert!(!Command::Rain.offered(Channel::Nostr, true));
         assert_eq!(Action::RainAlerts(true).command(), Some(Command::Rain));
+        // An exquisite corpse: nothing of an account, on both (1.25).
+        assert!(Command::Corpse.offered(Channel::Telegram, false));
+        assert!(Command::Corpse.offered(Channel::Nostr, false));
+        assert!(!Command::Corpse.needs_awake(""));
     }
 
     #[test]
@@ -1178,6 +1190,7 @@ mod tests {
         assert!(telegram.contains("/radio") && !telegram.contains("/oreilles"));
         assert!(telegram.contains("/morceau") && !admin.contains("/morceau"));
         assert!(telegram.contains("/pluie") && !admin.contains("/pluie"));
+        assert!(telegram.contains("/cadavre") && family.contains("/cadavre"));
         assert!(family.contains("/pense") && family.contains("/fairedanser"));
         assert!(!family.contains("/mettreajour") && admin.contains("/mettreajour"));
         assert!(!telegram.contains("/pense") && telegram.contains("/relancer"));

@@ -102,6 +102,7 @@ press the buttons the bot shows below the help.
 | `/recaler` | | Puts the ears back upright: each ear makes a full turn, then goes back to its place at rest, as the gesture [Recalibrate the ears](interface-web.md#the-gestures) (1.20). |
 | `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's; followed by a city or a day, writes it for that day (1.7). |
 | `/pluie` | Pluie (Rain) | Writes the rain within the coming hour, with a button to be warned when it is going to rain (1.24, see below). |
+| `/cadavre` | Cadavre exquis (Exquisite corpse) | Writes a funny sentence drawn at random, an [exquisite corpse](cadavres.md), in the language of the rabbit (1.25, see below). |
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
 | `/radio` | Radio | Offers the radios of the list (Radio row), one per button; the rabbit plays the chosen one. |
@@ -274,6 +275,15 @@ metropolitan France only: not for the rabbit's town.) When Météo-France is dow
 répond pas : réessaie dans un moment. » (Météo-France does not answer: try again in a moment.)
 `/pluie` answers while the rabbit sleeps too (it is written). The command exists on Telegram only,
 not over Nostr.
+
+### The exquisite corpses (1.25)
+
+`/cadavre` (or the button Cadavre exquis) writes a new sentence at once, drawn at random as those
+the rabbit says: « Le saviez-vous ? Les pingouins ronflent dans le frigo. » (Did you know?
+Penguins snore in the fridge.) It follows the settings of the [Exquisite corpses](cadavres.md)
+row (the kinds of sentences checked, the family and pet names) and the language of the rabbit,
+even when the row is off. Nothing is said aloud, and the command answers while the rabbit sleeps
+too. It works through the Warren as well.
 
 ### Podcasts
 

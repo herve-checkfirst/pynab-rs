@@ -179,8 +179,10 @@ impl Voice {
 /// any time), the phrases of the phones whose welcome says one (theirs and
 /// those for everyone, with their name; at any time), the five phrases of
 /// the room in the language of the rabbit if its board has a `sensor`
-/// ([`room_phrases`]; at any time), and the ten of the rain within the hour
-/// if it is said aloud ([`rain_phrases`]; at any time). `now` and `zone`
+/// ([`room_phrases`]; at any time), the ten of the rain within the hour if
+/// it is said aloud ([`rain_phrases`]; at any time), and the exquisite
+/// corpses drawn in advance (at any time; done ones kept until the service
+/// removes them, with their voices, an hour later). `now` and `zone`
 /// order them, and choose the phrase of the year of the Rabbit Day: [`run`]
 /// cleans the voices once the clock is right only.
 pub async fn wanted(
@@ -227,6 +229,16 @@ pub async fn wanted(
     }
     for phrase in rain_phrases(db).await? {
         voices.push(Voice::new(phrase.to_owned(), Tone::Normal, ANY_TIME, false));
+    }
+    // The exquisite corpses drawn in advance (1.25): at any time, the rabbit
+    // computes them at night; a sentence done is kept until removed.
+    for row in db.query(crate::services::cadavres::PHRASES, &[]).await? {
+        voices.push(Voice::new(
+            row.try_get(0)?,
+            Tone::Normal,
+            ANY_TIME,
+            row.try_get(1)?,
+        ));
     }
     Ok(merge(voices))
 }

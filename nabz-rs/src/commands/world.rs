@@ -96,6 +96,10 @@ pub trait World {
     /// Writes to `asked_by` (a Telegram account) when the rain comes near,
     /// from now on or no longer; Err: why not.
     async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String>;
+    /// A new exquisite corpse, by the row of the Services page (its
+    /// styles, the names of the family) in the language of the rabbit
+    /// (`/cadavre`); Err: why not.
+    async fn corpse(&mut self) -> Result<String, String>;
     async fn rabbit_name(&mut self) -> String;
     async fn health_text(&mut self) -> String;
     /// Rabbits enrolled on the message server: (id, name); Err: why not.
@@ -183,6 +187,12 @@ const NO_RAIN_HERE: &str = "La pluie dans l'heure n'est donnée qu'en France mé
                             pas pour la ville du lapin.";
 /// The settings of the rain of an account could not be written.
 const RAIN_NOT_SAVED: &str = "Je n'arrive pas à enregistrer ton choix : réessaie dans un moment.";
+/// `/cadavre`, the row not read.
+const CORPSE_UNREADABLE: &str =
+    "Je n'arrive pas à lire les réglages des cadavres exquis : réessaie dans un moment.";
+/// `/cadavre`, no sentence drawn (the lists of words broken: tested in
+/// nabcadavre).
+const CORPSE_NOT_DRAWN: &str = "Je n'arrive pas à tirer une phrase : réessaie dans un moment.";
 
 /// The answer to what the rabbit does not do asleep (`/radio`, `/podcast`,
 /// `/morceau`…: `Command::needs_awake`).
@@ -612,6 +622,21 @@ impl World for RealRabbit {
             .flatten()
             .and_then(|row| row.try_get(0).ok())
             .unwrap_or(false)
+    }
+
+    async fn corpse(&mut self) -> Result<String, String> {
+        let settings = crate::services::cadavres::settings(&self.db)
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "reading the exquisite corpses"
+                );
+                CORPSE_UNREADABLE.to_owned()
+            })?;
+        crate::services::cadavres::draw(&settings)
+            .map(|drawn| drawn.text)
+            .ok_or_else(|| CORPSE_NOT_DRAWN.to_owned())
     }
 
     async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String> {

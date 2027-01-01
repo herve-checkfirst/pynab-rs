@@ -497,7 +497,8 @@ impl Weather {
         };
         let phrase = warning.phrase(language);
         let folder = crate::climate::voices();
-        match crate::services::say_prepared(nabd, &folder, phrase, RAIN_PHRASE_EXPIRY_MINUTES).await
+        match crate::services::say_prepared(nabd, &folder, phrase, RAIN_PHRASE_EXPIRY_MINUTES, None)
+            .await
         {
             Ok(true) => {
                 tracing::info!(minutes = warning.minutes, "rain said");

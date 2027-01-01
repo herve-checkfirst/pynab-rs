@@ -7,6 +7,29 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.25.0
+
+**Les cadavres exquis** : une nouvelle ligne, **Cadavres exquis** (page Services, rubrique Jeux
+et surprises, éteinte par défaut), fait inventer au lapin des phrases drôles avec des mots tirés
+au hasard, comme dans le jeu du même nom (« Vends théière polie, très bavarde, cause
+trampoline. »), et les lui fait dire une, deux ou trois fois par jour au plus, à des moments tirés
+au hasard quand il est réveillé, après un salut des oreilles. Cinq sortes de phrases (classiques,
+proverbes détournés, fausses météos, « Le saviez-vous ? », petites annonces), en français ou en
+anglais selon la langue du lapin, avec les bons accords ; les prénoms de la famille et les noms
+des animaux s'y glissent parfois. Un bouton **En dire une maintenant**, qui écrit aussi la phrase
+dite, et une phrase d'exemple à chaque ouverture de la ligne. Les voix sont préparées d'avance,
+comme celles des messages : par le serveur de messages, ou par le lapin lui-même, la nuit. Les
+listes de mots, écrites pour les enfants de 6 ans (personne ni aucun animal n'y est mangé ni
+vendu, rien n'y fait peur ni ne se moque), sont sous licence CC0 (domaine public). Voir
+[Cadavres exquis](cadavres.md).
+
+**/cadavre sur Telegram** (et par la Garenne) : une phrase nouvelle, écrite tout de suite. Voir
+[Les cadavres exquis](telegram.md#les-cadavres-exquis-125).
+
+**Base de données** : migration 0033 (tables `nabcadavred_config`, `nabcadavred_name`,
+`nabcadavred_phrase` et `nabcadavred_voice`, aucune colonne ajoutée aux tables de pynab) ; un
+retour à la 1.24 les ignore.
+
 ## 1.24.0
 
 **La pluie dans l'heure, annoncée** : la ligne Météo résume, sous **Dans l'heure**, la pluie

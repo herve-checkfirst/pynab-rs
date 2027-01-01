@@ -125,7 +125,7 @@ struct Shared {
     /// them, preparing their voices): at every reload, and alone when a
     /// command schedules or cancels one (`Common.scheduled_changed`), or
     /// when an audio book is left at another chapter (the voice of its
-    /// resumption).
+    /// resumption), or when the exquisite corpses draw new sentences.
     scheduled_reload: watch::Receiver<()>,
     /// The Nostr hub: shared by every service that speaks Nostr (the warren,
     /// the people, the doorbell of the messages), no connection until one
@@ -289,6 +289,15 @@ fn start_services(
     });
     start("surprises", "Humeurs", |s| {
         Box::pin(random::run(Kind::Surprise, s.db, s.nabd, s.reload))
+    });
+    start("exquisite corpses", "Cadavres exquis", |s| {
+        Box::pin(services::cadavres::run(
+            s.db,
+            s.nabd,
+            s.state,
+            s.commands.scheduled_changed,
+            s.reload,
+        ))
     });
     start("radio, webhook and IFTTT", "Tags NFC", |s| {
         Box::pin(services::tags::run(s.db, s.nabd))
@@ -527,7 +536,7 @@ mod tests {
                 Some((name, row))
             })
             .collect();
-        assert_eq!(started.len(), 30);
+        assert_eq!(started.len(), 31);
         for (name, row) in started {
             assert!(rows.iter().any(|known| *known == row), "{name}: {row}");
         }
@@ -568,7 +577,7 @@ mod tests {
         assert!(shared.scheduled_reload.has_changed()?);
         assert!(!shared.reload.has_changed()?);
         let mut services = start_services(shared, Duration::from_secs(3600));
-        assert_eq!(services.len(), 30);
+        assert_eq!(services.len(), 31);
         tokio::time::sleep(Duration::from_secs(5)).await;
         services.abort_all();
         let logs = logs.text();

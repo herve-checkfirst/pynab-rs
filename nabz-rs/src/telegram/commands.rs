@@ -53,6 +53,7 @@ pub fn menu_buttons() -> Buttons {
             ("💃 Danse", Command::Dance),
         ]),
         row(&[("🌦 Météo", Command::Weather), ("🌧️ Pluie", Command::Rain)]),
+        row(&[("🎭 Cadavre exquis", Command::Corpse)]),
         row(&[
             ("🎧 Podcast", Command::Podcast),
             ("📻 Radio", Command::Radio),
@@ -226,9 +227,9 @@ mod tests {
     fn menu_has_every_command_but_start() {
         let menu = menu(true);
         // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau;
-        // 1.20.0: the remote help, /recaler; 1.24.0: /pluie. The ears
-        // (/oreilles) are the warren's, not offered here.
-        assert_eq!(menu.len(), 21);
+        // 1.20.0: the remote help, /recaler; 1.24.0: /pluie; 1.25.0:
+        // /cadavre. The ears (/oreilles) are the warren's, not offered here.
+        assert_eq!(menu.len(), 22);
         assert!(
             menu.iter()
                 .all(|(name, _)| *name != "start" && *name != "oreilles")
@@ -248,7 +249,7 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(super::menu(false), without);
-        assert_eq!(without.len(), 18);
+        assert_eq!(without.len(), 19);
     }
 
     #[test]

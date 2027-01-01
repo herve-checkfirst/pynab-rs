@@ -1,6 +1,6 @@
 [package]
 name = "nablog"
-version = "1.24.0"
+version = "1.25.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Les lignes du journal des démons de nabz : le niveau en tête, sans date, avec sa priorité pour journald"

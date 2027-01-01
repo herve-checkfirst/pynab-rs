@@ -905,6 +905,48 @@ async fn rain_phrases_said_aloud_postgres() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The exquisite corpses drawn in advance (1.25): wanted at any time, a
+/// sentence done kept but never asked; without a server, the rabbit
+/// computes them at night only, not by day.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn exquisite_corpses_at_night_postgres() -> anyhow::Result<()> {
+    let db = crate::testdb::scratch_database("nabz_voix_cadavres").await?;
+    db.batch_execute(
+        "UPDATE nabbirthdayd_rabbit_day SET enabled = false; \
+         INSERT INTO nabcadavred_phrase (text, language, style) \
+         VALUES ('Vends théière polie.', 'fr', 'ad'); \
+         INSERT INTO nabcadavred_phrase (text, language, style, done_at) \
+         VALUES ('Le chat ronfle.', 'fr', 'classic', now())",
+    )
+    .await?;
+    let zone = TimeZone::get("Europe/Paris")?;
+    let now: Timestamp = "2027-01-01T11:00:00Z".parse()?;
+    let voices = wanted(&db, now, &zone, false).await?;
+    let wanted: Vec<(&str, bool, Timestamp)> = voices
+        .iter()
+        .map(|voice| (voice.text.as_str(), voice.said, voice.due))
+        .collect();
+    assert_eq!(
+        wanted,
+        [
+            ("Vends théière polie.", false, ANY_TIME),
+            ("Le chat ronfle.", true, ANY_TIME)
+        ]
+    );
+    let mut preparer = Preparer::default();
+    let instant = Instant::now();
+    assert_eq!(
+        preparer.next(&voices, none_ready, own(None), at_noon(instant, false)),
+        Step::Wait(NIGHT_CHECK)
+    );
+    assert_eq!(
+        preparer.next(&voices, none_ready, own(None), at_noon(instant, true)),
+        Step::Compute(0)
+    );
+    Ok(())
+}
+
 /// The voice of the Rabbit Day (1.20), on by default: the phrase of the
 /// year of the next one, due at its midnight in the zone of the rabbit;
 /// the message of the card in its place; none once it is turned off.

@@ -174,6 +174,9 @@ impl World for FakeRabbit {
     async fn rain_alerted(&mut self, asked_by: &str) -> bool {
         self.rain_alerted.iter().any(|alerted| alerted == asked_by)
     }
+    async fn corpse(&mut self) -> Result<String, String> {
+        Ok("Le chat timide chatouille la lune.".to_owned())
+    }
     async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String> {
         self.rain_alerted.retain(|alerted| alerted != asked_by);
         if on {
@@ -646,6 +649,29 @@ async fn telegram_answers_no_number_nor_yes() {
     let number = desk.handle(&mut rabbit, &42, true, Input::Text("1")).await;
     assert!(number.is_some_and(|reply| reply.choices == Choices::Menu));
     assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
+}
+
+/// `/cadavre`: a sentence written, asleep too, nothing sent to nabd nor
+/// said; on Nostr as well.
+#[tokio::test]
+async fn an_exquisite_corpse_written() {
+    for channel in [Channel::Telegram, Channel::Nostr] {
+        let mut desk = Desk::new(channel);
+        let mut rabbit = FakeRabbit {
+            now: start(),
+            asleep: true,
+            ..FakeRabbit::default()
+        };
+        let reply = desk
+            .handle(&mut rabbit, &42_i64, false, Input::Text("/cadavre"))
+            .await;
+        assert_eq!(
+            reply.map(|reply| reply.text).as_deref(),
+            Some("Le chat timide chatouille la lune."),
+            "{channel:?}"
+        );
+        assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
+    }
 }
 
 /// `/pluie` on Telegram: the rain within the hour and its button, which

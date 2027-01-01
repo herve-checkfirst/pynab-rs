@@ -204,6 +204,14 @@ essai() {
     -c "INSERT INTO nabwarrend_record (public_key, payload, signed_at) VALUES (repeat('b', 64), '{\"v\":1}', 1800000000000)" \
     -c "INSERT INTO nabwarrend_kin (relation, public_key, name, family_name, at) VALUES ('child', repeat('c', 64), 'Praline', 'des Carottes', 1800000000000)" \
     -c "INSERT INTO nabwarrend_crush (public_key, name, since, last_meadow) VALUES (repeat('d', 64), 'Noisette', 1809374400000, 1809374400000)"
+  # Les cadavres exquis (1.25, migration 0033) : la ligne allumée, un prénom, une phrase tirée
+  # d'avance et sa voix ; sauvegardés et restaurés avec le reste (les fichiers des voix, non : le
+  # lapin les refait).
+  $admin -X -q -v ON_ERROR_STOP=1 -d pynab \
+    -c "UPDATE nabcadavred_config SET enabled = true, frequency = 3, styles = 'ad,fact'" \
+    -c "INSERT INTO nabcadavred_name (name) VALUES ('Moustache')" \
+    -c "INSERT INTO nabcadavred_phrase (text, language, style, name) VALUES ('Vends chapeau rayé, peu servi. S''adresser à Moustache.', 'fr', 'ad', 'Moustache')" \
+    -c "INSERT INTO nabcadavred_voice (key) VALUES ('0123456789abcdef')"
   base > "$t/base-avant"
   empreinte_fichiers "$r" > "$t/fichiers-avant"
 
@@ -222,6 +230,9 @@ essai() {
     echec "historique de la pièce : lignes dans l'archive"
   for ligne in "	Praline	des Carottes	" "	Noisette	" "	{\"v\":1}	1800000000000" "	1809374400000	1809374400000	"; do
     grep -qF "$ligne" "$t/dump-pieces" || echec "mariage : « $ligne » absent de l'archive"
+  done
+  for ligne in "	3	ad,fact	" "	Moustache" "	Vends chapeau rayé, peu servi. S'adresser à Moustache.	fr	ad	Moustache	" "0123456789abcdef	"; do
+    grep -qF "$ligne" "$t/dump-pieces" || echec "cadavres exquis : « $ligne » absent de l'archive"
   done
   tar -xzOf "$archive" database/pynab.sql | grep -A1 '^COPY public.nabpresenced_phone' | tail -n 1 > "$t/telephone"
   grep -q "^[0-9]*	Alice	AA:BB:CC:DD:EE:01	ears-and-lights	unknown	\\\\N	\\\\N	f\$" "$t/telephone" ||

@@ -774,6 +774,7 @@ mod tests {
                 "nabwarrend",
                 "nabsongd",
                 "nablibrivox",
+                "nabcadavred",
             ]
             .contains(&service.name);
             assert_eq!(

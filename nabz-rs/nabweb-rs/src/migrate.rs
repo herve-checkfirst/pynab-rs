@@ -264,6 +264,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "rain_within_the_hour",
         sql: include_str!("../migrations/0032_rain_within_the_hour.sql"),
     },
+    // The exquisite corpses: the row, the names of the family, the sentences
+    // drawn in advance and their voices (new in 1.25).
+    Migration {
+        version: 33,
+        name: "exquisite_corpses",
+        sql: include_str!("../migrations/0033_exquisite_corpses.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -1071,6 +1078,10 @@ pub(crate) mod tests {
         assert!(created.contains("nabmessagesd_removed"));
         assert!(created.contains("nabbirthdayd_rabbit_day"));
         assert!(created.contains("nabz_census"));
+        assert!(created.contains("nabcadavred_config"));
+        assert!(created.contains("nabcadavred_name"));
+        assert!(created.contains("nabcadavred_phrase"));
+        assert!(created.contains("nabcadavred_voice"));
         assert!(created.contains("nabz_migrations"));
         // Every settings table has its row: nabz reads them at once.
         for table in created.iter().filter(|table| table.ends_with("_config")) {
@@ -1259,6 +1270,8 @@ pub(crate) mod tests {
              DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
              DROP TABLE nabclockd_chime; DROP TABLE nabmessagesd_removed; \
              DROP TABLE nabbirthdayd_rabbit_day; DROP TABLE nabz_census; \
+             DROP TABLE nabcadavred_config; DROP TABLE nabcadavred_name; \
+             DROP TABLE nabcadavred_phrase; DROP TABLE nabcadavred_voice; \
              ALTER TABLE nabweatherd_config DROP COLUMN rain_aloud, DROP COLUMN rain_ahead; \
              ALTER TABLE nabtelegramd_account DROP COLUMN rain_alerts",
         )
@@ -1332,6 +1345,10 @@ pub(crate) mod tests {
             "nabmessagesd_removed",
             "nabbirthdayd_rabbit_day",
             "nabz_census",
+            "nabcadavred_config",
+            "nabcadavred_name",
+            "nabcadavred_phrase",
+            "nabcadavred_voice",
         ] {
             assert!(after.remove(table), "{table}");
         }
@@ -2430,6 +2447,93 @@ pub(crate) mod tests {
         assert_eq!(
             unknown_versions(release_1_23, &applied_now),
             (32..=last_version()).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// 0033: the exquisite corpses. A 1.24 (migrations 1 to 32) gets the
+    /// row off, once a day, every style, no answer yet; the names and the
+    /// sentences checked by their table, as long as nabcadavre says. Gone back to 1.24, the database keeps
+    /// working (33 only told): it reads none of these tables.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn cadavres_de_la_1_25_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_cadavres", 32).await?;
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(33)));
+        let row = db
+            .query_one(
+                "SELECT enabled, frequency, styles::text, next_at IS NULL, outcome IS NULL, \
+                 said_count FROM nabcadavred_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        assert!(!row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, i32>(1)?, 1);
+        assert_eq!(
+            row.try_get::<_, String>(2)?,
+            "classic,proverb,forecast,fact,ad"
+        );
+        assert!(row.try_get::<_, bool>(3)?);
+        assert!(row.try_get::<_, bool>(4)?);
+        assert_eq!(row.try_get::<_, i32>(5)?, 0);
+        let outcome = "UPDATE nabcadavred_config SET outcome = $1";
+        db.execute(outcome, &[&nabcadavre::Outcome::Said.id()])
+            .await?;
+        assert!(db.execute(outcome, &[&"none"]).await.is_err());
+        assert!(
+            db.execute("UPDATE nabcadavred_config SET said_count = -1", &[])
+                .await
+                .is_err()
+        );
+        let frequency = "UPDATE nabcadavred_config SET frequency = $1";
+        db.execute(frequency, &[&nabcadavre::MAX_FREQUENCY]).await?;
+        assert!(
+            db.execute(frequency, &[&(nabcadavre::MAX_FREQUENCY + 1)])
+                .await
+                .is_err()
+        );
+        let styles = "UPDATE nabcadavred_config SET styles = $1";
+        db.execute(styles, &[&"ad"]).await?;
+        for refused in ["", "ad,", "haiku", "ad,,fact"] {
+            assert!(db.execute(styles, &[&refused]).await.is_err(), "{refused}");
+        }
+        let name = "INSERT INTO nabcadavred_name (name) VALUES ($1)";
+        db.execute(name, &[&"Léa"]).await?;
+        assert!(db.execute(name, &[&"Léa"]).await.is_err());
+        assert!(db.execute(name, &[&""]).await.is_err());
+        db.execute(name, &[&"a".repeat(nabcadavre::MAX_NAME)])
+            .await?;
+        assert!(
+            db.execute(name, &[&"b".repeat(nabcadavre::MAX_NAME + 1)])
+                .await
+                .is_err()
+        );
+        let phrase = "INSERT INTO nabcadavred_phrase (text, language, style) VALUES ($1, $2, 'ad')";
+        db.execute(phrase, &[&"a".repeat(nabcadavre::MAX_TEXT), &"fr"])
+            .await?;
+        assert!(
+            db.execute(phrase, &[&"b".repeat(nabcadavre::MAX_TEXT + 1), &"fr"])
+                .await
+                .is_err()
+        );
+        db.execute(phrase, &[&"Vends girafe polie.", &"fr"]).await?;
+        assert!(
+            db.execute(phrase, &[&"Vends girafe polie.", &"fr"])
+                .await
+                .is_err()
+        );
+        assert!(db.execute(phrase, &[&"Autre.", &"de"]).await.is_err());
+        let voice = "INSERT INTO nabcadavred_voice (key) VALUES ($1)";
+        let key = nabvoices::key("Vends girafe polie.", nabvoices::Tone::Normal);
+        db.execute(voice, &[&key]).await?;
+        assert!(db.execute(voice, &[&key]).await.is_err());
+        assert!(db.execute(voice, &[&"voices/a.mp3"]).await.is_err());
+        let release_1_24 = &MIGRATIONS[..32];
+        let applied_now: BTreeSet<i32> = (1..=last_version()).collect();
+        assert!(pending(release_1_24, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(release_1_24, &applied_now),
+            (33..=last_version()).collect::<Vec<_>>()
         );
         Ok(())
     }

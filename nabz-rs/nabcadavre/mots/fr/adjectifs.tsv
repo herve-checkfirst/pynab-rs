@@ -1,0 +1,90 @@
+# Adjectifs du français pour les cadavres exquis de nabz.
+# Licence : CC0 1.0 (domaine public, https://creativecommons.org/publicdomain/zero/1.0/deed.fr) :
+# libre pour tous, sans condition.
+# Colonnes, séparées par une tabulation : masculin, féminin, masculin pluriel, féminin pluriel,
+# place (avant le nom : « un petit chat » ; après : « un chat bleu »), gradable (oui : il se dit
+# après « très » et « un peu » ; non : « minuscule », « carré », « bleu »). Un adjectif placé avant
+# commence par une consonne (pas un h) : l'article ne s'élide jamais devant lui, et il n'a pas
+# de forme à part devant une voyelle (ni beau, ni vieux, ni nouveau, ni fou, ni mou).
+# Rien qui se moque de quelqu'un : ni le corps, ni les cheveux, ni le poids.
+petit	petite	petits	petites	avant	oui
+grand	grande	grands	grandes	avant	oui
+joli	jolie	jolis	jolies	avant	oui
+gentil	gentille	gentils	gentilles	avant	oui
+faux	fausse	faux	fausses	avant	non
+bon	bonne	bons	bonnes	avant	oui
+long	longue	longs	longues	avant	oui
+brave	brave	braves	braves	avant	oui
+drôle	drôle	drôles	drôles	après	oui
+bleu	bleue	bleus	bleues	après	non
+rose	rose	roses	roses	après	non
+vert	verte	verts	vertes	après	non
+violet	violette	violets	violettes	après	non
+orange	orange	orange	orange	après	non
+doré	dorée	dorés	dorées	après	non
+argenté	argentée	argentés	argentées	après	non
+rayé	rayée	rayés	rayées	après	non
+tacheté	tachetée	tachetés	tachetées	après	non
+moelleux	moelleuse	moelleux	moelleuses	après	oui
+croustillant	croustillante	croustillants	croustillantes	après	oui
+gluant	gluante	gluants	gluantes	après	oui
+rigolo	rigolote	rigolos	rigolotes	après	oui
+timide	timide	timides	timides	après	oui
+bavard	bavarde	bavards	bavardes	après	oui
+poli	polie	polis	polies	après	oui
+malin	maligne	malins	malignes	après	oui
+curieux	curieuse	curieux	curieuses	après	oui
+coquet	coquette	coquets	coquettes	après	oui
+grognon	grognonne	grognons	grognonnes	après	oui
+joyeux	joyeuse	joyeux	joyeuses	après	oui
+endormi	endormie	endormis	endormies	après	oui
+têtu	têtue	têtus	têtues	après	oui
+gourmand	gourmande	gourmands	gourmandes	après	oui
+distrait	distraite	distraits	distraites	après	oui
+étourdi	étourdie	étourdis	étourdies	après	oui
+farceur	farceuse	farceurs	farceuses	après	oui
+frileux	frileuse	frileux	frileuses	après	oui
+chatouilleux	chatouilleuse	chatouilleux	chatouilleuses	après	oui
+pressé	pressée	pressés	pressées	après	oui
+affamé	affamée	affamés	affamées	après	oui
+élégant	élégante	élégants	élégantes	après	oui
+minuscule	minuscule	minuscules	minuscules	après	non
+géant	géante	géants	géantes	après	non
+carré	carrée	carrés	carrées	après	non
+pointu	pointue	pointus	pointues	après	oui
+frisé	frisée	frisés	frisées	après	oui
+volant	volante	volants	volantes	après	non
+sauteur	sauteuse	sauteurs	sauteuses	après	non
+chantant	chantante	chantants	chantantes	après	non
+magique	magique	magiques	magiques	après	non
+invisible	invisible	invisibles	invisibles	après	non
+mystérieux	mystérieuse	mystérieux	mystérieuses	après	oui
+lumineux	lumineuse	lumineux	lumineuses	après	oui
+scintillant	scintillante	scintillants	scintillantes	après	oui
+glacé	glacée	glacés	glacées	après	oui
+tiède	tiède	tièdes	tièdes	après	oui
+sucré	sucrée	sucrés	sucrées	après	oui
+salé	salée	salés	salées	après	oui
+parfumé	parfumée	parfumés	parfumées	après	oui
+enrhumé	enrhumée	enrhumés	enrhumées	après	oui
+ébouriffé	ébouriffée	ébouriffés	ébouriffées	après	oui
+neuf	neuve	neufs	neuves	après	non
+mouillé	mouillée	mouillés	mouillées	après	oui
+boudeur	boudeuse	boudeurs	boudeuses	après	oui
+sage	sage	sages	sages	après	oui
+intrépide	intrépide	intrépides	intrépides	après	oui
+rêveur	rêveuse	rêveurs	rêveuses	après	oui
+électrique	électrique	électriques	électriques	après	non
+fluorescent	fluorescente	fluorescents	fluorescentes	après	non
+transparent	transparente	transparents	transparentes	après	non
+gonflable	gonflable	gonflables	gonflables	après	non
+courageux	courageuse	courageux	courageuses	après	oui
+câlin	câline	câlins	câlines	après	oui
+sportif	sportive	sportifs	sportives	après	oui
+rapide	rapide	rapides	rapides	après	oui
+zen	zen	zen	zen	après	oui
+musical	musicale	musicaux	musicales	après	non
+philosophe	philosophe	philosophes	philosophes	après	oui
+pétillant	pétillante	pétillants	pétillantes	après	oui
+douillet	douillette	douillets	douillettes	après	oui
+chic	chic	chics	chics	après	oui

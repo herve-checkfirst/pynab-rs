@@ -1422,7 +1422,6 @@ msgstr "Phrase supprimée."
 msgid "After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are prepared in advance, only when the phrases or the first names change: the rabbit never knows when someone comes home."
 msgstr "Après le geste, le lapin peut dire une des phrases de la personne, ou une des phrases pour tout le monde, au hasard, jamais deux fois de suite la même. %(placeholder)s est remplacé par le prénom. Leurs voix sont préparées à l'avance, seulement quand les phrases ou les prénoms changent : le lapin ne sait jamais quand quelqu'un rentre."
 
-
 msgid "Say a phrase when greeting"
 msgstr "Dire une phrase en l'accueillant"
 
@@ -1942,7 +1941,6 @@ msgstr "La restauration est possible une fois que le lapin a fini son installati
 
 msgid "An upgrade is in progress: try again in a few minutes."
 msgstr "Une mise à jour est en cours : réessayez dans quelques minutes."
-
 
 msgid "Give the interface password again."
 msgstr "Redonnez le mot de passe de l'interface."
@@ -2579,7 +2577,6 @@ msgstr "Connexion perdue, nouvel essai…"
 msgid "Update of the rabbit's system in progress"
 msgstr "Mise à jour du système du lapin en cours"
 
-
 # Mise à jour du système du lapin : après un échec, refus (pages/system_update.rs, pages/upgrade.rs).
 msgid "Not possible for now: the rabbit's drivers (sound, ears, tag reader) are not ready for this update of its system. The rabbit stays as it is, nothing has changed. A next version of nabz will allow it."
 msgstr "Pas possible pour l'instant : les pilotes du lapin (son, oreilles, lecteur de tags) ne sont pas prêts pour cette mise à jour de son système. Le lapin reste tel quel, rien n'a changé. Une prochaine version de nabz la permettra."
@@ -2607,7 +2604,6 @@ msgstr "Une mise à jour de nabz est en cours : réessayez une fois qu'elle est 
 
 msgid "The rabbit's system is being updated: the upgrade waits until it is over. Try again then."
 msgstr "Le système du lapin est en cours de mise à jour : la mise à jour de nabz attend qu'elle soit finie. Réessayez ensuite."
-
 
 # Mise à jour du système du lapin : les étapes de la fenêtre de progression, d'après le code de
 # nabz-systeme (STEPS, pages/system_update.rs).
@@ -4214,7 +4210,6 @@ msgstr "Chaque année, le quatrième samedi de septembre, le lapin fête la Jour
 msgid "It also says a phrase."
 msgstr "Il dit aussi une phrase."
 
-
 msgid "If it has a family in the Warren, it greets it."
 msgstr "S'il a une famille dans la Garenne, il la salue."
 
@@ -4313,3 +4308,130 @@ msgstr "Le lapin prépare sa phrase."
 
 msgid "The rabbit prepares these voices itself, mostly at night."
 msgstr "Le lapin prépare ces voix lui-même, surtout la nuit."
+
+# Cadavres exquis (1.25).
+msgid "Exquisite corpses"
+msgstr "Cadavres exquis"
+
+msgid "Say exquisite corpses"
+msgstr "Dire des cadavres exquis"
+
+msgid "Funny sentences made of words drawn at random"
+msgstr "Des phrases drôles, faites de mots tirés au hasard"
+
+msgid "Like the game of the same name, the rabbit puts words drawn at random together to make up funny sentences, then says them. On Telegram or through the Warren, /cadavre writes one at once."
+msgstr "Comme dans le jeu du même nom, le lapin assemble des mots tirés au hasard pour inventer des phrases drôles, puis il les dit. Sur Telegram ou par la Garenne, /cadavre en écrit une tout de suite."
+
+msgid "To hear them, turn on the switch of this row."
+msgstr "Pour les entendre, activez l'interrupteur de cette ligne."
+
+msgid "For example"
+msgstr "Par exemple"
+
+msgid "Another one"
+msgstr "Une autre"
+
+msgid "Said by the rabbit"
+msgstr "Dites par le lapin"
+
+msgid "How often"
+msgstr "Combien de fois"
+
+msgid "At moments drawn at random, while the rabbit is awake."
+msgstr "À des moments tirés au hasard, quand le lapin est réveillé."
+
+msgid "The rabbit prepares the voice of its sentences itself, at night: the first ones are ready the next day."
+msgstr "Le lapin prépare lui-même la voix de ses phrases, la nuit : les premières sont prêtes le lendemain."
+
+msgid "The rabbit is preparing its sentences."
+msgstr "Le lapin prépare ses phrases."
+
+msgid "Once a day"
+msgstr "Une fois par jour"
+
+msgid "Twice a day"
+msgstr "Deux fois par jour"
+
+msgid "Three times a day"
+msgstr "Trois fois par jour"
+
+msgid "Never (only with “Say one now”)"
+msgstr "Jamais (seulement avec « En dire une maintenant »)"
+
+msgid "Right now"
+msgstr "Tout de suite"
+
+msgid "Say one now"
+msgstr "En dire une maintenant"
+
+msgid "Kinds of sentences"
+msgstr "Sortes de phrases"
+
+msgid "Classics"
+msgstr "Classiques"
+
+msgid "Twisted proverbs"
+msgstr "Proverbes détournés"
+
+msgid "Fake weather forecasts"
+msgstr "Fausses météos"
+
+msgid "Did you know?"
+msgstr "Le saviez-vous ?"
+
+msgid "Small ads"
+msgstr "Petites annonces"
+
+msgid "The shy cat tickles the moon in the bathtub."
+msgstr "Le chat timide chatouille la lune dans la baignoire."
+
+msgid "Never wake a sleeping teapot."
+msgstr "Il ne faut pas réveiller la théière qui dort."
+
+msgid "Tomorrow, showers of socks on the roof."
+msgstr "Demain, averses de chaussettes sur le toit."
+
+msgid "Did you know? Penguins snore in the fridge."
+msgstr "Le saviez-vous ? Les pingouins ronflent dans le frigo."
+
+msgid "For sale: a polite teapot, very chatty. Reason for selling: a trampoline."
+msgstr "Vends théière polie, très bavarde, cause trampoline."
+
+msgid "Family and pet names"
+msgstr "Prénoms et animaux"
+
+msgid "First names of the family and names of the pets: the sentences sometimes speak of them."
+msgstr "Les prénoms de la famille et les noms des animaux : les phrases parlent parfois d'eux."
+
+msgid "With the message server, the sentences, names included, go to it to be spoken; without it, nothing leaves the rabbit."
+msgstr "Avec le serveur de messages, les phrases, prénoms compris, lui sont envoyées pour être dites ; sans lui, rien ne sort du lapin."
+
+msgid "Remove this name?"
+msgstr "Retirer ce nom ?"
+
+msgid "No name yet."
+msgstr "Pas encore de nom."
+
+msgid "Add a name"
+msgstr "Ajouter un nom"
+
+msgid "Choose at least one kind of sentence."
+msgstr "Choisissez au moins une sorte de phrase."
+
+msgid "Switch on the exquisite corpses first."
+msgstr "Activez d'abord les cadavres exquis."
+
+msgid "A name has %(max)s characters at most: Latin letters, accented or not, with spaces, hyphens or apostrophes between them."
+msgstr "Un nom a %(max)s caractères au plus : des lettres latines, accentuées ou non, avec des espaces, des traits d'union ou des apostrophes entre elles."
+
+msgid "The list is full: remove a name first."
+msgstr "La liste est pleine : retirez d'abord un nom."
+
+msgid "The rabbit says: “%(text)s”"
+msgstr "Le lapin dit : « %(text)s »"
+
+msgid "No sentence is ready yet: the message server is preparing them. Try again in a few minutes."
+msgstr "Aucune phrase n'est encore prête : le serveur de messages les prépare. Réessayez dans quelques minutes."
+
+msgid "No sentence is ready yet: the rabbit prepares them itself, at night. Try again tomorrow."
+msgstr "Aucune phrase n'est encore prête : le lapin les prépare lui-même, la nuit. Réessayez demain."

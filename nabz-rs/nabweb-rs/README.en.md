@@ -105,7 +105,7 @@ checks the rule.
 | `src/pages/ssh_access.rs`, `nabweb-ssh`, `nabweb-ssh.sudoers` | The "Advanced access (SSH)" section of the System page, folded: the password of root and dietpi, public keys. The root tool `nabweb-ssh` (installed in `/usr/local/sbin`, four actions allowed by its sudo rule) reads everything on its standard input and checks the form again; nothing is logged. With a password on the interface, it is asked again. |
 | `src/files.rs` | All-or-nothing writing of the files shared with the other programs (choreographies, remembered tags). |
 | `src/services.rs` | The services and their rows (Django's order). |
-| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio tags, webhook), `radios` (Radio row), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row), `speaker` (Bluetooth speaker row), `automations` (Automations row), `offers` (sharing a tag in the Warren, NFC tags page). |
+| `src/pages/` | One page or row per module: `home`, `login`, `nabz`, `clock`, `eightball` (Magic 8 Ball), `songs` (What's this song?), `cadavres` (Exquisite corpses), `frequency` (Surprise and tai chi), `weather` (weather and air quality), `tags` (IFTTT, radio tags, webhook), `radios` (Radio row), `books`, `birthdays`, `messages`, `telegram`, `mastodon`, `rfid` (NFC tags, and the tags remembered by the rabbit), `system` (and the "Shut down the rabbit" tag), `upgrade`, `help`, `micro`, `choreographies` (the model and its encoding are in the shared crate `nabchor`), `nabblockly`, `applis` (rows of the third-party applications, route `/session`), `externes` (installing a third-party application from an address), `ssh` (SSH row of the System page), `ssh_access` (Advanced access section of the System page), `tool_log` (log of the tool in the rows), `mqtt` (MQTT and Home Assistant row), `podcasts` (Podcasts row and podcast tags), `presence` (row of Welcome home), `warren` (Warren row), `speaker` (Bluetooth speaker row), `automations` (Automations row), `offers` (sharing a tag in the Warren, NFC tags page). |
 | `data/common_timezones.txt` | `pytz.common_timezones` from pytz 2024.1 (version in pynab's `requirements.txt`), list of time zones of the Clock row. |
 
 Vocabulary: a *row* is one block of a page of the interface (the Clock row, the MQTT row);
@@ -266,7 +266,12 @@ signature, RSA and EC keys, invalid PEM.
   (columns `rain_aloud` and `rain_ahead` of `nabweatherd_config`: the rain within the hour said
   aloud, 15, 30 or 45 minutes ahead; column `rain_alerts` of `nabtelegramd_account`: the written
   alert this account asked for with /pluie; the first columns nabz adds to tables of pynab,
-  which 1.23 and the python branch ignore), tables named `<app>_<model>` like Django's;
+  which 1.23 and the python branch ignore), `0033_exquisite_corpses.sql` (tables
+  `nabcadavred_config`, with its single row: the exquisite corpses said or not, how many a day
+  at most, the kinds of sentences checked, the next moment, the sentences said that day and the
+  "Say one now" button; `nabcadavred_name`: the names of the family and the pets;
+  `nabcadavred_phrase`: the sentences drawn in advance by nabz, so that their voice is ready;
+  `nabcadavred_voice`: their voices, removed once the sentence is gone), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -461,6 +466,7 @@ New, with no Django equivalent:
 | Welcome home | `/nabpresenced/settings` GET, POST (row of the Services page, House category): see "Welcome home" below |
 | Warren | `/nabwarrend/settings` GET, POST (row of the Services page, Messages category): see "Warren" below |
 | What's this song? | `/nabsongd/settings` GET, POST (row of the Services page, Games and surprises category): `enabled` (switch); `action=listen` (one listening: `asked_at` written, nabz reloaded, the answer awaited 45 s at most); `action=delete` and `id` (remove a song). See [docs/en/morceau.md](../../docs/en/morceau.md) |
+| Exquisite corpses | `/nabcadavred/settings` GET, POST (row of the Services page, Games and surprises category; new in 1.25): `enabled` (switch); `action=save`, `frequency` (0 to 3) and `style_<style>` (a kind of sentences, `true` or `false`, one at least); `action=now` ("Say one now": `asked_at` written, nabz reloaded, the answer awaited 20 s at most, the sentence said written on the card); `action=example` (another example sentence); `action=add` and `name` (a name of the family or of a pet, checked by `nabcadavre::valid_name`, 30 at most, the table locked while they are counted); `action=delete` and `id` (remove a name). See [docs/en/cadavres.md](../../docs/en/cadavres.md) |
 
 As with Django, the packets for nabd are built as JSON, their values taken from fixed
 lists (`test`: leds or ears; `mode`: shutdown or reboot; otherwise 400). All of Django's

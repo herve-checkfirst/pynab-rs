@@ -19,7 +19,7 @@ mémoire totale moins mémoire disponible).
 
 ## Ce qui change par rapport à pynab
 
-- **Plus de Python sur le lapin.** Les vingt-trois services (onze de pynab, douze ajoutés)
+- **Plus de Python sur le lapin.** Les vingt-quatre services (onze de pynab, treize ajoutés)
   tournent dans un seul programme (`nabz`), le matériel est piloté par `nabd-rs`, l'interface web
   est `nabweb-rs`.
 - **Une interface web ouverte, comme avec pynab**, que l'on peut protéger par un mot de passe
@@ -59,6 +59,7 @@ mémoire totale moins mémoire disponible).
 | Livres audio | Des livres du domaine public lus par les bénévoles de LibriVox, choisis sur une page, lancés par un tag NFC, repris là où ils ont été laissés. | [Livres audio](livres-audio.md) |
 | Podcasts | Le lapin télécharge le dernier épisode des podcasts suivis, le signale par ses LED et le joue à la demande : tag NFC, Telegram, Home Assistant. | [Podcasts](podcasts.md) |
 | Quel est ce morceau ? | Expérimental : à la demande, le lapin écoute 10 secondes et dit le titre et l'artiste du morceau qui passe (reconnu par Shazam, qui ne reçoit qu'une empreinte du son) ; un historique dans l'interface. | [Quel est ce morceau ?](morceau.md) |
+| Cadavres exquis | Le lapin invente des phrases drôles avec des mots tirés au hasard, et les dit une à trois fois par jour ; /cadavre en écrit une sur Telegram ou par la Garenne (1.25). | [Cadavres exquis](cadavres.md) |
 | Garenne | Des lapins mariés en famille par Nostr : une oreille bougée sur l'un bouge sur les autres, un appui sur la tête fait un clin d'œil rose ; des personnes choisies écrivent au lapin. | [Garenne](garenne.md) |
 | Accueil au retour à la maison | Le lapin reconnaît le retour des personnes de la maison à leur téléphone (Bluetooth, sans appairage) et les accueille ; il peut dormir quand tout le monde est parti. | [Accueil au retour à la maison](accueil.md) |
 | Enceinte Bluetooth | Un téléphone appairé joue sa musique par le lapin ; les alertes et le réveil attendent la fin, l'heure du coucher l'arrête. Éteinte par défaut. | [Enceinte Bluetooth](enceinte-bluetooth.md) |
@@ -77,7 +78,7 @@ mémoire totale moins mémoire disponible).
 | Programme | Rôle |
 |---|---|
 | `nabd-rs` | Pilote le matériel (LED, oreilles, bouton, son, lecteur NFC, micro) et parle aux services. |
-| `nabz` | Les vingt-trois services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
+| `nabz` | Les vingt-quatre services, dont le lien MQTT avec Home Assistant, dans un seul processus. |
 | `nabz-kws` | La reconnaissance des mots-clés, lancée seulement le temps d'une écoute. |
 | `nabweb-rs` | L'interface web. |
 | `nabz-wifi` | Le Wi-Fi : réseaux connus, point d'accès et portail. |

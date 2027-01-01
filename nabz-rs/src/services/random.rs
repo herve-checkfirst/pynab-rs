@@ -189,9 +189,14 @@ pub fn next_time(kind: Kind, frequency: i32, now: Timestamp, random: f64) -> Opt
     if frequency == 0 {
         return None;
     }
-    let delay = kind.random_delay(frequency, random);
-    #[allow(clippy::cast_possible_truncation)] // at most about 10 hours, in ms
-    let delay = SignedDuration::from_millis((delay * 1000.0) as i64);
+    after(now, kind.random_delay(frequency, random))
+}
+
+/// `now` and `seconds` after (a delay drawn: a day at most, never
+/// negative; NaN is none).
+pub fn after(now: Timestamp, seconds: f64) -> Option<Timestamp> {
+    #[allow(clippy::cast_possible_truncation)] // a day at most, in ms; NaN gives 0
+    let delay = SignedDuration::from_millis((seconds.max(0.0) * 1000.0) as i64);
     now.checked_add(delay).ok()
 }
 
