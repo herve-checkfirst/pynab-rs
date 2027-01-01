@@ -281,14 +281,46 @@ both sides.
 server follows symbolic links). `404.html` expects to be served under `/pynab-rs/` (its `<base>`
 tag): for it, serve a folder holding a `pynab-rs` link to `site/`.
 
-**Putting it online**: `paquet/github-site.yml` (`.github/workflows/site.yml` of the public
-repository), on each push to `main` that touches `site/` or the fonts, and on demand. It copies
-the site following the links (a broken link stops it), runs a guard (no `releases/latest`, no
-private IP address written in full, nothing loaded from another site), then puts it online with
-the GitHub Pages actions, pinned by commit. In the public repository, Pages is set to "GitHub
-Actions". A change of the website alone goes out without a release: the private repository
-pushes it to the public one as it is, provided nothing else changes (no code, no documentation of
-a feature not yet released).
+**Putting it online**: `nabz-rs/paquet/github-site.yml` (`.github/workflows/site.yml` of the public
+repository), on each push to `main` that touches `site/`, the fonts or the rabbit counter, every day
+at 00:40 UTC, and on demand. It copies the site following the links (a broken link stops it), writes
+the number of rabbits into it (below), runs a guard (no `releases/latest`, no private IP address
+written in full, nothing loaded from another site), then puts it online with the GitHub Pages
+actions, pinned by commit. In the public repository, Pages is set to "GitHub Actions". A change of
+the website alone goes out without a release: the private repository pushes it to the public one as
+it is, provided nothing else changes (no code, no documentation of a feature not yet released); the
+rabbit counter (`nabz-rs/paquet/compte-lapins.py`, its test and its dependencies) may go with it.
+
+**The number of rabbits** ("At least 42 rabbits use nabz every day", under the version line):
+each page holds its template in an HTML comment, `<!-- lapins : … -->`, on the line after
+`class="latest"`, with `{lapins}`, `{jour}` (YYYY-MM-DD) and `{date}` (in words). The workflow
+has two jobs. The first one, `compte`, read-only (no right on Pages), runs
+`nabz-rs/paquet/compte-lapins.py --nombre`: it reads the events of the count (see [What the
+rabbit sends](../envois.md)) on the default relays of the Warren, counts the rabbits of each
+relay per day, keeps for each day the median of the relays that answered (a lying relay changes
+nothing as long as the others are more numerous; between two relays, the smaller one), then
+averages the last 7 complete days (UTC), leaving out a day without any rabbit (relays that lost
+it, first days of the count). It only gives this average and the date, and only from 10 to
+100,000. The second one, `site`, runs even if the first one fails: it checks these two outputs
+(an integer from 10 to 100,000, a YYYY-MM-DD date), then runs `compte-lapins.py --site FOLDER
+--lapins N --jour YYYY-MM-DD`, which replaces the comment with the sentence without reading the
+relays; otherwise the page stays as it is and the sentence hidden. The number is never written
+into the repository, only into what goes online, and the count cannot prevent the publication.
+The relays are untrusted data: an event whose `id` is not its own (NIP-01), outside the
+requested window or malformed is left out, a page cut at 500 events, a relay cut after 30 s.
+The dependencies are pinned by hash in `nabz-rs/paquet/compte-lapins-dependances.txt` (pure
+Python wheels). Without options, the tool shows a table per day (boards, versions, relays; each
+cell is the median of the relays):
+
+```sh
+python3 -m venv /tmp/compte
+/tmp/compte/bin/pip install --require-hashes --only-binary :all: --no-deps \
+  -r nabz-rs/paquet/compte-lapins-dependances.txt
+/tmp/compte/bin/python -I nabz-rs/paquet/compte-lapins.py --jours 14
+```
+
+Its tests (`nabz-rs/paquet/test_compte_lapins.py`, with pytest) simulate the relays: none
+contacts a real one.
 
 **The version line** ("Latest version 1.19.0, 31 December 2026 · What's new"): one line per
 page, found by `class="latest"`, holding the number, the publication date

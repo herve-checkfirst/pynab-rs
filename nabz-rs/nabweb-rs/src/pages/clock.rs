@@ -392,7 +392,7 @@ pub async fn say_now(
         .is_some_and(|value| value == "true");
     let expiration = (now + PLAY_EXPIRATION).to_string();
     let packet = nabclient::chime::announcement(hour, simple, &expiration);
-    play_now(&app, packet, PLAY_WAIT, json!({})).await
+    play_now(&app, packet, PLAY_WAIT, json!({}), None).await
 }
 
 /// Action of a tag, from its data: one byte, 1 to wake up, else sleep

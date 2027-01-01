@@ -743,7 +743,13 @@ async fn journal_later(
     later: mpsc::Sender<Later>,
 ) {
     let text = match remote::answer(&path, asked, remote::JOURNAL_PATIENCE).await {
-        Ok(entries) => super::journal::text(&entries, &zone),
+        Ok(entries) => {
+            // The Wi-Fi networks of the house, masked: the bus is asked once
+            // a minute at most ([`JOURNAL_EVERY`]), its wait bounded, even
+            // for an empty journal.
+            let networks = super::journal::known_networks().await;
+            super::journal::text(&entries, &zone, &networks)
+        }
         Err(error) => {
             tracing::warn!(%error, "remote help: no journal from root");
             JOURNAL_FAILED.to_owned()
@@ -1012,6 +1018,13 @@ mod tests {
         // Root answered, within the minute: still too soon.
         tokio::time::sleep(Duration::from_millis(50)).await;
         let again = turn.take(async { Ok(()) }, || async {}).await;
+        assert_eq!(again, Err(JOURNAL_TOO_SOON.to_owned()));
+        // The services stopped and started again (the warren row switched
+        // off and on, a failure): their rabbits go, the turn of `Common`,
+        // made once by main.rs, stays.
+        drop((telegram, nostr));
+        let restarted = turn.clone();
+        let again = restarted.take(async { Ok(()) }, || async {}).await;
         assert_eq!(again, Err(JOURNAL_TOO_SOON.to_owned()));
         Ok(())
     }

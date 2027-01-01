@@ -77,14 +77,16 @@ réponses aux personnes qui les reçoivent, une fois chacune, gardées une heure
 relais n'est connecté. L'aide à distance (`commands/remote.rs`) passe par un fichier d'un mot, lu
 par une unité systemd de root (`nabz-aide-distance.path`) : nabz ne gagne aucun droit. Pour
 `/journal` (1.19), root répond par un fichier que nabz relit dans une tâche à part :
-`commands/journal.rs` le met en forme et masque les adresses, e-mails et jetons, et le texte revient
-au service qui l'a demandé (`people`, ou le bot Telegram) par un canal (`commands::world::Later`),
-sans retenir les autres messages ; un seul `/journal` à la fois pour les deux
-(`commands::world::JournalTurn`). Le socle lui-même n'a pas changé. La Garenne n'ouvre plus aucun
-message privé. La météo d'ailleurs (`/meteo Moscou dimanche`, `src/weather_query/`) est une pour le
-lapin, partagée par Telegram et Nostr (`commands::world::Common`) : les mêmes lieux gardés, la même
-limite de 10 demandes par heure à Météo-France. Les textes dits (texte libre d'une personne, météo
-dite, MQTT) passent tous par un seul `messages::Speaker`, une file de quatre (voir [Les
+`commands/journal.rs` le met en forme et masque les adresses, e-mails, réseaux Wi-Fi (ceux que
+NetworkManager connaît, lus sur le bus système) et jetons, et le texte revient au service qui l'a
+demandé (`people`, ou le bot Telegram) par un canal (`commands::world::Later`), sans retenir les
+autres messages ; un seul `/journal` à la fois pour les deux (`commands::world::JournalTurn`, fait
+une fois au démarrage de nabz : la ligne éteinte puis rallumée le garde). Le socle lui-même n'a pas
+changé. La Garenne n'ouvre plus aucun message privé. La météo d'ailleurs (`/meteo Moscou dimanche`,
+`src/weather_query/`) est une pour le lapin, partagée par Telegram et Nostr
+(`commands::world::Common`) : les mêmes lieux gardés, la même limite de 10 demandes par heure à
+Météo-France. Les textes dits (texte libre d'une personne, météo dite, MQTT) passent tous par un
+seul `messages::Speaker`, une file de quatre (voir [Les
 messages](messages.md#les-textes-dits-sur-demande)).
 
 Pour un autre service : un nom de client dans `RANKS`, un `Admit` étroit, son propre `Gate`

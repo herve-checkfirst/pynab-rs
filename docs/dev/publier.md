@@ -286,14 +286,48 @@ de `nabz.css`. Une police qui change de nom (son empreinte) : changer les liens 
 (le serveur suit les liens symboliques). `404.html` attend d'être servie sous `/pynab-rs/` (sa
 balise `<base>`) : pour elle, servir un dossier qui contient un lien `pynab-rs` vers `site/`.
 
-**La mise en ligne** : `paquet/github-site.yml` (`.github/workflows/site.yml` du dépôt public),
-à chaque push sur `main` qui touche `site/` ou les polices, et à la demande. Il copie le site en
-suivant les liens (un lien cassé l'arrête), passe une garde (pas de `releases/latest`, pas
-d'adresse IP privée écrite en entier, rien de chargé d'un autre site), puis le met en ligne avec
-les actions de GitHub Pages, épinglées par commit. Dans le dépôt public, Pages est réglé sur
-« GitHub Actions ». Un changement du site seul part sans release : le dépôt privé le pousse
-au dépôt public tel quel, à condition que rien d'autre ne change (ni code, ni doc d'une
-fonction pas encore publiée).
+**La mise en ligne** : `nabz-rs/paquet/github-site.yml` (`.github/workflows/site.yml` du dépôt
+public), à chaque push sur `main` qui touche `site/`, les polices ou le compteur de lapins, chaque
+jour à 00:40 UTC, et à la demande. Il copie le site en suivant les liens (un lien cassé l'arrête), y
+écrit le nombre de lapins (ci-dessous), passe une garde (pas de `releases/latest`, pas d'adresse IP
+privée écrite en entier, rien de chargé d'un autre site), puis le met en ligne avec les actions de
+GitHub Pages, épinglées par commit. Dans le dépôt public, Pages est réglé sur « GitHub Actions ». Un
+changement du site seul part sans release : le dépôt privé le pousse au dépôt public tel quel, à
+condition que rien d'autre ne change (ni code, ni doc d'une fonction pas encore publiée) ; le
+compteur de lapins (`nabz-rs/paquet/compte-lapins.py`, son test et ses dépendances) peut partir avec
+lui.
+
+**Le nombre de lapins** (« Au moins 42 lapins utilisent nabz chaque jour », sous la ligne de
+version) : chaque page en a le modèle dans un commentaire HTML, `<!-- lapins : … -->`, sur la
+ligne qui suit `class="latest"`, avec `{lapins}`, `{jour}` (AAAA-MM-JJ) et `{date}` (en toutes
+lettres). Le workflow a deux jobs. Le premier, `compte`, en lecture seule (aucun droit sur
+Pages), lance `nabz-rs/paquet/compte-lapins.py --nombre` : il lit les événements du comptage
+(voir [Ce que le lapin envoie](../envois.md)) sur les relais de la Garenne par défaut, compte les
+lapins de chaque relais par jour, garde pour chaque jour la médiane des relais qui ont répondu
+(un relais menteur ne change rien tant que les autres sont plus nombreux ; entre deux relais, le
+plus petit), puis fait la moyenne des 7 derniers jours complets (UTC), un jour sans aucun lapin
+mis à part (relais qui l'ont perdu, premiers jours du comptage). Il ne rend que cette moyenne et
+la date, et seulement de 10 à 100 000. Le second, `site`, part même si le premier échoue : il
+vérifie ces deux sorties (un entier de 10 à 100 000, une date AAAA-MM-JJ), puis lance
+`compte-lapins.py --site DOSSIER --lapins N --jour AAAA-MM-JJ`, qui remplace le commentaire par
+la phrase sans lire les relais ; sinon la page reste telle quelle et la phrase masquée. Le
+nombre n'est jamais écrit dans le dépôt, seulement dans ce qui part en ligne, et le compte ne
+peut pas empêcher la mise en ligne. Les relais sont des données non fiables : un événement dont
+l'`id` n'est pas le sien (NIP-01), hors de la fenêtre demandée ou mal formé est écarté, une page
+coupée à 500 événements, un relais coupé après 30 s. Les dépendances sont épinglées par
+empreinte dans `nabz-rs/paquet/compte-lapins-dependances.txt` (roues Python pures). Sans option,
+l'outil affiche un tableau par jour (cartes, versions, relais ; chaque case est la médiane des
+relais) :
+
+```sh
+python3 -m venv /tmp/compte
+/tmp/compte/bin/pip install --require-hashes --only-binary :all: --no-deps \
+  -r nabz-rs/paquet/compte-lapins-dependances.txt
+/tmp/compte/bin/python -I nabz-rs/paquet/compte-lapins.py --jours 14
+```
+
+Ses tests (`nabz-rs/paquet/test_compte_lapins.py`, avec pytest) simulent les relais : aucun
+n'en contacte un vrai.
 
 **La ligne de version** (« Dernière version 1.19.0, 31 décembre 2026 · Les nouveautés ») : une
 ligne par page, repérée par `class="latest"`, qui porte le numéro, la date de publication

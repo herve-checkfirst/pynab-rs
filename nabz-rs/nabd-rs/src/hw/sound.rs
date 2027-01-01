@@ -43,7 +43,7 @@ use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -97,6 +97,12 @@ const HEADER: usize = 12;
 /// What [`sink`] reads at a time (93 ms of 22 kHz mono): like aplay, it
 /// takes from its pipe only a little ahead of the sound played.
 const SINK_PIECE: usize = 4096;
+
+/// The longest connection to the server of a stream (the secure one
+/// included), in seconds: then curl gives up (code 28), in time for the
+/// wait of the Listen button of the Radios page (nabweb-rs, after the
+/// jingle of 3.5 s at most).
+const STREAM_CONNECT_S: u64 = 3;
 
 /// The decoder of a phone ends after this long without a byte.
 pub const PHONE_SILENCE: Duration = Duration::from_secs(10);
@@ -171,6 +177,8 @@ struct Playback {
     done: watch::Receiver<Option<Outcome>>,
     /// Nanoseconds of sound taken by aplay ([`pump`]).
     played: AtomicU64,
+    /// The exit code of curl, if it ended before any answer of the stream.
+    curl: OnceLock<i32>,
 }
 
 impl Playback {
@@ -233,6 +241,9 @@ impl Options {
 pub struct Listened {
     pub played: bool,
     pub position: Position,
+    /// The exit code of curl for a stream that failed before any answer
+    /// ([`fetch::CurlEnded`]).
+    pub curl: Option<i32>,
 }
 
 /// What a log may say of `location`: the music of a phone as its prefix
@@ -443,9 +454,15 @@ fn decoder_input(
     // A stream: curl reads it (for a day at most, at addresses checked:
     // super::fetch), the decoder decodes as it comes.
     let stopped = || playback.stopped();
-    match fetch::open(location, reach, &[&"--max-time", &86400], &stopped)? {
+    let options: [&dyn std::fmt::Display; 4] = [
+        &"--connect-timeout",
+        &STREAM_CONNECT_S,
+        &"--max-time",
+        &86400,
+    ];
+    match fetch::open(location, reach, &options, &stopped)? {
         Opened::Answer(answer) => Ok((Stdio::from(answer.body), Feed::Stream(answer.curl))),
-        Opened::Ended(code) => bail!("curl ended before an answer: {code:?}"),
+        Opened::Ended(code) => Err(fetch::CurlEnded(code).into()),
     }
 }
 
@@ -736,6 +753,7 @@ impl Sound {
             aplay: Mutex::new(None),
             done,
             played: AtomicU64::new(0),
+            curl: OnceLock::new(),
         });
         *lock(&self.current) = Some(Arc::clone(&playback));
         let job = Job {
@@ -759,6 +777,9 @@ impl Sound {
                 let outcome = if player.stopped() {
                     Outcome::Stopped
                 } else if let Err(error) = result {
+                    if let Some(fetch::CurlEnded(Some(code))) = error.downcast_ref() {
+                        let _ = player.curl.set(*code);
+                    }
                     tracing::warn!(
                         error = format!("{error:#}"),
                         location = loggable(&job.location),
@@ -822,6 +843,7 @@ impl Sound {
                 sound: 0,
                 at: options.start,
             },
+            curl: None,
         };
         for (index, location) in locations.iter().enumerate() {
             if cancel.is_some_and(CancellationToken::is_cancelled) {
@@ -835,6 +857,7 @@ impl Sound {
             let playback = self.launch(location, start, options);
             let outcome = wait_playback(&playback, cancel).await;
             listened.played &= outcome != Outcome::Failed;
+            listened.curl = listened.curl.or(playback.curl.get().copied());
             listened.position = match outcome {
                 Outcome::Played => Position {
                     sound: index + 1,
@@ -1769,11 +1792,41 @@ pub mod tests {
         // No file.
         let sound = Sound::with_programs(&shell(ONE_CHUNK), &player);
         let missing = folder.path().join("absent.mp3");
+        let missing = [missing.to_string_lossy().into_owned()];
+        let listened = sound.play(&missing, &Options::of_the_owner(), None).await;
+        assert!(!listened.played);
+        assert_eq!(listened.curl, None);
+        // A stream that curl cannot open (its name resolves nowhere): the
+        // exit code, for the interface; the file after it is played all the
+        // same.
+        let streams = ["http://radio.nulle-part.test/flux".to_owned(), file];
+        let listened = sound.play(&streams, &Options::of_the_owner(), None).await;
+        assert!(!listened.played);
+        assert_eq!(listened.curl, Some(6));
+        Ok(())
+    }
+
+    /// A server of a stream that never answers (here, a secure connection
+    /// whose handshake never comes: the connection of curl includes it):
+    /// curl gives up after [`STREAM_CONNECT_S`] (code 28), in time for the
+    /// wait of the Listen button.
+    #[tokio::test]
+    async fn flux_muet_abandonne_a_temps() -> Result<()> {
+        // Connected by the system, never read: no handshake.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let port = silent.local_addr()?.port();
+        let sound = Sound::with_programs(&shell(ONE_CHUNK), &shell("cat > /dev/null"));
+        let stream = [format!("https://muet.internet.test:{port}/flux")];
+        let started = Instant::now();
+        let listened = sound.play(&stream, &Options::of_the_owner(), None).await;
+        let waited = started.elapsed();
+        assert!(!listened.played);
+        assert_eq!(listened.curl, Some(28));
         assert!(
-            !sound
-                .play_list(&[missing.to_string_lossy().into_owned()], None)
-                .await
+            waited < Duration::from_secs(STREAM_CONNECT_S + 2),
+            "{waited:?}"
         );
+        drop(silent);
         Ok(())
     }
 
@@ -1948,7 +2001,8 @@ pub mod tests {
                 position: Position {
                     sound: 1,
                     at: Duration::ZERO
-                }
+                },
+                curl: None,
             }
         );
         let started = Instant::now();

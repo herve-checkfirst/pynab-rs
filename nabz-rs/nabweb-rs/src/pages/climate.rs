@@ -1259,7 +1259,7 @@ pub async fn say_now(State(app): State<Arc<App>>) -> Result<Response, AppError> 
         |text| nabvoices::ready(&folder, text, Tone::Normal),
         &expiration,
     );
-    Ok(play_now(&app, packet, SAY_WAIT, serde_json::json!({})).await)
+    Ok(play_now(&app, packet, SAY_WAIT, serde_json::json!({}), None).await)
 }
 
 #[cfg(test)]

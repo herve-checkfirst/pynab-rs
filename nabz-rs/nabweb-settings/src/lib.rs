@@ -28,7 +28,7 @@ pub mod volume;
 mod zone;
 
 pub use external::ExternalPaths;
-pub use settings::Settings;
+pub use settings::{STUN_SERVER, Settings};
 pub use zone::{TIMEZONE_FILE, rabbit_zone};
 
 /// A button of a card that asks nabz (« Send a test », « Listen »: a time

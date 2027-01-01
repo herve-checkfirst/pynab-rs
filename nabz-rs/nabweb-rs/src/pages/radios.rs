@@ -19,6 +19,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use nabclient::curl::CurlFailure;
 use nabtags::{MAX_URL, valid_url};
 use nabweb_settings::address::{is_house_host, is_rabbit_host};
 pub use nabweb_settings::radios::MAX_NAME;
@@ -35,8 +36,11 @@ use crate::pages::tags::TAGS_OBJECT;
 /// Most radios (a list to choose from, on a phone too).
 pub const MAX_RADIOS: usize = 30;
 /// nabd answers a message only when it ends, which a radio never does:
-/// after this wait, the radio is considered started.
-const PLAY_WAIT: Duration = Duration::from_secs(2);
+/// after this wait, the radio is considered started. Longer than the
+/// jingle (3.5 s at most) and the connection to the server of the stream
+/// (3 s at most: nabd-rs, hw/sound.rs): a radio whose server refuses, cuts
+/// or does not answer the connection is told in words ([`curl_failure`]).
+const PLAY_WAIT: Duration = Duration::from_secs(8);
 /// A radio not started within this delay is dropped (as for a radio tag).
 const PLAY_EXPIRATION: Duration = Duration::from_secs(60);
 
@@ -415,6 +419,43 @@ impl Refusal {
     }
 }
 
+/// What every failure of a radio ends with ([`curl_failure`]).
+const TRY_LATER: &str = "Try again later, or look for this radio with Find a radio.";
+
+/// Why the rabbit could not play a radio, in words, from the exit code of
+/// curl that nabd gives (`nabclient::curl::FIELD` in its answer: the
+/// journal of nabd keeps the code), then what to do.
+pub fn curl_failure(lang: Lang, code: i64) -> String {
+    format!("{} {}", lang.t(curl_reason(code)), lang.t(TRY_LATER))
+}
+
+/// The msgid of why, for [`curl_failure`].
+fn curl_reason(code: i64) -> &'static str {
+    match CurlFailure::of_code(code) {
+        Some(CurlFailure::Unresolved) => {
+            "The rabbit cannot find the server of this radio: check its address, and that the rabbit is connected to the Internet."
+        }
+        Some(CurlFailure::Refused) => "The server of this radio refuses the connection.",
+        Some(CurlFailure::Http) => {
+            "The server of this radio no longer broadcasts it at this address: it may have changed."
+        }
+        Some(CurlFailure::TimedOut) => "The server of this radio does not answer.",
+        Some(CurlFailure::Tls) => {
+            "The secure connection with the server of this radio was refused."
+        }
+        Some(CurlFailure::Empty) => "The server of this radio sent nothing.",
+        Some(CurlFailure::Cut) => "The server of this radio cut the connection.",
+        None => "The rabbit cannot reach the server of this radio.",
+    }
+}
+
+/// The refusal of nabd for a radio in words ([`play_now`]): a stream that
+/// curl could not open ([`curl_failure`]); another refusal has none.
+fn radio_refusal(lang: Lang, answer: &Value) -> Option<String> {
+    let code = answer[nabclient::curl::FIELD].as_i64()?;
+    Some(curl_failure(lang, code))
+}
+
 /// Applies the action of the form.
 async fn apply_action(
     app: &App,
@@ -587,7 +628,14 @@ pub(crate) async fn play_url(app: &App, url: &str, tried: Option<Origin>) -> Res
         return json_error(StatusCode::CONFLICT, &message);
     }
     let expiration = (jiff::Timestamp::now() + PLAY_EXPIRATION).to_string();
-    play_now(app, radio_packet(url, &expiration), PLAY_WAIT, json!({})).await
+    play_now(
+        app,
+        radio_packet(url, &expiration),
+        PLAY_WAIT,
+        json!({}),
+        Some(radio_refusal),
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1273,6 +1321,103 @@ mod tests {
             .query_one("SELECT id FROM nabradio_station WHERE name = $1", &[&name])
             .await?
             .try_get(0)?)
+    }
+
+    /// The exit codes of curl in words, for a novice, each with what to do;
+    /// an unknown one as a server out of reach.
+    #[test]
+    fn curl_failures_in_words() {
+        let (english, french) = (Lang::of_locale("en_US"), Lang::of_locale("fr_FR"));
+        assert_eq!(
+            curl_failure(french, 56),
+            "Le serveur de cette radio a coupé la connexion. Réessayez plus tard, ou cherchez \
+             cette radio avec Trouver une radio."
+        );
+        assert_eq!(
+            curl_failure(english, 22),
+            "The server of this radio no longer broadcasts it at this address: it may have \
+             changed. Try again later, or look for this radio with Find a radio."
+        );
+        let unknown = curl_failure(english, 0);
+        assert!(crate::i18n::has_french(TRY_LATER));
+        for code in [0, 6, 7, 22, 28, 35, 52, 56, 60] {
+            assert!(crate::i18n::has_french(curl_reason(code)), "{code}");
+            assert!(curl_failure(french, code).ends_with(french.t(TRY_LATER)));
+            assert_eq!(code == 0, curl_failure(english, code) == unknown, "{code}");
+        }
+        assert_eq!(curl_failure(english, 35), curl_failure(english, 60));
+        for code in [3, 99, -1] {
+            assert_eq!(curl_failure(english, code), unknown);
+        }
+    }
+
+    /// A radio whose server cuts the connection at once (nabd answers
+    /// SoundError with the code of curl): said in words, not « refused ».
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radio_cut_said_in_words() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_json};
+        use axum::body::Body;
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_radio_coupee").await?;
+        crate::migrate::migrate(&mut db).await?;
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES ('FIP', 'https://a.example/fip.mp3')",
+        )
+        .await?;
+        let id = id_of(&db, "FIP").await?;
+        let cut = json!({"type": "response", "status": "error", "class": "SoundError", "curl": 56});
+        let (nabd, _packets) = crate::nabd::tests::fake_nabd("idle", Some(cut)).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_radio_coupee");
+            settings.nabd = nabd;
+        })?;
+        let answer = test
+            .send(
+                test.request("POST", "/nabradio/play")?
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("id={id}")))?,
+            )
+            .await?;
+        assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+        let message = body_json(answer).await?["message"].clone();
+        let said = [Lang::of_locale("en_US"), Lang::of_locale("fr_FR")]
+            .map(|lang| json!(curl_failure(lang, 56)));
+        assert!(said.contains(&message), "{message}");
+        Ok(())
+    }
+
+    /// A radio stopped before the end of the wait (another radio, a press on
+    /// its head, the sleep: nabd answers `canceled`) did start: not refused.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radio_remplacee_pas_refusee() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_json};
+        use axum::body::Body;
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_radio_remplacee").await?;
+        crate::migrate::migrate(&mut db).await?;
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES ('FIP', 'https://a.example/fip.mp3')",
+        )
+        .await?;
+        let id = id_of(&db, "FIP").await?;
+        let canceled = json!({"type": "response", "status": "canceled"});
+        let (nabd, _packets) = crate::nabd::tests::fake_nabd("idle", Some(canceled)).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_radio_remplacee");
+            settings.nabd = nabd;
+        })?;
+        let answer = test
+            .send(
+                test.request("POST", "/nabradio/play")?
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("id={id}")))?,
+            )
+            .await?;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(body_json(answer).await?["status"], "ok");
+        Ok(())
     }
 
     /// While the rabbit sleeps, the radio is refused (409), nothing sent.

@@ -402,8 +402,11 @@ le lapin** est cochée peuvent, par message privé, et, depuis la 1.20.0, les co
   Ce qui pourrait nommer la maison y est masqué : les adresses IP et MAC (« [IP] »,
   « [MAC] »), les e-mails (« [e-mail] »), les noms des machines de la maison (« [machine] »),
   les identifiants écrits dans une adresse web (« [identifiants] »), ce qui ressemble à un
-  jeton (« [jeton] ») et les valeurs des réglages (« [valeur] », « [réseau] » pour le nom du
-  Wi-Fi). Une demande à la fois, une par minute au plus.
+  jeton (« [jeton] ») et les valeurs des réglages (« [valeur] »). Les noms des réseaux Wi-Fi
+  deviennent « [réseau] » : ceux que le lapin connaît, partout où ils sont écrits, et les autres
+  quand ils sont écrits entre guillemets après « SSID », « network », « connection » ou
+  « réseau », comme le font les programmes du Wi-Fi. Une demande à la fois, une par minute au
+  plus, même si la ligne Garenne est éteinte puis rallumée entre les deux.
 
 **Rien d'autre** : ni commande du système, ni fichier, ni réglage (`/journal` ne prend aucun
 réglage : il envoie toujours la même chose). Interrupteur éteint, ces commandes répondent

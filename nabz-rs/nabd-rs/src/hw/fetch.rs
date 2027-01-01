@@ -29,6 +29,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
+use nabclient::curl::CurlFailure;
 use nabweb_settings::address::{allowed, is_house_host};
 use url::{Host, Url};
 
@@ -95,6 +96,34 @@ pub enum Opened {
     /// or the name could not be resolved (`UNRESOLVED`): the exit code.
     Ended(Option<i32>),
 }
+
+/// curl ended before any answer of a stream ([`Opened::Ended`]): its exit
+/// code, in the answer of the sound (`nabclient::curl::FIELD`, for the
+/// interface, which says it in words), and its meaning for the journal
+/// ([`CurlFailure`]).
+#[derive(Debug)]
+pub struct CurlEnded(pub Option<i32>);
+
+impl Display for CurlEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Some(code) = self.0 else {
+            return f.write_str("curl ended before an answer: killed");
+        };
+        let meaning = match CurlFailure::of_code(code.into()) {
+            Some(CurlFailure::Unresolved) => "name not found",
+            Some(CurlFailure::Refused) => "connection refused",
+            Some(CurlFailure::Http) => "HTTP error",
+            Some(CurlFailure::TimedOut) => "timed out",
+            Some(CurlFailure::Tls) => "secure connection refused",
+            Some(CurlFailure::Empty) => "empty answer",
+            Some(CurlFailure::Cut) => "connection cut",
+            None => "see the exit codes of curl",
+        };
+        write!(f, "curl ended before an answer: code {code}, {meaning}")
+    }
+}
+
+impl std::error::Error for CurlEnded {}
 
 /// A name that does not resolve, or not in time.
 #[derive(Debug)]

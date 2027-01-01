@@ -116,15 +116,18 @@
 
   <section class="section" id="state">
     <h2>{{ page.lang.t("State") }}</h2>
+    {#- Each row in a <div>, as the row of the address on the Internet must be (a card, loaded
+        once the page is shown: internet-address.html). #}
     <dl class="facts">
-      <dt>{{ page.lang.t("Hostname") }}</dt><dd>{{ os.hostname }}</dd>
-      <dt>{{ page.lang.t("IP address") }}</dt><dd>{{ os.address }}</dd>
-      {% if !os.network.is_empty() %}<dt>{{ page.lang.t("Wireless network") }}</dt><dd>{{ os.network }}</dd>{% endif %}
-      <dt>{{ page.lang.pt("system", "Uptime") }}</dt><dd>{{ os.uptime }}</dd>
-      <dt>{{ page.lang.t("System") }}</dt><dd>{% if !os.variant.is_empty() %}{{ os.variant }} · {% endif %}{{ os.version }}</dd>
-      <dt>{{ page.lang.t("Computer") }}</dt><dd>{{ computer }}</dd>
-      <dt>{{ page.lang.t("Nabd daemon") }}</dt>
-      {% if let Some(error) = nabd.error %}<dd class="bad">{{ error }}</dd>{% else %}<dd><span class="ok">{{ nabd.state }}</span> · {{ nabd.uptime }} · {{ page.lang.t("Clients (including website)") }} {{ nabd.connections }}</dd>{% endif %}
+      <div><dt>{{ page.lang.t("Hostname") }}</dt><dd>{{ os.hostname }}</dd></div>
+      <div><dt>{{ page.lang.t("Home network address") }}</dt><dd>{{ os.address }}</dd></div>
+      <div data-card="/system-info/internet-address" data-pending><dt>{{ page.lang.t("Internet address") }}</dt><dd class="text summary-text">{{ page.lang.t("Loading…") }}</dd></div>
+      {% if !os.network.is_empty() %}<div><dt>{{ page.lang.t("Wireless network") }}</dt><dd>{{ os.network }}</dd></div>{% endif %}
+      <div><dt>{{ page.lang.pt("system", "Uptime") }}</dt><dd>{{ os.uptime }}</dd></div>
+      <div><dt>{{ page.lang.t("System") }}</dt><dd>{% if !os.variant.is_empty() %}{{ os.variant }} · {% endif %}{{ os.version }}</dd></div>
+      <div><dt>{{ page.lang.t("Computer") }}</dt><dd>{{ computer }}</dd></div>
+      <div><dt>{{ page.lang.t("Nabd daemon") }}</dt>
+      {% if let Some(error) = nabd.error %}<dd class="bad">{{ error }}</dd>{% else %}<dd><span class="ok">{{ nabd.state }}</span> · {{ nabd.uptime }} · {{ page.lang.t("Clients (including website)") }} {{ nabd.connections }}</dd>{% endif %}</div>
     </dl>
   </section>
 

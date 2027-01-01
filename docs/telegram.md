@@ -249,8 +249,9 @@ podcast sans épisode « Ce podcast n'a plus d'épisode. »
 ### La radio
 
 `/radio` (ou le bouton Radio) répond « Quelle radio ? » avec un bouton par radio de la liste,
-par son nom (voir [Radios](radios.md)). Le lapin la joue comme un tag, et le bot répond « En
-direct ! 📻 ». Sans radio, le bot dit d'en ajouter une dans la ligne Radio de la page Services ;
+par son nom (voir [Radios](radios.md)). Le lapin la joue comme un tag, et le bot répond « C'est
+parti : la radio démarre dans quelques secondes. 📻 » (il n'attend pas le lapin : si la radio ne
+joue pas, le bouton **Écouter** de la page Radios dit pourquoi). Sans radio, le bot dit d'en ajouter une dans la ligne Radio de la page Services ;
 une radio retirée depuis l'affichage des boutons donne « Cette radio n'existe plus. » Si le lapin
 dort, le bot répond « Le lapin dort : réveille-le d'abord (/reveiller). », comme pour `/morceau` et
 le bouton Écouter de la page, et ne lance rien (avant la 1.15, il répondait « En direct ! » sans
@@ -294,8 +295,8 @@ que par message privé Nostr, avec les mêmes règles (voir
   demande confirmation (« Vraiment relancer nabd-rs (lumières, oreilles, sons) ? », bouton
   **Oui, relancer**) ; `/relancer 2` ou `/relancer nabd-rs` choisit tout de suite ;
 - `/journal` : répond « Je lis le journal du lapin… », puis envoie ses dernières erreurs dans un
-  second message, adresses et jetons masqués. Sans confirmation (il ne change rien) ; une
-  demande à la fois, une par minute au plus, Telegram et Nostr ensemble.
+  second message, adresses, réseaux Wi-Fi et jetons masqués. Sans confirmation (il ne change rien) ;
+  une demande à la fois, une par minute au plus, Telegram et Nostr ensemble.
 
 **Désactivée par défaut.** Sur le lapin, quelqu'un sur place allume la ligne **Garenne** (page
 Services), puis, dans ses réglages, **Permettre l'aide à distance**. C'est le même interrupteur que
@@ -303,7 +304,9 @@ pour Nostr : il vaut pour les deux. Allumer la ligne Garenne suffit, sans marier
 de personne. Tant que l'interrupteur est éteint, ou la ligne Garenne éteinte, les trois commandes
 répondent « L'aide à distance n'est pas activée sur ce lapin… », et disent quoi faire. Un « oui »
 tapé au lieu du bouton répond « Appuie sur le bouton « Oui » sous ma question (ou « Non »). », et la
-question attend toujours son bouton.
+question attend toujours son bouton. Le menu des commandes du bot (le bouton **Menu** de Telegram)
+ne montre ces trois commandes que si l'aide à distance est allumée : le lapin le met à jour dès que
+l'interrupteur, ou la ligne Garenne, change.
 
 Comme `/redemarrer`, elles sont permises à **tout compte associé**. La question vaut 2 minutes :
 passé ce délai, le bot répond « Demande expirée, recommence la commande. ». Chaque action est notée

@@ -20,7 +20,11 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{config, nfc, resources, tone};
+use crate::{
+    config, nfc,
+    resources::{self, Provenance},
+    tone,
+};
 use ears::Ears;
 use leds::Leds;
 use sound::Sound;
@@ -578,10 +582,10 @@ impl Hardware {
 
     /// Location of a sound to play (URL as is: what it may reach is judged
     /// when it is read, `sound::Options::reach`), None if not found.
-    /// `sounds`: the folder of the third-party service that asks, the only
-    /// one where `file:<path>` is looked for (`crate::resources::peer_sounds`);
-    /// without it, such a sound is not found.
-    pub fn sound_location(&self, resource: &str, sounds: Option<&Path>) -> Option<String> {
+    /// `provenance`: who asks; `file:<path>` is looked for only in the
+    /// folder of the third-party service that asks
+    /// (`crate::resources::peer_sounds`), otherwise not found.
+    pub fn sound_location(&self, resource: &str, provenance: &Provenance) -> Option<String> {
         // Settings typed by hand may keep spaces ("  http://…").
         let resource = resource.trim();
         if resource.starts_with("http://") || resource.starts_with("https://") {
@@ -590,14 +594,17 @@ impl Hardware {
         // The music of a phone: nabz only (never a third-party service),
         // its path checked strictly (it goes to bluealsa-cli).
         if resource.starts_with(nabclient::phone::PREFIX) {
-            let phone = sounds.is_none() && nabclient::phone::Phone::parse(resource).is_some();
+            let phone = matches!(provenance, Provenance::Nabz)
+                && nabclient::phone::Phone::parse(resource).is_some();
             if !phone {
                 tracing::warn!("music of a phone refused");
             }
             return phone.then(|| resource.to_owned());
         }
         let found = match resource.strip_prefix(nabclient::SERVICE_SOUND) {
-            Some(path) => sounds.and_then(|sounds| crate::resources::service_sound(sounds, path)),
+            Some(path) => provenance
+                .sounds()
+                .and_then(|sounds| crate::resources::service_sound(sounds, path)),
             None => self.find("sounds", resource),
         }
         .map(|path| path.to_string_lossy().into_owned());
@@ -616,7 +623,7 @@ impl Hardware {
     ) {
         let locations: Vec<String> = resources
             .iter()
-            .filter_map(|r| self.sound_location(r, None))
+            .filter_map(|r| self.sound_location(r, &Provenance::Nabz))
             .collect();
         self.sound.play_list(&locations, cancel).await;
     }
@@ -639,20 +646,27 @@ impl Hardware {
 mod tests {
     use super::*;
 
-    /// The music of a phone: played for nabz, refused to a third-party
-    /// service, and refused malformed (its path goes on a command line).
+    /// The music of a phone: played for nabz, refused to any program of
+    /// the socket of the third-party services (recognised or not), and
+    /// refused malformed (its path goes on a command line).
     #[tokio::test]
     async fn musique_d_un_telephone_pour_nabz_seulement() -> anyhow::Result<()> {
         let data = tempfile::tempdir()?;
         let hw = Hardware::for_tests(data.path());
         let phone = "bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source";
-        assert_eq!(hw.sound_location(phone, None).as_deref(), Some(phone));
+        let nabz = Provenance::Nabz;
+        assert_eq!(hw.sound_location(phone, &nabz).as_deref(), Some(phone));
         assert_eq!(
-            hw.sound_location(&format!("  {phone}"), None).as_deref(),
+            hw.sound_location(&format!("  {phone}"), &nabz).as_deref(),
             Some(phone)
         );
-        assert_eq!(hw.sound_location(phone, Some(data.path())), None);
-        assert_eq!(hw.sound_location("bluetooth:44100:2:/tmp/x", None), None);
+        let recognised = Provenance::Appli {
+            sounds: Some(data.path().to_owned()),
+        };
+        let unknown = Provenance::Appli { sounds: None };
+        assert_eq!(hw.sound_location(phone, &recognised), None);
+        assert_eq!(hw.sound_location(phone, &unknown), None);
+        assert_eq!(hw.sound_location("bluetooth:44100:2:/tmp/x", &nabz), None);
         Ok(())
     }
 

@@ -84,7 +84,10 @@ lu par son adresse IP ou son nom local ; les sons des fichiers (`file:`, les ép
 déjà téléchargés) ne passent pas par le réseau. Un son demandé par une application tierce (sur
 son socket Unix) ne mène jamais à la maison, même avec une adresse de la maison
 (`Reach::Internet`) : sinon, l'application, dont le réseau local est fermé par systemd, ferait
-faire au lapin ses requêtes vers la maison.
+faire au lapin ses requêtes vers la maison. Depuis la 1.21, c'est la socket qui le dit
+(`resources::Provenance`) : tout programme sur la socket des services tiers compte comme une
+application tierce, qu'il soit reconnu comme un service tiers ou non ; seul le port TCP de nabd,
+que l'unité d'une application ferme, compte comme nabz.
 
 ## Sans root, autant que possible
 

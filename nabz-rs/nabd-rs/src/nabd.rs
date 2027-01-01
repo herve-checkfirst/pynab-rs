@@ -34,7 +34,7 @@
 //! of the sound in Shazam's format, never the sound.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -55,7 +55,7 @@ use crate::micro::{self, MicApply, MicTest, Micro};
 use crate::ndef::{self, TagData};
 use crate::nfc;
 use crate::perform;
-use crate::resources;
+use crate::resources::{self, Provenance};
 use crate::tone::Tone;
 use crate::voice::{self, Kws};
 
@@ -292,20 +292,19 @@ struct Connection {
     /// It watches the rabbit (`watch` packet): not a service of the
     /// `connections` count of `gestalt`.
     watching: bool,
-    /// The folder of the sounds of the third-party service at the other
-    /// end (`resources::peer_sounds`): its `file:` sounds; none for every
-    /// other connection.
-    sounds: Option<PathBuf>,
+    /// Who is at the other end, known by the socket it came by: what its
+    /// sounds may be.
+    provenance: Provenance,
 }
 
 impl Connection {
-    fn new(sender: mpsc::Sender<String>, sounds: Option<PathBuf>) -> Connection {
+    fn new(sender: mpsc::Sender<String>, provenance: Provenance) -> Connection {
         Connection {
             sender,
             events: Vec::new(),
             closing: CancellationToken::new(),
             watching: false,
-            sounds,
+            provenance,
         }
     }
 
@@ -1175,8 +1174,9 @@ impl Nabd {
 
     /// Plays a command or a message, then answers "ok", "canceled", or an
     /// error SoundError if one of its sounds was not played (not found, not
-    /// decodable…); the last two say where it stopped, once a sound started
-    /// (`"position"`).
+    /// decodable…, with the exit code of curl, `"curl"`, for a stream it
+    /// could not open); the last two say where it stopped, once a sound
+    /// started (`"position"`).
     async fn perform(&self, packet: &Packet, connection: ConnectionId, cancel: CancellationToken) {
         if cancel.is_cancelled() {
             self.respond(Some(packet), status("canceled"), connection);
@@ -1192,18 +1192,20 @@ impl Nabd {
                 .unwrap_or(true),
             cancel: cancel.clone(),
         });
-        let sounds = self
+        // A connection gone meanwhile: the fewest rights.
+        let provenance = self
             .shared()
             .connections
             .get(&connection)
-            .and_then(|connection| connection.sounds.clone());
-        let sounds = sounds.as_deref();
+            .map_or(Provenance::Appli { sounds: None }, |connection| {
+                connection.provenance.clone()
+            });
         let performed = if packet.get("type") == Some(&json!("command")) {
             let sequence = packet
                 .get("sequence")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_sequence(&self.hw, sequence, sounds, &cancel).await
+            perform::play_sequence(&self.hw, sequence, &provenance, &cancel).await
         } else {
             let signature = packet
                 .get("signature")
@@ -1213,7 +1215,7 @@ impl Nabd {
                 .get("body")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
-            perform::play_message(&self.hw, &signature, body, sounds, &cancel).await
+            perform::play_message(&self.hw, &signature, body, &provenance, &cancel).await
         };
         // Another command may have replaced this one (end of the
         // interactive mode): only ours is cleared.
@@ -1223,7 +1225,12 @@ impl Nabd {
         } else if performed.played {
             status("ok")
         } else {
-            error("SoundError", "a sound could not be played")
+            let mut failed = error("SoundError", "a sound could not be played");
+            // A stream curl could not open: why, for the interface.
+            if let Some(code) = performed.curl {
+                failed.insert(nabclient::curl::FIELD.to_owned(), json!(code));
+            }
+            failed
         };
         if response.get("status") != Some(&json!("ok"))
             && let Some(position) = performed.position
@@ -2580,11 +2587,10 @@ impl Nabd {
         }
     }
 
-    /// Serves one connection: TCP (127.0.0.1:10543), or the Unix socket of
-    /// the third-party services (`nabclient::APPLIS_SOCKET`), with the
-    /// folder of the sounds of the service at the other end, if it is one
-    /// (`resources::peer_sounds`).
-    pub async fn serve<S>(self: Arc<Self>, stream: S, sounds: Option<PathBuf>)
+    /// Serves one connection: TCP (127.0.0.1:10543, `Provenance::Nabz`),
+    /// or the Unix socket of the third-party services
+    /// (`nabclient::APPLIS_SOCKET`, [`applis_provenance`]).
+    pub async fn serve<S>(self: Arc<Self>, stream: S, provenance: Provenance)
     where
         S: AsyncRead + AsyncWrite + Send + 'static,
     {
@@ -2599,7 +2605,7 @@ impl Nabd {
             }
         });
         let state = json!({"type": "state", "state": self.state().name()});
-        let greeting = Connection::new(sender, sounds);
+        let greeting = Connection::new(sender, provenance);
         greeting.send(format!("{state}\r\n"));
         let closing = greeting.closing.clone();
         self.shared().connections.insert(connection, greeting);
@@ -2865,21 +2871,27 @@ pub fn applis_listener(path: &std::path::Path) -> Option<UnixListener> {
     }
 }
 
-/// The folder of the sounds of the third-party service at the other end of
-/// a connection on its Unix socket (`resources::peer_sounds`), logged; none
-/// for any other program.
-fn applis_peer_sounds(stream: &tokio::net::UnixStream) -> Option<PathBuf> {
-    let credentials = stream.peer_cred().ok()?;
-    let sounds = resources::peer_sounds(
-        Path::new("/proc"),
-        Path::new(resources::SERVICES_STATE),
-        credentials.pid()?,
-        credentials.uid(),
-    );
-    if let Some(sounds) = &sounds {
-        tracing::info!(sounds = %sounds.display(), "third-party service connected");
+/// Who is at the other end of a connection on the Unix socket of the
+/// third-party services: a third-party program, always (the socket says
+/// so, whatever its credentials); with the folder of its sounds if it is a
+/// third-party service recognised by them (`resources::peer_sounds`),
+/// logged.
+fn applis_provenance(stream: &tokio::net::UnixStream) -> Provenance {
+    let sounds = stream.peer_cred().ok().and_then(|credentials| {
+        resources::peer_sounds(
+            Path::new("/proc"),
+            Path::new(resources::SERVICES_STATE),
+            credentials.pid()?,
+            credentials.uid(),
+        )
+    });
+    match &sounds {
+        Some(sounds) => {
+            tracing::info!(sounds = %sounds.display(), "third-party service connected");
+        }
+        None => tracing::info!("unknown program connected on the third-party socket"),
     }
-    sounds
+    Provenance::Appli { sounds }
 }
 
 /// Listens to the services until SIGTERM or SIGINT: on TCP, and on the
@@ -2902,7 +2914,7 @@ pub async fn listen(
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    tokio::spawn(Arc::clone(&nabd).serve(stream, None));
+                    tokio::spawn(Arc::clone(&nabd).serve(stream, Provenance::Nabz));
                 }
                 Err(error) => tracing::warn!(%error, "accept"),
             },
@@ -2910,8 +2922,8 @@ pub async fn listen(
                 Ok(stream) => {
                     let nabd = Arc::clone(&nabd);
                     tokio::spawn(async move {
-                        let sounds = applis_peer_sounds(&stream);
-                        nabd.serve(stream, sounds).await;
+                        let provenance = applis_provenance(&stream);
+                        nabd.serve(stream, provenance).await;
                     });
                 }
                 Err(error) => tracing::warn!(%error, "accept (third-party services)"),
@@ -3017,7 +3029,7 @@ mod tests {
             let served = Arc::clone(&nabd);
             tokio::spawn(async move {
                 while let Ok((stream, _)) = listener.accept().await {
-                    tokio::spawn(Arc::clone(&served).serve(stream, None));
+                    tokio::spawn(Arc::clone(&served).serve(stream, Provenance::Nabz));
                 }
             });
             Ok(Daemon {
@@ -3506,7 +3518,8 @@ mod tests {
         let served = Arc::clone(&daemon.nabd);
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(Arc::clone(&served).serve(stream, None));
+                let provenance = applis_provenance(&stream);
+                tokio::spawn(Arc::clone(&served).serve(stream, provenance));
             }
         });
         let (reader, mut writer) = tokio::net::UnixStream::connect(&path).await?.into_split();
@@ -3522,8 +3535,55 @@ mod tests {
             .await??
             .context("closed")?;
         assert_eq!(serde_json::from_str::<Value>(&answer)?["status"], "ok");
+        // This program is no third-party service: on this socket, it is a
+        // third-party program all the same, never the owner. No house, no
+        // music of a phone, no `file:` sound.
+        for (id, audio) in [
+            ("maison", "http://nas.local/son.mp3"),
+            ("nom-court", "http://nas/son.mp3"),
+            (
+                "telephone",
+                "bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source",
+            ),
+            ("fichier", "file:son.mp3"),
+        ] {
+            let command =
+                json!({"type": "command", "request_id": id, "sequence": [{"audio": [audio]}]});
+            writer
+                .write_all(format!("{command}\r\n").as_bytes())
+                .await?;
+            let response = loop {
+                let line = tokio::time::timeout(PATIENCE, lines.next_line())
+                    .await??
+                    .context("closed")?;
+                let received: Value = serde_json::from_str(&line)?;
+                if received["type"] == "response" && received["request_id"] == id {
+                    break received;
+                }
+            };
+            assert_eq!(response["class"], "SoundError", "{audio}: {response}");
+        }
         // A folder that does not exist: no socket, nabd goes on.
         assert!(applis_listener(&directory.path().join("absent/x.sock")).is_none());
+        Ok(())
+    }
+
+    /// The provenance of a connection on the socket of the third-party
+    /// services: a third-party program without sounds of its own when its
+    /// credentials name no third-party service (this test), never nabz.
+    #[tokio::test]
+    async fn provenance_par_la_socket() -> Result<()> {
+        let (near, _far) = tokio::net::UnixStream::pair()?;
+        let provenance = applis_provenance(&near);
+        assert_eq!(provenance, Provenance::Appli { sounds: None });
+        assert_eq!(provenance.reach(), crate::hw::fetch::Reach::Internet);
+        assert_eq!(provenance.sounds(), None);
+        assert_eq!(Provenance::Nabz.reach(), crate::hw::fetch::Reach::House);
+        assert_eq!(Provenance::Nabz.sounds(), None);
+        let recognised = Provenance::Appli {
+            sounds: Some("/var/lib/private/nabz-appli-a/sons".into()),
+        };
+        assert_eq!(recognised.reach(), crate::hw::fetch::Reach::Internet);
         Ok(())
     }
 
@@ -3546,7 +3606,10 @@ mod tests {
         let connect = |name: &str| {
             let (near, far) = tokio::io::duplex(64 * 1024);
             let sounds = folders.path().join(name);
-            tokio::spawn(Arc::clone(&daemon.nabd).serve(far, Some(sounds)));
+            let provenance = Provenance::Appli {
+                sounds: Some(sounds),
+            };
+            tokio::spawn(Arc::clone(&daemon.nabd).serve(far, provenance));
             let (reader, writer) = tokio::io::split(near);
             (BufReader::new(reader).lines(), writer)
         };
@@ -5298,7 +5361,7 @@ mod tests {
         let base = tempfile::tempdir()?;
         let nabd = quiet_nabd(&base)?;
         let (sender, _unread) = mpsc::channel(OUTGOING_CAPACITY);
-        let watcher = Connection::new(sender, None);
+        let watcher = Connection::new(sender, Provenance::Nabz);
         let closing = watcher.closing.clone();
         nabd.shared().connections.insert(7, watcher);
         let receiver = nabd
@@ -5723,7 +5786,7 @@ mod tests {
     #[test]
     fn service_qui_ne_lit_pas_est_deconnecte() {
         let (sender, _outgoing) = mpsc::channel(OUTGOING_CAPACITY);
-        let connection = Connection::new(sender, None);
+        let connection = Connection::new(sender, Provenance::Nabz);
         for _ in 0..OUTGOING_CAPACITY {
             connection.send("{}\r\n".to_owned());
         }

@@ -75,13 +75,14 @@ the people who receive them, once each, kept one hour at most when no relay is c
 help (`commands/remote.rs`) goes through a file of one word, read by a systemd unit of root
 (`nabz-aide-distance.path`): nabz gains no right. For `/journal` (1.19), root answers with a file
 that nabz reads back in a task of its own: `commands/journal.rs` formats it and masks the addresses,
-e-mails and tokens, and the text comes back to the service that asked for it (`people`, or the
-Telegram bot) through a channel (`commands::world::Later`), without holding the other messages; one
-`/journal` at a time for both (`commands::world::JournalTurn`). The hub itself did not change. The
-Warren no longer opens any private message. The weather of elsewhere (`/meteo Moscou dimanche`,
-`src/weather_query/`) is one for the rabbit, shared by Telegram and Nostr
-(`commands::world::Common`): the same places kept, the same limit of 10 requests an hour to
-Météo-France. The texts said (a person's free text, weather said, MQTT) all go through a single
+e-mails, Wi-Fi networks (those NetworkManager knows, read on the system bus) and tokens, and the
+text comes back to the service that asked for it (`people`, or the Telegram bot) through a channel
+(`commands::world::Later`), without holding the other messages; one `/journal` at a time for both
+(`commands::world::JournalTurn`, made once when nabz starts: the row switched off and on keeps it).
+The hub itself did not change. The Warren no longer opens any private message. The weather of
+elsewhere (`/meteo Moscou dimanche`, `src/weather_query/`) is one for the rabbit, shared by Telegram
+and Nostr (`commands::world::Common`): the same places kept, the same limit of 10 requests an hour
+to Météo-France. The texts said (a person's free text, weather said, MQTT) all go through a single
 `messages::Speaker`, a queue of four (see [Messages](messages.md#the-texts-said-on-demand)).
 
 For another service: a client name in `RANKS`, a narrow `Admit`, its own `Gate` (or a `Postbox`,

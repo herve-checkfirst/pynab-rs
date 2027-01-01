@@ -52,7 +52,7 @@ pub const DBUS_WAIT: Duration = Duration::from_secs(10);
 pub type Properties = HashMap<String, OwnedValue>;
 
 /// The value inside a variant (`Get` may return one wrapped).
-fn inner<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
+pub(crate) fn inner<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
     match value {
         Value::Value(boxed) => inner(boxed),
         other => other,
@@ -221,7 +221,8 @@ fn rules() -> Result<Vec<MatchRule<'static>>> {
     ])
 }
 
-/// The system bus, for the speaker.
+/// The system bus, for the speaker (and for the Wi-Fi networks known to
+/// the rabbit, masked by `/journal`: `commands::journal`).
 #[derive(Clone)]
 pub struct Bus {
     connection: Connection,
@@ -253,7 +254,7 @@ impl Bus {
         Ok(futures_util::stream::select_all(streams))
     }
 
-    async fn call<B, R>(
+    pub(crate) async fn call<B, R>(
         &self,
         service: &str,
         object: &str,

@@ -237,6 +237,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "census",
         sql: include_str!("../migrations/0028_census.sql"),
     },
+    // No default town: a new rabbit asks nothing of Météo-France nor of
+    // api.waqi.info before its town is chosen (new in 1.21).
+    Migration {
+        version: 29,
+        name: "no_default_town",
+        sql: include_str!("../migrations/0029_no_default_town.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -2164,6 +2171,101 @@ pub(crate) mod tests {
         assert_eq!(
             unknown_versions(release_1_18, &applied_now),
             (24..=last).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// The town of the Weather row, as nabz reads it (None: no town
+    /// chosen), and the name the card shows.
+    async fn weather_town(db: &Client) -> Result<(Option<String>, Option<String>)> {
+        let row = db
+            .query_one(
+                "SELECT location->>'name', location_user_friendly FROM nabweatherd_config \
+                 WHERE id = 1",
+                &[],
+            )
+            .await?;
+        Ok((row.try_get(0)?, row.try_get(1)?))
+    }
+
+    /// 0029: no default town. A new base, or a base of pynab without its
+    /// Weather row, has no town; a rabbit already installed (1.20, pynab)
+    /// keeps its own, the Paris 14 of the old default included; a row
+    /// made again by a card has none. Gone back to 1.20, the database
+    /// keeps working (29 only told).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn pas_de_ville_par_defaut_de_la_1_21_postgres() -> Result<()> {
+        let none = (None, None);
+        let paris = (
+            Some("Paris 14".to_owned()),
+            Some("Paris 14 - Île-de-France (75) - FR".to_owned()),
+        );
+        let mut new = scratch_database("nabz_ville_neuve").await?;
+        migrate(&mut new).await?;
+        assert_eq!(weather_town(&new).await?, none);
+        let default: Option<String> = new
+            .query_one(
+                "SELECT column_default FROM information_schema.columns \
+                 WHERE table_name = 'nabweatherd_config' AND column_name = 'location'",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        assert_eq!(default, None);
+
+        // A 1.20 whose town was never chosen (Paris 14), and one with its
+        // own town.
+        let mut release_1_20 = migrated_up_to("nabz_ville_1_20", 28).await?;
+        assert_eq!(weather_town(&release_1_20).await?, paris);
+        assert_eq!(migrate(&mut release_1_20).await?, applied(&names_from(29)));
+        assert_eq!(weather_town(&release_1_20).await?, paris);
+        let mut brest = migrated_up_to("nabz_ville_brest", 28).await?;
+        brest
+            .execute(
+                "UPDATE nabweatherd_config SET location = '{\"name\": \"Brest\", \
+                 \"lat\": 48.39, \"lon\": -4.49}', location_user_friendly = 'Brest - FR'",
+                &[],
+            )
+            .await?;
+        migrate(&mut brest).await?;
+        let brest_town = (Some("Brest".to_owned()), Some("Brest - FR".to_owned()));
+        assert_eq!(weather_town(&brest).await?, brest_town);
+
+        // pynab: its row kept (adopted in the same transaction as 0007);
+        // without a row, none made with a town. So does an old nabz whose
+        // row was written before 0007: every migration after it runs with
+        // 0029, none may rewrite the row.
+        let brest_row = "INSERT INTO nabweatherd_config (id, unit, weather_playtime_hour, \
+                         weather_playtime_min, weather_frequency, \
+                         next_performance_weather_vocal_flag, location, location_user_friendly) \
+                         VALUES (1, 1, 7, 0, 0, 0, \
+                         '{\"name\": \"Brest\", \"lat\": 48.39, \"lon\": -4.49}', 'Brest - FR')";
+        let mut pynab = django_database("nabz_ville_pynab", 0).await?;
+        pynab.execute(brest_row, &[]).await?;
+        migrate(&mut pynab).await?;
+        assert_eq!(weather_town(&pynab).await?, brest_town);
+        let mut before_0007 = migrated_up_to("nabz_ville_avant_0007", 6).await?;
+        before_0007.execute(brest_row, &[]).await?;
+        assert_eq!(migrate(&mut before_0007).await?, applied(&names_from(7)));
+        assert_eq!(weather_town(&before_0007).await?, brest_town);
+        let mut pynab_without_row = django_database("nabz_ville_pynab_vide", 0).await?;
+        migrate(&mut pynab_without_row).await?;
+        assert_eq!(weather_town(&pynab_without_row).await?, none);
+
+        // The row made again by a card: no town, on every base.
+        for db in [&release_1_20, &pynab] {
+            db.execute("DELETE FROM nabweatherd_config", &[]).await?;
+            crate::db::singleton(db, "nabweatherd_config").await?;
+            assert_eq!(weather_town(db).await?, none);
+        }
+
+        let migrations_1_20 = &MIGRATIONS[..28];
+        let applied_now: BTreeSet<i32> = (1..=last_version()).collect();
+        assert!(pending(migrations_1_20, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(migrations_1_20, &applied_now),
+            (29..=last_version()).collect::<Vec<_>>()
         );
         Ok(())
     }

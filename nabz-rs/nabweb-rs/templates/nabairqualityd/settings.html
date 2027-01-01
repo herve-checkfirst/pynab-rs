@@ -1,20 +1,22 @@
 {#- The card of the air quality (pages/weather.rs): the station closest to the place of the
-    weather, the index, the animation, and the forecast now. #}
+    weather, the index, the animation, and the forecast now. Without a town in the Weather row,
+    nothing is measured (1.21): the card says so. #}
 <details class="service" id="nabairqualityd" data-card="/nabairqualityd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Air quality") }}</span><span class="summary-text">{% if config.localisation.is_empty() %}{{ lang.t("No measurement yet") }}{% else %}{{ config.localisation }}{% endif %}</span></span>
-    {% if config.visual_airquality != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Air quality") }}</span><span class="summary-text">{% if !town_chosen %}{{ lang.t("No town chosen") }}{% else if config.localisation.is_empty() %}{{ lang.t("No measurement yet") }}{% else %}{{ config.localisation }}{% endif %}</span></span>
+    {% if !town_chosen %}<span class="tag warn">{{ lang.t("town to choose") }}</span>{% else if config.visual_airquality != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabairqualityd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <p class="note intro">{{ lang.t("The ") }}<a href="/help/airquality">{{ lang.t("visual animation") }}</a>{{ lang.t(" displays air quality information based on the location selected for Weather. You can select the type of information you want : Aggregate index (AQI) or just particulate matter (PM 2.5).") }}
       {{ lang.t("You can also ") }}<a href="/help/#asr">{{ lang.t("ask your rabbit") }}</a>{{ lang.t_html(" by saying such things as <q>What is the air quality today ?</q>.") }}</p>
     <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if !town_chosen %}<p class="alert warn">{{ lang.t("Choose your town in the ") }}<a href="/services/#nabweatherd">{{ lang.t("Weather row") }}</a>{{ lang.t(" so that the rabbit can give the air quality.") }}</p>{% endif %}
     <div class="setting">
       <div>
         <span class="label">{{ lang.t("Measuring station") }}</span>
-        <p class="note">{% if !weather_city.is_empty() %}{{ lang.blocktrans("Closest station to %(city)s. To change it, change the city in the Weather row.", [("city", weather_city.as_str())]) }}{% else %}{{ lang.t("Closest station to the city of the Weather row.") }}{% endif %}</p>
+        <p class="note">{% if town_chosen && !weather_town.is_empty() %}{{ lang.blocktrans("Closest station to %(town)s. To change it, change the town in the ", [("town", weather_town.as_str())]) }}{% else %}{{ lang.t("Closest station to the town of the ") }}{% endif %}<a href="/services/#nabweatherd">{{ lang.t("Weather row") }}</a>.</p>
       </div>
       <div class="field"><span class="data">{% if config.localisation.is_empty() %}—{% else %}{{ config.localisation }}{% endif %}</span></div>
     </div>

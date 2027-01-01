@@ -94,15 +94,23 @@ fake counts: the figure is an order of magnitude, not an audit.
 Two rabbits restored from the same backup have the same key: they count as one (the Warren
 already works badly in that case).
 
+**The figure on the website** (1.21): the home page of the [nabz
+website](https://herve-checkfirst.github.io/pynab-rs/) says "At least N rabbits use nabz every day".
+This figure is computed every day by the public repository (the website's workflow, with
+`nabz-rs/paquet/compte-lapins.py`): the average of the rabbits counted over the last 7 complete days
+(UTC), and nothing else. Each day counts the median of the relays that answer: a relay that made up
+rabbits changes nothing as long as the others are more numerous. The website shows no event, no key,
+neither version nor board, and the visitor of the website contacts no relay. As long as the average
+is below 10 rabbits, the sentence does not appear.
+
 ## The other contacts of the rabbit
 
 With nothing set, a new rabbit contacts:
 
 | What | Where | When | What goes |
 |---|---|---|---|
-| Weather | `webservice.meteofrance.com` | Every 5 minutes, from the start (default town: Paris 14, until one is chosen) | The coordinates of the town chosen |
-| Air quality | `api.waqi.info` | Every hour | The coordinates of the town of the weather |
 | Published versions of nabz | `api.github.com` | When the interface opens, once a day at most, and on **Check now** | Only the request |
+| Internet address (System page, State section) | `stun.cloudflare.com` (STUN, UDP 3478) | When the System page opens, once every 10 minutes at most (30 seconds after a failure); nothing in the background | Only the request; the service sees the address of the home box and sends it back |
 | Network time | The time servers of DietPi | Continuously | Only the request |
 | Updates of the system | The repositories of Debian and DietPi | Once a day | Only the request |
 
@@ -110,6 +118,8 @@ Only if you set them up or use them:
 
 | What | Where | When |
 |---|---|---|
+| Weather | `webservice.meteofrance.com` (the coordinates of the town) | Once the town is chosen in the Weather row (a new rabbit has none): every 5 minutes if the animation shows the weather or the rain, and for each forecast said |
+| Air quality | `api.waqi.info` (the coordinates of the town of the weather) | Once the town of the weather is chosen: every hour except with "No visual animation", and on each request |
 | [Warren](garenne.md) | Its Nostr relays (by default `nos.lol`, `relay.primal.net`, `nostr.mom`) | Continuously, Warren row on |
 | [Telegram](telegram.md) | `api.telegram.org` | Continuously, with a bot registered |
 | Mastodon | The instance chosen | Continuously, once the account is linked |

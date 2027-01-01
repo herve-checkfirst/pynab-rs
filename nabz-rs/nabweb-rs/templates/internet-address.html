@@ -1,0 +1,13 @@
+{#- The row of the address of the rabbit on the Internet in the section State of the System page
+    (pages/system.rs, stun.rs): a card, loaded once the page is shown, asked of the STUN server
+    then (kept stun::KEPT_FOR, a failure stun::FAILED_FOR). The address as the server sees it:
+    that of the home box. #}
+<div data-card="/system-info/internet-address">
+  <dt>{{ lang.t("Internet address") }}</dt>
+  {%- match address %}
+  {%- when Some(address) %}
+  <dd>{{ address }}<p class="note">{{ lang.t("The address of your home box on the Internet. To know it, the rabbit asks Cloudflare for it each time this page opens: so Cloudflare sees it. It can change.") }}</p></dd>
+  {%- when None %}
+  <dd class="text">{{ lang.t("Internet address not found for now: reload the page later.") }}</dd>
+  {%- endmatch %}
+</div>

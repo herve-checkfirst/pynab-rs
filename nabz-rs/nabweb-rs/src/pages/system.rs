@@ -574,6 +574,38 @@ pub async fn change_password(
     }
 }
 
+/// The row of the address of the rabbit on the Internet (section State).
+#[derive(Template)]
+#[template(path = "internet-address.html")]
+struct InternetAddress {
+    lang: Lang,
+    /// `None`: not found (no answer of the STUN server in time, or none it
+    /// could read).
+    address: Option<std::net::IpAddr>,
+}
+
+/// GET `/system-info/internet-address`: the row of the address of the
+/// rabbit on the Internet, asked of the STUN server only now, when the page
+/// opens (`crate::stun`, kept [`crate::stun::KEPT_FOR`]). The page does not
+/// wait for it: this card is loaded once it is shown.
+pub async fn internet_address(
+    State(app): State<Arc<App>>,
+    Extension(session): Extension<Session>,
+) -> Result<Response, AppError> {
+    let card = app.card_without_database(&session).await;
+    let address = app
+        .internet_address
+        .address(&app.settings.stun_server, crate::stun::TIMEOUT)
+        .await;
+    html(
+        &InternetAddress {
+            lang: card.lang,
+            address,
+        },
+        &card.locale,
+    )
+}
+
 /// POST `/system-info/test/<test>`: a test of the hardware. A failed test
 /// is still `"status": "ok"` (the page does not read the answer).
 pub async fn hardware_test(
@@ -927,6 +959,41 @@ mod tests {
         assert_eq!(changed.status(), StatusCode::SEE_OTHER);
         assert_eq!(changed.headers()[LOCATION], "/login?changed=true");
         assert!(test.app.auth.check_password(NEW.into()).await);
+        Ok(())
+    }
+
+    /// The row of the address on the Internet: the page shows it loading
+    /// and asks nothing itself; its card shows the address the STUN server
+    /// sees, with its note, then the one kept; it says so when none is
+    /// found (a port where no server answers).
+    #[tokio::test]
+    async fn internet_address_card() -> anyhow::Result<()> {
+        let server =
+            crate::stun::tests::FakeServer::start(crate::stun::tests::Fake::Answers).await?;
+        let address = server.address.clone();
+        let test = TestApp::new(|settings| settings.stun_server = address)?;
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(
+            page.contains("<div data-card=\"/system-info/internet-address\" data-pending><dt>Adresse internet</dt><dd class=\"text summary-text\">Chargement…</dd></div>"),
+            "{page}"
+        );
+        assert_eq!(server.requests(), 0, "the page does not wait for it");
+        for _ in 0..2 {
+            let card = body_text(test.get("/system-info/internet-address").await?).await?;
+            assert!(card.contains("<dd>192.0.2.1<p class=\"note\">L&#39;adresse de votre box sur Internet. Pour la connaître, le lapin la demande à Cloudflare"), "{card}");
+        }
+        assert_eq!(server.requests(), 1, "kept");
+        let closed = std::net::UdpSocket::bind("127.0.0.1:0")?
+            .local_addr()?
+            .to_string();
+        let test = TestApp::new(|settings| settings.stun_server = closed)?;
+        let card = body_text(test.get("/system-info/internet-address").await?).await?;
+        assert!(
+            card.contains(
+                "<dd class=\"text\">Adresse internet introuvable pour l&#39;instant : rechargez la page plus tard.</dd>"
+            ),
+            "{card}"
+        );
         Ok(())
     }
 

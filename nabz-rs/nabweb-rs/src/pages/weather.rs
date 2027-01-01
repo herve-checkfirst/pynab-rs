@@ -17,11 +17,11 @@ use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meteofrance::{place_field, place_name};
+use meteofrance::{coordinates, place_field, place_name};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, json_ok, refused_asleep};
+use crate::app::{App, AppError, html, json_error, json_ok, page_lang, refused_asleep};
 use crate::auth::Session;
 use crate::db;
 use crate::i18n::{Lang, to_language};
@@ -43,6 +43,40 @@ pub async fn ensure_weather(db: &Client) -> Result<(), AppError> {
     Ok(())
 }
 
+/// A town is chosen in the Weather row: its `location` has a latitude and
+/// a longitude, as nabz reads it ([`coordinates`]). Without one, the rabbit
+/// gives neither the weather nor the air quality (1.21).
+fn town_chosen(location: Option<&Value>) -> bool {
+    location.and_then(coordinates).is_some()
+}
+
+/// [`town_chosen`], read in the database.
+pub async fn town_chosen_in(db: &Client) -> Result<bool, AppError> {
+    let location: Option<Value> = db
+        .query_opt("SELECT location FROM nabweatherd_config WHERE id = 1", &[])
+        .await?
+        .map(|row| row.try_get(0))
+        .transpose()?
+        .flatten();
+    Ok(town_chosen(location.as_ref()))
+}
+
+/// What "Tell the weather" (or the air quality) answers without a town:
+/// the rabbit would only say that none is chosen.
+const NO_TOWN: &str = "First choose your town in the Weather row of the Services page.";
+
+/// Refused in words (409) without a town ([`NO_TOWN`]), as
+/// [`refused_asleep`].
+async fn refused_without_town(app: &App, db: &Client) -> Result<Option<Response>, AppError> {
+    if town_chosen_in(db).await? {
+        return Ok(None);
+    }
+    Ok(Some(json_error(
+        StatusCode::CONFLICT,
+        page_lang(app).await.t(NO_TOWN),
+    )))
+}
+
 struct WeatherConfig {
     location_user_friendly: String,
     unit: i32,
@@ -55,6 +89,9 @@ struct WeatherConfig {
 struct WeatherSettings {
     lang: Lang,
     csrf_token: String,
+    /// [`town_chosen`]: the summary, the tag, the alert and the note follow
+    /// it (as in [`AirSettings`]).
+    town_chosen: bool,
     config: WeatherConfig,
     celsius_available: bool,
     farenheit_available: bool,
@@ -65,15 +102,17 @@ async fn render_weather(app: &App, session: &Session) -> Result<Response, AppErr
     ensure_weather(&db).await?;
     let row = db
         .query_one(
-            "SELECT location_user_friendly, unit, weather_animation_type, weather_frequency \
-             FROM nabweatherd_config WHERE id = 1",
+            "SELECT location_user_friendly, unit, weather_animation_type, weather_frequency, \
+             location FROM nabweatherd_config WHERE id = 1",
             &[],
         )
         .await?;
+    let location: Option<Value> = row.try_get(4)?;
     let card = app.card(session).await?;
     let settings = WeatherSettings {
         lang: card.lang,
         csrf_token: card.csrf_token,
+        town_chosen: town_chosen(location.as_ref()),
         config: WeatherConfig {
             location_user_friendly: or_empty(row.try_get(0)?),
             unit: row.try_get(1)?,
@@ -204,6 +243,9 @@ pub async fn weather_now(
     }
     let db = app.db.client().await?;
     ensure_weather(&db).await?;
+    if let Some(refused) = refused_without_town(&app, &db).await? {
+        return Ok(refused);
+    }
     db.execute(
         "UPDATE nabweatherd_config SET next_performance_date = now(), \
          next_performance_type = $1 WHERE id = 1",
@@ -262,8 +304,11 @@ struct AirConfig {
 struct AirSettings {
     lang: Lang,
     csrf_token: String,
+    /// [`town_chosen`] in the Weather row (as in [`WeatherSettings`]).
+    town_chosen: bool,
     config: AirConfig,
-    weather_city: String,
+    /// The name of the town of the Weather row, empty without one.
+    weather_town: String,
 }
 
 async fn ensure_air(db: &Client) -> Result<(), AppError> {
@@ -293,7 +338,7 @@ async fn render_air(app: &App, session: &Session) -> Result<Response, AppError> 
         )
         .await?;
     let weather: Option<Value> = row.try_get(3)?;
-    let weather_city = weather
+    let weather_town = weather
         .as_ref()
         .and_then(Value::as_object)
         .map(|place| place_field(place, "name"))
@@ -302,12 +347,13 @@ async fn render_air(app: &App, session: &Session) -> Result<Response, AppError> 
     let settings = AirSettings {
         lang: card.lang,
         csrf_token: card.csrf_token,
+        town_chosen: town_chosen(weather.as_ref()),
         config: AirConfig {
             localisation: json_text(row.try_get(0)?),
             index_airquality: or_empty(row.try_get(1)?),
             visual_airquality: or_empty(row.try_get(2)?),
         },
-        weather_city,
+        weather_town,
     };
     html(&settings, &card.locale)
 }
@@ -361,6 +407,9 @@ pub async fn air_now(State(app): State<Arc<App>>) -> Result<Response, AppError> 
     }
     let db = app.db.client().await?;
     ensure_air(&db).await?;
+    if let Some(refused) = refused_without_town(&app, &db).await? {
+        return Ok(refused);
+    }
     db.execute(
         "UPDATE nabairqualityd_config SET next_performance_date = now(), \
          next_performance_type = 'today' WHERE id = 1",
@@ -441,7 +490,8 @@ mod tests {
     }
 
     /// An animation NULL (a base of pynab) is no animation, as nabz reads
-    /// it: the card says the weather is off and selects « nothing ».
+    /// it: with a town, the card says the weather is off and selects
+    /// « nothing ».
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn animation_nulle_resume_eteint() -> anyhow::Result<()> {
@@ -449,7 +499,8 @@ mod tests {
         body_text(test.get("/nabweatherd/settings").await?).await?;
         let db = test.app.db.client().await?;
         db.execute(
-            "UPDATE nabweatherd_config SET weather_animation_type = NULL, weather_frequency = 0",
+            "UPDATE nabweatherd_config SET weather_animation_type = NULL, weather_frequency = 0, \
+             location = '{\"name\": \"Brest\", \"lat\": 48.39, \"lon\": -4.49}'",
             &[],
         )
         .await?;
@@ -481,6 +532,8 @@ mod tests {
             ("weather_animation_type", "rain_only"),
         ];
         let card = body_text(test.post_form("/nabweatherd/settings", &fields).await?).await?;
+        // The town chosen: the card no longer asks for it.
+        assert!(!card.contains("alert warn"), "{card}");
         assert!(
             card.contains("<p class=\"note\">L&#39;Haÿ-les-Roses - Île-de-France (94) - FR</p>"),
             "{card}"
@@ -509,10 +562,98 @@ mod tests {
         Ok(())
     }
 
+    /// Both cards and the Rabbit page follow [`town_chosen`]: a town to
+    /// choose without coordinates (none, a name alone, a JSON null).
+    async fn asks_for_a_town(test: &TestApp) -> anyhow::Result<()> {
+        let weather = body_text(test.get("/nabweatherd/settings").await?).await?;
+        let asked = "<p class=\"alert warn\">Choose your town so that the rabbit can give the \
+                     weather.</p>";
+        assert!(weather.contains(asked), "{weather}");
+        assert!(weather.contains("<span class=\"tag warn\">town to choose</span>"));
+        assert!(
+            weather.contains("<span class=\"summary-text\">No town chosen</span>"),
+            "{weather}"
+        );
+        assert!(
+            weather.contains("<p class=\"note\">No town chosen</p>"),
+            "{weather}"
+        );
+        let card = body_text(test.get("/nabairqualityd/settings").await?).await?;
+        let asked = "<p class=\"alert warn\">Choose your town in the <a \
+                     href=\"/services/#nabweatherd\">Weather row</a> so that the rabbit can give \
+                     the air quality.</p>";
+        assert!(card.contains(asked), "{card}");
+        assert!(card.contains("<span class=\"summary-text\">No town chosen</span>"));
+        assert!(card.contains("<span class=\"tag warn\">town to choose</span>"));
+        assert!(
+            card.contains(
+                "Closest station to the town of the <a href=\"/services/#nabweatherd\">Weather \
+                 row</a>."
+            ),
+            "{card}"
+        );
+        let home = body_text(test.get("/").await?).await?;
+        assert!(
+            home.contains("<a class=\"btn\" href=\"/services/#nabweatherd\">Choose the town</a>"),
+            "{home}"
+        );
+        assert!(!home.contains("Tell the weather"), "{home}");
+        // Tell the weather or the air quality: refused in words, nothing
+        // written.
+        for (uri, body) in [
+            ("/nabweatherd/settings", "type=today"),
+            ("/nabairqualityd/settings", ""),
+        ] {
+            let request = test
+                .request("PUT", uri)?
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from(body))?;
+            let refused = test.send(request).await?;
+            assert_eq!(refused.status(), StatusCode::CONFLICT, "{uri}");
+            assert_eq!(
+                body_json(refused).await?["message"],
+                "First choose your town in the Weather row of the Services page.",
+                "{uri}"
+            );
+        }
+        let db = test.app.db.client().await?;
+        let row = db
+            .query_one(
+                "SELECT w.next_performance_type, a.next_performance_type \
+                 FROM nabweatherd_config w, nabairqualityd_config a",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.try_get::<_, Option<String>>(0)?, None);
+        assert_eq!(row.try_get::<_, Option<String>>(1)?, None);
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "needs PostgreSQL: test-web.sh"]
     async fn forecasts_and_air() -> anyhow::Result<()> {
         let test = TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        crate::db::set_locale(&db, "en_US").await?;
+        // A new rabbit: no town (1.21); nor with a name alone, nor null.
+        asks_for_a_town(&test).await?;
+        for location in [r#"{"name": "X"}"#, "null"] {
+            db.execute(
+                "UPDATE nabweatherd_config SET location = $1::text::jsonb, \
+                 location_user_friendly = 'X - FR'",
+                &[&location],
+            )
+            .await?;
+            asks_for_a_town(&test).await?;
+        }
+
+        db.execute(
+            "UPDATE nabweatherd_config SET location = '{\"name\": \"Paris 14\", \
+             \"lat\": 48.8331, \"lon\": 2.3264}', \
+             location_user_friendly = 'Paris 14 - Île-de-France (75) - FR'",
+            &[],
+        )
+        .await?;
         let put = |body: &'static str| -> anyhow::Result<axum::extract::Request> {
             Ok(test
                 .request("PUT", "/nabweatherd/settings")?
@@ -527,7 +668,6 @@ mod tests {
             test.send(put("type=yesterday")?).await?.status(),
             StatusCode::BAD_REQUEST
         );
-        let db = test.app.db.client().await?;
         let row = db
             .query_one("SELECT next_performance_type FROM nabweatherd_config", &[])
             .await?;
@@ -535,10 +675,23 @@ mod tests {
             row.try_get::<_, Option<String>>(0)?.as_deref(),
             Some("tomorrow")
         );
-
-        crate::db::set_locale(&db, "en_US").await?;
+        let air = test
+            .request("PUT", "/nabairqualityd/settings")?
+            .body(axum::body::Body::empty())?;
+        assert_eq!(
+            body_json(test.send(air).await?).await?,
+            json!({"status": "ok"})
+        );
+        let home = body_text(test.get("/").await?).await?;
+        assert!(home.contains("Tell the weather"), "{home}");
+        assert!(!home.contains("Choose the town"), "{home}");
+        let weather = body_text(test.get("/nabweatherd/settings").await?).await?;
+        assert!(!weather.contains("alert warn"), "{weather}");
+        assert!(!weather.contains("town to choose"), "{weather}");
         let card = body_text(test.get("/nabairqualityd/settings").await?).await?;
         assert!(card.contains("Closest station to Paris 14."), "{card}");
+        assert!(!card.contains("alert warn"), "{card}");
+        assert!(card.contains("<span class=\"tag ok\">on</span>"), "{card}");
         // No station yet: said in words, never Python's None.
         assert!(card.contains("<span class=\"data\">—</span>"), "{card}");
         assert!(card.contains("No measurement yet"), "{card}");

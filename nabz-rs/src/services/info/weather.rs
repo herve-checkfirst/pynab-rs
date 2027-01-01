@@ -17,10 +17,8 @@ use crate::nabd::{Event, Nabd};
 pub use nabclient::climate::FAHRENHEIT;
 
 /// (latitude, longitude) of a city of the Weather row
-/// (`nabweatherd_config.location`, as Météo-France gives it).
-pub fn coordinates(location: &Value) -> Option<(f64, f64)> {
-    Some((location["lat"].as_f64()?, location["lon"].as_f64()?))
-}
+/// (`nabweatherd_config.location`), shared with the cards.
+pub use meteofrance::coordinates;
 
 /// (latitude, longitude) of the city of the Weather row; None without one
 /// (also the meadow time of the warren, `crate::sun`).
@@ -345,13 +343,35 @@ pub async fn forecast_days(
 pub struct Settings {
     place: Option<(f64, f64)>,
     unit: i32,
-    /// weather_and_rain, weather_only, rain_only or nothing.
-    animation_type: String,
+    leds: Leds,
     /// 1: about every hour, 2: every two or three hours, 3: at wake-up and
     /// bedtime (spoken forecasts).
     frequency: i32,
     vocal_date: Option<Timestamp>,
     vocal_flag: bool,
+}
+
+/// What the LEDs show of the forecast, read once from
+/// `weather_animation_type`: weather_and_rain, weather_only, rain_only;
+/// any other value (nothing, NULL) shows nothing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Leds {
+    /// Today's sky.
+    sky: bool,
+    /// The rain within the hour.
+    rain: bool,
+}
+
+impl Leds {
+    fn of(animation_type: Option<&str>) -> Self {
+        let (sky, rain) = match animation_type {
+            Some("weather_and_rain") => (true, true),
+            Some("weather_only") => (true, false),
+            Some("rain_only") => (false, true),
+            _ => (false, false),
+        };
+        Self { sky, rain }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -473,7 +493,7 @@ impl Info for Weather {
             Settings {
                 place: location.as_ref().and_then(coordinates),
                 unit: row.try_get(3)?,
-                animation_type: row.try_get::<_, Option<String>>(4)?.unwrap_or_default(),
+                leds: Leds::of(row.try_get::<_, Option<&str>>(4)?),
                 frequency: row.try_get(5)?,
                 vocal_date: row.try_get(6)?,
                 vocal_flag: row.try_get::<_, Option<i32>>(7)?.unwrap_or(0) != 0,
@@ -481,6 +501,12 @@ impl Info for Weather {
         ))
     }
 
+    /// The sky, the rain within the hour, or both.
+    fn on_leds(&self, settings: &Settings) -> bool {
+        settings.leds.sky || settings.leds.rain
+    }
+
+    /// Nothing without a town: Météo-France is not asked.
     async fn fetch(&mut self, _db: &Client, settings: &Settings) -> Result<Option<Forecast>> {
         let Some(place) = settings.place else {
             return Ok(None);
@@ -496,19 +522,21 @@ impl Info for Weather {
         data: Option<&Forecast>,
         settings: &Settings,
     ) -> Vec<(String, Option<Value>)> {
+        // No forecast (no town, LEDs showing nothing, download failed):
+        // the rain taken away as well as the sky.
         let Some(data) = data else {
-            return vec![(Self::NAME.to_owned(), None)];
+            return vec![(RAIN_INFO.to_owned(), None), (Self::NAME.to_owned(), None)];
         };
-        let kind = settings.animation_type.as_str();
-        let rain = match kind {
-            "weather_and_rain" | "rain_only" if data.rain_within_the_hour => {
-                animation(RAIN_ONE_HOUR)
-            }
-            _ => None,
+        let leds = settings.leds;
+        let rain = if leds.rain && data.rain_within_the_hour {
+            animation(RAIN_ONE_HOUR)
+        } else {
+            None
         };
-        let weather = match kind {
-            "weather_and_rain" | "weather_only" => data.today.and_then(|(_, sky)| animation(sky)),
-            _ => None,
+        let weather = if leds.sky {
+            data.today.and_then(|(_, sky)| animation(sky))
+        } else {
+            None
         };
         vec![
             (RAIN_INFO.to_owned(), rain),
@@ -692,7 +720,7 @@ mod tests {
         Settings {
             place: Some((48.88, 2.38)),
             unit: 1,
-            animation_type: animation_type.to_owned(),
+            leds: Leds::of(Some(animation_type)),
             frequency: 1,
             vocal_date: None,
             vocal_flag: false,
@@ -949,6 +977,30 @@ mod tests {
         assert_eq!(shown("weather_only", true), both(false, true));
         assert_eq!(shown("rain_only", true), both(true, false));
         assert_eq!(shown("nothing", true), both(false, false));
+        // No forecast: both taken away, the rain shown before included.
+        let cleared: Vec<(String, bool)> = weather
+            .animations(None, &settings("weather_and_rain"))
+            .into_iter()
+            .map(|(id, animation)| (id, animation.is_some()))
+            .collect();
+        assert_eq!(cleared, both(false, false));
+    }
+
+    /// The LEDs need the forecast for the three animations only: not for
+    /// "nothing", NULL or a value they cannot show.
+    #[test]
+    fn leds_need_the_forecast() {
+        let Ok(weather) = Weather::new() else { return };
+        for kind in ["weather_and_rain", "weather_only", "rain_only"] {
+            assert!(weather.on_leds(&settings(kind)), "{kind}");
+        }
+        for kind in ["nothing", "", "rain"] {
+            assert!(!weather.on_leds(&settings(kind)), "{kind:?}");
+        }
+        assert!(!weather.on_leds(&Settings {
+            leds: Leds::of(None),
+            ..settings("nothing")
+        }));
     }
 
     #[test]

@@ -11,12 +11,16 @@ use crate::commands::remote::Unit;
 use crate::commands::{Action, Channel, Choice, Choices, Command, Power, Recipient};
 use nabvoices::Tone;
 
-/// Menu of Telegram (setMyCommands): every command it offers but /start.
-pub fn menu() -> Vec<(&'static str, &'static str)> {
+/// Menu of Telegram (setMyCommands): every command it offers but /start,
+/// and but those of the remote help ([`Command::is_remote_help`]) while
+/// its switch is off (`remote_help_on` false).
+pub fn menu(remote_help_on: bool) -> Vec<(&'static str, &'static str)> {
     Command::ALL
         .iter()
         .filter(|entry| {
-            entry.command != Command::Start && entry.command.offered(Channel::Telegram, true)
+            entry.command != Command::Start
+                && entry.command.offered(Channel::Telegram, true)
+                && (remote_help_on || !entry.command.is_remote_help())
         })
         .map(|entry| (entry.name, entry.menu))
         .collect()
@@ -213,7 +217,7 @@ mod tests {
 
     #[test]
     fn menu_has_every_command_but_start() {
-        let menu = menu();
+        let menu = menu(true);
         // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau;
         // 1.20.0: the remote help, /recaler. The ears (/oreilles) are the
         // warren's, not offered here.
@@ -230,6 +234,14 @@ mod tests {
         for (name, description) in &menu {
             assert!((1..=256).contains(&description.chars().count()), "{name}");
         }
+        // The remote help off (1.21.0): its three commands alone go.
+        let without: Vec<_> = menu
+            .iter()
+            .filter(|(name, _)| !["mettreajour", "relancer", "journal"].contains(name))
+            .copied()
+            .collect();
+        assert_eq!(super::menu(false), without);
+        assert_eq!(without.len(), 17);
     }
 
     #[test]

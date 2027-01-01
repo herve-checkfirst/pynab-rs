@@ -166,7 +166,7 @@ A third-party service can also play **its own sounds** (nabd-rs only): the resou
 
 Specific to nabd-rs (nabz 1.15), the music of a phone, for the [Bluetooth speaker](docs/en/enceinte-bluetooth.md): the resource `"bluetooth:<RATE>:<CHANNELS>:<PCM>"`, for instance `"bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"`, names the PCM of a phone in BlueALSA, already decoded (S16_LE). `<RATE>` is a rate of the SBC codec (16000, 32000, 44100 or 48000), `<CHANNELS>` 1 or 2, `<PCM>` a D-Bus path of BlueALSA (`/org/bluealsa/…`, letters, digits, `_` and `/`, 128 characters at most). nabd-rs reads it with `bluealsa-cli open <PCM>`, as the user `nobody`, and plays it like a radio (bass and treble, **Stop**, a click on the head); the sound ends after 10 seconds without data (a phone paused or gone). Refused as a sound not found on the socket of the third-party services. nabz sends it, in a `message` packet without expiration, which it cancels when the phone stops.
 
-Specific to nabd-rs (nabz 1.19), a sound read at an address (`http://` or `https://`: a radio, a chapter, the sound of a service) leads only where its address says. nabd-rs resolves the name itself, checks each of its addresses (IPv4 and IPv6), then starts `curl` on those addresses only (`--resolve`); it follows the redirections itself, five at most, checked the same way. Never the rabbit itself (loopback, link-local addresses, the addresses of its interfaces); the home network only if the starting address says so: an IP address that is not public, or a name of the house, without a dot or ending with `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.localdomain`. A name of the Internet leads to the Internet only, even resolved again later ("DNS rebinding"). A sound asked by a third-party application (on its Unix socket) never leads to the house, even with an address of the house. A refused address makes the sound fail (`SoundError`, like a sound not found).
+Specific to nabd-rs (nabz 1.19), a sound read at an address (`http://` or `https://`: a radio, a chapter, the sound of a service) leads only where its address says. nabd-rs resolves the name itself, checks each of its addresses (IPv4 and IPv6), then starts `curl` on those addresses only (`--resolve`); it follows the redirections itself, five at most, checked the same way. Never the rabbit itself (loopback, link-local addresses, the addresses of its interfaces); the home network only if the starting address says so: an IP address that is not public, or a name of the house, without a dot or ending with `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.localdomain`. A name of the Internet leads to the Internet only, even resolved again later ("DNS rebinding"). A sound asked on the Unix socket of the third-party services never leads to the house, even with an address of the house: nabd-rs judges by the socket the connection came by, and every program on that socket, a recognised third-party service or not, counts as a third-party application (nabz 1.21). A refused address makes the sound fail (`SoundError`, like a sound not found).
 
 `choreography` can be:
 - a list of resources pointing to choreographies, with the same mechanism as sounds, in the `choreographies` directories of the various applications.
@@ -515,6 +515,13 @@ that sound, its start (`"start"`) included, to the millisecond: the sound taken 
 most half a second ahead of what is heard (aplay's buffer).
 
 - `{"type":"response","request_id":request_id,"status":"canceled","position":{"sound":0,"seconds":754.25}}`
+
+Specific to nabd-rs (nabz 1.21): when the failed sound is a sound at an address that `curl` could
+not open (before any answer of the server), the `SoundError` response also carries the exit code
+of `curl`: `"curl":56` (6 name not found, 7 connection refused, 22 HTTP error, 28 timed out, 35 or
+60 secure connection refused, 52 empty answer, 56 connection cut). The interface says it in plain
+words; the journal of nabd-rs keeps the code and its meaning. curl gives up connecting to a
+stream after 3 seconds (code 28).
 
 The `"expired"` status means that the command has expired.
 

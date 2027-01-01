@@ -1,6 +1,8 @@
 //! Air quality (replaces the Python daemon nabairqualityd): index of the
-//! measuring station closest to the Weather city (aqicn.org), shown on the
-//! LEDs and said on request.
+//! measuring station closest to the Weather city (api.waqi.info), shown on
+//! the LEDs and said on request. Without a town, api.waqi.info is not asked
+//! (pynab and nabz before 1.21 asked for the place it guessed from the
+//! address).
 
 use std::time::Duration;
 
@@ -84,15 +86,12 @@ impl AirQuality {
         })
     }
 
-    /// (level, station name) from aqicn.org.
-    async fn download(&self, settings: &Settings) -> Result<(usize, String)> {
-        let place = settings.place.map_or_else(
-            || "here".to_owned(),
-            |(lat, lon)| format!("geo:{lat};{lon}"),
-        );
+    /// (level, station name) from api.waqi.info, for the station closest to
+    /// `(lat, lon)`.
+    async fn download(&self, (lat, lon): (f64, f64), index: &str) -> Result<(usize, String)> {
         let answer: Value = self
             .http
-            .get(format!("https://api.waqi.info/feed/{place}/"))
+            .get(format!("https://api.waqi.info/feed/geo:{lat};{lon}/"))
             .query(&[("token", AQICN_TOKEN)])
             .send()
             .await?
@@ -100,7 +99,7 @@ impl AirQuality {
             .await?;
         let data = &answer["data"];
         let aqi = data["aqi"].as_f64();
-        let index = if settings.index == "pm25" {
+        let index = if index == "pm25" {
             data["iaqi"]["pm25"]["v"].as_f64().or(aqi)
         } else {
             aqi
@@ -146,7 +145,7 @@ impl Info for AirQuality {
             ));
         };
         let location: Option<Value> = row.try_get(4)?;
-        let place = location.as_ref().and_then(super::weather::coordinates);
+        let place = location.as_ref().and_then(meteofrance::coordinates);
         Ok((
             row.try_get(0)?,
             row.try_get(1)?,
@@ -162,7 +161,17 @@ impl Info for AirQuality {
         ))
     }
 
+    /// Always on, or an alert when the air is not good; any other value
+    /// (nothing) shows nothing.
+    fn on_leds(&self, settings: &Settings) -> bool {
+        matches!(settings.visual.as_str(), "always" | "alert")
+    }
+
+    /// Nothing without a town: api.waqi.info is not asked.
     async fn fetch(&mut self, db: &Client, settings: &Settings) -> Result<Option<usize>> {
+        let Some(place) = settings.place else {
+            return Ok(None);
+        };
         let now = Timestamp::now();
         if let Some((cached, until, level)) = &self.cache
             && cached == settings
@@ -170,7 +179,7 @@ impl Info for AirQuality {
         {
             return Ok(Some(*level));
         }
-        match self.download(settings).await {
+        match self.download(place, &settings.index).await {
             Ok((level, city)) => {
                 self.cache = Some((settings.clone(), now + CACHE, level));
                 // Station shown on the card.
@@ -196,16 +205,21 @@ impl Info for AirQuality {
         settings: &Settings,
     ) -> Vec<(String, Option<Value>)> {
         let shown = match data {
-            None => None,
-            Some(_) if settings.visual == "nothing" => None,
+            Some(_) if !self.on_leds(settings) => None,
             Some(2) if settings.visual == "alert" => None,
             Some(level) => Some(animation(*level)),
+            None => None,
         };
         vec![(Self::NAME.to_owned(), shown)]
     }
 
-    fn message(&self, kind: &str, data: Option<&usize>, _settings: &Settings) -> Option<Value> {
+    fn message(&self, kind: &str, data: Option<&usize>, settings: &Settings) -> Option<Value> {
         match data {
+            // The town is the Weather's: its words.
+            None if settings.place.is_none() => Some(message_packet(
+                Self::NAME,
+                &["nabweatherd/no-location-error.mp3".to_owned()],
+            )),
             None => Some(message_packet(
                 Self::NAME,
                 &["nabairqualityd/no-data-error.mp3".to_owned()],
@@ -294,22 +308,53 @@ mod tests {
     }
 
     /// Asked offline (the download failed): the rabbit says so, not
-    /// silence.
+    /// silence; asked without a town, it says that no town is chosen.
     #[test]
     fn no_data_said_when_asked() {
         let Ok(service) = AirQuality::new() else {
             return;
         };
-        let settings = Settings {
+        let mut settings = Settings {
             index: "aqi".to_owned(),
             visual: "always".to_owned(),
-            place: None,
+            place: Some((48.39, -4.49)),
+        };
+        let said = |settings: &Settings| {
+            service
+                .message("today", None, settings)
+                .map(|message| message["body"][0]["audio"].clone())
         };
         assert_eq!(
-            service
-                .message("today", None, &settings)
-                .map(|message| message["body"][0]["audio"].clone()),
+            said(&settings),
             Some(json!(["nabairqualityd/no-data-error.mp3"]))
+        );
+        settings.place = None;
+        assert_eq!(
+            said(&settings),
+            Some(json!(["nabweatherd/no-location-error.mp3"]))
+        );
+    }
+
+    /// The LEDs need the index, always or for an alert; not for "nothing"
+    /// nor a value they cannot show.
+    #[test]
+    fn leds_need_the_index() {
+        let Ok(service) = AirQuality::new() else {
+            return;
+        };
+        let settings = |visual: &str| Settings {
+            index: "aqi".to_owned(),
+            visual: visual.to_owned(),
+            place: None,
+        };
+        assert!(service.on_leds(&settings("always")));
+        assert!(service.on_leds(&settings("alert")));
+        assert!(!service.on_leds(&settings("nothing")));
+        assert!(!service.on_leds(&settings("sometimes")));
+        assert!(
+            service.animations(Some(&0), &settings("sometimes"))[0]
+                .1
+                .is_none()
         );
     }
 

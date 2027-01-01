@@ -1,0 +1,10 @@
+# Les dépendances de compte-lapins.py, versions et empreintes épinglées (PyPI). Les empreintes
+# sont celles des roues Python pures (py3-none-any) : pip ne prend qu'elles, la même roue
+# quelle que soit la version de Python. Pour monter une version : l'empreinte de sa roue pure,
+# sur https://pypi.org/project/NOM/VERSION/#files.
+#
+#   pip install --require-hashes --only-binary :all: --no-deps -r compte-lapins-dependances.txt
+click==8.1.7 \
+    --hash=sha256:ae74fb96c20a0277a1d615f1e4d73c8414f5a98db8b799a7931d1582f3390c28
+websockets==17.4 \
+    --hash=sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9

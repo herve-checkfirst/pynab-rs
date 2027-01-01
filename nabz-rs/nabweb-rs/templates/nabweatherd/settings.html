@@ -1,27 +1,29 @@
 {#- The card of the weather (pages/weather.rs): the place (searched on Météo-France as one types),
-    the unit, the animation, how often, and the forecast now. #}
+    the unit, the animation, how often, and the forecast now. Without a town, the rabbit gives no
+    weather (1.21): the card asks for one. #}
 <details class="service" id="nabweatherd" data-card="/nabweatherd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Weather") }}</span><span class="summary-text">{% if config.location_user_friendly.is_empty() %}{{ lang.t("No place chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</span></span>
-    {% if config.weather_frequency != 0 || config.weather_animation_type != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Weather") }}</span><span class="summary-text">{% if !town_chosen %}{{ lang.t("No town chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</span></span>
+    {% if !town_chosen %}<span class="tag warn">{{ lang.t("town to choose") }}</span>{% else if config.weather_frequency != 0 || config.weather_animation_type != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabweatherd/settings" data-card-form>
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     <p class="note intro">{{ lang.t("The ") }}<a href="/help/weather">{{ lang.t("visual animation") }}</a>{{ lang.t(" can display, if available, a rain alert (blue blinking means get an umbrella, nothing will be displayed otherwise), the current weather forecast or both.") }}
       {{ lang.t("You can also ") }}<a href="/help/#asr">{{ lang.t("ask your rabbit") }}</a>{{ lang.t_html(" by saying for example <q>What is the weather forecast for today ?</q>.") }}</p>
     <p class="alert bad" data-card-error role="alert" hidden></p>
+    {% if !town_chosen %}<p class="alert warn">{{ lang.t("Choose your town so that the rabbit can give the weather.") }}</p>{% endif %}
     <div class="setting">
       <div>
         <label for="weatherLocationSearch">{{ lang.t("Location in use") }}</label>
-        <p class="note">{% if config.location_user_friendly.is_empty() %}{{ lang.t("No place chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</p>
+        <p class="note">{% if !town_chosen %}{{ lang.t("No town chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</p>
       </div>
       <div class="field stack">
         <input type="search" id="weatherLocationSearch" list="weatherPlaces" data-place-search="location" class="grow"
-               placeholder="{{ lang.t("City, Zip code, Country") }}" autocomplete="off" aria-describedby="weatherLocationHelp">
+               placeholder="{{ lang.t("Town, postcode, country") }}" autocomplete="off" aria-describedby="weatherLocationHelp">
         <datalist id="weatherPlaces"></datalist>
         <input type="hidden" name="location" value="">
-        <p class="note" id="weatherLocationHelp">{{ lang.t("Type the name of a place, then choose it in the list.") }}</p>
+        <p class="note" id="weatherLocationHelp">{{ lang.t("Type the name of your town, then choose it in the list.") }}</p>
       </div>
     </div>
     <div class="setting">

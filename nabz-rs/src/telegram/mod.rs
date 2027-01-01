@@ -17,7 +17,7 @@ use anyhow::Result;
 use tokio::sync::watch;
 use tokio_postgres::Client;
 
-use crate::commands::world::{Common, RealRabbit};
+use crate::commands::world::{Common, RealRabbit, World};
 use crate::commands::{Channel, WARN_EVERY};
 use crate::nabd::Nabd;
 use crate::scheduled::{warned, warnings_due};
@@ -62,9 +62,13 @@ pub async fn run(
     let mut current_token = String::new();
     let voices = data_path(nabvoices::VOICES_DIR);
     let mut warned_at: Option<tokio::time::Instant> = None;
-    // The command menu, sent again once Telegram answers if it could not
-    // be reached: at boot, nabz does not wait for the network.
-    let mut menu_sent = false;
+    // What the command menu Telegram has was made for: the remote help on
+    // or off (its switch, read again at each turn: a change on the card
+    // stops the long polling). None until Telegram took one, for a new bot
+    // or while it cannot be reached (at boot, nabz does not wait for the
+    // network): tried again at each turn, at the pace of the polling
+    // (RETRY while Telegram is unreachable).
+    let mut menu_sent_for: Option<bool> = None;
     loop {
         let (token, offset) = settings(&db).await?;
         if token.is_empty() {
@@ -73,9 +77,13 @@ pub async fn run(
         }
         if token != current_token {
             bot.telegram.api = Api::new(http.clone(), token.clone());
-            menu_sent = send_menu(&bot.telegram.api).await;
             current_token.clone_from(&token);
+            menu_sent_for = None;
             tracing::info!("bot ready");
+        }
+        let remote_help_on = bot.world.remote_help_on().await;
+        if menu_due(menu_sent_for, remote_help_on) {
+            menu_sent_for = send_menu(&bot.telegram.api, remote_help_on).await;
         }
         // The warnings of the day before, between two long pollings (at
         // most 25 s late): a timer in the select! below would cut the
@@ -101,9 +109,6 @@ pub async fn run(
         };
         match updates {
             Ok(updates) => {
-                if !menu_sent {
-                    menu_sent = send_menu(&bot.telegram.api).await;
-                }
                 for update in &updates {
                     // The token may have changed during the long polling:
                     // these updates belong to the former bot. The offset is
@@ -130,15 +135,72 @@ pub async fn run(
     }
 }
 
-/// Sends the command menu of the bot. False only when Telegram could not be
-/// reached: the menu is sent again later. A refusal is not retried (the same
-/// menu would be refused again), only logged.
-async fn send_menu(api: &Api) -> bool {
-    match api.set_commands(&commands::menu()).await {
-        Ok(()) => true,
-        Err(error) => {
-            tracing::warn!(%error, "setting the command menu");
-            !matches!(error, TelegramError::Unreachable(_))
+/// Is the menu for `remote_help_on` to be sent? Telegram has none yet
+/// (`sent_for` None), or the one of the other position of the switch.
+fn menu_due(sent_for: Option<bool>, remote_help_on: bool) -> bool {
+    sent_for != Some(remote_help_on)
+}
+
+/// Sends the command menu of the bot for `remote_help_on`
+/// ([`commands::menu`]) and returns what Telegram then has ([`menu_taken`]).
+async fn send_menu(api: &Api, remote_help_on: bool) -> Option<bool> {
+    let result = api.set_commands(&commands::menu(remote_help_on)).await;
+    match &result {
+        Ok(()) => {}
+        // The polling of the same turn says it too.
+        Err(error @ TelegramError::Unreachable(_)) => {
+            tracing::debug!(%error, "setting the command menu, again later")
         }
+        Err(error) => tracing::warn!(%error, "setting the command menu"),
+    }
+    menu_taken(&result, remote_help_on)
+}
+
+/// What the menu Telegram has was made for, after sending the one for
+/// `remote_help_on`: that one, but None when Telegram could not be reached
+/// (sent again at the next turn). A refusal counts as taken: the same menu
+/// would be refused again.
+fn menu_taken(result: &Result<(), TelegramError>, remote_help_on: bool) -> Option<bool> {
+    match result {
+        Err(TelegramError::Unreachable(_)) => None,
+        _ => Some(remote_help_on),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Telegram unreachable for the first menu, the switch turned off
+    /// meanwhile, then Telegram answers: one menu, without the remote help.
+    #[test]
+    fn menu_sent_once_for_the_switch_of_the_moment() {
+        let mut sent_for = None;
+        let mut sent = Vec::new();
+        let answers = [
+            (true, Err(TelegramError::Unreachable("connection"))),
+            (false, Ok(())),
+            (false, Ok(())),
+            (false, Ok(())),
+        ];
+        for (remote_help_on, answer) in answers {
+            if menu_due(sent_for, remote_help_on) {
+                if answer.is_ok() {
+                    sent.push(commands::menu(remote_help_on));
+                }
+                sent_for = menu_taken(&answer, remote_help_on);
+            }
+        }
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].len(), 17);
+        assert_eq!(sent_for, Some(false));
+        // The switch on again: the full menu.
+        assert!(menu_due(sent_for, true));
+        // Refused: not sent again.
+        let refused = Err(TelegramError::Refused {
+            status: 400,
+            description: String::new(),
+        });
+        assert!(!menu_due(menu_taken(&refused, true), true));
     }
 }

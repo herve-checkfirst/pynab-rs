@@ -23,7 +23,7 @@
           <span class="note data">{{ radio.url }}</span>
         </span>
         <button type="button" class="btn small" id="favorite-{{ radio.id }}" data-action="{% if radio.favorite %}unfavorite{% else %}favorite{% endif %}" data-id="{{ radio.id }}" aria-pressed="{{ radio.favorite }}"><span aria-hidden="true">{% if radio.favorite %}★{% else %}☆{% endif %}</span> {{ lang.t("Favourite") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
-        <button type="button" class="btn small" data-post="/nabradio/play" data-body="id={{ radio.id }}" data-done="{{ lang.t("Here we go: the radio starts in a few seconds. If the rabbit stays silent, the address is probably not the one of the live radio.") }}">{{ lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+        <button type="button" class="btn small" data-post="/nabradio/play" data-body="id={{ radio.id }}" data-doing="{{ lang.t("The rabbit is starting the radio…") }}" data-done="{{ lang.t("Here we go: the radio is playing. If the rabbit stays silent, the address is probably not the one of the live radio.") }}">{{ lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         <button type="button" class="btn small" data-fill="{{ radio.fill() }}">{{ lang.t("Rename") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         <button type="button" class="btn small danger" data-action="remove" data-id="{{ radio.id }}" data-confirm="{{ lang.t("Remove this radio?") }}" data-confirm-note="{{ lang.t("Its NFC tags will then play the failure sound.") }}">{{ lang.t("Remove") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
       </li>

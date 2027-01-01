@@ -226,7 +226,7 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
     }
 
     async fn connected(&mut self, ssid: Ssid) -> Result<Step> {
-        tracing::info!(%ssid, "connected");
+        tracing::info!(?ssid, "connected");
         self.host.announce(Phase::Connected);
         loop {
             sleep(self.timings.connected_poll).await;
@@ -265,15 +265,15 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
             if let Some(ssid) = self.client().await {
                 return Ok(Step::Connected(ssid));
             }
-            tracing::info!(id = %candidate.id, ssid = %candidate.ssid, "attempt: known network");
+            tracing::info!(id = ?candidate.id, ssid = ?candidate.ssid, "attempt: known network");
             let wait = self.timings.attempt;
             match bounded(wait + NET_WAIT, self.net.activate(&candidate, wait)).await {
                 Ok(Outcome::Activated) => return Ok(Step::Connected(candidate.ssid)),
                 Ok(Outcome::Failed(failure)) => {
-                    tracing::warn!(id = %candidate.id, ?failure, "known network failed");
+                    tracing::warn!(id = ?candidate.id, ?failure, "known network failed");
                 }
                 Err(error) => {
-                    tracing::warn!(id = %candidate.id, error = format!("{error:#}"), "attempt");
+                    tracing::warn!(id = ?candidate.id, error = format!("{error:#}"), "attempt");
                 }
             }
         }
@@ -326,7 +326,7 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
         if let Some(ssid) = self.client().await {
             return Ok(Step::Connected(ssid));
         }
-        tracing::info!(ssid = %self.hotspot.ssid, "access point");
+        tracing::info!(ssid = ?self.hotspot.ssid, "access point");
         // Requests of an earlier access point are stale.
         while self.requests.try_recv().is_ok() {}
         {
@@ -391,7 +391,7 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
         match self.status().await {
             Ok(WifiStatus::AccessPoint) => {}
             Ok(WifiStatus::Client(ssid)) => {
-                tracing::info!(%ssid, "connected by NetworkManager");
+                tracing::info!(?ssid, "connected by NetworkManager");
                 self.leave_hotspot(false).await;
                 return Ok(Some(Step::Connected(ssid)));
             }
@@ -436,7 +436,7 @@ impl<'a, N: Network, H: Host> Machine<'a, N, H> {
         sleep(self.timings.join_delay).await;
         self.leave_hotspot(false).await;
         self.host.announce(Phase::Connecting);
-        tracing::info!(ssid = %profile.ssid, hidden = profile.hidden, "attempt: network of the portal");
+        tracing::info!(ssid = ?profile.ssid, hidden = profile.hidden, "attempt: network of the portal");
         let wait = self.timings.join;
         let failure = match bounded(wait + NET_WAIT, self.net.join(&profile, wait)).await {
             Ok(Outcome::Activated) => return Ok(Step::Connected(profile.ssid)),

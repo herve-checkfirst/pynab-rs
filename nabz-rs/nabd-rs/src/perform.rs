@@ -7,7 +7,6 @@
 //! item, the body (a sequence), then the signature again, with streaming
 //! choreographies by default.
 
-use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -21,6 +20,7 @@ use crate::choreography::{Choreographer, STREAMING_URN};
 use crate::hw::fetch::Reach;
 use crate::hw::sound::{Options, Position};
 use crate::hw::{Hardware, ears, leds};
+use crate::resources::Provenance;
 
 const INFO_LOOP_LENGTH: Duration = Duration::from_secs(15);
 /// Shortest step of an info animation (a tempo of 0 would spin).
@@ -71,6 +71,8 @@ fn options(item: &Value, reach: Reach) -> Options {
 pub struct Performed {
     pub played: bool,
     pub position: Option<Position>,
+    /// The exit code of curl for a stream that failed before any answer.
+    pub curl: Option<i32>,
     /// The resources of the items played so far: the rank of the next one.
     counted: usize,
 }
@@ -81,29 +83,26 @@ impl Performed {
         Performed {
             played: true,
             position: None,
+            curl: None,
             counted: 0,
         }
     }
 }
 
-/// Plays items, their sounds counted after those of `performed`. `sounds`:
-/// the folder of the third-party service that sent them
-/// (`Hardware::sound_location`).
+/// Plays items, their sounds counted after those of `performed`.
+/// `provenance`: who sent them, what their sounds may be
+/// (`Hardware::sound_location`, `Provenance::reach`).
 async fn play_items(
     hw: &Hardware,
     choreographer: &mut Choreographer,
     items: &[Value],
     default_choreography: Option<&str>,
-    sounds: Option<&Path>,
+    provenance: &Provenance,
     cancel: &CancellationToken,
     performed: &mut Performed,
 ) {
     // A third-party service never reaches the house (hw::fetch).
-    let reach = if sounds.is_some() {
-        Reach::Internet
-    } else {
-        Reach::House
-    };
+    let reach = provenance.reach();
     for item in items {
         if cancel.is_cancelled() {
             break;
@@ -122,7 +121,9 @@ async fn play_items(
             let (ranks, locations): (Vec<usize>, Vec<String>) = resources
                 .iter()
                 .enumerate()
-                .filter_map(|(index, resource)| Some((index, hw.sound_location(resource, sounds)?)))
+                .filter_map(|(index, resource)| {
+                    Some((index, hw.sound_location(resource, provenance)?))
+                })
                 .unzip();
             performed.played &= locations.len() == resources.len();
             let listened = hw
@@ -130,6 +131,7 @@ async fn play_items(
                 .play(&locations, &options(item, reach), Some(cancel))
                 .await;
             performed.played &= listened.played;
+            performed.curl = performed.curl.or(listened.curl);
             let sound = ranks
                 .get(listened.position.sound)
                 .copied()
@@ -152,7 +154,7 @@ async fn play_items(
 pub async fn play_sequence(
     hw: &Hardware,
     sequence: &[Value],
-    sounds: Option<&Path>,
+    provenance: &Provenance,
     cancel: &CancellationToken,
 ) -> Performed {
     let mut choreographer = Choreographer::new(hw.clone());
@@ -162,7 +164,7 @@ pub async fn play_sequence(
         &mut choreographer,
         sequence,
         None,
-        sounds,
+        provenance,
         cancel,
         &mut performed,
     )
@@ -176,7 +178,7 @@ pub async fn play_message(
     hw: &Hardware,
     signature: &Value,
     body: &[Value],
-    sounds: Option<&Path>,
+    provenance: &Provenance,
     cancel: &CancellationToken,
 ) -> Performed {
     // LEDs red while the ears go to 0, 0.
@@ -190,7 +192,7 @@ pub async fn play_message(
             &mut choreographer,
             items,
             Some(STREAMING_URN),
-            sounds,
+            provenance,
             cancel,
             &mut performed,
         )

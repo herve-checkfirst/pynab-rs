@@ -94,15 +94,23 @@ peut aussi fabriquer de faux comptes : le chiffre est un ordre de grandeur, pas 
 Deux lapins restaurés depuis la même sauvegarde ont la même clé : ils comptent pour un (la
 Garenne, elle, ne marche déjà plus bien dans ce cas).
 
+**Le nombre du site** (1.21) : la page d'accueil du [site de
+nabz](https://herve-checkfirst.github.io/pynab-rs/fr/) dit « Au moins N lapins utilisent nabz chaque
+jour ». Ce nombre est calculé chaque jour par le dépôt public (le workflow du site, avec
+`nabz-rs/paquet/compte-lapins.py`) : la moyenne des lapins comptés sur les 7 derniers jours complets
+(UTC), et rien d'autre. Chaque jour compte la médiane des relais qui répondent : un relais qui
+inventerait des lapins ne change rien tant que les autres sont plus nombreux. Le site ne montre
+aucun événement, aucune clé, ni version ni carte, et le visiteur du site ne contacte aucun relais.
+Tant que la moyenne est sous 10 lapins, la phrase n'apparaît pas.
+
 ## Les autres contacts du lapin
 
 Sans rien régler, un lapin neuf contacte :
 
 | Quoi | Où | Quand | Ce qui part |
 |---|---|---|---|
-| Météo | `webservice.meteofrance.com` | Toutes les 5 minutes, dès le démarrage (ville par défaut : Paris 14, tant qu'aucune n'est choisie) | Les coordonnées de la ville choisie |
-| Qualité de l'air | `api.waqi.info` | Toutes les heures | Les coordonnées de la ville de la météo |
 | Versions publiées de nabz | `api.github.com` | À l'ouverture de l'interface, une fois par jour au plus, et sur **Vérifier maintenant** | Rien que la demande |
+| Adresse internet (page Système, section État) | `stun.cloudflare.com` (STUN, UDP 3478) | À l'ouverture de la page Système, une fois par 10 minutes au plus (30 secondes après un échec) ; rien en tâche de fond | Rien que la demande ; le service voit l'adresse de la box et la renvoie |
 | Heure du réseau | Les serveurs de temps de DietPi | En continu | Rien que la demande |
 | Mises à jour du système | Les dépôts de Debian et de DietPi | Une fois par jour | Rien que la demande |
 
@@ -110,6 +118,8 @@ Seulement si vous les réglez ou les utilisez :
 
 | Quoi | Où | Quand |
 |---|---|---|
+| Météo | `webservice.meteofrance.com` (les coordonnées de la ville) | Une fois la ville choisie dans la ligne Météo (un lapin neuf n'en a pas) : toutes les 5 minutes si l'animation montre la météo ou la pluie, et à chaque prévision dite |
+| Qualité de l'air | `api.waqi.info` (les coordonnées de la ville de la météo) | Une fois la ville de la météo choisie : toutes les heures sauf avec « Aucune information visuelle », et à chaque demande |
 | [Garenne](garenne.md) | Ses relais Nostr (par défaut `nos.lol`, `relay.primal.net`, `nostr.mom`) | En continu, ligne Garenne allumée |
 | [Telegram](telegram.md) | `api.telegram.org` | En continu, avec un bot enregistré |
 | Mastodon | L'instance choisie | En continu, une fois le compte relié |

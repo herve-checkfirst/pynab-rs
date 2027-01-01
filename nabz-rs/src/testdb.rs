@@ -7,7 +7,7 @@ use tokio_postgres::Client;
 
 /// The migrations that create the tables nabz writes (and Django's, among
 /// them the Clock's).
-const MIGRATIONS: [&str; 28] = [
+const MIGRATIONS: [&str; 29] = [
     include_str!("../nabweb-rs/migrations/0001_django.sql"),
     include_str!("../nabweb-rs/migrations/0002_mqtt.sql"),
     include_str!("../nabweb-rs/migrations/0003_bookmarks.sql"),
@@ -36,6 +36,7 @@ const MIGRATIONS: [&str; 28] = [
     include_str!("../nabweb-rs/migrations/0026_messages_removed.sql"),
     include_str!("../nabweb-rs/migrations/0027_rabbit_day.sql"),
     include_str!("../nabweb-rs/migrations/0028_census.sql"),
+    include_str!("../nabweb-rs/migrations/0029_no_default_town.sql"),
 ];
 
 /// The configuration of the scratch database `name`.
@@ -61,9 +62,13 @@ pub async fn scratch_database(name: &str) -> anyhow::Result<Client> {
         .batch_execute(&format!("CREATE DATABASE {name}"))
         .await?;
     let client = connect(name).await?;
+    // In one transaction, as `nabweb-rs migrate` makes a new base: the
+    // Weather row created by 0007 then has no town (0029).
+    client.batch_execute("BEGIN").await?;
     for migration in MIGRATIONS {
         client.batch_execute(migration).await?;
     }
+    client.batch_execute("COMMIT").await?;
     Ok(client)
 }
 

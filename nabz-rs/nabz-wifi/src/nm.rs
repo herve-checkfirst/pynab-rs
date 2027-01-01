@@ -281,7 +281,7 @@ impl Nm {
         self.call_raw(path.as_str(), CONNECTION, "UpdateUnsaved", &(&changed,))
             .await?;
         *self.pending() = Some(Pending::Updated(path.clone(), before));
-        tracing::info!(id = %existing.id, "known connection updated, in memory");
+        tracing::info!(id = ?existing.id, "known connection updated, in memory");
         self.finish_join(path, &existing.id, wait).await
     }
 
@@ -499,7 +499,8 @@ async fn wait_for<T>(
 }
 
 /// All the connections, with their settings; an unreadable one (gone
-/// meanwhile, for instance) is skipped.
+/// meanwhile, for instance) is skipped. As `read_networks` in
+/// `src/commands/journal.rs` of nabz.
 async fn all_settings(connection: &Connection) -> Result<Vec<(OwnedObjectPath, Settings)>> {
     let paths: Vec<OwnedObjectPath> =
         call(connection, SETTINGS_PATH, SETTINGS, "ListConnections", &()).await?;
@@ -706,7 +707,7 @@ impl Network for Nm {
             if let Some(before) = self.settings_with_secrets(existing.path.as_str()).await {
                 return self.join_known(existing, before, profile, wait).await;
             }
-            tracing::warn!(id = %existing.id, "password unreadable: new connection");
+            tracing::warn!(id = ?existing.id, "password unreadable: new connection");
         }
         let ids: Vec<String> = known.into_iter().map(|k| k.id).collect();
         self.join_new(profile, &ids, wait).await
@@ -832,6 +833,8 @@ fn ssid(settings: &Settings) -> Option<Ssid> {
 }
 
 /// A Wi-Fi client connection (the mode is infrastructure when absent).
+/// `/journal` of nabz tells them the same way, to mask their names
+/// (`network_names` in `src/commands/journal.rs`): keep both in step.
 pub fn known_from_settings(path: &OwnedObjectPath, settings: &Settings) -> Option<Known> {
     let kind = setting(settings, "connection", "type").and_then(as_str)?;
     if kind != "802-11-wireless" || !matches!(mode(settings), None | Some("infrastructure")) {

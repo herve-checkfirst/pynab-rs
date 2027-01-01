@@ -20,6 +20,9 @@
 //! socket of the third-party services, from the service itself
 //! ([`peer_sounds`]); opened when it is played, without any link
 //! ([`open_service_sound`]).
+//!
+//! Who asks for a sound ([`Provenance`]) is known by the socket its
+//! connection came by, never by what the other end says of itself.
 
 use std::fs::File;
 use std::io;
@@ -27,6 +30,44 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub use nabtags::DATA_DIR;
+
+use crate::hw::fetch::Reach;
+
+/// Who sent a command, known by the socket its connection came by (1.21).
+/// It decides what its sounds may be: its own (`file:`), the music of a
+/// phone, the house.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Provenance {
+    /// nabz and its services: the TCP port 127.0.0.1:10543, which the unit
+    /// of a service installed from an address closes to it
+    /// (`IPAddressDeny=`, written by nabweb-rs). The house, the music of a
+    /// phone; no `file:` sound.
+    Nabz,
+    /// A program on the Unix socket of the third-party services
+    /// (`nabclient::APPLIS_SOCKET`): third-party, always, recognised or
+    /// not. The Internet only, no music of a phone. `sounds`: the folder of
+    /// its own sounds if it is a third-party service recognised by its
+    /// credentials ([`peer_sounds`]); none for any other program.
+    Appli { sounds: Option<PathBuf> },
+}
+
+impl Provenance {
+    /// What its sounds read at an address may reach.
+    pub fn reach(&self) -> Reach {
+        match self {
+            Provenance::Nabz => Reach::House,
+            Provenance::Appli { .. } => Reach::Internet,
+        }
+    }
+
+    /// The folder of its `file:` sounds, if it has one.
+    pub fn sounds(&self) -> Option<&Path> {
+        match self {
+            Provenance::Nabz => None,
+            Provenance::Appli { sounds } => sounds.as_deref(),
+        }
+    }
+}
 
 /// Where systemd keeps the state of the services with `DynamicUser`:
 /// `StateDirectory=nabz-appli-<name>` is `/var/lib/private/nabz-appli-<name>`,

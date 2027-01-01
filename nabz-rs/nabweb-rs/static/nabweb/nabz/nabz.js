@@ -275,10 +275,11 @@
 
   // A message in the zone of base.html ([data-toast-zone], role="status", empty from the
   // start: screen readers say what comes in it). A success goes away after TOAST_TIME; a
-  // failure stays until its Close button, which gives the focus back to where it was.
+  // failure stays until its Close button, which gives the focus back to where it was; `kept`:
+  // stays until the next message too (a request running).
   var TOAST_TIME = 6000;
   var toastTimer;
-  function notify(message, failed) {
+  function notify(message, failed, kept) {
     var zone = document.querySelector('[data-toast-zone]');
     if (!zone) return;   // the login page: no message of a script there
     clearTimeout(toastTimer);
@@ -297,7 +298,7 @@
         focusBack(before);
       });
       toast.appendChild(close);
-    } else {
+    } else if (!kept) {
       toastTimer = setTimeout(function () { zone.textContent = ''; }, TOAST_TIME);
     }
     zone.replaceChildren(toast);
@@ -798,6 +799,16 @@
     }
   }
 
+  // A link of a card to another row of the same page (the Weather row, from Air quality):
+  // that row opens too.
+  window.addEventListener('hashchange', function () {
+    var card = document.getElementById(location.hash.split('&')[0].slice(1));
+    var row = card && card.matches('[data-card]') && rowOf(card);
+    if (!row) return;
+    row.open = true;
+    card.scrollIntoView();
+  });
+
   function updateShown(scope) {
     scope.querySelectorAll('[data-shown-when]').forEach(function (element) {
       var rule = element.getAttribute('data-shown-when').split('=');
@@ -990,6 +1001,8 @@
   //   rabbit is going away: nothing more to do on this page).
   //   data-done-tag: the button gives way to a tag of this text (done for good: a radio added),
   //   the message of the answer said in a toast.
+  //   data-doing: said in the zone of the toasts at the click, until the answer (a request that
+  //   takes some seconds: a radio started).
 
   document.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-post], button[data-put]');
@@ -999,6 +1012,7 @@
     confirmed(button).then(function (yes) {
       if (!yes) return;
       busy(button, true);
+      if (button.hasAttribute('data-doing')) notify(button.getAttribute('data-doing'), false, true);
       var body = new URLSearchParams(button.getAttribute('data-body') || '');
       (button.getAttribute('data-with') || '').split(' ').filter(Boolean).forEach(function (name) {
         body.set(name, button.form.elements[name].value);

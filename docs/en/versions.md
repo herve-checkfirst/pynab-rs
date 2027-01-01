@@ -7,6 +7,54 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.21.0
+
+**The number of rabbits on the website**: the home page of the nabz website says "At least N rabbits
+use nabz every day", under the line of the latest version. It is the average over the last 7
+complete days of the rabbits whose owner agreed to count them (1.20), computed every day by the
+public repository from the relays (the median of the relays, so that a lying relay changes nothing);
+the sentence only appears from 10 rabbits on. The visitor of the website contacts no relay. See
+[What the rabbit sends](envois.md).
+
+**Nothing before a town**: a new rabbit no longer asks anything of Météo-France (the weather) nor of
+api.waqi.info (the air quality) until its town is chosen; so far it took Paris 14. The Weather and
+Air quality rows of the Services page say so: "Choose your town so that the rabbit can give the
+weather." Without a town, **Tell the weather** on the Rabbit page becomes a link **Choose the
+town**, and the forecast buttons of the Weather and Air quality rows say to choose it first. A
+rabbit already installed keeps its town, Paris 14 included. An animation set to "No visual
+animation" no longer has the weather downloaded every 5 minutes, nor the air quality every hour: the
+rabbit still gives them when asked. See [What the rabbit sends](envois.md).
+
+**Internet address**: the System page, State section, also shows the address of the rabbit on the
+Internet, that of the home box, next to its address on the home network (the row "IP address" is now
+called so). It is asked of a STUN service of Cloudflare only when the page opens, then kept 10
+minutes (30 seconds when it was not found); nothing goes in the background, and the page is shown
+without waiting for it. That service sees the address of the box, and it can change. See [What the
+rabbit sends](envois.md).
+
+**Sounds of the third-party applications**: nabd-rs knows who asks for a sound by the socket the
+request comes by. Every program on the socket of the third-party services counts as a
+third-party application, recognised or not: never the home network, nor the music of a phone.
+Before, a program not recognised on that socket counted as the owner.
+
+**/journal masks the Wi-Fi too**: the names of the Wi-Fi networks the rabbit knows become
+"[réseau]" wherever they are written in the errors sent by `/journal`, and so does a name written
+between quotes after "SSID", "network", "connection" or "réseau". The limit of one `/journal` a
+minute holds even when the Warren row is switched off and on again. See [The remote
+help](garenne.md#the-remote-help).
+
+**A radio out of order, in plain words**: after **Listen**, the Radios page now waits a few
+seconds to say whether the radio works. When the server of a radio refuses the connection, cuts
+it or does not answer, it says so in plain words ("The server of this radio cut the connection.
+Try again later, or look for this radio with Find a radio."); the journal of the rabbit keeps
+the technical detail. `/radio`, in Telegram, no longer says "En direct !" (Live!) without
+knowing: "C'est parti : la radio démarre dans quelques secondes." (Here we go: the radio starts
+in a few seconds.) See [Radios](radios.md#listening-to-a-radio).
+
+**The Telegram menu follows the remote help**: the command menu of the bot shows `/mettreajour`,
+`/relancer` and `/journal` only while the remote help is on, and is updated as soon as it
+changes. See [Telegram](telegram.md).
+
 ## 1.20.0
 
 **Count the rabbits**: to know how many rabbits use nabz, the interface asks once, at the top of

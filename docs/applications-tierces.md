@@ -480,7 +480,9 @@ l'air, podcasts) et le Sudoku à chaque reconnexion.
   joint pas avahi-daemon, dont la socket est cachée : les noms en `.local` ne se résolvent pas.
 - **Accès** : sa socket n'accepte que nginx ; nginx ne transmet que les requêtes porteuses d'une
   session de l'interface. Le port de nabd (127.0.0.1:10543) et sa socket Unix des services tiers
-  restent ouverts à tout processus du lapin, comme avant.
+  restent ouverts à tout processus du lapin, comme avant. Tout programme sur cette socket compte
+  comme une application tierce, reconnu ou non (1.21) : ni la maison, ni la musique d'un
+  téléphone, ni d'autres sons `file:` que ceux du service reconnu.
 - **Sons d'un service** : nabd, en root, lit les sons qu'un service dépose dans son dossier
   `sons/` ; il ne lit **rien d'autre** pour lui. Le service est reconnu par la socket (son
   unité, et le propriétaire de son dossier d'état, qu'un numéro de processus réutilisé ne

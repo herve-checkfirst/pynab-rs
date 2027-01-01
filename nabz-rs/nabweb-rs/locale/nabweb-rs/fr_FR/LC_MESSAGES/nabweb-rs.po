@@ -711,6 +711,20 @@ msgstr "Éteindre"
 msgid "Cannot be written"
 msgstr "Ne peut pas être écrit"
 
+# Page Système, section État : l'adresse du lapin sur Internet (1.21, stun.rs,
+# templates/internet-address.html).
+msgid "Internet address"
+msgstr "Adresse internet"
+
+msgid "Internet address not found for now: reload the page later."
+msgstr "Adresse internet introuvable pour l'instant : rechargez la page plus tard."
+
+msgid "Home network address"
+msgstr "Adresse sur le réseau de la maison"
+
+msgid "The address of your home box on the Internet. To know it, the rabbit asks Cloudflare for it each time this page opens: so Cloudflare sees it. It can change."
+msgstr "L'adresse de votre box sur Internet. Pour la connaître, le lapin la demande à Cloudflare à chaque ouverture de cette page : Cloudflare la voit donc. Elle peut changer."
+
 # Page Aide, dans le cadre commun.
 msgid "Voice commands"
 msgstr "Commandes vocales"
@@ -794,8 +808,11 @@ msgstr "Le lapin joue les radios ci-dessous. Lancez-en une avec Écouter, par Te
 msgid "Listen"
 msgstr "Écouter"
 
-msgid "Here we go: the radio starts in a few seconds. If the rabbit stays silent, the address is probably not the one of the live radio."
-msgstr "C'est parti : la radio démarre dans quelques secondes. Si le lapin reste muet, l'adresse n'est sans doute pas celle du direct."
+msgid "The rabbit is starting the radio…"
+msgstr "Le lapin lance la radio…"
+
+msgid "Here we go: the radio is playing. If the rabbit stays silent, the address is probably not the one of the live radio."
+msgstr "C'est parti : la radio joue. Si le lapin reste muet, l'adresse n'est sans doute pas celle du direct."
 
 msgid "The radio is stopped."
 msgstr "La radio est arrêtée."
@@ -832,6 +849,33 @@ msgstr "Cette adresse ne donne pas un son que le lapin sait jouer (c'est peut-ê
 
 msgid "The rabbit cannot reach this address: check it, or try again later."
 msgstr "Le lapin n'arrive pas à joindre cette adresse : vérifiez-la, ou réessayez plus tard."
+
+msgid "The rabbit cannot find the server of this radio: check its address, and that the rabbit is connected to the Internet."
+msgstr "Le lapin ne trouve pas le serveur de cette radio : vérifiez son adresse, et que le lapin est bien relié à Internet."
+
+msgid "The server of this radio refuses the connection."
+msgstr "Le serveur de cette radio refuse la connexion."
+
+msgid "The server of this radio no longer broadcasts it at this address: it may have changed."
+msgstr "Le serveur de cette radio ne la diffuse plus à cette adresse : elle a peut-être changé."
+
+msgid "The server of this radio does not answer."
+msgstr "Le serveur de cette radio ne répond pas."
+
+msgid "The secure connection with the server of this radio was refused."
+msgstr "La connexion sécurisée avec le serveur de cette radio a été refusée."
+
+msgid "The server of this radio sent nothing."
+msgstr "Le serveur de cette radio n'a rien envoyé."
+
+msgid "The server of this radio cut the connection."
+msgstr "Le serveur de cette radio a coupé la connexion."
+
+msgid "The rabbit cannot reach the server of this radio."
+msgstr "Le lapin n'arrive pas à joindre le serveur de cette radio."
+
+msgid "Try again later, or look for this radio with Find a radio."
+msgstr "Réessayez plus tard, ou cherchez cette radio avec Trouver une radio."
 
 msgid "This Internet name points to a device in the house, and the rabbit refuses it out of caution. If the radio does come from a device at home, type its address on the home network: its IP address, or its local name, for example http://nas.local:8000/radio.mp3."
 msgstr "Ce nom d'Internet renvoie vers un appareil de la maison, et le lapin le refuse par prudence. Si la radio vient bien d'un appareil chez vous, tapez son adresse sur le réseau de la maison : son adresse IP, ou son nom local, par exemple http://nas.local:8000/radio.mp3."
@@ -1726,11 +1770,32 @@ msgstr "Répond à une question posée à voix haute"
 msgid "With an NFC tag"
 msgstr "Avec un tag NFC"
 
-msgid "No place chosen"
-msgstr "Aucun lieu choisi"
+msgid "No town chosen"
+msgstr "Aucune ville choisie"
 
-msgid "Type the name of a place, then choose it in the list."
-msgstr "Tapez le nom d'un lieu, puis choisissez-le dans la liste."
+msgid "town to choose"
+msgstr "ville à choisir"
+
+msgid "Choose your town so that the rabbit can give the weather."
+msgstr "Choisissez votre ville pour que le lapin donne la météo."
+
+msgid "Choose your town in the "
+msgstr "Choisissez votre ville dans la "
+
+msgid "Weather row"
+msgstr "ligne Météo"
+
+msgid " so that the rabbit can give the air quality."
+msgstr " pour que le lapin donne la qualité de l'air."
+
+msgid "Type the name of your town, then choose it in the list."
+msgstr "Tapez le nom de votre ville, puis choisissez-la dans la liste."
+
+msgid "First choose your town in the Weather row of the Services page."
+msgstr "Choisissez d'abord votre ville dans la ligne Météo de la page Services."
+
+msgid "Choose the town"
+msgstr "Choisir la ville"
 
 msgid "Next:"
 msgstr "À venir :"
@@ -3702,8 +3767,8 @@ msgstr "Dans vos radios"
 msgid "Added to your radios as “%(name)s”: find it in the Radio row of the Services page."
 msgstr "Ajoutée à vos radios sous le nom « %(name)s » : retrouvez-la dans la ligne Radio de la page Services."
 
-msgid "Here we go: the radio starts in a few seconds. If the rabbit stays silent, try another one."
-msgstr "C'est parti : la radio démarre dans quelques secondes. Si le lapin reste muet, essayez-en une autre."
+msgid "Here we go: the radio is playing. If the rabbit stays silent, try another one."
+msgstr "C'est parti : la radio joue. Si le lapin reste muet, essayez-en une autre."
 
 msgid "Back to the Services page"
 msgstr "Retour à la page Services"

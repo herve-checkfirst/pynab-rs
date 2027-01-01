@@ -57,7 +57,7 @@
         <button class="btn primary" type="button" data-stop{% if !state.playing %} hidden{% endif %}>{{ page.lang.t("Stop") }}</button>
         <button class="btn" type="button" data-put="/nabtaichid/settings" data-done="{{ page.lang.t("Here we go: watch the rabbit dance.") }}">{{ page.lang.t("Tai chi") }}</button>
         <button class="btn" type="button" data-put="/nabsurprised/settings" data-done="{{ page.lang.t("Here we go: listen to the rabbit.") }}">{{ page.lang.t("Play a mood") }}</button>
-        <button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("The rabbit tells the weather: watch and listen.") }}">{{ page.lang.t("Tell the weather") }}</button>
+        {% if town_chosen %}<button class="btn" type="button" data-put="/nabweatherd/settings" data-body="type=today" data-done="{{ page.lang.t("The rabbit tells the weather: watch and listen.") }}">{{ page.lang.t("Tell the weather") }}</button>{% else %}<a class="btn" href="/services/#nabweatherd">{{ page.lang.t("Choose the town") }}</a>{% endif %}
         {% if room.is_some() %}<button class="btn" type="button" data-put="/nabd/climate" data-done="{{ page.lang.t("The rabbit tells the temperature of the room: listen.") }}">{{ page.lang.t("Tell the temperature") }}</button>{% endif %}
         <a class="btn" href="/services/#nabmessagesd">{{ page.lang.t("Have a message said") }}</a>
         <button class="btn" type="button" data-sleep="{{ !state.asleep }}"

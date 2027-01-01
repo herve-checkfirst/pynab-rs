@@ -20,6 +20,8 @@
 //!   answer;
 //! - [`gestures`]: the gestures of the accelerometer and their actions;
 //! - [`chime`]: the announcement of the hour, as nabz and nabweb-rs send it;
+//! - [`curl`]: why a stream could not be opened, as nabd-rs answers it and
+//!   nabweb-rs says it;
 //! - [`climate`]: the temperature and the humidity of the room, in it too;
 //! - [`phone`]: the music of a phone (the Bluetooth speaker), as nabz
 //!   writes it and nabd-rs plays it.
@@ -27,6 +29,7 @@
 pub mod chime;
 pub mod climate;
 pub mod colours;
+pub mod curl;
 pub mod gestures;
 pub mod phone;
 pub mod supply;

@@ -1131,6 +1131,11 @@ async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
     }
 }
 
+/// `/radio`: the radio sent to the rabbit. Said without waiting for nabd,
+/// which answers only when a radio ends: whether it plays, the rabbit
+/// says it (the Radios page waits, and says why one fails).
+const RADIO_STARTING: &str = "C'est parti : la radio démarre dans quelques secondes. 📻";
+
 /// Plays a radio of the list; refused asleep (a button).
 async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
     if world.asleep() {
@@ -1145,7 +1150,7 @@ async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
     };
     let packet = actions::radio(&radio.stream, &expiration(world));
     world.send_nabd(packet).await;
-    Reply::text("En direct ! 📻")
+    Reply::text(RADIO_STARTING)
 }
 
 #[cfg(test)]

@@ -693,7 +693,10 @@ mod tests {
             vec![vec![("fip-midfi".to_owned(), "radio:2".to_owned())]]
         );
         bot.handle(&button(42, "radio:2")).await;
-        assert_eq!(bot.telegram.replies[2], "En direct ! 📻");
+        assert_eq!(
+            bot.telegram.replies[2],
+            "C'est parti : la radio démarre dans quelques secondes. 📻"
+        );
         assert_eq!(
             bot.world.nabd[0]["body"][0]["audio"][0],
             "http://radio.example/fip-midfi.mp3"

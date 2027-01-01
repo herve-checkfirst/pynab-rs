@@ -167,7 +167,7 @@ Un service tiers peut aussi jouer **ses propres sons** (nabd-rs seulement) : la 
 
 Propre à nabd-rs (nabz 1.15), la musique d'un téléphone, pour l'[enceinte Bluetooth](docs/enceinte-bluetooth.md) : la ressource `"bluetooth:<TAUX>:<CANAUX>:<PCM>"`, par exemple `"bluetooth:44100:2:/org/bluealsa/hci0/dev_00_00_5E_00_53_01/a2dpsnk/source"`, désigne le PCM d'un téléphone chez BlueALSA, déjà décodé (S16_LE). `<TAUX>` est un taux du codec SBC (16000, 32000, 44100 ou 48000), `<CANAUX>` 1 ou 2, `<PCM>` un chemin D-Bus de BlueALSA (`/org/bluealsa/…`, lettres, chiffres, `_` et `/`, 128 caractères au plus). nabd-rs le lit par `bluealsa-cli open <PCM>`, sous l'utilisateur `nobody`, et le joue comme une radio (graves et aigus, **Arrêter**, clic sur la tête) ; le son finit après 10 secondes sans données (un téléphone en pause ou parti). Refusée comme un son introuvable sur la socket des services tiers. C'est nabz qui l'envoie, dans un paquet `message` sans expiration, qu'il annule quand le téléphone s'arrête.
 
-Propre à nabd-rs (nabz 1.19), un son lu à une adresse (`http://` ou `https://` : une radio, un chapitre, le son d'un service) ne mène que là où son adresse le dit. nabd-rs résout lui-même le nom, vérifie chacune de ses adresses (IPv4 et IPv6), puis lance `curl` sur ces adresses seulement (`--resolve`) ; il suit lui-même les redirections, cinq au plus, vérifiées de même. Jamais le lapin lui-même (boucle locale, adresses de lien local, adresses de ses interfaces) ; le réseau de la maison seulement si l'adresse de départ le dit : une adresse IP qui n'est pas publique, ou un nom de la maison, sans point ou finissant par `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` ou `.localdomain`. Un nom de l'Internet ne mène qu'à l'Internet, même résolu de nouveau plus tard (« rebinding DNS »). Un son demandé par une application tierce (sur son socket Unix) ne mène jamais à la maison, même avec une adresse de la maison. Une adresse refusée fait échouer le son (`SoundError`, comme un son introuvable).
+Propre à nabd-rs (nabz 1.19), un son lu à une adresse (`http://` ou `https://` : une radio, un chapitre, le son d'un service) ne mène que là où son adresse le dit. nabd-rs résout lui-même le nom, vérifie chacune de ses adresses (IPv4 et IPv6), puis lance `curl` sur ces adresses seulement (`--resolve`) ; il suit lui-même les redirections, cinq au plus, vérifiées de même. Jamais le lapin lui-même (boucle locale, adresses de lien local, adresses de ses interfaces) ; le réseau de la maison seulement si l'adresse de départ le dit : une adresse IP qui n'est pas publique, ou un nom de la maison, sans point ou finissant par `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` ou `.localdomain`. Un nom de l'Internet ne mène qu'à l'Internet, même résolu de nouveau plus tard (« rebinding DNS »). Un son demandé sur la socket Unix des services tiers ne mène jamais à la maison, même avec une adresse de la maison : nabd-rs juge d'après la socket par laquelle la connexion est arrivée, et tout programme sur cette socket, service tiers reconnu ou non, compte comme une application tierce (nabz 1.21). Une adresse refusée fait échouer le son (`SoundError`, comme un son introuvable).
 
 `choreography` peut être :
 - une liste de ressources vers les chorégraphies sur le même mécanisme que les sons, dans les répertoires `choreographies` des différentes applications.
@@ -516,6 +516,13 @@ atteint dans ce son, départ (`"start"`) compris, à la milliseconde : le son pr
 avance d'une demi-seconde au plus sur ce qu'on entend (le tampon d'aplay).
 
 - `{"type":"response","request_id":request_id,"status":"canceled","position":{"sound":0,"seconds":754.25}}`
+
+Propre à nabd-rs (nabz 1.21) : quand le son en échec est un son à une adresse que `curl` n'a pas pu
+ouvrir (avant toute réponse du serveur), la réponse `SoundError` porte aussi le code de sortie de
+`curl` : `"curl":56` (6 nom introuvable, 7 connexion refusée, 22 erreur HTTP, 28 délai dépassé, 35
+ou 60 connexion sécurisée refusée, 52 réponse vide, 56 connexion coupée). L'interface le dit en
+clair ; le journal de nabd-rs garde le code et son sens. curl abandonne la connexion à un flux au
+bout de 3 secondes (code 28).
 
 Le statut `"expired"` signifie que la commande est expirée.
 

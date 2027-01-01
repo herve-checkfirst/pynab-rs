@@ -331,10 +331,10 @@ impl Player {
                 Some(index + 2)
             }
             (Opcodes::Mtl, 16) => {
-                if let Some(midi) = self
-                    .hw
-                    .sound_location(MIDI_LIST[fastrand::usize(..MIDI_LIST.len())], None)
-                {
+                if let Some(midi) = self.hw.sound_location(
+                    MIDI_LIST[fastrand::usize(..MIDI_LIST.len())],
+                    &crate::resources::Provenance::Nabz,
+                ) {
                     self.hw.sound.start(&midi);
                 }
                 Some(index)

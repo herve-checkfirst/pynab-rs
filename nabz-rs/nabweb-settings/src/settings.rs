@@ -93,7 +93,16 @@ pub struct Settings {
     pub telegram_url: String,
     /// Scheme of the Mastodon instances (no variable: tests only).
     pub mastodon_scheme: String,
+    /// The STUN server asked for the address of the rabbit on the
+    /// Internet, [`STUN_SERVER`] (no variable: tests only).
+    pub stun_server: String,
 }
+
+/// The STUN server asked for the address of the rabbit on the Internet
+/// (System page, section State; nabweb-rs `stun.rs`): public, without an
+/// account. Asked at its first IPv4 address, it sees the IPv4 address of
+/// the home box (the one shown).
+pub const STUN_SERVER: &str = "stun.cloudflare.com:3478";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -131,6 +140,7 @@ impl Default for Settings {
             meteofrance_url: "https://webservice.meteofrance.com".to_owned(),
             telegram_url: "https://api.telegram.org".to_owned(),
             mastodon_scheme: "https".to_owned(),
+            stun_server: STUN_SERVER.to_owned(),
         }
     }
 }

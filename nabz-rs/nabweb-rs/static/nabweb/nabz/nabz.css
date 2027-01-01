@@ -357,6 +357,9 @@ dl.facts dt, dl.facts dd { padding: 10px 0; border-bottom: 1px solid var(--line)
 dl.facts dt { color: var(--ink-2); }
 dl.facts dd { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: .9em; overflow-wrap: anywhere; }
 dl.facts dd.text { font-family: var(--font-text); font-size: 1em; }
+/* Rows grouped in a <div> (one of them a card): the grid lays out their dt and dd. */
+dl.facts > div { display: contents; }
+dl.facts dd .note { font-family: var(--font-text); margin-top: 4px; }
 
 /* ---------- NFC tags ---------- */
 /* The drawing of a tag, the cover of a book: beside their list. */

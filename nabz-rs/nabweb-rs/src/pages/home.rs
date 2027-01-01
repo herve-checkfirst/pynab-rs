@@ -144,6 +144,9 @@ struct Index {
     /// The count of the rabbits (1.20) not answered yet: the box that asks,
     /// at the top (`pages::census`).
     census_to_ask: bool,
+    /// A town is chosen in the Weather row (`pages::weather`): else, in
+    /// place of "Tell the weather", a link to choose it.
+    town_chosen: bool,
 }
 
 #[derive(Template)]
@@ -295,6 +298,7 @@ async fn render_index(
         correction,
         offers_waiting,
         census_to_ask,
+        town_chosen,
     ) = {
         let db = app.db.client().await?;
         (
@@ -313,6 +317,10 @@ async fn render_index(
                 .unwrap_or_default(),
             crate::pages::offers::waiting(&db).await,
             crate::pages::census::to_ask(&db).await,
+            // Unreadable: the button, which says why if it cannot.
+            crate::pages::weather::town_chosen_in(&db)
+                .await
+                .unwrap_or(true),
         )
     };
     let heartbeats: Vec<HeartbeatChoice> = HEARTBEATS
@@ -368,6 +376,7 @@ async fn render_index(
         offers_waiting,
         rfid_reader,
         census_to_ask,
+        town_chosen,
         page,
     };
     html(&index, locale)

@@ -395,8 +395,11 @@ bot](telegram.md#the-remote-help-120) of the rabbit, in Telegram:
   avertissement :", a warning), then the message. What could name the house is masked: the IP
   and MAC addresses ("[IP]", "[MAC]"), the e-mails ("[e-mail]"), the names of the machines of
   the house ("[machine]"), the credentials written in a web address ("[identifiants]"), what
-  looks like a token ("[jeton]") and the values of the settings ("[valeur]", "[réseau]" for the
-  name of the Wi-Fi). One request at a time, one a minute at most.
+  looks like a token ("[jeton]") and the values of the settings ("[valeur]"). The names of the
+  Wi-Fi networks become "[réseau]": those the rabbit knows, wherever they are written, and the
+  others when written between quotes after "SSID", "network", "connection" or "réseau", as the
+  programs of the Wi-Fi do. One request at a time, one a minute at most, even if the Warren row
+  is switched off and on again in between.
 
 **Nothing else**: no system command, no file, no setting (`/journal` takes no setting: it
 always sends the same thing). Switch off, these commands answer "L'aide à distance n'est pas

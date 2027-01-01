@@ -4,13 +4,20 @@
 //! hours, the units of nabz, the lines of a warning or an error), one JSON
 //! object per line; here each becomes a short entry, what could name the
 //! house masked ([`masked`]): the person is trusted (the owner switched the
-//! remote help on), but the journal may still name the network of the
-//! house.
+//! remote help on), but the answer goes through a server of Telegram or
+//! of Nostr, and the journal may name the network of the house (its Wi-Fi
+//! among them: [`known_networks`]).
+
+use std::collections::HashMap;
+use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nabweb_settings::address::is_house_host;
 use serde_json::Value;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as DbusValue};
+
+use crate::speaker::bus::{Bus, inner};
 
 /// The entries of the answer at most: the most recent ones.
 pub const MAX_LINES: usize = 20;
@@ -40,9 +47,14 @@ struct Entry {
 /// per line) by their time, the most recent last, at most [`MAX_LINES`],
 /// a blank line between two (read on a phone); a line that is no entry
 /// (cut by the bound of root) is left out. Root asks journalctl for the
-/// most recent first (`--reverse`): sorted again here.
-pub fn text(entries: &str, zone: &TimeZone) -> String {
-    let mut entries: Vec<Entry> = entries.lines().filter_map(entry).collect();
+/// most recent first (`--reverse`): sorted again here. `networks`: the
+/// Wi-Fi networks known to the rabbit ([`known_networks`]), masked
+/// wherever they are written.
+pub fn text(entries: &str, zone: &TimeZone, networks: &[String]) -> String {
+    let mut entries: Vec<Entry> = entries
+        .lines()
+        .filter_map(|line| entry(line, networks))
+        .collect();
     entries.sort_by_key(|entry| entry.at);
     if entries.is_empty() {
         return NOTHING.to_owned();
@@ -66,7 +78,7 @@ pub fn text(entries: &str, zone: &TimeZone) -> String {
 /// An entry of journalctl: its time, its unit (`UNIT` for what systemd
 /// says of a unit, else the unit that wrote it), its level, its message on
 /// one line, masked and shortened.
-fn entry(line: &str) -> Option<Entry> {
+fn entry(line: &str, networks: &[String]) -> Option<Entry> {
     let fields: Value = serde_json::from_str(line).ok()?;
     let microseconds: i64 = fields.get("__REALTIME_TIMESTAMP")?.as_str()?.parse().ok()?;
     let at = Timestamp::from_microsecond(microseconds).ok()?;
@@ -87,18 +99,22 @@ fn entry(line: &str) -> Option<Entry> {
         Value::Null => TOO_LONG.to_owned(),
         _ => return None,
     };
-    let one_line: String = message
-        .trim()
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let one_line = one_line(&message);
     let (level, message) = level(&one_line);
     Some(Entry {
         at,
         unit: unit.strip_suffix(".service").unwrap_or(unit).to_owned(),
         level,
-        message: super::shortened(&masked(message), MAX_MESSAGE),
+        message: super::shortened(&masked(message, networks), MAX_MESSAGE),
     })
+}
+
+/// `text` on one line, as shown: trimmed, each control character a space.
+fn one_line(text: &str) -> String {
+    text.trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// The level tracing writes at the head of a line, in words, and the rest
@@ -111,21 +127,121 @@ fn level(message: &str) -> (Option<&'static str>, &str) {
         .unwrap_or((None, message))
 }
 
-/// `text`, what could name the house masked, in three passes:
-/// 1. the credentials of a URL (`//user:secret@`): « [identifiants] »;
-/// 2. the value of each `key=value` (a field of tracing, a parameter of a
+/// What a name of a network is replaced by.
+const NETWORK: &str = "[réseau]";
+
+/// `text`, what could name the house masked, in five passes:
+/// 1. the Wi-Fi networks known to the rabbit (`networks`), wherever they
+///    are written: « [réseau] »;
+/// 2. a quoted text after `SSID`, `network`, `connection` or `réseau`, as
+///    the daemons of the Wi-Fi write the name of a network (wpa_supplicant:
+///    `SSID 'Maison'`, NetworkManager: `connection 'Maison'`):
+///    « [réseau] », between its quotes;
+/// 3. the credentials of a URL (`//user:secret@`): « [identifiants] »;
+/// 4. the value of each `key=value` (a field of tracing, a parameter of a
 ///    URL): « [valeur] » (« [réseau] » for `ssid`), but for a number,
-///    `true`, `false` and the text of `error=`, left to the third pass;
-/// 3. the words that are an IP address (v4, v6, with a port or a zone,
+///    `true`, `false` and the text of `error=`, left to the fifth pass;
+/// 5. the words that are an IP address (v4, v6, with a port or a zone,
 ///    within a name of reverse DNS), a MAC address (also as BlueZ writes
 ///    it), an e-mail, a name of the house (`nas.local`) or a token:
 ///    « [IP] », « [MAC] », « [e-mail] », « [machine] », « [jeton] ».
 ///
-/// The second pass hides by default: a field added later shows no value
+/// The fourth pass hides by default: a field added later shows no value
 /// until it is known to be harmless, while the message, its target and
 /// its error stay readable.
-pub fn masked(text: &str) -> String {
-    words_masked(&values_hidden(&credentials_hidden(text)))
+pub fn masked(text: &str, networks: &[String]) -> String {
+    let named = quoted_networks_hidden(&networks_hidden(text, networks));
+    words_masked(&values_hidden(&credentials_hidden(&named)))
+}
+
+/// The characters of a name of a network at least, for the first pass: a
+/// shorter one (`a`, `5G`) would mask the words of every message, and so
+/// would a name without a letter or a digit (`-`). The quoted names and
+/// `ssid=` are masked all the same.
+const NETWORK_MIN: usize = 4;
+
+/// `text`, each of `networks` written in it replaced by « [réseau] », the
+/// longest first (`Maison 5G` before `Maison`), never within a word
+/// (`Maison` stays in `Maisonneuve`, `wifi` in `nabz-wifi`); but for the
+/// names too short or without a letter or a digit ([`NETWORK_MIN`]).
+fn networks_hidden(text: &str, networks: &[String]) -> String {
+    let mut names: Vec<&str> = networks
+        .iter()
+        .map(String::as_str)
+        .filter(|name| {
+            name.chars().count() >= NETWORK_MIN && name.chars().any(char::is_alphanumeric)
+        })
+        .collect();
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    let mut hidden = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut before = None;
+    while let Some(c) = rest.chars().next() {
+        let found = names
+            .iter()
+            .find(|name| rest.starts_with(**name) && apart(before, name, &rest[name.len()..]));
+        let taken = match found {
+            Some(name) => {
+                hidden.push_str(NETWORK);
+                name
+            }
+            None => {
+                hidden.push(c);
+                &rest[..c.len_utf8()]
+            }
+        };
+        before = taken.chars().last();
+        rest = &rest[taken.len()..];
+    }
+    hidden
+}
+
+/// `name`, found after `before` and before `after`, is not within a word:
+/// neither of its ends, when a letter or a digit, touches another one, or
+/// a `-` or a `_` that joins it to another word (`nabz-wifi`,
+/// `wpa_supplicant`).
+fn apart(before: Option<char>, name: &str, after: &str) -> bool {
+    let joined = |end: Option<char>, next: Option<char>| {
+        end.is_some_and(char::is_alphanumeric)
+            && next.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    };
+    !joined(name.chars().next(), before) && !joined(name.chars().last(), after.chars().next())
+}
+
+/// The words after which the daemons of the Wi-Fi write the name of a
+/// network between quotes, in lower case.
+const NETWORK_WORDS: [&str; 4] = ["ssid", "network", "connection", "réseau"];
+
+/// `text`, each quoted text after one of [`NETWORK_WORDS`] (then spaces,
+/// `:` or `=`) replaced by « [réseau] », its quotes kept.
+fn quoted_networks_hidden(text: &str) -> String {
+    let mut hidden = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(['\'', '"']) {
+        let (before, quoted) = rest.split_at(start);
+        hidden.push_str(before);
+        let quote = &quoted[..1];
+        hidden.push_str(quote);
+        rest = &quoted[1..];
+        if let (true, Some(end)) = (after_network_word(&hidden), quoted_end(quoted)) {
+            hidden.push_str(NETWORK);
+            hidden.push_str(quote);
+            rest = &quoted[end..];
+        }
+    }
+    hidden.push_str(rest);
+    hidden
+}
+
+/// Does `text` end with one of [`NETWORK_WORDS`], then one space, `:` or
+/// `=` at least (`network's` is no name)?
+fn after_network_word(text: &str) -> bool {
+    let words = text[..text.len() - 1].trim_end_matches([' ', ':', '=']);
+    let word = words
+        .rsplit(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    words.len() + 1 < text.len() && NETWORK_WORDS.contains(&word.to_lowercase().as_str())
 }
 
 /// `text`, the credentials of each URL (between `//` and the last `@` of
@@ -174,7 +290,7 @@ fn values_hidden(text: &str) -> String {
         let kept = value.is_empty() || ["true", "false"].contains(&value) || is_number(value);
         hidden.push_str(match (kept, key.eq_ignore_ascii_case("ssid")) {
             (true, _) => value,
-            (false, true) => "[réseau]",
+            (false, true) => NETWORK,
             (false, false) => "[valeur]",
         });
         rest = &after[end..];
@@ -187,20 +303,27 @@ fn values_hidden(text: &str) -> String {
 /// writes `?field` so) after its closing quote, else before a space or a
 /// mark that ends a field or a parameter.
 fn value_end(text: &str) -> usize {
-    let Some(quoted) = text.strip_prefix('"') else {
-        return text
-            .find(|c: char| c.is_whitespace() || "&,;)]}\"'".contains(c))
-            .unwrap_or(text.len());
-    };
+    if text.starts_with(['"', '\'']) {
+        return quoted_end(text).unwrap_or(text.len());
+    }
+    text.find(|c: char| c.is_whitespace() || "&,;)]}\"'".contains(c))
+        .unwrap_or(text.len())
+}
+
+/// Where the quoted text at the head of `text` ends, after its closing
+/// quote (the same as its opening one, `"` or `'`, not escaped by `\`):
+/// None if it never closes.
+fn quoted_end(text: &str) -> Option<usize> {
+    let quote = text.chars().next()?;
     let mut escaped = false;
-    for (index, c) in quoted.char_indices() {
+    for (index, c) in text.char_indices().skip(1) {
         match c {
             '\\' if !escaped => escaped = true,
-            '"' if !escaped => return 1 + index + 1,
+            _ if c == quote && !escaped => return Some(index + c.len_utf8()),
             _ => escaped = false,
         }
     }
-    text.len()
+    None
 }
 
 /// A number, with its unit if any (`3`, `-12`, `1.5ms`).
@@ -326,6 +449,148 @@ fn is_token(word: &str) -> bool {
     })
 }
 
+/// NetworkManager, where nabz-wifi keeps the Wi-Fi networks the rabbit
+/// joins. Its names and the reading below repeat a little of
+/// `nabz-wifi/src/nm.rs` (`all_settings`, `known_from_settings`): nabz-wifi
+/// is a program, not a library, and making it one would bring its portal
+/// (askama, hyper) into nabz for three calls. Keep both in step.
+const NM: &str = "org.freedesktop.NetworkManager";
+const NM_SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+const NM_SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+const NM_CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+
+/// The longest wait for the networks known, all the calls together: beyond,
+/// `/journal` answers with the quoted names masked only.
+const NETWORKS_WAIT: Duration = Duration::from_secs(5);
+
+/// The settings of a connection of NetworkManager, by group.
+type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+
+/// The Wi-Fi networks known to the rabbit, for [`masked`]: the names of
+/// the Wi-Fi connections of NetworkManager ([`network_names`]), read over
+/// the system bus, as any user may (no password among them), within
+/// [`NETWORKS_WAIT`]. Empty when NetworkManager does not answer (a rabbit
+/// on dhcpcd): the quoted names are masked all the same.
+pub async fn known_networks() -> Vec<String> {
+    let error = match tokio::time::timeout(NETWORKS_WAIT, read_networks()).await {
+        Ok(Ok(networks)) => return networks,
+        Ok(Err(error)) => format!("{error:#}"),
+        Err(_) => format!("no answer within {NETWORKS_WAIT:?}"),
+    };
+    // Never a name of a network here: neither asked nor in the errors.
+    tracing::warn!(
+        error,
+        "journal: the Wi-Fi networks known not read, only the quoted names masked"
+    );
+    Vec::new()
+}
+
+/// The names of every Wi-Fi connection of NetworkManager, as
+/// `nabz-wifi/src/nm.rs` reads them (`all_settings`).
+async fn read_networks() -> anyhow::Result<Vec<String>> {
+    let bus = Bus::connect().await?;
+    let paths: Vec<OwnedObjectPath> = bus
+        .call(NM, NM_SETTINGS_PATH, NM_SETTINGS, "ListConnections", &())
+        .await?;
+    let mut networks = Vec::new();
+    for path in paths {
+        // One not readable (kept for another user): the others still.
+        match bus
+            .call::<_, Settings>(NM, path.as_str(), NM_CONNECTION, "GetSettings", &())
+            .await
+        {
+            Ok(settings) => networks.extend(network_names(&settings)),
+            Err(error) => {
+                tracing::debug!(error = format!("{error:#}"), "journal: connection skipped")
+            }
+        }
+    }
+    Ok(networks)
+}
+
+/// The names of a Wi-Fi connection that joins a network, as nabz-wifi
+/// tells them (`known_from_settings`): its SSID and its name
+/// (`connection.id`, often the same), each as the journal may write it
+/// ([`written_forms`]). Empty for another connection: Ethernet, or the
+/// access point of nabz-wifi (its name is written on the rabbit).
+fn network_names(settings: &Settings) -> Vec<String> {
+    let joins = setting_text(settings, "connection", "type") == Some("802-11-wireless")
+        && setting_text(settings, "802-11-wireless", "mode")
+            .is_none_or(|mode| mode == "infrastructure");
+    if !joins {
+        return Vec::new();
+    }
+    let ssid = match setting(settings, "802-11-wireless", "ssid") {
+        Some(DbusValue::Array(bytes)) => bytes
+            .iter()
+            .map(|byte| match byte {
+                DbusValue::U8(byte) => Some(*byte),
+                _ => None,
+            })
+            .collect::<Option<Vec<u8>>>(),
+        _ => None,
+    };
+    let id = setting_text(settings, "connection", "id").map(str::as_bytes);
+    let mut names: Vec<String> = ssid
+        .as_deref()
+        .into_iter()
+        .chain(id)
+        .flat_map(written_forms)
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The ways the journal may write a name of a network (`bytes`, UTF-8 or
+/// not), each once:
+/// - as is, on one line ([`one_line`], what is not UTF-8 as U+FFFD);
+/// - as Rust debugs it (a field `?ssid` of tracing), without its quotes:
+///   `\"`, `\\`, `\t`…;
+/// - as wpa_supplicant does (`printf_encode`): `\"`, `\\`, `\t`…, and
+///   `\xNN` for each other byte beyond printable ASCII (`Caf\xc3\xa9`).
+fn written_forms(bytes: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let debugged = format!("{text:?}");
+    let debugged = debugged[1..debugged.len() - 1].to_owned();
+    let mut wpa = String::with_capacity(bytes.len());
+    for &byte in bytes {
+        match byte {
+            b'"' | b'\\' => {
+                wpa.push('\\');
+                wpa.push(char::from(byte));
+            }
+            b' '..=b'~' => wpa.push(char::from(byte)),
+            b'\n' => wpa.push_str("\\n"),
+            b'\r' => wpa.push_str("\\r"),
+            b'\t' => wpa.push_str("\\t"),
+            0x1b => wpa.push_str("\\e"),
+            _ => wpa.push_str(&format!("\\x{byte:02x}")),
+        }
+    }
+    let mut forms = vec![one_line(&text)];
+    for form in [debugged, wpa] {
+        if !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
+    forms
+}
+
+/// The value of `key` in the `group` of `settings`.
+fn setting<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a DbusValue<'a>> {
+    Some(inner(settings.get(group)?.get(key)?))
+}
+
+/// The text of `key` in the `group` of `settings`.
+fn setting_text<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a str> {
+    match setting(settings, group, key)? {
+        DbusValue::Str(text) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,10 +610,10 @@ mod tests {
     #[test]
     fn nothing_to_tell() {
         let zone = paris();
-        assert_eq!(text("", &zone), NOTHING);
+        assert_eq!(text("", &zone, &[]), NOTHING);
         // Lines that are no entry: nothing either.
         assert_eq!(
-            text("{\"MESSAGE\":\"sans date\"}\n{\"__REAL", &zone),
+            text("{\"MESSAGE\":\"sans date\"}\n{\"__REAL", &zone, &[]),
             NOTHING
         );
     }
@@ -368,10 +633,10 @@ mod tests {
             .to_string(),
         ]
         .join("\n");
-        let expected = text(&entries, &paris());
+        let expected = text(&entries, &paris(), &[]);
         // Root asks the most recent first.
         let reversed: Vec<&str> = entries.lines().rev().collect();
-        assert_eq!(text(&reversed.join("\n"), &paris()), expected);
+        assert_eq!(text(&reversed.join("\n"), &paris(), &[]), expected);
         assert_eq!(
             expected,
             "Erreurs et avertissements du lapin des dernières 24 heures, le plus récent en bas :\n\
@@ -386,7 +651,7 @@ mod tests {
              nabweb.service: Failed with result 'exit-code'."
         );
         // One entry: the same heading, no count to agree with.
-        let one = text(&line(0, "nabz.service", "ERROR x"), &paris());
+        let one = text(&line(0, "nabz.service", "ERROR x"), &paris(), &[]);
         assert!(one.starts_with(HEADING), "{one}");
     }
 
@@ -397,7 +662,11 @@ mod tests {
             .map(|minute| line(minute, "nabz.service", &format!("WARN {minute} {long}")))
             .collect();
         // The bound of root may cut the last line: left out.
-        let answer = text(&format!("{}\n{{\"__REALTIME", entries.join("\n")), &paris());
+        let answer = text(
+            &format!("{}\n{{\"__REALTIME", entries.join("\n")),
+            &paris(),
+            &[],
+        );
         let blocks: Vec<&str> = answer.split("\n\n").collect();
         assert_eq!(blocks.len(), 1 + MAX_LINES);
         assert_eq!(blocks[0], HEADING);
@@ -421,7 +690,7 @@ mod tests {
             "MESSAGE": [87, 65, 82, 78, 32, 255],
         })
         .to_string();
-        let answer = text(&bytes, &paris());
+        let answer = text(&bytes, &paris(), &[]);
         assert!(
             answer.ends_with("nabz-wifi, avertissement :\n\u{fffd}"),
             "{answer}"
@@ -431,7 +700,7 @@ mod tests {
             "MESSAGE": "ERROR x",
         })
         .to_string();
-        assert!(text(&no_unit, &paris()).ends_with("?, erreur :\nx"));
+        assert!(text(&no_unit, &paris(), &[]).ends_with("?, erreur :\nx"));
         // Beyond 4096 bytes, journalctl writes null: the entry is still told.
         let too_long = serde_json::json!({
             "__REALTIME_TIMESTAMP": "1798639500000000",
@@ -440,16 +709,16 @@ mod tests {
         })
         .to_string();
         assert!(
-            text(&too_long, &paris()).ends_with("15:05, nabz :\n(message trop long)"),
+            text(&too_long, &paris(), &[]).ends_with("15:05, nabz :\n(message trop long)"),
             "{}",
-            text(&too_long, &paris())
+            text(&too_long, &paris(), &[])
         );
         let no_message = serde_json::json!({
             "__REALTIME_TIMESTAMP": "1798639500000000",
             "MESSAGE": 12,
         })
         .to_string();
-        assert_eq!(text(&no_message, &paris()), NOTHING);
+        assert_eq!(text(&no_message, &paris(), &[]), NOTHING);
     }
 
     #[test]
@@ -518,7 +787,7 @@ mod tests {
                 "error=\"refused by [IP], ssid=[réseau]\"",
             ),
         ] {
-            assert_eq!(masked(said), shown, "{said}");
+            assert_eq!(masked(said, &[]), shown, "{said}");
         }
     }
 
@@ -534,8 +803,197 @@ mod tests {
             "lost=3 elapsed=1.5ms retry=true x == y",
             "",
         ] {
-            assert_eq!(masked(said), said);
+            assert_eq!(masked(said, &[]), said);
         }
+    }
+
+    /// The Wi-Fi of the house, written in free text (names made up): the
+    /// networks known to the rabbit wherever they are, the others when
+    /// quoted as the daemons of the Wi-Fi write them.
+    #[test]
+    fn wifi_networks_masked() {
+        let known = [
+            "Maison".to_owned(),
+            "Maison Dupont 5G".to_owned(),
+            "Chez Léa".to_owned(),
+        ];
+        for (said, shown) in [
+            (
+                "wlan0: Trying to associate with SSID 'Maison Dupont 5G'",
+                "wlan0: Trying to associate with SSID '[réseau]'",
+            ),
+            (
+                "connected to Maison, at last",
+                "connected to [réseau], at last",
+            ),
+            ("réseau « Chez Léa » perdu", "réseau « [réseau] » perdu"),
+            (
+                "attempt id=\"Chez Léa\" error=activation of Chez Léa failed",
+                "attempt id=[valeur] error=activation of [réseau] failed",
+            ),
+            // Never within a word.
+            (
+                "Maisonneuve, maison, Maisons",
+                "Maisonneuve, maison, Maisons",
+            ),
+        ] {
+            assert_eq!(masked(said, &known), shown, "{said}");
+        }
+        for (said, shown) in [
+            (
+                "wlan0: Trying to associate with SSID 'Café du coin'",
+                "wlan0: Trying to associate with SSID '[réseau]'",
+            ),
+            (
+                "policy: auto-activating connection \"Salon\" (a1b2)",
+                "policy: auto-activating connection \"[réseau]\" (a1b2)",
+            ),
+            ("network: 'Salon d\\'été' lost", "network: '[réseau]' lost"),
+            (
+                "CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"Salon\" auth_failures=1 reason=WRONG_KEY",
+                "CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=[réseau] auth_failures=1 reason=[valeur]",
+            ),
+            ("join ssid='Salon 5G' failed", "join ssid=[réseau] failed"),
+            ("attempt id='Salon 5G' failed", "attempt id=[valeur] failed"),
+            // Not the name of a network.
+            ("the network's name 'x'", "the network's name 'x'"),
+            ("connection lost 'now'", "connection lost 'now'"),
+            ("unclosed SSID 'Salon", "unclosed SSID 'Salon"),
+        ] {
+            assert_eq!(masked(said, &[]), shown, "{said}");
+        }
+        // The entries of /journal, with the networks known.
+        let answer = text(
+            &line(0, "nabz-wifi.service", "WARN known network Maison failed"),
+            &paris(),
+            &known,
+        );
+        assert!(
+            answer.ends_with("nabz-wifi, avertissement :\nknown network [réseau] failed"),
+            "{answer}"
+        );
+    }
+
+    /// The names too short or without a letter or a digit are not looked
+    /// for alone: the words of the messages stay; the quoted names are
+    /// masked all the same.
+    #[test]
+    fn short_names_left_to_the_quotes() {
+        let odd = ["-".to_owned(), ".".to_owned()];
+        assert_eq!(masked("2027-01-01 1.5ms", &odd), "2027-01-01 1.5ms");
+        let common = ["a".to_owned(), "wifi".to_owned()];
+        for said in [
+            "nabz-wifi: a network lost",
+            "wifi_scan done, a b c",
+            "restart nabz-wifi.service",
+        ] {
+            assert_eq!(masked(said, &common), said, "{said}");
+        }
+        for (said, shown) in [
+            ("the wifi is down", "the [réseau] is down"),
+            ("join SSID 'a' failed", "join SSID '[réseau]' failed"),
+            ("ssid=a lost", "ssid=[réseau] lost"),
+        ] {
+            assert_eq!(masked(said, &common), shown, "{said}");
+        }
+    }
+
+    /// A name with quotes or beyond ASCII, as tracing debugs it (`?ssid`)
+    /// or as wpa_supplicant escapes it, in free text: masked all the same.
+    #[test]
+    fn ssid_debug_escaped_masked() {
+        let known = written_forms("Maison \"Léa\" \\ 5G".as_bytes());
+        for (said, shown) in [
+            (
+                r#"error=activation of "Maison \"Léa\" \\ 5G" failed"#,
+                r#"error=activation of "[réseau]" failed"#,
+            ),
+            (
+                r#"wlan0: CTRL-EVENT-CONNECTED to Maison \"L\xc3\xa9a\" \\ 5G now"#,
+                "wlan0: CTRL-EVENT-CONNECTED to [réseau] now",
+            ),
+            ("connected to Maison \"Léa\" \\ 5G", "connected to [réseau]"),
+        ] {
+            assert_eq!(masked(said, &known), shown, "{said}");
+        }
+    }
+
+    /// The lines of NetworkManager as they are, without the networks known
+    /// (NetworkManager did not answer): the quoted names masked.
+    #[test]
+    fn network_manager_lines_masked_without_the_bus() {
+        for (said, shown) in [
+            (
+                "<warn>  [1767225600.1234] device (wlan0): Activation: failed for connection 'Maison'",
+                "<warn>  [1767225600.1234] device (wlan0): Activation: failed for connection '[réseau]'",
+            ),
+            (
+                "<info>  [1767225600.1234] device (wlan0): supplicant: network 'Maison' lost",
+                "<info>  [1767225600.1234] device (wlan0): supplicant: network '[réseau]' lost",
+            ),
+        ] {
+            assert_eq!(masked(said, &[]), shown, "{said}");
+        }
+    }
+
+    /// The names of the connections of NetworkManager: a Wi-Fi client's
+    /// SSID and name, nothing of Ethernet nor of the access point.
+    #[test]
+    fn network_names_of_the_connections() -> anyhow::Result<()> {
+        let settings = |kind: &str, mode: Option<&str>, id: &str, ssid: &[u8]| {
+            let mut all = Settings::new();
+            let mut connection = HashMap::new();
+            connection.insert(
+                "type".to_owned(),
+                OwnedValue::try_from(DbusValue::from(kind))?,
+            );
+            connection.insert("id".to_owned(), OwnedValue::try_from(DbusValue::from(id))?);
+            all.insert("connection".to_owned(), connection);
+            let mut wifi = HashMap::new();
+            wifi.insert(
+                "ssid".to_owned(),
+                OwnedValue::try_from(DbusValue::from(ssid.to_vec()))?,
+            );
+            if let Some(mode) = mode {
+                wifi.insert(
+                    "mode".to_owned(),
+                    OwnedValue::try_from(DbusValue::from(mode))?,
+                );
+            }
+            all.insert("802-11-wireless".to_owned(), wifi);
+            anyhow::Ok(all)
+        };
+        assert_eq!(
+            network_names(&settings(
+                "802-11-wireless",
+                None,
+                "Maison",
+                b"Maison Dupont\t5G"
+            )?),
+            // The tab as the journal shows it, and as it is written.
+            ["Maison", "Maison Dupont 5G", "Maison Dupont\\t5G"]
+        );
+        assert_eq!(
+            network_names(&settings(
+                "802-11-wireless",
+                Some("infrastructure"),
+                "Chez L\u{e9}a",
+                b"Chez L\xc3\xa9a \xff"
+            )?),
+            // What is not ASCII also as wpa_supplicant writes it.
+            [
+                "Chez L\\xc3\\xa9a",
+                "Chez L\\xc3\\xa9a \\xff",
+                "Chez Léa",
+                "Chez Léa \u{fffd}"
+            ]
+        );
+        for (kind, mode) in [("802-11-wireless", Some("ap")), ("802-3-ethernet", None)] {
+            assert!(
+                network_names(&settings(kind, mode, "nabz-wifi-ap", b"Nabaztag-664")?).is_empty()
+            );
+        }
+        Ok(())
     }
 
     /// Each service writes its level at the head of a line, with neither

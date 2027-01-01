@@ -121,8 +121,11 @@ code, .data { font-family: var(--font-data); font-size: .88em; overflow-wrap: an
 .hero h1 { font-size: var(--t-xxl); font-weight: 800; line-height: 1.02; letter-spacing: -.025em; margin-bottom: 18px; }
 .hero .lede { font-size: var(--t-l); line-height: 1.45; }
 .hero .what { color: var(--ink-2); }
-.latest { margin-top: 18px; padding-left: 10px; border-left: 3px solid var(--ok); color: var(--ink-2); font-size: var(--t-s); }
-.latest b { color: var(--ink); font-size: 1em; }
+.latest, .census { margin-top: 18px; padding-left: 10px; border-left: 3px solid var(--ok); color: var(--ink-2); font-size: var(--t-s); }
+.latest b, .census b { color: var(--ink); font-size: 1em; }
+/* Le nombre de lapins, sous la ligne de version quand le workflow du site l'a écrit. */
+.latest + .census { margin-top: 4px; }
+.census small { font-size: var(--t-xs); }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 22px; }
 
 .btn { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-s)/1.2 var(--font-text); padding: 10px 15px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); text-decoration: none; cursor: pointer; }

@@ -10,6 +10,10 @@
 //! air quality): the LEDs show the information soon after the network comes.
 //! Each new failure doubles the wait (1, 2, 4… minutes, never more than the
 //! interval); a success starts again from a minute.
+//!
+//! Nothing is downloaded for the LEDs when they show nothing of it (the
+//! card's animation "nothing"), nor at all without a town (1.21): a voice
+//! command, a tag or the card still ask, and are answered.
 
 pub mod airquality;
 pub mod weather;
@@ -44,9 +48,12 @@ pub trait Info {
         db: &Client,
     ) -> Result<(Option<Timestamp>, Option<String>, Self::Settings)>;
     /// Data from the Internet: None when there is nothing to fetch (no
-    /// place set), an error when the download failed.
+    /// town chosen), an error when the download failed.
     async fn fetch(&mut self, db: &Client, settings: &Self::Settings)
     -> Result<Option<Self::Data>>;
+    /// The LEDs show this information: else a refresh of the LEDs alone
+    /// (`INFO`) downloads nothing.
+    fn on_leds(&self, settings: &Self::Settings) -> bool;
     /// LED animations: (info id, animation or None to clear).
     fn animations(
         &self,
@@ -143,6 +150,12 @@ enum Download {
     Failed,
 }
 
+/// A performance of `kind` downloads (pure): when asked (a voice command,
+/// a tag, the card), or to refresh LEDs that show the information.
+fn downloads(kind: &str, on_leds: bool) -> bool {
+    kind != INFO || on_leds
+}
+
 /// Shows (and says, unless `kind` is `INFO`) the information.
 async fn perform<I: Info>(
     service: &mut I,
@@ -151,7 +164,12 @@ async fn perform<I: Info>(
     kind: &str,
     settings: &I::Settings,
 ) -> Result<Download> {
-    let (data, download) = match service.fetch(db, settings).await {
+    let fetched = if downloads(kind, service.on_leds(settings)) {
+        service.fetch(db, settings).await
+    } else {
+        Ok(None)
+    };
+    let (data, download) = match fetched {
         Ok(data) => (data, Download::Done),
         Err(error) => {
             tracing::warn!(service = I::NAME, error = format!("{error:#}"), "download");
@@ -267,6 +285,39 @@ mod tests {
             schedule(Some(later.clone()), Reason::Performed, hour, now),
             later
         );
+    }
+
+    /// A new rabbit (a base made by the migrations): no town, so neither
+    /// Météo-France nor api.waqi.info is asked (a download would end in data or
+    /// in an error, not in nothing).
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn nothing_asked_before_a_town_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_rien_avant_une_ville").await?;
+        let mut weather = weather::Weather::new()?;
+        let (_, _, settings) = weather.settings(&db).await?;
+        assert!(weather.fetch(&db, &settings).await?.is_none());
+        let mut air = airquality::AirQuality::new()?;
+        let (_, _, settings) = air.settings(&db).await?;
+        assert!(air.fetch(&db, &settings).await?.is_none());
+        // Asked all the same (the card, a tag): the rabbit says why not.
+        let said = air
+            .message("today", None, &settings)
+            .map(|message| message["body"][0]["audio"].clone());
+        assert_eq!(said, Some(json!(["nabweatherd/no-location-error.mp3"])));
+        Ok(())
+    }
+
+    /// LEDs that show nothing of it: no download to refresh them; asked,
+    /// the information is downloaded all the same.
+    #[test]
+    fn downloads_only_when_needed() {
+        assert!(downloads(INFO, true));
+        assert!(!downloads(INFO, false));
+        for asked in ["today", "tomorrow"] {
+            assert!(downloads(asked, false), "{asked}");
+            assert!(downloads(asked, true), "{asked}");
+        }
     }
 
     #[test]

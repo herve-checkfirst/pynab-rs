@@ -470,7 +470,9 @@ nabz does when it starts (weather, air quality, podcasts) and the Sudoku at each
   is hidden: names in `.local` do not resolve.
 - **Access**: its socket only accepts nginx; nginx only passes on requests that carry a session of
   the interface. nabd's port (127.0.0.1:10543) and its Unix socket for the third-party services
-  stay open to every process of the rabbit, as before.
+  stay open to every process of the rabbit, as before. Every program on that socket counts as a
+  third-party application, recognised or not (1.21): neither the house, nor the music of a phone,
+  nor any `file:` sounds but those of the recognised service.
 - **Sounds of a service**: nabd, as root, reads the sounds a service puts in its folder `sons/`;
   it reads **nothing else** for it. The service is known by the socket (its unit, and the owner
   of its state folder, which a reused process number cannot fool). The file is opened beneath

@@ -60,7 +60,7 @@
           <strong>{{ radio.name }}</strong>
           <span class="note"><span data-country="{{ radio.country }}">{{ radio.country|upper }}</span>{% if !radio.genres.is_empty() %} – {{ radio.genres }}{% endif %}</span>
         </span>
-        <button type="button" class="btn small" data-post="/nabradio/directory/listen" data-body="id={{ radio.id }}" data-done="{{ page.lang.t("Here we go: the radio starts in a few seconds. If the rabbit stays silent, try another one.") }}">{{ page.lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
+        <button type="button" class="btn small" data-post="/nabradio/directory/listen" data-body="id={{ radio.id }}" data-doing="{{ page.lang.t("The rabbit is starting the radio…") }}" data-done="{{ page.lang.t("Here we go: the radio is playing. If the rabbit stays silent, try another one.") }}">{{ page.lang.t("Listen") }}<span class="visually-hidden"> {{ radio.name }}</span></button>
         {% if radio.listed %}
         <span class="tag ok">{{ page.lang.t("In your radios") }}</span>
         {% else if full.is_none() %}

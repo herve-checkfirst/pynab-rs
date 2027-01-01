@@ -105,7 +105,7 @@ msgid "Location"
 msgstr "Localisation"
 
 #: templates/nabweatherd/settings.html:14
-msgid "City, Zip code, Country"
+msgid "Town, postcode, country"
 msgstr "Ville, code postal, pays"
 
 #: templates/nabweatherd/settings.html:21

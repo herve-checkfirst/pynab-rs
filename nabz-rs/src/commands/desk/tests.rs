@@ -545,12 +545,12 @@ async fn number_or_name_as_argument() {
     );
     assert_eq!(
         test.send(LEA, false, "/radio 1").await.as_deref(),
-        Some("En direct ! 📻")
+        Some("C'est parti : la radio démarre dans quelques secondes. 📻")
     );
     // A part of the name, if it names one radio only.
     assert_eq!(
         test.send(LEA, false, "/radio FIP").await.as_deref(),
-        Some("En direct ! 📻")
+        Some("C'est parti : la radio démarre dans quelques secondes. 📻")
     );
     test.rabbit.podcasts = vec![(3, "Pompon".to_owned()), (4, "Pompon du soir".to_owned())];
     let two = test

@@ -119,7 +119,13 @@ Si le lapin reste muet après **Écouter**, l'adresse n'est sans doute pas celle
 
 - **Depuis la page** : **Écouter**, à côté de la radio. Le lapin la joue après son jingle ; elle
   peut mettre quelques secondes à démarrer. Rien ne se passe si le lapin dort : la page dit de le
-  réveiller d'abord. **Arrêter**, dans la même ligne, arrête la radio.
+  réveiller d'abord. **Arrêter**, dans la même ligne, arrête la radio. Dès le clic, la page
+  dit « Le lapin lance la radio… », puis attend quelques secondes (le jingle, puis la connexion
+  au serveur de la radio, trois secondes au plus) : si le serveur refuse la connexion, la coupe
+  ou ne répond pas, elle le dit en clair, par exemple « Le serveur de cette radio a coupé la
+  connexion. Réessayez plus tard, ou cherchez cette radio avec Trouver une radio. » ; sinon,
+  « C'est parti : la radio joue. » Le journal du lapin garde le détail technique (le code de
+  sortie de `curl`).
 - **Par Telegram** : `/radio`, puis le bouton de la radio, ou directement `/radio fip` (voir
   [Telegram](telegram.md#la-radio)). Si le lapin dort, le bot le dit et ne lance rien.
 - **À la voix** : gardez le doigt sur le bouton de la tête, dites « radio », puis lâchez : le lapin

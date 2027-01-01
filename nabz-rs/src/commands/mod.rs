@@ -306,6 +306,12 @@ impl Command {
         )
     }
 
+    /// Is it of the remote help (`/mettreajour`, `/relancer`, `/journal`),
+    /// refused while its switch is off?
+    pub fn is_remote_help(self) -> bool {
+        matches!(self, Command::Upgrade | Command::Restart | Command::Journal)
+    }
+
     /// Does it need the rabbit awake? What it plays (or listens to) would
     /// wait in nabd's queue until it expires, unplayed: refused asleep
     /// ([`world::ASLEEP`]). `/meteo` with a city or a day is written;

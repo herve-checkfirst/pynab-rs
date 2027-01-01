@@ -259,7 +259,9 @@ an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any mo
 
 `/radio` (or the Radio button) answers "Quelle radio ?" (Which radio?) with one button per radio
 of the list, by its name (see [Radios](radios.md)). The rabbit plays it as a tag does, and the bot
-answers "En direct ! 📻" (Live!). With no radio, the bot says to add one in the Radio row of the
+answers "C'est parti : la radio démarre dans quelques secondes. 📻" (Here we go: the radio starts
+in a few seconds; it does not wait for the rabbit: if the radio does not play, the **Listen**
+button of the Radios page says why). With no radio, the bot says to add one in the Radio row of the
 Services page; a radio removed since the buttons were shown gives "Cette radio n'existe plus."
 (This radio no longer exists.) If the rabbit sleeps, the bot answers "Le lapin dort : réveille-le
 d'abord (/reveiller)." (The rabbit is asleep: wake it up first), as for `/morceau` and the Listen
@@ -306,10 +308,10 @@ help](garenne.md#the-remote-help)):
 - `/relancer`: offers its services, one per button (nabz, nabd-rs, nabweb, nabz-bt), then asks
   for confirmation ("Vraiment relancer nabd-rs (lumières, oreilles, sons) ?", really restart…?,
   button **Oui, relancer**, yes, restart); `/relancer 2` or `/relancer nabd-rs` picks at once;
-- `/journal`: answers "Je lis le journal du lapin…" (I am reading the journal of the rabbit),
-  then sends its last errors in a second message, addresses and tokens masked. Without
-  confirmation (it changes nothing); one request at a time, one a minute at most, Telegram and
-  Nostr together.
+- `/journal`: answers "Je lis le journal du lapin…" (I am reading the journal of the rabbit), then
+  sends its last errors in a second message, addresses, Wi-Fi networks and tokens masked. Without
+  confirmation (it changes nothing); one request at a time, one a minute at most, Telegram and Nostr
+  together.
 
 **Off by default.** On the rabbit, someone on the spot turns on the **Warren** row (Services page),
 then, in its settings, **Allow the remote help**. It is the same switch as for Nostr: it stands for
@@ -317,7 +319,9 @@ both. Turning on the Warren row is enough, without marrying the rabbit nor addin
 switch is off, or the Warren row off, the three commands answer "L'aide à distance n'est pas activée
 sur ce lapin…" (the remote help is not on for this rabbit), and say what to do. A "oui" typed
 instead of the button answers "Appuie sur le bouton « Oui » sous ma question (ou « Non »)." (press
-the button Oui under my question, or Non), and the question still waits for its button.
+the button Oui under my question, or Non), and the question still waits for its button. The command
+menu of the bot (the **Menu** button of Telegram) shows these three commands only while the remote
+help is on: the rabbit updates it as soon as the switch, or the Warren row, changes.
 
 As `/redemarrer`, they are allowed to **every paired account**. The question is valid for 2 minutes:
 after that, the bot answers "Demande expirée, recommence la commande." (Request expired, run the

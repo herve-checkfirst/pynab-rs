@@ -116,7 +116,13 @@ If the rabbit stays silent after **Listen**, the address is probably not that of
 
 - **From the page**: **Listen**, next to the radio. The rabbit plays it after its jingle; it may
   take a few seconds to start. Nothing happens while the rabbit sleeps: the page says to wake it
-  up first. **Stop**, in the same row, stops the radio.
+  up first. **Stop**, in the same row, stops the radio. At the click, the page says "The
+  rabbit is starting the radio…", then waits a few seconds (the jingle, then the connection to
+  the server of the radio, three seconds at most): if the server refuses the connection, cuts it
+  or does not answer, it says so in plain words, for example "The server of this radio cut the
+  connection. Try again later, or look for this radio with Find a radio."; otherwise, "Here we
+  go: the radio is playing." The journal of the rabbit keeps the technical detail (the exit code
+  of `curl`).
 - **By Telegram**: `/radio`, then the radio's button, or straight away `/radio fip` (see
   [Telegram](telegram.md#the-radio)). If the rabbit sleeps, the bot says so and starts nothing.
 - **By voice**: hold the button on the head, say "radio", then let go: the rabbit plays the

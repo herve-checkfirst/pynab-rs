@@ -7,6 +7,53 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.21.0
+
+**Le nombre de lapins sur le site** : la page d'accueil du site de nabz dit « Au moins N lapins
+utilisent nabz chaque jour », sous la ligne de la dernière version. C'est la moyenne des 7 derniers
+jours complets des lapins dont le propriétaire a accepté qu'ils soient comptés (1.20), calculée
+chaque jour par le dépôt public à partir des relais (la médiane des relais, pour qu'un relais
+menteur ne change rien) ; la phrase n'apparaît qu'à partir de 10 lapins. Le visiteur du site ne
+contacte aucun relais. Voir [Ce que le lapin envoie](envois.md).
+
+**Rien avant une ville** : un lapin neuf ne demande plus rien à Météo-France (la météo) ni à
+api.waqi.info (la qualité de l'air) tant que sa ville n'est pas choisie ; il prenait jusqu'ici Paris
+14. Les lignes Météo et Qualité de l'air de la page Services le disent : « Choisissez votre ville
+pour que le lapin donne la météo. » Sans ville, **Dire la météo** de la page Lapin devient un lien
+**Choisir la ville**, et les boutons de prévision des lignes Météo et Qualité de l'air disent de la
+choisir d'abord. Un lapin déjà installé garde sa ville, Paris 14 comprise. Une animation réglée sur
+« Aucune information visuelle » ne fait plus télécharger la météo toutes les 5 minutes, ni la
+qualité de l'air toutes les heures : le lapin les donne encore quand on les lui demande. Voir [Ce
+que le lapin envoie](envois.md).
+
+**Adresse internet** : la page Système, section État, montre aussi l'adresse du lapin sur Internet,
+celle de la box, à côté de son adresse sur le réseau de la maison (la ligne « Adresse IP » s'appelle
+désormais ainsi). Elle est demandée à un service STUN de Cloudflare seulement quand on ouvre la
+page, puis gardée 10 minutes (30 secondes si elle n'a pas été trouvée) ; rien ne part en tâche de
+fond, et la page s'affiche sans l'attendre. Ce service voit l'adresse de la box, et elle peut
+changer. Voir [Ce que le lapin envoie](envois.md).
+
+**Sons des applications tierces** : nabd-rs reconnaît qui demande un son d'après la socket par
+laquelle la demande arrive. Tout programme sur la socket des services tiers compte comme une
+application tierce, reconnu ou non : jamais le réseau de la maison, ni la musique d'un téléphone. Avant, un programme non reconnu sur cette socket comptait comme le propriétaire.
+
+**/journal masque aussi le Wi-Fi** : les noms des réseaux Wi-Fi que le lapin connaît deviennent
+« [réseau] » partout où ils sont écrits dans les erreurs envoyées par `/journal`, et un nom écrit
+entre guillemets après « SSID », « network », « connection » ou « réseau » aussi. La limite d'un
+`/journal` par minute tient même quand la ligne Garenne est éteinte puis rallumée. Voir [L'aide à
+distance](garenne.md#laide-à-distance).
+
+**Une radio en panne, en clair** : après **Écouter**, la page Radios attend maintenant quelques
+secondes pour dire si la radio marche. Quand le serveur d'une radio refuse la connexion, la coupe
+ou ne répond pas, elle le dit en clair (« Le serveur de cette radio a coupé la connexion.
+Réessayez plus tard, ou cherchez cette radio avec Trouver une radio. ») ; le journal du lapin
+garde le détail technique. `/radio`, dans Telegram, ne dit plus « En direct ! » sans le savoir :
+« C'est parti : la radio démarre dans quelques secondes. » Voir [Les radios](radios.md#écouter-une-radio).
+
+**Le menu Telegram suit l'aide à distance** : le menu des commandes du bot ne montre
+`/mettreajour`, `/relancer` et `/journal` que si l'aide à distance est allumée, et se met à jour
+dès qu'elle change. Voir [Telegram](telegram.md).
+
 ## 1.20.0
 
 **Compter les lapins** : pour savoir combien de lapins utilisent nabz, l'interface demande une

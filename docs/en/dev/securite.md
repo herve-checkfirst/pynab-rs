@@ -83,7 +83,10 @@ address or its local name; the sounds of files (`file:`, the episodes of the pod
 downloaded) do not go through the network. A sound asked by a third-party application (on its
 Unix socket) never leads to the house, even with an address of the house (`Reach::Internet`):
 otherwise the application, whose local network systemd closes, would have the rabbit send its
-requests to the house.
+requests to the house. Since 1.21, the socket says so (`resources::Provenance`): every program on
+the socket of the third-party services counts as a third-party application, whether it is
+recognised as a third-party service or not; only nabd's TCP port, which the unit of an
+application closes, counts as nabz.
 
 ## Without root, as far as possible
 

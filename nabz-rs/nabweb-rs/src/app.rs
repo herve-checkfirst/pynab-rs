@@ -98,6 +98,9 @@ pub struct App {
     pub choreographies: tokio::sync::Mutex<()>,
     /// One change of the remembered tags at a time.
     pub remembered_tags: tokio::sync::Mutex<()>,
+    /// The address of the rabbit on the Internet, kept 10 minutes (System
+    /// page, section State).
+    pub internet_address: crate::stun::Cache,
 }
 
 impl App {
@@ -122,6 +125,7 @@ impl App {
             system_start: upgrade::StartMark::default(),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
+            internet_address: crate::stun::Cache::default(),
             settings,
             auth,
         }
@@ -260,6 +264,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/system-info/hand-over", post(system::hand_over))
         // New in nabz 1.20: the count of the rabbits, its answer.
         .route("/system-info/census", get(census::card).post(census::save))
+        // New in nabz 1.21: the address on the Internet (STUN), a card.
+        .route(
+            "/system-info/internet-address",
+            get(system::internet_address),
+        )
         .route("/micro", get(|| async { moved_permanently("/micro/") }))
         .route("/micro/", get(micro::page))
         .route("/micro/take", post(micro::take))
@@ -728,10 +737,19 @@ pub async fn refused_asleep(app: &App) -> Option<Response> {
 
 /// Has the rabbit play `packet` now (a radio, a sound, the temperature of
 /// the room): no answer within `wait`, it is playing, and the page gets
-/// `played` (`status` added); a refusal of nabd, or nabd not reached, in
-/// everyday words (502). The rabbit asleep is checked before, if need be
+/// `played` (`status` added); stopped before the end (`canceled`: another
+/// radio, a press on its head, the sleep), it did play, the same. A refusal
+/// of nabd in the words of `explained` if it has some for its answer (why
+/// a radio failed: `pages::radios`), else in everyday words; nabd not
+/// reached, too (502). The rabbit asleep is checked before, if need be
 /// ([`refused_asleep`]).
-pub async fn play_now(app: &App, packet: Value, wait: Duration, played: Value) -> Response {
+pub async fn play_now(
+    app: &App,
+    packet: Value,
+    wait: Duration,
+    played: Value,
+    explained: Option<fn(Lang, &Value) -> Option<String>>,
+) -> Response {
     let answer = match app.nabd.request(packet, wait, false).await {
         Ok(answer) => answer,
         Err(crate::nabd::NabdError::Timeout(_)) => json!({"status": "ok"}),
@@ -740,11 +758,15 @@ pub async fn play_now(app: &App, packet: Value, wait: Duration, played: Value) -
             return json_error(StatusCode::BAD_GATEWAY, page_lang(app).await.t(message));
         }
     };
-    if answer["status"] != "ok" {
-        tracing::warn!(%answer, "refused by nabd");
-        return json_error(StatusCode::BAD_GATEWAY, page_lang(app).await.t(REFUSED));
+    if answer["status"] == "ok" || answer["status"] == "canceled" {
+        return json_ok(played);
     }
-    json_ok(played)
+    tracing::warn!(%answer, "refused by nabd");
+    let lang = page_lang(app).await;
+    let message = explained
+        .and_then(|explained| explained(lang, &answer))
+        .unwrap_or_else(|| lang.t(REFUSED).to_owned());
+    json_error(StatusCode::BAD_GATEWAY, &message)
 }
 
 /// Why an action could not be asked to nabd, in everyday words (see

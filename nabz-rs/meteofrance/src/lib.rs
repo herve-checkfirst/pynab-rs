@@ -136,6 +136,13 @@ pub async fn search_places(
     }
 }
 
+/// (latitude, longitude) of a place as Météo-France gives it (the
+/// `location` of the Weather row): None unless both are numbers, which is
+/// "no town chosen" for nabz and for the cards.
+pub fn coordinates(place: &Value) -> Option<(f64, f64)> {
+    Some((place["lat"].as_f64()?, place["lon"].as_f64()?))
+}
+
 /// A field of a place as text (absent or null: empty).
 pub fn place_field(place: &Map<String, Value>, field: &str) -> String {
     match place.get(field) {
