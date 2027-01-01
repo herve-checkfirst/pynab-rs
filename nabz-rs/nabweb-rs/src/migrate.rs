@@ -257,6 +257,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "scheduled_as_ready",
         sql: include_str!("../migrations/0031_scheduled_as_ready.sql"),
     },
+    // The rain within the hour announced: aloud, and written to the
+    // Telegram accounts that ask for it (new in 1.24).
+    Migration {
+        version: 32,
+        name: "rain_within_the_hour",
+        sql: include_str!("../migrations/0032_rain_within_the_hour.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -1230,7 +1237,9 @@ pub(crate) mod tests {
     async fn django_database(name: &str, skip: usize) -> Result<Client> {
         let mut db = scratch_database(name).await?;
         migrate(&mut db).await?;
-        // Only Django's schema: without the tables of the migrations of nabz.
+        // Only Django's schema: without the tables of the migrations of nabz,
+        // nor the columns they add to Django's tables (the constraint of
+        // `rain_ahead` goes with its column).
         db.batch_execute(
             "DROP TABLE nabz_migrations; DROP TABLE nabmqttd_config; DROP TABLE nabbookd_bookmark; \
              DROP TABLE nabpodcastd_config; DROP TABLE nabpodcastd_feed; \
@@ -1249,7 +1258,9 @@ pub(crate) mod tests {
              DROP TABLE nabwarrend_offer; DROP TABLE nabwarrend_record; \
              DROP TABLE nabwarrend_kin; DROP TABLE nabwarrend_crush; \
              DROP TABLE nabclockd_chime; DROP TABLE nabmessagesd_removed; \
-             DROP TABLE nabbirthdayd_rabbit_day; DROP TABLE nabz_census",
+             DROP TABLE nabbirthdayd_rabbit_day; DROP TABLE nabz_census; \
+             ALTER TABLE nabweatherd_config DROP COLUMN rain_aloud, DROP COLUMN rain_ahead; \
+             ALTER TABLE nabtelegramd_account DROP COLUMN rain_alerts",
         )
         .await?;
         for (app, migration) in expected_django()?.iter().skip(skip) {
@@ -2369,6 +2380,56 @@ pub(crate) mod tests {
         assert_eq!(
             unknown_versions(release_1_22, &applied_now),
             (31..=last_version()).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// 0032: the rain within the hour. A 1.23 (migrations 1 to 31) keeps
+    /// its Weather row and its Telegram accounts: the rain not said aloud,
+    /// 15 minutes ahead, no account alerted; only 15, 30 or 45 minutes
+    /// ahead. Gone back to 1.23, the database keeps working (32 only told),
+    /// the rows read as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn pluie_de_la_1_24_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_pluie", 31).await?;
+        crate::db::singleton(&db, "nabweatherd_config").await?;
+        db.execute(
+            "INSERT INTO nabtelegramd_account (chat_id, name, paired_at) VALUES (42, 'Léa', now())",
+            &[],
+        )
+        .await?;
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(32)));
+        let weather = db
+            .query_one("SELECT rain_aloud, rain_ahead FROM nabweatherd_config", &[])
+            .await?;
+        assert!(!weather.try_get::<_, bool>(0)?);
+        assert_eq!(weather.try_get::<_, i32>(1)?, 15);
+        let account = db
+            .query_one("SELECT rain_alerts FROM nabtelegramd_account", &[])
+            .await?;
+        assert!(!account.try_get::<_, bool>(0)?);
+        let ahead = "UPDATE nabweatherd_config SET rain_ahead = $1";
+        db.execute(ahead, &[&45]).await?;
+        assert!(db.execute(ahead, &[&20]).await.is_err());
+        // What a 1.23 reads of the rows.
+        db.query(
+            "SELECT location, unit, weather_animation_type, weather_frequency \
+             FROM nabweatherd_config",
+            &[],
+        )
+        .await?;
+        db.query(
+            "SELECT id::bigint, chat_id, name, paired_at FROM nabtelegramd_account",
+            &[],
+        )
+        .await?;
+        let release_1_23 = &MIGRATIONS[..31];
+        let applied_now: BTreeSet<i32> = (1..=last_version()).collect();
+        assert!(pending(release_1_23, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(release_1_23, &applied_now),
+            (32..=last_version()).collect::<Vec<_>>()
         );
         Ok(())
     }

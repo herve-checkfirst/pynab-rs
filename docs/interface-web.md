@@ -380,6 +380,30 @@ Les services tiers lisent la mesure dans le paquet `gestalt` de nabd (voir
 `nabd_climate`), donc dans la sauvegarde ; un lapin simulé mesure toujours 30,0 °C et 35 % sur
 sa carte.
 
+### La pluie dans l'heure
+
+Page **Services**, ligne **Météo** (depuis la 1.24) : sous **Dans l'heure**, une phrase résume la
+pluie prévue par Météo-France à la ville choisie, demandée à l'ouverture de la ligne (« Sec
+jusqu'à 18:10, puis pluie faible jusqu'à 19:00. » ; si Météo-France ne répond pas dans les
+5 secondes, la ligne le dit). Dessous :
+
+- **Annoncer la pluie à voix haute** (éteint par défaut) : le lapin dit « Il va pleuvoir dans
+  15 minutes. » (de 5 à 45 minutes), ou « Il commence à pleuvoir. », une fois par averse, quand il
+  est réveillé. Il prépare d'abord ces dix phrases (par le serveur de messages, ou lui-même la
+  nuit) : tant qu'elles ne sont pas prêtes, la ligne le dit, et il ne dit rien ;
+- **Prévenir de la pluie** : 15 (par défaut), 30 ou 45 minutes avant, à voix haute et sur
+  Telegram, où chacun demande l'alerte avec [/pluie](telegram.md#la-pluie-dans-lheure-124).
+
+Seul le début d'une averse est annoncé : une pluie commencée depuis plus de 5 minutes (le lapin
+démarre, se réveille…) n'est pas annoncée. Une nouvelle averse est annoncée après 30 minutes de
+prévision sèche de suite, ou de pluie plus lointaine que l'avance choisie. Sans ville, ces réglages
+sont grisés et la ligne dit « Choisissez d'abord une ville. » ; hors de France métropolitaine
+(Météo-France n'y donne pas la pluie dans l'heure), ils sont grisés aussi : « Pas disponible hors
+de France métropolitaine ». La lueur bleue « pluie dans l'heure » reste celle de l'animation
+choisie ; elle pulse deux fois plus vite quand la pluie est à 15 minutes ou moins (comptées comme
+le lapin les dit, de 5 en 5), ou qu'elle a commencé. Les réglages sont dans la base (table
+`nabweatherd_config`), donc dans la sauvegarde.
+
 ### Les gestes
 
 Page **Lapin**, rubrique **Gestes** (depuis la 1.12) : penchez ou tapotez le lapin pour lui

@@ -103,6 +103,7 @@ saisie), ou appuyer sur les boutons que le bot affiche sous l'aide.
 | `/humeur` | Humeur | Joue une humeur au hasard (avec la chorégraphie choisie pour les humeurs, s'il y en a une). |
 | `/recaler` | | Remet les oreilles droites : chaque oreille fait un tour complet, puis revient à sa place de repos, comme le geste [Recaler les oreilles](interface-web.md#les-gestes) (1.20). |
 | `/meteo` | Météo | Dit la météo d'aujourd'hui, puis celle de demain ; suivie d'une ville ou d'un jour, l'écrit pour ce jour (1.7). |
+| `/pluie` | Pluie | Écrit la pluie dans l'heure qui vient, avec un bouton pour être prévenu quand il va pleuvoir (1.24, voir plus bas). |
 | `/danse` | Danse | Propose les chorégraphies enregistrées, une par bouton ; le lapin joue celle choisie. |
 | `/podcast` | Podcast | Propose les podcasts qui ont un épisode, un par bouton ; le lapin joue le dernier épisode de celui choisi. |
 | `/radio` | Radio | Propose les radios de la liste (ligne Radio), une par bouton ; le lapin joue celle choisie. |
@@ -236,6 +237,30 @@ Les réponses quand la prévision ne peut pas être donnée :
 Les lieux trouvés (ou introuvables) sont gardés un jour ; au plus 10 demandes par heure partent
 chez Météo-France, pour tout le lapin. Une demande sans ville quand aucune n'est choisie dans
 la ligne Météo, ou pour un nom déjà connu introuvable, n'en compte aucune.
+
+### La pluie dans l'heure (1.24)
+
+`/pluie` (ou le bouton Pluie) écrit la pluie prévue par Météo-France dans l'heure qui vient, à la
+ville de la ligne Météo : un titre, « Pluie dans l'heure à Brest », puis dessous « Sec jusqu'à
+18:10, puis pluie faible jusqu'à 19:00. », ou « Pas de pluie prévue. » Dessous, un bouton : **Me
+prévenir quand il va pleuvoir**. Une fois appuyé, le bot écrit à ce compte, et à lui seul, quand
+la pluie approche (« 🌧️ Pluie faible dans 15 minutes à Brest, jusqu'à 19:00. », ou « 🌧️ Il
+commence à pleuvoir à Brest (pluie forte), jusqu'à 19:00. »), avec l'avance choisie dans la ligne
+Météo (15, 30 ou 45 minutes). Le bouton devient alors **Ne plus me prévenir**. Chaque compte
+choisit pour lui ; le choix est gardé dans la base (donc dans la sauvegarde).
+
+Une seule alerte par averse, à son début : une pluie commencée depuis plus de 5 minutes n'est pas
+annoncée, et une nouvelle averse l'est après 30 minutes de prévision sèche de suite (ou de pluie
+plus lointaine que l'avance choisie). Rien pendant le sommeil du lapin. L'alerte écrite part même
+si le lapin ne l'annonce pas à voix haute (un réglage à part, dans la ligne Météo). La pluie lue
+est gardée 10 minutes : plusieurs `/pluie` de suite ne redemandent pas Météo-France.
+
+Quand il n'y a pas de pluie à donner, le bot répond sans bouton. Sans ville : « La météo n'est pas
+réglée : choisis une ville dans la ligne Météo de la page Services du lapin. » Hors de France
+métropolitaine, où Météo-France ne donne pas la pluie dans l'heure : « La pluie dans l'heure n'est
+donnée qu'en France métropolitaine : pas pour la ville du lapin. » Quand Météo-France est en
+panne : « Météo-France ne répond pas : réessaie dans un moment. » `/pluie` répond aussi pendant le
+sommeil (c'est écrit). La commande n'existe que sur Telegram, pas par Nostr.
 
 ### Les podcasts
 

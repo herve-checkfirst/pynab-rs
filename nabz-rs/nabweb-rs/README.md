@@ -264,7 +264,11 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   jour où nabz a salué la famille de la Garenne pour la Journée du lapin, pour ne la saluer qu'une
   fois ce jour-là, même après un redémarrage), `0031_scheduled_as_ready.sql` (colonne `as_ready`
   de `nabmessagesd_scheduled` : un message écrit dans la carte pour ce lapin, dit dès que sa voix,
-  calculée par le lapin sans serveur, est prête), tables nommées `<app>_<modèle>` comme celles de Django ;
+  calculée par le lapin sans serveur, est prête), `0032_rain_within_the_hour.sql` (colonnes
+  `rain_aloud` et `rain_ahead` de `nabweatherd_config` : la pluie dans l'heure annoncée à voix
+  haute, 15, 30 ou 45 minutes avant ; colonne `rain_alerts` de `nabtelegramd_account` : l'alerte
+  écrite demandée par ce compte avec /pluie ; les premières colonnes que nabz ajoute à des
+  tables de pynab, que la 1.23 et la branche python ignorent), tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant

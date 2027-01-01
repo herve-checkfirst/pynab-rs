@@ -101,6 +101,7 @@ press the buttons the bot shows below the help.
 | `/humeur` | Humeur (Mood) | Plays a random mood (with the choreography chosen for moods, if there is one). |
 | `/recaler` | | Puts the ears back upright: each ear makes a full turn, then goes back to its place at rest, as the gesture [Recalibrate the ears](interface-web.md#the-gestures) (1.20). |
 | `/meteo` | Météo (Weather) | Says today's weather, then tomorrow's; followed by a city or a day, writes it for that day (1.7). |
+| `/pluie` | Pluie (Rain) | Writes the rain within the coming hour, with a button to be warned when it is going to rain (1.24, see below). |
 | `/danse` | Danse (Dance) | Offers the saved choreographies, one per button; the rabbit plays the chosen one. |
 | `/podcast` | Podcast | Offers the podcasts that have an episode, one per button; the rabbit plays the latest episode of the chosen one. |
 | `/radio` | Radio | Offers the radios of the list (Radio row), one per button; the rabbit plays the chosen one. |
@@ -244,6 +245,35 @@ The answers when the forecast cannot be given (in French, then in English):
 The places found (or not found) are kept a day; at most 10 requests an hour go to Météo-France,
 for the whole rabbit. A request without a city when none is chosen in the Weather row, or for a
 name already known not to be found, counts none.
+
+### The rain within the hour (1.24)
+
+`/pluie` (or the Pluie button) writes the rain Météo-France expects within the coming hour, at the
+town of the Weather row: a title, « Pluie dans l'heure à Brest » (Rain within the hour at Brest),
+then below it « Sec jusqu'à 18:10, puis pluie faible jusqu'à 19:00. » (Dry until 18:10, then light
+rain until 19:00), or « Pas de pluie prévue. » (No rain expected). Below, a button: **Me prévenir
+quand il va pleuvoir** (Warn me when it is going to rain). Once pressed, the bot writes to this
+account, and to it alone, when the rain comes near (« 🌧️ Pluie faible dans 15 minutes à Brest,
+jusqu'à 19:00. », or « 🌧️ Il commence à pleuvoir à Brest (pluie forte), jusqu'à 19:00. »: it is
+starting to rain, heavy rain, until 19:00), with the time ahead chosen in the Weather row (15, 30
+or 45 minutes). The button then becomes **Ne plus me prévenir** (Stop warning me). Each account
+chooses for itself; the choice is kept in the database (hence in the backup).
+
+One alert per shower, at its start: rain that started more than 5 minutes ago is not announced,
+and a new shower is after 30 minutes of dry forecast in a row (or of rain further away than the
+time chosen). Nothing while the rabbit sleeps. The written alert goes even if the rabbit does not
+announce the rain aloud (a setting of its own, in the Weather row). The rain read is kept 10
+minutes: several `/pluie` in a row do not ask Météo-France again.
+
+When there is no rain to give, the bot answers without a button. Without a town: « La météo n'est
+pas réglée : choisis une ville dans la ligne Météo de la page Services du lapin. » (The weather is
+not set: choose a town in the Weather row of the rabbit's Services page.) Out of metropolitan
+France, where Météo-France gives no rain within the hour: « La pluie dans l'heure n'est donnée
+qu'en France métropolitaine : pas pour la ville du lapin. » (The rain within the hour is given in
+metropolitan France only: not for the rabbit's town.) When Météo-France is down: « Météo-France ne
+répond pas : réessaie dans un moment. » (Météo-France does not answer: try again in a moment.)
+`/pluie` answers while the rabbit sleeps too (it is written). The command exists on Telegram only,
+not over Nostr.
 
 ### Podcasts
 

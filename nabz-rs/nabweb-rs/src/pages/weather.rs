@@ -8,28 +8,45 @@
 //! and turned it back into JSON by replacing quotes, which broke on some
 //! names; `value` is now the JSON of the place. The search itself is shared
 //! with nabz (the crate `meteofrance`).
+//!
+//! The rain within the hour (1.24): the card sums it up, asked of
+//! Météo-France as it opens (not as it is saved: [`RainRead`]), and sets
+//! how it is announced.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use askama::Template;
 use axum::Extension;
 use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use meteofrance::rain::Language;
 use meteofrance::{coordinates, place_field, place_name};
+use nabvoices::Tone;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
 use crate::app::{App, AppError, html, json_error, json_ok, page_lang, refused_asleep};
 use crate::auth::Session;
 use crate::db;
-use crate::i18n::{Lang, to_language};
+use crate::i18n::{Lang, interpolate, to_language};
+use crate::pages::messages::{VoiceMaker, voice_maker};
 
 const ANIMATIONS: [&str; 4] = ["weather_only", "rain_only", "weather_and_rain", "nothing"];
 const FORECAST_DAYS: [&str; 2] = ["today", "tomorrow"];
 const AIR_INDEXES: [&str; 2] = ["aqi", "pm25"];
 const AIR_VISUALS: [&str; 3] = ["always", "alert", "nothing"];
+/// How long before the rain it is announced (minutes), as the CHECK of
+/// `nabweatherd_config.rain_ahead`.
+const RAIN_AHEAD: [i32; 3] = [15, 30, 45];
+/// The card waits this long at most for the rain within the hour: it opens
+/// without it when Météo-France is slow.
+const RAIN_WAIT: Duration = Duration::from_secs(5);
+/// The card shows the rain within the hour read less than this long ago
+/// (`App::rain`): opened again, or saved, it does not ask again.
+const RAIN_KEPT_FOR: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
 
 /// A text column that may be NULL, as the card shows it: NULL is empty
 /// (Django showed "None").
@@ -101,6 +118,86 @@ struct WeatherConfig {
     unit: i32,
     weather_animation_type: String,
     weather_frequency: i32,
+    rain_aloud: bool,
+    rain_ahead: i32,
+}
+
+/// How the card reads the rain within the hour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RainRead {
+    /// The card opens: asked of Météo-France, unless read less than
+    /// [`RAIN_KEPT_FOR`] ago.
+    Asked,
+    /// The card is saved: only what was read less than [`RAIN_KEPT_FOR`]
+    /// ago, the saving never slowed down by Météo-France.
+    Kept,
+}
+
+/// The rain within the hour as the card shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RainShown {
+    /// No town chosen: its settings greyed, the town to choose first.
+    NoTown,
+    /// A town out of metropolitan France: its settings greyed.
+    NotHere,
+    /// The hour to come, summed up ([`meteofrance::rain::Hour::summary`]).
+    Summary(String),
+    /// Météo-France does not answer: the settings kept open (the town is
+    /// not known to be elsewhere).
+    Silent,
+    /// Not read (the card saved, nothing kept): the settings kept open.
+    Unread,
+}
+
+impl RainShown {
+    /// The rain within the hour may be announced: not greyed (no town, or
+    /// out of metropolitan France).
+    fn open(&self) -> bool {
+        !matches!(self, RainShown::NoTown | RainShown::NotHere)
+    }
+}
+
+/// The rain within the hour at the town of the card (`place`), read as
+/// `read` says (asked for [`RAIN_WAIT`] at most), in the time zone of the
+/// rabbit and in `language`.
+async fn rain_shown(
+    app: &App,
+    place: Option<(f64, f64)>,
+    language: Language,
+    read: RainRead,
+) -> RainShown {
+    let Some(place) = place else {
+        return RainShown::NoTown;
+    };
+    let now = jiff::Timestamp::now();
+    let answer = match read {
+        RainRead::Asked => {
+            let api = &app.settings.meteofrance_url;
+            let asked = app.rain.hour(&app.http, api, place, RAIN_KEPT_FOR, now);
+            Some(
+                tokio::time::timeout(RAIN_WAIT, asked)
+                    .await
+                    .unwrap_or(Err(meteofrance::Error::Unreachable)),
+            )
+        }
+        RainRead::Kept => app.rain.peek(place, RAIN_KEPT_FOR, now).await,
+    };
+    match answer {
+        Some(Ok(hour)) => {
+            let zone = crate::dates::rabbit_zone(&app.settings.timezone_file);
+            RainShown::Summary(hour.summary(now, &zone, language))
+        }
+        Some(Err(meteofrance::Error::NotHere)) => RainShown::NotHere,
+        Some(Err(_)) => RainShown::Silent,
+        None => RainShown::Unread,
+    }
+}
+
+/// An option of « Warn of rain »: so many minutes before.
+struct AheadOption {
+    minutes: i32,
+    label: String,
+    selected: bool,
 }
 
 #[derive(Template)]
@@ -120,15 +217,52 @@ struct WeatherSettings {
     config: WeatherConfig,
     celsius_available: bool,
     farenheit_available: bool,
+    /// The rain within the hour: its summary, else why not.
+    rain: RainShown,
+    /// The rain said aloud, its phrases not ready yet: who prepares them.
+    sentence_maker: Option<VoiceMaker>,
 }
 
-async fn render_weather(app: &App, session: &Session) -> Result<Response, AppError> {
+impl WeatherSettings {
+    /// What describes the switch « Announce the rain aloud »: the state of
+    /// the rain, how it is told, the state of its phrases (the ids shown).
+    fn rain_described_by(&self) -> String {
+        let state = (self.rain != RainShown::Unread).then_some("weatherRainState");
+        let voice = self.sentence_maker.is_some().then_some("weatherRainVoice");
+        [state, Some("weatherRainHow"), voice]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The options of « Warn of rain » ([`RAIN_AHEAD`]).
+    fn rain_ahead_options(&self) -> Vec<AheadOption> {
+        RAIN_AHEAD
+            .iter()
+            .map(|&minutes| AheadOption {
+                minutes,
+                label: interpolate(
+                    self.lang.t("%(minutes)s minutes before"),
+                    &[("minutes", &minutes.to_string())],
+                ),
+                selected: self.config.rain_ahead == minutes,
+            })
+            .collect()
+    }
+}
+
+async fn render_weather(
+    app: &App,
+    session: &Session,
+    read: RainRead,
+) -> Result<Response, AppError> {
     let db = app.db.client().await?;
     ensure_weather(&db).await?;
     let row = db
         .query_one(
             "SELECT location_user_friendly, unit, weather_animation_type, weather_frequency, \
-             location FROM nabweatherd_config WHERE id = 1",
+             location, rain_aloud, rain_ahead FROM nabweatherd_config WHERE id = 1",
             &[],
         )
         .await?;
@@ -139,6 +273,20 @@ async fn render_weather(app: &App, session: &Session) -> Result<Response, AppErr
     }
     let card = app.card(session).await?;
     let chosen = town_chosen(location.as_ref());
+    let rain_aloud: bool = row.try_get(5)?;
+    let language = Language::french(card.lang == Lang::French);
+    let place = location.as_ref().and_then(coordinates);
+    let rain = rain_shown(app, place, language, read).await;
+    let phrases_ready = nabvoices::all_ready(
+        &app.voices_dir(),
+        &meteofrance::rain::phrases(language),
+        Tone::Normal,
+    );
+    let sentence_maker = if rain.open() && rain_aloud && !phrases_ready {
+        Some(voice_maker(app, &db).await?)
+    } else {
+        None
+    };
     let settings = WeatherSettings {
         lang: card.lang,
         csrf_token: card.csrf_token,
@@ -152,10 +300,14 @@ async fn render_weather(app: &App, session: &Session) -> Result<Response, AppErr
                 .try_get::<_, Option<String>>(2)?
                 .unwrap_or_else(|| "nothing".to_owned()),
             weather_frequency: row.try_get(3)?,
+            rain_aloud,
+            rain_ahead: row.try_get(6)?,
         },
         celsius_available: true,
         // No recorded sound above 50 degrees, in French.
         farenheit_available: to_language(&card.locale) != "fr-fr",
+        rain,
+        sentence_maker,
     };
     html(&settings, &card.locale)
 }
@@ -171,7 +323,7 @@ pub async fn weather_settings(
             Ok(places) => axum::Json(places).into_response(),
             Err(message) => json_error(StatusCode::BAD_GATEWAY, &message),
         }),
-        None => render_weather(&app, &session).await,
+        None => render_weather(&app, &session, RainRead::Asked).await,
     }
 }
 
@@ -214,15 +366,36 @@ pub async fn weather_save(
     let unit = number("unit");
     let frequency = number("weather_frequency");
     let animation = form.get("weather_animation_type");
+    let rain_ahead = number("rain_ahead");
+    let rain_aloud = match form.get("rain_aloud").map(String::as_str) {
+        None => None,
+        Some("true") => Some(true),
+        Some("false") => Some(false),
+        Some(_) => {
+            return Ok(json_error(
+                StatusCode::BAD_REQUEST,
+                "rain_aloud: true or false",
+            ));
+        }
+    };
     let refused = |message: &str| Ok(json_error(StatusCode::BAD_REQUEST, message));
     if matches!(unit, Some(Err(_))) || matches!(frequency, Some(Err(_))) {
         return refused("unit, weather_frequency: numbers");
+    }
+    if rain_ahead
+        .as_ref()
+        .is_some_and(|ahead| !ahead.as_ref().is_ok_and(|ahead| RAIN_AHEAD.contains(ahead)))
+    {
+        return refused("rain_ahead: 15, 30 or 45");
     }
     if animation.is_some_and(|animation| !ANIMATIONS.contains(&animation.as_str())) {
         return refused("weather_animation_type: unknown");
     }
     let db = app.db.client().await?;
     ensure_weather(&db).await?;
+    if rain_aloud == Some(true) && !rain_may_be_aloud(&app, &db, location.as_ref()).await? {
+        return refused("rain_aloud: no rain within the hour at this town");
+    }
     if let Some((place, name)) = &location {
         db.execute(
             "UPDATE nabweatherd_config SET location = $1, location_user_friendly = $2 WHERE id = 1",
@@ -251,8 +424,50 @@ pub async fn weather_save(
         )
         .await?;
     }
+    if let Some(aloud) = rain_aloud {
+        db.execute(
+            "UPDATE nabweatherd_config SET rain_aloud = $1 WHERE id = 1",
+            &[&aloud],
+        )
+        .await?;
+    }
+    if let Some(Ok(ahead)) = rain_ahead {
+        db.execute(
+            "UPDATE nabweatherd_config SET rain_ahead = $1 WHERE id = 1",
+            &[&ahead],
+        )
+        .await?;
+    }
     app.privileged.reload("nabweatherd").await;
-    render_weather(&app, &session).await
+    render_weather(&app, &session, RainRead::Kept).await
+}
+
+/// The rain may be said aloud at the town of the card (the one `chosen`
+/// now, else the one saved): a town is chosen, and Météo-France did not say
+/// it has no rain within the hour there (the card greys the switch then; a
+/// request sent all the same is refused).
+async fn rain_may_be_aloud(
+    app: &App,
+    db: &Client,
+    chosen: Option<&(Value, String)>,
+) -> Result<bool, AppError> {
+    let place = match chosen {
+        Some((place, _)) => coordinates(place),
+        None => db
+            .query_one("SELECT location FROM nabweatherd_config WHERE id = 1", &[])
+            .await?
+            .try_get::<_, Option<Value>>(0)?
+            .as_ref()
+            .and_then(coordinates),
+    };
+    let Some(place) = place else {
+        return Ok(false);
+    };
+    let kept = app
+        .rain
+        .peek(place, RAIN_KEPT_FOR, jiff::Timestamp::now())
+        .await;
+    Ok(kept != Some(Err(meteofrance::Error::NotHere)))
 }
 
 /// PUT `type=today|tomorrow`: the forecast now.
@@ -489,6 +704,168 @@ mod tests {
         });
         let address = serve(axum::Router::new().route("/places", places)).await?;
         Ok(format!("http://{address}"))
+    }
+
+    /// Brest: dry; Geneva: out of metropolitan France; Nantes: Météo-France
+    /// down ([`fake_rain`]).
+    const BREST: (f64, f64) = (48.39, -4.49);
+    const GENEVA: (f64, f64) = (46.2, 6.14);
+    const NANTES: (f64, f64) = (47.22, -1.55);
+
+    /// A fake Météo-France: its rain within the hour by the latitude asked
+    /// (the places above).
+    async fn fake_rain() -> anyhow::Result<String> {
+        let rain = get(|Query(query): Query<HashMap<String, String>>| async move {
+            let now = jiff::Timestamp::now().as_second();
+            let forecast: Vec<Value> = (0..9)
+                .map(|slot| json!({"dt": now + slot * 300, "rain": 1, "desc": "Temps sec"}))
+                .collect();
+            let dry = json!({"position": {"rain_product_available": 1}, "forecast": forecast});
+            match query.get("lat").map(String::as_str) {
+                Some("46.2") => (StatusCode::BAD_REQUEST, axum::Json(json!({}))),
+                Some("47.22") => (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))),
+                _ => (StatusCode::OK, axum::Json(dry)),
+            }
+        });
+        let address = serve(axum::Router::new().route("/rain", rain)).await?;
+        Ok(format!("http://{address}"))
+    }
+
+    /// The rain within the hour in the language of the rabbit; greyed
+    /// without a town or out of metropolitan France; said when
+    /// Météo-France does not answer (the settings left open); only what was
+    /// read once the card is saved.
+    #[tokio::test]
+    async fn rain_within_the_hour_shown() -> anyhow::Result<()> {
+        let fake = fake_rain().await?;
+        let test = TestApp::new(|settings| settings.meteofrance_url = fake)?;
+        let shown = |place, language, read| rain_shown(&test.app, place, language, read);
+        // Saved before anything was read: nothing shown, nothing asked.
+        assert_eq!(
+            shown(Some(BREST), Language::French, RainRead::Kept).await,
+            RainShown::Unread
+        );
+        for read in [RainRead::Asked, RainRead::Kept] {
+            assert_eq!(
+                shown(Some(BREST), Language::French, read).await,
+                RainShown::Summary("Pas de pluie prévue.".to_owned()),
+                "{read:?}"
+            );
+        }
+        assert_eq!(
+            shown(Some(BREST), Language::English, RainRead::Kept).await,
+            RainShown::Summary("No rain expected.".to_owned())
+        );
+        assert_eq!(
+            shown(None, Language::French, RainRead::Asked).await,
+            RainShown::NoTown
+        );
+        assert_eq!(
+            shown(Some(GENEVA), Language::French, RainRead::Asked).await,
+            RainShown::NotHere
+        );
+        assert_eq!(
+            shown(Some(GENEVA), Language::French, RainRead::Kept).await,
+            RainShown::NotHere
+        );
+        assert_eq!(
+            shown(Some(NANTES), Language::French, RainRead::Asked).await,
+            RainShown::Silent
+        );
+        assert_eq!(
+            shown(Some(NANTES), Language::French, RainRead::Kept).await,
+            RainShown::Unread
+        );
+        assert!(RainShown::Silent.open() && RainShown::Unread.open());
+        assert!(!RainShown::NoTown.open() && !RainShown::NotHere.open());
+        Ok(())
+    }
+
+    /// The rain announced aloud and how long before, saved; only 15, 30
+    /// or 45 minutes, true or false; refused and greyed without a town or
+    /// out of France, each said for what it is.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn rain_settings_saved() -> anyhow::Result<()> {
+        let fake = fake_rain().await?;
+        let test = TestApp::with_database(|settings| settings.meteofrance_url = fake).await?;
+        let db = test.app.db.client().await?;
+        let save = |fields: &'static [(&'static str, &'static str)]| {
+            test.post_form("/nabweatherd/settings", fields)
+        };
+        let at = |(lat, lon): (f64, f64)| {
+            format!(
+                "UPDATE nabweatherd_config SET location = \
+                 '{{\"name\": \"Ville\", \"lat\": {lat}, \"lon\": {lon}}}'"
+            )
+        };
+        // No town: greyed, the town asked for; refused.
+        let card = body_text(test.get("/nabweatherd/settings").await?).await?;
+        assert!(
+            card.contains("<fieldset class=\"bare\" disabled>"),
+            "{card}"
+        );
+        assert!(card.contains("Choisissez d&#39;abord une ville."), "{card}");
+        assert!(!card.contains("hors de France"), "{card}");
+        let refused = save(&[("rain_aloud", "true")]).await?;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        // Geneva: out of France, said so; refused.
+        db.execute(&at(GENEVA), &[]).await?;
+        let card = body_text(test.get("/nabweatherd/settings").await?).await?;
+        assert!(
+            card.contains("<fieldset class=\"bare\" disabled>"),
+            "{card}"
+        );
+        assert!(
+            card.contains("Pas disponible hors de France métropolitaine"),
+            "{card}"
+        );
+        let refused = save(&[("rain_aloud", "true")]).await?;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        // Brest: the hour to come, saved.
+        db.execute(&at(BREST), &[]).await?;
+        let card = body_text(test.get("/nabweatherd/settings").await?).await?;
+        assert!(
+            card.contains("<dt>Dans l&#39;heure</dt><dd class=\"text\">Pas de pluie prévue.</dd>"),
+            "{card}"
+        );
+        assert!(card.contains("<fieldset class=\"bare\">"), "{card}");
+        let card = body_text(save(&[("rain_aloud", "true"), ("rain_ahead", "30")]).await?).await?;
+        assert!(
+            card.contains("name=\"rain_aloud\" data-bool checked"),
+            "{card}"
+        );
+        assert!(
+            card.contains("<option value=\"30\" selected>30 minutes avant"),
+            "{card}"
+        );
+        // Saved: the hour read a moment ago, not asked again.
+        assert!(card.contains("Pas de pluie prévue."), "{card}");
+        let row = db
+            .query_one("SELECT rain_aloud, rain_ahead FROM nabweatherd_config", &[])
+            .await?;
+        assert!(row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, i32>(1)?, 30);
+        for ahead in ["20", "", "trente"] {
+            let refused = test
+                .post_form("/nabweatherd/settings", &[("rain_ahead", ahead)])
+                .await?;
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{ahead:?}");
+        }
+        for aloud in ["yes", "", "1"] {
+            let refused = test
+                .post_form("/nabweatherd/settings", &[("rain_aloud", aloud)])
+                .await?;
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{aloud:?}");
+        }
+        let off = save(&[("rain_aloud", "false")]).await?;
+        assert_eq!(off.status(), StatusCode::OK);
+        let row = db
+            .query_one("SELECT rain_aloud, rain_ahead FROM nabweatherd_config", &[])
+            .await?;
+        assert!(!row.try_get::<_, bool>(0)?);
+        assert_eq!(row.try_get::<_, i32>(1)?, 30);
+        Ok(())
     }
 
     /// A redirection of Météo-France is not followed: the token, in the

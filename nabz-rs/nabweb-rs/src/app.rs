@@ -101,6 +101,9 @@ pub struct App {
     /// The address of the rabbit on the Internet, kept 10 minutes (System
     /// page, section State).
     pub internet_address: nabhttp::stun::Cache,
+    /// The rain within the hour of the Weather card, kept a minute
+    /// (`pages::weather`).
+    pub rain: meteofrance::rain::Kept,
 }
 
 impl App {
@@ -126,6 +129,7 @@ impl App {
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
             internet_address: nabhttp::stun::Cache::default(),
+            rain: meteofrance::rain::Kept::default(),
             settings,
             auth,
         }
@@ -1159,6 +1163,8 @@ pub mod tests {
                 restore_log: directory.path().join("nabz-restore.log"),
                 install_stage: directory.path().join(".install_stage"),
                 nabd: "127.0.0.1:9".into(),
+                // Never the real Météo-France: a closed port answers at once.
+                meteofrance_url: "http://127.0.0.1:9".into(),
                 sudo: vec!["/nonexistent/sudo".into()],
                 ..Settings::default()
             };

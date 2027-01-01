@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use jiff::civil::date;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1004,5 +1002,30 @@ async fn rabbit_settings_postgres() -> anyhow::Result<()> {
     assert_eq!(set.lang, Lang::English);
     assert!(set.fahrenheit);
     assert_eq!(set.place.map(|place| place.name).as_deref(), Some("Brest"));
+    Ok(())
+}
+
+/// Twenty `/pluie` in a row: Météo-France asked once (the answer kept ten
+/// minutes, shared with the Weather service).
+#[tokio::test]
+async fn rain_asked_once_for_twenty() -> anyhow::Result<()> {
+    let fake = Fake::start(|_| {
+        let now = jiff::Timestamp::now().as_second();
+        let body = json!({"position": {"rain_product_available": 1},
+                          "forecast": [{"dt": now - 60, "rain": 1}, {"dt": now + 240, "rain": 3}]});
+        (200, body.to_string().into_bytes())
+    })
+    .await?;
+    let queries = fake.queries()?;
+    for _ in 0..20 {
+        let hour = queries.rain((48.39, -4.49)).await?;
+        assert!(hour.shower.is_some());
+    }
+    assert_eq!(fake.requests().len(), 1);
+    assert!(
+        fake.requests()[0].starts_with("/rain?"),
+        "{:?}",
+        fake.requests()
+    );
     Ok(())
 }

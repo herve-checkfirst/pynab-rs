@@ -7,6 +7,29 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.24.0
+
+**La pluie dans l'heure, annoncée** : la ligne Météo résume, sous **Dans l'heure**, la pluie
+prévue par Météo-France (« Sec jusqu'à 18:10, puis pluie faible jusqu'à 19:00. »). Un nouvel
+interrupteur, **Annoncer la pluie à voix haute** (éteint par défaut), fait dire au lapin « Il va
+pleuvoir dans 15 minutes. » ou « Il commence à pleuvoir. », 15, 30 ou 45 minutes avant, au choix
+(**Prévenir de la pluie**) : une fois par averse, à son début seulement, jamais pendant son
+sommeil, et seulement quand ses phrases sont prêtes. Sans ville, ou hors de France métropolitaine
+où Météo-France ne la donne pas, ces réglages sont grisés, et la ligne dit pourquoi. Voir [La
+pluie dans l'heure](interface-web.md#la-pluie-dans-lheure).
+
+**/pluie sur Telegram** : la pluie dans l'heure, écrite, avec un bouton **Me prévenir quand il va
+pleuvoir** ; chaque compte choisit pour lui, et le bot lui écrit « 🌧️ Pluie faible dans
+15 minutes à Brest, jusqu'à 19:00. » quand la pluie approche, même si le lapin ne l'annonce pas à
+voix haute. Voir [La pluie dans l'heure](telegram.md#la-pluie-dans-lheure-124).
+
+**La lueur de la pluie** : la lueur bleue « pluie dans l'heure » pulse deux fois plus vite quand
+la pluie est à 15 minutes ou moins, ou qu'elle a commencé.
+
+**Base de données** : migration 0032 (colonnes `rain_aloud` et `rain_ahead` de la ligne Météo,
+`rain_alerts` des comptes Telegram). Ce sont les premières colonnes que nabz ajoute à des tables
+de pynab ; un retour à la 1.23, ou à la branche python, les ignore.
+
 ## 1.23.0
 
 **espeak-ng sur le lapin** : pour calculer lui-même ses voix, le lapin a besoin du paquet

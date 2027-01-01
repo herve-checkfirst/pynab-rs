@@ -113,8 +113,9 @@ impl Event {
             Happening::RoomAlert(Air::Dry) => Some(Event::RoomAlert("too_dry")),
             Happening::RoomAlert(Air::Humid) => Some(Event::RoomAlert("too_humid")),
             Happening::RoomAlert(Air::Pleasant) => None,
-            // For the people alerted only.
-            Happening::Failing(_) => None,
+            // For the people alerted only; for the Telegram accounts that
+            // asked for it.
+            Happening::Failing(_) | Happening::Rain(_) => None,
         }
     }
 

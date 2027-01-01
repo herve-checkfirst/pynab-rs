@@ -52,8 +52,8 @@ pub fn menu_buttons() -> Buttons {
             ("🎲 Humeur", Command::Mood),
             ("💃 Danse", Command::Dance),
         ]),
+        row(&[("🌦 Météo", Command::Weather), ("🌧️ Pluie", Command::Rain)]),
         row(&[
-            ("🌦 Météo", Command::Weather),
             ("🎧 Podcast", Command::Podcast),
             ("📻 Radio", Command::Radio),
         ]),
@@ -100,6 +100,11 @@ impl Callback {
             "radio" => radio_id(value).map(Callback::Radio),
             "unsched" => value.parse().ok().map(Callback::Unschedule),
             "restart" => Unit::from_name(value).map(Callback::Restart),
+            "rain" => match value {
+                "on" => Some(Callback::RainAlerts(true)),
+                "off" => Some(Callback::RainAlerts(false)),
+                _ => None,
+            },
             "confirm" => match value.split_once(':') {
                 Some((command, unit)) if command == Command::Restart.name() => {
                     Unit::from_name(unit).map(Power::Restart)
@@ -132,6 +137,8 @@ impl Callback {
             Callback::Radio(id) => format!("radio:{id}"),
             Callback::Unschedule(id) => format!("unsched:{id}"),
             Callback::Restart(unit) => format!("restart:{}", unit.name()),
+            Callback::RainAlerts(true) => "rain:on".to_owned(),
+            Callback::RainAlerts(false) => "rain:off".to_owned(),
             // Commands of Nostr only (`Command::offered`): never a button.
             Callback::Think(_)
             | Callback::DanceFor(_)
@@ -219,9 +226,9 @@ mod tests {
     fn menu_has_every_command_but_start() {
         let menu = menu(true);
         // 1.7: /radio; 1.8: /programmer, /programmes; 1.10.0: /morceau;
-        // 1.20.0: the remote help, /recaler. The ears (/oreilles) are the
-        // warren's, not offered here.
-        assert_eq!(menu.len(), 20);
+        // 1.20.0: the remote help, /recaler; 1.24.0: /pluie. The ears
+        // (/oreilles) are the warren's, not offered here.
+        assert_eq!(menu.len(), 21);
         assert!(
             menu.iter()
                 .all(|(name, _)| *name != "start" && *name != "oreilles")
@@ -241,7 +248,7 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(super::menu(false), without);
-        assert_eq!(without.len(), 17);
+        assert_eq!(without.len(), 18);
     }
 
     #[test]
@@ -295,6 +302,8 @@ mod tests {
             "confirm:relancer:sshd",
             "confirm:redemarrer:nabz",
             "confirm:mettreajour:nabz",
+            "rain:",
+            "rain:yes",
         ] {
             assert_eq!(Callback::parse(refused), None, "{refused}");
         }
@@ -328,6 +337,8 @@ mod tests {
             Callback::Confirm(None),
             Callback::Confirm(Some(Power::Reboot)),
             Callback::Confirm(Some(Power::Upgrade)),
+            Callback::RainAlerts(true),
+            Callback::RainAlerts(false),
             Callback::Dance("fete".to_owned()),
             Callback::Podcast(3),
             Callback::Radio(2),

@@ -7,6 +7,30 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.24.0
+
+**The rain within the hour, announced**: the Weather row sums up, under **Within the hour**, the
+rain Météo-France expects ("Dry until 18:10, then light rain until 19:00."). A new switch,
+**Announce the rain aloud** (off by default), has the rabbit say "It will rain in 15 minutes." or
+"It is starting to rain.", 15, 30 or 45 minutes before, as chosen (**Warn of rain**): once a
+shower, at its start only, never while it sleeps, and only once its phrases are ready. Without a
+town, or out of metropolitan France where Météo-France does not give it, these settings are
+greyed out, and the row says why. See [The rain within the
+hour](interface-web.md#the-rain-within-the-hour).
+
+**/pluie on Telegram**: the rain within the hour, written, with a button **Me prévenir quand il va
+pleuvoir** (Warn me when it is going to rain); each account chooses for itself, and the bot writes
+to it « 🌧️ Pluie faible dans 15 minutes à Brest, jusqu'à 19:00. » when the rain comes near, even
+if the rabbit does not announce it aloud. See [The rain within the
+hour](telegram.md#the-rain-within-the-hour-124).
+
+**The glow of the rain**: the blue glow "rain within the hour" pulses twice as fast when the rain
+is 15 minutes away or less, or has started.
+
+**Database**: migration 0032 (columns `rain_aloud` and `rain_ahead` of the Weather row,
+`rain_alerts` of the Telegram accounts). They are the first columns nabz adds to tables of pynab;
+going back to 1.23, or to the python branch, ignores them.
+
 ## 1.23.0
 
 **espeak-ng on the rabbit**: to make its voices itself, the rabbit needs the espeak-ng package

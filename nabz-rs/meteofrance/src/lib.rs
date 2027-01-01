@@ -4,11 +4,15 @@
 //! limit (crate nabhttp: the rabbit's memory is small).
 //!
 //! The HTTP client is the caller's (its TLS), made by [`client`] or not;
-//! the address of the service too (a fake one in the tests).
+//! the address of the service too (a fake one in the tests). The rain
+//! within the hour: [`rain`].
+
+pub mod rain;
 
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny};
 use serde_json::{Map, Value};
 
 /// The address of the service.
@@ -45,6 +49,9 @@ pub enum Error {
     Interrupted,
     /// Not the JSON expected.
     Invalid,
+    /// Météo-France has nothing of the kind at this place: the rain within
+    /// the hour out of metropolitan France ([`rain::forecast`]).
+    NotHere,
 }
 
 impl Error {
@@ -55,7 +62,7 @@ impl Error {
         match self {
             Error::Unreachable | Error::Interrupted => true,
             Error::Status(status) => status == 429 || (500..600).contains(&status),
-            Error::TooLarge | Error::Invalid => false,
+            Error::TooLarge | Error::Invalid | Error::NotHere => false,
         }
     }
 }
@@ -68,6 +75,7 @@ impl std::fmt::Display for Error {
             Error::TooLarge => f.write_str("Météo-France: answer too large"),
             Error::Interrupted => f.write_str("Météo-France: download interrupted"),
             Error::Invalid => f.write_str("Météo-France: unexpected answer"),
+            Error::NotHere => f.write_str("Météo-France: nothing for this place"),
         }
     }
 }
@@ -106,6 +114,24 @@ pub async fn get_as<T: DeserializeOwned>(
     Ok(nabhttp::json_limited(response).await?)
 }
 
+/// As [`get_as`], for a place (latitude, longitude), in French: the
+/// forecast, the rain within the hour.
+pub async fn get_at<T: DeserializeOwned>(
+    http: &reqwest::Client,
+    api: &str,
+    path: &str,
+    (lat, lon): (f64, f64),
+) -> Result<T, Error> {
+    let (lat, lon) = (lat.to_string(), lon.to_string());
+    get_as(
+        http,
+        api,
+        path,
+        &[("lat", lat.as_str()), ("lon", lon.as_str()), ("lang", "fr")],
+    )
+    .await
+}
+
 impl From<nabhttp::BodyError> for Error {
     fn from(error: nabhttp::BodyError) -> Self {
         match error {
@@ -114,6 +140,26 @@ impl From<nabhttp::BodyError> for Error {
             nabhttp::BodyError::Invalid => Error::Invalid,
         }
     }
+}
+
+/// A field read as absent when it is not of the type expected (null, a
+/// text for a number…): one odd field does not lose the whole answer. For
+/// `#[serde(default, deserialize_with = "meteofrance::lenient")]`.
+pub fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Lenient<T> {
+        Expected(T),
+        Other(IgnoredAny),
+    }
+    Ok(match Lenient::deserialize(deserializer)? {
+        Lenient::Expected(value) => Some(value),
+        Lenient::Other(_) => None,
+    })
 }
 
 /// The places Météo-France finds for `search`, in its order (the closest
@@ -330,6 +376,7 @@ mod tests {
             Error::Status(600),
             Error::TooLarge,
             Error::Invalid,
+            Error::NotHere,
         ] {
             assert!(!error.is_unavailable(), "{error}");
         }

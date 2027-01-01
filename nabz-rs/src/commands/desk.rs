@@ -44,6 +44,12 @@ pub const PRESS_YES: &str = "Appuie sur le bouton « Oui » sous ma question (ou
 pub const JOURNAL_ASKED: &str =
     "Je lis le journal du lapin… Je t'écris ses dernières erreurs dans un moment.";
 
+/// `/pluie`, the alert asked for.
+pub const RAIN_ALERTS_ON: &str = "D'accord : je t'écrirai quand il va pleuvoir (sauf quand je \
+                                  dors). Pour arrêter : /pluie.";
+/// `/pluie`, the alert no longer wanted.
+pub const RAIN_ALERTS_OFF: &str = "D'accord : je ne t'écris plus quand il va pleuvoir.";
+
 /// State of a conversation between two messages.
 #[derive(Debug, Clone, PartialEq)]
 enum Conversation {
@@ -364,6 +370,13 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             // A list of services shown before the switch went off.
             Action::Restart(_) if !world.remote_help_on().await => Reply::text(REMOTE_HELP_OFF),
             Action::Restart(unit) => self.ask_power(world, person, Power::Restart(*unit)),
+            Action::RainAlerts(on) => {
+                match world.set_rain_alerts(&self.asked_by(person), *on).await {
+                    Ok(()) if *on => Reply::text(RAIN_ALERTS_ON),
+                    Ok(()) => Reply::text(RAIN_ALERTS_OFF),
+                    Err(why) => Reply::text(why),
+                }
+            }
         })
     }
 
@@ -424,6 +437,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 Err(why) => Reply::text(why),
             },
             Command::Weather => self.weather(world, person, argument).await,
+            Command::Rain => self.rain(world, person).await,
             Command::Dance => {
                 let saved = world.choreographies().saved().await;
                 if saved.is_empty() {
@@ -634,6 +648,26 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             text.push_str(why);
         }
         Reply::text(text)
+    }
+
+    /// `/pluie`: the rain within the hour at the town of the rabbit, and a
+    /// button to be told when it is near, or no longer.
+    async fn rain<W: World>(&self, world: &mut W, person: &K) -> Reply {
+        let text = match world.rain_hour().await {
+            Ok(text) => text,
+            Err(why) => return Reply::text(why),
+        };
+        let alerted = world.rain_alerted(&self.asked_by(person)).await;
+        let (label, on) = if alerted {
+            ("Ne plus me prévenir", false)
+        } else {
+            ("Me prévenir quand il va pleuvoir", true)
+        };
+        let choice = Choice {
+            label: label.to_owned(),
+            action: Action::RainAlerts(on),
+        };
+        Reply::with(text, Choices::List(vec![vec![choice]]))
     }
 
     /// Keeps the message and asks which rabbit says it.

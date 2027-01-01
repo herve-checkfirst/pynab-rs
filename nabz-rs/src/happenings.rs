@@ -1,7 +1,8 @@
 //! What the services of nabz tell the others (new in 1.15), beside the
 //! events of nabd: one channel, heard at the same moment by the webhook of
-//! the automations (`automations::webhook`) and by the people of the warren
-//! who receive the alerts (`people`). Each listener keeps what is his.
+//! the automations (`automations::webhook`), by the people of the warren
+//! who receive the alerts (`people`) and by the Telegram bot (the rain,
+//! 1.24). Each listener keeps what is his.
 
 use tokio::sync::broadcast;
 
@@ -15,6 +16,9 @@ pub enum Happening {
     /// A service keeps failing: the title of its row, in French, as on the
     /// Services page (`main.rs`).
     Failing(&'static str),
+    /// The rain within the hour is near (1.24): for the Telegram accounts
+    /// that asked for it (`/pluie`).
+    Rain(meteofrance::rain::Warning),
 }
 
 /// Where the services tell their [`Happening`]s. Cheap to clone.

@@ -91,6 +91,8 @@ pub enum Command {
     /// oreilles » (1.20).
     EarsHome,
     Weather,
+    /// The rain within the hour, and its alert written (1.24).
+    Rain,
     Dance,
     /// « Je pense à toi » to a rabbit of the family (1.15).
     Think,
@@ -140,7 +142,7 @@ const fn entry(
 
 impl Command {
     /// Every command, in the order of the Telegram menu and of the help.
-    pub const ALL: [Entry; 26] = [
+    pub const ALL: [Entry; 27] = [
         entry(
             Command::Ears,
             "oreilles",
@@ -194,6 +196,13 @@ impl Command {
             "La météo d'aujourd'hui et de demain",
             "/meteo : je dis la météo d'aujourd'hui et de demain\n\
              /meteo Moscou dimanche : je l'écris, pour une ville et un jour",
+        ),
+        entry(
+            Command::Rain,
+            "pluie",
+            "La pluie dans l'heure",
+            "/pluie : la pluie dans l'heure qui vient ; je peux aussi te prévenir quand il va \
+             pleuvoir",
         ),
         entry(
             Command::Dance,
@@ -344,9 +353,11 @@ impl Command {
                     | Command::GiveDance
                     | Command::Share
             ),
-            // The answer of a song comes later, written to Telegram only.
+            // The answer of a song comes later, written to Telegram only;
+            // the rain written (`/pluie`) is a choice of a Telegram account.
             Channel::Nostr => {
-                !matches!(self, Command::Start | Command::Song) && (admin || !self.reserved())
+                !matches!(self, Command::Start | Command::Song | Command::Rain)
+                    && (admin || !self.reserved())
             }
         }
     }
@@ -575,6 +586,9 @@ pub enum Action {
     ShareTo(Shared, Option<String>),
     /// The service to restart (the remote help).
     Restart(remote::Unit),
+    /// The rain within the hour written to this account when near (true),
+    /// or no longer (`/pluie`, Telegram only).
+    RainAlerts(bool),
 }
 
 impl Action {
@@ -589,6 +603,7 @@ impl Action {
             Action::DanceFor(_) | Action::GiveDance(..) => Some(Command::GiveDance),
             Action::ShareKind(_) | Action::Share(_) | Action::ShareTo(..) => Some(Command::Share),
             Action::Restart(_) => Some(Command::Restart),
+            Action::RainAlerts(_) => Some(Command::Rain),
             Action::Recipient(_)
             | Action::Confirm(_)
             | Action::Tone(_)
@@ -1146,6 +1161,10 @@ mod tests {
         assert!(Command::Radio.offered(Channel::Nostr, false));
         assert!(Command::Song.offered(Channel::Telegram, false));
         assert!(!Command::Song.offered(Channel::Nostr, true));
+        // The rain written: a choice of a Telegram account (1.24).
+        assert!(Command::Rain.offered(Channel::Telegram, false));
+        assert!(!Command::Rain.offered(Channel::Nostr, true));
+        assert_eq!(Action::RainAlerts(true).command(), Some(Command::Rain));
     }
 
     #[test]
@@ -1158,6 +1177,7 @@ mod tests {
         let telegram = help(Channel::Telegram, "Nabz", true);
         assert!(telegram.contains("/radio") && !telegram.contains("/oreilles"));
         assert!(telegram.contains("/morceau") && !admin.contains("/morceau"));
+        assert!(telegram.contains("/pluie") && !admin.contains("/pluie"));
         assert!(family.contains("/pense") && family.contains("/fairedanser"));
         assert!(!family.contains("/mettreajour") && admin.contains("/mettreajour"));
         assert!(!telegram.contains("/pense") && telegram.contains("/relancer"));
@@ -1174,6 +1194,7 @@ mod tests {
                             "/pense",
                             "/fairedanser",
                             "/partager",
+                            "/pluie",
                         ]
                         .iter()
                         .any(|start| line.starts_with(start))

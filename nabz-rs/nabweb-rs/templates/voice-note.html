@@ -1,0 +1,9 @@
+{#- The note of a card whose phrases are not ready yet (the alerts of the room, the rain within
+    the hour): `maker` prepares them; `by_rabbit_note` and `preparing_note` are its texts when the
+    rabbit prepares them itself and when its message server does; `note_id` its id. #}
+<p class="note warn" id="{{ note_id }}">
+  {%- if maker.by_rabbit() %}{{ by_rabbit_note }}
+  {%- else if maker.exists() %}{{ preparing_note }}
+  {%- else %}{{ maker.waiting_note(lang) }}
+  {%- endif -%}
+</p>

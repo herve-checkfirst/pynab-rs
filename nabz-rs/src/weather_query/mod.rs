@@ -17,7 +17,7 @@ mod exonyms;
 mod parse;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Span;
@@ -229,7 +229,14 @@ pub struct WeatherQueries {
     http: reqwest::Client,
     api: String,
     state: Mutex<State>,
+    /// The rain within the hour of the rabbit's town, shared with the
+    /// Weather service ([`WeatherQueries::rain_kept`]).
+    rain: Arc<meteofrance::rain::Kept>,
 }
+
+/// `/pluie` answers with the rain within the hour read less than this long
+/// ago (by the Weather service, or by an earlier `/pluie`).
+const RAIN_KEPT_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(10);
 
 impl WeatherQueries {
     pub fn new() -> reqwest::Result<Self> {
@@ -242,11 +249,31 @@ impl WeatherQueries {
             http: meteofrance::client()?,
             api: api.to_owned(),
             state: Mutex::default(),
+            rain: Arc::default(),
         })
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The rain within the hour at `place` now: the one read less than
+    /// [`RAIN_KEPT_FOR`] ago, else asked with the client of the questions,
+    /// outside their limit of 10 an hour (`/pluie` asks of the rabbit's own
+    /// town only).
+    pub async fn rain(
+        &self,
+        place: (f64, f64),
+    ) -> Result<meteofrance::rain::Hour, meteofrance::Error> {
+        let now = jiff::Timestamp::now();
+        self.rain
+            .hour(&self.http, &self.api, place, RAIN_KEPT_FOR, now)
+            .await
+    }
+
+    /// Where the Weather service keeps the rain within the hour it reads.
+    pub fn rain_kept(&self) -> Arc<meteofrance::rain::Kept> {
+        Arc::clone(&self.rain)
     }
 
     /// The answer to `query`, for this rabbit, `today` being its date.
@@ -687,7 +714,9 @@ fn no_place(lang: Lang) -> String {
     )
 }
 
-fn unavailable(lang: Lang, error: meteofrance::Error) -> String {
+/// What is answered when Météo-France fails (`error`): down for a while, or
+/// an answer not understood (also `/pluie`).
+pub fn unavailable(lang: Lang, error: meteofrance::Error) -> String {
     tracing::warn!(%error, "weather of elsewhere");
     if error.is_unavailable() {
         text(

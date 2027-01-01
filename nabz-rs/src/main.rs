@@ -230,7 +230,14 @@ fn start_services(
             ));
         };
     start("telegram", "Telegram", |s| {
-        Box::pin(telegram::run(s.db, s.nabd, s.state, s.commands, s.reload))
+        Box::pin(telegram::run(
+            s.db,
+            s.nabd,
+            s.state,
+            s.commands,
+            s.reload,
+            s.happenings,
+        ))
     });
     start("MQTT", "MQTT et Home Assistant", |s| {
         let reload = s.reload.clone();
@@ -350,7 +357,10 @@ fn start_services(
         Box::pin(climate::run(s.db, s.nabd, s.state, s.happenings))
     });
     start("weather", "Météo", |s| {
-        Box::pin(async move { info::run(Weather::new()?, s.db, s.nabd, s.reload).await })
+        Box::pin(async move {
+            let weather = Weather::new(s.state, s.happenings, s.commands.weather.rain_kept())?;
+            info::run(weather, s.db, s.nabd, s.reload).await
+        })
     });
     start("census", "Système", |s| {
         Box::pin(census::run(s.db, s.nostr, s.reload))

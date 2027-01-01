@@ -3,7 +3,8 @@
 //! The bot polls Telegram (long polling: nothing to open on the network).
 //! Its settings card is in nabweb-rs: token, pairing code and accounts are
 //! read from its tables; the card signals a change with SIGUSR1
-//! (systemctl kill).
+//! (systemctl kill). The rain within the hour near is written to the
+//! accounts that asked for it (`/pluie`, 1.24).
 
 pub mod api;
 pub mod bot;
@@ -13,12 +14,14 @@ pub mod real;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
-use tokio::sync::watch;
+use anyhow::{Result, bail};
+use meteofrance::rain::Warning;
+use tokio::sync::{broadcast, watch};
 use tokio_postgres::Client;
 
 use crate::commands::world::{Common, RealRabbit, World};
 use crate::commands::{Channel, WARN_EVERY};
+use crate::happenings::{Happening, Happenings};
 use crate::nabd::Nabd;
 use crate::scheduled::{warned, warnings_due};
 use crate::services::{clock, data_path, wait_or_reload};
@@ -41,6 +44,49 @@ async fn settings(db: &Client) -> Result<(String, Option<i64>)> {
     })
 }
 
+/// The next rain within the hour told by the Weather service among the
+/// `happened`: the others are not for the bot (its long polling is not cut
+/// for them). Err: the sender is gone (it lives in `Shared`: never).
+async fn next_rain(happened: &mut broadcast::Receiver<Happening>) -> Result<Warning> {
+    loop {
+        match happened.recv().await {
+            Ok(Happening::Rain(warning)) => return Ok(warning),
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => bail!("happenings: closed"),
+        }
+    }
+}
+
+/// Writes the rain within the hour near ([`next_rain`]) to the accounts
+/// that asked for it with `/pluie`, the name of the town of the Weather row
+/// in it.
+async fn write_rain<T: bot::Telegram>(db: &Client, telegram: &mut T, warning: Warning) {
+    let rows = db
+        .query(
+            "SELECT a.chat_id, coalesce(w.location->>'name', '') \
+             FROM nabtelegramd_account a, nabweatherd_config w \
+             WHERE a.rain_alerts AND w.id = 1",
+            &[],
+        )
+        .await;
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "reading the accounts alerted of the rain");
+            return;
+        }
+    };
+    let zone = crate::services::rabbit_zone();
+    for row in rows {
+        let (Ok(chat_id), Ok(town)) = (row.try_get::<_, i64>(0), row.try_get::<_, String>(1))
+        else {
+            continue;
+        };
+        let text = crate::services::info::weather::rain::written(warning, &town, &zone);
+        telegram.reply(chat_id, &text, Vec::new()).await;
+    }
+}
+
 /// Runs the bot until an unrecoverable error (database or nabd gone).
 pub async fn run(
     db: Arc<Client>,
@@ -48,7 +94,11 @@ pub async fn run(
     nabd_state: watch::Receiver<Option<String>>,
     common: Common,
     mut reload: watch::Receiver<()>,
+    happenings: Happenings,
 ) -> Result<()> {
+    // The rain told by the Weather service (lost while the bot has no
+    // token: nobody would read it).
+    let mut happened = happenings.subscribe();
     let http = reqwest::Client::builder().build()?;
     // The answers written later (`/journal`).
     let (rabbit, mut later) = RealRabbit::new(Arc::clone(&db), nabd, nabd_state, common)?;
@@ -73,6 +123,8 @@ pub async fn run(
         let (token, offset) = settings(&db).await?;
         if token.is_empty() {
             wait_or_reload(&mut reload, None).await?;
+            // What was told meanwhile is old news.
+            happened = happened.resubscribe();
             continue;
         }
         if token != current_token {
@@ -106,6 +158,10 @@ pub async fn run(
             updates = bot.telegram.api.get_updates(offset) => updates,
             changed = reload.changed() => { changed?; continue; }
             Some(answer) = later.recv() => { bot.send_later(&answer).await; continue; }
+            warning = next_rain(&mut happened) => {
+                write_rain(&db, &mut bot.telegram, warning?).await;
+                continue;
+            }
         };
         match updates {
             Ok(updates) => {
@@ -192,7 +248,7 @@ mod tests {
             }
         }
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].len(), 17);
+        assert_eq!(sent[0].len(), 18);
         assert_eq!(sent_for, Some(false));
         // The switch on again: the full menu.
         assert!(menu_due(sent_for, true));

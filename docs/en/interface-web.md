@@ -365,6 +365,28 @@ Third-party services read the measure in nabd's `gestalt` packet (see
 (table `nabd_climate`), hence in the backup; a simulated rabbit always measures 30.0 °C and 35 %
 on its board.
 
+### The rain within the hour
+
+**Services** page, **Weather** row (since 1.24): under **Within the hour**, a sentence sums up the
+rain Météo-France expects at the chosen town, asked as the row opens ("Dry until 18:10, then light
+rain until 19:00."; if Météo-France does not answer within 5 seconds, the row says so). Below:
+
+- **Announce the rain aloud** (off by default): the rabbit says "It will rain in 15 minutes."
+  (from 5 to 45 minutes), or "It is starting to rain.", once a shower, when it is awake. It first
+  prepares these ten phrases (by the message server, or itself at night): until they are ready,
+  the row says so, and it says nothing;
+- **Warn of rain**: 15 (by default), 30 or 45 minutes before, aloud and on Telegram, where each
+  person asks for the alert with [/pluie](telegram.md#the-rain-within-the-hour-124).
+
+Only the start of a shower is announced: rain that started more than 5 minutes ago (the rabbit
+starts, wakes up…) is not. A new shower is announced after 30 minutes of dry forecast in a row, or
+of rain further away than the time chosen. Without a town, these settings are greyed out and the
+row says "Choose a town first."; out of metropolitan France (Météo-France gives no rain within the
+hour there), they are greyed out too: "Not available outside metropolitan France". The blue glow
+"rain within the hour" stays that of the chosen animation; it pulses twice as fast when the rain
+is 15 minutes away or less (counted as the rabbit says them, by fives), or has started. The
+settings are in the database (table `nabweatherd_config`), hence in the backup.
+
 ### The gestures
 
 **Rabbit** page, **Gestures** section (since 1.12): tilt or tap the rabbit to ask it something,

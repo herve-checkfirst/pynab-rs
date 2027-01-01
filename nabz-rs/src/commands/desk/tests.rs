@@ -79,6 +79,11 @@ pub(crate) struct FakeRabbit {
     /// The turn of `/journal` (the real one), shared with the rabbit of
     /// another channel by a clone.
     pub journal: JournalTurn,
+    /// `/pluie`: the rain within the hour, unless refused (why).
+    pub rain: String,
+    pub rain_refused: Option<String>,
+    /// The accounts written to when the rain is near.
+    pub rain_alerted: Vec<String>,
 }
 
 /// The time zone of the fake rabbit.
@@ -159,6 +164,22 @@ impl World for FakeRabbit {
             text: format!("La météo de « {question} »."),
             spoken: Some(format!("La météo de {question}.")),
         }
+    }
+    async fn rain_hour(&mut self) -> Result<String, String> {
+        match &self.rain_refused {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.rain.clone()),
+        }
+    }
+    async fn rain_alerted(&mut self, asked_by: &str) -> bool {
+        self.rain_alerted.iter().any(|alerted| alerted == asked_by)
+    }
+    async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String> {
+        self.rain_alerted.retain(|alerted| alerted != asked_by);
+        if on {
+            self.rain_alerted.push(asked_by.to_owned());
+        }
+        Ok(())
     }
     async fn rabbit_name(&mut self) -> String {
         "Nabz".to_owned()
@@ -625,6 +646,108 @@ async fn telegram_answers_no_number_nor_yes() {
     let number = desk.handle(&mut rabbit, &42, true, Input::Text("1")).await;
     assert!(number.is_some_and(|reply| reply.choices == Choices::Menu));
     assert!(rabbit.nabd.is_empty() && rabbit.said.is_empty());
+}
+
+/// `/pluie` on Telegram: the rain within the hour and its button, which
+/// follows the choice of the account; asleep too (written). Without it (no
+/// town, out of France): why, no button. Not on Nostr.
+#[tokio::test]
+async fn rain_within_the_hour_and_its_alert() {
+    let mut desk = Desk::new(Channel::Telegram);
+    let mut rabbit = FakeRabbit {
+        now: start(),
+        asleep: true,
+        rain: "Pluie dans l'heure à Brest\nPas de pluie prévue.".to_owned(),
+        ..FakeRabbit::default()
+    };
+    let asked = |reply: Option<Reply>| {
+        reply.map(|reply| match reply.choices {
+            Choices::List(rows) => (reply.text, rows.concat()),
+            _ => (reply.text, Vec::new()),
+        })
+    };
+    let (text, choices) = asked(
+        desk.handle(&mut rabbit, &42_i64, false, Input::Text("/pluie"))
+            .await,
+    )
+    .unwrap_or_default();
+    assert_eq!(text, "Pluie dans l'heure à Brest\nPas de pluie prévue.");
+    assert_eq!(
+        choices,
+        [Choice {
+            label: "Me prévenir quand il va pleuvoir".to_owned(),
+            action: Action::RainAlerts(true),
+        }]
+    );
+    let on = desk
+        .handle(
+            &mut rabbit,
+            &42,
+            false,
+            Input::Action(&Action::RainAlerts(true)),
+        )
+        .await;
+    assert_eq!(
+        on.map(|reply| reply.text).as_deref(),
+        Some(super::RAIN_ALERTS_ON)
+    );
+    assert_eq!(rabbit.rain_alerted, ["telegram:42"]);
+    let (_, choices) = asked(
+        desk.handle(&mut rabbit, &42, false, Input::Text("/pluie"))
+            .await,
+    )
+    .unwrap_or_default();
+    assert_eq!(
+        choices.first().map(|choice| &choice.action),
+        Some(&Action::RainAlerts(false))
+    );
+    // Another account: its own choice.
+    let (_, choices) = asked(
+        desk.handle(&mut rabbit, &7, false, Input::Text("/pluie"))
+            .await,
+    )
+    .unwrap_or_default();
+    assert_eq!(
+        choices.first().map(|choice| &choice.action),
+        Some(&Action::RainAlerts(true))
+    );
+    let off = desk
+        .handle(
+            &mut rabbit,
+            &42,
+            false,
+            Input::Action(&Action::RainAlerts(false)),
+        )
+        .await;
+    assert_eq!(
+        off.map(|reply| reply.text).as_deref(),
+        Some(super::RAIN_ALERTS_OFF)
+    );
+    assert!(rabbit.rain_alerted.is_empty());
+    rabbit.rain_refused = Some("Pas ici.".to_owned());
+    assert_eq!(
+        asked(
+            desk.handle(&mut rabbit, &42, false, Input::Text("/pluie"))
+                .await
+        ),
+        Some(("Pas ici.".to_owned(), Vec::new()))
+    );
+    // Nostr: neither the command nor its button.
+    let mut test = Test::new();
+    assert_eq!(
+        test.send(LEA, true, "/pluie").await.as_deref(),
+        Some("Je ne connais pas cette commande. Envoie /aide pour voir ce que je sais faire.")
+    );
+    let pressed = test
+        .desk
+        .handle(
+            &mut test.rabbit,
+            &LEA,
+            true,
+            Input::Action(&Action::RainAlerts(true)),
+        )
+        .await;
+    assert!(pressed.is_none() && test.rabbit.rain_alerted.is_empty());
 }
 
 /// `/meteo` alone is said by the rabbit; with a city or a day, the answer

@@ -262,7 +262,11 @@ signature, RSA and EC keys, invalid PEM.
   nabz greeted the family of the Warren for Rabbit Day, to greet it only once that day, even
   after a restart), `0031_scheduled_as_ready.sql` (column `as_ready` of
   `nabmessagesd_scheduled`: a message written in the card for this rabbit, said as soon as its
-  voice, made by the rabbit without a server, is ready), tables named `<app>_<model>` like Django's;
+  voice, made by the rabbit without a server, is ready), `0032_rain_within_the_hour.sql`
+  (columns `rain_aloud` and `rain_ahead` of `nabweatherd_config`: the rain within the hour said
+  aloud, 15, 30 or 45 minutes ahead; column `rain_alerts` of `nabtelegramd_account`: the written
+  alert this account asked for with /pluie; the first columns nabz adds to tables of pynab,
+  which 1.23 and the python branch ignore), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit

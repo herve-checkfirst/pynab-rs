@@ -873,6 +873,38 @@ async fn room_phrases_with_a_sensor_postgres() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The ten sentences of the rain within the hour, in the language of the
+/// rabbit, once the Weather row says it aloud (1.24); none before.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn rain_phrases_said_aloud_postgres() -> anyhow::Result<()> {
+    let db = crate::testdb::scratch_database("nabz_voix_pluie").await?;
+    db.batch_execute("UPDATE nabbirthdayd_rabbit_day SET enabled = false")
+        .await?;
+    let zone = TimeZone::get("Europe/Paris")?;
+    let now: Timestamp = "2026-12-12T10:00:00Z".parse()?;
+    let texts = |voices: Vec<Voice>| -> Vec<String> {
+        voices.into_iter().map(|voice| voice.text).collect()
+    };
+    assert_eq!(
+        texts(wanted(&db, now, &zone, false).await?),
+        Vec::<String>::new()
+    );
+    db.batch_execute("UPDATE nabweatherd_config SET rain_aloud = true")
+        .await?;
+    assert_eq!(
+        texts(wanted(&db, now, &zone, false).await?),
+        meteofrance::rain::phrases(meteofrance::rain::Language::French)
+    );
+    db.batch_execute("UPDATE nabd_config SET locale = 'en_US'")
+        .await?;
+    assert_eq!(
+        texts(wanted(&db, now, &zone, false).await?),
+        meteofrance::rain::phrases(meteofrance::rain::Language::English)
+    );
+    Ok(())
+}
+
 /// The voice of the Rabbit Day (1.20), on by default: the phrase of the
 /// year of the next one, due at its midnight in the zone of the rabbit;
 /// the message of the card in its place; none once it is turned off.

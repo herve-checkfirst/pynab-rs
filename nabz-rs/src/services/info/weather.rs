@@ -1,15 +1,22 @@
 //! Weather (replaces the Python daemon nabweatherd): Météo-France forecast
 //! of the card's city, shown on the LEDs (sky, rain within the hour) and
-//! said on request, at random times or around wake-up and bedtime.
+//! said on request, at random times or around wake-up and bedtime. The rain
+//! within the hour announced (1.24): [`rain`].
+
+pub mod rain;
+
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
+use meteofrance::rain::{Hour, Kept, Language};
 use serde::Deserialize;
-use serde::de::{DeserializeOwned, Deserializer, IgnoredAny};
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio_postgres::Client;
 
 use super::{Info, message_packet};
+use crate::happenings::{Happening, Happenings};
 use crate::nabd::{Event, Nabd};
 
 /// `nabweatherd_config.unit` for temperatures in Fahrenheit (2; 1 is
@@ -42,6 +49,16 @@ const STORMY: &str = r#"{"tempo":25,"colors":[{"left":"000000","center":"0000ff"
 /// Rain within the hour (some colours have five digits in pynab: kept as is).
 const RAIN_ONE_HOUR: &str = r#"{"tempo":16,"colors":[{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"00000","center":"00000","right":"000000"},{"left":"00000","center":"003399","right":"000000"},{"left":"003399","center":"000000","right":"003399"},{"left":"000000","center":"000000","right":"000000"}]}"#;
 const RAIN_INFO: &str = "nabweatherd_rain";
+/// The tempo of the rain within the hour once it is near (in 10 ms a step:
+/// twice as fast as [`RAIN_ONE_HOUR`]).
+const RAIN_NEAR_TEMPO: i64 = 8;
+/// The rain is near within this many minutes as the rabbit says them
+/// (rounded to 5, [`Hour::minutes`]), or once it rains: the glow pulses
+/// faster.
+const RAIN_NEAR_MINUTES: u8 = 15;
+/// The phrase of the rain expires in nabd's queue after this many minutes
+/// (the interval of the forecasts): said later, it would be wrong.
+const RAIN_PHRASE_EXPIRY_MINUTES: i64 = 5;
 
 /// A sky: its sound name and its animation.
 pub type Sky = (&'static str, &'static str);
@@ -169,36 +186,17 @@ fn sky_of_day(day: &DayForecast) -> Option<Sky> {
     found
 }
 
-/// Météo-France has the rain within the hour for this place.
-fn rain_available(forecast: &ForecastAnswer) -> bool {
-    forecast
-        .position
-        .as_ref()
-        .and_then(|position| position.rain_product_available)
-        == Some(1)
-}
-
 fn animation(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
-/// GET `{api}/{path}` of Météo-France for this place, in French, its answer
-/// read up to [`meteofrance::MAX_JSON_BYTES`], as a `T`.
-async fn get<T: DeserializeOwned>(
-    http: &reqwest::Client,
-    api: &str,
-    path: &str,
-    (lat, lon): (f64, f64),
-) -> Result<T, meteofrance::Error> {
-    let lat = lat.to_string();
-    let lon = lon.to_string();
-    meteofrance::get_as(
-        http,
-        api,
-        path,
-        &[("lat", lat.as_str()), ("lon", lon.as_str()), ("lang", "fr")],
-    )
-    .await
+/// The glow of the rain within the hour: faster when it is `near`.
+fn rain_animation(near: bool) -> Option<Value> {
+    let mut glow = animation(RAIN_ONE_HOUR)?;
+    if near {
+        glow["tempo"] = RAIN_NEAR_TEMPO.into();
+    }
+    Some(glow)
 }
 
 /// What nabz reads of a forecast of Météo-France: whether the place has the
@@ -206,63 +204,42 @@ async fn get<T: DeserializeOwned>(
 /// kept in memory; a field of another type than expected is read as absent.
 #[derive(Debug, Default, Deserialize)]
 pub struct ForecastAnswer {
-    #[serde(default, deserialize_with = "lenient")]
-    position: Option<Position>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
+    position: Option<meteofrance::rain::Position>,
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     daily_forecast: Option<Vec<DailyForecast>>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Position {
-    #[serde(default, deserialize_with = "lenient")]
-    rain_product_available: Option<i64>,
 }
 
 /// A day of `daily_forecast`, as Météo-France writes it.
 #[derive(Debug, Deserialize)]
 struct DailyForecast {
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     dt: Option<i64>,
-    #[serde(default, rename = "T", deserialize_with = "lenient")]
+    #[serde(default, rename = "T", deserialize_with = "meteofrance::lenient")]
     temperatures: Option<Temperatures>,
-    #[serde(default, rename = "weather12H", deserialize_with = "lenient")]
+    #[serde(
+        default,
+        rename = "weather12H",
+        deserialize_with = "meteofrance::lenient"
+    )]
     weather: Option<HalfDay>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Temperatures {
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     min: Option<f64>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     max: Option<f64>,
 }
 
 /// The sky of the day (`weather12H`).
 #[derive(Debug, Deserialize)]
 struct HalfDay {
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     desc: Option<String>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(default, deserialize_with = "meteofrance::lenient")]
     icon: Option<String>,
-}
-
-/// A field read as absent when it is not of the type expected (null, a
-/// text for a number…): one odd field does not lose the whole forecast.
-fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Lenient<T> {
-        Expected(T),
-        Other(IgnoredAny),
-    }
-    Ok(match Lenient::deserialize(deserializer)? {
-        Lenient::Expected(value) => Some(value),
-        Lenient::Other(_) => None,
-    })
 }
 
 impl ForecastAnswer {
@@ -327,7 +304,7 @@ pub async fn forecast(
     api: &str,
     place: (f64, f64),
 ) -> Result<ForecastAnswer, meteofrance::Error> {
-    get(http, api, "forecast", place).await
+    meteofrance::get_at(http, api, "forecast", place).await
 }
 
 /// The forecast of a place, day by day (about 15 days).
@@ -349,6 +326,25 @@ pub struct Settings {
     frequency: i32,
     vocal_date: Option<Timestamp>,
     vocal_flag: bool,
+    rain: RainSettings,
+}
+
+/// How the rain within the hour is announced.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RainSettings {
+    /// Said aloud (the switch of the Weather row).
+    aloud: bool,
+    /// This long before it rains, at most (15, 30 or 45 minutes).
+    ahead: SignedDuration,
+    /// Written to the Telegram accounts: one at least asked for it.
+    written: bool,
+}
+
+impl RainSettings {
+    /// Announced one way or the other.
+    fn wanted(self) -> bool {
+        self.aloud || self.written
+    }
 }
 
 /// What the LEDs show of the forecast, read once from
@@ -381,27 +377,51 @@ pub struct Forecast {
     tomorrow: Option<Sky>,
     today_max: i64,
     tomorrow_max: i64,
-    rain_within_the_hour: bool,
+    /// The rain within the hour: [`meteofrance::Error::NotHere`] out of
+    /// metropolitan France, another error when it could not be read.
+    rain: Result<Hour, meteofrance::Error>,
 }
 
 pub struct Weather {
     http: reqwest::Client,
     wakeup_done: bool,
     bedtime_done: bool,
+    /// nabd's state: nothing is announced while the rabbit sleeps.
+    state: watch::Receiver<Option<String>>,
+    /// Where the rain is told to the Telegram accounts.
+    happenings: Happenings,
+    /// The rain within the hour read, shared with `/pluie`.
+    kept: Arc<Kept>,
+    /// The town of the last forecast when Météo-France had no rain within
+    /// the hour there: nothing is downloaded for its alert.
+    elsewhere: Option<(f64, f64)>,
+    /// The rain announced as it stands: once a shower, by each channel.
+    alerts: rain::Alerts,
 }
 
 impl Weather {
-    pub fn new() -> Result<Self> {
+    /// The service; `state` (nabd's), `happenings` and `kept` for the rain
+    /// announced.
+    pub fn new(
+        state: watch::Receiver<Option<String>>,
+        happenings: Happenings,
+        kept: Arc<Kept>,
+    ) -> Result<Self> {
         Ok(Self {
             http: meteofrance::client()?,
             wakeup_done: false,
             bedtime_done: false,
+            state,
+            happenings,
+            kept,
+            elsewhere: None,
+            alerts: rain::Alerts::default(),
         })
     }
 
-    async fn download(&self, place: (f64, f64)) -> Result<Forecast> {
+    async fn download(&self, place: (f64, f64), now: Timestamp) -> Result<Forecast> {
         let forecast = forecast(&self.http, meteofrance::API, place).await?;
-        let rain_here = rain_available(&forecast);
+        let rain_here = meteofrance::rain::here(forecast.position.as_ref());
         let days = forecast.into_days();
         // Truncated like int() in pynab. (pynab said today's maximum for
         // tomorrow: fixed here.)
@@ -414,29 +434,82 @@ impl Weather {
         let (Some(today_max), Some(tomorrow_max)) = (max(0), max(1)) else {
             anyhow::bail!("no forecast");
         };
-        // Rain within the hour: any five-minute slot not dry (rain != 1).
-        // Only where Météo-France has it (metropolitan France): elsewhere
-        // /rain answers 400 (pynab #442).
+        // Rain within the hour: only where Météo-France has it
+        // (metropolitan France): elsewhere /rain answers 400 (pynab #442).
         let rain = if rain_here {
-            match get::<Value>(&self.http, meteofrance::API, "rain", place).await {
-                Ok(rain) => rain["forecast"]
-                    .as_array()
-                    .is_some_and(|slots| slots.iter().any(|slot| slot["rain"].as_i64() != Some(1))),
-                Err(error) => {
-                    tracing::warn!(%error, "rain forecast");
-                    false
-                }
-            }
+            meteofrance::rain::forecast(&self.http, meteofrance::API, place, now)
+                .await
+                .inspect_err(|error| tracing::warn!(%error, "rain forecast"))
         } else {
-            false
+            Err(meteofrance::Error::NotHere)
         };
         Ok(Forecast {
             today: days.first().and_then(sky_of_day),
             tomorrow: days.get(1).and_then(sky_of_day),
             today_max,
             tomorrow_max,
-            rain_within_the_hour: rain,
+            rain,
         })
+    }
+
+    /// The rain of the forecast (`data`) announced, if it is due
+    /// ([`rain`]): told to Telegram, said aloud if its voice is ready. Nothing
+    /// before the time of the network (the hours of Météo-France would be
+    /// compared with a wrong clock), nor while the rabbit sleeps. A problem
+    /// is logged: the spoken forecasts go on.
+    async fn announce_rain(
+        &mut self,
+        db: &Client,
+        nabd: &Nabd,
+        data: Option<&Forecast>,
+        settings: &Settings,
+    ) {
+        if !settings.rain.wanted() || !crate::services::clock::synchronized_since_boot() {
+            return;
+        }
+        let hour = data.and_then(|data| data.rain.as_ref().ok());
+        let due = self
+            .alerts
+            .due(Timestamp::now(), settings.place, hour, settings.rain.ahead);
+        let Some((warning, untold)) = due else {
+            return;
+        };
+        if !crate::services::awake(&self.state) {
+            return;
+        }
+        if untold.written && settings.rain.written {
+            tracing::info!(minutes = warning.minutes, "rain written");
+            self.happenings.tell(Happening::Rain(warning));
+            self.alerts.told(rain::Channels {
+                aloud: false,
+                written: true,
+            });
+        }
+        if !(untold.aloud && settings.rain.aloud) {
+            return;
+        }
+        let language = match crate::db::french(db).await {
+            Ok(french) => Language::french(french),
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "rain: language unreadable");
+                return;
+            }
+        };
+        let phrase = warning.phrase(language);
+        let folder = crate::climate::voices();
+        match crate::services::say_prepared(nabd, &folder, phrase, RAIN_PHRASE_EXPIRY_MINUTES).await
+        {
+            Ok(true) => {
+                tracing::info!(minutes = warning.minutes, "rain said");
+                self.alerts.told(rain::Channels {
+                    aloud: true,
+                    written: false,
+                });
+            }
+            // Said once its voice is ready, if it is still due.
+            Ok(false) => {}
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "rain: not said"),
+        }
     }
 
     async fn say(
@@ -479,7 +552,9 @@ impl Info for Weather {
             .query_opt(
                 "SELECT next_performance_date, next_performance_type, location, unit, \
                  weather_animation_type, weather_frequency, next_performance_weather_vocal_date, \
-                 next_performance_weather_vocal_flag FROM nabweatherd_config WHERE id = 1",
+                 next_performance_weather_vocal_flag, rain_aloud, rain_ahead, \
+                 EXISTS (SELECT 1 FROM nabtelegramd_account WHERE rain_alerts) \
+                 FROM nabweatherd_config WHERE id = 1",
                 &[],
             )
             .await?;
@@ -497,6 +572,11 @@ impl Info for Weather {
                 frequency: row.try_get(5)?,
                 vocal_date: row.try_get(6)?,
                 vocal_flag: row.try_get::<_, Option<i32>>(7)?.unwrap_or(0) != 0,
+                rain: RainSettings {
+                    aloud: row.try_get(8)?,
+                    ahead: SignedDuration::from_mins(row.try_get::<_, i32>(9)?.into()),
+                    written: row.try_get(10)?,
+                },
             },
         ))
     }
@@ -506,15 +586,26 @@ impl Info for Weather {
         settings.leds.sky || settings.leds.rain
     }
 
-    /// Nothing without a town: Météo-France is not asked.
+    /// The rain within the hour announced, at a town where Météo-France
+    /// has it (as far as the last forecast told).
+    fn watched(&self, settings: &Settings) -> bool {
+        settings.rain.wanted() && settings.place.is_some() && settings.place != self.elsewhere
+    }
+
+    /// Nothing without a town: Météo-France is not asked. The rain within
+    /// the hour read is kept for `/pluie`.
     async fn fetch(&mut self, _db: &Client, settings: &Settings) -> Result<Option<Forecast>> {
         let Some(place) = settings.place else {
             return Ok(None);
         };
-        self.download(place)
+        let now = Timestamp::now();
+        let forecast = self
+            .download(place, now)
             .await
-            .map(Some)
-            .context("weather forecast")
+            .context("weather forecast")?;
+        self.elsewhere = (forecast.rain == Err(meteofrance::Error::NotHere)).then_some(place);
+        self.kept.keep(place, now, forecast.rain).await;
+        Ok(Some(forecast))
     }
 
     fn animations(
@@ -528,11 +619,13 @@ impl Info for Weather {
             return vec![(RAIN_INFO.to_owned(), None), (Self::NAME.to_owned(), None)];
         };
         let leds = settings.leds;
-        let rain = if leds.rain && data.rain_within_the_hour {
-            animation(RAIN_ONE_HOUR)
-        } else {
-            None
-        };
+        // Rain within the hour; near, or raining: faster.
+        let rain = data
+            .rain
+            .ok()
+            .and_then(|hour| hour.minutes(Timestamp::now()))
+            .filter(|_| leds.rain)
+            .and_then(|minutes| rain_animation(minutes <= RAIN_NEAR_MINUTES));
         let weather = if leds.sky {
             data.today.and_then(|(_, sky)| animation(sky))
         } else {
@@ -602,8 +695,16 @@ impl Info for Weather {
         }
     }
 
-    /// Spoken forecasts of the weather's own schedule.
-    async fn after_perform(&mut self, db: &Client, nabd: &Nabd, settings: &Settings) -> Result<()> {
+    /// The rain within the hour of the forecast (`data`) announced, and the
+    /// spoken forecasts of the weather's own schedule.
+    async fn after_perform(
+        &mut self,
+        db: &Client,
+        nabd: &Nabd,
+        data: Option<&Forecast>,
+        settings: &Settings,
+    ) -> Result<()> {
+        self.announce_rain(db, nabd, data, settings).await;
         let now = crate::services::local_now();
         let due = settings.vocal_flag
             && settings
@@ -724,6 +825,34 @@ mod tests {
             frequency: 1,
             vocal_date: None,
             vocal_flag: false,
+            rain: RainSettings {
+                aloud: false,
+                ahead: SignedDuration::from_mins(15),
+                written: false,
+            },
+        }
+    }
+
+    /// The service, without nabd's state nor a listener.
+    fn service() -> Result<Weather> {
+        Weather::new(
+            watch::channel(None).1,
+            Happenings::default(),
+            Arc::default(),
+        )
+    }
+
+    /// Rain `minutes` from now (None: dry all the hour).
+    fn rain_in(minutes: Option<i64>) -> Hour {
+        let now = Timestamp::now();
+        Hour {
+            shower: minutes.map(|minutes| meteofrance::rain::Shower {
+                start: now + SignedDuration::from_mins(minutes),
+                intensity: meteofrance::rain::Intensity::Light,
+                end: None,
+                strongest: meteofrance::rain::Intensity::Light,
+            }),
+            last: now + SignedDuration::from_hours(1),
         }
     }
 
@@ -733,7 +862,7 @@ mod tests {
             tomorrow: sky("Averses faibles"),
             today_max: 5,
             tomorrow_max: 8,
-            rain_within_the_hour: rain,
+            rain: Ok(rain_in(rain.then_some(40))),
         }
     }
 
@@ -742,6 +871,57 @@ mod tests {
         for text in [SUNNY, CLOUDY, FOGGY, RAINY, SNOWY, STORMY, RAIN_ONE_HOUR] {
             assert!(animation(text).is_some());
         }
+    }
+
+    /// The glow of the rain pulses faster within 15 minutes of the rain,
+    /// rounded as the rabbit says them, or once it rains; none when dry, or
+    /// without its forecast (out of France).
+    #[test]
+    fn rain_glow_faster_when_near() {
+        let Ok(weather) = service() else { return };
+        let glow = |rain: Result<Hour, meteofrance::Error>| {
+            let mut data = forecast(false);
+            data.rain = rain;
+            weather
+                .animations(Some(&data), &settings("rain_only"))
+                .into_iter()
+                .find(|(id, _)| id == RAIN_INFO)
+                .and_then(|(_, animation)| animation)
+                .map(|animation| animation["tempo"].clone())
+        };
+        let slow = Some(serde_json::json!(16));
+        let fast = Some(serde_json::json!(8));
+        assert_eq!(glow(Ok(rain_in(Some(40)))), slow);
+        assert_eq!(glow(Ok(rain_in(Some(18)))), slow);
+        // « Dans 15 minutes »: faster.
+        assert_eq!(glow(Ok(rain_in(Some(17)))), fast);
+        assert_eq!(glow(Ok(rain_in(Some(14)))), fast);
+        assert_eq!(glow(Ok(rain_in(Some(-5)))), fast);
+        assert_eq!(glow(Ok(rain_in(None))), None);
+        assert_eq!(glow(Err(meteofrance::Error::NotHere)), None);
+        assert_eq!(glow(Err(meteofrance::Error::Unreachable)), None);
+    }
+
+    /// The forecast is refreshed for the rain announced, the LEDs showing
+    /// nothing; not when nothing is announced, nor without a town, nor where
+    /// Météo-France has no rain within the hour.
+    #[test]
+    fn refreshed_for_the_rain_announced() {
+        let Ok(mut weather) = service() else { return };
+        let mut quiet = settings("nothing");
+        assert!(!weather.watched(&quiet));
+        quiet.rain.aloud = true;
+        assert!(weather.watched(&quiet));
+        quiet.rain.aloud = false;
+        quiet.rain.written = true;
+        assert!(weather.watched(&quiet));
+        weather.elsewhere = quiet.place;
+        assert!(!weather.watched(&quiet));
+        // Another town: asked again.
+        quiet.place = Some((46.2, 6.1));
+        assert!(weather.watched(&quiet));
+        quiet.place = None;
+        assert!(!weather.watched(&quiet));
     }
 
     #[test]
@@ -941,24 +1121,24 @@ mod tests {
         Ok(())
     }
 
+    /// The position of a forecast says where the rain within the hour is
+    /// (the test itself: `meteofrance::rain::here`).
     #[test]
     fn rain_only_where_available() {
-        let at = |available: Value| {
-            answer(serde_json::json!({"position": {"rain_product_available": available}}))
-        };
-        assert!(rain_available(&at(serde_json::json!(1))));
+        let here = |forecast: Value| meteofrance::rain::here(answer(forecast).position.as_ref());
+        assert!(here(
+            serde_json::json!({"position": {"rain_product_available": 1}})
+        ));
         // La Réunion: null, and /rain answers 400.
-        assert!(!rain_available(&at(Value::Null)));
-        assert!(!rain_available(&at(serde_json::json!(0))));
-        assert!(!rain_available(&answer(serde_json::json!({}))));
-        assert!(!rain_available(&answer(
-            serde_json::json!({"position": null})
-        )));
+        assert!(!here(
+            serde_json::json!({"position": {"rain_product_available": null}})
+        ));
+        assert!(!here(serde_json::json!({})));
     }
 
     #[test]
     fn animations_by_type() {
-        let Ok(weather) = Weather::new() else { return };
+        let Ok(weather) = service() else { return };
         let shown = |kind: &str, rain: bool| {
             weather
                 .animations(Some(&forecast(rain)), &settings(kind))
@@ -990,7 +1170,7 @@ mod tests {
     /// "nothing", NULL or a value they cannot show.
     #[test]
     fn leds_need_the_forecast() {
-        let Ok(weather) = Weather::new() else { return };
+        let Ok(weather) = service() else { return };
         for kind in ["weather_and_rain", "weather_only", "rain_only"] {
             assert!(weather.on_leds(&settings(kind)), "{kind}");
         }
@@ -1005,7 +1185,7 @@ mod tests {
 
     #[test]
     fn messages() {
-        let Ok(weather) = Weather::new() else { return };
+        let Ok(weather) = service() else { return };
         let audio = |kind: &str, settings: &Settings| {
             weather
                 .message(kind, Some(&forecast(false)), settings)
@@ -1056,7 +1236,7 @@ mod tests {
 
     #[test]
     fn tags_today_or_tomorrow() {
-        let Ok(weather) = Weather::new() else { return };
+        let Ok(weather) = service() else { return };
         let tag = |data: Option<&str>| Event::Rfid {
             app: "nabweatherd".to_owned(),
             uid: String::new(),
@@ -1071,7 +1251,7 @@ mod tests {
 
     #[test]
     fn voice_today_or_tomorrow() {
-        let Ok(weather) = Weather::new() else { return };
+        let Ok(weather) = service() else { return };
         let voice = |date: Option<String>| Event::Asr {
             intent: "nabweatherd/forecast".to_owned(),
             date,

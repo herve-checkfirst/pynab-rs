@@ -1,9 +1,10 @@
 //! The voices prepared in advance (service "voices prepared"): the wishes
 //! of the birthdays, the scheduled messages, the resumptions of the audio
 //! books, the phrases of the welcome by phone, the phrases of the room
-//! (nabz 1.12). Each is a (text, tone) kept in [`nabvoices::VOICES_DIR`]
-//! under its name ([`nabvoices::key`]): ready when its file is there, at
-//! the moment it is needed, without the network. Two makers
+//! (nabz 1.12), the phrases of the rain within the hour (1.24). Each is a
+//! (text, tone) kept in [`nabvoices::VOICES_DIR`] under its name
+//! ([`nabvoices::key`]): ready when its file is there, at the moment it is
+//! needed, without the network. Two makers
 //! ([`Preparer::next`]): the message server (an announcement for this
 //! rabbit only, an mp3 downloaded once), or, without one or while it fails
 //! ([`SERVER_DOWN`]), the rabbit itself (1.23: nabz-piper, minutes a text, a
@@ -173,14 +174,15 @@ impl Voice {
 /// Rabbit Day (due their next celebration), the scheduled messages (due
 /// when they are said; said ones kept until the service of the scheduled
 /// messages removes them, the day after; a message said as soon as ready,
-/// `as_ready`, is due when it was written, its `at`: urgent), the resumptions of the audio
-/// books (one for each book left on the way, at any time), the phrases of
-/// the phones whose welcome says one (theirs and those for everyone, with
-/// their name; at any time), and the five phrases of the room in the
-/// language of the rabbit if its board has a `sensor` ([`room_phrases`];
-/// at any time). `now` and `zone` order them, and choose the phrase of the
-/// year of the Rabbit Day: [`run`] cleans the voices once the clock is
-/// right only.
+/// `as_ready`, is due when it was written, its `at`: urgent), the
+/// resumptions of the audio books (one for each book left on the way, at
+/// any time), the phrases of the phones whose welcome says one (theirs and
+/// those for everyone, with their name; at any time), the five phrases of
+/// the room in the language of the rabbit if its board has a `sensor`
+/// ([`room_phrases`]; at any time), and the ten of the rain within the hour
+/// if it is said aloud ([`rain_phrases`]; at any time). `now` and `zone`
+/// order them, and choose the phrase of the year of the Rabbit Day: [`run`]
+/// cleans the voices once the clock is right only.
 pub async fn wanted(
     db: &Client,
     now: Timestamp,
@@ -223,7 +225,30 @@ pub async fn wanted(
     for phrase in room_phrases(db, sensor).await? {
         voices.push(Voice::new(phrase.to_owned(), Tone::Normal, ANY_TIME, false));
     }
+    for phrase in rain_phrases(db).await? {
+        voices.push(Voice::new(phrase.to_owned(), Tone::Normal, ANY_TIME, false));
+    }
     Ok(merge(voices))
+}
+
+/// The phrases of the rain within the hour, in the language of the
+/// rabbit, if the Weather row says it aloud (1.24): none otherwise, not to
+/// compute them for nothing.
+async fn rain_phrases(db: &Client) -> Result<Vec<&'static str>> {
+    let aloud = db
+        .query_opt(
+            "SELECT rain_aloud FROM nabweatherd_config WHERE id = 1",
+            &[],
+        )
+        .await?
+        .map(|row| row.try_get::<_, bool>(0))
+        .transpose()?
+        .unwrap_or(false);
+    if !aloud {
+        return Ok(Vec::new());
+    }
+    let language = meteofrance::rain::Language::french(crate::db::french(db).await?);
+    Ok(meteofrance::rain::phrases(language).to_vec())
 }
 
 /// The phrases of the room (the word of the air, the alerts), in the

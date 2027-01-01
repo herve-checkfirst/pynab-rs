@@ -80,14 +80,15 @@ binaire=/src/nabz-rs/target/x86_64-unknown-linux-gnu/debug/nabweb-rs
 # verifier_migrate SERVEUR VERSION : sur ce PostgreSQL, où la base pynab est celle de
 # référence (reference-pynab.sql), nabweb-rs migrate crée sur une base vide un schéma, puis n'a
 # plus rien à faire ; il adopte la base de référence, y ajoute les tables propres à nabz
-# (0002_mqtt…, hors de la comparaison) et les valeurs par défaut des réglages (0007_settings),
-# puis n'a plus rien à faire. Les deux bases ont alors le même schéma ; avant l'adoption, la
-# base de référence ne diffère que par ces valeurs par défaut.
+# (0002_mqtt…, hors de la comparaison), les valeurs par défaut des réglages (0007_settings) et
+# les colonnes de la pluie dans l'heure (0032_rain_within_the_hour), puis n'a plus rien à faire.
+# Les deux bases ont alors le même schéma ; avant l'adoption, la base de référence ne diffère
+# que par ces valeurs par défaut et ces colonnes.
 verifier_migrate() {
   serveur=$1
   version=$2
   docker exec "$serveur" createdb -U pynab nabz_schema
-  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime, automations_sent, remote_journal, messages_removed, rabbit_day, census, no_default_town, rabbit_day_greeted, scheduled_as_ready" ||
+  migrer "$serveur" nabz_schema | grep -qx "Migrations applied: django, mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime, automations_sent, remote_journal, messages_removed, rabbit_day, census, no_default_town, rabbit_day_greeted, scheduled_as_ready, rain_within_the_hour" ||
     echec "PostgreSQL $version : nabweb-rs migrate sur une base vide"
   migrer "$serveur" nabz_schema | grep -qx "Database up to date." ||
     echec "PostgreSQL $version : base neuve pas à jour après nabweb-rs migrate"
@@ -95,14 +96,15 @@ verifier_migrate() {
   schema "$serveur" nabz_schema > "$schemas/nabweb-rs-$version.sql"
   # Sans les valeurs par défaut (« DEFAULT … » des colonnes) : le schéma de Django.
   sans_defaut "$schemas/reference-$version.sql" > "$schemas/reference-sans-defaut-$version.sql"
-  sans_defaut "$schemas/nabweb-rs-$version.sql" | diff -u "$schemas/reference-sans-defaut-$version.sql" - ||
+  sans_defaut "$schemas/nabweb-rs-$version.sql" | sans_colonnes_de_nabz |
+    diff -u "$schemas/reference-sans-defaut-$version.sql" - ||
     echec "PostgreSQL $version : le schéma de nabweb-rs migrate n'est pas celui de la base de référence"
   echo "ok   PostgreSQL $version : même schéma que la base de référence" \
     "($(grep -c '^CREATE TABLE' "$schemas/reference-$version.sql") tables), puis à jour"
   # La base de référence, comme celle d'un lapin : adoptée, puis rien à faire.
   migrer "$serveur" pynab > "$schemas/adoption-$version.txt"
   grep -q "^Django database adopted" "$schemas/adoption-$version.txt" &&
-    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime, automations_sent, remote_journal, messages_removed, rabbit_day, census, no_default_town, rabbit_day_greeted, scheduled_as_ready" "$schemas/adoption-$version.txt" ||
+    grep -qx "Migrations applied: mqtt, bookmarks, podcasts, presence, warren, settings, people, voices, heartbeat, songs, radios, gestures, climate, librivox, gesture_tuning, climate_steady, nostr_help, automations, radio_directory, tag_offers, kin, chime, automations_sent, remote_journal, messages_removed, rabbit_day, census, no_default_town, rabbit_day_greeted, scheduled_as_ready, rain_within_the_hour" "$schemas/adoption-$version.txt" ||
     echec "PostgreSQL $version : base de référence pas adoptée, ou migrations de nabz pas appliquées"
   schema "$serveur" pynab | diff -u "$schemas/nabweb-rs-$version.sql" - ||
     echec "PostgreSQL $version : la base de référence adoptée n'a pas le schéma d'une base neuve"
@@ -119,6 +121,14 @@ verifier_migrate() {
 # 0007_settings), sauf ceux des séquences d'identifiants, qui viennent de Django.
 sans_defaut() {
   sed -E "/nextval\(/!s/ DEFAULT ('([^']|'')*'(::[a-z]+( [a-z]+)*)?|[0-9]+|true|false)//" "$1"
+}
+# sans_colonnes_de_nabz : le schéma lu sur l'entrée standard, sans les colonnes que nabz
+# ajoute aux tables de Django (0032_rain_within_the_hour) ni la contrainte de l'une d'elles ;
+# la dernière colonne restante d'une table perd sa virgule, comme chez Django.
+sans_colonnes_de_nabz() {
+  sed -E -e '/^    (rain_aloud|rain_ahead|rain_alerts) /d' \
+    -e '/^    CONSTRAINT nabweatherd_config_rain_ahead_check /d' |
+    awk 'NR > 1 { if ($0 == ");") sub(/,$/, "", avant); print avant } { avant = $0 } END { if (NR) print avant }'
 }
 migrer() {
   docker run --rm --network "$reseau" --user "$(id -u):$(id -g)" -v "$depot":/src:ro \

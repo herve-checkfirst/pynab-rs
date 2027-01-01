@@ -60,7 +60,8 @@ impl Alert {
         match happening {
             Happening::Failing(row) => Some(Alert::Failing(vec![row])),
             Happening::RoomAlert(air) => Some(Alert::Room(air)),
-            Happening::WelcomeHome => None,
+            // Written by Telegram, to the accounts that asked for it.
+            Happening::WelcomeHome | Happening::Rain(_) => None,
         }
     }
 

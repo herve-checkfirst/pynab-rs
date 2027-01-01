@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use meteofrance::rain::Language;
 use nabvoices::Tone;
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
@@ -85,6 +86,16 @@ pub trait World {
     /// The weather of a city or of a day (`/meteo Moscou dimanche`): the
     /// answer to write at once, and the forecast to say, if any.
     async fn weather_of(&mut self, question: &str) -> Answer;
+    /// The rain within the hour at the town of the Weather row, a title
+    /// then a sentence (`/pluie`); Err: why not (no town, out of
+    /// metropolitan France, Météo-France down).
+    async fn rain_hour(&mut self) -> Result<String, String>;
+    /// Whether `asked_by` (a Telegram account) asked to be written to when
+    /// the rain comes near.
+    async fn rain_alerted(&mut self, asked_by: &str) -> bool;
+    /// Writes to `asked_by` (a Telegram account) when the rain comes near,
+    /// from now on or no longer; Err: why not.
+    async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String>;
     async fn rabbit_name(&mut self) -> String;
     async fn health_text(&mut self) -> String;
     /// Rabbits enrolled on the message server: (id, name); Err: why not.
@@ -162,6 +173,17 @@ impl Later {
     }
 }
 
+/// The Weather row could not be read.
+const WEATHER_UNREADABLE: &str = "Je n'arrive pas à lire les réglages de la météo du lapin.";
+/// No town in the Weather row.
+const NO_WEATHER_PLACE: &str = "La météo n'est pas réglée : choisis une ville dans la ligne Météo \
+                                de la page Services du lapin.";
+/// `/pluie` out of metropolitan France.
+const NO_RAIN_HERE: &str = "La pluie dans l'heure n'est donnée qu'en France métropolitaine : \
+                            pas pour la ville du lapin.";
+/// The settings of the rain of an account could not be written.
+const RAIN_NOT_SAVED: &str = "Je n'arrive pas à enregistrer ton choix : réessaie dans un moment.";
+
 /// The answer to what the rabbit does not do asleep (`/radio`, `/podcast`,
 /// `/morceau`…: `Command::needs_awake`).
 pub const ASLEEP: &str = "Le lapin dort : réveille-le d'abord (/reveiller).";
@@ -224,6 +246,16 @@ const RADIO_TRY_LATER: &str = "Réessaie plus tard, ou demande à qui règle le 
                                Services).";
 /// nabd refused the radio without saying why, or was not reached.
 const RADIO_FAILED: &str = "Le lapin n'a pas pu lancer la radio : réessaie dans un moment.";
+
+/// The answer of `/pluie`: a title naming the `town` of the Weather row
+/// (when it has a name), then the rain within the hour in a `summary`.
+fn rain_text(town: &str, summary: &str) -> String {
+    if town.is_empty() {
+        format!("Pluie dans l'heure\n{summary}")
+    } else {
+        format!("Pluie dans l'heure à {town}\n{summary}")
+    }
+}
 
 /// What became of a radio ([`nabclient::play`]), as `/radio` says it (the
 /// Radios page reads it the same way, `play_now` of nabweb-rs): it plays,
@@ -535,8 +567,8 @@ impl World for RealRabbit {
         crate::actions::say_weather(&self.db, &self.nabd)
             .await
             .map_err(|refusal| match refusal {
-                WeatherRefusal::NoPlace => "La météo n'est pas réglée : choisis une ville dans la ligne Météo de la page Services du lapin.".to_owned(),
-                WeatherRefusal::Unreadable => "Je n'arrive pas à lire les réglages de la météo du lapin.".to_owned(),
+                WeatherRefusal::NoPlace => NO_WEATHER_PLACE.to_owned(),
+                WeatherRefusal::Unreadable => WEATHER_UNREADABLE.to_owned(),
             })
     }
 
@@ -545,6 +577,62 @@ impl World for RealRabbit {
         let query = weather_query::parse(question, today);
         let rabbit = weather_query::rabbit(&self.db).await;
         self.common.weather.answer(&query, &rabbit, today).await
+    }
+
+    async fn rain_hour(&mut self) -> Result<String, String> {
+        let Some(place) = weather_query::rabbit(&self.db).await.place else {
+            return Err(NO_WEATHER_PLACE.to_owned());
+        };
+        let hour = match self.common.weather.rain((place.lat, place.lon)).await {
+            Ok(hour) => hour,
+            Err(meteofrance::Error::NotHere) => return Err(NO_RAIN_HERE.to_owned()),
+            Err(error) => {
+                return Err(weather_query::unavailable(
+                    weather_query::Lang::French,
+                    error,
+                ));
+            }
+        };
+        let summary = hour.summary(self.now(), &self.zone(), Language::French);
+        Ok(rain_text(&place.name, &summary))
+    }
+
+    async fn rain_alerted(&mut self, asked_by: &str) -> bool {
+        let Some(chat_id) = Channel::telegram_chat(asked_by) else {
+            return false;
+        };
+        self.db
+            .query_opt(
+                "SELECT rain_alerts FROM nabtelegramd_account WHERE chat_id = $1",
+                &[&chat_id],
+            )
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "reading the rain of an account"))
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get(0).ok())
+            .unwrap_or(false)
+    }
+
+    async fn set_rain_alerts(&mut self, asked_by: &str, on: bool) -> Result<(), String> {
+        let Some(chat_id) = Channel::telegram_chat(asked_by) else {
+            return Err(RAIN_NOT_SAVED.to_owned());
+        };
+        match self
+            .db
+            .execute(
+                "UPDATE nabtelegramd_account SET rain_alerts = $1 WHERE chat_id = $2",
+                &[&on, &chat_id],
+            )
+            .await
+        {
+            Ok(1) => Ok(()),
+            Ok(_) => Err(RAIN_NOT_SAVED.to_owned()),
+            Err(error) => {
+                tracing::warn!(%error, "saving the rain of an account");
+                Err(RAIN_NOT_SAVED.to_owned())
+            }
+        }
     }
 
     async fn rabbit_name(&mut self) -> String {
@@ -980,6 +1068,18 @@ mod tests {
     /// The key of the person, in `asked_by` as the Nostr channel gives it.
     fn asked_by(key: &str) -> String {
         format!("{}{key}", nabvoices::ASKED_BY_NOSTR)
+    }
+
+    #[test]
+    fn rain_of_the_town() {
+        assert_eq!(
+            rain_text("Brest", "Pas de pluie prévue."),
+            "Pluie dans l'heure à Brest\nPas de pluie prévue."
+        );
+        assert_eq!(
+            rain_text("", "Sec jusqu'à 18:10, puis pluie faible jusqu'à 19:00."),
+            "Pluie dans l'heure\nSec jusqu'à 18:10, puis pluie faible jusqu'à 19:00."
+        );
     }
 
     /// Each answer of nabd to `ears_home`, as `/recaler` says it: the

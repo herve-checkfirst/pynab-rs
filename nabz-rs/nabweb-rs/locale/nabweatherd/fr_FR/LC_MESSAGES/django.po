@@ -185,3 +185,39 @@ msgstr "Ville utilisée"
 
 msgid "Change location"
 msgstr "Changer de ville"
+
+msgid "Announce the rain aloud"
+msgstr "Annoncer la pluie à voix haute"
+
+msgid "Not available outside metropolitan France"
+msgstr "Pas disponible hors de France métropolitaine"
+
+msgid "Once a shower, when the rabbit is awake. On Telegram, each person chooses with /pluie."
+msgstr "Une fois par averse, quand le lapin est réveillé. Sur Telegram, chacun choisit avec /pluie."
+
+msgid "The rabbit is preparing its sentences."
+msgstr "Le lapin prépare ses phrases."
+
+msgid "Météo-France does not answer for now."
+msgstr "Météo-France ne répond pas pour l'instant."
+
+msgid "Rain within the hour"
+msgstr "Pluie dans l'heure"
+
+msgid "Choose a town first."
+msgstr "Choisissez d'abord une ville."
+
+msgid "Within the hour"
+msgstr "Dans l'heure"
+
+msgid "The rabbit will say it once its voice is ready (often the next day). The Telegram alert works already."
+msgstr "Le lapin le dira dès que sa voix sera prête (souvent le lendemain). L'alerte Telegram marche déjà."
+
+msgid "Warn of rain"
+msgstr "Prévenir de la pluie"
+
+msgid "Aloud and on Telegram."
+msgstr "À voix haute et sur Telegram."
+
+msgid "%(minutes)s minutes before"
+msgstr "%(minutes)s minutes avant"

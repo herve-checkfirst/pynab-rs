@@ -1,6 +1,7 @@
 {#- The card of the weather (pages/weather.rs): the place (searched on Météo-France as one types),
-    the unit, the animation, how often, and the forecast now. Without a town, the rabbit gives no
-    weather (1.21): the card asks for one. #}
+    the unit, the animation, how often, the rain within the hour announced (1.24: greyed without a
+    town or out of metropolitan France, its phrases noted as voice-note.html says) and the forecast
+    now. Without a town, the rabbit gives no weather (1.21): the card asks for one. #}
 <details class="service" id="nabweatherd" data-card="/nabweatherd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
@@ -57,6 +58,46 @@
         </select>
       </div>
     </div>
+    <fieldset class="bare"{% if !rain.open() %} disabled{% endif %}>
+      <legend class="visually-hidden">{{ lang.t("Rain within the hour") }}</legend>
+      <div class="setting">
+        <div>
+          <span class="label">{{ lang.t("Announce the rain aloud") }}</span>
+          {%- match rain %}
+          {%- when RainShown::NoTown %}
+          <p class="note" id="weatherRainState">{{ lang.t("Choose a town first.") }}</p>
+          {%- when RainShown::NotHere %}
+          <p class="note" id="weatherRainState">{{ lang.t("Not available outside metropolitan France") }}</p>
+          {%- when RainShown::Summary(summary) %}
+          <dl class="facts" id="weatherRainState"><div><dt>{{ lang.t("Within the hour") }}</dt><dd class="text">{{ summary }}</dd></div></dl>
+          {%- when RainShown::Silent %}
+          <p class="note" id="weatherRainState">{{ lang.t("Météo-France does not answer for now.") }}</p>
+          {%- when RainShown::Unread %}
+          {%- endmatch %}
+          <p class="note" id="weatherRainHow">{{ lang.t("Once a shower, when the rabbit is awake. On Telegram, each person chooses with /pluie.") }}</p>
+          {%- if let Some(maker) = sentence_maker %}
+          {%- let by_rabbit_note = lang.t("The rabbit will say it once its voice is ready (often the next day). The Telegram alert works already.") %}
+          {%- let preparing_note = lang.t("The rabbit is preparing its sentences.") %}
+          {%- let note_id = "weatherRainVoice" %}
+          {% include "voice-note.html" %}
+          {%- endif %}
+        </div>
+        <div class="field"><label class="switch"><input type="checkbox" name="rain_aloud" data-bool{% if config.rain_aloud %} checked{% endif %} aria-describedby="{{ self.rain_described_by() }}"><span class="track"></span><span class="visually-hidden">{{ lang.t("Announce the rain aloud") }}</span></label></div>
+      </div>
+      <div class="setting">
+        <div>
+          <label for="weatherRainAhead">{{ lang.t("Warn of rain") }}</label>
+          <p class="note" id="weatherRainAheadNote">{{ lang.t("Aloud and on Telegram.") }}</p>
+        </div>
+        <div class="field">
+          <select name="rain_ahead" id="weatherRainAhead" aria-describedby="weatherRainAheadNote">
+            {%- for option in self.rain_ahead_options() %}
+            <option value="{{ option.minutes }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+            {%- endfor %}
+          </select>
+        </div>
+      </div>
+    </fieldset>
     <div class="setting">
       <div><span class="label">{{ lang.t("Forecast") }}</span></div>
       <div class="field">

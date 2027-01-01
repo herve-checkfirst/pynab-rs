@@ -99,6 +99,32 @@ pub fn expires_in(minutes: i64) -> String {
     expires_after(Timestamp::now(), minutes)
 }
 
+/// The rabbit is awake, by nabd's `state`: connected (a state known) and
+/// not asleep.
+pub fn awake(state: &watch::Receiver<Option<String>>) -> bool {
+    state
+        .borrow()
+        .as_deref()
+        .is_some_and(|state| state != "asleep")
+}
+
+/// Says `text`, its voice prepared in `folder` (`nabvoices`), dropped by
+/// nabd if not played within `minutes`: Ok(false) when its voice is not
+/// ready. The alerts of the room and the rain within the hour.
+pub async fn say_prepared(
+    nabd: &crate::nabd::Nabd,
+    folder: &Path,
+    text: &str,
+    minutes: i64,
+) -> Result<bool> {
+    let Some(resource) = nabvoices::ready(folder, text, nabvoices::Tone::Normal) else {
+        return Ok(false);
+    };
+    nabd.send(&nabclient::command(vec![resource], &expires_in(minutes)))
+        .await?;
+    Ok(true)
+}
+
 /// Expiration of a nabd packet, `minutes` after `start` (RFC 3339).
 pub fn expires_after(start: Timestamp, minutes: i64) -> String {
     rfc3339(start + SignedDuration::from_mins(minutes))

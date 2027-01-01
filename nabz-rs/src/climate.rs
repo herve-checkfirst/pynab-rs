@@ -357,7 +357,7 @@ impl RoomWatch {
             }
         }
         let now = crate::services::local_now();
-        let asleep = state.borrow().as_deref() == Some("asleep");
+        let awake = crate::services::awake(state);
         let speech = speech(db).await;
         let folder = voices();
         let voices_ready = nabvoices::all_ready(
@@ -365,7 +365,7 @@ impl RoomWatch {
             &nabclient::climate::alerts(speech.french),
             Tone::Normal,
         );
-        let can_say = settings.alerts && !asleep && voices_ready;
+        let can_say = settings.alerts && awake && voices_ready;
         let alert = self.alerts.step_reading(
             now.timestamp(),
             now.date(),
@@ -380,16 +380,12 @@ impl RoomWatch {
         let Some(text) = air.alert(speech.french) else {
             return;
         };
-        let Some(resource) = nabvoices::ready(&folder, text, Tone::Normal) else {
-            return;
-        };
-        tracing::info!(?air, "room: alert said");
-        let packet = nabclient::command(
-            vec![resource],
-            &crate::services::expires_in(SAID_WITHIN_MINUTES),
-        );
-        match nabd.send(&packet).await {
-            Ok(()) => happenings.tell(Happening::RoomAlert(air)),
+        match crate::services::say_prepared(nabd, &folder, text, SAID_WITHIN_MINUTES).await {
+            Ok(true) => {
+                tracing::info!(?air, "room: alert said");
+                happenings.tell(Happening::RoomAlert(air));
+            }
+            Ok(false) => {}
             Err(error) => tracing::warn!(error = format!("{error:#}"), "room: alert not sent"),
         }
     }

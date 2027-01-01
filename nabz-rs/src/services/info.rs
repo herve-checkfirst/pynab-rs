@@ -12,7 +12,8 @@
 //! interval); a success starts again from a minute.
 //!
 //! Nothing is downloaded for the LEDs when they show nothing of it (the
-//! card's animation "nothing"), nor at all without a town (1.21): a voice
+//! card's animation "nothing") and no alert follows it (the rain within the
+//! hour announced, 1.24), nor at all without a town (1.21): a voice
 //! command, a tag or the card still ask, and are answered.
 
 pub mod airquality;
@@ -54,6 +55,12 @@ pub trait Info {
     /// The LEDs show this information: else a refresh of the LEDs alone
     /// (`INFO`) downloads nothing.
     fn on_leds(&self, settings: &Self::Settings) -> bool;
+    /// An alert follows this information (weather: the rain within the
+    /// hour announced): refreshed at the interval even when the LEDs show
+    /// nothing of it.
+    fn watched(&self, _settings: &Self::Settings) -> bool {
+        false
+    }
     /// LED animations: (info id, animation or None to clear).
     fn animations(
         &self,
@@ -69,11 +76,13 @@ pub trait Info {
     ) -> Option<Value>;
     /// What a voice command or a tag asks for ("today"…), if anything.
     fn requested(&self, event: &Event) -> Option<String>;
-    /// After a performance (weather: spoken forecasts of its own schedule).
+    /// After a performance, its `data` if downloaded (weather: the rain
+    /// within the hour announced, spoken forecasts of its own schedule).
     async fn after_perform(
         &mut self,
         _db: &Client,
         _nabd: &Nabd,
+        _data: Option<&Self::Data>,
         _settings: &Self::Settings,
     ) -> Result<()> {
         Ok(())
@@ -151,20 +160,23 @@ enum Download {
 }
 
 /// A performance of `kind` downloads (pure): when asked (a voice command,
-/// a tag, the card), or to refresh LEDs that show the information.
-fn downloads(kind: &str, on_leds: bool) -> bool {
-    kind != INFO || on_leds
+/// a tag, the card), or to refresh the information (`refreshed`: the LEDs
+/// show it, or an alert follows it).
+fn downloads(kind: &str, refreshed: bool) -> bool {
+    kind != INFO || refreshed
 }
 
-/// Shows (and says, unless `kind` is `INFO`) the information.
+/// Shows (and says, unless `kind` is `INFO`) the information: how its
+/// download went, and its data.
 async fn perform<I: Info>(
     service: &mut I,
     db: &Client,
     nabd: &Nabd,
     kind: &str,
     settings: &I::Settings,
-) -> Result<Download> {
-    let fetched = if downloads(kind, service.on_leds(settings)) {
+) -> Result<(Download, Option<I::Data>)> {
+    let refreshed = service.on_leds(settings) || service.watched(settings);
+    let fetched = if downloads(kind, refreshed) {
         service.fetch(db, settings).await
     } else {
         Ok(None)
@@ -184,7 +196,7 @@ async fn perform<I: Info>(
     {
         nabd.send(&message).await?;
     }
-    Ok(download)
+    Ok((download, data))
 }
 
 /// Refreshes the LEDs at the service's interval and performs when the
@@ -206,8 +218,10 @@ pub async fn run<I: Info>(
         let now = Timestamp::now();
         let (when, kind) = schedule(saved.clone(), reason, I::interval(), now);
         if when <= now {
-            let download = perform(&mut service, &db, &nabd, &kind, &settings).await?;
-            service.after_perform(&db, &nabd, &settings).await?;
+            let (download, data) = perform(&mut service, &db, &nabd, &kind, &settings).await?;
+            service
+                .after_perform(&db, &nabd, data.as_ref(), &settings)
+                .await?;
             reason = Reason::Performed;
             // After a failed download, the LEDs only, soon.
             failures = match download {
@@ -294,7 +308,8 @@ mod tests {
     #[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
     async fn nothing_asked_before_a_town_postgres() -> Result<()> {
         let db = crate::testdb::scratch_database("nabz_rien_avant_une_ville").await?;
-        let mut weather = weather::Weather::new()?;
+        let mut weather =
+            weather::Weather::new(watch::channel(None).1, Default::default(), Arc::default())?;
         let (_, _, settings) = weather.settings(&db).await?;
         assert!(weather.fetch(&db, &settings).await?.is_none());
         let mut air = airquality::AirQuality::new()?;
