@@ -115,16 +115,22 @@ If the rabbit stays silent after **Listen**, the address is probably not that of
 ## Listening to a radio
 
 - **From the page**: **Listen**, next to the radio. The rabbit plays it after its jingle; it may
-  take a few seconds to start. Nothing happens while the rabbit sleeps: the page says to wake it
-  up first. **Stop**, in the same row, stops the radio. At the click, the page says "The
-  rabbit is starting the radio…", then waits a few seconds (the jingle, then the connection to
-  the server of the radio, three seconds at most): if the server refuses the connection, cuts it
-  or does not answer, it says so in plain words, for example "The server of this radio cut the
-  connection. Try again later, or look for this radio with Find a radio."; otherwise, "Here we
-  go: the radio is playing." The journal of the rabbit keeps the technical detail (the exit code
-  of `curl`).
+  take a few seconds to start. Nothing happens while the rabbit sleeps: the page says to wake it up
+  first. **Stop**, in the same row, stops the radio. At the click, the page says "The rabbit is
+  starting the radio…", then waits a few seconds: from the jingle on, the rabbit looks for the
+  server of the radio (seven seconds at most from the click), then connects to it (three seconds at
+  most). If it does not find the server, or if the server refuses the connection, cuts it or does
+  not answer, the page says so in plain words, for example "The server of this radio cut the
+  connection. Try again later, or look for this radio with Find a radio." (when the address
+  looks wrong: "Check its address, or look for this radio with Find a radio."); otherwise, "Here
+  we go: the radio is playing." The journal of the rabbit keeps the technical detail (the exit
+  code of `curl`). If the rabbit is already playing something, the radio waits for its turn, and
+  the page says so at once: "The rabbit finishes what it is playing, then starts the radio. If a
+  radio is already playing, press its head to stop it."
 - **By Telegram**: `/radio`, then the radio's button, or straight away `/radio fip` (see
-  [Telegram](telegram.md#the-radio)). If the rabbit sleeps, the bot says so and starts nothing.
+  [Telegram](telegram.md#the-radio)). As the page does, the bot then writes that the radio plays,
+  waits for its turn, or why it does not. If the rabbit sleeps, the bot says so and starts
+  nothing.
 - **By voice**: hold the button on the head, say "radio", then let go: the rabbit plays the
   **first radio of the list**: the first [favourite](#favourite-radios), otherwise the one added
   first. Without a radio, it plays the failure sound. See [Voice commands](commandes-vocales.md).

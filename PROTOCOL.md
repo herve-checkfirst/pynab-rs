@@ -522,7 +522,11 @@ ouvrir (avant toute réponse du serveur), la réponse `SoundError` porte aussi l
 `curl` : `"curl":56` (6 nom introuvable, 7 connexion refusée, 22 erreur HTTP, 28 délai dépassé, 35
 ou 60 connexion sécurisée refusée, 52 réponse vide, 56 connexion coupée). L'interface le dit en
 clair ; le journal de nabd-rs garde le code et son sens. curl abandonne la connexion à un flux au
-bout de 3 secondes (code 28).
+bout de 3 secondes (code 28). nabd-rs résout le nom d'un flux d'un message dès le début du message,
+pendant le mouvement des oreilles et la signature (les deux premiers noms du message au plus), et
+l'abandonne 7 secondes après ce début, redirections comprises (code 6 ; un autre flux : 7 secondes
+après le début de sa propre résolution). Un son gardé dans le cache n'est pas résolu d'avance : il
+attend son nom 15 secondes depuis le début de sa propre résolution, puis réessaie (nabz 1.22).
 
 Le statut `"expired"` signifie que la commande est expirée.
 

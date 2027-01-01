@@ -1,13 +1,13 @@
-//! The address of the rabbit on the Internet (1.21), shown in the section
-//! State of the System page: that of the home box, as a STUN server sees
-//! it. One Binding request over UDP (RFC 8489, which replaces RFC 5389; the
-//! same message), written here: a header of 20 bytes, no attribute; the
-//! answer must be a Binding success with the same transaction, its lengths
-//! right, and an XOR-MAPPED-ADDRESS (IPv4 or IPv6). Any other datagram is
-//! skipped, and the request sent once more halfway through the wait (UDP
-//! may lose it). Asked only when the page opens (its card), kept
-//! [`KEPT_FOR`] (a failure [`FAILED_FOR`]): nothing in the background, no
-//! HTTP.
+//! The address of the rabbit on the Internet: that of the home box, as a
+//! STUN server sees it, shown by nabweb-rs (the section State of the System
+//! page, 1.21) and said by nabz (`/etat`, 1.22). One Binding request over
+//! UDP (RFC 8489, which replaces RFC 5389; the same message), written here:
+//! a header of 20 bytes, no attribute; the answer must be a Binding success
+//! with the same transaction, its lengths right, and an XOR-MAPPED-ADDRESS
+//! (IPv4 or IPv6). Any other datagram is skipped, and the request sent once
+//! more halfway through the wait (UDP may lose it). Asked only when the
+//! page opens (its card) or `/etat` is sent, kept [`KEPT_FOR`] (a failure
+//! [`FAILED_FOR`]) by each process: nothing in the background, no HTTP.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -18,11 +18,12 @@ use tokio::net::UdpSocket;
 /// The longest wait for an answer, the name of the server resolved
 /// included.
 pub const TIMEOUT: Duration = Duration::from_secs(2);
-/// How long an address found is kept: the page opened again within that
-/// time asks nothing.
+/// How long an address found is kept: the page opened again, or `/etat`
+/// sent again, within that time asks nothing.
 pub const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
-/// How long a failure is kept: several tabs opened offline do not wait for
-/// [`TIMEOUT`] one after the other, and the page reloaded later asks again.
+/// How long a failure is kept: several tabs opened offline (or `/etat`
+/// sent several times) do not wait for [`TIMEOUT`] one after the other, and
+/// the page reloaded (or `/etat` sent) later asks again.
 pub const FAILED_FOR: Duration = Duration::from_secs(30);
 
 const MAGIC_COOKIE: u32 = 0x2112_A442;
@@ -37,13 +38,14 @@ const IPV6: u8 = 0x02;
 const MAX_ANSWER: usize = 1024;
 
 /// The last answer (an address, or `None` when none was found), and when.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Cache(tokio::sync::Mutex<Option<(Instant, Option<IpAddr>)>>);
 
 impl Cache {
     /// The address of the rabbit on the Internet: the answer kept, or asked
-    /// of `server` now (one request at a time: a second page waits for the
-    /// answer of the first, then reads it). `None` if not found, logged.
+    /// of `server` now (one request at a time: a second page, or a second
+    /// `/etat`, waits for the answer of the first, then reads it). `None` if
+    /// not found, logged.
     pub async fn address(&self, server: &str, timeout: Duration) -> Option<IpAddr> {
         self.address_at(server, timeout, Instant::now()).await
     }
@@ -176,8 +178,10 @@ fn xor_mapped(value: &[u8], transaction: &[u8; 12]) -> Option<IpAddr> {
     }
 }
 
-#[cfg(test)]
-pub mod tests {
+/// A fake STUN server for the tests (those of nabweb-rs and nabz too, with
+/// the feature `test-support`), and the sample answers of RFC 5769.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -185,25 +189,25 @@ pub mod tests {
     /// The transaction and the XOR-MAPPED-ADDRESS of the sample answers of
     /// RFC 5769 (2.2, 2.3): 192.0.2.1 and 2001:db8:1234:5678:11:2233:4455:6677,
     /// port 32853.
-    const TRANSACTION: [u8; 12] = [
+    pub const TRANSACTION: [u8; 12] = [
         0xb7, 0xe7, 0xa7, 0x01, 0xbc, 0x34, 0xd6, 0x86, 0xfa, 0x87, 0xdf, 0xae,
     ];
-    const XOR_IPV4: [u8; 12] = [
+    pub const XOR_IPV4: [u8; 12] = [
         0x00, 0x20, 0x00, 0x08, 0x00, 0x01, 0xa1, 0x47, 0xe1, 0x12, 0xa6, 0x43,
     ];
-    const XOR_IPV6: [u8; 24] = [
+    pub const XOR_IPV6: [u8; 24] = [
         0x00, 0x20, 0x00, 0x14, 0x00, 0x02, 0xa1, 0x47, 0x01, 0x13, 0xa9, 0xfa, 0xa5, 0xd3, 0xf1,
         0x79, 0xbc, 0x25, 0xf4, 0xb5, 0xbe, 0xd2, 0xb9, 0xd9,
     ];
     /// A SOFTWARE attribute of 5 bytes, padded to 8: skipped.
-    const SOFTWARE: [u8; 12] = [
+    pub const SOFTWARE: [u8; 12] = [
         0x80, 0x22, 0x00, 0x05, b't', b'e', b's', b't', b's', 0, 0, 0,
     ];
     /// MAPPED-ADDRESS 192.0.2.1:32853, not XORed: the old attribute.
-    const MAPPED: [u8; 12] = [0x00, 0x01, 0x00, 0x08, 0x00, 0x01, 0x80, 0x55, 192, 0, 2, 1];
+    pub const MAPPED: [u8; 12] = [0x00, 0x01, 0x00, 0x08, 0x00, 0x01, 0x80, 0x55, 192, 0, 2, 1];
 
     /// A Binding success for `transaction`, with `attributes`.
-    fn answer(transaction: &[u8; 12], attributes: &[u8]) -> Vec<u8> {
+    pub fn answer(transaction: &[u8; 12], attributes: &[u8]) -> Vec<u8> {
         let mut answer = request(transaction).to_vec();
         answer[..2].copy_from_slice(&BINDING_SUCCESS.to_be_bytes());
         // The attributes of the tests are short.
@@ -213,7 +217,69 @@ pub mod tests {
         answer
     }
 
-    const SAMPLE_V4: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+    pub const SAMPLE_V4: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+
+    /// What a [`FakeServer`] does with a Binding request.
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Fake {
+        /// Answers each with XOR-MAPPED-ADDRESS 192.0.2.1 for its
+        /// transaction.
+        Answers,
+        /// Sends first the answer to another transaction, then the good one.
+        StrayFirst,
+        /// Ignores the first request (lost on the way), answers the next.
+        DeafOnce,
+        /// Reads them and never answers.
+        Silent,
+    }
+
+    /// A fake STUN server on 127.0.0.1, doing [`Fake`]; counts the
+    /// datagrams.
+    pub struct FakeServer {
+        pub address: String,
+        pub requests: Arc<AtomicUsize>,
+    }
+
+    impl FakeServer {
+        pub async fn start(fake: Fake) -> Result<FakeServer> {
+            let socket = UdpSocket::bind("127.0.0.1:0").await?;
+            let address = socket.local_addr()?.to_string();
+            let requests = Arc::new(AtomicUsize::new(0));
+            let counted = Arc::clone(&requests);
+            tokio::spawn(async move {
+                let mut request = [0; MAX_ANSWER];
+                while let Ok((length, from)) = socket.recv_from(&mut request).await {
+                    let before = counted.fetch_add(1, Ordering::SeqCst);
+                    let Ok(transaction) = <[u8; 12]>::try_from(&request[8..HEADER]) else {
+                        continue;
+                    };
+                    let answers = match fake {
+                        Fake::Silent => false,
+                        Fake::DeafOnce => before > 0,
+                        Fake::Answers | Fake::StrayFirst => true,
+                    };
+                    if !answers || request[..length] != super::request(&transaction) {
+                        continue;
+                    }
+                    if fake == Fake::StrayFirst {
+                        let _ = socket.send_to(&answer(&[0; 12], &XOR_IPV4), from).await;
+                    }
+                    let _ = socket.send_to(&answer(&transaction, &XOR_IPV4), from).await;
+                }
+            });
+            Ok(FakeServer { address, requests })
+        }
+
+        pub fn requests(&self) -> usize {
+            self.requests.load(Ordering::SeqCst)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::*;
+    use super::*;
 
     #[test]
     fn request_of_twenty_bytes() {
@@ -298,62 +364,6 @@ pub mod tests {
         ];
         for (case, datagram) in refused {
             assert_eq!(parse(&datagram, &TRANSACTION), None, "{case}");
-        }
-    }
-
-    /// What a [`FakeServer`] does with a Binding request.
-    #[derive(Clone, Copy, PartialEq)]
-    pub enum Fake {
-        /// Answers each with XOR-MAPPED-ADDRESS 192.0.2.1 for its
-        /// transaction.
-        Answers,
-        /// Sends first the answer to another transaction, then the good one.
-        StrayFirst,
-        /// Ignores the first request (lost on the way), answers the next.
-        DeafOnce,
-        /// Reads them and never answers.
-        Silent,
-    }
-
-    /// A fake STUN server on 127.0.0.1, doing [`Fake`]; counts the
-    /// datagrams.
-    pub struct FakeServer {
-        pub address: String,
-        pub requests: Arc<AtomicUsize>,
-    }
-
-    impl FakeServer {
-        pub async fn start(fake: Fake) -> Result<FakeServer> {
-            let socket = UdpSocket::bind("127.0.0.1:0").await?;
-            let address = socket.local_addr()?.to_string();
-            let requests = Arc::new(AtomicUsize::new(0));
-            let counted = Arc::clone(&requests);
-            tokio::spawn(async move {
-                let mut request = [0; MAX_ANSWER];
-                while let Ok((length, from)) = socket.recv_from(&mut request).await {
-                    let before = counted.fetch_add(1, Ordering::SeqCst);
-                    let Ok(transaction) = <[u8; 12]>::try_from(&request[8..HEADER]) else {
-                        continue;
-                    };
-                    let answers = match fake {
-                        Fake::Silent => false,
-                        Fake::DeafOnce => before > 0,
-                        Fake::Answers | Fake::StrayFirst => true,
-                    };
-                    if !answers || request[..length] != super::request(&transaction) {
-                        continue;
-                    }
-                    if fake == Fake::StrayFirst {
-                        let _ = socket.send_to(&answer(&[0; 12], &XOR_IPV4), from).await;
-                    }
-                    let _ = socket.send_to(&answer(&transaction, &XOR_IPV4), from).await;
-                }
-            });
-            Ok(FakeServer { address, requests })
-        }
-
-        pub fn requests(&self) -> usize {
-            self.requests.load(Ordering::SeqCst)
         }
     }
 
@@ -471,15 +481,15 @@ pub mod tests {
         Ok(())
     }
 
-    /// The real server of [`nabweb_settings::STUN_SERVER`]: by hand only,
-    /// `NABWEB_ESSAI_STUN=1 cargo test -p nabweb-rs -- --ignored real_server`.
-    /// Without the variable it asks nothing: test-web.sh runs the ignored
-    /// tests (`--include-ignored`), and no test reaches a real server.
+    /// A real server (`nabweb_settings::STUN_SERVER`), by hand only:
+    /// `NABHTTP_ESSAI_STUN=stun.cloudflare.com:3478 cargo test -p nabhttp --
+    /// --ignored real_server`. Without the variable it asks nothing: no test
+    /// run with the ignored ones (`--include-ignored`) reaches a real server.
     #[tokio::test]
-    #[ignore = "asks the real STUN server"]
+    #[ignore = "asks a real STUN server"]
     async fn real_server() -> Result<()> {
-        if std::env::var_os("NABWEB_ESSAI_STUN").is_some() {
-            println!("{}", ask(nabweb_settings::STUN_SERVER, TIMEOUT).await?);
+        if let Ok(server) = std::env::var("NABHTTP_ESSAI_STUN") {
+            println!("{}", ask(&server, TIMEOUT).await?);
         }
         Ok(())
     }

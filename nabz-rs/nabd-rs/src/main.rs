@@ -132,13 +132,7 @@ enum Test {
 const DEVICES_BUSY: &str = "(root? nabd-rs stopped?)";
 
 fn main() -> Result<()> {
-    let filter =
-        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(false)
-        .without_time()
-        .init();
+    nablog::init(nablog::from_env());
     match Cli::parse().command {
         Top::Run { pidfile, simulated } => {
             let simulated = simulated

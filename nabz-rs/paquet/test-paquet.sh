@@ -2955,7 +2955,7 @@ aide_journal() {
 printf 'ok\nancienne réponse\n' > "$reponse"
 verifie "aide_journal '' && [ \"\$(cat $reponse)\" = \"\$(printf 'ok\\n{\"MESSAGE\":\" WARN nabz: relais perdu\"}')\" ] && [ \"\$(stat -c %a $reponse)\" = 640 ] && [ ! -e $demande ] && ! grep -q -e start -e restart $aide/appel && [ -z \"\$(ls $aide/run | grep -v -x -e nabz -e nabz-aide-distance.journal)\" ]" \
   "aide à distance : les dernières erreurs écrites pour nabz (0640), l'ancienne réponse remplacée"
-verifie "grep -qx -- '--since=-24h' $aide/arguments && grep -qx -- '--lines=20' $aide/arguments && grep -q -- '^--grep=' $aide/arguments && grep -qx nabz.service $aide/arguments && grep -qx nabz-wifi.service $aide/arguments && ! grep -q journal $aide/arguments" \
+verifie "grep -qx -- '--since=-24h' $aide/arguments && grep -qx -- '--output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT' $aide/arguments && grep -qx -- '--lines=20' $aide/arguments && grep -q -- '^--grep=' $aide/arguments && grep -qx nabz.service $aide/arguments && grep -qx nabz-wifi.service $aide/arguments && ! grep -q journal $aide/arguments" \
   "aide à distance : journalctl aux mots figés (24 heures, 20 lignes, les services de nabz)"
 verifie "aide_journal rien && [ \"\$(cat $reponse)\" = ok ]" \
   "aide à distance : journalctl sans correspondance, « ok » sans ligne"

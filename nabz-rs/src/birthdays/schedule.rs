@@ -1,6 +1,7 @@
 //! Scheduling of the birthdays (no database, no I/O).
 //!
-//! A birthday is (month, day, name, feast). Times are "HH:MM" in the
+//! A feast is sung for the name of its wish ([`Wish`]: its name, its
+//! [`Feast`] with its date). Times are "HH:MM" in the
 //! rabbit's time zone. February 29 birthdays are celebrated on February 28
 //! in non-leap years. Instants are Unix timestamps (seconds).
 
@@ -8,43 +9,53 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use nabweb_settings::calendar;
 
+use super::wishes::Wish;
+
 /// Look one year and a day ahead: enough to reach every birthday.
 const SEARCH_DAYS: usize = 367;
 /// A performance missed by at most this delay (reboot, "Sing now!") is
 /// still played.
 pub const CATCH_UP_S: i64 = 3600;
 
-/// What is celebrated: the one rule of its days ([`Feast::on`]).
+/// What is celebrated, with its date: the one rule of its days
+/// ([`Feast::on`], [`Feast::next`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Feast {
-    /// A birthday of the card, on its month and day.
-    Birth,
-    /// The anniversary of a wedding of this year (1.17), on its month and
-    /// day, the years after it only (none the day of the wedding).
-    Wedding(i16),
-    /// The International Rabbit Day (1.20), the fourth Saturday of
-    /// September ([`calendar::rabbit_day`]): its month and day are those
-    /// of the next one, shown only.
-    RabbitDay,
+    /// A birthday of the card, on its month and day, each year.
+    Birth { month: i8, day: i8 },
+    /// The anniversary of a wedding on this date (1.17), the years after
+    /// it only (none the day of the wedding).
+    Wedding(Date),
+    /// The International Rabbit Day of `year` (1.20), the fourth Saturday
+    /// of September ([`calendar::rabbit_day`]): that day only, as its
+    /// phrase is that of its year.
+    RabbitDay { year: i16 },
 }
 
 impl Feast {
-    /// Is a feast of `month`/`day` celebrated on `date`?
-    pub fn on(self, month: i8, day: i8, date: Date) -> bool {
+    /// Is it celebrated on `date`?
+    pub fn on(self, date: Date) -> bool {
         match self {
-            Feast::Birth => calendar::celebrated_on(month, day, date),
-            Feast::Wedding(year) => calendar::celebrated_on(month, day, date) && date.year() > year,
-            Feast::RabbitDay => calendar::rabbit_day(date.year()) == Some(date),
+            Feast::Birth { month, day } => calendar::celebrated_on(month, day, date),
+            Feast::Wedding(wedding) => {
+                calendar::celebrated_on(wedding.month(), wedding.day(), date)
+                    && date.year() > wedding.year()
+            }
+            Feast::RabbitDay { year } => calendar::rabbit_day(year) == Some(date),
         }
     }
-}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Birthday {
-    pub month: i8,
-    pub day: i8,
-    pub name: String,
-    pub feast: Feast,
+    /// The next day it is celebrated, `today` included; None for a day of
+    /// no year, or a Rabbit Day gone.
+    pub fn next(self, today: Date) -> Option<Date> {
+        match self {
+            Feast::Birth { month, day } => calendar::next_celebration(month, day, today),
+            Feast::Wedding(wedding) => {
+                calendar::next_anniversary(wedding, today).map(|(next, _)| next)
+            }
+            Feast::RabbitDay { year } => calendar::rabbit_day(year).filter(|day| *day >= today),
+        }
+    }
 }
 
 /// HH:MM times of the card ("09:00, 13:00"), sorted; invalid ones skipped
@@ -90,25 +101,41 @@ pub fn end_of_day(when: jiff::Timestamp, zone: &TimeZone) -> jiff::Timestamp {
     end.max(soonest)
 }
 
+/// The next midnight after `now` in `zone` (a day later without one: a
+/// clock that jumps over it). The glow of the Rabbit Day, the next Day
+/// read by the birthdays.
+pub fn next_midnight(now: jiff::Timestamp, zone: &TimeZone) -> jiff::Timestamp {
+    now.to_zoned(zone.clone())
+        .date()
+        .tomorrow()
+        .ok()
+        .and_then(|tomorrow| local_timestamp(tomorrow, Time::midnight(), zone))
+        .filter(|midnight| *midnight > now)
+        .unwrap_or_else(|| {
+            now.checked_add(jiff::SignedDuration::from_hours(24))
+                .unwrap_or(jiff::Timestamp::MAX)
+        })
+}
+
 pub fn local_date(instant: i64, zone: &TimeZone) -> Option<Date> {
     jiff::Timestamp::from_second(instant)
         .ok()
         .map(|timestamp| timestamp.to_zoned(zone.clone()).date())
 }
 
-/// First (instant, names) strictly after `now`, or None without birthday.
+/// First (instant, names) strictly after `now`, or None without a feast.
 pub fn next_performance(
-    birthdays: &[Birthday],
+    wishes: &[Wish],
     times: &[Time],
     now: i64,
     zone: &TimeZone,
 ) -> Option<(i64, Vec<String>)> {
     let mut date = local_date(now, zone)?;
     for _ in 0..SEARCH_DAYS {
-        let mut names: Vec<String> = birthdays
+        let mut names: Vec<String> = wishes
             .iter()
-            .filter(|birthday| birthday.feast.on(birthday.month, birthday.day, date))
-            .map(|birthday| birthday.name.clone())
+            .filter(|wish| wish.feast.on(date))
+            .map(|wish| wish.name.clone())
             .collect();
         names.sort();
         if !names.is_empty() {
@@ -130,7 +157,7 @@ pub fn next_performance(
 /// a clock set back after it: a performance is never played twice.
 pub fn due_or_next(
     saved: Option<(i64, Vec<String>)>,
-    birthdays: &[Birthday],
+    wishes: &[Wish],
     times: &[Time],
     now: i64,
     played: Option<i64>,
@@ -142,7 +169,7 @@ pub fn due_or_next(
             Some((when, names))
         }
         _ => next_performance(
-            birthdays,
+            wishes,
             times,
             played.map_or(now, |played| played.max(now)),
             zone,
@@ -164,13 +191,18 @@ mod tests {
         local_instant(date, time, &paris()).unwrap_or_default()
     }
 
-    fn lea(month: i8, day: i8) -> Vec<Birthday> {
-        vec![Birthday {
-            month,
-            day,
-            name: "Léa".to_owned(),
-            feast: Feast::Birth,
-        }]
+    /// The wish of `name` for `feast` (its text: not read here).
+    fn feast(name: &str, feast: Feast) -> Wish {
+        Wish {
+            name: name.to_owned(),
+            wish: String::new(),
+            default_wish: "",
+            feast,
+        }
+    }
+
+    fn lea(month: i8, day: i8) -> Vec<Wish> {
+        vec![feast("Léa", Feast::Birth { month, day })]
     }
 
     #[test]
@@ -208,18 +240,8 @@ mod tests {
     #[test]
     fn people_celebrated_the_same_day_sung_together() {
         let birthdays = vec![
-            Birthday {
-                month: 3,
-                day: 4,
-                name: "Tom".to_owned(),
-                feast: Feast::Birth,
-            },
-            Birthday {
-                month: 3,
-                day: 4,
-                name: "Léa".to_owned(),
-                feast: Feast::Birth,
-            },
+            feast("Tom", Feast::Birth { month: 3, day: 4 }),
+            feast("Léa", Feast::Birth { month: 3, day: 4 }),
         ];
         let next = next_performance(
             &birthdays,
@@ -339,12 +361,10 @@ mod tests {
     /// year after, with the birthdays of the same day.
     #[test]
     fn wedding_sung_from_its_first_year() {
-        let couple = Birthday {
-            month: 11,
-            day: 28,
-            name: "Pompon et Caramel".to_owned(),
-            feast: Feast::Wedding(2026),
-        };
+        let couple = feast(
+            "Pompon et Caramel",
+            Feast::Wedding(Date::constant(2026, 11, 28)),
+        );
         let times = parse_times("09:00");
         let mut birthdays = lea(11, 28);
         birthdays.push(couple);
@@ -362,52 +382,74 @@ mod tests {
         );
     }
 
-    /// The International Rabbit Day: the fourth Saturday of September (its
-    /// month and day of 2027 do not make it the 25th of 2028, a Monday),
-    /// with a birthday of the same day in one performance.
+    /// The International Rabbit Day: the fourth Saturday of September of
+    /// its year only (the 25th of 2027; not the 25th of 2028, a Monday, nor
+    /// the Day of 2028: that one is read again at midnight, with its
+    /// phrase), with a birthday of the same day in one performance.
     #[test]
     fn rabbit_day_sung_on_its_saturday() {
         let times = parse_times("09:00, 19:00");
-        let day = Birthday {
-            month: 9,
-            day: 25,
-            name: "Journée internationale du lapin".to_owned(),
-            feast: Feast::RabbitDay,
-        };
-        let next = |birthdays: &[Birthday], now| next_performance(birthdays, &times, now, &paris());
-        let rabbit = std::slice::from_ref(&day);
+        let day = |year| feast("Journée internationale du lapin", Feast::RabbitDay { year });
+        let next = |birthdays: &[Wish], now| next_performance(birthdays, &times, now, &paris());
+        let rabbit = [day(2027)];
+        let name = || vec![rabbit[0].name.clone()];
         assert_eq!(
-            next(rabbit, at("2027-01-01", "00:00")),
-            Some((at("2027-09-25", "09:00"), vec![day.name.clone()]))
+            next(&rabbit, at("2027-01-01", "00:00")),
+            Some((at("2027-09-25", "09:00"), name()))
         );
         assert_eq!(
-            next(rabbit, at("2027-09-25", "09:00")).map(|(when, _)| when),
+            next(&rabbit, at("2027-09-25", "09:00")).map(|(when, _)| when),
             Some(at("2027-09-25", "19:00"))
         );
+        assert_eq!(next(&rabbit, at("2027-09-25", "19:00")), None);
         assert_eq!(
-            next(rabbit, at("2027-09-25", "19:00")).map(|(when, _)| when),
+            next(&[day(2028)], at("2027-09-25", "19:00")).map(|(when, _)| when),
             Some(at("2028-09-23", "09:00"))
         );
-        assert_eq!(
-            next(rabbit, at("2028-09-23", "20:00")).map(|(when, _)| when),
-            Some(at("2029-09-22", "09:00"))
-        );
-        for (not, date) in [
-            (true, "2027-09-24"),
-            (true, "2027-09-26"),
-            (false, "2027-09-25"),
+        for (shown, date) in [
+            (false, "2027-09-24"),
+            (true, "2027-09-25"),
+            (false, "2027-09-26"),
+            (false, "2028-09-25"),
+            (false, "2028-09-23"),
         ] {
             let date: Date = date.parse().unwrap_or_default();
-            assert_eq!(!Feast::RabbitDay.on(9, 25, date), not, "{date}");
+            assert_eq!(Feast::RabbitDay { year: 2027 }.on(date), shown, "{date}");
         }
         let mut both = lea(9, 25);
-        both.push(day.clone());
+        both.extend(rabbit.clone());
         assert_eq!(
             next(&both, at("2027-09-24", "12:00")),
             Some((
                 at("2027-09-25", "09:00"),
-                vec![day.name.clone(), "Léa".to_owned()]
+                vec![rabbit[0].name.clone(), "Léa".to_owned()]
             ))
+        );
+    }
+
+    /// The next midnight in the zone of the rabbit: that of tomorrow, a
+    /// second after the last one included; a day of 23 or 25 hours.
+    #[test]
+    fn next_midnight_in_the_zone() {
+        let midnight = |date: &str| at(date, "00:00");
+        let next = |now| {
+            jiff::Timestamp::from_second(now).map(|now| next_midnight(now, &paris()).as_second())
+        };
+        assert_eq!(
+            next(at("2027-09-25", "12:00")).ok(),
+            Some(midnight("2027-09-26"))
+        );
+        assert_eq!(
+            next(midnight("2027-09-26")).ok(),
+            Some(midnight("2027-09-27"))
+        );
+        assert_eq!(
+            next(midnight("2027-09-26") - 1).ok(),
+            Some(midnight("2027-09-26"))
+        );
+        assert_eq!(
+            next(at("2027-03-28", "01:00")).ok(),
+            Some(midnight("2027-03-29"))
         );
     }
 }

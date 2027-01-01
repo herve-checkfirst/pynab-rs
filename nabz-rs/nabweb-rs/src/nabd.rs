@@ -5,6 +5,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use nabclient::Played;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -77,6 +78,31 @@ impl Nabd {
             connection.expect_idle().await?;
         }
         connection.exchange(packet, wait).await
+    }
+
+    /// Has the rabbit play `packet` (a `command` or a `message`), as
+    /// `nabclient::play` does for nabz: the answer waited for `wait` at
+    /// most if the rabbit was idle (its state on connection), the
+    /// connection kept open in a task of its own until nabd answers (nabd
+    /// drops the packets of a closed connection that still wait for their
+    /// turn).
+    pub async fn play(&self, packet: Value, wait: Duration) -> Result<Played, NabdError> {
+        let mut connection = Connection::open(&self.address).await?;
+        let idle = connection.state().await? == "idle";
+        let request_id = connection.send_request(packet).await?;
+        if idle && let Ok(answer) = timeout(wait, connection.response(&request_id)).await {
+            return answer.map(Played::Answered);
+        }
+        tokio::spawn(async move {
+            if let Err(error) = connection.response(&request_id).await {
+                tracing::debug!(%error, "a packet that plays, not answered");
+            }
+        });
+        Ok(if idle {
+            Played::Playing
+        } else {
+            Played::Waiting
+        })
     }
 
     /// Tells nabd that a setting of `slot` changed in the database
@@ -207,27 +233,37 @@ impl Connection {
 
     /// Sends a packet and returns the answer to it (same `request_id`, by
     /// default the type of the packet); other packets are skipped.
-    async fn exchange(&mut self, mut packet: Value, wait: Duration) -> Result<Value, NabdError> {
+    async fn exchange(&mut self, packet: Value, wait: Duration) -> Result<Value, NabdError> {
         let kind = packet["type"].as_str().unwrap_or_default().to_owned();
+        let request_id = self.send_request(packet).await?;
+        timeout(wait, self.response(&request_id))
+            .await
+            .map_err(|_| NabdError::Timeout(kind))?
+    }
+
+    /// Sends a packet with its `request_id`, by default the type of the
+    /// packet, and returns it.
+    async fn send_request(&mut self, mut packet: Value) -> Result<String, NabdError> {
         let request_id = match packet.get("request_id").and_then(Value::as_str) {
             Some(id) => id.to_owned(),
-            None => kind.clone(),
+            None => packet["type"].as_str().unwrap_or_default().to_owned(),
         };
         if let Some(object) = packet.as_object_mut() {
             object.insert("request_id".into(), Value::String(request_id.clone()));
         }
         self.send(&packet).await?;
-        let response = async {
-            loop {
-                let answer = self.next_packet().await?;
-                if answer["type"] == "response" && answer["request_id"] == request_id.as_str() {
-                    return Ok(answer);
-                }
+        Ok(request_id)
+    }
+
+    /// The answer to the packet sent with `request_id`, however long it
+    /// takes; other packets are skipped.
+    async fn response(&mut self, request_id: &str) -> Result<Value, NabdError> {
+        loop {
+            let answer = self.next_packet().await?;
+            if answer["type"] == "response" && answer["request_id"] == request_id {
+                return Ok(answer);
             }
-        };
-        timeout(wait, response)
-            .await
-            .map_err(|_| NabdError::Timeout(kind))?
+        }
     }
 
     /// The next `visual` packet or gesture of a connection that watches
@@ -338,6 +374,41 @@ pub mod tests {
         let socket = tokio::net::TcpSocket::new_v4()?;
         socket.bind("127.0.0.1:0".parse().map_err(std::io::Error::other)?)?;
         Ok((socket.local_addr()?.to_string(), socket))
+    }
+
+    /// A sound while the rabbit plays waits for its turn, told at once;
+    /// idle, it plays after the wait, or nabd's answer is given; nabd not
+    /// reached, an error, not a sound that plays.
+    #[tokio::test]
+    async fn play_busy_idle_answered() -> anyhow::Result<()> {
+        let sound = json!({"type": "command", "sequence": [], "request_id": "son"});
+        let wait = Duration::from_millis(200);
+        let (busy, mut packets) = fake_nabd("playing", None).await?;
+        let started = std::time::Instant::now();
+        let played = Nabd::new(&busy)
+            .play(sound.clone(), Duration::from_secs(5))
+            .await?;
+        assert_eq!(played, Played::Waiting);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(packets.recv().await, Some(sound.clone()));
+        let (idle, _packets) = fake_nabd("idle", None).await?;
+        assert_eq!(
+            Nabd::new(&idle).play(sound.clone(), wait).await?,
+            Played::Playing
+        );
+        let ok = json!({"type": "response", "status": "ok"});
+        let (answering, _packets) = fake_nabd("idle", Some(ok)).await?;
+        let played = Nabd::new(&answering).play(sound.clone(), wait).await?;
+        assert_eq!(
+            played,
+            Played::Answered(json!({"type": "response", "status": "ok", "request_id": "son"}))
+        );
+        let (closed, _socket) = closed_port()?;
+        assert_eq!(
+            Nabd::new(&closed).play(sound, wait).await,
+            Err(NabdError::NotRunning)
+        );
+        Ok(())
     }
 
     #[tokio::test]

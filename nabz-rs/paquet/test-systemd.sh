@@ -559,6 +559,10 @@ verifie "[ \"$uid\" -ge 61184 ] && [ \"$uid\" -le 65519 ] && dans grep -qx 'CapE
   "nabz-bt : utilisateur dynamique (uid $uid), CAP_NET_RAW seulement (HCIDEVUP fait en root avant, nabz-bt up)"
 verifie "dans journalctl --no-pager -u nabz-bt.service | grep -q 'powering the Bluetooth controller hci0 on'" \
   "nabz-bt : « nabz-bt up » lancé avant lui (ExecStartPre, en root) ; son échec sans puce n'empêche rien"
+# Les priorités de nablog (1.22) : l'erreur en « err », le démarrage en « info », la ligne
+# lisible (« ERROR » en tête, sans « <3> »), ce que /journal cherche.
+verifie "dans journalctl --no-pager -o cat -p err -u nabz-bt.service | grep -q '^ERROR nabz_bt: powering the Bluetooth controller hci0 on' && ! dans journalctl --no-pager -p warning -u nabz-bt.service | grep -q 'nabz-bt started' && dans journalctl --no-pager -o cat -p info..info -u nabz-bt.service | grep -q '^ INFO nabz_bt: nabz-bt started'" \
+  "nabz-bt : chaque ligne à la priorité de son niveau (erreur en « err », démarrage en « info »)"
 # « nabz-bt up » en échec (pas de puce) : le démon ne s'arrête pas à chaque question (il ne
 # dépasserait la limite de démarrages de systemd en une minute) ; il répond « no-controller ».
 for _ in 1 2 3 4 5 6 7 8; do question nabz > /dev/null; done

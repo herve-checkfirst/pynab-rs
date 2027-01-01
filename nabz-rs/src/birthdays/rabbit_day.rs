@@ -1,5 +1,6 @@
 //! The International Rabbit Day (1.20): its setting (table
-//! `nabbirthdayd_rabbit_day`, migration 0027 of nabweb-rs), and its glow on
+//! `nabbirthdayd_rabbit_day`, migration 0027 of nabweb-rs), the last Day
+//! its greeting went to the family (1.22, migration 0030), and its glow on
 //! the three LEDs of the top all the day long. Its performance is that of
 //! the birthdays ([`super::perform`]), its greeting to the family that of
 //! the warren (`Signal::RabbitDay`).
@@ -12,7 +13,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use jiff::Timestamp;
-use jiff::civil::{Date, Time};
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use nabvoices::RabbitDay;
 use nabweb_settings::calendar;
@@ -47,6 +48,32 @@ pub async fn setting(db: &Client) -> Result<RabbitDay> {
     })
 }
 
+/// The last Rabbit Day the family of the warren was greeted (column
+/// `greeted`, migration 0030): kept in the database, so that a restart on
+/// the Day does not greet it again.
+pub async fn greeted(db: &Client) -> Result<Option<Date>> {
+    let row = db
+        .query_opt(
+            "SELECT greeted FROM nabbirthdayd_rabbit_day WHERE id = 1",
+            &[],
+        )
+        .await?;
+    Ok(match row {
+        Some(row) => row.try_get(0)?,
+        None => None,
+    })
+}
+
+/// The family greeted on `day` ([`greeted`]).
+pub async fn set_greeted(db: &Client, day: Date) -> Result<()> {
+    db.execute(
+        "UPDATE nabbirthdayd_rabbit_day SET greeted = $1 WHERE id = 1",
+        &[&day],
+    )
+    .await?;
+    Ok(())
+}
+
 /// The packet of the glow (the carrot at the center, its tops on the
 /// sides, the colours of its dance): shown, or taken away.
 fn info(shown: bool) -> Value {
@@ -65,16 +92,7 @@ fn info(shown: bool) -> Value {
 fn look(now: Timestamp, zone: &TimeZone, enabled: bool) -> (bool, Timestamp) {
     let today: Date = now.to_zoned(zone.clone()).date();
     let shown = enabled && calendar::rabbit_day(today.year()) == Some(today);
-    let midnight = today
-        .tomorrow()
-        .ok()
-        .and_then(|tomorrow| schedule::local_timestamp(tomorrow, Time::midnight(), zone))
-        .filter(|midnight| *midnight > now)
-        .unwrap_or_else(|| {
-            now.checked_add(jiff::SignedDuration::from_hours(24))
-                .unwrap_or(Timestamp::MAX)
-        });
-    (shown, midnight)
+    (shown, schedule::next_midnight(now, zone))
 }
 
 /// Shows the glow on the Rabbit Day, from midnight to midnight in the zone
@@ -102,6 +120,8 @@ pub async fn glow(db: Arc<Client>, nabd: Arc<Nabd>, mut reload: watch::Receiver<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use jiff::civil::Time;
 
     fn paris() -> TimeZone {
         TimeZone::get("Europe/Paris").unwrap_or(TimeZone::UTC)

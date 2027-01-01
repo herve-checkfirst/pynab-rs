@@ -19,7 +19,6 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use nabclient::curl::CurlFailure;
 use nabtags::{MAX_URL, valid_url};
 use nabweb_settings::address::{is_house_host, is_rabbit_host};
 pub use nabweb_settings::radios::MAX_NAME;
@@ -27,7 +26,9 @@ use nabweb_settings::radios::valid_name;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, form_id, html, json_error, page_lang, play_now, refused_asleep};
+use crate::app::{
+    App, AppError, Sound, form_id, html, json_error, page_lang, play_now, refused_asleep,
+};
 use crate::auth::Session;
 use crate::fetch::{FetchError, Fetcher};
 use crate::i18n::{Lang, interpolate};
@@ -35,12 +36,6 @@ use crate::pages::tags::TAGS_OBJECT;
 
 /// Most radios (a list to choose from, on a phone too).
 pub const MAX_RADIOS: usize = 30;
-/// nabd answers a message only when it ends, which a radio never does:
-/// after this wait, the radio is considered started. Longer than the
-/// jingle (3.5 s at most) and the connection to the server of the stream
-/// (3 s at most: nabd-rs, hw/sound.rs): a radio whose server refuses, cuts
-/// or does not answer the connection is told in words ([`curl_failure`]).
-const PLAY_WAIT: Duration = Duration::from_secs(8);
 /// A radio not started within this delay is dropped (as for a radio tag).
 const PLAY_EXPIRATION: Duration = Duration::from_secs(60);
 
@@ -419,41 +414,26 @@ impl Refusal {
     }
 }
 
-/// What every failure of a radio ends with ([`curl_failure`]).
+/// What a failure of a radio ends with ([`curl_failure`]), unless its
+/// address may be wrong.
 const TRY_LATER: &str = "Try again later, or look for this radio with Find a radio.";
+/// What a failure of a radio whose address may be wrong ends with
+/// (`nabclient::curl::CurlFailure::address_suspect`).
+const CHECK_ADDRESS: &str = "Check its address, or look for this radio with Find a radio.";
 
 /// Why the rabbit could not play a radio, in words, from the exit code of
 /// curl that nabd gives (`nabclient::curl::FIELD` in its answer: the
-/// journal of nabd keeps the code), then what to do.
+/// journal of nabd keeps the code), then what to do. The words of why are
+/// those of `/radio` too (`nabclient::curl::radio_reason`), translated in
+/// nabclient, not in the `.po`; what to do, here.
 pub fn curl_failure(lang: Lang, code: i64) -> String {
-    format!("{} {}", lang.t(curl_reason(code)), lang.t(TRY_LATER))
-}
-
-/// The msgid of why, for [`curl_failure`].
-fn curl_reason(code: i64) -> &'static str {
-    match CurlFailure::of_code(code) {
-        Some(CurlFailure::Unresolved) => {
-            "The rabbit cannot find the server of this radio: check its address, and that the rabbit is connected to the Internet."
-        }
-        Some(CurlFailure::Refused) => "The server of this radio refuses the connection.",
-        Some(CurlFailure::Http) => {
-            "The server of this radio no longer broadcasts it at this address: it may have changed."
-        }
-        Some(CurlFailure::TimedOut) => "The server of this radio does not answer.",
-        Some(CurlFailure::Tls) => {
-            "The secure connection with the server of this radio was refused."
-        }
-        Some(CurlFailure::Empty) => "The server of this radio sent nothing.",
-        Some(CurlFailure::Cut) => "The server of this radio cut the connection.",
-        None => "The rabbit cannot reach the server of this radio.",
-    }
-}
-
-/// The refusal of nabd for a radio in words ([`play_now`]): a stream that
-/// curl could not open ([`curl_failure`]); another refusal has none.
-fn radio_refusal(lang: Lang, answer: &Value) -> Option<String> {
-    let code = answer[nabclient::curl::FIELD].as_i64()?;
-    Some(curl_failure(lang, code))
+    let reason = nabclient::curl::radio_reason(code, lang == Lang::French);
+    let then = if nabclient::curl::CurlFailure::address_suspect(code) {
+        CHECK_ADDRESS
+    } else {
+        TRY_LATER
+    };
+    format!("{reason} {}", lang.t(then))
 }
 
 /// Applies the action of the form.
@@ -631,9 +611,9 @@ pub(crate) async fn play_url(app: &App, url: &str, tried: Option<Origin>) -> Res
     play_now(
         app,
         radio_packet(url, &expiration),
-        PLAY_WAIT,
+        nabclient::curl::RADIO_WAIT,
         json!({}),
-        Some(radio_refusal),
+        Sound::Radio,
     )
     .await
 }
@@ -1336,13 +1316,29 @@ mod tests {
         assert_eq!(
             curl_failure(english, 22),
             "The server of this radio no longer broadcasts it at this address: it may have \
-             changed. Try again later, or look for this radio with Find a radio."
+             changed. Check its address, or look for this radio with Find a radio."
+        );
+        assert_eq!(
+            curl_failure(french, 6),
+            "Le lapin ne trouve pas le serveur de cette radio : son adresse est peut-être \
+             fausse, ou le lapin n'est pas relié à Internet. Vérifiez son adresse, ou cherchez \
+             cette radio avec Trouver une radio."
         );
         let unknown = curl_failure(english, 0);
         assert!(crate::i18n::has_french(TRY_LATER));
+        assert!(crate::i18n::has_french(CHECK_ADDRESS));
+        assert!(crate::i18n::has_french(crate::app::WAITS));
+        assert!(crate::i18n::has_french(crate::app::RADIO_WAITS));
         for code in [0, 6, 7, 22, 28, 35, 52, 56, 60] {
-            assert!(crate::i18n::has_french(curl_reason(code)), "{code}");
-            assert!(curl_failure(french, code).ends_with(french.t(TRY_LATER)));
+            let then = if [6, 22].contains(&code) {
+                CHECK_ADDRESS
+            } else {
+                TRY_LATER
+            };
+            assert!(
+                curl_failure(french, code).ends_with(french.t(then)),
+                "{code}"
+            );
             assert_eq!(code == 0, curl_failure(english, code) == unknown, "{code}");
         }
         assert_eq!(curl_failure(english, 35), curl_failure(english, 60));
@@ -1417,6 +1413,53 @@ mod tests {
             .await?;
         assert_eq!(answer.status(), StatusCode::OK);
         assert_eq!(body_json(answer).await?["status"], "ok");
+        Ok(())
+    }
+
+    /// While the rabbit plays, the radio waits for its turn: sent, the page
+    /// told at once, in words (`done`), without waiting for nabd.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn radio_waits_for_its_turn() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_json};
+        use axum::body::Body;
+        let base = std::env::var("NABWEB_TEST_DATABASE")?;
+        let mut db = crate::migrate::tests::scratch_database("nabz_radio_attend").await?;
+        crate::migrate::migrate(&mut db).await?;
+        db.batch_execute(
+            "INSERT INTO nabradio_station (name, url) VALUES ('FIP', 'https://a.example/fip.mp3')",
+        )
+        .await?;
+        let id = id_of(&db, "FIP").await?;
+        let (nabd, mut packets) = crate::nabd::tests::fake_nabd("playing", None).await?;
+        let test = TestApp::new(|settings| {
+            settings.database = format!("{base} dbname=nabz_radio_attend");
+            settings.nabd = nabd;
+        })?;
+        let started = std::time::Instant::now();
+        let answer = test
+            .send(
+                test.request("POST", "/nabradio/play")?
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("id={id}")))?,
+            )
+            .await?;
+        assert!(started.elapsed() < nabclient::curl::RADIO_WAIT);
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = body_json(answer).await?;
+        let said = [Lang::of_locale("en_US"), Lang::of_locale("fr_FR")]
+            .map(|lang| json!(lang.t(crate::app::RADIO_WAITS)));
+        assert!(said.contains(&answer["done"]), "{answer}");
+        let radio = async {
+            while let Some(packet) = packets.recv().await {
+                if packet["type"] == "message" {
+                    return Some(packet);
+                }
+            }
+            None
+        };
+        let radio = tokio::time::timeout(std::time::Duration::from_secs(5), radio).await?;
+        assert!(radio.is_some(), "the radio not sent");
         Ok(())
     }
 

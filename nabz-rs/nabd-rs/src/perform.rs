@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use nabclient::colours::{OFF, led_colour};
 
 use crate::choreography::{Choreographer, STREAMING_URN};
-use crate::hw::fetch::Reach;
+use crate::hw::fetch::{self, Reach};
 use crate::hw::sound::{Options, Position};
 use crate::hw::{Hardware, ears, leds};
 use crate::resources::Provenance;
@@ -41,18 +41,25 @@ fn audio_resources(audio: &Value) -> Vec<&str> {
 /// (a day in seconds would do; this one keeps the `Duration` exact).
 const MAX_START: f64 = 1e7;
 
+/// Whether the sounds of an item read at an address are kept in the cache
+/// (`"cache"` true).
+fn kept(item: &Value) -> bool {
+    item.get("cache") == Some(&Value::Bool(true))
+}
+
 /// How to play the sounds of an item: from `"start"` seconds (a number;
 /// anything else, or less than 0, is 0), kept in the cache if `"cache"` is
 /// true, `"preload"` (an address) downloaded after them; their addresses
-/// reach what `reach` allows.
-fn options(item: &Value, reach: Reach) -> Options {
+/// reach what `reach` allows, their names resolved ahead by the message
+/// `ahead`, if any ([`fetch::resolve_ahead`]).
+fn options(item: &Value, reach: Reach, ahead: Option<fetch::Ahead>) -> Options {
     let start = item
         .get("start")
         .and_then(Value::as_f64)
         .map_or(0.0, |start| start.clamp(0.0, MAX_START));
     Options {
         start: Duration::try_from_secs_f64(start).unwrap_or_default(),
-        cache: item.get("cache") == Some(&Value::Bool(true)),
+        cache: kept(item),
         preload: item
             .get("preload")
             .and_then(Value::as_str)
@@ -60,7 +67,19 @@ fn options(item: &Value, reach: Reach) -> Options {
             .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
             .map(str::to_owned),
         reach,
+        ahead,
     }
+}
+
+/// The sounds of the body of a message that may be streams, whose names
+/// it resolves as it starts (`fetch::resolve_ahead` keeps those read at an
+/// address): all of them, except those kept in the cache (the cache
+/// resolves their names itself, and has time).
+fn streams(body: &[Value]) -> impl Iterator<Item = &str> {
+    body.iter()
+        .filter(|item| !kept(item))
+        .flat_map(|item| item.get("audio").map(audio_resources).unwrap_or_default())
+        .map(str::trim)
 }
 
 /// How the items of a command or a message were played: false if one of
@@ -90,19 +109,21 @@ impl Performed {
 }
 
 /// Plays items, their sounds counted after those of `performed`.
-/// `provenance`: who sent them, what their sounds may be
-/// (`Hardware::sound_location`, `Provenance::reach`).
+/// `message`: those of a message, streaming choreographies by default, the
+/// names of its streams resolved ahead. `provenance`: who sent them, what
+/// their sounds may be (`Hardware::sound_location`, `Provenance::reach`).
 async fn play_items(
     hw: &Hardware,
     choreographer: &mut Choreographer,
     items: &[Value],
-    default_choreography: Option<&str>,
+    message: Option<fetch::Ahead>,
     provenance: &Provenance,
     cancel: &CancellationToken,
     performed: &mut Performed,
 ) {
     // A third-party service never reaches the house (hw::fetch).
     let reach = provenance.reach();
+    let default_choreography = message.map(|_| STREAMING_URN);
     for item in items {
         if cancel.is_cancelled() {
             break;
@@ -128,7 +149,7 @@ async fn play_items(
             performed.played &= locations.len() == resources.len();
             let listened = hw
                 .sound
-                .play(&locations, &options(item, reach), Some(cancel))
+                .play(&locations, &options(item, reach, message), Some(cancel))
                 .await;
             performed.played &= listened.played;
             performed.curl = performed.curl.or(listened.curl);
@@ -173,7 +194,8 @@ pub async fn play_sequence(
 }
 
 /// Plays a message: the signature, the body, the signature again (its
-/// sounds counted in that order).
+/// sounds counted in that order); the names of the streams of the body
+/// resolved meanwhile ([`streams`], [`fetch::resolve_ahead`]).
 pub async fn play_message(
     hw: &Hardware,
     signature: &Value,
@@ -181,6 +203,7 @@ pub async fn play_message(
     provenance: &Provenance,
     cancel: &CancellationToken,
 ) -> Performed {
+    let ahead = fetch::resolve_ahead(streams(body), provenance.reach());
     // LEDs red while the ears go to 0, 0.
     hw.move_ears_with_leds(RED, 0, 0).await;
     let mut choreographer = Choreographer::new(hw.clone());
@@ -191,7 +214,7 @@ pub async fn play_message(
             hw,
             &mut choreographer,
             items,
-            Some(STREAMING_URN),
+            Some(ahead),
             provenance,
             cancel,
             &mut performed,
@@ -343,6 +366,26 @@ pub async fn rfid_detected_feedback(hw: &Hardware) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The sounds whose names a message may resolve ahead: those of its
+    /// slots, a single one too, not those kept in the cache.
+    #[test]
+    fn flux_resolus_en_avance() {
+        let body = [
+            json!({"audio": [" http://radio.example/flux ", "nabd/ok.mp3"]}),
+            json!({"audio": "https://autre.example/flux"}),
+            json!({"audio": ["https://livre.example/chapitre"], "cache": true}),
+            json!({"choreography": "nabd/respirer.chor"}),
+        ];
+        assert_eq!(
+            streams(&body).collect::<Vec<_>>(),
+            [
+                "http://radio.example/flux",
+                "nabd/ok.mp3",
+                "https://autre.example/flux"
+            ]
+        );
+    }
 
     #[test]
     fn info_colours() {

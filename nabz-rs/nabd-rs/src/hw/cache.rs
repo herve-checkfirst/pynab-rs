@@ -241,7 +241,14 @@ impl Download {
         let Answer {
             curl,
             body: mut output,
-        } = match fetch::open(&self.url, self.reach, &options, &|| self.stopped())? {
+        } = match fetch::open(
+            &self.url,
+            self.reach,
+            fetch::RESOLVE_TIMEOUT,
+            None, // its own resolution, never one started by a message
+            &options,
+            &|| self.stopped(),
+        )? {
             Opened::Answer(answer) => answer,
             Opened::Ended(code) => return Ok((0, code)),
         };

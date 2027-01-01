@@ -71,6 +71,11 @@ pub trait World {
     /// then ([`ASLEEP`], `Command::needs_awake`).
     fn asleep(&self) -> bool;
     async fn send_nabd(&mut self, packet: Value);
+    /// Has the rabbit play the radio `packet` ([`crate::actions::radio`])
+    /// for `asked_by`: the answer of nabd is waited for in a task of its
+    /// own ([`nabclient::play`]), then written to them in a [`Later`]: the
+    /// radio plays, waits for its turn, or why not ([`radio_played`]).
+    async fn play_radio(&mut self, packet: Value, asked_by: &str);
     /// Sleeps (true) or wakes up now, as every channel does
     /// ([`crate::actions::sleep_now`]).
     async fn sleep_now(&mut self, asleep: bool);
@@ -139,12 +144,22 @@ pub trait World {
     async fn remote_journal(&mut self, asked_by: &str) -> Result<(), String>;
 }
 
-/// An answer written later to the person who asked (`/journal`): who
-/// (`asked_by`, as the channel gives it) and the text.
+/// An answer written later to the person who asked (`/journal`,
+/// `/radio`): who (`asked_by`, as the channel gives it) and the text.
 #[derive(Debug)]
 pub struct Later {
     pub asked_by: String,
     pub text: String,
+}
+
+impl Later {
+    /// Hands the answer to the service of the channel (`later`), unless it
+    /// stopped meanwhile.
+    async fn send(self, later: &mpsc::Sender<Later>) {
+        if later.send(self).await.is_err() {
+            tracing::debug!("an answer came after the service stopped");
+        }
+    }
 }
 
 /// The answer to what the rabbit does not do asleep (`/radio`, `/podcast`,
@@ -190,6 +205,61 @@ fn ears_homed(answer: anyhow::Result<Value>) -> Result<(), String> {
             Err(EARS_FAILED.to_owned())
         }
     }
+}
+
+/// `/radio`: the radio started (no answer of nabd within
+/// [`nabclient::curl::RADIO_WAIT`], or its stream ended by itself).
+const RADIO_PLAYS: &str = "C'est parti : la radio joue. 📻 Si le lapin reste muet, essaie-en une \
+                           autre.";
+/// `/radio` while the rabbit plays: the radio waits for its turn.
+const RADIO_WAITS: &str = "Le lapin finit ce qu'il joue, puis lance la radio. 📻 Si une radio \
+                           joue déjà, appuie sur sa tête pour l'arrêter.";
+/// What a radio ends with when its address may be wrong
+/// ([`nabclient::curl::CurlFailure::address_suspect`]).
+const RADIO_CHECK_ADDRESS: &str = "Vérifie son adresse, ou demande à qui règle le lapin de \
+                                   chercher cette radio avec Trouver une radio.";
+/// What a radio whose server failed otherwise ends with.
+const RADIO_TRY_LATER: &str = "Réessaie plus tard, ou demande à qui règle le lapin de chercher \
+                               cette radio avec Trouver une radio (ligne Radio de la page \
+                               Services).";
+/// nabd refused the radio without saying why, or was not reached.
+const RADIO_FAILED: &str = "Le lapin n'a pas pu lancer la radio : réessaie dans un moment.";
+
+/// What became of a radio ([`nabclient::play`]), as `/radio` says it (the
+/// Radios page reads it the same way, `play_now` of nabweb-rs): it plays,
+/// or waits for its turn; stopped within the wait, nothing more to say
+/// (None: another radio, or the person, stopped it); a server that curl
+/// could not open, why in words ([`nabclient::curl::radio_reason`]) and
+/// what to do; any other refusal, or nabd not reached, logged.
+fn radio_played(played: anyhow::Result<nabclient::Played>) -> Option<String> {
+    use nabclient::curl::{CurlFailure, RadioOutcome};
+    let answer = match played {
+        Ok(nabclient::Played::Playing) => return Some(RADIO_PLAYS.to_owned()),
+        Ok(nabclient::Played::Waiting) => return Some(RADIO_WAITS.to_owned()),
+        Ok(nabclient::Played::Answered(answer)) => answer,
+        Err(error) => {
+            tracing::warn!("radio: {error:#}");
+            return Some(RADIO_FAILED.to_owned());
+        }
+    };
+    let text = match nabclient::curl::radio_outcome(&answer) {
+        RadioOutcome::Plays => RADIO_PLAYS.to_owned(),
+        RadioOutcome::Stopped => return None,
+        RadioOutcome::Curl(code) => {
+            tracing::warn!(%answer, "radio refused by nabd");
+            let then = if CurlFailure::address_suspect(code) {
+                RADIO_CHECK_ADDRESS
+            } else {
+                RADIO_TRY_LATER
+            };
+            format!("{} {then}", nabclient::curl::radio_reason(code, true))
+        }
+        RadioOutcome::Refused => {
+            tracing::warn!(%answer, "radio refused by nabd");
+            RADIO_FAILED.to_owned()
+        }
+    };
+    Some(text)
 }
 
 /// The warren is not running (its row off, the clock not set yet).
@@ -239,6 +309,9 @@ pub struct Common {
     pub journal: JournalTurn,
     /// The last `/recaler` done, whatever the channel.
     pub ears_home: EarsTurn,
+    /// The address of the rabbit on the Internet for `/etat`, whatever the
+    /// channel, kept [`nabhttp::stun::KEPT_FOR`].
+    pub internet_address: Arc<nabhttp::stun::Cache>,
 }
 
 /// The real rabbit.
@@ -256,8 +329,8 @@ pub struct RealRabbit {
     later: mpsc::Sender<Later>,
 }
 
-/// The answers written later (`/journal`, one at a time) that wait for the
-/// service of the channel.
+/// The answers written later (`/journal`, one at a time; `/radio`) that
+/// wait for the service of the channel.
 const LATER_WAITING: usize = 4;
 
 /// A `/journal` asked of root: when, and the task that waits for its
@@ -335,7 +408,7 @@ impl EarsTurn {
 
 impl RealRabbit {
     /// The rabbit of a channel, and the answers written later to its
-    /// people (`/journal`), for its service to send.
+    /// people (`/journal`, `/radio`), for its service to send.
     pub fn new(
         db: Arc<Client>,
         nabd: Arc<Nabd>,
@@ -440,6 +513,19 @@ impl World for RealRabbit {
         }
     }
 
+    async fn play_radio(&mut self, mut packet: Value, asked_by: &str) {
+        packet["request_id"] = "radio".into();
+        let later = self.later.clone();
+        let asked_by = asked_by.to_owned();
+        tokio::spawn(async move {
+            let wait = nabclient::curl::RADIO_WAIT;
+            let played = nabclient::play(crate::nabd::ADDRESS, &packet, wait).await;
+            if let Some(text) = radio_played(played) {
+                Later { asked_by, text }.send(&later).await;
+            }
+        });
+    }
+
     async fn sleep_now(&mut self, asleep: bool) {
         let packet = crate::actions::sleep_now(&self.db, &self.common.bedtime, asleep).await;
         self.send_nabd(packet).await;
@@ -479,13 +565,24 @@ impl World for RealRabbit {
             newer_release: health::newer_release(),
             ..health::read_health(Path::new("/"))
         });
-        // nabd-rs asked in parallel (2 s at most if it does not answer).
-        let (figures, gestalt) = tokio::join!(read, nabclient::gestalt(crate::nabd::ADDRESS));
+        // nabd-rs and the STUN server asked in parallel (2 s at most each if
+        // they do not answer). The server of the System page: its setting
+        // (`stun_server`) is STUN_SERVER but in the tests of nabweb-rs.
+        let internet_address = self
+            .common
+            .internet_address
+            .address(nabweb_settings::STUN_SERVER, nabhttp::stun::TIMEOUT);
+        let (figures, gestalt, internet_address) = tokio::join!(
+            read,
+            nabclient::gestalt(crate::nabd::ADDRESS),
+            internet_address
+        );
         let supply = health::supply_of(&gestalt);
         let room = crate::climate::climate_of(&gestalt);
         let mut figures = figures.unwrap_or_default();
         figures.clock_synchronized = Some(crate::services::clock::synchronized_since_boot());
         figures.supply = supply;
+        figures.internet_address = internet_address;
         if let Some(reading) = room.reading() {
             // Corrected by the database, as the alerts and the Rabbit page.
             let correction = crate::climate::settings(&self.db)
@@ -755,9 +852,7 @@ async fn journal_later(
             JOURNAL_FAILED.to_owned()
         }
     };
-    if later.send(Later { asked_by, text }).await.is_err() {
-        tracing::debug!("remote help: the journal came after the service stopped");
-    }
+    Later { asked_by, text }.send(&later).await;
 }
 
 /// The switch « Permettre l'aide à distance » of the warren row, for
@@ -910,6 +1005,58 @@ mod tests {
         assert_eq!(
             ears_homed(Err(anyhow::anyhow!("nabd did not answer"))),
             Err(EARS_FAILED.to_owned())
+        );
+    }
+
+    /// Each fate of a radio, as `/radio` says it: it plays, or its stream
+    /// ended by itself; it waits for its turn; stopped within the wait,
+    /// nothing; a server that curl could not open, why and what to do (the
+    /// address to check, or later); another refusal, or nabd not reached
+    /// (nothing sent), a failure.
+    #[test]
+    fn radio_played_answers() {
+        use nabclient::Played;
+        assert_eq!(
+            radio_played(Ok(Played::Playing)).as_deref(),
+            Some(RADIO_PLAYS)
+        );
+        assert_eq!(
+            radio_played(Ok(Played::Waiting)).as_deref(),
+            Some(RADIO_WAITS)
+        );
+        let answered = |answer: Value| radio_played(Ok(Played::Answered(answer)));
+        assert_eq!(
+            answered(serde_json::json!({"status": "ok"})).as_deref(),
+            Some(RADIO_PLAYS)
+        );
+        assert_eq!(answered(serde_json::json!({"status": "canceled"})), None);
+        let curl = |code: i64| {
+            answered(serde_json::json!({"status": "error", "class": "SoundError", "curl": code}))
+        };
+        assert_eq!(
+            curl(56).as_deref(),
+            Some(
+                format!("Le serveur de cette radio a coupé la connexion. {RADIO_TRY_LATER}")
+                    .as_str()
+            )
+        );
+        for suspect in [6, 22] {
+            let text = curl(suspect).unwrap_or_default();
+            assert!(text.ends_with(RADIO_CHECK_ADDRESS), "{suspect}: {text}");
+        }
+        let unknown = curl(3).unwrap_or_default();
+        assert!(
+            unknown.starts_with("Le lapin n'arrive pas à joindre le serveur"),
+            "an unknown code: {unknown}"
+        );
+        assert!(unknown.ends_with(RADIO_TRY_LATER), "{unknown}");
+        assert_eq!(
+            answered(serde_json::json!({"status": "error", "class": "MalformedPacket"})).as_deref(),
+            Some(RADIO_FAILED)
+        );
+        assert_eq!(
+            radio_played(Err(anyhow::anyhow!("nabd did not greet in time"))).as_deref(),
+            Some(RADIO_FAILED)
         );
     }
 

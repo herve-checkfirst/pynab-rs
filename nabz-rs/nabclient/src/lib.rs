@@ -16,7 +16,7 @@
 //!   tools that show what nabd answers (nabzctl), and [`script`]: a file of
 //!   packets played to nabd;
 //! - [`request`]: one question on a connection of its own, [`gestalt`]
-//!   the most asked, and [`supply::Supply`]: the supply voltage in its
+//!   the most asked, [`play`]: a sound on one kept until answered, and [`supply::Supply`]: the supply voltage in its
 //!   answer;
 //! - [`gestures`]: the gestures of the accelerometer and their actions;
 //! - [`chime`]: the announcement of the hour, as nabz and nabweb-rs send it;
@@ -447,28 +447,86 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Packets<R, W> {
         };
         let answer = async {
             self.send(packet).await?;
-            loop {
-                match self.receive().await {
-                    Ok(Some(answer)) => {
-                        if answer["type"] == "response" && answer["request_id"] == request_id {
-                            return Ok(answer);
-                        }
-                    }
-                    Ok(None) => bail!("nabd closed the connection before answering"),
-                    // A line that is not JSON is skipped, as a packet for
-                    // someone else: the line is read whole, the next one is
-                    // whole too.
-                    Err(error) if error.downcast_ref::<serde_json::Error>().is_some() => {
-                        tracing::debug!("skipped from nabd: {error:#}");
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
+            self.response(request_id).await
         };
         tokio::time::timeout(timeout, answer)
             .await
             .with_context(|| format!("nabd did not answer within {} ms", timeout.as_millis()))?
     }
+
+    /// nabd's `response` to the packet sent with `request_id`, however
+    /// long it takes; what comes before is skipped ([`Packets::exchange`]).
+    async fn response(&mut self, request_id: &str) -> Result<Value> {
+        loop {
+            match self.receive().await {
+                Ok(Some(answer)) => {
+                    if answer["type"] == "response" && answer["request_id"] == request_id {
+                        return Ok(answer);
+                    }
+                }
+                Ok(None) => bail!("nabd closed the connection before answering"),
+                // A line that is not JSON is skipped, as a packet for
+                // someone else: the line is read whole, the next one is
+                // whole too.
+                Err(error) if error.downcast_ref::<serde_json::Error>().is_some() => {
+                    tracing::debug!("skipped from nabd: {error:#}");
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+/// How long nabd may take to accept a connection and greet it ([`play`]).
+const GREETING_WAIT: Duration = Duration::from_secs(2);
+
+/// What became of a packet that plays, sent by [`play`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Played {
+    /// nabd answered within the wait: the sound ended, was stopped, or
+    /// was refused (the caller looks: [`curl::radio_outcome`]).
+    Answered(Value),
+    /// No answer within the wait: it plays (a radio never ends).
+    Playing,
+    /// The rabbit was busy (its state on connection not `idle`): the
+    /// packet waits for its turn, after what plays.
+    Waiting,
+}
+
+/// Has the rabbit play `packet` (a `command` or a `message` with a
+/// `request_id`) on a connection of its own to nabd at `address`, and
+/// waits `wait` at most for its answer, if the rabbit was idle. The
+/// connection stays open in a task of its own until nabd answers: nabd
+/// drops the packets of a closed connection that still wait for their
+/// turn. An error: nabd not reached (nothing sent), or the connection
+/// lost before an answer.
+pub async fn play(address: &str, packet: &Value, wait: Duration) -> Result<Played> {
+    let Some(request_id) = packet["request_id"].as_str().map(str::to_owned) else {
+        bail!("a request to nabd needs a request_id");
+    };
+    let greeted = async {
+        let mut packets = Packets::connect(address).await?;
+        let greeting = packets.receive().await?;
+        anyhow::Ok((packets, greeting))
+    };
+    let (mut packets, greeting) = tokio::time::timeout(GREETING_WAIT, greeted)
+        .await
+        .context("nabd did not greet in time")??;
+    let idle = greeting.is_some_and(|state| state["type"] == "state" && state["state"] == "idle");
+    packets.send(packet).await?;
+    if idle && let Ok(answer) = tokio::time::timeout(wait, packets.response(&request_id)).await {
+        return answer.map(Played::Answered);
+    }
+    tokio::spawn(async move {
+        if let Err(error) = packets.response(&request_id).await {
+            tracing::debug!("a packet that plays, not answered: {error:#}");
+        }
+    });
+    Ok(if idle {
+        Played::Playing
+    } else {
+        Played::Waiting
+    })
 }
 
 /// One question to nabd at `address` (a Unix socket if it starts with `/`,
@@ -870,6 +928,62 @@ mod tests {
             .err()
             .context("request succeeded although nabd closed")?;
         assert!(error.to_string().contains("closed"), "{error:#}");
+        Ok(())
+    }
+
+    /// A sound sent while the rabbit plays waits for its turn: told at
+    /// once, its connection kept open until nabd answers (nabd drops the
+    /// packets of a closed connection); the rabbit idle, the same after
+    /// the wait.
+    #[tokio::test]
+    async fn a_sound_kept_until_answered() -> Result<()> {
+        let radio = json!({"type": "message", "request_id": "radio"});
+        for (state, expected) in [("playing", Played::Waiting), ("idle", Played::Playing)] {
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            let address = listener.local_addr()?.to_string();
+            let nabd = async {
+                let (stream, _) = listener.accept().await?;
+                let (reader, mut writer) = stream.into_split();
+                send_on(&mut writer, &json!({"type": "state", "state": state})).await?;
+                let mut lines = BufReader::new(reader).lines();
+                let line = lines.next_line().await?.context("closed")?;
+                anyhow::Ok((lines, writer, serde_json::from_str::<Value>(&line)?))
+            };
+            let started = tokio::time::Instant::now();
+            let (played, nabd) =
+                tokio::join!(play(&address, &radio, Duration::from_millis(300)), nabd);
+            assert_eq!(played?, expected, "{state}");
+            let waited = started.elapsed() >= Duration::from_millis(300);
+            assert_eq!(waited, state == "idle", "{state}");
+            let (mut lines, mut writer, received) = nabd?;
+            assert_eq!(received, radio);
+            let still_open = tokio::time::timeout(Duration::from_millis(300), lines.next_line());
+            assert!(still_open.await.is_err(), "{state}: connection closed");
+            let answer = json!({"type": "response", "request_id": "radio", "status": "canceled"});
+            send_on(&mut writer, &answer).await?;
+            let closed = tokio::time::timeout(Duration::from_secs(5), lines.next_line());
+            assert_eq!(closed.await??, None, "{state}: connection kept");
+        }
+        Ok(())
+    }
+
+    /// The answer within the wait is given; nabd not reached, an error
+    /// (nothing sent: not taken for a sound that plays).
+    #[tokio::test]
+    async fn a_sound_answered_or_not_sent() -> Result<()> {
+        let refused = r#"{"type": "response", "request_id": "ID", "status": "error", "curl": 6}"#;
+        let address = answering(vec![refused.to_owned()], true).await?;
+        let radio = json!({"type": "message", "request_id": "radio"});
+        let played = play(&address, &radio, Duration::from_secs(5)).await?;
+        let Played::Answered(answer) = played else {
+            bail!("not answered: {played:?}");
+        };
+        assert_eq!(answer["curl"], 6);
+        let free = TcpListener::bind("127.0.0.1:0")
+            .await?
+            .local_addr()?
+            .to_string();
+        assert!(play(&free, &radio, Duration::from_secs(5)).await.is_err());
         Ok(())
     }
 

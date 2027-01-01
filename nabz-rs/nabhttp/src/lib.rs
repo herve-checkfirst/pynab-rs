@@ -5,11 +5,15 @@
 //! And the one guarded resolver of nabz and nabweb-rs ([`GuardedResolver`]):
 //! a name given by a third party must not lead to the rabbit or to the
 //! local network.
+//! And [`stun`]: the address of the rabbit on the Internet, asked of a STUN
+//! server (UDP, not HTTP), for nabweb-rs and nabz.
 
 use std::net::{IpAddr, SocketAddr};
 
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
+
+pub mod stun;
 
 /// Largest JSON answer accepted.
 pub const MAX_JSON_BYTES: usize = 256 * 1024;

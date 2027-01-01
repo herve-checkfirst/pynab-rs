@@ -4,7 +4,7 @@
 <details class="service" id="nabweatherd" data-card="/nabweatherd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Weather") }}</span><span class="summary-text">{% if !town_chosen %}{{ lang.t("No town chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</span></span>
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Weather") }}</span><span class="summary-text">{{ town_label }}</span></span>
     {% if !town_chosen %}<span class="tag warn">{{ lang.t("town to choose") }}</span>{% else if config.weather_frequency != 0 || config.weather_animation_type != "nothing" %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <form class="service-body" action="/nabweatherd/settings" data-card-form>
@@ -16,7 +16,7 @@
     <div class="setting">
       <div>
         <label for="weatherLocationSearch">{{ lang.t("Location in use") }}</label>
-        <p class="note">{% if !town_chosen %}{{ lang.t("No town chosen") }}{% else %}{{ config.location_user_friendly }}{% endif %}</p>
+        <p class="note">{% if town_nameless %}{{ lang.t("A town is chosen, without its name: search for it below to show it.") }}{% else %}{{ town_label }}{% endif %}</p>
       </div>
       <div class="field stack">
         <input type="search" id="weatherLocationSearch" list="weatherPlaces" data-place-search="location" class="grow"

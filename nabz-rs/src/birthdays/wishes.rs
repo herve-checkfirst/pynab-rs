@@ -17,8 +17,6 @@ use super::schedule::Feast;
 /// another feast sung as one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wish {
-    pub month: i8,
-    pub day: i8,
     pub name: String,
     /// Custom wish ("" : the default one).
     pub wish: String,
@@ -27,7 +25,7 @@ pub struct Wish {
     pub default_wish: &'static str,
     /// A birthday, the anniversary of a wedding (1.17, [`anniversary`]:
     /// sung with the melody of the wedding), or the International Rabbit
-    /// Day (1.20, [`rabbit_day`]).
+    /// Day (1.20, [`rabbit_day`]); with its date.
     pub feast: Feast,
 }
 
@@ -36,28 +34,10 @@ impl Wish {
     /// that of the Rabbit Day as written (no name in it).
     pub fn text(&self) -> String {
         match self.feast {
-            Feast::RabbitDay => self.wish.clone(),
-            Feast::Birth | Feast::Wedding(_) => {
+            Feast::RabbitDay { .. } => self.wish.clone(),
+            Feast::Birth { .. } | Feast::Wedding(_) => {
                 nabvoices::wish_text(&self.name, &self.wish, self.default_wish)
             }
-        }
-    }
-
-    /// Is it celebrated on `date`?
-    pub fn celebrated_on(&self, date: Date) -> bool {
-        self.feast.on(self.month, self.day, date)
-    }
-
-    /// The next day it is celebrated, `today` included; None for a day of
-    /// no year.
-    pub fn next_celebration(&self, today: Date) -> Option<Date> {
-        match self.feast {
-            Feast::Birth => calendar::next_celebration(self.month, self.day, today),
-            Feast::Wedding(year) => {
-                let wedding = Date::new(year, self.month, self.day).ok()?;
-                calendar::next_anniversary(wedding, today).map(|(next, _)| next)
-            }
-            Feast::RabbitDay => calendar::next_rabbit_day(today),
         }
     }
 }
@@ -67,14 +47,12 @@ impl Wish {
 /// from `today`, with the `message` of the card or else the phrase of its
 /// year ([`nabvoices::rabbit_day_text`]).
 pub fn rabbit_day(today: Date, french: bool, message: &str) -> Option<Wish> {
-    let next = calendar::next_rabbit_day(today)?;
+    let year = calendar::next_rabbit_day(today)?.year();
     Some(Wish {
-        month: next.month(),
-        day: next.day(),
         name: nabvoices::rabbit_day_name(french).to_owned(),
-        wish: nabvoices::rabbit_day_text(message, next.year(), french),
+        wish: nabvoices::rabbit_day_text(message, year, french),
         default_wish: "",
-        feast: Feast::RabbitDay,
+        feast: Feast::RabbitDay { year },
     })
 }
 
@@ -91,12 +69,10 @@ pub fn anniversary(
 ) -> Option<Wish> {
     let (_, years) = calendar::next_anniversary(wedding, today)?;
     Some(Wish {
-        month: wedding.month(),
-        day: wedding.day(),
         name: nabpresence::warren::couple(me, spouse, french),
         wish: nabpresence::warren::anniversary_wish(years, me, spouse, french)?,
         default_wish: "",
-        feast: Feast::Wedding(wedding.year()),
+        feast: Feast::Wedding(wedding),
     })
 }
 
@@ -111,7 +87,7 @@ pub fn wish_sounds(names: &[String], wishes: &[Wish], date: Date, folder: &Path)
         let today: Vec<&Wish> = same_name
             .iter()
             .copied()
-            .filter(|wish| wish.celebrated_on(date))
+            .filter(|wish| wish.feast.on(date))
             .collect();
         for wish in if today.is_empty() { same_name } else { today } {
             let text = wish.text();
@@ -133,12 +109,10 @@ mod tests {
 
     fn wish(name: &str, month: i8, day: i8, custom: &str) -> Wish {
         Wish {
-            month,
-            day,
             name: name.to_owned(),
             wish: custom.to_owned(),
             default_wish: nabvoices::DEFAULT_WISH,
-            feast: Feast::Birth,
+            feast: Feast::Birth { month, day },
         }
     }
 
@@ -219,9 +193,8 @@ mod tests {
             true,
         );
         assert_eq!(
-            wish.as_ref()
-                .map(|wish| (wish.month, wish.day, wish.feast, wish.name.as_str())),
-            Some((2, 29, Feast::Wedding(2028), "Pompon et Caramel"))
+            wish.as_ref().map(|wish| (wish.feast, wish.name.as_str())),
+            Some((Feast::Wedding(date("2028-02-29")), "Pompon et Caramel"))
         );
         assert!(wish.is_some_and(|wish| wish.text().contains("un an")));
         // A spouse without a name: « un lapin », as the page says it.
@@ -243,21 +216,24 @@ mod tests {
             rabbit_day(date(today), french, message).unwrap_or_else(|| unreachable!())
         };
         let day = wish("2027-01-01", true, "");
-        assert_eq!((day.month, day.day), (9, 25));
+        assert_eq!(day.feast, Feast::RabbitDay { year: 2027 });
         assert_eq!(day.text(), nabvoices::RABBIT_DAY_PHRASES[3]);
         assert_eq!(wish("2027-09-25", true, "").text(), day.text());
         let after = wish("2027-09-26", false, "");
-        assert_eq!((after.month, after.day), (9, 23));
+        assert_eq!(after.feast, Feast::RabbitDay { year: 2028 });
         assert_eq!(after.text(), nabvoices::RABBIT_DAY_PHRASES_EN[0]);
         assert_eq!(after.name, "International Rabbit Day");
         let custom = wish("2027-01-01", true, " Coucou {prénom} ");
         assert_eq!(custom.text(), "Coucou {prénom}");
+        // The Day of 2027 only: never that of another year, nor after it.
+        assert_eq!(day.feast.next(date("2027-09-25")), Some(date("2027-09-25")));
+        assert_eq!(day.feast.next(date("2027-09-26")), None);
+        assert!(day.feast.on(date("2027-09-25")));
+        assert!(!day.feast.on(date("2028-09-23")));
         assert_eq!(
-            day.next_celebration(date("2027-09-26")),
+            after.feast.next(date("2027-09-26")),
             Some(date("2028-09-23"))
         );
-        assert!(day.celebrated_on(date("2027-09-25")));
-        assert!(!day.celebrated_on(date("2028-09-25")));
 
         let folder = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
         std::fs::write(
@@ -291,16 +267,13 @@ mod tests {
         )
         .unwrap_or_else(|| unreachable!());
         assert_eq!(
-            couple.next_celebration(date("2027-05-03")),
+            couple.feast.next(date("2027-05-03")),
             Some(date("2028-05-03"))
         );
         assert_eq!(
-            wish("Léa", 2, 29, "").next_celebration(date("2027-01-01")),
+            wish("Léa", 2, 29, "").feast.next(date("2027-01-01")),
             Some(date("2027-02-28"))
         );
-        assert_eq!(
-            wish("Léa", 4, 31, "").next_celebration(date("2027-01-01")),
-            None
-        );
+        assert_eq!(wish("Léa", 4, 31, "").feast.next(date("2027-01-01")), None);
     }
 }

@@ -1002,7 +1002,8 @@
   //   data-done-tag: the button gives way to a tag of this text (done for good: a radio added),
   //   the message of the answer said in a toast.
   //   data-doing: said in the zone of the toasts at the click, until the answer (a request that
-  //   takes some seconds: a radio started).
+  //   takes some seconds: a radio started). An answer with a `done` of its own (the rabbit busy:
+  //   app::play_now) says it in place of data-done.
 
   document.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-post], button[data-put]');
@@ -1021,7 +1022,7 @@
         if (button.getAttribute('data-then') === 'reload') location.reload();
         else if (button.hasAttribute('data-done-stay')) return doneForGood(button);
         else if (button.hasAttribute('data-done-tag')) return doneTagged(button, answer.message);
-        else if (button.hasAttribute('data-done')) notify(button.getAttribute('data-done'));
+        else if (button.hasAttribute('data-done')) notify(answer.done || button.getAttribute('data-done'));
       }).catch(function (failure) {
         notify(failure.message, true);
       }).then(function (stays) { if (!stays) busy(button, false); });

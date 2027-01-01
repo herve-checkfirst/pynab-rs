@@ -100,7 +100,7 @@ pub struct App {
     pub remembered_tags: tokio::sync::Mutex<()>,
     /// The address of the rabbit on the Internet, kept 10 minutes (System
     /// page, section State).
-    pub internet_address: crate::stun::Cache,
+    pub internet_address: nabhttp::stun::Cache,
 }
 
 impl App {
@@ -125,7 +125,7 @@ impl App {
             system_start: upgrade::StartMark::default(),
             choreographies: tokio::sync::Mutex::new(()),
             remembered_tags: tokio::sync::Mutex::new(()),
-            internet_address: crate::stun::Cache::default(),
+            internet_address: nabhttp::stun::Cache::default(),
             settings,
             auth,
         }
@@ -735,37 +735,63 @@ pub async fn refused_asleep(app: &App) -> Option<Response> {
     ))
 }
 
-/// Has the rabbit play `packet` now (a radio, a sound, the temperature of
-/// the room): no answer within `wait`, it is playing, and the page gets
-/// `played` (`status` added); stopped before the end (`canceled`: another
-/// radio, a press on its head, the sleep), it did play, the same. A refusal
-/// of nabd in the words of `explained` if it has some for its answer (why
-/// a radio failed: `pages::radios`), else in everyday words; nabd not
-/// reached, too (502). The rabbit asleep is checked before, if need be
-/// ([`refused_asleep`]).
+/// What [`play_now`] plays: a radio has words of its own, for its wait and
+/// for its failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Radio,
+    /// A sound, the hour, the temperature of the room…
+    Other,
+}
+
+/// Said when the rabbit plays something else first ([`play_now`]).
+pub const WAITS: &str = "The rabbit finishes what it is playing first.";
+/// The same, for a radio.
+pub const RADIO_WAITS: &str = "The rabbit finishes what it is playing, then starts the radio. If a radio is already playing, press its head to stop it.";
+
+/// Has the rabbit play `packet` now (`nabd::Nabd::play`): no answer within
+/// `wait`, it is playing, and the page gets `played` (`status` added); the
+/// rabbit busy, the packet waits for its turn, and `played` gets a `done`
+/// too, in words, for the toast of the button. Stopped before the end
+/// (`canceled`: another radio, a press on its head, bedtime), it did play,
+/// the same ([`nabclient::curl::radio_outcome`]). A radio that curl could
+/// not open, why in words (`pages::radios::curl_failure`); another refusal
+/// in everyday words; nabd not reached, too (502). The rabbit asleep is
+/// checked before, if need be ([`refused_asleep`]).
 pub async fn play_now(
     app: &App,
     packet: Value,
     wait: Duration,
-    played: Value,
-    explained: Option<fn(Lang, &Value) -> Option<String>>,
+    mut played: Value,
+    sound: Sound,
 ) -> Response {
-    let answer = match app.nabd.request(packet, wait, false).await {
-        Ok(answer) => answer,
-        Err(crate::nabd::NabdError::Timeout(_)) => json!({"status": "ok"}),
+    use nabclient::curl::RadioOutcome;
+    let answer = match app.nabd.play(packet, wait).await {
+        Ok(nabclient::Played::Answered(answer)) => answer,
+        Ok(nabclient::Played::Playing) => return json_ok(played),
+        Ok(nabclient::Played::Waiting) => {
+            let waits = match sound {
+                Sound::Radio => RADIO_WAITS,
+                Sound::Other => WAITS,
+            };
+            played["done"] = page_lang(app).await.t(waits).into();
+            return json_ok(played);
+        }
         Err(error) => {
             let message = NabdRefusal::logged(&error).msgid;
             return json_error(StatusCode::BAD_GATEWAY, page_lang(app).await.t(message));
         }
     };
-    if answer["status"] == "ok" || answer["status"] == "canceled" {
+    let outcome = nabclient::curl::radio_outcome(&answer);
+    if matches!(outcome, RadioOutcome::Plays | RadioOutcome::Stopped) {
         return json_ok(played);
     }
     tracing::warn!(%answer, "refused by nabd");
     let lang = page_lang(app).await;
-    let message = explained
-        .and_then(|explained| explained(lang, &answer))
-        .unwrap_or_else(|| lang.t(REFUSED).to_owned());
+    let message = match (outcome, sound) {
+        (RadioOutcome::Curl(code), Sound::Radio) => crate::pages::radios::curl_failure(lang, code),
+        _ => lang.t(REFUSED).to_owned(),
+    };
     json_error(StatusCode::BAD_GATEWAY, &message)
 }
 

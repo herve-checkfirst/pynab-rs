@@ -8,16 +8,16 @@
 //! of Nostr, and the journal may name the network of the house (its Wi-Fi
 //! among them: [`known_networks`]).
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use nabnm::Settings;
 use nabweb_settings::address::is_house_host;
 use serde_json::Value;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as DbusValue};
+use zbus::zvariant::OwnedObjectPath;
 
-use crate::speaker::bus::{Bus, inner};
+use crate::speaker::bus::Bus;
 
 /// The entries of the answer at most: the most recent ones.
 pub const MAX_LINES: usize = 20;
@@ -76,8 +76,8 @@ pub fn text(entries: &str, zone: &TimeZone, networks: &[String]) -> String {
 }
 
 /// An entry of journalctl: its time, its unit (`UNIT` for what systemd
-/// says of a unit, else the unit that wrote it), its level, its message on
-/// one line, masked and shortened.
+/// says of a unit, else the unit that wrote it), its level ([`level`]),
+/// its message on one line, masked and shortened.
 fn entry(line: &str, networks: &[String]) -> Option<Entry> {
     let fields: Value = serde_json::from_str(line).ok()?;
     let microseconds: i64 = fields.get("__REALTIME_TIMESTAMP")?.as_str()?.parse().ok()?;
@@ -100,7 +100,8 @@ fn entry(line: &str, networks: &[String]) -> Option<Entry> {
         _ => return None,
     };
     let one_line = one_line(&message);
-    let (level, message) = level(&one_line);
+    let priority = fields.get("PRIORITY").and_then(Value::as_str);
+    let (level, message) = level(&one_line, priority);
     Some(Entry {
         at,
         unit: unit.strip_suffix(".service").unwrap_or(unit).to_owned(),
@@ -117,14 +118,26 @@ fn one_line(text: &str) -> String {
         .collect()
 }
 
-/// The level tracing writes at the head of a line, in words, and the rest
-/// of the line.
-fn level(message: &str) -> (Option<&'static str>, &str) {
+/// The level of an entry, in words, and the rest of its line. First the
+/// word tracing writes at the head of the line, taken off it: it is there
+/// whatever way the line took to the journal, where `PRIORITY` says 6 (an
+/// information) for a line of a version before 1.22, of an output that is
+/// not the journal, or of a journald that does not read the priority ahead.
+/// Else the syslog priority of the entry (`PRIORITY`: what systemd says of
+/// a unit; the lines of nabz too, since 1.22, by nablog).
+fn level<'a>(message: &'a str, priority: Option<&str>) -> (Option<&'static str>, &'a str) {
     let trimmed = message.trim_start();
     [("WARN ", "avertissement"), ("ERROR ", "erreur")]
         .iter()
         .find_map(|(word, said)| Some((Some(*said), trimmed.strip_prefix(word)?.trim_start())))
-        .unwrap_or((None, message))
+        .unwrap_or_else(|| {
+            let said = match priority.and_then(|priority| priority.parse::<u8>().ok()) {
+                Some(0..=3) => Some("erreur"),
+                Some(4) => Some("avertissement"),
+                _ => None,
+            };
+            (said, message)
+        })
 }
 
 /// What a name of a network is replaced by.
@@ -449,28 +462,16 @@ fn is_token(word: &str) -> bool {
     })
 }
 
-/// NetworkManager, where nabz-wifi keeps the Wi-Fi networks the rabbit
-/// joins. Its names and the reading below repeat a little of
-/// `nabz-wifi/src/nm.rs` (`all_settings`, `known_from_settings`): nabz-wifi
-/// is a program, not a library, and making it one would bring its portal
-/// (askama, hyper) into nabz for three calls. Keep both in step.
-const NM: &str = "org.freedesktop.NetworkManager";
-const NM_SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
-const NM_SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const NM_CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-
 /// The longest wait for the networks known, all the calls together: beyond,
 /// `/journal` answers with the quoted names masked only.
 const NETWORKS_WAIT: Duration = Duration::from_secs(5);
 
-/// The settings of a connection of NetworkManager, by group.
-type Settings = HashMap<String, HashMap<String, OwnedValue>>;
-
 /// The Wi-Fi networks known to the rabbit, for [`masked`]: the names of
-/// the Wi-Fi connections of NetworkManager ([`network_names`]), read over
-/// the system bus, as any user may (no password among them), within
-/// [`NETWORKS_WAIT`]. Empty when NetworkManager does not answer (a rabbit
-/// on dhcpcd): the quoted names are masked all the same.
+/// the Wi-Fi connections of NetworkManager, where nabz-wifi keeps them
+/// ([`network_names`]), read over the system bus, as any user may (no
+/// password among them), within [`NETWORKS_WAIT`]. Empty when
+/// NetworkManager does not answer (a rabbit on dhcpcd): the quoted names
+/// are masked all the same.
 pub async fn known_networks() -> Vec<String> {
     let error = match tokio::time::timeout(NETWORKS_WAIT, read_networks()).await {
         Ok(Ok(networks)) => return networks,
@@ -485,18 +486,29 @@ pub async fn known_networks() -> Vec<String> {
     Vec::new()
 }
 
-/// The names of every Wi-Fi connection of NetworkManager, as
-/// `nabz-wifi/src/nm.rs` reads them (`all_settings`).
+/// The names of every Wi-Fi connection of NetworkManager.
 async fn read_networks() -> anyhow::Result<Vec<String>> {
     let bus = Bus::connect().await?;
     let paths: Vec<OwnedObjectPath> = bus
-        .call(NM, NM_SETTINGS_PATH, NM_SETTINGS, "ListConnections", &())
+        .call(
+            nabnm::SERVICE,
+            nabnm::SETTINGS_PATH,
+            nabnm::SETTINGS,
+            "ListConnections",
+            &(),
+        )
         .await?;
     let mut networks = Vec::new();
     for path in paths {
         // One not readable (kept for another user): the others still.
         match bus
-            .call::<_, Settings>(NM, path.as_str(), NM_CONNECTION, "GetSettings", &())
+            .call::<_, Settings>(
+                nabnm::SERVICE,
+                path.as_str(),
+                nabnm::CONNECTION,
+                "GetSettings",
+                &(),
+            )
             .await
         {
             Ok(settings) => networks.extend(network_names(&settings)),
@@ -508,29 +520,17 @@ async fn read_networks() -> anyhow::Result<Vec<String>> {
     Ok(networks)
 }
 
-/// The names of a Wi-Fi connection that joins a network, as nabz-wifi
-/// tells them (`known_from_settings`): its SSID and its name
+/// The names of a Wi-Fi connection that joins a network
+/// ([`nabnm::is_wifi_client`], as nabz-wifi): its SSID and its name
 /// (`connection.id`, often the same), each as the journal may write it
 /// ([`written_forms`]). Empty for another connection: Ethernet, or the
 /// access point of nabz-wifi (its name is written on the rabbit).
 fn network_names(settings: &Settings) -> Vec<String> {
-    let joins = setting_text(settings, "connection", "type") == Some("802-11-wireless")
-        && setting_text(settings, "802-11-wireless", "mode")
-            .is_none_or(|mode| mode == "infrastructure");
-    if !joins {
+    if !nabnm::is_wifi_client(settings) {
         return Vec::new();
     }
-    let ssid = match setting(settings, "802-11-wireless", "ssid") {
-        Some(DbusValue::Array(bytes)) => bytes
-            .iter()
-            .map(|byte| match byte {
-                DbusValue::U8(byte) => Some(*byte),
-                _ => None,
-            })
-            .collect::<Option<Vec<u8>>>(),
-        _ => None,
-    };
-    let id = setting_text(settings, "connection", "id").map(str::as_bytes);
+    let ssid = nabnm::ssid(settings);
+    let id = nabnm::id(settings).map(str::as_bytes);
     let mut names: Vec<String> = ssid
         .as_deref()
         .into_iter()
@@ -578,23 +578,15 @@ fn written_forms(bytes: &[u8]) -> Vec<String> {
     forms
 }
 
-/// The value of `key` in the `group` of `settings`.
-fn setting<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a DbusValue<'a>> {
-    Some(inner(settings.get(group)?.get(key)?))
-}
-
-/// The text of `key` in the `group` of `settings`.
-fn setting_text<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a str> {
-    match setting(settings, group, key)? {
-        DbusValue::Str(text) => Some(text.as_str()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use zbus::zvariant::{OwnedValue, Value as DbusValue};
+
     use super::*;
     use crate::commands::desk::tests::paris;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     /// An entry of journalctl at 2026-12-30 14:05:00 UTC plus `minute`.
     fn line(minute: i64, unit: &str, message: &str) -> String {
@@ -628,6 +620,7 @@ mod tests {
                 "__REALTIME_TIMESTAMP": "1798639620000000",
                 "_SYSTEMD_UNIT": "init.scope",
                 "UNIT": "nabweb.service",
+                "PRIORITY": "4",
                 "MESSAGE": "nabweb.service: Failed with result 'exit-code'.",
             })
             .to_string(),
@@ -647,8 +640,34 @@ mod tests {
              30/12 15:06, nabd-rs, erreur :\n\
              nabd: ears stuck\n\
              \n\
-             30/12 15:07, nabweb :\n\
+             30/12 15:07, nabweb, avertissement :\n\
              nabweb.service: Failed with result 'exit-code'."
+        );
+        // The word at the head first; else the priority, an error up to 3
+        // (a line of a program without nablog: here, what systemd says).
+        for (priority, said) in [("3", ", erreur"), ("0", ", erreur"), ("6", ""), ("x", "")] {
+            let entry = serde_json::json!({
+                "__REALTIME_TIMESTAMP": "1798639500000000",
+                "_SYSTEMD_UNIT": "nabz.service",
+                "PRIORITY": priority,
+                "MESSAGE": "nabz.service: Failed with result 'core-dump'.",
+            });
+            assert!(
+                text(&entry.to_string(), &paris(), &[]).ends_with(&format!(
+                    "nabz{said} :\nnabz.service: Failed with result 'core-dump'."
+                )),
+                "{priority}"
+            );
+        }
+        let warned = serde_json::json!({
+            "__REALTIME_TIMESTAMP": "1798639500000000",
+            "_SYSTEMD_UNIT": "nabz.service",
+            "PRIORITY": "3",
+            "MESSAGE": " WARN nabz: relay lost",
+        });
+        assert!(
+            text(&warned.to_string(), &paris(), &[])
+                .ends_with("nabz, avertissement :\nnabz: relay lost")
         );
         // One entry: the same heading, no count to agree with.
         let one = text(&line(0, "nabz.service", "ERROR x"), &paris(), &[]);
@@ -996,9 +1015,10 @@ mod tests {
         Ok(())
     }
 
-    /// Each service writes its level at the head of a line, with neither
-    /// date (systemd dates the lines) nor colour: what the pattern of root
-    /// looks for. A date or colours would hide every line.
+    /// Each service writes its lines by nablog: its level at the head of a
+    /// line, with neither date (systemd dates the lines) nor colour, what
+    /// the pattern of root looks for once journald took the priority off
+    /// (`<4>`); a date or colours would hide every line.
     #[test]
     fn journal_sees_the_alerts_of_each_service() -> anyhow::Result<()> {
         for (binary, main) in [
@@ -1008,20 +1028,7 @@ mod tests {
             ("nabz-wifi", include_str!("../../nabz-wifi/src/main.rs")),
             ("nabz-bt", include_str!("../../nabz-bt/src/main.rs")),
         ] {
-            let format = main
-                .split_once("tracing_subscriber::fmt()")
-                .and_then(|(_, rest)| rest.split_once(".init()"))
-                .map_or("", |(format, _)| format);
-            assert!(
-                format.contains(".without_time()")
-                    && [
-                        ".with_ansi(false)",
-                        ".with_ansi(std::io::stderr().is_terminal())"
-                    ]
-                    .iter()
-                    .any(|ansi| format.contains(ansi)),
-                "{binary}: {format}"
-            );
+            assert!(main.contains("nablog::init("), "{binary}");
         }
         let script = include_str!("../../paquet/nabz-aide-distance");
         let alerts = script
@@ -1029,36 +1036,22 @@ mod tests {
             .find_map(|line| line.strip_prefix("ALERTES='")?.strip_suffix('\''))
             .unwrap_or_default();
         assert!(alerts.contains("WARN"), "{alerts}");
-        let lines = |with_time: bool, with_ansi: bool| {
-            let logs = crate::testlogs::Logs::default();
-            let writer = logs.clone();
-            let format = tracing_subscriber::fmt()
-                .with_ansi(with_ansi)
-                .with_writer(move || writer.clone());
-            let emit = || {
-                tracing::warn!(lost = 3, "relay lost");
-                tracing::error!(error = "refused", "ears stuck");
-            };
-            if with_time {
-                tracing::subscriber::with_default(format.finish(), emit);
-            } else {
-                tracing::subscriber::with_default(format.without_time().finish(), emit);
-            }
-            logs.text()
-        };
+        // The lines as journald keeps them: nablog's, without the priority.
+        let logs = crate::testlogs::Logs::default();
+        let writer = logs.clone();
+        let lines = nablog::layer(false, move || writer.clone());
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(lines), || {
+            tracing::warn!(lost = 3, "relay lost");
+            tracing::error!(error = "refused", "ears stuck");
+        });
         let folder = tempfile::tempdir()?;
-        let matched = |lines: String| -> anyhow::Result<String> {
-            let path = folder.path().join("journal");
-            std::fs::write(&path, lines)?;
-            let grep = std::process::Command::new("grep")
-                .args(["-c", "-E", "-e", alerts])
-                .arg(&path)
-                .output()?;
-            Ok(String::from_utf8_lossy(&grep.stdout).trim().to_owned())
-        };
-        assert_eq!(matched(lines(false, false))?, "2");
-        assert_eq!(matched(lines(true, false))?, "0");
-        assert_eq!(matched(lines(false, true))?, "0");
+        let path = folder.path().join("journal");
+        std::fs::write(&path, logs.text())?;
+        let grep = std::process::Command::new("grep")
+            .args(["-c", "-E", "-e", alerts])
+            .arg(&path)
+            .output()?;
+        assert_eq!(String::from_utf8_lossy(&grep.stdout).trim(), "2");
         Ok(())
     }
 }

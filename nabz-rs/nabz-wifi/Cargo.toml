@@ -1,6 +1,6 @@
 [package]
 name = "nabz-wifi"
-version = "1.21.0"
+version = "1.22.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Wi-Fi du Nabaztag : réseaux connus, sinon point d'accès et portail captif (remplace comitup)"
@@ -17,13 +17,16 @@ futures-util.workspace = true
 # The server of the portal (one request per connection, bounded in time).
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# The lines of the journal, with their priority, as every daemon of nabz.
+nablog = { path = "../nablog" }
+# The settings of the connections of NetworkManager and the values of D-Bus, shared with nabz.
+nabnm = { path = "../nabnm" }
 rustix = { workspace = true, features = ["fs", "process", "system"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tower.workspace = true
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["ansi"] }
 # NetworkManager over D-Bus (the workspace's zbus).
 zbus.workspace = true
 

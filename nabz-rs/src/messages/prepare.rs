@@ -138,7 +138,7 @@ pub async fn wanted(
     let mut voices = Vec::new();
     let today = now.to_zoned(zone.clone()).date();
     for wish in read_wishes(db, today).await? {
-        let Some(date) = wish.next_celebration(today) else {
+        let Some(date) = wish.feast.next(today) else {
             continue; // a day of no year: never sung
         };
         let midnight = schedule::local_timestamp(date, jiff::civil::Time::midnight(), zone)

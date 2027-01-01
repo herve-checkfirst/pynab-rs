@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures_util::stream::{SelectAll, StreamExt};
+use nabnm::inner;
 use nabpresence::protocol::SPEAKER_ADAPTER as ADAPTER;
 use tokio::time::timeout;
 use zbus::zvariant::{
@@ -50,14 +51,6 @@ pub const DBUS_WAIT: Duration = Duration::from_secs(10);
 
 /// The properties of an interface, as D-Bus gives them.
 pub type Properties = HashMap<String, OwnedValue>;
-
-/// The value inside a variant (`Get` may return one wrapped).
-pub(crate) fn inner<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
-    match value {
-        Value::Value(boxed) => inner(boxed),
-        other => other,
-    }
-}
 
 fn text<'a>(properties: &'a Properties, key: &str) -> Option<&'a str> {
     match inner(properties.get(key)?) {

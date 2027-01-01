@@ -7,6 +7,50 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.22.0
+
+**Telegram: Internet address and radio**: `/etat` also gives the address of the rabbit on the
+Internet (that of the home box), under its address on the home network, as the System page does:
+asked of the same STUN service of Cloudflare when `/etat` is sent, kept 10 minutes, without making
+the answer wait more than 2 seconds ("introuvable pour l'instant", not found for now, otherwise).
+Every person allowed on the bot sees it, and the message goes through the servers of Telegram.
+`/radio` waits for the rabbit, as the **Listen** button of the Radios page does: after "Le lapin
+lance la radio…" (The rabbit starts the radio…), the bot writes that the radio plays, or why it
+does not (the server of the radio does not answer, cuts the connection…), in the same words as the
+page, and what can be done. It answers the other commands while it waits. If the rabbit is already
+playing something, the radio waits for its turn, and the bot and the page say so ("The rabbit
+finishes what it is playing, then starts the radio."); before, the page could lose a radio asked
+for while the rabbit was playing. See [Telegram](telegram.md) and [What the rabbit
+sends](envois.md).
+
+**A silent name server, told in time**: when the box does not answer the question "where is the
+server of this radio?", **Listen**, on the Radios page, said "Here we go: the radio is playing."
+while the rabbit stayed silent: it waited for the answer up to 15 seconds, the page only 8. The
+rabbit now looks for the server of the radio from its jingle on, and gives up 7 seconds after the
+click: the page says "The rabbit cannot find the server of this radio…". A radio whose name comes
+only at the second try of the box (5 seconds) still plays. Audiobooks and podcasts keep their wait
+of 15 seconds, then try again on their own. See [Radios](radios.md#listening-to-a-radio).
+
+**Rabbit Day**: the rabbit greets its family of the Warren only once on International Rabbit Day,
+even if it restarts that day. If the rabbit was off at the time of the feast and sings it just after
+midnight, it no longer greets the family; the phrase said on the Day is indeed that of that year.
+See [In the family](garenne.md#in-the-family).
+
+**The errors in their place in the journal**: the services of nabz now file each line of their
+journal at its level (error, warning, information): `journalctl -p warning` shows their warnings and
+errors, which so far all arrived as "info". Each message takes one line only, and a service that
+crashes (a panic) writes it as an error. `/journal` also tells the level of what systemd writes
+about a service ("avertissement", a warning, for a service that fell). The alert "a service of the
+rabbit keeps stopping" is shorter, one idea per line. With the remote help, it offers `/relancer` to
+restart a service, and `/journal` to send the last errors to the person who helps, with a link to
+[The remote help](garenne.md#the-remote-help). See [The logs](dev/architecture.md#the-logs).
+
+**Housekeeping**: the Weather card always names the chosen town, even when its full name is missing
+(the name of the place, else "Town chosen") instead of an empty summary; under "Location in use", it
+then says how to show that name. In the code, nabz-wifi and `/journal` read the Wi-Fi networks known
+to NetworkManager through one small shared crate (`nabnm`) instead of two copies; nothing changes
+for the rabbit.
+
 ## 1.21.0
 
 **The number of rabbits on the website**: the home page of the nabz website says "At least N rabbits

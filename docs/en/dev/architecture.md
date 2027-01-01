@@ -231,6 +231,37 @@ Without root: `nabz` (`nabz`), `nabweb-rs` (`nabweb`), NabBlockly (`nabz`), ngin
 for its worker processes), `nabz-bt` and the third-party applications (dynamic users), the
 children of nabd-rs that read data from outside (`nobody`).
 
+## The logs
+
+Each daemon of nabz (nabz, nabd-rs, nabweb-rs, nabz-wifi, nabz-bt, the applications of the
+workspace) writes its lines through the `nablog` crate (`nablog::init`), on its standard output,
+which systemd sends to the journal: the level at the head ("ERROR", "WARN", "INFO"), with
+neither date (journald dates the lines) nor colour. Since 1.22, when the output is the journal
+(`JOURNAL_STREAM`), each line starts with its syslog priority, the sd-daemon way: `<3>` an
+error, `<4>` a warning, `<6>` an information, `<7>` a detail. journald takes it off the line and
+files the line at that priority (`SyslogLevelPrefix=`, on by default):
+
+```sh
+journalctl -p warning -u nabz -u nabd-rs   # only the warnings and the errors
+journalctl -p err -b                       # the errors since the rabbit was turned on
+```
+
+Elsewhere (a terminal, a test, a pipe), the line stays the same, without that prefix, coloured
+in a terminal.
+
+An event always takes one line only: a newline inside it (a text come from a server, a panic) is
+written `\n`, a carriage return `\r`. Otherwise journald would read what follows as another line,
+filed by how it starts (`<0>`: an emergency), and `/journal` could see a false error in it. A
+Rust panic is written as an error ("ERROR panic:"), then as Rust writes it, on the standard
+error, as "info".
+
+Before 1.22, everything arrived as "info": `journalctl -p warning` did not see the errors of
+nabz. `/journal` ([the remote help](../garenne.md#the-remote-help)) still looks for the words
+"WARN" and "ERROR" at the head of the line (`nabz-aide-distance`). That word is there whatever
+way the line took, while its priority stays "info" for the lines from before the upgrade or from
+an output that is not the journal. `/journal` also reads the priority, to tell the level of what
+systemd writes about a unit ("Failed with result…").
+
 ## The languages of the code
 
 The code, its comments and its logs are in English; the documentation is in French (the

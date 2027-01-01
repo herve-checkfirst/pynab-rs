@@ -57,7 +57,6 @@ mod voice;
 mod warren;
 mod weather_query;
 
-use std::io::IsTerminal;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -84,14 +83,7 @@ enum Command {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        // journald adds the time; no colour codes in the journal.
-        .with_ansi(std::io::stderr().is_terminal())
-        .without_time()
-        .init();
+    nablog::init(nablog::from_env());
     match Cli::parse().command {
         Command::Run => run().await,
         Command::Check => check().await,
@@ -182,6 +174,7 @@ impl Shared {
                 bedtime: Arc::clone(&bedtime),
                 journal: commands::world::JournalTurn::default(),
                 ears_home: commands::world::EarsTurn::default(),
+                internet_address: Arc::default(),
             },
             texts,
             songs_asked,

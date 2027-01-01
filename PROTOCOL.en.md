@@ -521,7 +521,11 @@ not open (before any answer of the server), the `SoundError` response also carri
 of `curl`: `"curl":56` (6 name not found, 7 connection refused, 22 HTTP error, 28 timed out, 35 or
 60 secure connection refused, 52 empty answer, 56 connection cut). The interface says it in plain
 words; the journal of nabd-rs keeps the code and its meaning. curl gives up connecting to a
-stream after 3 seconds (code 28).
+stream after 3 seconds (code 28). nabd-rs resolves the name of a stream of a message as soon as the
+message starts, while the ears move and the signature plays (the first two names of the message at
+most), and gives it up 7 seconds after that start, redirections included (code 6; another stream: 7
+seconds after the start of its own resolution). A sound kept in the cache is not resolved ahead: it
+waits 15 seconds for its name from the start of its own resolution, then tries again (nabz 1.22).
 
 The `"expired"` status means that the command has expired.
 

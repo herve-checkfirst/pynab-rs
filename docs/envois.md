@@ -110,7 +110,7 @@ Sans rien régler, un lapin neuf contacte :
 | Quoi | Où | Quand | Ce qui part |
 |---|---|---|---|
 | Versions publiées de nabz | `api.github.com` | À l'ouverture de l'interface, une fois par jour au plus, et sur **Vérifier maintenant** | Rien que la demande |
-| Adresse internet (page Système, section État) | `stun.cloudflare.com` (STUN, UDP 3478) | À l'ouverture de la page Système, une fois par 10 minutes au plus (30 secondes après un échec) ; rien en tâche de fond | Rien que la demande ; le service voit l'adresse de la box et la renvoie |
+| Adresse internet (page Système, section État ; `/etat` par Telegram ou Nostr) | `stun.cloudflare.com` (STUN, UDP 3478) | À l'ouverture de la page Système, et quand on envoie `/etat`, une fois par 10 minutes au plus pour chacun (30 secondes après un échec) ; rien en tâche de fond | Rien que la demande ; le service voit l'adresse de la box et la renvoie. `/etat` donne l'adresse internet de la box à toute personne autorisée sur le bot ; le message passe par les serveurs de Telegram |
 | Heure du réseau | Les serveurs de temps de DietPi | En continu | Rien que la demande |
 | Mises à jour du système | Les dépôts de Debian et de DietPi | Une fois par jour | Rien que la demande |
 

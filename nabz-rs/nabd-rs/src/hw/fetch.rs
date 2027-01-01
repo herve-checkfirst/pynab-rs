@@ -20,12 +20,20 @@
 //! curl cannot read another host in it. curl gets it on its standard input
 //! (`--config -`), never on its command line, which any process can read
 //! in /proc: the user and password an address may hold stay secret.
+//!
+//! A message resolves the names of its first streams as it starts
+//! ([`resolve_ahead`]), while the ears move and the signature plays: each
+//! stream of that message, after them, takes the addresses already found,
+//! or waits for them from the start of the message, not from its own; the
+//! addresses are checked then, as any others.
 
 use std::fmt::Display;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, ToSocketAddrs};
 use std::process::{ChildStdout, Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -33,8 +41,8 @@ use nabclient::curl::CurlFailure;
 use nabweb_settings::address::{allowed, is_house_host};
 use url::{Host, Url};
 
-use super::Feeder;
 use super::sound::unprivileged;
+use super::{Feeder, lock};
 
 /// Who asks for a sound read at an address, so what it may reach.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,8 +64,18 @@ const MAX_HEAD: usize = 16 * 1024;
 const MAX_INFORMATIONAL: usize = 8;
 /// How often a wait looks at `stopped`.
 const WAIT_STEP: Duration = Duration::from_millis(100);
-/// The longest wait for the resolution of a name: then, not resolved.
-const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15);
+/// The longest wait for the resolution of a name of a sound kept in the
+/// cache (a chapter, an episode: tried again later): then, not resolved.
+/// A stream has its own (`sound::STREAM_RESOLVE`).
+pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15);
+/// The most names a message resolves ahead: those of its first streams (a
+/// message plays one, a radio; a service may send thousands).
+const AHEAD_PER_MESSAGE: usize = 2;
+/// The most resolutions ahead pending at once, of all messages.
+const AHEAD_MAX: usize = 8;
+/// The stack of a thread that resolves a name: the resolver of the system
+/// needs far less (glibc keeps its buffers on the stack up to 64 KiB).
+const RESOLVER_STACK: usize = 256 * 1024;
 /// The exit code of curl when it cannot resolve a name. nabd-rs gives the
 /// same code when it cannot resolve one, so the cache tries again.
 const UNRESOLVED: i32 = 6;
@@ -164,18 +182,24 @@ fn ensure_http(url: &Url) -> Result<()> {
 }
 
 /// Starts curl on `location` for `reach` (`extra`: more options),
-/// redirections followed here, every address checked ([`allows`]); a
-/// refused address, too many redirections or `stopped` are errors.
+/// redirections followed here, every address checked ([`allows`]), its
+/// names resolved within `resolution` from the start of the first one,
+/// redirections included (ahead, if the message `ahead` started it:
+/// [`resolve_ahead`]); a refused address, too many redirections or
+/// `stopped` are errors.
 pub fn open(
     location: &str,
     reach: Reach,
+    resolution: Duration,
+    ahead: Option<Ahead>,
     extra: &[&dyn Display],
     stopped: &dyn Fn() -> bool,
 ) -> Result<Opened> {
     let (mut url, house) = first(location, reach)?;
+    let mut budget = Budget::new(ahead, resolution);
     for _ in 0..=MAX_REDIRECTIONS {
         ensure_http(&url)?;
-        let pinned = match pin(&url, house, stopped) {
+        let pinned = match pin(&url, house, &mut budget, stopped) {
             Ok(pinned) => pinned,
             Err(error) if error.is::<Unresolved>() => return Ok(Opened::Ended(Some(UNRESOLVED))),
             Err(error) => return Err(error),
@@ -236,13 +260,18 @@ fn spawn(url: &Url, pinned: &[String], extra: &[&dyn Display]) -> Result<(Feeder
 
 /// The options that pin curl to the addresses of the host of `url`, all of
 /// them allowed (none for an address written as such).
-fn pin(url: &Url, house: bool, stopped: &dyn Fn() -> bool) -> Result<Vec<String>> {
+fn pin(
+    url: &Url,
+    house: bool,
+    budget: &mut Budget,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Vec<String>> {
     let port = url.port_or_known_default().context("no port")?;
     let host = url.host().context("no host")?;
     let (addresses, name) = match host {
         Host::Ipv4(v4) => (vec![IpAddr::V4(v4)], None),
         Host::Ipv6(v6) => (vec![IpAddr::V6(v6)], None),
-        Host::Domain(name) => (resolve(name, port, stopped)?, Some(name)),
+        Host::Domain(name) => (resolve(name, port, budget, stopped)?, Some(name)),
     };
     checked(&addresses, house).with_context(|| format!("{host}: address refused"))?;
     let Some(name) = name else {
@@ -285,25 +314,173 @@ fn allows(address: IpAddr, house: bool) -> bool {
     allowed(address, house)
 }
 
-/// The addresses of `name`, as the system resolves it, in a thread of its
-/// own: the system cannot be stopped while it resolves, so the wait looks
-/// at `stopped` and gives up after [`RESOLVE_TIMEOUT`] (the thread then
-/// ends alone, its result dropped).
-fn resolve(name: &str, port: u16, stopped: &dyn Fn() -> bool) -> Result<Vec<IpAddr>> {
+/// The resolutions started ahead by one message ([`resolve_ahead`]): only
+/// its own streams take them ([`open`]), never those of another message,
+/// nor the cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ahead(u64);
+
+/// A resolution started before its stream ([`resolve_ahead`]).
+struct Pending {
+    ahead: Ahead,
+    name: String,
+    port: u16,
+    started: Instant,
+    addresses: Receiver<io::Result<Vec<IpAddr>>>,
+}
+
+/// The resolutions started ahead, not yet taken by their stream.
+static AHEAD: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
+
+/// The resolutions started ahead ([`AHEAD`]), without those of more than
+/// [`RESOLVE_TIMEOUT`] ago (the stream did not come: a message stopped;
+/// the thread of one still waiting for the system ends alone, when the
+/// system gives up).
+fn pending() -> MutexGuard<'static, Vec<Pending>> {
+    let mut pending = lock(&AHEAD);
+    pending.retain(|pending| pending.started.elapsed() < RESOLVE_TIMEOUT);
+    pending
+}
+
+/// Starts resolving the names of `locations`, the streams of a message
+/// about to play for `reach`, so that they are known when the streams
+/// open: the first [`AHEAD_PER_MESSAGE`] names (a name counted once per
+/// port), while fewer than [`AHEAD_MAX`] resolutions are pending (then,
+/// none: each stream resolves its name as it opens). Anything but
+/// http(s), or an address refused as such, is left alone ([`open`] says
+/// why). Returns what the streams of the message give [`open`] to take
+/// them.
+pub fn resolve_ahead<'a>(locations: impl IntoIterator<Item = &'a str>, reach: Reach) -> Ahead {
+    resolve_ahead_within(locations, reach, AHEAD_MAX)
+}
+
+/// [`resolve_ahead`], while fewer than `most` resolutions are pending.
+fn resolve_ahead_within<'a>(
+    locations: impl IntoIterator<Item = &'a str>,
+    reach: Reach,
+    most: usize,
+) -> Ahead {
+    static MESSAGES: AtomicU64 = AtomicU64::new(0);
+    let ahead = Ahead(MESSAGES.fetch_add(1, Ordering::Relaxed));
+    let mut names: Vec<(String, u16)> = Vec::new();
+    for location in locations {
+        if names.len() == AHEAD_PER_MESSAGE {
+            break;
+        }
+        let Ok((url, _)) = first(location, reach) else {
+            continue;
+        };
+        if let (Some(Host::Domain(name)), Some(port)) = (url.host(), url.port_or_known_default())
+            && !names.iter().any(|named| named.0 == name && named.1 == port)
+        {
+            names.push((name.to_owned(), port));
+        }
+    }
+    let mut pending = pending();
+    for (name, port) in names {
+        if pending.len() >= most {
+            break;
+        }
+        let started = Instant::now();
+        let Ok(addresses) = lookup_apart(&name, port) else {
+            break; // no thread: resolved when the stream opens
+        };
+        pending.push(Pending {
+            ahead,
+            name,
+            port,
+            started,
+            addresses,
+        });
+    }
+    ahead
+}
+
+/// The resolution of `name` started ahead by the message `ahead`, if any:
+/// when it started, and the receiver of its addresses.
+fn take_ahead(
+    ahead: Ahead,
+    name: &str,
+    port: u16,
+) -> Option<(Instant, Receiver<io::Result<Vec<IpAddr>>>)> {
+    let mut pending = pending();
+    let index = pending
+        .iter()
+        .position(|entry| entry.ahead == ahead && entry.name == name && entry.port == port)?;
+    let taken = pending.swap_remove(index);
+    Some((taken.started, taken.addresses))
+}
+
+/// [`lookup`] in a thread of its own (the system cannot be stopped while
+/// it resolves): the receiver of its addresses.
+fn lookup_apart(name: &str, port: u16) -> Result<Receiver<io::Result<Vec<IpAddr>>>> {
     let (sender, receiver) = mpsc::channel();
     let owned = name.to_owned();
     std::thread::Builder::new()
         .name("resolve".to_owned())
+        .stack_size(RESOLVER_STACK)
         .spawn(move || {
             let _ = sender.send(lookup(&owned, port));
         })
         .context("resolve")?;
-    let deadline = Instant::now() + RESOLVE_TIMEOUT;
+    Ok(receiver)
+}
+
+/// How long the names of one [`open`] may take to resolve, its
+/// redirections included: `within`, from the start of the first
+/// resolution (ahead, if its message started one: [`resolve_ahead`]).
+struct Budget {
+    ahead: Option<Ahead>,
+    within: Duration,
+    deadline: Option<Instant>,
+}
+
+impl Budget {
+    fn new(ahead: Option<Ahead>, within: Duration) -> Budget {
+        Budget {
+            ahead,
+            within,
+            deadline: None,
+        }
+    }
+}
+
+/// The addresses of `name`, as the system resolves it ([`lookup_apart`],
+/// or the resolution started ahead), within what remains of `budget`: the
+/// wait looks at `stopped` (at the end, its thread ends alone, its result
+/// dropped). A resolution ahead that failed is followed by a fresh one,
+/// if time remains (the Wi-Fi back since); one whose time was spent
+/// before its stream opened (a long sound before it) gives only the
+/// addresses it found, else the stream resolves its name, with a budget
+/// of its own.
+fn resolve(
+    name: &str,
+    port: u16,
+    budget: &mut Budget,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Vec<IpAddr>> {
+    let now = Instant::now();
+    let taken = budget.ahead.and_then(|ahead| take_ahead(ahead, name, port));
+    let (started, mut receiver, mut again) = match taken {
+        Some((started, receiver)) if now < started + budget.within => (started, receiver, true),
+        Some((_, receiver)) => match receiver.try_recv() {
+            Ok(Ok(addresses)) if !addresses.is_empty() => return Ok(addresses),
+            _ => (now, lookup_apart(name, port)?, false),
+        },
+        None => (now, lookup_apart(name, port)?, false),
+    };
+    let deadline = *budget.deadline.get_or_insert(started + budget.within);
     loop {
         ensure!(!stopped(), "stopped");
         match receiver.recv_timeout(WAIT_STEP) {
             Ok(Ok(addresses)) if !addresses.is_empty() => return Ok(addresses),
-            Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+            _ if Instant::now() >= deadline => return Err(Unresolved.into()),
+            Err(RecvTimeoutError::Timeout) => {}
+            // Failed ahead: once more, fresh.
+            _ if again => {
+                again = false;
+                receiver = lookup_apart(name, port)?;
+            }
             _ => return Err(Unresolved.into()),
         }
     }
@@ -405,14 +582,20 @@ mod tests {
     /// pieces: the public export refuses private addresses in full).
     const HOUSE: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 77);
 
-    /// How long the name `lent.test` takes to resolve.
+    /// How long the names `*.lent.test` take to resolve.
     const SLOW: Duration = Duration::from_secs(3);
+    /// How long the names `*.sourd.test` take not to resolve (a resolver
+    /// that never answers: longer than any wait of the tests, the 7 s of
+    /// a stream and their margin).
+    const DEAF: Duration = Duration::from_secs(10);
 
     /// The names of the tests (no DNS there): `*.internet.test` lead to
     /// 127.0.0.1 (the Internet), `*.maison.test` to the house, `mixte.test`
     /// to both (one A record of the Internet, one of the house),
-    /// `*.nulle-part.test` nowhere, `lent.test` to the Internet after
-    /// [`SLOW`].
+    /// `*.nulle-part.test` nowhere, `*.lent.test` to the Internet after
+    /// [`SLOW`], `*.sourd.test` nowhere after [`DEAF`], `*.revenu.test`
+    /// nowhere at its first resolution, to the Internet after (the Wi-Fi
+    /// back).
     pub(super) fn names(name: &str) -> Option<Vec<IpAddr>> {
         let (house, internet) = (IpAddr::V4(HOUSE), IpAddr::V4(Ipv4Addr::LOCALHOST));
         let name = name.trim_end_matches('.');
@@ -424,9 +607,21 @@ mod tests {
             Some(vec![internet, house])
         } else if name.ends_with(".nulle-part.test") {
             Some(Vec::new())
-        } else if name == "lent.test" {
+        } else if name.ends_with(".lent.test") {
             std::thread::sleep(SLOW);
             Some(vec![internet])
+        } else if name.ends_with(".sourd.test") {
+            std::thread::sleep(DEAF);
+            Some(Vec::new())
+        } else if name.ends_with(".revenu.test") {
+            static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+            let mut asked = super::super::lock(&ASKED);
+            if asked.iter().any(|asked| asked == name) {
+                Some(vec![internet])
+            } else {
+                asked.push(name.to_owned());
+                Some(Vec::new())
+            }
         } else {
             None
         }
@@ -509,7 +704,7 @@ mod tests {
 
     /// The body read at `location` for `reach`, or the error.
     fn body_for(location: &str, reach: Reach) -> Result<Vec<u8>> {
-        match open(location, reach, &[], &|| false)? {
+        match open(location, reach, RESOLVE_TIMEOUT, None, &[], &|| false)? {
             Opened::Answer(mut answer) => {
                 let mut body = Vec::new();
                 answer.body.read_to_end(&mut body)?;
@@ -666,13 +861,22 @@ mod tests {
             open(
                 "http://radio.nulle-part.test/son",
                 Reach::House,
+                RESOLVE_TIMEOUT,
+                None,
                 &[],
                 &|| false
             )?,
             Opened::Ended(Some(UNRESOLVED))
         ));
         assert!(matches!(
-            open("http://127.0.0.1:9/son", Reach::House, &[], &|| false)?,
+            open(
+                "http://127.0.0.1:9/son",
+                Reach::House,
+                RESOLVE_TIMEOUT,
+                None,
+                &[],
+                &|| false
+            )?,
             Opened::Ended(Some(7))
         ));
         // curl -f: the head, then no body.
@@ -680,7 +884,12 @@ mod tests {
             body(&format!("http://radio.internet.test:{port}/absent"))?,
             b""
         );
-        assert!(open(&infinite, Reach::House, &[], &|| true).is_err());
+        assert!(
+            open(&infinite, Reach::House, RESOLVE_TIMEOUT, None, &[], &|| {
+                true
+            })
+            .is_err()
+        );
         Ok(())
     }
 
@@ -695,11 +904,149 @@ mod tests {
             stopping.store(true, Ordering::SeqCst);
         });
         let started = Instant::now();
-        let opened = open("http://lent.test/son", Reach::House, &[], &|| {
-            stop.load(Ordering::SeqCst)
-        });
+        let opened = open(
+            "http://radio.lent.test/son",
+            Reach::House,
+            RESOLVE_TIMEOUT,
+            None,
+            &[],
+            &|| stop.load(Ordering::SeqCst),
+        );
         assert!(opened.is_err_and(|error| error.to_string() == "stopped"));
         assert!(started.elapsed() < SLOW / 2, "{:?}", started.elapsed());
+    }
+
+    /// The budget of a sound kept in the cache, outside any message.
+    fn ample() -> Budget {
+        Budget::new(None, RESOLVE_TIMEOUT)
+    }
+
+    /// Whether `since` was between `low` and `high` ago.
+    fn waited(since: Instant, low: Duration, high: Duration) -> bool {
+        let waited = since.elapsed();
+        low <= waited && waited < high
+    }
+
+    /// A resolution started ahead: taken by a stream of its message, which
+    /// waits only for what remains of it, its limit counted from its
+    /// start; never by another message, nor outside a message. Without
+    /// one, the limit counts from the resolution of the stream. Each test
+    /// its own names.
+    #[test]
+    fn resolution_en_avance() {
+        let second = Duration::from_secs(1);
+        let internet = vec![IpAddr::V4(Ipv4Addr::LOCALHOST)];
+        let message = resolve_ahead(["http://avance.lent.test/flux"], Reach::House);
+        std::thread::sleep(SLOW - second / 2);
+        let started = Instant::now();
+        let mut budget = Budget::new(Some(message), 2 * SLOW);
+        let resolved = resolve("avance.lent.test", 80, &mut budget, &|| false);
+        assert_eq!(resolved.ok(), Some(internet.clone()));
+        assert!(waited(started, Duration::ZERO, 2 * second));
+        // Not taken twice.
+        assert!(take_ahead(message, "avance.lent.test", 80).is_none());
+        // Each message its own; none outside a message.
+        let first = resolve_ahead(["http://encore.internet.test/flux"], Reach::House);
+        let other = resolve_ahead(["http://encore.internet.test/flux"], Reach::House);
+        assert_ne!(first, other);
+        let resolved = resolve("encore.internet.test", 80, &mut ample(), &|| false);
+        assert_eq!(resolved.ok(), Some(internet));
+        assert!(take_ahead(other, "encore.internet.test", 80).is_some());
+        assert!(take_ahead(first, "encore.internet.test", 80).is_some());
+        // A resolver that does not answer: given up at the limit from the
+        // start ahead.
+        let message = resolve_ahead(["https://avance.sourd.test/flux"], Reach::House);
+        std::thread::sleep(second);
+        let started = Instant::now();
+        let mut budget = Budget::new(Some(message), 2 * second);
+        let resolved = resolve("avance.sourd.test", 443, &mut budget, &|| false);
+        assert!(resolved.is_err_and(|error| error.is::<Unresolved>()));
+        assert!(waited(started, second / 2, 3 * second));
+        // Without a resolution ahead: from its own start.
+        let started = Instant::now();
+        let mut budget = Budget::new(None, second);
+        let resolved = resolve("seul.sourd.test", 443, &mut budget, &|| false);
+        assert!(resolved.is_err_and(|error| error.is::<Unresolved>()));
+        assert!(waited(started, second, 3 * second));
+        // Of the house for a third-party service, not http(s): nothing
+        // resolved ahead.
+        let message = resolve_ahead(["http://nas.local/flux"], Reach::Internet);
+        assert!(take_ahead(message, "nas.local", 80).is_none());
+        let message = resolve_ahead(["ftp://avance.internet.test/flux"], Reach::House);
+        assert!(take_ahead(message, "avance.internet.test", 21).is_none());
+    }
+
+    /// A message resolves ahead its first [`AHEAD_PER_MESSAGE`] names (a
+    /// name counted once per port), whatever the number of its streams;
+    /// none while [`AHEAD_MAX`] resolutions are pending.
+    #[test]
+    fn resolutions_en_avance_bornees() {
+        let started = |message: Ahead| {
+            pending()
+                .iter()
+                .filter(|pending| pending.ahead == message)
+                .count()
+        };
+        let streams: Vec<String> = (0..1000)
+            .map(|rank| format!("http://flux{rank}.borne.internet.test/flux"))
+            .collect();
+        let message = resolve_ahead(streams.iter().map(String::as_str), Reach::House);
+        assert_eq!(started(message), AHEAD_PER_MESSAGE);
+        assert!(take_ahead(message, "flux0.borne.internet.test", 80).is_some());
+        assert!(take_ahead(message, "flux1.borne.internet.test", 80).is_some());
+        let streams = [
+            "http://meme.borne.internet.test/a",
+            "http://meme.borne.internet.test/b",
+            "https://meme.borne.internet.test/c",
+            "http://autre.borne.internet.test/d",
+        ];
+        let message = resolve_ahead(streams, Reach::House);
+        assert!(take_ahead(message, "meme.borne.internet.test", 80).is_some());
+        assert!(take_ahead(message, "meme.borne.internet.test", 443).is_some());
+        assert_eq!(started(message), 0);
+        let full = resolve_ahead_within(["http://plein.borne.internet.test/f"], Reach::House, 0);
+        assert_eq!(started(full), 0);
+    }
+
+    /// A resolution ahead that failed (no Wi-Fi yet), then a fresh one that
+    /// finds the name, in time; one that found nothing before its time was
+    /// spent, then the resolution of the stream, with a budget of its own.
+    #[test]
+    fn resolution_en_avance_ratee_puis_reprise() {
+        let second = Duration::from_secs(1);
+        let internet = Some(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+        let message = resolve_ahead(["http://wifi.revenu.test/flux"], Reach::House);
+        std::thread::sleep(second / 2);
+        let mut budget = Budget::new(Some(message), 5 * second);
+        let resolved = resolve("wifi.revenu.test", 80, &mut budget, &|| false);
+        assert_eq!(resolved.ok(), internet);
+        let message = resolve_ahead(["http://tard.revenu.test/flux"], Reach::House);
+        std::thread::sleep(second);
+        let mut budget = Budget::new(Some(message), second / 2);
+        let resolved = resolve("tard.revenu.test", 80, &mut budget, &|| false);
+        assert_eq!(resolved.ok(), internet);
+        // Nowhere again: given up at once, not tried without end.
+        let message = resolve_ahead(["http://ratee.nulle-part.test/flux"], Reach::House);
+        std::thread::sleep(second / 2);
+        let started = Instant::now();
+        let mut budget = Budget::new(Some(message), 5 * second);
+        let resolved = resolve("ratee.nulle-part.test", 80, &mut budget, &|| false);
+        assert!(resolved.is_err_and(|error| error.is::<Unresolved>()));
+        assert!(waited(started, Duration::ZERO, 2 * second));
+    }
+
+    /// A redirection does not give its name a new time: the names of one
+    /// opening resolve within the same limit.
+    #[test]
+    fn redirection_dans_le_meme_delai() -> Result<()> {
+        let (port, _) = serve(answers)?;
+        let within = SLOW + Duration::from_secs(1);
+        let location = format!("http://premier.lent.test:{port}/vers/second.lent.test");
+        let started = Instant::now();
+        let opened = open(&location, Reach::House, within, None, &[], &|| false)?;
+        assert!(matches!(opened, Opened::Ended(Some(UNRESOLVED))));
+        assert!(waited(started, within, within + Duration::from_secs(2)));
+        Ok(())
     }
 
     /// The user and password of an address reach the server, never the
@@ -713,7 +1060,7 @@ mod tests {
         // Base64 of `user:p@ss`.
         assert!(sent.contains("Authorization: Basic dXNlcjpwQHNz"), "{sent}");
         let url = Url::parse(&location)?;
-        let pinned = pin(&url, false, &|| false)?;
+        let pinned = pin(&url, false, &mut ample(), &|| false)?;
         let command = command(&pinned, &[&"--max-time", &86400]);
         let arguments: Vec<_> = command.get_args().collect();
         assert!(
@@ -771,12 +1118,17 @@ mod tests {
             "https://radio.internet.test/flux",
             "https://radio.internet.test./flux",
         ] {
-            assert_eq!(pin(&Url::parse(location)?, false, &|| false)?, expected);
+            assert_eq!(
+                pin(&Url::parse(location)?, false, &mut ample(), &|| false)?,
+                expected
+            );
         }
         let url = Url::parse("http://[2a01:cb00::1]:8000/flux")?;
-        assert!(pin(&url, false, &|| false)?.is_empty());
+        assert!(pin(&url, false, &mut ample(), &|| false)?.is_empty());
         let url = Url::parse("http://radio.nulle-part.test/flux")?;
-        assert!(pin(&url, false, &|| false).is_err_and(|error| error.is::<Unresolved>()));
+        assert!(
+            pin(&url, false, &mut ample(), &|| false).is_err_and(|error| error.is::<Unresolved>())
+        );
         Ok(())
     }
 

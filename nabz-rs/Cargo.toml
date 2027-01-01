@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabhttp", "nabpresence", "nabtags", "nabvoices", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
+members = [".", "applis/sudoku", "exemples/clignote", "hci-sys", "kws", "meteofrance", "nabchor", "nabclient", "nabd-rs", "nabhttp", "nablog", "nabnm", "nabpresence", "nabtags", "nabvoices", "nabweb-rs", "nabweb-settings", "nabz-bt", "nabz-wifi", "nabzctl", "ws281x-sys"]
 
 # Communs aux crates : édition, version minimale (let-chains : 1.88), licence.
 [workspace.package]
@@ -21,6 +21,8 @@ fastrand = "2"
 hmac = "0.13"
 # Streams (StreamExt): the event streams (SSE) of the Sudoku, the signals of NetworkManager (nabz-wifi).
 futures-util = { version = "0.3", default-features = false }
+# The generator of the system (the same version as nostr's): nabz, nabweb-rs, nabhttp (STUN).
+getrandom = "0.4"
 http-body-util = "0.1"
 # tzdb-bundle-always : fuseaux embarqués en secours si le système n'en a pas (le système d'abord).
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
@@ -51,6 +53,8 @@ url = "2.5"
 # BlueALSA (the Bluetooth speaker of nabz). 5.x: zbus 6 needs Rust 1.89, above the rust-version
 # of the workspace.
 zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+# The values of D-Bus alone, the version of zbus's (nabnm: the settings of NetworkManager).
+zvariant = { version = "5.15", default-features = false }
 
 # Pas de unsafe hors de ws281x-sys et hci-sys, pas de unwrap ni de panic.
 [workspace.lints.rust]
@@ -63,7 +67,7 @@ panic = "deny"
 
 [package]
 name = "nabz"
-version = "1.21.0"
+version = "1.22.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Services du Nabaztag en Rust : Telegram, messages, anniversaires, horloge, météo, Mastodon…"
@@ -86,6 +90,11 @@ nabweb-settings = { path = "nabweb-settings" }
 nabclient = { path = "nabclient" }
 # Welcome home: the protocol of nabz-bt and the settings shared with the card.
 nabpresence = { path = "nabpresence" }
+# The lines of the journal, with their priority, as every daemon of nabz.
+nablog = { path = "nablog" }
+# The settings of the connections of NetworkManager (`/journal`: the Wi-Fi networks masked) and the
+# values of D-Bus (the speaker), shared with nabz-wifi.
+nabnm = { path = "nabnm" }
 # The voices prepared in advance (folder, names, texts, tones), shared with the cards.
 nabvoices = { path = "nabvoices" }
 clap.workspace = true
@@ -114,7 +123,7 @@ zeroize = "1"
 fastrand.workspace = true
 # The dates of the NIP-17 wraps drawn back from the system's generator (the same version as nostr's),
 # the identifiers of the events of the automations.
-getrandom = "0.4"
+getrandom.workspace = true
 jiff.workspace = true
 # The RSS feeds of the podcasts.
 quick-xml = "0.42"
@@ -127,13 +136,14 @@ thiserror = "2"
 tokio = { workspace = true, features = ["fs"] }
 tokio-postgres = { workspace = true, features = ["with-jiff-0_2", "with-serde_json-1"] }
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["ansi"] }
 # The Bluetooth speaker: BlueZ (pairing agent, pairing window, pause of the phone) and BlueALSA
 # (the music of the phones), on the system bus (src/speaker).
 zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# The logs of a test, kept to be read (src/testlogs.rs).
+tracing-subscriber.workspace = true
 # The HTTP address of the automations, asked without a socket (oneshot).
 tower.workspace = true
 # Paused time: the loop of Welcome home tested over half an hour in an instant; several

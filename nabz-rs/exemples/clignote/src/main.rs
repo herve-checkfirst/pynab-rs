@@ -87,12 +87,9 @@ async fn main() -> Result<()> {
         );
         return Ok(());
     }
-    // Info and above, without date (the journal of systemd dates the lines); no filter from
-    // the environment: its parser (regex) would double the size of the program.
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .without_time()
-        .init();
+    // Info and above; no filter from the environment: its parser (regex) would double the
+    // size of the program.
+    nablog::init(tracing::level_filters::LevelFilter::INFO);
     let command = blink_command()?;
     let link = Link::spawn(APPLIS_SOCKET, &["button"], RETRY_DELAY);
     let mut events = link.events();

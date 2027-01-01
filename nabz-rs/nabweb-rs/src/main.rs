@@ -27,7 +27,6 @@ mod server;
 mod services;
 mod signature;
 mod ssh;
-mod stun;
 mod units;
 
 use std::net::SocketAddr;
@@ -104,16 +103,7 @@ enum Command {
 }
 
 fn main() -> Result<()> {
-    // Without date (systemd dates the lines) nor colour: the level at the
-    // head of the line, as `/journal` looks for it (paquet/nabz-aide-distance).
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_ansi(false)
-        .without_time()
-        .init();
+    nablog::init(nablog::from_env());
     // The settings are read only by the commands that use them:
     // verify-signature runs with nothing configured (nabz-upgrade), and so
     // do verify-appli and appli-tool (as root: nothing from the

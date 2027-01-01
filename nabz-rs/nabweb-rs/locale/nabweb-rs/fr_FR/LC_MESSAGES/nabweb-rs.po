@@ -850,32 +850,17 @@ msgstr "Cette adresse ne donne pas un son que le lapin sait jouer (c'est peut-ê
 msgid "The rabbit cannot reach this address: check it, or try again later."
 msgstr "Le lapin n'arrive pas à joindre cette adresse : vérifiez-la, ou réessayez plus tard."
 
-msgid "The rabbit cannot find the server of this radio: check its address, and that the rabbit is connected to the Internet."
-msgstr "Le lapin ne trouve pas le serveur de cette radio : vérifiez son adresse, et que le lapin est bien relié à Internet."
-
-msgid "The server of this radio refuses the connection."
-msgstr "Le serveur de cette radio refuse la connexion."
-
-msgid "The server of this radio no longer broadcasts it at this address: it may have changed."
-msgstr "Le serveur de cette radio ne la diffuse plus à cette adresse : elle a peut-être changé."
-
-msgid "The server of this radio does not answer."
-msgstr "Le serveur de cette radio ne répond pas."
-
-msgid "The secure connection with the server of this radio was refused."
-msgstr "La connexion sécurisée avec le serveur de cette radio a été refusée."
-
-msgid "The server of this radio sent nothing."
-msgstr "Le serveur de cette radio n'a rien envoyé."
-
-msgid "The server of this radio cut the connection."
-msgstr "Le serveur de cette radio a coupé la connexion."
-
-msgid "The rabbit cannot reach the server of this radio."
-msgstr "Le lapin n'arrive pas à joindre le serveur de cette radio."
-
 msgid "Try again later, or look for this radio with Find a radio."
 msgstr "Réessayez plus tard, ou cherchez cette radio avec Trouver une radio."
+
+msgid "Check its address, or look for this radio with Find a radio."
+msgstr "Vérifiez son adresse, ou cherchez cette radio avec Trouver une radio."
+
+msgid "The rabbit finishes what it is playing first."
+msgstr "Le lapin finit d'abord ce qu'il joue."
+
+msgid "The rabbit finishes what it is playing, then starts the radio. If a radio is already playing, press its head to stop it."
+msgstr "Le lapin finit ce qu'il joue, puis lance la radio. Si une radio joue déjà, appuyez sur sa tête pour l'arrêter."
 
 msgid "This Internet name points to a device in the house, and the rabbit refuses it out of caution. If the radio does come from a device at home, type its address on the home network: its IP address, or its local name, for example http://nas.local:8000/radio.mp3."
 msgstr "Ce nom d'Internet renvoie vers un appareil de la maison, et le lapin le refuse par prudence. Si la radio vient bien d'un appareil chez vous, tapez son adresse sur le réseau de la maison : son adresse IP, ou son nom local, par exemple http://nas.local:8000/radio.mp3."
@@ -1772,6 +1757,12 @@ msgstr "Avec un tag NFC"
 
 msgid "No town chosen"
 msgstr "Aucune ville choisie"
+
+msgid "Town chosen"
+msgstr "Ville choisie"
+
+msgid "A town is chosen, without its name: search for it below to show it."
+msgstr "Une ville est choisie, sans son nom : cherchez-la ci-dessous pour l'afficher."
 
 msgid "town to choose"
 msgstr "ville à choisir"

@@ -82,7 +82,8 @@ septembre 2027. ») :
 
 Le jour se lit dans le fuseau horaire du lapin. Si le lapin dort à l'heure de chant, il fête la
 Journée à son réveil, jusqu'à la fin de la journée. La famille, elle, est saluée la première fois
-qu'il la fête ce jour-là, une seule fois même avec plusieurs heures ; un lapin de la famille qui
+qu'il la fête ce jour-là, une seule fois même avec plusieurs heures, et même s'il redémarre
+(1.22) ; un lapin de la famille qui
 dort à ce moment danse à son réveil, jusqu'à la fin de sa journée. Comme pour un anniversaire, la
 phrase est préparée à l'avance (« Phrase prête »).
 

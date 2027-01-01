@@ -244,6 +244,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "no_default_town",
         sql: include_str!("../migrations/0029_no_default_town.sql"),
     },
+    // The Rabbit Day greeted once a day, even after a restart (new in
+    // 1.22).
+    Migration {
+        version: 30,
+        name: "rabbit_day_greeted",
+        sql: include_str!("../migrations/0030_rabbit_day_greeted.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -2266,6 +2273,57 @@ pub(crate) mod tests {
         assert_eq!(
             unknown_versions(migrations_1_20, &applied_now),
             (29..=last_version()).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// 0030: the Day greeted kept. A 1.21 (migrations 1 to 29) keeps its
+    /// card of the Rabbit Day, never greeted yet; the row made again by
+    /// the card has none. Gone back to 1.21, the database keeps working
+    /// (30 only told), the card read and saved as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn jour_du_salut_de_la_1_22_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_salut", 29).await?;
+        db.execute(
+            "UPDATE nabbirthdayd_rabbit_day SET enabled = false, phrase = 'Coucou'",
+            &[],
+        )
+        .await?;
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(30)));
+        let card = "SELECT enabled, phrase, greeted IS NULL FROM nabbirthdayd_rabbit_day \
+                    WHERE id = 1";
+        let row = db.query_one(card, &[]).await?;
+        assert_eq!(
+            (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?),
+            (false, "Coucou".to_owned(), true)
+        );
+        db.execute(
+            "UPDATE nabbirthdayd_rabbit_day SET greeted = '2027-09-25'",
+            &[],
+        )
+        .await?;
+        // What a 1.21 reads and writes of the row.
+        db.execute(
+            "UPDATE nabbirthdayd_rabbit_day SET enabled = true, phrase = '' WHERE id = 1",
+            &[],
+        )
+        .await?;
+        db.query_one(
+            "SELECT enabled, phrase FROM nabbirthdayd_rabbit_day WHERE id = 1",
+            &[],
+        )
+        .await?;
+        db.execute("DELETE FROM nabbirthdayd_rabbit_day", &[])
+            .await?;
+        crate::db::singleton(&db, "nabbirthdayd_rabbit_day").await?;
+        assert!(db.query_one(card, &[]).await?.try_get::<_, bool>(2)?);
+        let release_1_21 = &MIGRATIONS[..29];
+        let applied_now: BTreeSet<i32> = (1..=last_version()).collect();
+        assert!(pending(release_1_21, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(release_1_21, &applied_now),
+            (30..=last_version()).collect::<Vec<_>>()
         );
         Ok(())
     }

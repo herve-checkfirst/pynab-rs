@@ -22,17 +22,17 @@ use zbus::zvariant::{
 };
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
+use nabnm::{
+    CONNECTION, SERVICE, SETTINGS, SETTINGS_PATH, Settings, WIFI, as_bytes, as_str, inner, mode,
+    setting,
+};
+
 use crate::network::{
     Attempt, ClientProfile, Failure, HotspotProfile, Known, Network, Outcome, Ssid, VisibleNetwork,
     WifiStatus, device_state,
 };
 
-const SERVICE: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
-const NM: &str = "org.freedesktop.NetworkManager";
-const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
-const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
@@ -57,8 +57,6 @@ pub const HOTSPOT_ID: &str = "nabz-wifi-ap";
 /// Address of the rabbit on its access point (comitup's, `nm.make_hotspot`).
 pub const HOTSPOT_ADDRESS: &str = "10.41.0.1";
 
-/// Settings of a connection, as `GetSettings` returns them.
-pub type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 /// Settings of a new connection, for `AddConnectionUnsaved`.
 pub type NewSettings = HashMap<&'static str, HashMap<&'static str, Value<'static>>>;
 
@@ -113,11 +111,17 @@ impl Nm {
             None => find().await?.context(missing)?,
         };
         // After the wait: the version of the NetworkManager that answered.
-        let version = call(&connection, NM_PATH, PROPERTIES, "Get", &(NM, "Version"))
-            .await
-            .ok()
-            .and_then(|v: OwnedValue| as_str(&v).map(str::to_owned))
-            .unwrap_or_default();
+        let version = call(
+            &connection,
+            NM_PATH,
+            PROPERTIES,
+            "Get",
+            &(SERVICE, "Version"),
+        )
+        .await
+        .ok()
+        .and_then(|v: OwnedValue| as_str(&v).map(str::to_owned))
+        .unwrap_or_default();
         Ok(Nm {
             connection,
             device,
@@ -386,7 +390,7 @@ impl Nm {
         let active: OwnedObjectPath = self
             .call(
                 NM_PATH,
-                NM,
+                SERVICE,
                 "ActivateConnection",
                 &(
                     ObjectPath::try_from(connection)?,
@@ -448,7 +452,8 @@ async fn wifi_device(
     connection: &Connection,
     interface: &str,
 ) -> Result<Option<(OwnedObjectPath, String)>> {
-    let devices: Vec<OwnedObjectPath> = call(connection, NM_PATH, NM, "GetDevices", &()).await?;
+    let devices: Vec<OwnedObjectPath> =
+        call(connection, NM_PATH, SERVICE, "GetDevices", &()).await?;
     for device in devices {
         let property = async |name: &str| -> Result<OwnedValue> {
             call(
@@ -499,8 +504,7 @@ async fn wait_for<T>(
 }
 
 /// All the connections, with their settings; an unreadable one (gone
-/// meanwhile, for instance) is skipped. As `read_networks` in
-/// `src/commands/journal.rs` of nabz.
+/// meanwhile, for instance) is skipped.
 async fn all_settings(connection: &Connection) -> Result<Vec<(OwnedObjectPath, Settings)>> {
     let paths: Vec<OwnedObjectPath> =
         call(connection, SETTINGS_PATH, SETTINGS, "ListConnections", &()).await?;
@@ -532,10 +536,7 @@ pub async fn forget_known() -> Result<usize> {
         if !to_forget(&settings) {
             continue;
         }
-        let id = setting(&settings, "connection", "id")
-            .and_then(as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let id = nabnm::id(&settings).unwrap_or_default().to_owned();
         match call_raw(
             &connection,
             SERVICE,
@@ -567,8 +568,7 @@ pub async fn forget_known() -> Result<usize> {
 /// keep a password. Our access point alone is kept: unsaved, it holds no
 /// password of the user, and it may be on the air.
 pub fn to_forget(settings: &Settings) -> bool {
-    setting(settings, "connection", "type").and_then(as_str) == Some("802-11-wireless")
-        && !is_our_hotspot(settings)
+    nabnm::is_wifi(settings) && !is_our_hotspot(settings)
 }
 
 /// A method call to NetworkManager, its answer deserialized.
@@ -749,7 +749,7 @@ impl Network for Nm {
             return Ok(());
         }
         tracing::info!("access point stopped");
-        self.call_raw(NM_PATH, NM, "DeactivateConnection", &(&*active,))
+        self.call_raw(NM_PATH, SERVICE, "DeactivateConnection", &(&*active,))
             .await?;
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline && self.active_connection().await? == active {
@@ -762,24 +762,9 @@ impl Network for Nm {
 /// How long to wait for the results of a scan.
 const SCAN_WAIT: Duration = Duration::from_secs(10);
 
-/// The value inside a variant (`Get` may return one wrapped).
-fn inner<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
-    match value {
-        Value::Value(boxed) => inner(boxed),
-        other => other,
-    }
-}
-
 fn as_u32(value: &Value) -> Option<u32> {
     match inner(value) {
         Value::U32(n) => Some(*n),
-        _ => None,
-    }
-}
-
-fn as_str<'a>(value: &'a Value<'a>) -> Option<&'a str> {
-    match inner(value) {
-        Value::Str(text) => Some(text.as_str()),
         _ => None,
     }
 }
@@ -805,63 +790,31 @@ fn first_address(value: &Value) -> Option<Ipv4Addr> {
         .and_then(|(_, address)| as_str(address)?.parse().ok())
 }
 
-fn as_bytes(value: &Value) -> Option<Vec<u8>> {
-    match inner(value) {
-        Value::Array(array) => array
-            .iter()
-            .map(|item| match item {
-                Value::U8(byte) => Some(*byte),
-                _ => None,
-            })
-            .collect(),
-        _ => None,
-    }
-}
-
-fn setting<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a Value<'static>> {
-    settings.get(group)?.get(key).map(|value| &**value)
-}
-
-fn mode(settings: &Settings) -> Option<&str> {
-    setting(settings, "802-11-wireless", "mode").and_then(as_str)
-}
-
+/// The SSID of a Wi-Fi connection, if it is a valid one.
 fn ssid(settings: &Settings) -> Option<Ssid> {
-    setting(settings, "802-11-wireless", "ssid")
-        .and_then(as_bytes)
-        .and_then(Ssid::new)
+    nabnm::ssid(settings).and_then(Ssid::new)
 }
 
-/// A Wi-Fi client connection (the mode is infrastructure when absent).
-/// `/journal` of nabz tells them the same way, to mask their names
-/// (`network_names` in `src/commands/journal.rs`): keep both in step.
+/// A Wi-Fi client connection ([`nabnm::is_wifi_client`]), with an SSID.
 pub fn known_from_settings(path: &OwnedObjectPath, settings: &Settings) -> Option<Known> {
-    let kind = setting(settings, "connection", "type").and_then(as_str)?;
-    if kind != "802-11-wireless" || !matches!(mode(settings), None | Some("infrastructure")) {
+    if !nabnm::is_wifi_client(settings) {
         return None;
     }
     Some(Known {
         path: path.clone(),
-        id: setting(settings, "connection", "id")
-            .and_then(as_str)
-            .unwrap_or_default()
-            .to_owned(),
+        id: nabnm::id(settings).unwrap_or_default().to_owned(),
         ssid: ssid(settings)?,
-        timestamp: match setting(settings, "connection", "timestamp").map(inner) {
+        timestamp: match setting(settings, "connection", "timestamp") {
             Some(Value::U64(time)) => *time,
             _ => 0,
         },
-        hidden: matches!(
-            setting(settings, "802-11-wireless", "hidden").map(inner),
-            Some(Value::Bool(true))
-        ),
+        hidden: matches!(setting(settings, WIFI, "hidden"), Some(Value::Bool(true))),
     })
 }
 
 /// Our access point: its id and the mode ap (never a connection of the user).
 pub fn is_our_hotspot(settings: &Settings) -> bool {
-    setting(settings, "connection", "id").and_then(as_str) == Some(HOTSPOT_ID)
-        && mode(settings) == Some("ap")
+    nabnm::id(settings) == Some(HOTSPOT_ID) && mode(settings) == Some("ap")
 }
 
 /// A network seen, from the D-Bus properties of its access point; None for
@@ -900,7 +853,7 @@ pub fn known_for<'a>(known: &'a [Known], ssid: &Ssid) -> Option<&'a Known> {
 /// was out of sight at the scan, it is not necessarily hidden).
 pub fn updated_settings(before: &Settings, profile: &ClientProfile) -> Result<Settings> {
     let mut settings = before.clone();
-    let wireless = settings.entry("802-11-wireless".to_owned()).or_default();
+    let wireless = settings.entry(WIFI.to_owned()).or_default();
     match &profile.psk {
         Some(psk) => {
             wireless.insert(
@@ -969,7 +922,7 @@ pub fn client_settings(
             HashMap::from([
                 ("id", Value::from(id.to_owned())),
                 ("uuid", Value::from(uuid.to_owned())),
-                ("type", Value::from("802-11-wireless")),
+                ("type", Value::from(WIFI)),
                 ("autoconnect", Value::from(true)),
                 ("interface-name", Value::from(interface.to_owned())),
             ]),
@@ -991,7 +944,7 @@ pub fn client_settings(
             ]),
         );
     }
-    settings.insert("802-11-wireless", wireless);
+    settings.insert(WIFI, wireless);
     settings
 }
 
@@ -1015,7 +968,7 @@ pub fn hotspot_settings(profile: &HotspotProfile, interface: &str, uuid: &str) -
             HashMap::from([
                 ("id", Value::from(HOTSPOT_ID)),
                 ("uuid", Value::from(uuid.to_owned())),
-                ("type", Value::from("802-11-wireless")),
+                ("type", Value::from(WIFI)),
                 ("autoconnect", Value::from(false)),
                 ("interface-name", Value::from(interface.to_owned())),
             ]),
@@ -1039,7 +992,7 @@ pub fn hotspot_settings(profile: &HotspotProfile, interface: &str, uuid: &str) -
             ]),
         );
     }
-    settings.insert("802-11-wireless", wireless);
+    settings.insert(WIFI, wireless);
     settings
 }
 
@@ -1048,6 +1001,7 @@ mod tests {
     use super::*;
     use crate::network::Psk;
     use crate::network::tests::ssid as name;
+    use nabnm::text;
 
     /// No device yet: looked for again every `poll`, found on the third
     /// look, two polls later.
@@ -1148,14 +1102,14 @@ mod tests {
             (
                 "connection",
                 vec![
-                    ("type", Value::from("802-11-wireless")),
+                    ("type", Value::from(WIFI)),
                     ("id", Value::from("Freebox-34D521")),
                     ("uuid", Value::from("f864b05d-4567-4fd3-bde4-b1512843cfcb")),
                     ("autoconnect", Value::from(true)),
                 ],
             ),
             (
-                "802-11-wireless",
+                WIFI,
                 vec![
                     ("ssid", Value::from(b"Freebox-34D521".to_vec())),
                     ("mode", Value::from("infrastructure")),
@@ -1172,10 +1126,6 @@ mod tests {
             ),
             ("ipv4", vec![("method", Value::from("manual"))]),
         ])
-    }
-
-    fn text<'a>(settings: &'a Settings, group: &str, key: &str) -> Option<&'a str> {
-        setting(settings, group, key).and_then(as_str)
     }
 
     #[test]
@@ -1198,7 +1148,7 @@ mod tests {
         assert_eq!(text(&after, "connection", "id"), Some("Freebox-34D521"));
         assert_eq!(text(&after, "ipv4", "method"), Some("manual"));
         // Typed in the hidden field: the connection does not become hidden.
-        assert!(setting(&after, "802-11-wireless", "hidden").is_none());
+        assert!(setting(&after, WIFI, "hidden").is_none());
         // The settings of before are untouched, to be put back.
         assert_eq!(text(&before, SECURITY, "psk"), Some("ancien mot de passe"));
         Ok(())
@@ -1213,11 +1163,8 @@ mod tests {
         };
         let after = updated_settings(&a_secured_freebox()?, &profile)?;
         assert!(!after.contains_key(SECURITY));
-        assert!(setting(&after, "802-11-wireless", "security").is_none());
-        assert_eq!(
-            text(&after, "802-11-wireless", "mode"),
-            Some("infrastructure")
-        );
+        assert!(setting(&after, WIFI, "security").is_none());
+        assert_eq!(text(&after, WIFI, "mode"), Some("infrastructure"));
         Ok(())
     }
 
@@ -1227,13 +1174,13 @@ mod tests {
             (
                 "connection",
                 vec![
-                    ("type", Value::from("802-11-wireless")),
+                    ("type", Value::from(WIFI)),
                     ("id", Value::from("Freebox-34D521")),
                     ("timestamp", Value::from(1_700_000_000u64)),
                 ],
             ),
             (
-                "802-11-wireless",
+                WIFI,
                 vec![("ssid", Value::from(b"Freebox-34D521".to_vec()))],
             ),
         ])?;
@@ -1251,12 +1198,12 @@ mod tests {
             (
                 "connection",
                 vec![
-                    ("type", Value::from("802-11-wireless")),
+                    ("type", Value::from(WIFI)),
                     ("id", Value::from("Nabaztag-664-0000")),
                 ],
             ),
             (
-                "802-11-wireless",
+                WIFI,
                 vec![
                     ("ssid", Value::from(b"Nabaztag-664".to_vec())),
                     ("mode", Value::from("ap")),
@@ -1290,11 +1237,11 @@ mod tests {
                 (
                     "connection",
                     vec![
-                        ("type", Value::from("802-11-wireless")),
+                        ("type", Value::from(WIFI)),
                         ("id", Value::from("Maison-Alice")),
                     ],
                 ),
-                ("802-11-wireless", wireless),
+                (WIFI, wireless),
             ])
         };
         assert!(to_forget(&wifi(None, Some(b"Maison-Alice"))?));
@@ -1312,12 +1259,9 @@ mod tests {
         let ours = settings(vec![
             (
                 "connection",
-                vec![
-                    ("type", Value::from("802-11-wireless")),
-                    ("id", Value::from(HOTSPOT_ID)),
-                ],
+                vec![("type", Value::from(WIFI)), ("id", Value::from(HOTSPOT_ID))],
             ),
-            ("802-11-wireless", vec![("mode", Value::from("ap"))]),
+            (WIFI, vec![("mode", Value::from("ap"))]),
         ])?;
         assert!(!to_forget(&ours), "our access point is kept");
         let wired = settings(vec![(
@@ -1332,16 +1276,13 @@ mod tests {
     fn our_access_point() -> Result<()> {
         let ours = settings(vec![
             ("connection", vec![("id", Value::from(HOTSPOT_ID))]),
-            ("802-11-wireless", vec![("mode", Value::from("ap"))]),
+            (WIFI, vec![("mode", Value::from("ap"))]),
         ])?;
         assert!(is_our_hotspot(&ours));
         // A client connection named like it by the user is kept.
         let client = settings(vec![
             ("connection", vec![("id", Value::from(HOTSPOT_ID))]),
-            (
-                "802-11-wireless",
-                vec![("mode", Value::from("infrastructure"))],
-            ),
+            (WIFI, vec![("mode", Value::from("infrastructure"))]),
         ])?;
         assert!(!is_our_hotspot(&client));
         Ok(())
@@ -1416,7 +1357,7 @@ mod tests {
             hidden: true,
         };
         let settings = client_settings(&profile, "Caché", "wlan0", "u");
-        let wireless = &settings["802-11-wireless"];
+        let wireless = &settings[WIFI];
         assert_eq!(wireless["ssid"], Value::from("Caché".as_bytes().to_vec()));
         assert_eq!(wireless["hidden"], Value::from(true));
         assert_eq!(
@@ -1438,7 +1379,7 @@ mod tests {
         };
         let settings = client_settings(&open, "Caché", "wlan0", "u");
         assert!(!settings.contains_key("802-11-wireless-security"));
-        assert!(!settings["802-11-wireless"].contains_key("hidden"));
+        assert!(!settings[WIFI].contains_key("hidden"));
         Ok(())
     }
 
@@ -1453,7 +1394,7 @@ mod tests {
         assert_eq!(security["key-mgmt"], Value::from("wpa-psk"));
         assert_eq!(security["psk"], Value::from("motdepasse"));
         assert_eq!(
-            settings["802-11-wireless"]["security"],
+            settings[WIFI]["security"],
             Value::from("802-11-wireless-security")
         );
         Ok(())
@@ -1468,7 +1409,7 @@ mod tests {
         let settings = hotspot_settings(&profile, "wlan0", "u");
         assert_eq!(settings["connection"]["id"], Value::from(HOTSPOT_ID));
         assert_eq!(settings["connection"]["autoconnect"], Value::from(false));
-        assert_eq!(settings["802-11-wireless"]["mode"], Value::from("ap"));
+        assert_eq!(settings[WIFI]["mode"], Value::from("ap"));
         assert_eq!(settings["ipv4"]["method"], Value::from("manual"));
         assert_eq!(settings["ipv6"]["method"], Value::from("ignore"));
         assert!(!settings.contains_key("802-11-wireless-security"));

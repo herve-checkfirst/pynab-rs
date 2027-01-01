@@ -8,7 +8,7 @@ par [Contribuer](../../CONTRIBUTING.md).
 
 | Page | Pour |
 |---|---|
-| [Architecture](architecture.md) | Les programmes du lapin, qui parle à qui, où sont les données, qui tourne en root. |
+| [Architecture](architecture.md) | Les programmes du lapin, qui parle à qui, où sont les données, qui tourne en root, les journaux. |
 | [Écrire un service](ecrire-un-service.md) | Ajouter un service, pas à pas, sur l'exemple du Gourou (`nab8balld`) : base, nabz, carte, traductions, tests. |
 | [Modèle de sécurité](securite.md) | Ce que nabz protège, comment, et ce qu'il laisse ouvert exprès. |
 | [L'environnement Docker](environnement.md) | Compiler, tester avec PostgreSQL, ouvrir l'interface sans lapin (`nabz-rs/dev/compose.yaml`). |

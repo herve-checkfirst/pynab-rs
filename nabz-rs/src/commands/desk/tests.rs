@@ -41,6 +41,8 @@ pub(crate) struct FakeRabbit {
     pub sent: Vec<(String, Option<Vec<i64>>, Tone)>,
     pub podcasts: Vec<(i32, String)>,
     pub radios: Vec<Radio>,
+    /// Who each radio played was asked by (its answer written to them later).
+    pub radios_for: Vec<String>,
     /// The audio books of the library: (number, title).
     pub books: Vec<(i32, String)>,
     pub choreographies: Library,
@@ -135,6 +137,10 @@ impl World for FakeRabbit {
     }
     async fn send_nabd(&mut self, packet: Value) {
         self.nabd.push(packet);
+    }
+    async fn play_radio(&mut self, packet: Value, asked_by: &str) {
+        self.nabd.push(packet);
+        self.radios_for.push(asked_by.to_owned());
     }
     async fn sleep_now(&mut self, asleep: bool) {
         self.overrides.push(asleep);
@@ -545,13 +551,16 @@ async fn number_or_name_as_argument() {
     );
     assert_eq!(
         test.send(LEA, false, "/radio 1").await.as_deref(),
-        Some("C'est parti : la radio démarre dans quelques secondes. 📻")
+        Some(RADIO_STARTING)
     );
     // A part of the name, if it names one radio only.
     assert_eq!(
         test.send(LEA, false, "/radio FIP").await.as_deref(),
-        Some("C'est parti : la radio démarre dans quelques secondes. 📻")
+        Some(RADIO_STARTING)
     );
+    // Whether it plays is written later, for the person who asked.
+    let lea = test.desk.asked_by(&LEA);
+    assert_eq!(test.rabbit.radios_for, [lea.clone(), lea]);
     test.rabbit.podcasts = vec![(3, "Pompon".to_owned()), (4, "Pompon du soir".to_owned())];
     let two = test
         .send(LEA, false, "/podcast pomp")
@@ -1429,8 +1438,13 @@ async fn remote_restart_asks_yes() {
     assert!(no.is_some_and(|asked| asked.contains("OUI")));
     let no = test.send(LEA, true, "NON").await;
     assert_eq!(no.as_deref(), Some("D'accord, je ne relance rien."));
-    let nabz = test.send(LEA, true, "/relancer 1").await;
-    assert!(nabz.is_some_and(|asked| asked.starts_with("Vraiment relancer nabz")));
+    // A name picks its service, even held by another label (nabz-bt).
+    let bluetooth = test.send(LEA, true, "/relancer nabz-bt").await;
+    assert!(bluetooth.is_some_and(|asked| asked.starts_with("Vraiment relancer nabz-bt")));
+    let no = test.send(LEA, true, "NON").await;
+    assert_eq!(no.as_deref(), Some("D'accord, je ne relance rien."));
+    let nabz = test.send(LEA, true, "/relancer nabz").await;
+    assert!(nabz.is_some_and(|asked| asked.starts_with("Vraiment relancer nabz (")));
     let nabz = test.send(LEA, true, "OUI").await.unwrap_or_default();
     assert!(
         nabz.contains("je ne réponds plus pendant une minute"),

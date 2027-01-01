@@ -24,8 +24,10 @@
 #    (--reverse : la borne de 32 Kio garde ceux-là), précédés de « ok » (ou seulement
 #    « échec ») ; nabz le met en forme et masque les adresses (src/commands/journal.rs). Les
 #    services de nabz écrivent leur niveau en tête de ligne (« WARN », « ERROR »), sans date ni
-#    couleur, sans priorité syslog : journalctl --grep les cherche, avec les échecs que systemd
-#    dit d'eux et les paniques.
+#    couleur (nablog) : journalctl --grep les cherche, avec les échecs que systemd dit d'eux et
+#    les paniques. Depuis la 1.22, leurs lignes ont aussi leur priorité syslog (PRIORITY, que
+#    nabz lit) ; --priority ne remplace pas --grep : une panique arrive en « info », et les
+#    lignes écrites avant la mise à jour aussi.
 # Rien d'autre : ni commande, ni fichier, ni réglage. Variables pour les essais : RACINE (un
 # dossier à la place de /), SYSTEMCTL (à la place de systemctl), JOURNALCTL (à la place de
 # journalctl), GROUPE (à la place de nabz), ATTENTE (secondes).
@@ -72,8 +74,9 @@ case $mot in
     umask 077
     # Sans correspondance, journalctl peut finir en échec sans rien dire : seul un message
     # d'erreur dit un vrai échec (pas de prise en charge de --grep, journal illisible).
-    if $JOURNALCTL --no-pager --quiet --output=json --output-fields=MESSAGE,UNIT,_SYSTEMD_UNIT \
-      --since=-24h --lines=20 --reverse --case-sensitive=yes --grep="$ALERTES" \
+    if $JOURNALCTL --no-pager --quiet --output=json \
+      --output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT --since=-24h --lines=20 --reverse \
+      --case-sensitive=yes --grep="$ALERTES" \
       -u nabz.service -u nabd-rs.service -u nabweb.service -u nabz-wifi.service \
       -u nabz-bt.service -u nabboot.service -u nabweb-upgrade.service \
       -u nabz-upgrade-reprise.service -u nabweb-systeme.service \

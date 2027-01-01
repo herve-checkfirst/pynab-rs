@@ -586,7 +586,7 @@ struct InternetAddress {
 
 /// GET `/system-info/internet-address`: the row of the address of the
 /// rabbit on the Internet, asked of the STUN server only now, when the page
-/// opens (`crate::stun`, kept [`crate::stun::KEPT_FOR`]). The page does not
+/// opens (`nabhttp::stun`, kept [`nabhttp::stun::KEPT_FOR`]). The page does not
 /// wait for it: this card is loaded once it is shown.
 pub async fn internet_address(
     State(app): State<Arc<App>>,
@@ -595,7 +595,7 @@ pub async fn internet_address(
     let card = app.card_without_database(&session).await;
     let address = app
         .internet_address
-        .address(&app.settings.stun_server, crate::stun::TIMEOUT)
+        .address(&app.settings.stun_server, nabhttp::stun::TIMEOUT)
         .await;
     html(
         &InternetAddress {
@@ -968,8 +968,8 @@ mod tests {
     /// found (a port where no server answers).
     #[tokio::test]
     async fn internet_address_card() -> anyhow::Result<()> {
-        let server =
-            crate::stun::tests::FakeServer::start(crate::stun::tests::Fake::Answers).await?;
+        use nabhttp::stun::fake::{Fake, FakeServer};
+        let server = FakeServer::start(Fake::Answers).await?;
         let address = server.address.clone();
         let test = TestApp::new(|settings| settings.stun_server = address)?;
         let page = body_text(test.get("/system-info/").await?).await?;

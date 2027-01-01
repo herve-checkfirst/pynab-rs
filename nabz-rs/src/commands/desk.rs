@@ -343,7 +343,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
             Action::Confirm(answer) => self.confirm_power(world, person, admin, *answer).await,
             Action::Dance(name) => dance(world, name).await,
             Action::Podcast(feed) => podcast(world, *feed).await,
-            Action::Radio(id) => radio(world, *id).await,
+            Action::Radio(id) => radio(world, *id, &self.asked_by(person)).await,
             Action::Unschedule(id) => self.unschedule(world, person, *id).await,
             Action::Think(to) => gift(world, &Gift::Thinking, to.as_deref()).await,
             Action::DanceFor(name) => dance_to(world, name).await,
@@ -492,7 +492,7 @@ impl<K: Eq + Hash + Clone + Display> Desk<K> {
                 Ok(radios) => {
                     let choices = super::radio_choices(&radios);
                     match pick(&choices, argument) {
-                        Some(Action::Radio(id)) => radio(world, id).await,
+                        Some(Action::Radio(id)) => radio(world, id, &self.asked_by(person)).await,
                         _ => list(argument, "Quelle radio ?", choices),
                     }
                 }
@@ -855,12 +855,26 @@ fn pick(choices: &[Vec<Choice>], argument: &str) -> Option<Action> {
         .map(|choice| (choice.label.to_lowercase(), choice))
         .collect();
     let exact = labels.iter().find(|(label, _)| *label == wanted);
-    let mut holding = labels.iter().filter(|(label, _)| label.contains(&wanted));
-    let only = match (holding.next(), holding.next()) {
+    // The first word of a label names it too: « nabz » is the label
+    // « nabz (services…) », though « nabz-bt (le Bluetooth) » holds it.
+    let named = only(
+        labels
+            .iter()
+            .filter(|(label, _)| label.split_whitespace().next() == Some(wanted.as_str())),
+    );
+    let holding = only(labels.iter().filter(|(label, _)| label.contains(&wanted)));
+    exact
+        .or(named)
+        .or(holding)
+        .map(|(_, choice)| choice.action.clone())
+}
+
+/// The one item of `items`, if there is exactly one.
+fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    match (items.next(), items.next()) {
         (Some(one), None) => Some(one),
         _ => None,
-    };
-    exact.or(only).map(|(_, choice)| choice.action.clone())
+    }
 }
 
 /// The list to choose from, saying first that the argument named none.
@@ -1131,13 +1145,13 @@ async fn podcast<W: World>(world: &mut W, feed: i32) -> Reply {
     }
 }
 
-/// `/radio`: the radio sent to the rabbit. Said without waiting for nabd,
-/// which answers only when a radio ends: whether it plays, the rabbit
-/// says it (the Radios page waits, and says why one fails).
-const RADIO_STARTING: &str = "C'est parti : la radio démarre dans quelques secondes. 📻";
+/// `/radio`: the radio sent to the rabbit. Said at once: whether it plays,
+/// waits for what the rabbit plays, or why not, is written a few seconds
+/// later ([`World::play_radio`]), as the Radios page says it.
+pub const RADIO_STARTING: &str = "Le lapin lance la radio… 📻";
 
-/// Plays a radio of the list; refused asleep (a button).
-async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
+/// Plays a radio of the list for `asked_by`; refused asleep (a button).
+async fn radio<W: World>(world: &mut W, id: i32, asked_by: &str) -> Reply {
     if world.asleep() {
         return Reply::text(ASLEEP);
     }
@@ -1149,7 +1163,7 @@ async fn radio<W: World>(world: &mut W, id: i32) -> Reply {
         return Reply::text("Cette radio n'existe plus.");
     };
     let packet = actions::radio(&radio.stream, &expiration(world));
-    world.send_nabd(packet).await;
+    world.play_radio(packet, asked_by).await;
     Reply::text(RADIO_STARTING)
 }
 

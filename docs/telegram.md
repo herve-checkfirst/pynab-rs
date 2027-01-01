@@ -249,9 +249,21 @@ podcast sans épisode « Ce podcast n'a plus d'épisode. »
 ### La radio
 
 `/radio` (ou le bouton Radio) répond « Quelle radio ? » avec un bouton par radio de la liste,
-par son nom (voir [Radios](radios.md)). Le lapin la joue comme un tag, et le bot répond « C'est
-parti : la radio démarre dans quelques secondes. 📻 » (il n'attend pas le lapin : si la radio ne
-joue pas, le bouton **Écouter** de la page Radios dit pourquoi). Sans radio, le bot dit d'en ajouter une dans la ligne Radio de la page Services ;
+par son nom (voir [Radios](radios.md)). Le lapin la joue comme un tag, et le bot répond tout de
+suite « Le lapin lance la radio… 📻 ». Quelques secondes plus tard, il écrit ce qu'il en est, comme
+le bouton **Écouter** de la page Radios : dès le jingle, le lapin cherche le serveur de la radio
+(sept secondes au plus), puis s'y connecte (trois secondes au plus). Le bot écrit alors « C'est
+parti : la radio joue. 📻 Si le lapin reste muet, essaie-en une autre. », ou pourquoi elle ne joue
+pas, par exemple « Le serveur de cette radio a coupé la connexion. Réessaie plus tard, ou demande à
+qui règle le lapin de chercher cette radio avec Trouver une radio (ligne Radio de la page
+Services). » Quand l'adresse de la radio semble fausse (serveur introuvable, radio plus diffusée à
+cette adresse), il dit plutôt « Vérifie son adresse, ou demande à qui règle le lapin de chercher
+cette radio avec Trouver une radio. » Si le lapin joue déjà quelque chose, la radio attend son
+tour, et le bot le dit tout de suite : « Le lapin finit ce qu'il joue, puis lance la radio. 📻 Si
+une radio joue déjà, appuie sur sa tête pour l'arrêter. » Une radio arrêtée pendant l'attente (une
+autre radio, un appui sur la tête) n'est pas une erreur : le bot n'en dit rien de plus. Le bot
+répond aux autres commandes pendant
+l'attente. Sans radio, le bot dit d'en ajouter une dans la ligne Radio de la page Services ;
 une radio retirée depuis l'affichage des boutons donne « Cette radio n'existe plus. » Si le lapin
 dort, le bot répond « Le lapin dort : réveille-le d'abord (/reveiller). », comme pour `/morceau` et
 le bouton Écouter de la page, et ne lance rien (avant la 1.15, il répondait « En direct ! » sans
@@ -411,6 +423,7 @@ Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
 Adresse : 192.0.2.20 (nabaztag-123.local)
+Adresse sur Internet (celle de la box) : 192.0.2.77
 Charge : 0.41 / 0.52 / 0.60
 Mémoire : 70 / 477 Mo utilisés
 Carte SD : 3.9 / 14.5 Go utilisés (27 %)
@@ -431,6 +444,7 @@ nabz : 1.8.1 (1.9.0 disponible)
 | État | réveillé, endormi, en train de jouer, à l'écoute (commande vocale) ou occupé. |
 | Allumé depuis | Le temps depuis le dernier démarrage. |
 | Adresse | L'adresse du lapin sur le réseau local, et son nom en `.local` : de quoi ouvrir son interface. |
+| Adresse sur Internet | L'adresse de la box sur Internet, comme la page Système la montre : demandée à un service STUN de Cloudflare (voir [Ce que le lapin envoie](envois.md)), puis gardée 10 minutes (30 secondes si elle n'a pas été trouvée). Sans réponse en 2 secondes, la ligne dit « introuvable pour l'instant (renvoie /etat plus tard) ». `/etat` donne l'adresse internet de la box à toute personne autorisée sur le bot ; le message passe par les serveurs de Telegram. |
 | Charge | La charge moyenne du processeur sur 1, 5 et 15 minutes. |
 | Mémoire | La mémoire utilisée (mémoire totale moins mémoire disponible) sur la mémoire totale. |
 | Carte SD | L'espace utilisé sur la carte SD, sur sa taille, en Go de 1024 Mo comme DietPi, et la part utilisée. |

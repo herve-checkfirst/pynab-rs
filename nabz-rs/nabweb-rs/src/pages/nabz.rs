@@ -372,7 +372,14 @@ pub async fn play(State(app): State<Arc<App>>, body: Bytes) -> Result<Response, 
         "sequence": [{"audio": [sound]}],
         "expiration": expiration.to_string(),
     });
-    Ok(crate::app::play_now(&app, packet, PLAY_WAIT, json!({ "sound": sound }), None).await)
+    Ok(crate::app::play_now(
+        &app,
+        packet,
+        PLAY_WAIT,
+        json!({ "sound": sound }),
+        crate::app::Sound::Other,
+    )
+    .await)
 }
 
 /// What the Rabbit page shows of the rabbit, from nabd's gestalt: its state,

@@ -34,6 +34,10 @@ pub struct Health {
     pub hostname: Option<String>,
     /// The local address the rabbit reaches the network with.
     pub address: Option<IpAddr>,
+    /// The address of the rabbit on the Internet, that of the home box
+    /// (filled by the caller, `nabhttp::stun`): `None` when not found, said
+    /// so.
+    pub internet_address: Option<IpAddr>,
     /// Whether the clock was set by the network since the start (filled by the caller).
     pub clock_synchronized: Option<bool>,
     /// The units of systemd that failed (empty: all fine).
@@ -391,6 +395,15 @@ pub fn format_health(health: &Health, name: &str, state: Option<&str>) -> String
         (Some(address), None) => lines.push(format!("Adresse : {address}")),
         (None, Some(host)) => lines.push(format!("Adresse : {host}.local")),
         (None, None) => {}
+    }
+    match health.internet_address {
+        Some(address) => lines.push(format!(
+            "Adresse sur Internet (celle de la box) : {address}"
+        )),
+        None => lines.push(
+            "Adresse sur Internet : introuvable pour l'instant (renvoie /etat plus tard)"
+                .to_owned(),
+        ),
     }
     if let Some(load) = &health.load {
         lines.push(format!("Charge : {}", load.join(" / ")));
@@ -870,6 +883,7 @@ mod tests {
         let health = Health {
             hostname: Some("nabaztag-785".to_owned()),
             address: Some(IpAddr::from([192, 0, 2, 20])),
+            internet_address: Some(IpAddr::from([192, 0, 2, 77])),
             under_voltage: Some(true),
             clock_synchronized: Some(false),
             failed_services: Some(vec!["nabz-bt.service".to_owned(), "x.timer".to_owned()]),
@@ -879,8 +893,14 @@ mod tests {
             ..Health::default()
         };
         let text = format_health(&health, "Nabz", None);
+        // The address on the Internet right under the local one.
+        assert!(
+            text.contains(
+                "Adresse : 192.0.2.20 (nabaztag-785.local)\nAdresse sur Internet (celle de la box) : 192.0.2.77\n"
+            ),
+            "{text}"
+        );
         for expected in [
-            "Adresse : 192.0.2.20 (nabaztag-785.local)",
             "Alimentation : tension trop basse",
             "Heure : pas synchronisée",
             "Services en panne : nabz-bt, x.timer",
@@ -898,6 +918,7 @@ mod tests {
         let text = format_health(&fine, "Nabz", None);
         for expected in [
             "Adresse : nabaztag-785.local",
+            "Adresse sur Internet : introuvable pour l'instant (renvoie /etat plus tard)",
             "Alimentation : OK",
             "Heure : synchronisée",
             "Services : tous actifs",

@@ -172,11 +172,11 @@ still on 1.14 or older ignores them too. A rabbit plays **one gift a minute** of
 the family at most: the others of the same minute are ignored (the wink always goes through).
 - **The greeting of Rabbit Day** (1.20): on the fourth Saturday of September, each rabbit that
   celebrates [International Rabbit Day](anniversaires.md#international-rabbit-day-120) greets its
-  whole family, the first time it celebrates it that day; each rabbit greeted beats its body in the
-  colours of the carrot, with a small sound. A rabbit dances one greeting in 20 hours, wherever it
-  comes from (eight rabbits greeting one another at once each dance once), and answers nothing. The
-  greeting is ephemeral like the gifts, and carries no text; a rabbit that does not celebrate the
-  Day does not play it, a rabbit from before 1.20 ignores it.
+  whole family when it celebrates it, only once that day, even if it restarts (1.22); each rabbit
+  greeted beats its body in the colours of the carrot, with a small sound. A rabbit dances one
+  greeting in 20 hours, wherever it comes from (eight rabbits greeting one another at once each
+  dance once), and answers nothing. The greeting is ephemeral like the gifts, and carries no text; a
+  rabbit that does not celebrate the Day does not play it, a rabbit from before 1.20 ignores it.
 - **Sharing a tag** (1.16): a radio, a podcast, an audio book or a choreography, put by the
   other rabbit on one of its tags (see [below](#sharing-a-tag-116)).
 - **Leave the family**: see [Divorce, leave, stop waiting](#divorce-leave-stop-waiting).
@@ -356,7 +356,7 @@ the row, each is saved as soon as it is touched):
 | Alert | Message |
 |---|---|
 | When a new version of nabz comes out | "🆕 Une nouvelle version de nabz est disponible : 1.16.0. Pour l'installer : page Système de l'interface du lapin." (a new version… to install it: System page). The rabbit looks every six hours; each version is told once. |
-| When a service of the rabbit keeps stopping | "⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça dure, redémarre le lapin (ou /relancer 1 si l'aide à distance est activée)." (the Weather row of the rabbit keeps stopping; it starts again by itself; if it lasts, restart the rabbit, or /relancer 1 if the remote help is on): three stops in thirty minutes. Once per series of stops. The service is named by the row that sets it, as on the Services page (in French, as the messages). |
+| When a service of the rabbit keeps stopping | Three lines: "⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça dure, redémarre le lapin.", "Avec l'aide à distance : /relancer relance un de ses services (si tu as le droit de redémarrer le lapin) ; /journal donne ses dernières erreurs, à envoyer à qui t'aide.", then "Aide :" and the link to [The remote help](#the-remote-help) (the Weather row of the rabbit keeps stopping. It starts again by itself; if it lasts, restart the rabbit. With the remote help: /relancer restarts one of its services, if you may restart the rabbit; /journal gives its last errors, to send to the person who helps you. Help: the link). Sent after three stops in thirty minutes. Since 1.22, the alert cites `/relancer` and `/journal`: the owner can so restart the service, or forward the errors to the person who helps. Once per series of stops. The service is named by the row that sets it, as on the Services page (in French, as the messages). |
 | When the air of the room is too dry or too humid (Room row) | "🌡️ Pièce : L'air est trop sec." (Room: the air is too dry), at the same time as the alert the rabbit says: only if **Warn if the air is too dry or too humid** is ticked ([The room](interface-web.md#the-room)). |
 
 Each alert is sent once. The text says what is needed, never a figure of the room nor an

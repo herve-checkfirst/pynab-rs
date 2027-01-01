@@ -1,0 +1,19 @@
+[package]
+name = "nablog"
+version = "1.22.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Les lignes du journal des démons de nabz : le niveau en tête, sans date, avec sa priorité pour journald"
+license.workspace = true
+publish.workspace = true
+
+# Les couleurs, seulement dans un terminal.
+[dependencies]
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["ansi"] }
+
+[dev-dependencies]
+anyhow.workspace = true
+
+[lints]
+workspace = true

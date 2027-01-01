@@ -35,7 +35,7 @@ use nabvoices::Tone;
 use serde_json::Value;
 use tokio_postgres::Client;
 
-use crate::app::{App, AppError, html, json_error, page_lang, play_now, refused_asleep};
+use crate::app::{App, AppError, Sound, html, json_error, page_lang, play_now, refused_asleep};
 use crate::auth::Session;
 use crate::i18n::{Html, Lang, escape_html, interpolate};
 use crate::nabd::NabdError;
@@ -1259,7 +1259,7 @@ pub async fn say_now(State(app): State<Arc<App>>) -> Result<Response, AppError> 
         |text| nabvoices::ready(&folder, text, Tone::Normal),
         &expiration,
     );
-    Ok(play_now(&app, packet, SAY_WAIT, serde_json::json!({}), None).await)
+    Ok(play_now(&app, packet, SAY_WAIT, serde_json::json!({}), Sound::Other).await)
 }
 
 #[cfg(test)]

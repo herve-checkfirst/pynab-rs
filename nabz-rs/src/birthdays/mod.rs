@@ -27,9 +27,9 @@ use tokio_postgres::Client;
 
 use crate::choreographies::{Library, Usage};
 use crate::nabd::Nabd;
-use crate::services::{clock, data_path, wait_or_reload};
+use crate::services::{clock, data_path};
 use crate::warren::{Asks, NotGiven, protocol::Signal};
-use schedule::{Birthday, Feast};
+use schedule::Feast;
 use wishes::Wish;
 
 /// Song shipped with nabsurprised (nabd looks into every service's sounds).
@@ -63,12 +63,13 @@ pub(crate) async fn read_wishes(db: &Client, today: jiff::civil::Date) -> Result
         .iter()
         .map(|row| {
             Ok(Wish {
-                month: i8::try_from(row.try_get::<_, i32>(0)?).unwrap_or(0),
-                day: i8::try_from(row.try_get::<_, i32>(1)?).unwrap_or(0),
                 name: row.try_get(2)?,
                 wish: row.try_get(3)?,
                 default_wish,
-                feast: Feast::Birth,
+                feast: Feast::Birth {
+                    month: i8::try_from(row.try_get::<_, i32>(0)?).unwrap_or(0),
+                    day: i8::try_from(row.try_get::<_, i32>(1)?).unwrap_or(0),
+                },
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -126,25 +127,33 @@ fn stored_when(
 }
 
 /// Greets the family of the warren (to every other member, without a
-/// text): on the Rabbit Day, once that day (`greeted`), the first time it
-/// is celebrated on its day (not « Try now » another day). Without a
-/// family, nobody to greet: done for that day. A session of the warren not
-/// ready (the warren off, or not connected yet), or a gift to a member a
-/// moment ago: tried again at the next singing time of the day. The
-/// greeting is only a bonus: `greeted` is kept in memory, a restart on the
-/// Day may greet once more (the family plays one greeting in 20 hours).
-fn greet(asks: &Asks, greeted: &mut Option<jiff::civil::Date>, day: Option<jiff::civil::Date>) {
-    let Some(day) = day.filter(|day| *greeted != Some(*day)) else {
-        return;
+/// text, by `give`): on the Rabbit Day `day`, once that day, the first time
+/// it is celebrated on its day (not « Try now » another day). The Day
+/// greeted is kept in the database ([`rabbit_day::greeted`]): a restart
+/// on the Day does not greet again. Without a family, nobody to greet:
+/// done for that day. A session of the warren not ready (the warren off,
+/// or not connected yet), or a gift to a member a moment ago: tried again
+/// at the next singing time of the day.
+async fn greet(
+    db: &Client,
+    day: Option<jiff::civil::Date>,
+    give: impl FnOnce() -> Result<(), NotGiven>,
+) -> Result<()> {
+    let Some(day) = day else {
+        return Ok(());
     };
-    let given = asks.gift(Signal::RabbitDay, None);
+    if rabbit_day::greeted(db).await? == Some(day) {
+        return Ok(());
+    }
+    let given = give();
     match given {
         Ok(()) => tracing::info!("rabbit day: family greeted"),
         Err(why) => tracing::debug!(?why, "rabbit day: family not greeted"),
     }
     if done(given) {
-        *greeted = Some(day);
+        rabbit_day::set_greeted(db, day).await?;
     }
+    Ok(())
 }
 
 /// Is the greeting done for the day, once asked: sent, or nobody to greet?
@@ -152,7 +161,9 @@ fn done(given: Result<(), NotGiven>) -> bool {
     matches!(given, Ok(()) | Err(NotGiven::Stranger))
 }
 
-/// The day of `when` if the Rabbit Day is sung then, on its day.
+/// The day of `when` if the Rabbit Day is sung then, on its day. The
+/// `wishes` are those of the day of now: a performance of the Day caught
+/// up after its midnight has the Day of the next year, and greets nobody.
 fn rabbit_day_sung(
     names: &[String],
     wishes: &[Wish],
@@ -163,7 +174,9 @@ fn rabbit_day_sung(
     wishes
         .iter()
         .any(|wish| {
-            wish.feast == Feast::RabbitDay && names.contains(&wish.name) && wish.celebrated_on(date)
+            matches!(wish.feast, Feast::RabbitDay { .. })
+                && wish.feast.on(date)
+                && names.contains(&wish.name)
         })
         .then_some(date)
 }
@@ -182,9 +195,6 @@ pub async fn run(
     while !clock::wait_synchronized(&mut reload, clock::synchronized_since_boot).await? {}
     // The last performance sung: never again, even with the clock set back.
     let mut played = None;
-    // The last Rabbit Day the family was greeted (with several singing
-    // times, once).
-    let mut greeted = None;
     loop {
         let row = db
             .query_opt(
@@ -204,19 +214,10 @@ pub async fn run(
         let zone = crate::services::rabbit_zone();
         let now = Timestamp::now();
         let wishes = read_wishes(&db, now.to_zoned(zone.clone()).date()).await?;
-        let birthdays: Vec<Birthday> = wishes
-            .iter()
-            .map(|wish| Birthday {
-                month: wish.month,
-                day: wish.day,
-                name: wish.name.clone(),
-                feast: wish.feast,
-            })
-            .collect();
         let now = now.as_second();
         let decision = schedule::due_or_next(
             saved.clone(),
-            &birthdays,
+            &wishes,
             &schedule::parse_times(&times),
             now,
             played,
@@ -232,32 +233,55 @@ pub async fn run(
             .await?;
         }
         match decision {
-            None => wait_or_reload(&mut reload, None).await?,
-            Some((when, _)) if when > now => {
+            Some((when, names)) if when <= now => {
+                perform(&nabd, when, &names, &wishes, &zone).await?;
+                played = Some(when);
+                let day = rabbit_day_sung(&names, &wishes, when, &zone);
+                after_performance(&db, stored, day, || asks.gift(Signal::RabbitDay, None)).await?;
+            }
+            // Nothing due: the next performance is later, or there is none.
+            _ => {
                 // By the wall clock: a jump of it moves the time with it.
+                let wake = wake(decision.as_ref(), Timestamp::now(), &zone);
                 tokio::select! {
-                    () = clock::sleep_until_wall(moment(when), Timestamp::now) => {}
+                    () = clock::sleep_until_wall(wake, Timestamp::now) => {}
                     changed = reload.changed() => changed?,
                 }
             }
-            Some((when, names)) => {
-                perform(&nabd, when, &names, &wishes, &zone).await?;
-                played = Some(when);
-                greet(
-                    &asks,
-                    &mut greeted,
-                    rabbit_day_sung(&names, &wishes, when, &zone),
-                );
-                // Played: forget it, unless "Sing now!" saved another one meanwhile.
-                db.execute(
-                    "UPDATE nabbirthdayd_config SET next_performance = NULL, next_names = NULL \
-                     WHERE id = 1 AND next_performance = $1",
-                    &[&stored],
-                )
-                .await?;
-            }
         }
     }
+}
+
+/// When to read the feasts again: at the next performance, at the next
+/// midnight at the latest. The wishes are those of today: the Rabbit Day
+/// of the next year appears only once this one is gone (read at its
+/// midnight), even when a birthday comes before it.
+fn wake(decision: Option<&(i64, Vec<String>)>, now: Timestamp, zone: &TimeZone) -> Timestamp {
+    let midnight = schedule::next_midnight(now, zone);
+    decision.map_or(midnight, |(when, _)| moment(*when).min(midnight))
+}
+
+/// After the performance saved `stored`: forgets it, unless "Sing now!"
+/// saved another one meanwhile; then greets the family on the Rabbit Day
+/// `day` ([`greet`]). The greeting is a bonus: its error (the database
+/// cut, or not migrated) is told, never a reason to stop, nor to sing
+/// again.
+async fn after_performance(
+    db: &Client,
+    stored: Option<Timestamp>,
+    day: Option<jiff::civil::Date>,
+    give: impl FnOnce() -> Result<(), NotGiven>,
+) -> Result<()> {
+    db.execute(
+        "UPDATE nabbirthdayd_config SET next_performance = NULL, next_names = NULL \
+         WHERE id = 1 AND next_performance = $1",
+        &[&stored],
+    )
+    .await?;
+    if let Err(error) = greet(db, day, give).await {
+        tracing::warn!("rabbit day: family not greeted: {error:#}");
+    }
+    Ok(())
 }
 
 /// Says the wishes and sings. If the rabbit is asleep, it sings when it
@@ -304,9 +328,9 @@ fn sequence(
             .cloned()
             .collect()
     };
-    let born = of(|feast| *feast == Feast::Birth);
+    let born = of(|feast| matches!(feast, Feast::Birth { .. }));
     let anniversaries = of(|feast| matches!(feast, Feast::Wedding(_)));
-    let rabbit_days = of(|feast| *feast == Feast::RabbitDay);
+    let rabbit_days = of(|feast| matches!(feast, Feast::RabbitDay { .. }));
     let named = |of: &[Wish], name: &String| of.iter().any(|wish| &wish.name == name);
     let names_of = |of: &[Wish]| -> Vec<String> {
         names
@@ -364,12 +388,10 @@ mod tests {
 
     fn lea() -> Wish {
         Wish {
-            month: 9,
-            day: 25,
             name: "Léa".to_owned(),
             wish: String::new(),
             default_wish: nabvoices::DEFAULT_WISH,
-            feast: Feast::Birth,
+            feast: Feast::Birth { month: 9, day: 25 },
         }
     }
 
@@ -415,39 +437,163 @@ mod tests {
         Ok(())
     }
 
-    /// The family greeted once on the Day, the first time it is sung on
-    /// its day: not « Try now » another day, not a birthday of that day;
-    /// a warren that does not run (here) greets nobody, and nothing fails.
+    /// The family greeted on the Day, when it is sung on its day: not
+    /// « Try now » another day, not a birthday of that day, not the Day
+    /// caught up after its midnight (the wishes then have the Day of the
+    /// next year).
     #[test]
     fn family_greeted_on_the_day_only() -> Result<()> {
         let zone = TimeZone::get("Europe/Paris")?;
         let day = wishes::rabbit_day(date("2027-01-01"), true, "")
             .ok_or_else(|| anyhow::anyhow!("no day"))?;
         let wishes = vec![lea(), day.clone()];
-        let at = |text: &str| {
-            schedule::local_instant(date(text), jiff::civil::Time::constant(9, 0, 0, 0), &zone)
-                .unwrap_or_default()
+        let at = |text: &str, hour| {
+            schedule::local_instant(
+                date(text),
+                jiff::civil::Time::constant(hour, 0, 0, 0),
+                &zone,
+            )
+            .unwrap_or_default()
         };
         let rabbit = vec![day.name.clone()];
         assert_eq!(
-            rabbit_day_sung(&rabbit, &wishes, at("2027-09-25"), &zone),
+            rabbit_day_sung(&rabbit, &wishes, at("2027-09-25", 9), &zone),
             Some(date("2027-09-25"))
         );
         assert_eq!(
-            rabbit_day_sung(&rabbit, &wishes, at("2027-06-01"), &zone),
+            rabbit_day_sung(&rabbit, &wishes, at("2027-06-01", 9), &zone),
             None
         );
         assert_eq!(
-            rabbit_day_sung(&["Léa".to_owned()], &wishes, at("2027-09-25"), &zone),
+            rabbit_day_sung(&["Léa".to_owned()], &wishes, at("2027-09-25", 9), &zone),
             None
         );
-        let asks = Asks::new();
-        let mut greeted = None;
-        greet(&asks, &mut greeted, None);
-        assert_eq!(greeted, None);
-        // No session of the warren yet: tried again at the next time.
-        greet(&asks, &mut greeted, Some(date("2027-09-25")));
-        assert_eq!(greeted, None);
+        let next_year = wishes::rabbit_day(date("2027-09-26"), true, "")
+            .ok_or_else(|| anyhow::anyhow!("no day"))?;
+        let late = at("2027-09-25", 23) + schedule::CATCH_UP_S / 2;
+        assert_eq!(rabbit_day_sung(&rabbit, &[next_year], late, &zone), None);
+        Ok(())
+    }
+
+    /// The greeting once a day, kept in the database: a restart on the Day
+    /// (the same base) does not greet again; the next day, or the Day of
+    /// the next year, greets. Not ready: nothing kept, tried again; without
+    /// a family: done.
+    #[tokio::test]
+    #[ignore = "PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn greeted_once_a_day_after_a_restart_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_rabbit_day_greeted").await?;
+        let asked = std::cell::Cell::new(0);
+        let give = |given: Result<(), NotGiven>| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                given
+            }
+        };
+        let day = Some(date("2027-09-25"));
+        greet(&db, None, give(Ok(()))).await?;
+        assert_eq!(asked.get(), 0, "not the Day: nobody greeted");
+        greet(&db, day, give(Err(NotGiven::NotReady))).await?;
+        assert_eq!(rabbit_day::greeted(&db).await?, None);
+        greet(&db, day, give(Ok(()))).await?;
+        assert_eq!(asked.get(), 2);
+        assert_eq!(rabbit_day::greeted(&db).await?, day);
+        // A restart: a new connection to the same base, the same day.
+        let restarted = crate::testdb::connect("nabz_rabbit_day_greeted").await?;
+        greet(&restarted, day, give(Ok(()))).await?;
+        assert_eq!(asked.get(), 2, "greeted once on the Day");
+        greet(
+            &restarted,
+            Some(date("2027-09-26")),
+            give(Err(NotGiven::Stranger)),
+        )
+        .await?;
+        assert_eq!(asked.get(), 3);
+        assert_eq!(
+            rabbit_day::greeted(&restarted).await?,
+            Some(date("2027-09-26"))
+        );
+        let next_year = Some(date("2028-09-23"));
+        greet(&restarted, next_year, give(Ok(()))).await?;
+        assert_eq!(asked.get(), 4);
+        assert_eq!(rabbit_day::greeted(&db).await?, next_year);
+        Ok(())
+    }
+
+    /// After the Rabbit Day, with a birthday of the next year before the
+    /// next Day (the 24th of September 2028, the Day the 23rd): the feasts
+    /// read again at the next midnight, not at that birthday; the Day of
+    /// 2028 found then, sung first.
+    #[test]
+    fn feasts_read_again_at_midnight() -> Result<()> {
+        let zone = TimeZone::get("Europe/Paris")?;
+        let times = schedule::parse_times("09:00, 19:00");
+        let at = |text: &str, hour| {
+            schedule::local_instant(
+                date(text),
+                jiff::civil::Time::constant(hour, 0, 0, 0),
+                &zone,
+            )
+            .unwrap_or_default()
+        };
+        let lea = Wish {
+            feast: Feast::Birth { month: 9, day: 24 },
+            ..lea()
+        };
+        let wishes_of = |today: &str| -> Result<Vec<Wish>> {
+            let day = wishes::rabbit_day(date(today), true, "")
+                .ok_or_else(|| anyhow::anyhow!("no day"))?;
+            Ok(vec![lea.clone(), day])
+        };
+        let evening = at("2027-09-25", 20);
+        let decision =
+            schedule::next_performance(&wishes_of("2027-09-25")?, &times, evening, &zone);
+        assert_eq!(
+            decision.as_ref().map(|(when, _)| *when),
+            Some(at("2028-09-24", 9))
+        );
+        let midnight = wake(decision.as_ref(), moment(evening), &zone);
+        assert_eq!(midnight.as_second(), at("2027-09-26", 0));
+        let tomorrow = wishes_of("2027-09-26")?;
+        assert_eq!(
+            schedule::next_performance(&tomorrow, &times, midnight.as_second(), &zone),
+            Some((at("2028-09-23", 9), vec![tomorrow[1].name.clone()]))
+        );
+        // Nothing to sing: at midnight; a performance before it: then.
+        assert_eq!(wake(None, moment(evening), &zone), midnight);
+        let soon = (at("2027-09-25", 21), vec!["Léa".to_owned()]);
+        assert_eq!(
+            wake(Some(&soon), moment(evening), &zone).as_second(),
+            soon.0
+        );
+        Ok(())
+    }
+
+    /// The greeting not kept (a base without the column `greeted` of
+    /// 0030): the performance forgotten all the same, sung once; no error.
+    #[tokio::test]
+    #[ignore = "PostgreSQL: nabweb-rs/test-web.sh"]
+    async fn performance_forgotten_without_the_greeting_postgres() -> Result<()> {
+        let db = crate::testdb::scratch_database("nabz_birthdays_played").await?;
+        db.batch_execute("ALTER TABLE nabbirthdayd_rabbit_day DROP COLUMN greeted")
+            .await?;
+        let stored = Timestamp::from_second(1_800_000_000).ok();
+        db.execute(
+            "UPDATE nabbirthdayd_config SET next_performance = $1, next_names = $2 WHERE id = 1",
+            &[&stored, &json!(["Léa"])],
+        )
+        .await?;
+        let day = Some(date("2027-09-25"));
+        after_performance(&db, stored, day, || Ok(())).await?;
+        let row = db
+            .query_one(
+                "SELECT next_performance, next_names FROM nabbirthdayd_config WHERE id = 1",
+                &[],
+            )
+            .await?;
+        let (when, names): (Option<Timestamp>, Option<Value>) = (row.try_get(0)?, row.try_get(1)?);
+        assert_eq!((when, names), (None, None), "not sung again");
         Ok(())
     }
 
@@ -523,7 +669,7 @@ mod tests {
         let wish = anniversaries(&db, today, false).await?;
         assert_eq!(
             wish.as_ref().map(|wish| (wish.name.as_str(), wish.feast)),
-            Some(("Pompon and Caramel", Feast::Wedding(2023)))
+            Some(("Pompon and Caramel", Feast::Wedding(date("2023-11-14"))))
         );
         Ok(())
     }

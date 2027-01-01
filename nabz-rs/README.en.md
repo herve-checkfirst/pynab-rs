@@ -2,7 +2,7 @@
 
 # nabz-rs: the Nabaztag daemons in Rust
 
-Cargo workspace of nineteen crates:
+Cargo workspace of twenty-one crates:
 
 | Crate | Binary | Role |
 |---|---|---|
@@ -17,11 +17,13 @@ Cargo workspace of nineteen crates:
 | `nabzctl` | `nabzctl` | The administration of the rabbit from the command line, in place of pynab_cli: packets of the protocol (through `nabclient`, or from a PC through `ssh -W`), services, logs, volume, backup and restoration (database, folders written by the services, settings); see [docs/en/nabzctl.md](../docs/en/nabzctl.md) and [nabzctl](#nabzctl) below. |
 | `nabweb-settings` | | The settings of nabweb-rs that nabzctl shares, without input nor output: paths, database, volume tool. |
 | `meteofrance` | | Météo-France for nabz and nabweb-rs: the token, the search of places, answers bounded in size. |
-| `nabhttp` | | The bounded reading of an HTTP answer, shared by nabz, nabweb-rs and `meteofrance`: at most so many bytes, a length announced beyond refused before reading, errors without the address. |
+| `nabhttp` | | The bounded reading of an HTTP answer, shared by nabz, nabweb-rs and `meteofrance`: at most so many bytes, a length announced beyond refused before reading, errors without the address. And the address of the rabbit on the Internet, asked of a STUN server (`nabhttp::stun`), shared by nabz (`/etat`) and nabweb-rs (System page). |
+| `nablog` | | The lines of the journal of each daemon (nabz, nabd-rs, nabweb-rs, nabz-wifi, nabz-bt, the applications): the level at the head, with neither date nor colour, and, towards journald, the syslog priority of the line (`<3>`, `<4>`…): see [The logs](../docs/en/dev/architecture.md#the-logs). |
 | `applis/sudoku` | `nabz-sudoku` | The [Sudoku](../docs/en/sudoku.md), first [third-party application](../docs/en/applications-tierces.md): generator and solver written for nabz, embedded web page, the rabbit plays along. |
 | `exemples/clignote` | `nabz-clignote` | The example service of a [third-party application](../docs/en/applications-tierces.md#publishing-an-application) installed from an address: stays `idle` and, at a double press on the head, sends a command whose choreography makes the LEDs blink yellow for 3 s (not an info: nabd shows those in turn); its unit, as nabz writes it, in `unites/`; published by `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | The Bluetooth of Welcome home: a small daemon, the only one to touch the chip (Remote Name Request on a raw HCI socket, call timeout 2 s, one question at a time, spaced), started by its socket under a dynamic user with `CAP_NET_RAW` only; `nabz-bt up`, run as root by systemd just before, powers the controller on; see [docs/en/accueil.md](../docs/en/accueil.md). |
 | `nabpresence` | | The contract of Welcome home, shared by nabz-bt, nabz and nabweb-rs, without input or output: Bluetooth address, protocol of the socket of nabz-bt, settings of the row, states and problems, retention of 24 hours. |
+| `nabnm` | | The settings of the connections of NetworkManager, shared by nabz-wifi and nabz (`/journal`, which masks the names of the Wi-Fi networks known), without input or output: names on the bus, name and SSID of a connection, Wi-Fi client or not. |
 | `nabvoices` | | The voices prepared in advance (birthday wishes, scheduled messages, phrases of the welcome), shared by nabz, which has them made, and nabweb-rs, which tells whether they are ready, without input or output: folder, file name taken from the text and the tone, tones, length of the texts, `{prénom}`, cap and rules of the scheduled messages. |
 | `hci-sys` | | The four system calls of the raw HCI socket (socket, bind, filter, `HCIDEVUP`) behind a safe interface, for nabz-bt. |
 | `ws281x-sys` | | The C LED driver (rpi_ws281x, commit 4b41a83) behind a small facade. With `hci-sys`, the only `unsafe` code. |

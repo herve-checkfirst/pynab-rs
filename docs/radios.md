@@ -120,14 +120,20 @@ Si le lapin reste muet après **Écouter**, l'adresse n'est sans doute pas celle
 - **Depuis la page** : **Écouter**, à côté de la radio. Le lapin la joue après son jingle ; elle
   peut mettre quelques secondes à démarrer. Rien ne se passe si le lapin dort : la page dit de le
   réveiller d'abord. **Arrêter**, dans la même ligne, arrête la radio. Dès le clic, la page
-  dit « Le lapin lance la radio… », puis attend quelques secondes (le jingle, puis la connexion
-  au serveur de la radio, trois secondes au plus) : si le serveur refuse la connexion, la coupe
-  ou ne répond pas, elle le dit en clair, par exemple « Le serveur de cette radio a coupé la
-  connexion. Réessayez plus tard, ou cherchez cette radio avec Trouver une radio. » ; sinon,
-  « C'est parti : la radio joue. » Le journal du lapin garde le détail technique (le code de
-  sortie de `curl`).
+  dit « Le lapin lance la radio… », puis attend quelques secondes : dès le jingle, le lapin
+  cherche le serveur de la radio (sept secondes au plus depuis le clic), puis s'y connecte
+  (trois secondes au plus). S'il ne trouve pas le serveur, ou si le serveur refuse la connexion,
+  la coupe ou ne répond pas, la page le dit en clair, par exemple « Le serveur de cette radio a
+  coupé la connexion. Réessayez plus tard, ou cherchez cette radio avec Trouver une radio. » (quand
+  l'adresse semble fausse : « Vérifiez son adresse, ou cherchez cette radio avec Trouver une
+  radio. ») ; sinon, « C'est parti : la radio joue. » Le journal du lapin garde le détail
+  technique (le code de sortie de `curl`). Si le lapin joue déjà quelque chose, la radio attend
+  son tour, et la page le dit tout de suite : « Le lapin finit ce qu'il joue, puis lance la
+  radio. Si une radio joue déjà, appuyez sur sa tête pour l'arrêter. »
 - **Par Telegram** : `/radio`, puis le bouton de la radio, ou directement `/radio fip` (voir
-  [Telegram](telegram.md#la-radio)). Si le lapin dort, le bot le dit et ne lance rien.
+  [Telegram](telegram.md#la-radio)). Comme la page, le bot écrit ensuite que la radio joue,
+  qu'elle attend son tour, ou pourquoi elle ne joue pas. Si le lapin dort, le bot le dit et ne
+  lance rien.
 - **À la voix** : gardez le doigt sur le bouton de la tête, dites « radio », puis lâchez : le lapin
   joue la **première radio de la liste** : la première [favorite](#les-radios-favorites), sinon
   la plus anciennement ajoutée. Sans radio, il joue le son d'échec. Voir [Commandes vocales](commandes-vocales.md).

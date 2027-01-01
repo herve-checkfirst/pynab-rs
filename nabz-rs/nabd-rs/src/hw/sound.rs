@@ -61,7 +61,7 @@ use tokio_util::sync::CancellationToken;
 pub use nabclient::Position;
 
 use super::cache::{self, Cache, Source};
-use super::fetch::{self, Opened, Reach};
+use super::fetch::{self, Ahead, Opened, Reach};
 use super::{Feeder, lock};
 use crate::tone::{Filter, ToneSetting};
 
@@ -99,10 +99,21 @@ const HEADER: usize = 12;
 const SINK_PIECE: usize = 4096;
 
 /// The longest connection to the server of a stream (the secure one
-/// included), in seconds: then curl gives up (code 28), in time for the
-/// wait of the Listen button of the Radios page (nabweb-rs, after the
-/// jingle of 3.5 s at most).
+/// included), in seconds: then curl gives up (code 28).
 const STREAM_CONNECT_S: u64 = 3;
+/// The longest resolution of the names of a stream, its redirections
+/// included, from the start of its message (`fetch::resolve_ahead`: while
+/// the ears move and the jingle plays, 3.5 s at most), else from the start
+/// of its own: then, not resolved (code 6).
+/// Long enough for a name that the system resolves only at its second try
+/// (5 s later, as measured on a rabbit); a name not found is told by 7 s,
+/// in time for the wait of the Listen button of the Radios page (8 s,
+/// nabweb-rs). A server that does not answer ([`STREAM_CONNECT_S`]) is
+/// told in time after a quick resolution (by 3.5 + 3 = 6.5 s), not always
+/// after a slow one (5 + 3 = 8 s): the page then says its neutral words.
+/// Shorter than the `fetch::RESOLVE_TIMEOUT` of a sound kept in the cache,
+/// tried again later.
+const STREAM_RESOLVE: Duration = Duration::from_secs(7);
 
 /// The decoder of a phone ends after this long without a byte.
 pub const PHONE_SILENCE: Duration = Duration::from_secs(10);
@@ -222,6 +233,9 @@ pub struct Options {
     /// What its sounds read at an address may reach: the house for the
     /// owner, the Internet only for a third-party service (the default).
     pub reach: Reach,
+    /// The resolutions started ahead by its message, if any
+    /// (`fetch::resolve_ahead`): the name of a stream may be known already.
+    pub ahead: Option<Ahead>,
 }
 
 impl Options {
@@ -413,12 +427,14 @@ impl Feed {
 /// The input of the decoder: the file, opened here (the decoder runs as
 /// nobody), the output of curl for a stream, or a pipe from the cache for
 /// a sound to keep (`cache`: the cache, and the sound to preload), an
-/// address checked for `reach` first (a sound kept in the cache too). A
+/// address checked for `reach` first (a sound kept in the cache too), the
+/// name of a stream perhaps resolved ahead by its message (`ahead`). A
 /// sound of a third-party service is opened without any link, beneath its
 /// folder ([`crate::resources::open_service_sound`]).
 fn decoder_input(
     location: &str,
     reach: Reach,
+    ahead: Option<Ahead>,
     cache: Option<(&Cache, Option<&str>)>,
     playback: &Arc<Playback>,
     programs: &Programs,
@@ -460,7 +476,7 @@ fn decoder_input(
         &"--max-time",
         &86400,
     ];
-    match fetch::open(location, reach, &options, &stopped)? {
+    match fetch::open(location, reach, STREAM_RESOLVE, ahead, &options, &stopped)? {
         Opened::Answer(answer) => Ok((Stdio::from(answer.body), Feed::Stream(answer.curl))),
         Opened::Ended(code) => Err(fetch::CurlEnded(code).into()),
     }
@@ -622,12 +638,14 @@ fn pump(
     finish_player(input, playback)
 }
 
-/// A sound to play: where, from when, what it may reach, and the cache with
-/// the sound to preload if it is to be kept.
+/// A sound to play: where, from when, what it may reach, the resolutions
+/// started ahead by its message, and the cache with the sound to preload if
+/// it is to be kept.
 struct Job {
     location: String,
     start: Duration,
     reach: Reach,
+    ahead: Option<Ahead>,
     cache: Option<(Arc<Cache>, Option<String>)>,
 }
 
@@ -643,7 +661,7 @@ fn play_blocking(
         .cache
         .as_ref()
         .map(|(cache, preload)| (cache.as_ref(), preload.as_deref()));
-    let (input, feed) = decoder_input(location, job.reach, cache, playback, programs)?;
+    let (input, feed) = decoder_input(location, job.reach, job.ahead, cache, playback, programs)?;
     let mut decoder = spawn_decoder(programs, location, job.start, input)?;
     let output = decoder.stdout.take().context("decoder output")?;
     *lock(&playback.decoder) = Some(decoder);
@@ -760,6 +778,7 @@ impl Sound {
             location: location.to_owned(),
             start,
             reach: options.reach,
+            ahead: options.ahead,
             cache: options
                 .cache
                 .then(|| self.cache.clone())
@@ -1830,6 +1849,24 @@ pub mod tests {
         Ok(())
     }
 
+    /// A stream whose name the resolver never answers: not resolved (code
+    /// 6) after [`STREAM_RESOLVE`], in time for the wait of the Listen
+    /// button, not after the long wait of a sound kept in the cache.
+    #[tokio::test]
+    async fn flux_sans_resolveur_abandonne_a_temps() {
+        let sound = Sound::with_programs(&shell(ONE_CHUNK), &shell("cat > /dev/null"));
+        let stream = ["https://radio.sourd.test/flux".to_owned()];
+        let started = Instant::now();
+        let listened = sound.play(&stream, &Options::of_the_owner(), None).await;
+        let waited = started.elapsed();
+        assert!(!listened.played);
+        assert_eq!(listened.curl, Some(6));
+        assert!(
+            STREAM_RESOLVE <= waited && waited < STREAM_RESOLVE + Duration::from_secs(2),
+            "{waited:?}"
+        );
+    }
+
     /// The music of a phone: bluealsa-cli opens its PCM, the decoder takes
     /// it raw at its format, aplay plays it.
     #[tokio::test]
@@ -2042,6 +2079,7 @@ pub mod tests {
             cache: true,
             preload: None,
             reach: Reach::House,
+            ahead: None,
         };
         let address = [server.address.clone()];
         for _ in 0..2 {

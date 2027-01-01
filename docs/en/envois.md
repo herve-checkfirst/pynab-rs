@@ -110,7 +110,7 @@ With nothing set, a new rabbit contacts:
 | What | Where | When | What goes |
 |---|---|---|---|
 | Published versions of nabz | `api.github.com` | When the interface opens, once a day at most, and on **Check now** | Only the request |
-| Internet address (System page, State section) | `stun.cloudflare.com` (STUN, UDP 3478) | When the System page opens, once every 10 minutes at most (30 seconds after a failure); nothing in the background | Only the request; the service sees the address of the home box and sends it back |
+| Internet address (System page, State section; `/etat` by Telegram or Nostr) | `stun.cloudflare.com` (STUN, UDP 3478) | When the System page opens, and when `/etat` is sent, once every 10 minutes at most for each (30 seconds after a failure); nothing in the background | Only the request; the service sees the address of the home box and sends it back. `/etat` gives the Internet address of the home box to every person allowed on the bot; the message goes through the servers of Telegram |
 | Network time | The time servers of DietPi | Continuously | Only the request |
 | Updates of the system | The repositories of Debian and DietPi | Once a day | Only the request |
 

@@ -7,6 +7,51 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.22.0
+
+**Telegram : adresse internet et radio** : `/etat` donne aussi l'adresse du lapin sur Internet
+(celle de la box), sous son adresse sur le réseau de la maison, comme la page Système : demandée au
+même service STUN de Cloudflare quand on envoie `/etat`, gardée 10 minutes, sans faire attendre la
+réponse plus de 2 secondes (« introuvable pour l'instant » sinon). Toute personne autorisée sur le
+bot la voit, et le message passe par les serveurs de Telegram. `/radio` attend le lapin, comme le
+bouton **Écouter** de la page Radios : après « Le lapin lance la radio… », le bot écrit que la
+radio joue, ou pourquoi elle ne joue pas (le serveur de la radio ne répond pas, coupe la
+connexion…), avec les mêmes mots que la page, et ce qu'on peut faire. Il répond aux autres
+commandes pendant l'attente. Si le lapin joue déjà quelque chose, la radio attend son tour, et le
+bot comme la page le disent (« Le lapin finit ce qu'il joue, puis lance la radio. ») ; avant, la
+page pouvait perdre une radio demandée pendant que le lapin jouait. Voir [Telegram](telegram.md)
+et [Ce que le lapin envoie](envois.md).
+
+**Un serveur de noms muet, dit à temps** : quand la box ne répond pas à la question « où est le
+serveur de cette radio ? », **Écouter**, sur la page Radios, disait « C'est parti : la radio joue. »
+alors que le lapin restait muet : il attendait la réponse jusqu'à 15 secondes, la page seulement 8.
+Le lapin cherche maintenant le serveur de la radio dès son jingle, et abandonne 7 secondes après le
+clic : la page dit « Le lapin ne trouve pas le serveur de cette radio… ». Une radio dont le nom
+n'arrive qu'au deuxième essai de la box (5 secondes) joue toujours. Les livres audio et les podcasts
+gardent leur attente de 15 secondes, puis réessaient seuls. Voir
+[Radios](radios.md#écouter-une-radio).
+
+**Journée du lapin** : le lapin ne salue sa famille de la Garenne qu'une fois le jour de la Journée
+internationale du lapin, même s'il redémarre ce jour-là. Si le lapin était éteint à l'heure de la
+fête et la chante juste après minuit, il ne salue plus la famille ; la phrase dite le jour de la
+Journée est bien celle de cette année-là. Voir [Dans la famille](garenne.md#dans-la-famille).
+
+**Les erreurs à leur place dans le journal** : les services de nabz rangent enfin chaque ligne de
+leur journal à son niveau (erreur, avertissement, information) : `journalctl -p warning` montre
+leurs avertissements et leurs erreurs, qui arrivaient jusqu'ici tous en « info ». Chaque message
+tient sur une seule ligne, et un service qui plante (une panique) l'écrit comme une erreur.
+`/journal` dit aussi le niveau de ce que systemd écrit d'un service (« avertissement » pour un
+service tombé). L'alerte « un service du lapin s'arrête sans cesse » est plus courte, une idée par
+ligne. Avec l'aide à distance, elle propose `/relancer` pour relancer un service, et `/journal` pour
+envoyer les dernières erreurs à la personne qui aide, avec un lien vers [L'aide à
+distance](garenne.md#laide-à-distance). Voir [Les journaux](dev/architecture.md#les-journaux).
+
+**Ménage** : la carte Météo nomme toujours la ville choisie, même quand son nom complet manque (le
+nom du lieu, sinon « Ville choisie ») au lieu d'un résumé vide ; sous « Lieu utilisé », elle dit
+alors comment afficher ce nom. Dans le code, nabz-wifi et `/journal` lisent les réseaux Wi-Fi connus
+de NetworkManager par une seule petite crate partagée (`nabnm`) au lieu de deux copies ; rien ne
+change pour le lapin.
+
 ## 1.21.0
 
 **Le nombre de lapins sur le site** : la page d'accueil du site de nabz dit « Au moins N lapins

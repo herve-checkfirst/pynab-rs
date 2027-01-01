@@ -50,6 +50,26 @@ fn town_chosen(location: Option<&Value>) -> bool {
     location.and_then(coordinates).is_some()
 }
 
+/// The name of the town of a Weather `location`, empty without one.
+fn town_name(location: Option<&Value>) -> String {
+    location
+        .and_then(Value::as_object)
+        .map(|place| place_field(place, "name"))
+        .unwrap_or_default()
+}
+
+/// The town as the Weather card names it, in its summary and under
+/// « Location in use »: `town` (its name), else "Town chosen" when one is
+/// `chosen`, else "No town chosen".
+fn town_label(lang: Lang, chosen: bool, town: &str) -> String {
+    match (chosen, town) {
+        (false, _) => lang.t("No town chosen"),
+        (true, "") => lang.t("Town chosen"),
+        (true, town) => town,
+    }
+    .to_owned()
+}
+
 /// [`town_chosen`], read in the database.
 pub async fn town_chosen_in(db: &Client) -> Result<bool, AppError> {
     let location: Option<Value> = db
@@ -78,7 +98,6 @@ async fn refused_without_town(app: &App, db: &Client) -> Result<Option<Response>
 }
 
 struct WeatherConfig {
-    location_user_friendly: String,
     unit: i32,
     weather_animation_type: String,
     weather_frequency: i32,
@@ -92,6 +111,12 @@ struct WeatherSettings {
     /// [`town_chosen`]: the summary, the tag, the alert and the note follow
     /// it (as in [`AirSettings`]).
     town_chosen: bool,
+    /// [`town_label`] of the town: `location_user_friendly`, else the name
+    /// of the place.
+    town_label: String,
+    /// A town chosen without a name: the note under « Location in use »
+    /// says how to show it.
+    town_nameless: bool,
     config: WeatherConfig,
     celsius_available: bool,
     farenheit_available: bool,
@@ -108,13 +133,19 @@ async fn render_weather(app: &App, session: &Session) -> Result<Response, AppErr
         )
         .await?;
     let location: Option<Value> = row.try_get(4)?;
+    let mut town = or_empty(row.try_get(0)?);
+    if town.is_empty() {
+        town = town_name(location.as_ref());
+    }
     let card = app.card(session).await?;
+    let chosen = town_chosen(location.as_ref());
     let settings = WeatherSettings {
         lang: card.lang,
         csrf_token: card.csrf_token,
-        town_chosen: town_chosen(location.as_ref()),
+        town_chosen: chosen,
+        town_label: town_label(card.lang, chosen, &town),
+        town_nameless: chosen && town.is_empty(),
         config: WeatherConfig {
-            location_user_friendly: or_empty(row.try_get(0)?),
             unit: row.try_get(1)?,
             // NULL: no animation, as nabz reads it (not a value of the list).
             weather_animation_type: row
@@ -338,11 +369,7 @@ async fn render_air(app: &App, session: &Session) -> Result<Response, AppError> 
         )
         .await?;
     let weather: Option<Value> = row.try_get(3)?;
-    let weather_town = weather
-        .as_ref()
-        .and_then(Value::as_object)
-        .map(|place| place_field(place, "name"))
-        .unwrap_or_default();
+    let weather_town = town_name(weather.as_ref());
     let card = app.card(session).await?;
     let settings = AirSettings {
         lang: card.lang,
@@ -688,6 +715,44 @@ mod tests {
         let weather = body_text(test.get("/nabweatherd/settings").await?).await?;
         assert!(!weather.contains("alert warn"), "{weather}");
         assert!(!weather.contains("town to choose"), "{weather}");
+        let summary = |town: &str| format!("<span class=\"summary-text\">{town}</span>");
+        assert!(
+            weather.contains(&summary("Paris 14 - Île-de-France (75) - FR")),
+            "{weather}"
+        );
+        // A town without its full name: the name of the place, else said in
+        // words, never an empty summary.
+        for (location, shown) in [
+            (
+                r#"{"name": "Paris 14", "lat": 48.8331, "lon": 2.3264}"#,
+                "Paris 14",
+            ),
+            (r#"{"lat": 48.8331, "lon": 2.3264}"#, "Town chosen"),
+        ] {
+            let note = if shown == "Town chosen" {
+                "A town is chosen, without its name: search for it below to show it."
+            } else {
+                shown
+            };
+            db.execute(
+                "UPDATE nabweatherd_config SET location = $1::text::jsonb, \
+                 location_user_friendly = ''",
+                &[&location],
+            )
+            .await?;
+            let weather = body_text(test.get("/nabweatherd/settings").await?).await?;
+            assert!(weather.contains(&summary(shown)), "{weather}");
+            assert!(
+                weather.contains(&format!("<p class=\"note\">{note}</p>")),
+                "{weather}"
+            );
+        }
+        db.execute(
+            "UPDATE nabweatherd_config SET location = '{\"name\": \"Paris 14\", \
+             \"lat\": 48.8331, \"lon\": 2.3264}'",
+            &[],
+        )
+        .await?;
         let card = body_text(test.get("/nabairqualityd/settings").await?).await?;
         assert!(card.contains("Closest station to Paris 14."), "{card}");
         assert!(!card.contains("alert warn"), "{card}");

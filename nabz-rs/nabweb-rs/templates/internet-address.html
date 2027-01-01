@@ -1,7 +1,7 @@
 {#- The row of the address of the rabbit on the Internet in the section State of the System page
-    (pages/system.rs, stun.rs): a card, loaded once the page is shown, asked of the STUN server
-    then (kept stun::KEPT_FOR, a failure stun::FAILED_FOR). The address as the server sees it:
-    that of the home box. #}
+    (pages/system.rs, nabhttp/src/stun.rs): a card, loaded once the page is shown, asked of the
+    STUN server then (kept stun::KEPT_FOR, a failure stun::FAILED_FOR). The address as the server
+    sees it: that of the home box. #}
 <div data-card="/system-info/internet-address">
   <dt>{{ lang.t("Internet address") }}</dt>
   {%- match address %}

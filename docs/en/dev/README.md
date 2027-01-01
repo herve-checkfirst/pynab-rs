@@ -8,7 +8,7 @@ rabbit owners is in [docs/en/](../README.md). To propose a change, start with
 
 | Page | For |
 |---|---|
-| [Architecture](architecture.md) | The programs of the rabbit, who talks to whom, where the data is, who runs as root. |
+| [Architecture](architecture.md) | The programs of the rabbit, who talks to whom, where the data is, who runs as root, the logs. |
 | [Writing a service](ecrire-un-service.md) | Adding a service, step by step, on the example of the Magic 8 Ball (`nab8balld`): database, nabz, card, translations, tests. |
 | [Security model](securite.md) | What nabz protects, how, and what it leaves open on purpose. |
 | [The Docker environment](environnement.md) | Building, testing with PostgreSQL, opening the interface without a rabbit (`nabz-rs/dev/compose.yaml`). |

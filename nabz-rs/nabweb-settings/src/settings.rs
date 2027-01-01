@@ -99,9 +99,9 @@ pub struct Settings {
 }
 
 /// The STUN server asked for the address of the rabbit on the Internet
-/// (System page, section State; nabweb-rs `stun.rs`): public, without an
-/// account. Asked at its first IPv4 address, it sees the IPv4 address of
-/// the home box (the one shown).
+/// (`nabhttp::stun`: the System page, section State; `/etat` of nabz):
+/// public, without an account. Asked at its first IPv4 address, it sees the
+/// IPv4 address of the home box (the one shown).
 pub const STUN_SERVER: &str = "stun.cloudflare.com:3478";
 
 impl Default for Settings {

@@ -16,7 +16,6 @@ mod portal;
 mod replace;
 mod wpa;
 
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -85,14 +84,7 @@ const LOCK_TRIES: u32 = 20;
 const LOCK_PAUSE: Duration = Duration::from_millis(50);
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        // journald adds the time; no colour codes in the journal.
-        .with_ansi(std::io::stderr().is_terminal())
-        .without_time()
-        .init();
+    nablog::init(nablog::from_env());
     let command = Cli::parse().command.unwrap_or(Command::Run);
     // One core on the Pi Zero: one thread.
     let runtime = || {

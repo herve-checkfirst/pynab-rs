@@ -258,7 +258,9 @@ signature, RSA and EC keys, invalid PEM.
   count of the rabbits, `answer` NULL until answered, true or false),
   `0029_no_default_town.sql` (no default town any more for `nabweatherd_config.location` and
   `location_user_friendly`: a new database has no town, a rabbit already installed keeps its
-  own), tables named `<app>_<model>` like Django's;
+  own), `0030_rabbit_day_greeted.sql` (column `greeted` of `nabbirthdayd_rabbit_day`: the day
+  nabz greeted the family of the Warren for Rabbit Day, to greet it only once that day, even
+  after a restart), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit
@@ -423,7 +425,7 @@ Phase 3 (done): the rest of the interface.
 | Page | Routes |
 |---|---|
 | NFC tags | `/rfid/` GET; `/rfid/read` POST (nabd's interactive mode, red nose, first tag laid down, 30 s); `/rfid/write` POST; new: `/rfid/remember`, `/rfid/forget` POST (see "Remembered tags" below); nabz 1.16, sharing a tag in the Warren (`src/pages/offers.rs`): `/rfid/offers/accept` POST (`id`, and `uid`, `picture` of the tag read; `name` when the name is taken: answer `taken` with a name proposed), `/rfid/offers/decline` POST (`id`), table `nabwarrend_offer` (written by nabz); `/rfid/share` POST (`type`, `ref`, `to`) and GET (`state`, `message`), columns `share_request`, `share_asked`, `share_state` of `nabwarrend_config`, then SIGUSR1; `/rfid/read` also gives `shareable` |
-| System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below); nabz 1.20: `/system-info/census` GET (Count the rabbits section), POST `answer=true\|false` (and `place=home` for the box of the Rabbit page); nabz 1.21: `/system-info/internet-address` GET (the row Internet address of the State section: asked of the STUN server `nabweb_settings::STUN_SERVER` when the page opens, kept 10 minutes, `src/stun.rs`) |
+| System | `/system-info/` GET; `/system-info/test/<leds|ears>` POST; `/system-info/shutdown/<shutdown|reboot>` POST; new: `/system-info/password` POST (password of the interface, Access section), `/system-info/backup` POST (see "Backup" below); nabz 1.20: `/system-info/census` GET (Count the rabbits section), POST `answer=true\|false` (and `place=home` for the box of the Rabbit page); nabz 1.21: `/system-info/internet-address` GET (the row Internet address of the State section: asked of the STUN server `nabweb_settings::STUN_SERVER` when the page opens, kept 10 minutes, `nabhttp/src/stun.rs`) |
 | Upgrade (redone) | `/upgrade/` GET (since nabz 1.4: 301 to `/system-info/#upgrade`, the Upgrade section of the System page); `/upgrade/status` GET; `/upgrade/checknow` POST; `/upgrade/now` GET (progress), POST (starts `nabweb-upgrade.service`); `/upgrade/system` GET (progress), POST (starts `nabweb-systeme.service`, the update of the rabbit's system, since nabz 1.10.0) |
 | Help | `/help/`, `/help/weather`, `/help/airquality` |
 | Addresses without a final `/` | `/rfid`, `/system-info`, `/upgrade`, `/help`, `/micro`, `/choreographies`, `/history` (and `/services`, `/connections`) GET: 301 to the same address followed by `/` (Django's `APPEND_SLASH`) |

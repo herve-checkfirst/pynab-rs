@@ -259,9 +259,25 @@ an episode "Ce podcast n'a plus d'épisode." (This podcast has no episode any mo
 
 `/radio` (or the Radio button) answers "Quelle radio ?" (Which radio?) with one button per radio
 of the list, by its name (see [Radios](radios.md)). The rabbit plays it as a tag does, and the bot
-answers "C'est parti : la radio démarre dans quelques secondes. 📻" (Here we go: the radio starts
-in a few seconds; it does not wait for the rabbit: if the radio does not play, the **Listen**
-button of the Radios page says why). With no radio, the bot says to add one in the Radio row of the
+answers at once "Le lapin lance la radio… 📻" (The rabbit starts the radio…). A few seconds later,
+it writes how it went, as the **Listen** button of the Radios page does: from the jingle on, the
+rabbit looks for the server of the radio (seven seconds at most), then connects to it (three
+seconds at most). The bot then writes "C'est parti : la radio joue. 📻 Si le lapin reste muet,
+essaie-en une autre." (Here we go: the radio plays. If the rabbit stays silent, try another one.),
+or why it does not play, for example "Le serveur de cette radio a coupé la connexion. Réessaie plus
+tard, ou demande à qui règle le lapin de chercher cette radio avec Trouver une radio (ligne Radio de
+la page Services)." (The server of this radio cut the connection. Try again later, or ask whoever
+sets up the rabbit to look for this radio with Find a radio, in the Radio row of the Services
+page.) When the address of the radio looks wrong (server not found, radio no longer broadcast at
+this address), it says instead "Vérifie son adresse, ou demande à qui règle le lapin de chercher
+cette radio avec Trouver une radio." (Check its address, or ask whoever sets up the rabbit to look
+for this radio with Find a radio.) If the rabbit is already playing something, the radio waits for
+its turn, and the bot says so at once: "Le lapin finit ce qu'il joue, puis lance la radio. 📻 Si
+une radio joue déjà, appuie sur sa tête pour l'arrêter." (The rabbit finishes what it is playing,
+then starts the radio. If a radio is already playing, press its head to stop it.) A radio stopped
+during the wait (another radio, a press on the head) is not an error: the bot says nothing more.
+The bot answers the other commands
+while it waits. With no radio, the bot says to add one in the Radio row of the
 Services page; a radio removed since the buttons were shown gives "Cette radio n'existe plus."
 (This radio no longer exists.) If the rabbit sleeps, the bot answers "Le lapin dort : réveille-le
 d'abord (/reveiller)." (The rabbit is asleep: wake it up first), as for `/morceau` and the Listen
@@ -437,6 +453,7 @@ Lapin du salon
 État : réveillé
 Allumé depuis : 3 j 4 h
 Adresse : 192.0.2.20 (nabaztag-123.local)
+Adresse sur Internet (celle de la box) : 192.0.2.77
 Charge : 0.41 / 0.52 / 0.60
 Mémoire : 70 / 477 Mo utilisés
 Carte SD : 3.9 / 14.5 Go utilisés (27 %)
@@ -457,6 +474,7 @@ nabz : 1.8.1 (1.9.0 disponible)
 | État (State) | réveillé (awake), endormi (asleep), en train de jouer (playing), à l'écoute (listening, voice command) or occupé (busy). |
 | Allumé depuis (Up for) | The time since the last start. |
 | Adresse (Address) | The rabbit's address on the local network, and its `.local` name: enough to open its interface. |
+| Adresse sur Internet (Internet address) | The address of the home box on the Internet, as the System page shows it: asked of a STUN service of Cloudflare (see [What the rabbit sends](envois.md)), then kept 10 minutes (30 seconds when it was not found). With no answer within 2 seconds, the line says "introuvable pour l'instant (renvoie /etat plus tard)" (not found for now, send /etat again later). `/etat` gives the Internet address of the home box to every person allowed on the bot; the message goes through the servers of Telegram. |
 | Charge (Load) | The average processor load over 1, 5 and 15 minutes. |
 | Mémoire (Memory) | The memory used (total memory minus available memory) out of the total memory. |
 | Carte SD (SD card) | The space used on the SD card out of its size, in GiB as DietPi shows it, and the share used. |

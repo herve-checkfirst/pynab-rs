@@ -25,6 +25,15 @@ const RAISED: usize = 8;
 /// An alert waits this long at most for a relay.
 pub const WAIT_AT_MOST: Duration = Duration::from_secs(3600);
 
+/// What a failing service lets do from afar, with the remote help on, to
+/// a person who may restart the rabbit: restart one of its services
+/// (`/relancer`, which lists them), and send its last errors to the person
+/// who helps (`/journal`); then where the remote help is told.
+const REMOTE_HELP: &str = "Avec l'aide à distance : /relancer relance un de ses services (si tu \
+     as le droit de redémarrer le lapin) ; /journal donne ses dernières erreurs, à envoyer à qui \
+     t'aide.\nAide : \
+     https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/garenne.md#laide-%C3%A0-distance";
+
 /// An alert of the rabbit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Alert {
@@ -86,8 +95,7 @@ impl Alert {
                     ),
                 };
                 Some(format!(
-                    "⚠️ {rows} du lapin {does} ; si ça dure, redémarre le lapin (ou /relancer 1 \
-                     si l'aide à distance est activée)."
+                    "⚠️ {rows} du lapin {does} ; si ça dure, redémarre le lapin.\n{REMOTE_HELP}"
                 ))
             }
             Alert::Room(air) => air.alert(true).map(|said| format!("🌡️ Pièce : {said}")),
@@ -186,7 +194,10 @@ mod tests {
         assert_eq!(
             Alert::Failing(vec!["Météo"]).text().unwrap_or_default(),
             "⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça \
-             dure, redémarre le lapin (ou /relancer 1 si l'aide à distance est activée)."
+             dure, redémarre le lapin.\n\
+             Avec l'aide à distance : /relancer relance un de ses services (si tu as le droit de \
+             redémarrer le lapin) ; /journal donne ses dernières erreurs, à envoyer à qui t'aide.\n\
+             Aide : https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/garenne.md#laide-%C3%A0-distance"
         );
         assert!(
             Alert::Failing(vec!["Météo", "Mastodon", "Garenne"])
@@ -197,6 +208,14 @@ mod tests {
                 ))
         );
         assert_eq!(Alert::Failing(Vec::new()).text(), None);
+    }
+
+    /// The link of a failing service leads to its section of the docs.
+    #[test]
+    fn remote_help_link_leads_to_its_section() {
+        let docs = include_str!("../../../docs/garenne.md");
+        assert!(docs.contains("\n## L'aide à distance\n"));
+        assert!(REMOTE_HELP.ends_with("/docs/garenne.md#laide-%C3%A0-distance"));
     }
 
     /// A failing service and the air of the room are alerts; a return

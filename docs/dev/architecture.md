@@ -230,6 +230,37 @@ Sans root : `nabz` (`nabz`), `nabweb-rs` (`nabweb`), NabBlockly (`nabz`), nginx 
 pour ses processus de travail), `nabz-bt` et les applications tierces (utilisateurs
 dynamiques), les enfants de nabd-rs qui lisent des données venues de l'extérieur (`nobody`).
 
+## Les journaux
+
+Chaque démon de nabz (nabz, nabd-rs, nabweb-rs, nabz-wifi, nabz-bt, les applications de
+l'espace de travail) écrit ses lignes par la crate `nablog` (`nablog::init`), sur sa sortie
+standard, que systemd envoie au journal : le niveau en tête (« ERROR », « WARN », « INFO »), sans
+date (journald date les lignes) ni couleur. Depuis la 1.22, quand la sortie est le journal
+(`JOURNAL_STREAM`), chaque ligne commence par sa priorité syslog, à la façon de sd-daemon :
+`<3>` une erreur, `<4>` un avertissement, `<6>` une information, `<7>` un détail. journald
+l'enlève de la ligne et la range à cette priorité (`SyslogLevelPrefix=`, activé par défaut) :
+
+```sh
+journalctl -p warning -u nabz -u nabd-rs   # les avertissements et les erreurs seulement
+journalctl -p err -b                       # les erreurs depuis l'allumage
+```
+
+Ailleurs (un terminal, un test, un tube), la ligne reste la même, sans ce préfixe, en couleur
+dans un terminal.
+
+Un événement tient toujours sur une seule ligne : un retour à la ligne à l'intérieur (un texte
+venu d'un serveur, une panique) est écrit `\n`, un retour chariot `\r`. Sans cela, journald
+lirait la suite comme une autre ligne, rangée selon son début (`<0>` : une urgence), et
+`/journal` pourrait y voir une fausse erreur. Une panique de Rust est écrite comme une erreur
+(« ERROR panic: »), puis comme Rust l'écrit, sur la sortie d'erreur, en « info ».
+
+Avant la 1.22, tout arrivait en « info » : `journalctl -p warning` ne voyait pas les erreurs de
+nabz. `/journal` ([l'aide à distance](../garenne.md#laide-à-distance)) cherche toujours les mots
+« WARN » et « ERROR » en tête de ligne (`nabz-aide-distance`). Ce mot est là quel que soit le
+chemin de la ligne, alors que sa priorité reste « info » pour les lignes d'avant la mise à jour
+ou d'une sortie qui n'est pas le journal. `/journal` lit aussi la priorité, pour dire le niveau
+de ce que systemd écrit d'une unité (« Failed with result… »).
+
 ## Les langues du code
 
 Le code, ses commentaires et ses journaux sont en anglais ; la documentation est en français (la

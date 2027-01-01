@@ -79,10 +79,10 @@ part, with the date of the next one ("Next one: Saturday 25 September 2027."):
   the Day, it greets nobody.
 
 The day is read in the time zone of the rabbit. If the rabbit sleeps at the singing time, it
-celebrates the Day when it wakes up, until the end of the day. The family is greeted the first
-time it celebrates the Day that day, once only even with several times; a rabbit of the family
-that sleeps then dances when it wakes up, until the end of its day. As for a birthday, the phrase
-is prepared in advance ("Phrase ready").
+celebrates the Day when it wakes up, until the end of the day. The family is greeted the first time
+it celebrates the Day that day, once only even with several times, and even if it restarts (1.22); a
+rabbit of the family that sleeps then dances when it wakes up, until the end of its day. As for a
+birthday, the phrase is prepared in advance ("Phrase ready").
 
 ## Singing times
 

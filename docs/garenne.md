@@ -178,11 +178,12 @@ lapin de la famille au plus : les autres de la même minute sont ignorés (le cl
 passe toujours).
 - **Le salut de la Journée du lapin** (1.20) : le quatrième samedi de septembre, chaque lapin qui
   fête la [Journée internationale du lapin](anniversaires.md#la-journée-internationale-du-lapin-120)
-  salue toute sa famille, la première fois qu'il la fête ce jour-là ; chaque lapin salué fait battre
-  son corps aux couleurs de la carotte, avec un petit son. Un lapin ne danse qu'un salut en 20
-  heures, d'où qu'il vienne (huit lapins qui se saluent en même temps dansent chacun une fois), et
-  ne répond rien. Le salut est éphémère comme les cadeaux, et ne porte aucun texte ; un lapin qui ne
-  fête pas la Journée ne le joue pas, un lapin d'avant la 1.20 l'ignore.
+  salue toute sa famille quand il la fête, une seule fois ce jour-là, même s'il redémarre (1.22) ;
+  chaque lapin salué fait battre son corps aux couleurs de la carotte, avec un petit son. Un lapin
+  ne danse qu'un salut en 20 heures, d'où qu'il vienne (huit lapins qui se saluent en même temps
+  dansent chacun une fois), et ne répond rien. Le salut est éphémère comme les cadeaux, et ne porte
+  aucun texte ; un lapin qui ne fête pas la Journée ne le joue pas, un lapin d'avant la 1.20
+  l'ignore.
 - **Partager un tag** (1.16) : une radio, un podcast, un livre audio ou une chorégraphie, mis
   par l'autre lapin sur un de ses tags (voir [plus bas](#partager-un-tag-116)).
 - **Quitter la famille** : voir [Divorcer, quitter, ne plus attendre](#divorcer-quitter-ne-plus-attendre).
@@ -363,7 +364,7 @@ les autres interrupteurs de la ligne, chacun s'enregistre dès qu'on le touche) 
 | Alerte | Message |
 |---|---|
 | Quand une nouvelle version de nabz sort | « 🆕 Une nouvelle version de nabz est disponible : 1.16.0. Pour l'installer : page Système de l'interface du lapin. » Le lapin regarde toutes les six heures ; chaque version n'est annoncée qu'une fois. |
-| Quand un service du lapin s'arrête sans cesse | « ⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça dure, redémarre le lapin (ou /relancer 1 si l'aide à distance est activée). » : trois arrêts en trente minutes. Une fois par série d'arrêts. Le service est nommé par la ligne qui le règle, comme sur la page Services. |
+| Quand un service du lapin s'arrête sans cesse | Trois lignes : « ⚠️ La ligne « Météo » du lapin s'arrête sans cesse. Elle repart toute seule ; si ça dure, redémarre le lapin. », « Avec l'aide à distance : /relancer relance un de ses services (si tu as le droit de redémarrer le lapin) ; /journal donne ses dernières erreurs, à envoyer à qui t'aide. », puis « Aide : » et le lien vers [L'aide à distance](#laide-à-distance). Envoyée après trois arrêts en trente minutes. Depuis la 1.22, l'alerte cite `/relancer` et `/journal` : le propriétaire peut ainsi relancer le service, ou faire suivre les erreurs à la personne qui l'aide. Une fois par série d'arrêts. Le service est nommé par la ligne qui le règle, comme sur la page Services. |
 | Quand l'air de la pièce est trop sec ou trop humide (ligne Pièce) | « 🌡️ Pièce : L'air est trop sec. », en même temps que l'alerte que dit le lapin : seulement si **Prévenir si l'air est trop sec ou trop humide** est coché ([La pièce](interface-web.md#la-pièce)). |
 
 Chaque alerte part une fois. Le texte dit le nécessaire, jamais un chiffre de la pièce ni une
