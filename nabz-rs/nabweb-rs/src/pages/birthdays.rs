@@ -30,7 +30,7 @@ use crate::auth::Session;
 use crate::dates;
 use crate::db;
 use crate::i18n::{Html, Lang, interpolate};
-use crate::pages::messages::{voice_enrolled, voice_status};
+use crate::pages::messages::{VoiceMaker, voice_maker, voice_status};
 
 pub const MAX_TIMES: usize = 8;
 pub const NAME_MAX_LENGTH: usize = 60;
@@ -187,7 +187,9 @@ struct Settings {
     lang: Lang,
     csrf_token: String,
     error: Option<String>,
-    voice_enrolled: bool,
+    /// Who prepares the voices of the wishes (nobody yet: the rabbit sings
+    /// only, until its own voice is ready).
+    voice_maker: VoiceMaker,
     birthdays: Vec<Birthday>,
     name_max_length: usize,
     wish_max_length: usize,
@@ -262,7 +264,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     let times: String = config.try_get(0)?;
     let next_performance: Option<Timestamp> = config.try_get(1)?;
     let names: Option<Value> = config.try_get(2)?;
-    let enrolled = voice_enrolled(&db).await?;
+    let maker = voice_maker(app, &db).await?;
     let card = app.card(session).await?;
     let lang = card.lang;
     let default = default_wish(&card.locale);
@@ -287,7 +289,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         };
         let text = wish_text(&row.name, &row.wish, default);
         let voices = app.voices_dir();
-        let ready = nabvoices::path(&voices, &text, Tone::Normal).exists();
+        let ready = nabvoices::prepared(&voices, &text, Tone::Normal);
         let age = age_at_next(month, day, row.year, today)
             .filter(|age| *age != 0)
             .map(|age| {
@@ -301,7 +303,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
         items.push(Birthday {
             elsewhere: None,
             id: row.id,
-            voice: voice_status(ready, enrolled),
+            voice: voice_status(ready, maker),
             ready: lang.t("Wish ready"),
             date: dates::format(lang, date_time, "j F"),
             fill: json!({
@@ -332,7 +334,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
             let days = today.until(next).map_or(0, |span| span.get_days());
             let text =
                 anniversary_wish(years, &wedding.me, &wedding.spouse, french).unwrap_or_default();
-            let ready = nabvoices::path(&app.voices_dir(), &text, Tone::Normal).exists();
+            let ready = nabvoices::prepared(&app.voices_dir(), &text, Tone::Normal);
             items.push(Birthday {
                 elsewhere: Some(lang.t(if wedding.on_mastodon {
                     "Wedding made on Mastodon."
@@ -345,7 +347,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
                     &[("spouse", named(&wedding.spouse, french))],
                 ),
                 wish_text: text,
-                voice: voice_status(ready, enrolled),
+                voice: voice_status(ready, maker),
                 ready: lang.t("Wish ready"),
                 days,
                 date: dates::format(lang, wedding.day.at(0, 0, 0, 0), "j F"),
@@ -362,13 +364,13 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     if let (true, Some(next)) = (setting.enabled, next_day) {
         let days = today.until(next).map_or(0, |span| span.get_days());
         let text = rabbit_day_text(&setting.phrase, next.year(), french);
-        let ready = nabvoices::path(&app.voices_dir(), &text, Tone::Normal).exists();
+        let ready = nabvoices::prepared(&app.voices_dir(), &text, Tone::Normal);
         items.push(Birthday {
             elsewhere: Some(lang.t("To set below, in “International Rabbit Day”.")),
             id: 0,
             name: lang.t("International Rabbit Day").to_owned(),
             wish_text: text,
-            voice: voice_status(ready, enrolled),
+            voice: voice_status(ready, maker),
             ready: lang.t("Phrase ready"),
             days,
             date: dates::format(lang, next.at(0, 0, 0, 0), "j F"),
@@ -397,7 +399,7 @@ async fn render(app: &App, session: &Session, error: Option<String>) -> Result<R
     let placeholder = [("placeholder", PLACEHOLDER)];
     let settings = Settings {
         error,
-        voice_enrolled: enrolled,
+        voice_maker: maker,
         birthdays: items,
         name_max_length: NAME_MAX_LENGTH,
         wish_max_length: WISH_MAX_LENGTH,

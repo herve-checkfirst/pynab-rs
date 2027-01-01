@@ -3,6 +3,8 @@
 donnees: ${oc.env:NABZ_VOIX_DONNEES,/data}       # base SQLite et fichiers audio
 voix: ${oc.env:NABZ_VOIX_VOIX,/voix/fr_FR-siwis-medium.onnx}  # voix Piper (.onnx et .onnx.json)
 tons:                    # réglages Piper de chaque ton d'un message (défaut : normal)
+  # Les mêmes que la voix locale du lapin (nabz-rs/nabvoices/src/piper.rs, Tone::scales) :
+  # tests/test_tons_lapin.py le vérifie.
   normal: {length_scale: 1.0, noise_scale: 0.667, noise_w_scale: 0.8}
   enjoue: {length_scale: 0.9, noise_scale: 0.8, noise_w_scale: 0.9}
   calme: {length_scale: 1.15, noise_scale: 0.5, noise_w_scale: 0.6}

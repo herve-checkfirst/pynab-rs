@@ -251,6 +251,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "rabbit_day_greeted",
         sql: include_str!("../migrations/0030_rabbit_day_greeted.sql"),
     },
+    // The messages said as soon as their voice is ready (new in 1.23).
+    Migration {
+        version: 31,
+        name: "scheduled_as_ready",
+        sql: include_str!("../migrations/0031_scheduled_as_ready.sql"),
+    },
 ];
 
 /// Exit code of `migrate` (and `--check`) for a refused database.
@@ -2324,6 +2330,45 @@ pub(crate) mod tests {
         assert_eq!(
             unknown_versions(release_1_21, &applied_now),
             (30..=last_version()).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    /// 0031: the messages said as soon as ready. A 1.22 (migrations 1 to
+    /// 30) keeps its scheduled messages, none of them as soon as ready;
+    /// only the card (web) may ask for one. Gone back to 1.22, the
+    /// database keeps working (31 only told), the rows read as before.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn des_que_pret_de_la_1_23_postgres() -> Result<()> {
+        let mut db = migrated_up_to("nabz_migrate_pret", 30).await?;
+        db.execute(
+            "INSERT INTO nabmessagesd_scheduled (text, at, asked_by) \
+             VALUES ('Coucou', now(), 'telegram:42')",
+            &[],
+        )
+        .await?;
+        assert_eq!(migrate(&mut db).await?, applied(&names_from(31)));
+        let kept = db
+            .query_one("SELECT as_ready FROM nabmessagesd_scheduled", &[])
+            .await?;
+        assert!(!kept.try_get::<_, bool>(0)?);
+        let insert = "INSERT INTO nabmessagesd_scheduled (text, at, asked_by, as_ready) \
+                      VALUES ('Coucou', now(), $1, true)";
+        db.execute(insert, &[&"web"]).await?;
+        assert!(db.execute(insert, &[&"telegram:42"]).await.is_err());
+        // What a 1.22 reads of the rows.
+        db.query(
+            "SELECT id, text, tone, at, asked_by, said, warned FROM nabmessagesd_scheduled",
+            &[],
+        )
+        .await?;
+        let release_1_22 = &MIGRATIONS[..30];
+        let applied_now: BTreeSet<i32> = (1..=last_version()).collect();
+        assert!(pending(release_1_22, &applied_now).is_empty());
+        assert_eq!(
+            unknown_versions(release_1_22, &applied_now),
+            (31..=last_version()).collect::<Vec<_>>()
         );
         Ok(())
     }

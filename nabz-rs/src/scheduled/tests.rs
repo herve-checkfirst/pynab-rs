@@ -30,7 +30,13 @@ fn row(id: i32, local: &str, said: bool) -> Scheduled {
         tone: Tone::Normal,
         at: at(local),
         said,
+        as_ready: false,
     }
+}
+
+/// No voice is ready (the rows with a time do not ask).
+fn no_voice(_: &Scheduled) -> bool {
+    false
 }
 
 fn ids(decision: &Decision) -> Vec<i32> {
@@ -67,13 +73,13 @@ fn clock_jump_forward_says_today_drops_older() {
         row(5, "2026-12-13 09:00", false),
     ];
     let now = at("2026-12-12 15:00");
-    let first = decide(&rows, now, &paris());
+    let first = decide(&rows, now, &paris(), no_voice);
     assert!(matches!(first, Decision::Drop(_)));
     assert_eq!(ids(&first), [1, 4]);
     // Carried out on a copy of its ids: the decision borrows the rows.
     let first = Decision::Drop(ids(&first));
     carry_out(&mut rows, &first);
-    let second = decide(&rows, now, &paris());
+    let second = decide(&rows, now, &paris(), no_voice);
     assert!(matches!(second, Decision::Say(_)));
     assert_eq!(ids(&second), [3, 2]);
 }
@@ -82,14 +88,14 @@ fn clock_jump_forward_says_today_drops_older() {
 #[test]
 fn said_once_even_with_clock_set_back() {
     let mut rows = vec![row(1, "2026-12-12 09:00", false)];
-    let decision = decide(&rows, at("2026-12-12 09:00"), &paris());
+    let decision = decide(&rows, at("2026-12-12 09:00"), &paris(), no_voice);
     assert_eq!(ids(&decision), [1]);
     let said = Decision::Say(vec![&rows[0]]);
     let mut after = rows.clone();
     carry_out(&mut after, &said);
     rows = after;
     for back in ["2026-12-12 08:59", "2026-12-11 09:00", "2026-12-12 09:00"] {
-        let decision = decide(&rows, at(back), &paris());
+        let decision = decide(&rows, at(back), &paris(), no_voice);
         assert!(
             matches!(decision, Decision::Sleep(_)),
             "{back}: {decision:?}"
@@ -105,7 +111,7 @@ fn two_at_the_same_minute_said_in_order() {
         row(5, "2026-12-12 09:00", false),
     ];
     assert_eq!(
-        ids(&decide(&rows, at("2026-12-12 09:00"), &paris())),
+        ids(&decide(&rows, at("2026-12-12 09:00"), &paris(), no_voice)),
         [3, 5, 7]
     );
 }
@@ -141,14 +147,14 @@ fn said_while_asleep_expires_at_end_of_its_day() -> Result<()> {
 fn nothing_resent_next_day() {
     let mut rows = vec![row(1, "2026-12-12 21:00", true)];
     let now = at("2026-12-13 00:00");
-    let decision = decide(&rows, now, &paris());
+    let decision = decide(&rows, now, &paris(), no_voice);
     assert_eq!(decision, Decision::Drop(vec![1]));
     carry_out(&mut rows, &Decision::Drop(vec![1]));
-    assert_eq!(decide(&rows, now, &paris()), Decision::Idle);
+    assert_eq!(decide(&rows, now, &paris(), no_voice), Decision::Idle);
     // One second before midnight, it is still kept (nabd may play it).
     let rows = vec![row(1, "2026-12-12 21:00", true)];
     assert_eq!(
-        decide(&rows, at("2026-12-12 23:59:59"), &paris()),
+        decide(&rows, at("2026-12-12 23:59:59"), &paris(), no_voice),
         Decision::Sleep(at("2026-12-13 00:00"))
     );
 }
@@ -164,14 +170,86 @@ fn sleeps_until_the_next_time() {
         row(3, "2026-12-12 09:00", true),
     ];
     assert_eq!(
-        decide(&rows, now, &paris()),
+        decide(&rows, now, &paris(), no_voice),
         Decision::Sleep(at("2026-12-13 00:00"))
     );
     assert_eq!(
-        decide(&rows[..2], now, &paris()),
+        decide(&rows[..2], now, &paris(), no_voice),
         Decision::Sleep(at("2026-12-13 07:30"))
     );
-    assert_eq!(decide(&[], now, &paris()), Decision::Idle);
+    assert_eq!(decide(&[], now, &paris(), no_voice), Decision::Idle);
+}
+
+/// A message « as soon as ready », written at `local`.
+fn as_ready(id: i32, local: &str, said: bool) -> Scheduled {
+    Scheduled {
+        as_ready: true,
+        ..row(id, local, said)
+    }
+}
+
+/// « As soon as ready »: said once its voice is there, whatever the time;
+/// until then, a look every READY_LOOK; not ready within a day, given up
+/// (never said, no chime, no warning), kept a day more for the card, then
+/// deleted; said, kept a day more for nabd.
+#[test]
+fn as_ready_said_once_its_voice_is_there() {
+    let written = "2026-12-12 21:55";
+    let rows = vec![
+        as_ready(1, written, false),
+        row(2, "2026-12-13 09:00", false),
+    ];
+    let now = at("2026-12-12 22:10");
+    assert_eq!(
+        decide(&rows, now, &paris(), no_voice),
+        Decision::Sleep(now + READY_LOOK)
+    );
+    let ready = |row: &Scheduled| row.id == 1;
+    assert_eq!(ids(&decide(&rows, now, &paris(), ready)), [1]);
+    // The next day has come: not deleted with the day, as a row with a time.
+    let next_morning = at("2026-12-13 08:00");
+    assert_eq!(ids(&decide(&rows, next_morning, &paris(), ready)), [1]);
+    // A day after it was written, its voice not there: given up, not said
+    // even if its voice comes then; deleted a day later.
+    let day_after = at("2026-12-13 21:55");
+    assert!(!given_up(&rows[0], at("2026-12-13 21:54:59")));
+    assert!(given_up(&rows[0], day_after));
+    assert!(!given_up(&as_ready(1, written, true), day_after));
+    assert!(!given_up(&rows[1], at("2027-12-13 21:55")));
+    assert_eq!(
+        decide(&rows[..1], day_after, &paris(), ready),
+        Decision::Sleep(at("2026-12-14 21:55"))
+    );
+    assert_eq!(
+        decide(&rows[..1], at("2026-12-14 21:55"), &paris(), no_voice),
+        Decision::Drop(vec![1])
+    );
+    // The last look before: a second before, never after.
+    let last = at("2026-12-13 21:54:50");
+    assert_eq!(
+        decide(&rows[..1], last, &paris(), no_voice),
+        Decision::Sleep(at("2026-12-13 21:55"))
+    );
+    // Said: nabd may play it at the wake-up until a day after the wait,
+    // then the row goes; meanwhile, no look every thirty seconds.
+    let said = [as_ready(1, written, true)];
+    assert_eq!(
+        row_expiration(&said[0], &paris()),
+        at("2026-12-14 21:54:59")
+    );
+    assert_eq!(
+        decide(&said, day_after, &paris(), ready),
+        Decision::Sleep(at("2026-12-14 21:55"))
+    );
+    assert_eq!(
+        decide(&said, at("2026-12-14 21:55"), &paris(), ready),
+        Decision::Drop(vec![1])
+    );
+    // A message with a time keeps its day.
+    assert_eq!(
+        row_expiration(&rows[1], &paris()),
+        at("2026-12-13 23:59:59")
+    );
 }
 
 /// A connection to a fake nabd, and the fake's side of it.
@@ -277,6 +355,77 @@ async fn nothing_said_before_the_clock_is_set_postgres() -> Result<()> {
         states(&db).await?,
         [(ready, true), (missing, true), (later, false)]
     );
+    Ok(())
+}
+
+/// Inserts a message « as soon as ready » written `ago` before now; its id.
+async fn insert_as_ready(db: &Client, text: &str, ago: SignedDuration) -> Result<i32> {
+    let row = db
+        .query_one(
+            "INSERT INTO nabmessagesd_scheduled (text, at, asked_by, as_ready) \
+             VALUES ($1, $2, 'web', true) RETURNING id",
+            &[&text, &(Timestamp::now() - ago)],
+        )
+        .await?;
+    Ok(row.try_get(0)?)
+}
+
+/// « As soon as ready »: nothing while its voice is missing, said (never
+/// the chime) once it is there and the service woken; one not ready after
+/// a day is never said, nor wanted by the voices prepared, and deleted a
+/// day later. The table refuses one not asked by the card.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: nabweb-rs/test-web.sh"]
+async fn as_ready_said_when_ready_postgres() -> Result<()> {
+    let db = crate::testdb::scratch_database("nabz_programmes_des_que_pret").await?;
+    let waiting = insert_as_ready(&db, "Coucou", SignedDuration::from_mins(2)).await?;
+    let not_said = insert_as_ready(&db, "Pas dit", SignedDuration::from_hours(25)).await?;
+    insert_as_ready(&db, "Trop vieux", SignedDuration::from_hours(49)).await?;
+    let wanted: Vec<i32> = read(&db).await?.iter().map(|row| row.id).collect();
+    assert_eq!(
+        wanted,
+        [waiting],
+        "the given up one has no voice to prepare"
+    );
+    let refused = db
+        .execute(
+            "INSERT INTO nabmessagesd_scheduled (text, at, asked_by, as_ready) \
+             VALUES ('Non', now(), 'telegram:42', true)",
+            &[],
+        )
+        .await;
+    assert!(refused.is_err(), "as_ready is the card's only");
+    let folder = tempfile::tempdir()?;
+    let (nabd, mut fake) = fake_nabd().await?;
+    let (reload_sender, reload) = watch::channel(());
+    let service = serve(&db, &nabd, reload, || true, folder.path());
+    let test = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let sent = packets(&mut fake, Duration::from_millis(100)).await;
+        assert!(sent.is_empty(), "{sent:?}");
+        assert_eq!(
+            states(&db).await?,
+            [(waiting, false), (not_said, false)],
+            "the old one deleted"
+        );
+        for text in ["Coucou", "Pas dit"] {
+            std::fs::write(nabvoices::path(folder.path(), text, Tone::Normal), b"ID3")?;
+        }
+        reload_sender.send(())?;
+        let sent = packets(&mut fake, Duration::from_millis(500)).await;
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0]["type"], "message");
+        assert_eq!(
+            sent[0]["body"][0]["audio"],
+            json!([nabvoices::resource("Coucou", Tone::Normal)])
+        );
+        assert_eq!(states(&db).await?, [(waiting, true), (not_said, false)]);
+        Ok::<_, anyhow::Error>(())
+    };
+    tokio::select! {
+        served = service => anyhow::bail!("the service stopped: {served:?}"),
+        tested = test => tested?,
+    }
     Ok(())
 }
 

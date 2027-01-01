@@ -75,8 +75,9 @@ the book says so; the next reading resumes where it stopped.
   tag** button of the library chooses it for you). Put on the nose, the tag has the book resume
   where it was left, five seconds before to hear the last words again. The rabbit announces it:
   "The Count of Monte Cristo, chapter 12, resuming". This sentence is said in its voice, prepared
-  by the [message server](messages.md) when the rabbit is enrolled there; otherwise, the rabbit
-  plays the sound of the [interactive books](tags-nfc.md#interactive-books).
+  in advance by the [message server](messages.md), or without one by the rabbit itself, at
+  night; while it is not ready, the rabbit plays the sound of the
+  [interactive books](tags-nfc.md#interactive-books).
   Such a tag can be shared with a rabbit of the family: the other rabbit takes the book from its
   own catalogue (1.16: see [Sharing a tag](garenne.md#sharing-a-tag-116)).
 - **The button of the head**: a press closes the book; its place is kept. A press while a resumed

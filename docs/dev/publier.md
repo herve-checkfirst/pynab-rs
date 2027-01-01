@@ -218,6 +218,16 @@ La mise à jour du système du lapin (le noyau), sous Debian 13 Trixie ; tout es
   (`/run/nabz-upgrade.lock`, code 75). Un témoin (`/var/lib/nabz/systeme-en-cours`) permet la
   reprise au démarrage ; l'échec est noté dans `/var/lib/nabz/nabz-systeme-echec`, lu par la page
   (`nabweb-rs/src/pages/system_update.rs`).
+- **Paquets ajoutés** : `nabz-systeme ajouter` installe ceux des paquets de Debian de sa liste
+  (`PAQUETS` : `espeak-ng` depuis la 1.23.0) qui manquent, rien d'autre (aucun argument), après
+  un `dpkg --configure -a` ; `install.sh` les installe aussi. Si `nabz-systeme manque` en trouve,
+  `installer-paquet.sh` le lance dans une unité passagère (`nabz-paquets`, comme la relance de
+  NabBlockly) qui attend le verrou des mises à jour : après la mise à jour, même faite par le
+  `nabz-upgrade` d'une version d'avant, au plus bas pour le processeur et la carte. Un échec
+  (pas d'Internet, apt occupé : `journalctl -u nabz-paquets`) ne défait pas la mise à jour et se
+  reprend seul : tant qu'il manque un paquet, `nabz-systeme noter` (le crochet d'apt, après
+  chaque `apt-get update`, chaque jour et au démarrage) relance la même unité. Un retour arrière
+  laisse les paquets.
 
 ### `nabz-netplan`
 

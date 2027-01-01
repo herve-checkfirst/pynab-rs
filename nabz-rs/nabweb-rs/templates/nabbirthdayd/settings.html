@@ -12,7 +12,8 @@
   </summary>
   <div class="service-body">
     <p class="note intro">{{ lang.t("On each birthday, at the chosen times, the rabbit sings “Happy birthday” with its lights. If it is asleep, it sings when it wakes up.") }}
-      {% if voice_enrolled %}{{ lang.t("Before the song, it says the wish with its voice.") }}{% else %}{{ lang.t("To hear the wish with its voice before the song, enrol the rabbit in the Messages row.") }}{% endif %}</p>
+      {{ lang.t("Before the song, it says the wish with its voice.") }}{% if voice_maker.by_rabbit() %} {{ lang.t("The rabbit prepares these voices itself, mostly at night.") }}{% endif %}</p>
+    {% if !voice_maker.exists() %}<p class="alert warn">{{ voice_maker.waiting_note(lang) }}</p>{% endif %}
     {% if let Some(error) = error %}<p class="alert bad" role="alert" data-card-message>{{ error }}</p>{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
@@ -23,7 +24,7 @@
           {% if b.days == 0 %}<strong>{{ b.name }}</strong>{% else %}{{ b.name }}{% endif %}
           <span class="note">{{ b.date }}{% if let Some(age) = b.age %} · {{ age }}{% endif %} · {{ b.when }}</span>
           <span class="note"><em>{{ b.wish_text }}</em>
-            {% if b.voice == "ready" %} · {{ b.ready }}{% else if b.voice == "preparing" %} · {{ lang.t("voice in preparation…") }}{% else %} · {{ lang.t("no message server") }}{% endif %}
+            {% if b.voice == "ready" %} · {{ b.ready }}{% else if b.voice == "server_preparing" %} · {{ lang.t("voice in preparation…") }}{% else if b.voice == "rabbit_preparing" %} · {{ lang.t("the rabbit prepares the voice itself…") }}{% else %} · {{ lang.t("voice not ready yet") }}{% endif %}
           </span>
           {% if let Some(changed) = b.elsewhere %}<span class="note">{{ changed }}</span>{% endif %}
         </span>
@@ -78,7 +79,7 @@
       <h4>{{ lang.t("International Rabbit Day") }}</h4>
       {% if let Some(next) = next_rabbit_day %}<p class="note">{{ next }}</p>{% endif %}
       <p class="note">{{ lang.t("Every year, on the fourth Saturday of September, the rabbit celebrates International Rabbit Day at the singing times: it dances in the colours of the carrot, and its top lights glow orange and green all day long.") }}
-        {% if voice_enrolled %}{{ lang.t("It also says a phrase.") }}{% else %}{{ lang.t("Without a message server, it dances without a word: to hear a phrase, enrol the rabbit in the Messages row.") }}{% endif %}
+        {{ lang.t("It also says a phrase.") }}
         {{ lang.t("If it has a family in the Warren, it greets it.") }}</p>
       <div class="setting">
         <div><span class="label">{{ lang.t("Celebration") }}</span></div>

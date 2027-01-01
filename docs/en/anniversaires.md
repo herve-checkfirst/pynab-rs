@@ -28,7 +28,7 @@ Someone born on 29 February is celebrated on 28 February in non-leap years.
 A married rabbit, in the [Warren](garenne.md) or on [Mastodon](protocole-mastodon.md), also
 celebrates its wedding every year, on the day of its marriage, at the same singing times: the
 wedding music, and the wish "Alfalfa anniversary! Pompon and Caramel have been married for 2
-years." if it is enrolled on a message server. A rabbit without a name is "a rabbit" there; on
+years." once its voice is ready (see below). A rabbit without a name is "a rabbit" there; on
 Mastodon, the spouse is named by its account, without the instance ("ami" for
 `ami@mastodon.example`). A rabbit has one spouse only, so one wedding: the Warren first.
 
@@ -56,9 +56,9 @@ the birthdays:
 
 - it dances in the colours of the carrot (the nose and the center orange, the sides green), its
   ears forward and back;
-- if it is enrolled on a [message server](messages.md), it says a phrase, a new one each year,
-  for instance "International Rabbit Day: ears in the wind, I wish you a lovely day!"; without a
-  server, it dances without a word;
+- it says a phrase, a new one each year, for instance "International Rabbit Day: ears in the
+  wind, I wish you a lovely day!", once its voice is ready (as the wish, below); otherwise, it
+  dances without a word;
 - all day long, from midnight to midnight, its three top lights glow softly orange and green, in
   turn with the weather or a podcast episode. The bottom light keeps its colour (orange there
   means a connection problem);
@@ -111,20 +111,24 @@ birthday {prénom}!), where `{prénom}` is replaced by the first name. For a cus
 **Edit** the birthday, choose "Custom" and write the text (200 characters at most), then
 **Save the birthday**.
 
-The wish is said by the [message server](messages.md), with a neutral synthetic voice:
+The wish is said with a neutral synthetic voice, prepared in advance by the
+[message server](messages.md), or without one by the rabbit itself, mostly at night (see
+[The rabbit's own voice, without a server](sons.md#the-rabbits-own-voice-without-a-server)):
 
-- the rabbit must be enrolled on a server, in the Messages row; otherwise, the Birthdays row
-  reminds you and the rabbit sings without a wish;
+- while nobody can prepare the voice (the rabbit's voice not downloaded yet, for example), the
+  Birthdays row says so, "Rabbit's voice: downloading (40%). The rabbit will speak once it is
+  ready.", and the rabbit sings without a wish;
 - the wish is prepared in advance, with the other voices of the rabbit: the row shows "Wish
-  ready", "voice in preparation…" or "no message server". The rabbit asks the server for one
+  ready", "voice in preparation…" (by the server), "the rabbit prepares the voice itself…" or
+  "voice not ready yet". With a server, the rabbit asks the server for one
   voice at a time, at most 10 an hour and 30 a day (half of what the server grants it: the
   other half is left for the texts said at once); if the server is unavailable or refuses, it
   tries again later (10 minutes, then more if the server says "too many requests"); a text the
   server could not say is asked again the next day. The server prepares a voice in a few tens
-  of seconds;
-- a new text gives a new voice; the old one is deleted. The sound of the wish is kept on the
-  rabbit, without being saved by `nabzctl backup`: after a restoration, the rabbit makes it
-  again.
+  of seconds, the rabbit in a few minutes;
+- a new text gives a new voice; the old one is deleted (one prepared by the rabbit is kept
+  longer, as the wishes come back every year). The sound of the wish is kept on the rabbit,
+  without being saved by `nabzctl backup`: after a restoration, the rabbit makes it again.
 
 The service's code is in `nabz-rs/src/birthdays/`, the row's in
 `nabz-rs/nabweb-rs/src/pages/birthdays.rs`.

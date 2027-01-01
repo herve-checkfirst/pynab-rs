@@ -152,6 +152,8 @@ chown -R nabz:nabz /opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received \
                    /opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 # Les épisodes des podcasts : écrits par nabz seul.
 install -d -o nabz -g nabz /opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
+# La voix Piper de la langue du lapin (1.23.0) : téléchargée par nabz.
+install -d -o nabz -g nabz /opt/nabz/donnees/voix-piper
 # Les démons Python remplacés : arrêtés, masqués, unités retirées (plus d'interrupteur).
 S="nabtelegramd nabmessagesd nabbirthdayd nabclockd nabweatherd nabairqualityd nabtaichid nabsurprised nabradio nabwebhook nabiftttd nab8balld nabbookd nabmastodond"
 systemctl disable --now $S; systemctl mask $S

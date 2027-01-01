@@ -1,16 +1,31 @@
 //! Voices prepared in advance: what nabz (the service "voices prepared",
 //! `src/messages/prepare.rs`) and nabweb-rs (the cards that show whether a
 //! voice is ready) must name alike. No input or output here, as nabchor and
-//! nabpresence: each program reads and writes its own way.
+//! nabpresence: each program reads and writes its own way (except whether
+//! a file is there, and its size for [`local_ready`]; never the network).
 //!
 //! A prepared voice is a (text, tone): the message server synthesizes it
 //! once (an announcement for this rabbit only, tens of seconds), nabz keeps
-//! its mp3 in [`VOICES_DIR`] under a name derived from both. A voice is
-//! ready when its file is there: no table, no state column. A new text (or
-//! tone) gets a new file; the old one goes at the next cleaning. Every
+//! its mp3 in [`VOICES_DIR`] under a name derived from both ([`key`]); or
+//! the rabbit computes it, a WAV under the same name ([`Origin`]). A voice is
+//! ready when its file is there ([`prepared`]): no table, no state column.
+//! A new text (or tone) gets a new file; the old one goes at the next
+//! cleaning (the server's at once, the rabbit's kept a while: minutes of
+//! work each). Every
 //! prepared voice is in this one folder: the wishes of the birthdays, the
 //! scheduled messages, the resumptions of the audio books, the phrases of
 //! Welcome home.
+//!
+//! Without a message server, the rabbit computes its voices itself with
+//! Piper (module `piper`: [`Tone::scales`], [`piper_voice`],
+//! [`local_estimate`], [`local_ready`]).
+
+mod piper;
+
+pub use piper::{
+    Download, ESPEAK, LocalState, PIPER_DIR, PiperVoice, SERVER_QUIET, Scales, local_estimate,
+    local_ready, piper_voice, server_quiet,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -232,33 +247,86 @@ pub fn key(text: &str, tone: Tone) -> String {
         })
 }
 
-/// The name of the file of the voice `key` ([`key`]): the cleaning of the
-/// folder knows a voice by it.
-pub fn file_name(key: &str) -> String {
-    format!("{key}.mp3")
+/// Who made the file of a voice: the message server (an mp3) or the rabbit
+/// itself, with Piper (a WAV: [`local_ready`]). The same voice from either
+/// is the same [`key`]; the server's is taken first when both are there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Server,
+    Rabbit,
 }
 
-/// The file of a voice in `folder` (the [`VOICES_DIR`] of the data
-/// directory).
+impl Origin {
+    /// The server's first.
+    pub const ALL: [Origin; 2] = [Origin::Server, Origin::Rabbit];
+
+    /// The extension of its files (nabd reads the format in the file).
+    pub fn extension(self) -> &'static str {
+        match self {
+            Origin::Server => "mp3",
+            Origin::Rabbit => "wav",
+        }
+    }
+
+    /// The origin of a file of the folder, by its name; None for any other
+    /// file (an unfinished one included).
+    pub fn of_file(name: &str) -> Option<Origin> {
+        Self::ALL.into_iter().find(|origin| {
+            name.strip_suffix(origin.extension())
+                .is_some_and(|stem| stem.ends_with('.'))
+        })
+    }
+}
+
+/// The name of the file of the voice `key` ([`key`]) made by `origin`: the
+/// cleaning of the folder knows a voice by it.
+pub fn file_name(key: &str, origin: Origin) -> String {
+    format!("{key}.{}", origin.extension())
+}
+
+/// The file of the server of a voice in `folder` (the [`VOICES_DIR`] of
+/// the data directory): where its mp3 is downloaded. Whether a voice is
+/// there: [`prepared`].
 pub fn path(folder: &Path, text: &str, tone: Tone) -> PathBuf {
-    folder.join(file_name(&key(text, tone)))
+    folder.join(file_name(&key(text, tone), Origin::Server))
 }
 
-/// The name nabd plays a voice by.
+/// The voice of `text` said in `tone` is prepared in `folder`: its file is
+/// there, from the server or from the rabbit. The one rule of every card
+/// and service.
+pub fn prepared(folder: &Path, text: &str, tone: Tone) -> bool {
+    let key = key(text, tone);
+    Origin::ALL
+        .into_iter()
+        .any(|origin| folder.join(file_name(&key, origin)).exists())
+}
+
+/// The name nabd plays a voice by: the file of each [`Origin`], the
+/// server's first (nabd plays the first of the alternatives that is there).
 pub fn resource(text: &str, tone: Tone) -> String {
-    format!("{RESOURCE_DIR}/{}", file_name(&key(text, tone)))
+    let key = key(text, tone);
+    Origin::ALL
+        .map(|origin| format!("{RESOURCE_DIR}/{}", file_name(&key, origin)))
+        .join(";")
 }
 
-/// Every voice of `texts` is prepared in `folder`.
+/// Every voice of `texts` is [`prepared`] in `folder`.
 pub fn all_ready(folder: &Path, texts: &[&str], tone: Tone) -> bool {
-    texts.iter().all(|text| path(folder, text, tone).exists())
+    texts.iter().all(|text| prepared(folder, text, tone))
 }
 
-/// The [`resource`] of the voice of `text`, if it is prepared in `folder`.
+/// The [`resource`] of the voice of `text`, if it is [`prepared`] in
+/// `folder`.
 pub fn ready(folder: &Path, text: &str, tone: Tone) -> Option<String> {
-    path(folder, text, tone)
-        .exists()
-        .then(|| resource(text, tone))
+    prepared(folder, text, tone).then(|| resource(text, tone))
+}
+
+/// `path` with `.part` added: a file while it is written (a download, a
+/// WAV being computed), renamed once complete.
+pub fn part_of(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".part");
+    PathBuf::from(name)
 }
 
 /// `template` with the name in place of every [`PLACEHOLDER`].
@@ -301,17 +369,24 @@ pub const ASKED_BY_NOSTR: &str = "nostr:";
 /// would both see a place left), as nabweb-rs adds a phone or a phrase.
 pub const SCHEDULE_LOCK: &str = "LOCK TABLE nabmessagesd_scheduled IN SHARE ROW EXCLUSIVE MODE";
 /// Then the one that adds it, if there is room: $1 text, $2 tone, $3 at,
-/// $4 asked_by, $5 [`MAX_SCHEDULED`], $6 [`own_limit`] (bigint). Its one
+/// $4 asked_by, $5 [`MAX_SCHEDULED`], $6 [`own_limit`] (bigint), $7
+/// `as_ready` (a message said as soon as its voice is ready, `at` the time
+/// it was written: the card of nabweb-rs only, migration 0031). Its one
 /// row: the messages waiting before (bigint), the id added (NULL if
 /// none); [`scheduled`] reads it.
 pub const SCHEDULE: &str = "WITH waiting AS (\
      SELECT count(*) AS total, count(*) FILTER (WHERE asked_by = $4) AS own \
      FROM nabmessagesd_scheduled WHERE NOT said), \
      added AS (\
-     INSERT INTO nabmessagesd_scheduled (text, tone, at, asked_by) \
-     SELECT $1, $2, $3, $4 FROM waiting WHERE total < $5 AND own < $6 \
+     INSERT INTO nabmessagesd_scheduled (text, tone, at, asked_by, as_ready) \
+     SELECT $1, $2, $3, $4, $7 FROM waiting WHERE total < $5 AND own < $6 \
      RETURNING id) \
      SELECT waiting.total, (SELECT id FROM added) FROM waiting";
+
+/// How long a message « as soon as ready » waits for its voice: not ready
+/// by then, it is dropped (the voice cannot be made: no Internet for the
+/// download, no espeak-ng).
+pub const READY_WITHIN: SignedDuration = SignedDuration::from_hours(24);
 
 /// The messages `asked_by` may have waiting: [`MAX_SCHEDULED_EACH`], or
 /// [`MAX_SCHEDULED`] for the card.
@@ -353,14 +428,19 @@ pub enum Refusal {
     FullForYou,
 }
 
-/// The text to schedule (trimmed), if `text` may be said at `at`, `now`.
-/// A NUL character is refused with the text: PostgreSQL stores none, and
-/// [`key`] relies on it.
-pub fn schedulable(text: &str, at: Timestamp, now: Timestamp) -> Result<&str, Refusal> {
+/// The text to say (trimmed), if it may be: from 1 to [`MAX_TEXT`]
+/// characters, no NUL (PostgreSQL stores none, and [`key`] relies on it).
+pub fn sayable(text: &str) -> Result<&str, Refusal> {
     let text = text.trim();
     if !(1..=MAX_TEXT).contains(&text.chars().count()) || text.contains('\0') {
         return Err(Refusal::BadText);
     }
+    Ok(text)
+}
+
+/// The text to schedule ([`sayable`]), if `text` may be said at `at`, `now`.
+pub fn schedulable(text: &str, at: Timestamp, now: Timestamp) -> Result<&str, Refusal> {
+    let text = sayable(text)?;
     if at <= now {
         return Err(Refusal::Past);
     }
@@ -430,15 +510,61 @@ mod tests {
         );
         assert_eq!(
             resource("Joyeux anniversaire Élise !", Tone::Normal),
-            "nabbirthdayd/voices/aa082c56eabbd094.mp3"
+            "nabbirthdayd/voices/aa082c56eabbd094.mp3;nabbirthdayd/voices/aa082c56eabbd094.wav"
         );
-        assert_eq!(file_name("aa082c56eabbd094"), "aa082c56eabbd094.mp3");
+        assert_eq!(
+            file_name("aa082c56eabbd094", Origin::Server),
+            "aa082c56eabbd094.mp3"
+        );
+        assert_eq!(
+            file_name("aa082c56eabbd094", Origin::Rabbit),
+            "aa082c56eabbd094.wav"
+        );
         // nabd finds `<service>/<rest>` in `<service>/sounds/<service>/<rest>`.
         assert_eq!(
             format!("nabbirthdayd/sounds/{RESOURCE_DIR}"),
             VOICES_DIR,
             "the resource and the folder name the same place"
         );
+    }
+
+    /// A voice made by the rabbit (WAV) is prepared as the server's (mp3).
+    #[test]
+    fn the_file_that_is_there() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let (text, tone) = ("Bonne nuit", Tone::Calme);
+        let [mp3, wav] =
+            Origin::ALL.map(|origin| folder.path().join(file_name(&key(text, tone), origin)));
+        assert_eq!(path(folder.path(), text, tone), mp3);
+        assert!(!prepared(folder.path(), text, tone));
+        assert!(!all_ready(folder.path(), &[text], tone));
+        std::fs::write(&wav, b"RIFF")?;
+        assert!(prepared(folder.path(), text, tone));
+        assert_eq!(ready(folder.path(), text, tone), Some(resource(text, tone)));
+        std::fs::remove_file(&wav)?;
+        std::fs::write(&mp3, b"ID3")?;
+        assert!(all_ready(folder.path(), &[text], tone));
+        assert_eq!(
+            part_of(&wav),
+            folder.path().join(format!("{}.wav.part", key(text, tone)))
+        );
+        assert_eq!(
+            Origin::of_file("0123456789abcdef.wav"),
+            Some(Origin::Rabbit)
+        );
+        assert_eq!(
+            Origin::of_file("0123456789abcdef.mp3"),
+            Some(Origin::Server)
+        );
+        for other in [
+            "0123456789abcdef.wav.part",
+            "0123456789abcdef.part",
+            "wav",
+            "LISEZMOI.txt",
+        ] {
+            assert_eq!(Origin::of_file(other), None, "{other}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 # nabz-rs : les démons du Nabaztag en Rust
 
-Espace de travail Cargo de vingt et une crates :
+Espace de travail Cargo de vingt-deux crates :
 
 | Crate | Binaire | Rôle |
 |---|---|---|
@@ -22,9 +22,10 @@ Espace de travail Cargo de vingt et une crates :
 | `applis/sudoku` | `nabz-sudoku` | Le [Sudoku](../docs/sudoku.md), première [application tierce](../docs/applications-tierces.md) : générateur et solveur écrits pour nabz, page web embarquée, le lapin joue avec. |
 | `exemples/clignote` | `nabz-clignote` | Le service d'exemple d'une [application tierce](../docs/applications-tierces.md#publier-une-application) installée depuis une adresse : reste en `idle` et, à un double appui sur la tête, envoie une commande dont la chorégraphie fait clignoter les LED en jaune pendant 3 s (pas une info : nabd les montre à tour de rôle) ; son unité, telle que nabz l'écrit, dans `unites/` ; publié par `exemples/publier-appli.sh`. |
 | `nabz-bt` | `nabz-bt` | Le Bluetooth de l'accueil au retour à la maison : petit démon, seul à toucher la puce (Remote Name Request sur une socket HCI brute, durée d'appel 2 s, une demande à la fois, espacées), démarré par sa socket sous un utilisateur dynamique avec `CAP_NET_RAW` seul ; `nabz-bt up`, lancé en root par systemd juste avant, allume le contrôleur ; voir [docs/accueil.md](../docs/accueil.md). |
+| `nabz-piper` | `nabz-piper` | La voix locale du lapin, sans serveur de messages : un texte dit par une voix [Piper](https://github.com/OHF-Voice/piper1-gpl) (le modèle `.onnx` calculé par [rten](https://github.com/robertknight/rten), en Rust, MIT ou Apache), phrase par phrase, dans un WAV 16 bits mono. Les phonèmes viennent du programme `espeak-ng` (GPLv3, appelé à part), découpés et nettoyés comme Piper : le corpus `nabz-piper/corpus` et `test-piper.sh` le vérifient. Le texte arrive en JSON sur l'entrée standard, jamais en argument ; lancé par nabz au plus bas niveau de priorité, premier tué si la mémoire manque. |
 | `nabpresence` | | Le contrat de l'accueil au retour à la maison, commun à nabz-bt, nabz et nabweb-rs, sans entrées-sorties : adresse Bluetooth, protocole de la socket de nabz-bt, réglages de la ligne, états et problèmes, rétention de 24 heures. |
 | `nabnm` | | Les réglages des connexions de NetworkManager, communs à nabz-wifi et nabz (`/journal`, qui masque les noms des réseaux Wi-Fi connus), sans entrées-sorties : noms sur le bus, nom et SSID d'une connexion, client Wi-Fi ou non. |
-| `nabvoices` | | Les voix préparées à l'avance (vœux d'anniversaire, messages programmés, phrases de l'accueil), communes à nabz, qui les fait fabriquer, et à nabweb-rs, qui dit si elles sont prêtes, sans entrées-sorties : dossier, nom du fichier tiré du texte et du ton, tons, longueur des textes, `{prénom}`, plafond et règles des messages programmés. |
+| `nabvoices` | | Les voix préparées à l'avance (vœux d'anniversaire, messages programmés, phrases de l'accueil), communes à nabz, qui les fait fabriquer, et à nabweb-rs, qui dit si elles sont prêtes, sans réseau : dossier, nom du fichier tiré du texte et du ton, tons, longueur des textes, `{prénom}`, plafond et règles des messages programmés. Et la voix locale : réglages Piper de chaque ton (ceux du serveur), voix de chaque langue (`voix-piper.tsv` : adresse fixée à un commit de Hugging Face, SHA-256, taille), durée estimée du calcul, voix prête ou non. |
 | `hci-sys` | | Les quatre appels système de la socket HCI brute (socket, bind, filtre, `HCIDEVUP`) derrière une interface sûre, pour nabz-bt. |
 | `ws281x-sys` | | Le pilote C des LED (rpi_ws281x, commit 4b41a83) derrière une petite façade. Avec `hci-sys`, le seul code `unsafe`. |
 

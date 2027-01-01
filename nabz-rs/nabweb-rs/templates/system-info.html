@@ -126,6 +126,7 @@
       <div><dt>{{ page.lang.pt("system", "Uptime") }}</dt><dd>{{ os.uptime }}</dd></div>
       <div><dt>{{ page.lang.t("System") }}</dt><dd>{% if !os.variant.is_empty() %}{{ os.variant }} · {% endif %}{{ os.version }}</dd></div>
       <div><dt>{{ page.lang.t("Computer") }}</dt><dd>{{ computer }}</dd></div>
+      {% if let Some(voice) = voice %}<div><dt>{{ page.lang.t("Rabbit's voice") }}</dt><dd class="text"><span class="{{ voice.class }}">{{ voice.text }}</span></dd></div>{% endif %}
       <div><dt>{{ page.lang.t("Nabd daemon") }}</dt>
       {% if let Some(error) = nabd.error %}<dd class="bad">{{ error }}</dd>{% else %}<dd><span class="ok">{{ nabd.state }}</span> · {{ nabd.uptime }} · {{ page.lang.t("Clients (including website)") }} {{ nabd.connections }}</dd>{% endif %}</div>
     </dl>

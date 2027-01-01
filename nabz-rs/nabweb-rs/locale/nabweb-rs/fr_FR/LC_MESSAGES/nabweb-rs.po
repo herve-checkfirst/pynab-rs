@@ -1418,11 +1418,10 @@ msgstr "Phrase ajoutée."
 msgid "Phrase deleted."
 msgstr "Phrase supprimée."
 
-msgid "After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are made in advance by the message server, a few each hour, only when the phrases or the first names change: it never knows when someone comes home."
-msgstr "Après le geste, le lapin peut dire une des phrases de la personne, ou une des phrases pour tout le monde, au hasard, jamais deux fois de suite la même. %(placeholder)s est remplacé par le prénom. Leurs voix sont fabriquées à l'avance par le serveur de messages, quelques-unes par heure, seulement quand les phrases ou les prénoms changent : il ne sait jamais quand quelqu'un rentre."
+#, python-format
+msgid "After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are prepared in advance, only when the phrases or the first names change: the rabbit never knows when someone comes home."
+msgstr "Après le geste, le lapin peut dire une des phrases de la personne, ou une des phrases pour tout le monde, au hasard, jamais deux fois de suite la même. %(placeholder)s est remplacé par le prénom. Leurs voix sont préparées à l'avance, seulement quand les phrases ou les prénoms changent : le lapin ne sait jamais quand quelqu'un rentre."
 
-msgid "To hear the phrases, enrol the rabbit in the Messages row."
-msgstr "Pour entendre les phrases, inscrivez le lapin dans la ligne Messages."
 
 msgid "Say a phrase when greeting"
 msgstr "Dire une phrase en l'accueillant"
@@ -3098,8 +3097,8 @@ msgstr "Prévenir si l'air est trop sec ou trop humide"
 msgid "The rabbit says it aloud, once a day at most, when it is awake."
 msgstr "Le lapin le dit à voix haute, une fois par jour au plus, quand il est réveillé."
 
-msgid "The rabbit is preparing its sentence: it must be linked to the message server."
-msgstr "Le lapin prépare sa phrase : il faut qu'il soit relié au serveur de messages."
+msgid "The rabbit prepares its sentence itself, at night."
+msgstr "Le lapin prépare sa phrase lui-même, la nuit."
 
 msgid "Too dry below"
 msgstr "Trop sec en dessous de"
@@ -4215,8 +4214,6 @@ msgstr "Chaque année, le quatrième samedi de septembre, le lapin fête la Jour
 msgid "It also says a phrase."
 msgstr "Il dit aussi une phrase."
 
-msgid "Without a message server, it dances without a word: to hear a phrase, enrol the rabbit in the Messages row."
-msgstr "Sans serveur de messages, il danse sans rien dire : pour entendre une phrase, inscrivez le lapin dans la ligne Messages."
 
 msgid "If it has a family in the Warren, it greets it."
 msgstr "S'il a une famille dans la Garenne, il la salue."
@@ -4307,3 +4304,12 @@ msgstr "Ces messages sont publics : ils servent à savoir combien de lapins util
 
 msgid "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/en/envois.md' rel='noopener noreferrer'>What the rabbit sends<span class='visually-hidden'> (opens in a new tab)</span></a>"
 msgstr "<a target='_blank' href='https://github.com/herve-checkfirst/pynab-rs/blob/main/docs/envois.md' rel='noopener noreferrer'>Ce que le lapin envoie<span class='visually-hidden'> (s'ouvre dans un nouvel onglet)</span></a>"
+
+msgid "Rabbit's voice"
+msgstr "Voix du lapin"
+
+msgid "The rabbit is preparing its sentence."
+msgstr "Le lapin prépare sa phrase."
+
+msgid "The rabbit prepares these voices itself, mostly at night."
+msgstr "Le lapin prépare ces voix lui-même, surtout la nuit."

@@ -228,9 +228,12 @@ pourraient sinon faire lire à root un autre fichier), un nom qui n'est pas en U
 connus (enregistrés par NetworkManager), le fuseau horaire du système, NabBlockly (une
 application à part, avec ses propres données), le programme lui-même (la mise à jour le remet),
 les voix préparées à l'avance (`nabbirthdayd/sounds/nabbirthdayd/voices` : vœux, messages
-programmés, phrases de l'accueil), que nabz refait d'après leurs textes, gardés dans la base. La
-restauration d'une sauvegarde faite par une version plus ancienne, qui les contient, les remet ;
-sinon elle laisse celles du lapin.
+programmés, phrases de l'accueil), que nabz refait d'après leurs textes, gardés dans la base
+(sans serveur de messages, le lapin les prépare de nouveau lui-même, la nuit : quelques minutes
+chacune). La restauration d'une sauvegarde faite par une version plus ancienne, qui les
+contient, les remet ; sinon elle laisse celles du lapin. La voix Piper du lapin (`voix-piper`,
+1.23.0) non plus : elle se retélécharge, et la restauration laisse celle du lapin (une archive
+qui en contient une est refusée).
 
 ### Restaurer
 

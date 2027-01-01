@@ -62,6 +62,10 @@
 #    série, autre série, noyau déjà en avance, Zero 2 W, métapaquet absent, Raspbian 11, à
 #    redémarrer), blocage, installation (ordre, blocage levé puis reposé), pilotes en échec
 #    (en-têtes retirés), réseau, apt occupé, verrou tenu, coupures aux étapes 3 à 5 et reprises ;
+#    manque et ajouter (paquets de sa liste seulement, rien s'ils sont là, dpkg réparé,
+#    listes d'apt vides, apt occupé, pas d'Internet), lancé par installer-paquet.sh dans une
+#    unité passagère seulement s'il en manque, sans faire échouer la mise à jour, puis relancé
+#    par noter tant qu'il en manque ;
 #    nabz-pilotes --strict pour un noyau sans image, et la marque qui en dispense le crochet ;
 #  - nabz-netplan à blanc (generate sans .yaml, avec .yaml, --root-dir, autre commande) et sa
 #    pose par installer-paquet.sh avec le vrai dpkg-divert et un faux netplan.io : pose deux
@@ -125,7 +129,7 @@ openssl genpkey -algorithm ed25519 -out autre.pem 2>/dev/null
 # pas la contrôler si « check-sans-base » existe (son contenu : le code), sans rien faire
 # d'autre).
 mkdir binaires
-for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl nabz-bt; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
+for b in nabz nabd-rs nabz-kws nabz-wifi nabz-sudoku nabzctl nabz-bt nabz-piper; do printf '#!/bin/sh\necho %s 0.2.0\n' $b > binaires/$b; done
 cat > binaires/nabweb-rs <<'FIN'
 #!/bin/sh
 if [ "$1" = verify-signature ]; then
@@ -461,17 +465,27 @@ cat > outils/psql <<'FIN'
 #!/bin/sh
 if [ -e "$RACINE/base-adoptee" ]; then echo 1; fi
 FIN
-# systemd-run … flock VERROU systemctl ARGS… : une unité passagère, que systemd lance hors de
-# la mise à jour : en arrière-plan, sans le verrou hérité (descripteur 9), avec le faux
-# systemctl.
+# systemd-run … flock VERROU COMMANDE ARGS… : une unité passagère, notée ; refusée si
+# « systemd-run-en-panne » existe. Celle de systemctl, que systemd lance hors de la mise à jour :
+# en arrière-plan, sans le verrou hérité (descripteur 9), avec le faux systemctl. Les autres
+# (nabz-systeme ajouter) : seulement notées.
 cat > outils/systemd-run <<'FIN'
 #!/bin/sh
 while [ "${1#--}" != "$1" ]; do shift; done
 echo "systemd-run $*" >> "$RACINE/appels"
+[ ! -e "$RACINE/systemd-run-en-panne" ] || { echo "Failed to start transient service unit" >&2; exit 1; }
 verrou=$2
+[ "$3" = systemctl ] || exit 0
 shift 3
 exec 9>&-
 (flock "$verrou" "$SYSTEMCTL" "$@") > /dev/null 2>&1 &
+FIN
+# Les paquets de Debian qui manquent (nabz-systeme manque, lancé par installer-paquet.sh) :
+# dpkg-query -W -f FORMAT PAQUET… dit « ii » pour ceux de RACINE/paquets/.
+cat > outils/dpkg-query <<'FIN'
+#!/bin/sh
+shift 3
+for p; do [ ! -f "$RACINE/paquets/$p" ] || printf 'ii '; done
 FIN
 # df -Pk DOSSIER : la place libre (Kio) est le contenu de « place-libre-ko », sinon beaucoup.
 cat > outils/df <<'FIN'
@@ -499,6 +513,7 @@ FIN
 chmod 755 outils/* coupe-mv/mv
 export SYSTEMCTL="$t/outils/systemctl" NGINX="$t/outils/nginx" VISUDO="$t/outils/visudo"
 export CURL="$t/outils/curl" PSQL="$t/outils/psql" DF="$t/outils/df" SYSTEMD_RUN="$t/outils/systemd-run"
+export DPKG_QUERY="$t/outils/dpkg-query"
 export ATTENTE=0 MESURES=3
 export NABZ_RELEASES_URL=https://forge.test/latest.json
 
@@ -619,6 +634,8 @@ verifie "grep -qx installee=0.1.0 sortie && grep -qx disponible=0.2.0 sortie && 
 
 mettre_a_jour
 verifie "installe" "installer : VERSION 0.2.0, journal 7/7"
+verifie "grep -qx \"systemd-run flock \$RACINE/run/nabz-upgrade.lock nice -n 19 ionice -c 3 /opt/nabz/bin/nabz-systeme ajouter\" \$RACINE/appels" \
+  "installer : espeak-ng manque, installé par une unité passagère après la mise à jour (nabz-systeme ajouter)"
 verifie "tags_intacts" "tags retenus, leurs noms et tone.json gardés tels quels"
 verifie "grep -q 0.2.0 \$RACINE/opt/nabz/bin/nabz && [ -x \$RACINE/opt/nabz/bin/nabz-upgrade ]" "binaires installés"
 verifie "[ -f \$RACINE/opt/nabz/share/nabweb/static/nabweb/nabz/nabz.css ]" "statiques installés"
@@ -907,6 +924,17 @@ rm "$RACINE/migrate-refuse"
 verifie "[ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ]" "mise à jour réussie : note d échec retirée"
 verifie "journal | grep -q '^\[7/7 pilotes\] ' && journal | tail -n 1 | grep -qx '\[7/7 fini\] Version 0.2.0 installée'" \
   "mise à jour réussie : pilotes annoncés, puis la fin (codes d étape lus par la page)"
+# Les paquets de Debian : déjà là, pas d'unité passagère ; systemd-run en échec, la mise à
+# jour réussit quand même, et le journal le dit.
+lapin
+mkdir -p "$RACINE/paquets" && : > "$RACINE/paquets/espeak-ng"
+mettre_a_jour
+verifie "installe && ! grep -q nabz-systeme \$RACINE/appels" "installer : espeak-ng déjà installé, pas d unité passagère"
+lapin
+touch "$RACINE/systemd-run-en-panne"
+mettre_a_jour
+verifie "installe && [ ! -e \$RACINE/var/lib/nabz/nabz-upgrade-echec ] && grep -q 'nabz-systeme ajouter' \$RACINE/appels && journal | grep -qx \"paquets du système pas installés pour l'instant : réessayé après la prochaine mise à jour des listes d'apt\"" \
+  "installer : systemd-run en échec, la mise à jour réussie quand même (rien de noté), le journal le dit"
 # Le contrôle de la base n'a pas pu se faire (base injoignable : 1 ; programme qui plante : 101,
 # 126) : rien d'installé, rien de noté (la version reste annoncée), « réessayez plus tard ».
 for code_check in 1 101 126; do
@@ -1322,7 +1350,7 @@ verifie "revenu && donnees_revenues && relances && nabblockly_demarre /opt/pynab
 lapin_donnees
 touch "$RACINE/inactif-nabblockly.service"
 installe_up installer || { journal; exit 1; }
-verifie "installe && donnees_demenagees && ! grep -q -e \"stop nabblockly\" -e \"systemd-run\" -e \"^nabblockly démarré\" \$RACINE/appels" \
+verifie "installe && donnees_demenagees && ! grep -q -e \"stop nabblockly\" -e \"systemd-run.*nabblockly\" -e \"^nabblockly démarré\" \$RACINE/appels" \
   "NabBlockly arrêté exprès : ni arrêté ni relancé par le déménagement"
 
 # Une destination déjà prise : refus avant d'arrêter ou de déplacer quoi que ce soit ; le
@@ -2341,9 +2369,16 @@ cat > "$o/dpkg" <<'FIN'
 #!/bin/sh
 echo "dpkg $*" >> "$RACINE/appels"
 FIN
+# systemd-run : l'unité passagère notée, sans ses options (--unit…).
+cat > "$o/systemd-run" <<'FIN'
+#!/bin/sh
+while [ "${1#--}" != "$1" ]; do shift; done
+echo "systemd-run $*" >> "$RACINE/appels"
+FIN
 # apt-get : refuse un paquet bloqué sans --allow-change-held-packages (comme le vrai) ;
 # « apt-occupe » : le verrou ; « reseau-coupe » : le téléchargement ; « apt-en-panne » :
-# l'installation ; « couper-entetes », « couper-metas » : coupure de courant au milieu.
+# l'installation ; « couper-entetes », « couper-metas » : coupure de courant au milieu ;
+# « introuvable » : un paquet qui n'est pas du noyau, absent des listes jusqu'à « update ».
 cat > "$o/apt-get" <<'FIN'
 #!/bin/sh
 mots="" telechargement="" bloques=0
@@ -2380,7 +2415,7 @@ case $commande in
       exit 0
     fi
     [ ! -e "$RACINE/apt-en-panne" ] || exit 100
-    cible=$(sed -n 's/^linux-image-\([^ ]*\).*/\1/p' "$RACINE/apt/depends")
+    cible=$(sed -n 's/^linux-image-\([^ ]*\).*/\1/p' "$RACINE/apt/depends" 2>/dev/null)
     for p; do
       case $p in
         linux-image-rpi-* | linux-headers-rpi-*)
@@ -2395,10 +2430,18 @@ case $commande in
           mkdir -p "$RACINE/usr/src/$p" && touch "$RACINE/usr/src/$p/Makefile"
           [ ! -e "$RACINE/couper-entetes" ] || couper
           ;;
+        *)
+          [ ! -e "$RACINE/introuvable" ] || { echo "E: Unable to locate package $p"; exit 100; }
+          printf 'ii\n\n' > "$RACINE/dpkg/$p"
+          ;;
       esac
     done
     ;;
   purge) for p; do rm -f "$RACINE/dpkg/$p"; done ;;
+  update)
+    [ ! -e "$RACINE/reseau-coupe" ] || { echo "E: Failed to fetch http://archive.invalid/InRelease"; exit 100; }
+    rm -f "$RACINE/introuvable"
+    ;;
 esac
 FIN
 cat > "$o/nabz-pilotes" <<'FIN'
@@ -2413,7 +2456,7 @@ chmod 755 "$o"/*
 systeme() { # COMMANDE (EN : le noyau en service, 6.18.60+rpt-rpi-v6 par défaut)
   RACINE=$S APT_GET=$o/apt-get APT_CACHE=$o/apt-cache APT_MARK=$o/apt-mark DPKG=$o/dpkg \
     DPKG_QUERY=$o/dpkg-query PILOTES=$o/nabz-pilotes EN_SERVICE=${EN:-6.18.60+rpt-rpi-v6} \
-    ATTENTE_APT=0 sh "$P/nabz-systeme" "$@" > "$t/sys/sortie" 2>&1
+    SYSTEMD_RUN=$o/systemd-run ATTENTE_APT=0 sh "$P/nabz-systeme" "$@" > "$t/sys/sortie" 2>&1
 }
 # Un Pi Zero W (ou VARIANTE rpi-v7) en 6.18.60, ses métapaquets bloqués ; candidat d'apt $1
 # (vide : aucun).
@@ -2552,6 +2595,45 @@ verifie "systeme reprendre && [ -e \$S/etc/garde ] && [ ! -e \$S/var/lib/nabz/sy
 lapin_sys ""
 verifie "systeme reprendre && [ ! -e \$S/appels ]" "nabz-systeme reprendre : sans témoin, rien"
 refuse "systeme >/dev/null 2>&1" "nabz-systeme : sans commande, refus"
+# ajouter : seulement les paquets de sa liste, seulement ceux qui manquent, après un dpkg
+# --configure -a (une installation coupée) ; listes d'apt vides (l'image) : update puis second
+# essai ; apt occupé ou pas d'Internet : échec. noter relance l'unité tant qu'il en manque.
+lapin_sys ""
+verifie "systeme ajouter && [ \"\$(tr '\n' '|' < \$S/appels)\" = 'dpkg --configure -a|apt-get install espeak-ng|' ] && [ \"\$(sed -n 1p \$S/dpkg/espeak-ng)\" = ii ] && grep -qx 'Ajout des paquets du système : espeak-ng' \$t/sys/sortie" \
+  "nabz-systeme ajouter : dpkg réparé, puis espeak-ng installé"
+rm "$S/appels"
+verifie "systeme ajouter && [ ! -e \$S/appels ] && grep -qx 'paquets du système déjà installés : espeak-ng' \$t/sys/sortie" \
+  "nabz-systeme ajouter : déjà installé, ni dpkg ni apt lancés"
+lapin_sys ""
+verifie "systeme manque && [ \"\$(cat \$t/sys/sortie)\" = espeak-ng ] && [ ! -e \$S/appels ]" \
+  "nabz-systeme manque : espeak-ng manque, rien n est lancé"
+verifie "systeme noter && grep -qxF \"systemd-run flock \$S/run/nabz-upgrade.lock nice -n 19 ionice -c 3 /opt/nabz/bin/nabz-systeme ajouter\" \$S/appels" \
+  "nabz-systeme noter : espeak-ng manque encore, l unité nabz-paquets relancée"
+printf 'ii\n\n' > "$S/dpkg/espeak-ng"
+verifie "systeme manque && [ ! -s \$t/sys/sortie ]" "nabz-systeme manque : rien ne manque, rien d écrit"
+rm "$S/appels"
+verifie "systeme noter && ! grep -q systemd-run \$S/appels" "nabz-systeme noter : rien ne manque, pas d unité"
+lapin_sys ""
+touch "$S/introuvable"
+verifie "systeme ajouter && [ \"\$(tr '\n' '|' < \$S/appels)\" = 'dpkg --configure -a|apt-get install espeak-ng|apt-get update |apt-get install espeak-ng|' ] && [ -e \$S/dpkg/espeak-ng ]" \
+  "nabz-systeme ajouter : paquet absent des listes d apt (image), update puis second essai"
+lapin_sys ""
+touch "$S/apt-occupe"
+refuse "systeme ajouter" "nabz-systeme ajouter : apt occupé, échec"
+verifie "! grep -q update \$S/appels && [ ! -e \$S/dpkg/espeak-ng ]" "nabz-systeme ajouter : apt occupé, pas d update"
+lapin_sys ""
+touch "$S/introuvable" "$S/reseau-coupe"
+refuse "systeme ajouter" "nabz-systeme ajouter : pas d Internet, échec"
+# La même liste dans install.sh (lapin neuf) que dans nabz-systeme (lapins en service).
+paquets_dans_install() {
+  paquets_de_nabz=$(sed -n 's/^PAQUETS="\(.*\)"$/\1/p' "$P/nabz-systeme")
+  liste_install=$(sed -n '/^apt-get install -y --no-install-recommends postgresql/,/entetes_des_noyaux)$/p' "$P/install.sh")
+  [ -n "$paquets_de_nabz" ] || return 1
+  for p in $paquets_de_nabz; do
+    printf '%s\n' "$liste_install" | grep -qw -- "$p" || return 1
+  done
+}
+verifie "paquets_dans_install" "install.sh installe aussi les paquets de nabz-systeme ajouter"
 
 # nabz-netplan à blanc (NABZ_ESSAI_RACINE ; un faux vrai netplan, netplan.debian, qui note ses
 # arguments et rend le code de RACINE/code) : « generate » sans aucun .yaml rend 0 sans le

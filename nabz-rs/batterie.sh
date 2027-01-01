@@ -20,7 +20,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-ETAPES="epingles fmt clippy-x86 tests simule clippy-arm arm armv6 shellcheck web nginx paquet
+ETAPES="epingles fmt clippy-x86 tests simule piper clippy-arm arm armv6 shellcheck web nginx paquet
 attente-reseau systemd sauvegarde fabrication image image-zero2"
 # Les étapes rapides (--rapide) : la compilation et les tests de x86, le protocole de nabd-rs
 # (simule), les épingles, shellcheck.
@@ -39,7 +39,7 @@ IMAGES_LOCALES="nabz-voix:local nabz-voix-socle nabz-essai-systemd"
 # Les scripts vérifiés par shellcheck : en entier, puis seulement les avertissements.
 SCRIPTS_STRICTS="image/*.sh paquet/install.sh paquet/nabz-pilotes paquet/nabz-systeme paquet/nabz-netplan paquet/nabz-postgresql-generator
 paquet/nabz-cle-secrete paquet/nabz-volume paquet/signer-version.sh nabweb-rs/nabweb-ssh nabz-bt/activer-bluetooth.sh
-nabz-bt/essai-enceinte.sh nabz-bt/enceinte.sh batterie.sh"
+nabz-bt/essai-enceinte.sh nabz-bt/enceinte.sh batterie.sh test-piper.sh"
 SCRIPTS_AVERTISSEMENTS="paquet/nabz-upgrade nabweb-rs/test-web.sh nabzctl/test-sauvegarde.sh
 paquet/test-paquet.sh image/test-attente-reseau.sh nabd-rs/test-simule.sh"
 
@@ -146,6 +146,7 @@ lancer() {
     clippy-x86) ./build.sh clippy --workspace --all-targets --locked --target x86_64-unknown-linux-gnu -- -D warnings ;;
     tests) ./build.sh test --workspace --locked --target x86_64-unknown-linux-gnu ;;
     simule) nabd-rs/test-simule.sh ;;
+    piper) ./test-piper.sh ;;
     clippy-arm) ./build.sh clippy --workspace --all-targets --locked --target "$CIBLE_ARM" -- -D warnings ;;
     arm) ./build.sh ;;
     armv6) ./test-armv6.sh "$BINAIRES" ;;

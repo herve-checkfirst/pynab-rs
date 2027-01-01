@@ -5,12 +5,20 @@
 //! card only writes the table `nabmessagesd_scheduled`, shows whether each
 //! voice is ready, and sends a reload (the actions of the card of the
 //! messages: `schedule`, `unschedule`).
+//!
+//! Without a message server (or while it does not answer), the rabbit
+//! prepares the voices itself (1.23): a message written to this rabbit in
+//! the card (`send`) is then one « as soon as ready » ([`as_ready`]), said
+//! once the rabbit has prepared its voice, a few minutes later; not ready
+//! within [`nabvoices::READY_WITHIN`], its line says it was not said, until
+//! nabz deletes it a day later (src/scheduled: `given_up`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ToSpan, Zoned};
+use jiff::{SignedDuration, Timestamp, ToSpan, Zoned};
 use nabvoices::{
     ASKED_BY_NOSTR, ASKED_BY_TELEGRAM, ASKED_BY_WEB, MAX_SCHEDULED, MAX_TEXT, Refusal, Tone,
 };
@@ -22,8 +30,14 @@ use crate::dates;
 use crate::i18n::{Lang, interpolate};
 use crate::pages::clock::{ClockConfig, Times};
 use crate::pages::messages::{
-    Outcome, WRITE_THE_MESSAGE, one_row, tone_of_field, typed_text, voice_enrolled, voice_status,
+    Outcome, VoiceMaker, WRITE_THE_MESSAGE, one_row, tone_of_field, typed_text, voice_maker,
+    voice_status,
 };
+
+/// The voices nabz prepares first, at any time, when the rabbit prepares
+/// them itself: those due within two days, as nabz (src/messages/prepare.rs:
+/// `URGENT`).
+const URGENT: SignedDuration = SignedDuration::from_hours(48);
 
 /// A scheduled message in the list.
 pub struct Item {
@@ -33,18 +47,48 @@ pub struct Item {
     /// The label of its tone, but for the normal one.
     pub tone: Option<&'static str>,
     pub origin: String,
-    /// Its voice: [`voice_status`] (ready, preparing, off).
+    /// Its voice: [`voice_status`].
     pub voice: &'static str,
-    /// Not ready the day before its time: the rabbit may only ring a
-    /// chime (the same rule as the warning sent by Telegram or Nostr).
-    pub late: bool,
+    /// What its line warns of instead, its voice not ready ([`warning`]).
+    pub late: Option<&'static str>,
+}
+
+/// What the line of a message whose voice is not `ready` warns of, `now`.
+/// With a time `at`: not ready the day before, the rabbit may only ring a
+/// chime (the same rule as the warning sent by Telegram or Nostr). « As
+/// soon as ready » (`at`: when it was written): not said, its voice not
+/// ready within [`nabvoices::READY_WITHIN`] (nabz gave it up); or longer
+/// than twice `queue`, the time the rabbit takes for the voices « as soon
+/// as ready » written up to it (more than what the card announced).
+fn warning(
+    ready: bool,
+    as_ready: bool,
+    at: Timestamp,
+    created_at: Timestamp,
+    queue: Duration,
+    now: Timestamp,
+) -> Option<&'static str> {
+    let after = |wait: SignedDuration| at.checked_add(wait).is_ok_and(|end| now >= end);
+    if ready {
+        None
+    } else if !as_ready {
+        (now >= nabvoices::warning_from(at, created_at)).then_some(
+            "Not ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the rabbit is connected to the Internet.",
+        )
+    } else if after(nabvoices::READY_WITHIN) {
+        Some("Not said: the rabbit could not prepare its voice.")
+    } else if SignedDuration::try_from(queue * 2).is_ok_and(after) {
+        Some("Longer than expected: the rabbit has not finished preparing its voice yet.")
+    } else {
+        None
+    }
 }
 
 /// What the card shows of the scheduled messages.
 pub struct Section {
     pub items: Vec<Item>,
-    /// A form only with a message server (the voice), and room for one more.
-    pub enrolled: bool,
+    /// A form only when someone makes the voices, and room for one more.
+    pub voice_maker: VoiceMaker,
     pub full: bool,
     /// The first day the date field accepts (`YYYY-MM-DD`).
     pub today: String,
@@ -82,6 +126,8 @@ fn instant(date: &str, time: &str, zone: &TimeZone) -> Option<Timestamp> {
 /// The reason of a refusal, for the card.
 fn refusal_text(lang: Lang, refusal: Refusal) -> String {
     match refusal {
+        // Never for the card, which has its own reason ([`schedule`]): the
+        // commands of nabz, which need a server.
         Refusal::NoVoiceServer => lang
             .t("Enrol the rabbit on a message server first: it makes the voice of the message.")
             .to_owned(),
@@ -104,13 +150,14 @@ fn full_note(lang: Lang) -> String {
     )
 }
 
-/// The scheduled messages not said yet, the soonest first.
-/// `enrolled`: on a message server (the voices are made, the form open).
+/// The scheduled messages not said yet, the soonest first (those « as soon
+/// as ready » at the time they were written). `voice_maker`: who prepares
+/// the voices (nobody: the form closed).
 pub async fn section(
     app: &App,
     db: &Client,
     lang: Lang,
-    enrolled: bool,
+    voice_maker: VoiceMaker,
 ) -> Result<Section, AppError> {
     let zone = dates::rabbit_zone(&app.settings.timezone_file);
     let voices = app.voices_dir();
@@ -118,15 +165,18 @@ pub async fn section(
     let rows = db
         .query(
             "SELECT s.id, s.text::text, s.tone::text, s.at, s.created_at, s.asked_by::text, \
-             coalesce(a.name, h.name)::text \
+             coalesce(a.name, h.name)::text, s.as_ready, s.said \
              FROM nabmessagesd_scheduled s \
              LEFT JOIN nabtelegramd_account a ON s.asked_by = $1::text || a.chat_id \
              LEFT JOIN nabwarrend_human h ON s.asked_by = $2::text || h.public_key \
-             WHERE NOT s.said ORDER BY s.at, s.id",
+             WHERE NOT s.said OR s.as_ready ORDER BY s.at, s.id",
             &[&ASKED_BY_TELEGRAM, &ASKED_BY_NOSTR],
         )
         .await?;
     let mut items = Vec::with_capacity(rows.len());
+    // The time of the voices « as soon as ready » up to this row, said ones
+    // included (the rabbit prepared them before), each text once.
+    let (mut queue, mut counted) = (Duration::ZERO, HashSet::new());
     for row in rows {
         let text: String = row.try_get(1)?;
         // The column is checked: never another name.
@@ -134,21 +184,32 @@ pub async fn section(
         let at: Timestamp = row.try_get(3)?;
         let created_at: Timestamp = row.try_get(4)?;
         let asked_by: &str = row.try_get(5)?;
-        let ready = nabvoices::path(&voices, &text, tone).exists();
+        let as_ready: bool = row.try_get(7)?;
+        if as_ready && counted.insert(nabvoices::key(&text, tone)) {
+            queue += nabvoices::local_estimate(text.chars().count(), tone);
+        }
+        if row.try_get(8)? {
+            continue; // said: only counted
+        }
+        let ready = nabvoices::prepared(&voices, &text, tone);
         items.push(Item {
             id: row.try_get(0)?,
-            when: dates::format(lang, at.to_zoned(zone.clone()).datetime(), "l j F, H:i"),
+            when: if as_ready {
+                lang.t("As soon as its voice is ready").to_owned()
+            } else {
+                dates::format(lang, at.to_zoned(zone.clone()).datetime(), "l j F, H:i")
+            },
             tone: (!tone.is_normal()).then(|| lang.t(tone.label())),
             origin: origin(lang, asked_by, row.try_get(6)?),
-            voice: voice_status(ready, enrolled),
-            late: !ready && now >= nabvoices::warning_from(at, created_at),
+            voice: voice_status(ready, voice_maker),
+            late: warning(ready, as_ready, at, created_at, queue, now),
             text,
         });
     }
     Ok(Section {
         full: items.len() >= MAX_SCHEDULED,
         items,
-        enrolled,
+        voice_maker,
         today: now.to_zoned(zone).date().to_string(),
         full_note: full_note(lang),
         text_max: MAX_TEXT,
@@ -183,20 +244,15 @@ pub async fn schedule(
         Ok(text) => text,
         Err(refusal) => return Ok(Outcome::Refused(refusal_text(lang, refusal))),
     };
-    if !voice_enrolled(db).await? {
-        return Ok(Outcome::Refused(refusal_text(lang, Refusal::NoVoiceServer)));
+    let maker = voice_maker(app, db).await?;
+    if !maker.exists() {
+        return Ok(Outcome::Refused(maker.waiting_note(&lang)));
     }
     let local = at.to_zoned(zone);
     // Read before the message is added: after the commit, an error would
     // make the page say « failed » for a message scheduled, and a new try
-    // would schedule it twice. Unreadable: no warning, as without a clock.
-    let schedule = match ClockConfig::load(db).await {
-        Ok(clock) => Some(sleep_schedule(&clock)),
-        Err(error) => {
-            tracing::warn!("clock unreadable, no sleep warning: {error:#}");
-            None
-        }
-    };
+    // would schedule it twice.
+    let schedule = rabbit_sleep(db).await;
     let wakeup = schedule
         .as_ref()
         .and_then(|schedule| wakeup_after(schedule, &local));
@@ -207,8 +263,30 @@ pub async fn schedule(
             lang, schedule, &local,
         )));
     }
-    // As nabz schedules (src/scheduled: add): counted and added under the
-    // lock of the table, on a connection of its own.
+    if let Err(refusal) = add(app, text, tone, at, false).await? {
+        return Ok(Outcome::Refused(refusal_text(lang, refusal)));
+    }
+    let notice = interpolate(
+        lang.t("Scheduled: the rabbit will say it on %(when)s."),
+        &[("when", &dates::format(lang, local.datetime(), "l j F, H:i"))],
+    );
+    Ok(match wakeup {
+        Some(wakeup) => Outcome::Warned(format!("{notice} {}", sleep_warning(lang, &wakeup))),
+        None => Outcome::Done(Some(notice)),
+    })
+}
+
+/// Adds the message `text` of the card (`asked_by` web) in `tone` at `at`,
+/// `as_ready` or not; its id, or why not. As nabz schedules (src/scheduled:
+/// add): counted and added under the lock of the table, on a connection of
+/// its own.
+async fn add(
+    app: &App,
+    text: &str,
+    tone: Tone,
+    at: Timestamp,
+    as_ready: bool,
+) -> Result<Result<i32, Refusal>, AppError> {
     let max = i64::try_from(MAX_SCHEDULED).unwrap_or(i64::MAX);
     let mut own = app.db.dedicated().await?;
     let transaction = own.transaction().await?;
@@ -216,17 +294,144 @@ pub async fn schedule(
     let row = transaction
         .query_one(
             nabvoices::SCHEDULE,
-            &[&text, &tone.as_str(), &at, &ASKED_BY_WEB, &max, &max],
+            &[
+                &text,
+                &tone.as_str(),
+                &at,
+                &ASKED_BY_WEB,
+                &max,
+                &max,
+                &as_ready,
+            ],
         )
         .await?;
     transaction.commit().await?;
-    if let Err(refusal) = nabvoices::scheduled(row.try_get(0)?, row.try_get(1)?) {
+    Ok(nabvoices::scheduled(row.try_get(0)?, row.try_get(1)?))
+}
+
+/// The sleep of the rabbit by the Clock card; unreadable (logged): None,
+/// no warning, as without a clock.
+async fn rabbit_sleep(db: &Client) -> Option<SleepSchedule> {
+    match ClockConfig::load(db).await {
+        Ok(clock) => Some(sleep_schedule(&clock)),
+        Err(error) => {
+            tracing::warn!("clock unreadable, no sleep warning: {error:#}");
+            None
+        }
+    }
+}
+
+/// The minutes announced for voices prepared in about `total`: rounded up
+/// to five minutes, five at least (« in about 5 minutes »).
+fn announced_minutes(total: Duration) -> u64 {
+    total.as_secs().div_ceil(5 * 60).max(1) * 5
+}
+
+/// Action `send` when the rabbit prepares the voices itself (`maker`):
+/// `text` in `tone`, written to this rabbit only, said as soon as the
+/// rabbit has prepared its voice (a row `as_ready`, at the time it is
+/// written; nabz says it, src/scheduled). Else, why not yet.
+pub async fn as_ready(
+    app: &App,
+    db: &Client,
+    lang: Lang,
+    maker: VoiceMaker,
+    text: &str,
+    tone: Tone,
+) -> Result<Outcome, AppError> {
+    if !maker.by_rabbit() {
+        return Ok(Outcome::Refused(interpolate(
+            lang.t(
+                "Rabbit's voice: %(state)s. Once it is ready, you can write to your rabbit here.",
+            ),
+            &[("state", &maker.state(lang).1)],
+        )));
+    }
+    write_as_ready(app, db, lang, text, tone).await
+}
+
+/// About how long before the rabbit has prepared the voice of `text` in
+/// `tone`, `now`: nothing if it is there already (said at the next look of
+/// nabz); else its own time, and that of the voices nabz prepares before,
+/// not there yet, each text once: the messages « as soon as ready » still
+/// waiting, and those with a time within [`URGENT`] (rather too much: some
+/// come after it). A voice being prepared is not known: not counted.
+async fn time_to_prepare(
+    app: &App,
+    db: &Client,
+    text: &str,
+    tone: Tone,
+    now: Timestamp,
+) -> Result<Duration, AppError> {
+    let voices = app.voices_dir();
+    if nabvoices::prepared(&voices, text, tone) {
+        return Ok(Duration::ZERO);
+    }
+    let mut total = nabvoices::local_estimate(text.chars().count(), tone);
+    let mut counted = HashSet::from([nabvoices::key(text, tone)]);
+    let waiting = db
+        .query(
+            "SELECT text::text, tone::text, at, as_ready FROM nabmessagesd_scheduled \
+             WHERE NOT said",
+            &[],
+        )
+        .await?;
+    for row in waiting {
+        let text: &str = row.try_get(0)?;
+        let tone = Tone::from_name(row.try_get::<_, &str>(1)?).unwrap_or_default();
+        let at: Timestamp = row.try_get(2)?;
+        let before = if row.try_get(3)? {
+            at.checked_add(nabvoices::READY_WITHIN)
+                .is_ok_and(|end| now < end)
+        } else {
+            now.checked_add(URGENT).is_ok_and(|limit| at <= limit)
+        };
+        if before
+            && counted.insert(nabvoices::key(text, tone))
+            && !nabvoices::prepared(&voices, text, tone)
+        {
+            total += nabvoices::local_estimate(text.chars().count(), tone);
+        }
+    }
+    Ok(total)
+}
+
+/// [`as_ready`], the rabbit's voice ready.
+async fn write_as_ready(
+    app: &App,
+    db: &Client,
+    lang: Lang,
+    text: &str,
+    tone: Tone,
+) -> Result<Outcome, AppError> {
+    let Ok(text) = nabvoices::sayable(text) else {
+        return Ok(Outcome::Refused(refusal_text(lang, Refusal::BadText)));
+    };
+    let now = Timestamp::now();
+    let total = time_to_prepare(app, db, text, tone, now).await?;
+    let schedule = rabbit_sleep(db).await;
+    if let Err(refusal) = add(app, text, tone, now, true).await? {
         return Ok(Outcome::Refused(refusal_text(lang, refusal)));
     }
-    let notice = interpolate(
-        lang.t("Scheduled: the rabbit will say it on %(when)s."),
-        &[("when", &dates::format(lang, local.datetime(), "l j F, H:i"))],
-    );
+    let notice = if total.is_zero() {
+        lang.t("The rabbit got the message. It will say it in a moment.")
+            .to_owned()
+    } else {
+        interpolate(
+            lang.t("The rabbit got the message. It will say it in about %(minutes)s minutes."),
+            &[("minutes", &announced_minutes(total).to_string())],
+        )
+    };
+    // Asleep when its voice is ready: said at the wake-up.
+    let zone = dates::rabbit_zone(&app.settings.timezone_file);
+    let ready_at = SignedDuration::try_from(total)
+        .ok()
+        .and_then(|total| now.checked_add(total).ok())
+        .unwrap_or(now)
+        .to_zoned(zone);
+    let wakeup = schedule
+        .as_ref()
+        .and_then(|schedule| wakeup_after(schedule, &ready_at));
     Ok(match wakeup {
         Some(wakeup) => Outcome::Warned(format!("{notice} {}", sleep_warning(lang, &wakeup))),
         None => Outcome::Done(Some(notice)),
@@ -405,7 +610,7 @@ mod tests {
         );
         let card = schedule(tomorrow.to_string(), "09:00", "Coucou").await?;
         assert!(
-            card.contains("Enrol the rabbit on a message server first"),
+            card.contains("Rabbit's voice: not downloaded yet"),
             "{card}"
         );
         // Enrolled on a server that does not answer (the list of rabbits).
@@ -523,6 +728,242 @@ mod tests {
             .try_get(0)?;
         assert_eq!(left, 2);
         Ok(())
+    }
+
+    /// The warnings of a line whose voice is not there: « as soon as ready »,
+    /// longer than twice the time of its queue, then not said after a day;
+    /// with a time, from the day before (`warning_from`); none once ready.
+    #[test]
+    fn warnings_of_a_line() -> anyhow::Result<()> {
+        let written: Timestamp = "2026-12-12T21:00:00Z".parse()?;
+        let queue = Duration::from_secs(10 * 60);
+        let after = |minutes: i64| written + SignedDuration::from_mins(minutes);
+        let as_ready =
+            |ready, minutes| warning(ready, true, written, written, queue, after(minutes));
+        assert_eq!(as_ready(false, 19), None);
+        assert!(as_ready(false, 20).is_some_and(|said| said.starts_with("Longer than expected")));
+        assert!(as_ready(false, 24 * 60 - 1).is_some_and(|said| said.starts_with("Longer")));
+        assert!(as_ready(false, 24 * 60).is_some_and(|said| said.starts_with("Not said")));
+        assert_eq!(as_ready(true, 24 * 60), None);
+        let at = after(3 * 24 * 60);
+        let timed = |minutes| warning(false, false, at, written, queue, after(minutes));
+        assert_eq!(timed(24 * 60), None);
+        assert!(timed(2 * 24 * 60).is_some_and(|said| said.starts_with("Not ready yet")));
+        assert_eq!(warning(true, false, at, written, queue, at), None);
+        Ok(())
+    }
+
+    /// Rounded up to five minutes, five at least.
+    #[test]
+    fn minutes_announced() {
+        let minutes = |secs| announced_minutes(Duration::from_secs(secs));
+        assert_eq!(minutes(0), 5);
+        assert_eq!(minutes(300), 5);
+        assert_eq!(minutes(301), 10);
+        assert_eq!(minutes(3600), 60);
+        // A message of 100 characters: a little under 6 minutes.
+        let hundred = nabvoices::local_estimate(100, Tone::Normal);
+        assert_eq!(announced_minutes(hundred), 10);
+        assert_eq!(announced_minutes(hundred * 2), 15);
+    }
+
+    /// Without a message server, « Write to my rabbit »: while the rabbit's
+    /// voice is not there, the reason (and what was typed kept); once there,
+    /// a message « as soon as ready » (the card's only), the time announced
+    /// counting those waiting before whose voice is not made, listed without
+    /// a time and without the warning of the day before, deleted as the
+    /// others. With a server, the form of the server, unchanged. The System
+    /// page says who makes the voice.
+    #[tokio::test]
+    #[ignore = "needs PostgreSQL: test-web.sh"]
+    async fn write_to_my_rabbit_postgres() -> anyhow::Result<()> {
+        use crate::app::tests::{TestApp, body_text};
+        let test = TestApp::with_database(|_| {}).await?;
+        let db = test.app.db.client().await?;
+        crate::db::set_locale(&db, "en_US").await?;
+        db.batch_execute("DELETE FROM nabmessagesd_scheduled")
+            .await?;
+        let send = |text: &'static str| {
+            let test = &test;
+            async move {
+                let fields = [("action", "send"), ("tone", "calme"), ("text", text)];
+                body_text(test.post_form("/nabmessagesd/settings", &fields).await?).await
+            }
+        };
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        assert!(card.contains("Write to my rabbit"), "{card}");
+        assert!(
+            card.contains(
+                "not downloaded yet: the rabbit will download it as soon as it is online"
+            ),
+            "{card}"
+        );
+        assert!(!card.contains("data-action=\"send\""), "{card}");
+        let piper = test.app.piper_dir();
+        std::fs::create_dir_all(&piper)?;
+        let voice = nabvoices::piper_voice("en_US").context("a voice")?;
+        let sized =
+            |path: std::path::PathBuf, size: u64| std::fs::File::create(path)?.set_len(size);
+        sized(voice.part_path(&piper), voice.model.size * 2 / 5 + 1)?;
+        let card = send("Coucou").await?;
+        assert!(card.contains("downloading (40%)"), "{card}");
+        assert!(card.contains("<em>Coucou</em>"), "the text kept: {card}");
+        let count = async || -> anyhow::Result<i64> {
+            Ok(db
+                .query_one("SELECT count(*) FROM nabmessagesd_scheduled", &[])
+                .await?
+                .try_get(0)?)
+        };
+        assert_eq!(count().await?, 0);
+
+        sized(voice.model_path(&piper), voice.model.size)?;
+        sized(voice.config_path(&piper), voice.config.size)?;
+        std::fs::remove_file(voice.part_path(&piper))?;
+        let local = nabvoices::local_ready(&piper, "en_US");
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        if local == nabvoices::LocalState::Ready {
+            assert!(card.contains("data-action=\"send\""), "{card}");
+            assert!(!card.contains("messagesRecipient"), "{card}");
+            let card = send("Bonjour").await?;
+            assert!(card.contains("The rabbit got the message."), "{card}");
+            db.batch_execute("DELETE FROM nabmessagesd_scheduled")
+                .await?;
+        } else {
+            // No espeak-ng where the tests run: its reason.
+            assert_eq!(local, nabvoices::LocalState::NoEspeak);
+            assert!(
+                card.contains(
+                    "one part is still missing: the rabbit will install it by itself as soon as it is online"
+                ),
+                "{card}"
+            );
+        }
+
+        // Written one after the other: each one waits for those before.
+        let hundred = "a".repeat(100);
+        let lang = Lang::English;
+        let write = async |text: &str| -> anyhow::Result<Outcome> {
+            write_as_ready(&test.app, &db, lang, text, Tone::Normal)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error:?}"))
+        };
+        let first = write(&hundred).await?;
+        assert!(
+            notice(&first)
+                .starts_with("The rabbit got the message. It will say it in about 10 minutes."),
+            "{first:?}"
+        );
+        let second = write(&format!("{hundred}b")).await?;
+        assert!(
+            notice(&second).contains("in about 15 minutes"),
+            "{second:?}"
+        );
+        // The voice of the first made: no longer counted.
+        let voices = test.app.voices_dir();
+        std::fs::create_dir_all(&voices)?;
+        std::fs::write(nabvoices::path(&voices, &hundred, Tone::Normal), b"ID3")?;
+        let third = write("Hi").await?;
+        assert!(notice(&third).contains("in about 10 minutes"), "{third:?}");
+        // Its voice there already: said at once.
+        let again = write(&hundred).await?;
+        assert!(
+            notice(&again).starts_with("The rabbit got the message. It will say it in a moment."),
+            "{again:?}"
+        );
+        db.execute(
+            "DELETE FROM nabmessagesd_scheduled WHERE text = $1 AND id > (SELECT min(id) \
+             FROM nabmessagesd_scheduled WHERE text = $1)",
+            &[&hundred],
+        )
+        .await?;
+        let rows = db
+            .query(
+                "SELECT as_ready, asked_by::text, now() - at < interval '1 minute' \
+                 FROM nabmessagesd_scheduled",
+                &[],
+            )
+            .await?;
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            let saved: (bool, &str, bool) = (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
+            assert_eq!(saved, (true, "web", true));
+        }
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        assert_eq!(
+            card.matches("As soon as its voice is ready").count(),
+            3,
+            "{card}"
+        );
+        assert_eq!(card.matches("Voice ready").count(), 1, "{card}");
+        let waiting = if local == nabvoices::LocalState::Ready {
+            "The rabbit prepares the voice itself…"
+        } else {
+            "Voice not ready yet"
+        };
+        assert_eq!(card.matches(waiting).count(), 2, "{card}");
+        assert!(!card.contains("Not ready yet"), "{card}");
+        let id: i32 = db
+            .query_one(
+                "SELECT id FROM nabmessagesd_scheduled WHERE text = 'Hi'",
+                &[],
+            )
+            .await?
+            .try_get(0)?;
+        let fields = [("action", "unschedule"), ("id", &id.to_string()[..])];
+        let card = body_text(test.post_form("/nabmessagesd/settings", &fields).await?).await?;
+        assert!(card.contains("Scheduled message deleted."), "{card}");
+        assert_eq!(count().await?, 2);
+
+        crate::db::set_locale(&db, "fr_FR").await?;
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(page.contains("Voix du lapin"), "{page}");
+        // The voice of its language: the French one, not there (only the
+        // English one is).
+        assert!(
+            page.contains("pas encore téléchargée : le lapin la téléchargera dès qu&#39;il"),
+            "{page}"
+        );
+
+        // With a server: its form, whatever the rabbit's voice.
+        db.execute(
+            "UPDATE nabmessagesd_config SET server_url = 'http://127.0.0.1:9', token = 'jeton'",
+            &[],
+        )
+        .await?;
+        crate::db::set_locale(&db, "en_US").await?;
+        let card = send("Par le serveur").await?;
+        assert!(card.contains("Choose a rabbit in the “To” list."), "{card}");
+        assert_eq!(count().await?, 2);
+        let page = body_text(test.get("/system-info/").await?).await?;
+        assert!(page.contains("prepared by the message server"), "{page}");
+
+        // The server does not answer for hours (nabz's mark): the rabbit
+        // prepares the voices, and « Write to my rabbit » writes to itself.
+        std::fs::write(piper.join(nabvoices::SERVER_QUIET), b"")?;
+        let card = body_text(test.get("/nabmessagesd/settings").await?).await?;
+        let page = body_text(test.get("/system-info/").await?).await?;
+        if local == nabvoices::LocalState::Ready {
+            assert!(card.contains("Write to my rabbit"), "{card}");
+            assert!(card.contains("Send to the rabbit"), "{card}");
+            assert!(!card.contains("messagesRecipient"), "{card}");
+            assert!(page.contains("prepared by the rabbit"), "{page}");
+            let card = send("Par le lapin").await?;
+            assert!(card.contains("The rabbit got the message."), "{card}");
+            assert_eq!(count().await?, 3);
+        } else {
+            assert!(card.contains("Write to a rabbit"), "{card}");
+            assert!(page.contains("one part is still missing"), "{page}");
+        }
+        Ok(())
+    }
+
+    /// The notice of an outcome done (warned or not: the rabbit may sleep
+    /// when the test runs).
+    fn notice(outcome: &Outcome) -> &str {
+        match outcome {
+            Outcome::Done(Some(text)) | Outcome::Warned(text) => text,
+            _ => "",
+        }
     }
 
     /// Twenty messages waiting (whoever asked them): the form is refused,

@@ -459,7 +459,7 @@ impl Service {
             .phrases
             .iter()
             .map(String::as_str)
-            .filter(|text| nabvoices::path(voices, text, Tone::Normal).exists())
+            .filter(|text| nabvoices::prepared(voices, text, Tone::Normal))
             .collect();
         let last = self.last_phrase.get(&phone.id).map(String::as_str);
         let text = phrases::draw(&ready, last, &mut self.random)?.to_owned();

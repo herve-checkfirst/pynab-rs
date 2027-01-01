@@ -4,7 +4,7 @@
 
 Le lapin reconnaît le retour des personnes de la maison à leur téléphone, par Bluetooth, et les
 accueille : un geste des oreilles et des lumières, un son, ou une chorégraphie choisie pour
-chacune, suivi si on le veut d'une phrase dite avec la voix du serveur de messages (« Te
+chacune, suivi si on le veut d'une phrase dite avec une voix préparée à l'avance (« Te
 revoilà, Léa ! »). Il peut aussi s'endormir quand tout le monde est parti et se réveiller au premier
 retour.
 
@@ -20,7 +20,8 @@ retour.
   affichée par la ligne ; ce n'est jamais un raté.
 - **Geste** : ce que fait le lapin pour accueillir quelqu'un.
 - **Phrase** : ce qu'il dit après le geste, si la case de la personne est cochée ; sa **voix**
-  est le fichier son que le serveur de messages fabrique à l'avance pour elle.
+  est le fichier son préparé à l'avance pour elle, par le serveur de messages ou par le lapin
+  lui-même.
 
 ## Comment ça marche
 
@@ -213,9 +214,13 @@ téléphone doit rester allumé (il n'a pas besoin d'être visible).
 
 ## Dire une phrase
 
-Après le geste, le lapin peut dire une phrase, avec la voix du serveur de messages : il faut que
-le lapin y soit inscrit (ligne **Messages**, voir [Messages](messages.md)) ; sinon cette partie de
-la ligne est grisée. Dans la rubrique **Phrases de l'accueil** :
+Après le geste, le lapin peut dire une phrase, avec une voix préparée à l'avance par le serveur
+de messages (ligne **Messages**, voir [Messages](messages.md)). Sans serveur de messages, le
+lapin prépare ces voix lui-même, surtout la nuit (voir
+[La voix du lapin, sans serveur](sons.md#la-voix-du-lapin-sans-serveur)). Tant que personne ne
+peut les préparer (la voix du lapin pas encore téléchargée, par exemple), cette partie de la
+ligne est grisée et dit pourquoi : « Voix du lapin : en téléchargement (40 %). Le lapin parlera
+dès qu'elle sera prête. ». Dans la rubrique **Phrases de l'accueil** :
 
 - **Dire une phrase en l'accueillant**, une case par personne (décochée par défaut) ;
 - les **phrases de la personne** (10 au plus), sous sa case une fois cochée ;
@@ -232,14 +237,15 @@ le monde **dont la voix est prête**, jamais deux fois de suite la même (sauf s
 Aucune voix prête : le geste seul. Le tirage se souvient seulement de la dernière phrase dite pour
 chaque personne, en mémoire : un redémarrage de nabz l'oublie.
 
-**Les voix sont fabriquées à l'avance**, comme celles des vœux d'anniversaire : nabz demande au
-serveur de messages, une phrase à la fois et au plus 10 par heure et 30 par jour, la voix de chaque
-phrase de chaque personne dont la case est cochée (une phrase pour tout le monde fait une voix par
-personne), et la garde sur la carte SD. Il ne le fait que quand les phrases, les cases ou les
-prénoms changent : 3 personnes avec les 3 phrases proposées, c'est 9 voix, prêtes en une heure
-environ. Sous la case de chaque personne, la ligne dit où on en est (« 3 phrases prêtes sur 5 »).
-Une phrase supprimée, une case décochée ou un téléphone retiré : ses voix sont effacées au ménage
-suivant. Les voix ne vont pas dans les sauvegardes : le lapin les refait après une restauration.
+**Les voix sont préparées à l'avance**, comme celles des vœux d'anniversaire (sans serveur, par le
+lapin lui-même, quelques minutes par phrase). Avec un serveur, nabz lui demande, une phrase à la
+fois et au plus 10 par heure et 30 par jour, la voix de chaque phrase de chaque personne dont la
+case est cochée (une phrase pour tout le monde fait une voix par personne), et la garde sur la carte
+SD. Il ne le fait que quand les phrases, les cases ou les prénoms changent : 3 personnes avec les 3
+phrases proposées, c'est 9 voix, prêtes en une heure environ. Sous la case de chaque personne, la
+ligne dit où on en est (« 3 phrases prêtes sur 5 »). Une phrase supprimée, une case décochée ou un
+téléphone retiré : ses voix sont effacées au ménage suivant. Les voix ne vont pas dans les
+sauvegardes : le lapin les refait après une restauration.
 
 ## Dormir quand tout le monde est parti
 

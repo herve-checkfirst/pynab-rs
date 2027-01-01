@@ -20,6 +20,20 @@ can write to each other.
 The server is also used for [Birthdays](anniversaires.md): it prepares the wish the rabbit
 says before singing.
 
+**Without a server** (since 1.23), the rabbit speaks all the same: it prepares its voices
+itself, with its own voice, the same as the server's, downloaded once. It does the same when its
+server has not answered for 6 hours. It is slow, a few minutes a sentence: so it prepares its
+voices in advance, most of them at night, and at once the urgent voices (a message written to
+this rabbit, a voice due within 48 hours). They are the same voices as with a server: birthday
+wishes, scheduled messages, resumptions of the audio books, phrases of the welcome and of the
+room (see [The rabbit's own voice, without a server](sons.md#the-rabbits-own-voice-without-a-server)).
+What must be said at once stays with the server only: the messages to other rabbits, those sent
+by Telegram, Nostr or MQTT, the answer of the recognition of songs. The System page says who
+prepares the voices, line "Rabbit's voice": "prepared by the message server", "prepared by the
+rabbit", "downloading (40%)", "not downloaded yet: the rabbit will download it as soon as it is
+online" or "one part is still missing: the rabbit will install it by itself as soon as it is
+online". With a server enrolled that answers, nothing changes: it prepares the voices.
+
 ## Enrolling the rabbit
 
 Enrolment is done once, with a one-time code given by the server administrator.
@@ -161,6 +175,35 @@ the server, then on the check interval of the recipient rabbit.
 
 You can also write from Telegram, with the `/message` command: see [Telegram](telegram.md).
 
+### Without a server: writing to my rabbit
+
+Without a message server, the row (summary "Write, schedule, with the rabbit's own voice")
+offers "Write to my rabbit", first: the same form, without the "To" list, as the message is for
+this rabbit only. The same when the server has not answered for 6 hours: the rabbit then
+prepares the voices itself. Write the message, choose the tone, then **Send to the rabbit**. The
+answer says when it will speak: "The rabbit got the message. It will say it in about 10
+minutes." The time counts the preparing of the voice of the message (about six minutes for 100
+characters, more in the calm tone: the answer then says 10 minutes) and that of the urgent
+voices still waiting (the messages written before, those scheduled within 48 hours), each text
+once, rounded up to 5 minutes. It is an estimate: a voice being prepared already is not counted.
+If the voice of this text is ready already (the same text, in the same tone, said before), the
+answer says "It will say it in a moment.". If the rabbit sleeps at that time, the answer adds the
+time of its wake-up, when it will say it. A text without a letter or a digit ("...", an emoji
+alone) is refused: "Write words or numbers: the rabbit cannot say signs alone."
+
+The message shows in the list of the scheduled messages, with "As soon as its voice is ready" in
+place of the time, and "The rabbit prepares the voice itself…" while it is not ready. It is
+deleted as the others. If the wait goes beyond twice the expected time, the line says "Longer
+than expected: the rabbit has not finished preparing its voice yet.". A voice not ready after
+24 hours (no Internet to download the rabbit's voice, for example): the message is not said, and
+the line says so, "Not said: the rabbit could not prepare its voice.", for one more day, then it
+goes. Then look at the line "Rabbit's voice" of the System page, or write a shorter text.
+
+While the rabbit's voice is not there, the form is replaced by the reason, for example
+"Rabbit's voice: downloading (40 %). Once it is ready, you can write to your rabbit here." The
+server stays possible, further down in the row ("Message server"): with it, the rabbit speaks at
+once, and you can write to other rabbits.
+
 ### The tone of the message
 
 Each message is written in one of these three tones:
@@ -193,11 +236,13 @@ page"), its tone and the state of its voice. A refusal keeps the text, date, tim
 typed. A message cannot be changed: delete it (**Delete**; a window asks "Delete this scheduled
 message?" and adds "The rabbit will not say it.") and schedule another one.
 
-The voice of the message is **prepared in advance** by the message server, in the minutes that
-follow (longer if the rabbit prepares many others: birthday wishes, phrases of the welcome). At
+The voice of the message is **prepared in advance** by the message server (or by the rabbit
+itself, see below), in the minutes that follow (longer if the rabbit prepares many others: birthday wishes, phrases of the welcome). At
 the chosen time, the rabbit no longer needs the server: it says the message even without a
 network, as long as it knows the time (see below the rabbit restarted without the Internet). The
-list shows "Voice ready", "Voice in preparation…" or "Voice impossible: no message server".
+list shows "Voice ready", "Voice in preparation…", "The rabbit prepares the voice itself…"
+(when the rabbit prepares the voices) or "Voice not ready yet" (the rabbit's voice is not there
+yet).
 
 - **The rabbit is asleep?** It says the message when it wakes up, if it wakes up the same day.
   The answer warns about it, from the times of the Clock row: "Careful: at that time the rabbit
@@ -226,16 +271,19 @@ list shows "Voice ready", "Voice in preparation…" or "Voice impossible: no mes
   another."), wherever they come from, ten at most for each Telegram account or person of the
   Warren; no more than a year ahead; never in the past ("This time has already passed: choose a
   later time, or another day.").
-- **Without a message server**, the form is greyed out: the server makes the voice of the
-  message.
-  The messages already scheduled stay in the list.
+- **Without a message server**, the rabbit prepares the voice itself, once its own is
+  downloaded: within minutes for a message of the next two days, at night for a later one. While
+  the rabbit's voice is not there, the form is greyed out and the row says why, for example
+  "Rabbit's voice: downloading (40%). The rabbit will speak once it is ready.". The messages
+  already scheduled stay in the list. From Telegram or Nostr, a server is still needed.
 
 You can also schedule one from [Telegram](telegram.md#having-a-message-said-later-18) or by
 Nostr ([Warren](garenne.md#the-people-allowed-to-write-to-the-rabbit)), with
 `/programmer demain 9h texte`; the person is warned there the day before if the voice is not
 ready.
 
-This message is for **this rabbit only**, as the note under the title recalls: for another
+This message is for **this rabbit only**, as the note under the title recalls (with a server):
+for another
 rabbit, use "Write to a rabbit" at the right time; having another rabbit of the Warren say one
 will come in a later version. **What the server sees**: the text and the tone of the message,
 when it prepares its voice (its administrator can see them for seven days), never the time the
@@ -255,6 +303,10 @@ rabbit no longer checks for messages. To come back, a new code is needed.
 | "Rabbit list unavailable: ..." | The server does not answer, or refuses: try again later (**Try again** button); if it happens again, ask its administrator. The detail is in the log of nabweb-rs. |
 | A message sent is not said. | Is the speech ready on the server? Is the recipient rabbit asleep? Look at the last check and its error in its Messages row. |
 | A scheduled message is only a chime. | Its voice was not ready: did the message server answer since it was scheduled? Look at the last check and its error. |
+| Without a server, the rabbit takes long to speak. | That is normal: it prepares its voice itself, slowly (a few minutes a sentence on a Pi Zero W), one message after the other. The answer of "Write to my rabbit" gives the time. With a message server, it speaks at once. |
+| "Rabbit's voice: not downloaded yet…" or "downloading…" | The rabbit downloads its voice once, from the Internet, and tries again by itself every hour: wait. If nothing moves, check that it is connected to the Internet. The System page, line "Rabbit's voice", follows the download (reload the page to see the percentage move). |
+| "one part is still missing: the rabbit will install it by itself as soon as it is online" | The espeak-ng program is missing: it gives the rabbit the pronunciation of the words. The rabbit installs it and tries again by itself, with the Internet: nothing to do, but check that it is connected to the Internet. |
+| "Not said: the rabbit could not prepare its voice." | The voice of this message was not ready after 24 hours. Look at the line "Rabbit's voice" of the System page; try again with a shorter text. The line goes the next day (or **Delete**). |
 | A message is said only at the next check. | The server has no doorbell, or its relays cannot be reached: the nabz log says "messages: doorbell on" when the rabbit listens to it, and "messages: a message came without a ring" when a check found a message the doorbell did not announce. **Check now** brings it at once. |
 
 The service's code is in `nabz-rs/src/messages/` (the doorbell: `doorbell.rs`) and

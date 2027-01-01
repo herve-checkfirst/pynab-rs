@@ -1,7 +1,8 @@
 {#- The Welcome home card (new in nabz, pages/presence.rs; "presence" in the code): the
     phones whose return the rabbit greets, how to add one and check that it works, the absence,
     the quiet hours, the sleep while everyone is away, the phrases said after the greeting (greyed
-    while the rabbit has no message server). On or off from the switch of its row, in a form of
+    while nobody makes their voices: no message server, and the rabbit's own voice not ready). On
+    or off from the switch of its row, in a form of
     its own (action switch: the settings never change it, so that a tab left open cannot turn
     off what another turned on), sent as a browser does ("on", or absent: pages/presence.rs),
     not as data-bool; the first phone added turns it on. The outcome of an action is said next
@@ -117,10 +118,10 @@
     </form>
 
     <h4>{{ lang.t("Phrases of the welcome") }}</h4>
-    <p class="note">{{ lang.blocktrans("After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are made in advance by the message server, a few each hour, only when the phrases or the first names change: it never knows when someone comes home.", [("placeholder", placeholder)]) }}</p>
-    {% if !voice_enrolled %}<p class="alert warn">{{ lang.t("To hear the phrases, enrol the rabbit in the Messages row.") }}</p>{% endif %}
+    <p class="note">{{ lang.blocktrans("After the greeting, the rabbit can say one of the phrases of the person, or one of the phrases for everyone, at random, never the same twice in a row. %(placeholder)s is replaced by the first name. Their voices are prepared in advance, only when the phrases or the first names change: the rabbit never knows when someone comes home.", [("placeholder", placeholder)]) }}</p>
+    {% if !voice_maker.exists() %}<p class="alert warn">{{ voice_maker.waiting_note(lang) }}</p>{% else if voice_maker.by_rabbit() %}<p class="note">{{ lang.t("The rabbit prepares these voices itself, mostly at night.") }}</p>{% endif %}
     {% if let Some(message) = self.message_at(Place::Phrases) %}{% include "nabpresenced/message.html" %}{% endif %}
-    <fieldset class="bare"{% if !voice_enrolled %} disabled{% endif %}>
+    <fieldset class="bare"{% if !voice_maker.exists() %} disabled{% endif %}>
       {% for phone in phones %}
       <div class="setting">
         <div><span class="label">{{ phone.name }}</span>{% if phone.speak %}<p class="note">{{ phone.ready }}</p>{% endif %}</div>

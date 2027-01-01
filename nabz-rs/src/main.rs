@@ -31,6 +31,7 @@ mod mqtt;
 mod nabd;
 mod nostr_hub;
 mod people;
+mod piper;
 mod podcasts;
 mod presence;
 mod radio_directory;

@@ -162,13 +162,14 @@ pub struct Nabd {
     climate: bool,
     /// The supply voltage, if nabd watches it (a Raspberry Pi with the
     /// `rpi_volt` sensor).
-    supply: Option<SupplyLine>,
+    supply: Option<StateLine>,
 }
 
-/// The supply voltage as the page shows it.
+/// A state as the page shows it (the supply voltage, the rabbit's voice).
 #[derive(Debug, PartialEq)]
-pub struct SupplyLine {
-    /// Its style: `ok`, `warn` (drops in the past), `bad` (too low now).
+pub struct StateLine {
+    /// Its style: `ok`, `warn` (drops in the past, a voice not ready),
+    /// `bad` (too low now).
     class: &'static str,
     /// What the page says, translated.
     text: String,
@@ -176,17 +177,17 @@ pub struct SupplyLine {
 
 /// The line of the supply, from what nabd-rs knows of it (`None`: it does not
 /// watch it, the page says nothing).
-fn supply_view(lang: Lang, supply: Option<nabclient::supply::Supply>) -> Option<SupplyLine> {
+fn supply_view(lang: Lang, supply: Option<nabclient::supply::Supply>) -> Option<StateLine> {
     let supply = supply?;
     let seconds = |seconds: u64| duration(lang, i64::try_from(seconds).unwrap_or(i64::MAX));
     let line = match (supply.low_now, supply.drops, supply.last_drop_ago_s) {
-        (true, _, _) => SupplyLine {
+        (true, _, _) => StateLine {
             class: "bad",
             text: lang
                 .t("Voltage too low: power supply too weak, cable too long or bad contact")
                 .to_owned(),
         },
-        (false, 1.., Some(ago)) => SupplyLine {
+        (false, 1.., Some(ago)) => StateLine {
             class: "warn",
             text: crate::i18n::interpolate(
                 lang.ngettext(
@@ -203,7 +204,7 @@ fn supply_view(lang: Lang, supply: Option<nabclient::supply::Supply>) -> Option<
         },
         // No drop (nabclient keeps no count of drops without the age of the
         // last one).
-        (false, _, _) => SupplyLine {
+        (false, _, _) => StateLine {
             class: "ok",
             text: lang.pt("supply", "OK").to_owned(),
         },
@@ -284,6 +285,28 @@ struct SystemInfo {
     /// The access point the rabbit opens at its new home (the hand-over),
     /// if nabz-wifi tells it.
     access_point: Option<AccessPoint>,
+    /// Who prepares the voices (`messages::VoiceMaker`); None without
+    /// the database.
+    voice: Option<StateLine>,
+}
+
+/// The line « Rabbit's voice »: who prepares the voices, or why nobody can
+/// yet; None (logged) without the database.
+async fn voice_line(app: &App, lang: Lang) -> Option<StateLine> {
+    let maker = async {
+        let db = app.db.client().await?;
+        crate::pages::messages::voice_maker(app, &db).await
+    };
+    match maker.await {
+        Ok(maker) => {
+            let (class, text) = maker.state(lang);
+            Some(StateLine { class, text })
+        }
+        Err(error) => {
+            tracing::debug!(?error, "rabbit's voice unknown");
+            None
+        }
+    }
 }
 
 /// What `nabz-wifi access-point` tells of the access point.
@@ -387,11 +410,12 @@ pub async fn page(
             .map(|refusal| refusal.message(lang))
     };
     let gestalt = gestalt(&app, lang).await;
-    // Both ask a tool: at the same time.
-    let (upgrade, system, access_point) = tokio::join!(
+    // Each asks a tool or the database: at the same time.
+    let (upgrade, system, access_point, voice) = tokio::join!(
         section(&app, lang),
         crate::pages::system_update::section(&app),
-        access_point(&app)
+        access_point(&app),
+        voice_line(&app, lang)
     );
     let info = SystemInfo {
         upgrade,
@@ -406,6 +430,7 @@ pub async fn page(
         ssh_done: query.get("ssh").is_some_and(|done| done == "ok"),
         backup_error: error_of(BACKUP_SECTION),
         access_point,
+        voice,
         page,
     };
     html(&info, &locale)

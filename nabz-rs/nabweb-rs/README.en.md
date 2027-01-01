@@ -260,7 +260,9 @@ signature, RSA and EC keys, invalid PEM.
   `location_user_friendly`: a new database has no town, a rabbit already installed keeps its
   own), `0030_rabbit_day_greeted.sql` (column `greeted` of `nabbirthdayd_rabbit_day`: the day
   nabz greeted the family of the Warren for Rabbit Day, to greet it only once that day, even
-  after a restart), tables named `<app>_<model>` like Django's;
+  after a restart), `0031_scheduled_as_ready.sql` (column `as_ready` of
+  `nabmessagesd_scheduled`: a message written in the card for this rabbit, said as soon as its
+  voice, made by the rabbit without a server, is ready), tables named `<app>_<model>` like Django's;
 - each migration recorded in `nabz_migrations` must have the name of the file of the same
   number: otherwise (the same number for another migration), `migrate` refuses and names them,
   before changing anything, instead of saying the database is up to date (so is a test rabbit

@@ -33,7 +33,8 @@
 #     Debian 13 Trixie, les pilotes de la carte mis au commit de son pilotes.txt et recompilés
 #     s'il le faut (pilotes_aligner, aussi après un retour arrière : jusqu'à une demi-heure,
 #     annoncée comme la préparation du son). Une coupure à ce moment ne défait rien et n'est
-#     pas un échec.
+#     pas un échec. Les paquets de Debian dont la nouvelle version a besoin en plus sont
+#     installés après, une fois le verrou rendu (installer-paquet.sh, nabz-systeme ajouter).
 #
 # nabz-wifi : la mise à jour pose son binaire, son unité et bascule.sh (installer-paquet.sh),
 # mais ne passe JAMAIS de comitup à nabz-wifi d'elle-même (c'est bascule.sh activer, à la

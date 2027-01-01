@@ -208,7 +208,7 @@ current page, band, switches), sand #dfcbb2; night #0b1828, surface #12243a, cho
 | NFC tags | `/rfid/` | Read and write NFC tags, or have the rabbit remember them (see [NFC tags](tags-nfc.md)). At the bottom, how to shut the rabbit down with a tag. |
 | Choreographies | `/choreographies/` | Compose a dance of the LEDs and ears, see it on the drawing of the rabbit and play it on the rabbit. |
 | Connections | `/connections/` | The rabbit's links with other systems: **MQTT and Home Assistant**, **Automations**, **IFTTT**, **nabblockly**, the applications installed from an address, and **Install from an address** (forbidden by default). The webhook is set tag by tag, on the NFC tags page; the radios have their row in the Services page. |
-| System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), **Count the rabbits** (a switch: the rabbit sends its count once a day, or not; "Not answered yet" while nothing is chosen), the **state** (name, address on the home network, Internet address, Wi-Fi, system, nabd; the Internet address is that of the home box, asked of a STUN service of Cloudflare when the page opens and kept 10 minutes (30 seconds when it was not found), shown without making the page wait, see [What the rabbit sends](envois.md)), the **hardware** (temperature sensor: Yes or No; the supply voltage: OK, too low, or the number of voltage drops, over how long, and how long ago the last one was; the count starts again at each reboot of the rabbit or upgrade; tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation; **Hand this rabbit over…**, which forgets the Wi-Fi networks then shuts it down, see [Handing the rabbit over to someone else](wifi.md#handing-the-rabbit-over-to-someone-else)). |
+| System | `/system-info/` | The **upgrade** (installed version, latest published, **Upgrade now**, log of the last upgrade), **Count the rabbits** (a switch: the rabbit sends its count once a day, or not; "Not answered yet" while nothing is chosen), the **state** (name, address on the home network, Internet address, Wi-Fi, system, nabd, **Rabbit's voice**: who prepares its voices, or why not yet, see [Messages](messages.md#the-message-server); the Internet address is that of the home box, asked of a STUN service of Cloudflare when the page opens and kept 10 minutes (30 seconds when it was not found), shown without making the page wait, see [What the rabbit sends](envois.md)), the **hardware** (temperature sensor: Yes or No; the supply voltage: OK, too low, or the number of voltage drops, over how long, and how long ago the last one was; the count starts again at each reboot of the rabbit or upgrade; tests of the ears and LEDs, link to the Microphone page), the **access** (SSH, password of the interface), the **backup** (download it, the command to restore it), the **power** (**Reboot**, **Shut down**, each with a confirmation; **Hand this rabbit over…**, which forgets the Wi-Fi networks then shuts it down, see [Handing the rabbit over to someone else](wifi.md#handing-the-rabbit-over-to-someone-else)). |
 | Help | `/help/` | The weather and air quality animations, the voice commands, shutting down and rebooting the rabbit, the colour of the bottom LED at rest (the heartbeat, violet or the colour chosen on the Rabbit page; orange or red: a problem with the connection), the one of the nose while the Wi-Fi is set up (red, orange, green, see [Wi-Fi](wifi.md)), and the links to the documentation and the repository. |
 | History | `/history/` | The Nabaztag from 2003 to today, with its sources (at the bottom of the menu). |
 
@@ -260,16 +260,21 @@ New or redone pages and settings, each described separately:
   the sound card has an input). See [Microphone](micro.md).
 - **Upgrade**: see [Upgrades](mise-a-jour.md). A badge in the menu flags a new version.
 - **Telegram**: see [Telegram](telegram.md).
-- **Messages**: see [Messages](messages.md). Once the rabbit is enrolled, the row has the
+- **Messages**: see [Messages](messages.md). Without a message server, the row starts with the
+  section "Write to my rabbit": a message for this rabbit only, said once it has prepared its
+  voice itself, a few minutes later (see
+  [Without a server: writing to my rabbit](messages.md#without-a-server-writing-to-my-rabbit));
+  the server, optional, comes last. Once the rabbit is enrolled, the row has the
   sections "Write to a rabbit" and "Last messages": of the last ten messages received, it shows
   the three most recent; the others are folded under "Older messages", which opens with a click.
   Each is removed from the list by its **Remove** button, or all of them by **Remove all**, once
   confirmed; their sound stays in the rabbit up to two days. Below, enrolled or not, the section
   "Have this rabbit say it later": the list of the scheduled messages, with their origin and the
-  state of their voice, then the form, greyed out without a message server (see
+  state of their voice, then the form, greyed out while nobody can prepare the voice (see
   [Having a message said later](messages.md#having-a-message-said-later)).
 - **Birthdays**: see [Birthdays](anniversaires.md). Each birthday shows the state of its wish:
-  "Wish ready", "voice in preparation…" or "no message server". Since 1.20, the row also shows
+  "Wish ready", "voice in preparation…", "the rabbit prepares the voice itself…" or "voice not
+  ready yet". Since 1.20, the row also shows
   International Rabbit Day ("Phrase ready"…), and the **International Rabbit Day** part turns it
   off or changes its phrase (see [International Rabbit
   Day](anniversaires.md#international-rabbit-day-120)).
@@ -281,7 +286,7 @@ New or redone pages and settings, each described separately:
   radio** page (worldwide search, credits); the menu keeps **Services** highlighted there.
 - **Welcome home**: see [Welcome home](accueil.md). The section "Phrases of the
   welcome" gives, per person, the box "Say a phrase when greeting" and their phrases, then the
-  "Phrases for everyone"; greyed out without a message server (see
+  "Phrases for everyone"; greyed out while nobody can prepare their voices (see
   [Saying a phrase](accueil.md#saying-a-phrase)).
 - **Bluetooth speaker**: see [Bluetooth speaker](enceinte-bluetooth.md). The row, under Welcome
   home, turns the speaker on and off, opens the pairing window (2 minutes) and lists the paired
@@ -346,9 +351,9 @@ the **Tell the temperature** button.
   for half an hour (a shower is not enough). The day is that of the calendar: an alert in the
   evening and another just after midnight are possible. Nothing until the clock of the rabbit has
   been set by the network. Thresholds: **Too dry below** 30 % and **Too humid
-  above** 70 % at first, 10 points apart at least. The sentence is a voice prepared by the
-  message server: without it, the page says that the rabbit is preparing it, with a **Set up**
-  link to the message server, and it says nothing.
+  above** 70 % at first, 10 points apart at least. The sentence is a voice prepared in advance by
+  the message server, or without one by the rabbit itself, at night: while it is not ready, the
+  page says that the rabbit is preparing it (or why nobody can yet), and it says nothing.
 
 **Tell the temperature** (at the top of the page, or a gesture): the rabbit says the temperature
 to the degree, with the sounds of the weather, then the word of the air ("The air is

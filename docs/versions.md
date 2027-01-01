@@ -7,6 +7,50 @@ versions s'installent depuis la section [Mise à jour](mise-a-jour.md) de la pag
 
 [Retour au sommaire](README.md)
 
+## 1.23.0
+
+**espeak-ng sur le lapin** : pour calculer lui-même ses voix, le lapin a besoin du paquet
+espeak-ng (il en tire seulement la prononciation des mots ; la voix reste celle de Piper). Un
+lapin neuf l'installe avec le reste ; un lapin déjà en service l'installe juste après sa mise
+à jour, dès celle qui le fait passer de la 1.22 à la 1.23, en quelques minutes et une seule
+fois : sans Internet à ce moment, la mise à jour reste faite et il réessaie seul, chaque jour. La
+voix du lapin se range dans `/opt/nabz/donnees/voix-piper`, hors des sauvegardes (elle se
+retélécharge). L'image contient déjà espeak-ng et la voix française. Voir [Les mises à
+jour](mise-a-jour.md).
+
+**La voix locale, son moteur** : un nouveau programme, nabz-piper, fait dire un texte au lapin
+avec une voix Piper, la même que celle du serveur de messages, mais calculée sur le lapin, sans
+serveur. C'est lent (quelques minutes pour une phrase sur un Pi Zero W) : le lapin prépare ses
+voix à l'avance. La voix de sa langue (siwis en français, sous licence CC BY 4.0) est téléchargée
+une fois depuis Hugging Face et vérifiée. Le programme espeak-ng (GPLv3, lancé à part) sert
+seulement à trouver les sons des mots, comme dans Piper ; le calcul de la voix est fait par rten
+(MIT ou Apache), en Rust.
+
+**La voix du lapin, sans serveur** : sans serveur de messages, ou quand le sien ne répond plus
+depuis 6 heures (les pages le disent alors), le lapin prépare lui-même ses voix (vœux, messages
+programmés, reprises des livres, phrases de l'accueil et de la pièce) ; il télécharge d'abord la
+voix de sa langue s'il ne l'a pas, et la vérifie à chaque démarrage. Les voix urgentes (un
+message à dire dès que prêt, une voix due dans les 48 heures) sont préparées tout de suite, les
+autres la nuit ; un texte qu'il n'a pas pu dire est réessayé le lendemain, sans retenir les
+autres. Une voix préparée par le lapin qui ne sert plus est gardée 400 jours (150 Mo au plus) :
+les vœux de l'an prochain sont déjà prêts ; un changement de langue les retire. Voir [Les sons
+ajoutés](sons.md).
+
+**Écrire à son lapin sans serveur** : sans serveur de messages, écrivez à votre lapin dans la ligne
+Messages, rubrique « Écrire à mon lapin », puis **Envoyer au lapin** : il prépare lui-même la voix
+du message, puis le dit. La réponse annonce le délai (« Il le dira dans 10 minutes environ », en
+comptant les voix urgentes qui attendent avant ; « dans un instant » si la voix est déjà prête). De
+même quand le serveur ne répond plus depuis 6 heures. Le message attend dans la liste des messages
+programmés, « Dès que sa voix sera prête » ; pas prête au bout de 24 heures, la ligne dit « Pas dit
+: le lapin n'a pas pu préparer sa voix. » pendant un jour encore. Tant que la voix du lapin n'est
+pas là, toutes les lignes qui l'attendent (messages, anniversaires, accueil, pièce) disent pourquoi,
+avec les mêmes mots (en téléchargement, pas encore téléchargée, un élément qui manque encore), au
+lieu de « inscrivez le lapin sur un serveur ». Sans serveur, les anniversaires, l'accueil, la pièce
+et les messages programmés ne sont plus muets : le lapin prépare ces voix lui-même, la plupart la
+nuit. La page Système gagne la ligne « Voix du lapin ». Avec un serveur qui répond, rien ne change ;
+les messages vers d'autres lapins, par Telegram ou Nostr, et la réponse de la reconnaissance de
+morceaux restent au serveur. Voir [Les messages](messages.md).
+
 ## 1.22.0
 
 **Telegram : adresse internet et radio** : `/etat` donne aussi l'adresse du lapin sur Internet

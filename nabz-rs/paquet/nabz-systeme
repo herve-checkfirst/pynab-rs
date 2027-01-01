@@ -54,9 +54,23 @@
 # en-attente ou autre, date=), que la page dit en clair ; chaque lancement d'« installer » la
 # retire d'abord, une installation de nabz aussi (ses pilotes ont pu changer).
 #
+# ajouter (root ; unité passagère nabz-paquets, qui attend la fin de la mise à jour) : les
+# paquets de Debian dont nabz a besoin en plus depuis son installation (PAQUETS, que install.sh
+# installe aussi), pour les lapins déjà en service ; rien d'autre (aucun argument). L'unité est
+# lancée par installer-paquet.sh quand « manque » en trouve, puis, tant qu'il en manque (pas
+# d'Internet, apt occupé), par « noter » après chaque apt-get update (chaque jour, et au
+# démarrage) : le lapin réessaie seul. Seuls ceux qui manquent sont installés
+# (--no-install-recommends), après un dpkg --configure -a (une installation coupée par une
+# coupure de courant) ; si rien ne manque, ni apt ni réseau ne sont appelés. Un paquet
+# introuvable (listes d'apt vidées par l'image, ou trop vieilles) : apt-get update, puis un
+# second essai. Pas de journal à lui : sa sortie va à celui de l'unité (journalctl -u
+# nabz-paquets) ; pas le verrou des mises à jour (l'unité le tient). « manque » (sans root, rien
+# n'est changé) écrit ceux qui manquent, un par ligne. Les mêmes noms sous Raspbian 11 et
+# Debian 13. Un retour en arrière de nabz laisse les paquets installés.
+#
 # Essais à blanc (test-paquet.sh) : RACINE (préfixe des chemins, saute la garde « en root »),
-# APT_GET, APT_CACHE, APT_MARK, DPKG, DPKG_QUERY, PILOTES (les commandes), EN_SERVICE (au lieu
-# de uname -r), ATTENTE_APT (secondes d'attente du verrou d'apt).
+# APT_GET, APT_CACHE, APT_MARK, DPKG, DPKG_QUERY, PILOTES, SYSTEMD_RUN (les commandes),
+# EN_SERVICE (au lieu de uname -r), ATTENTE_APT (secondes d'attente du verrou d'apt).
 set -eu
 PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
 export PATH
@@ -66,6 +80,7 @@ APT_CACHE=${APT_CACHE:-apt-cache}
 APT_MARK=${APT_MARK:-apt-mark}
 DPKG=${DPKG:-dpkg}
 DPKG_QUERY=${DPKG_QUERY:-dpkg-query}
+SYSTEMD_RUN=${SYSTEMD_RUN:-systemd-run}
 PILOTES=${PILOTES:-$RACINE/opt/nabz/share/nabz-pilotes/nabz-pilotes}
 ATTENTE_APT=${ATTENTE_APT:-300}
 NOYAUX=$RACINE/opt/nabz/share/nabz-pilotes/noyaux.txt
@@ -77,6 +92,9 @@ TEMOIN_AVANT=$ETAT/systeme-en-cours-avant
 ECHEC=$ETAT/nabz-systeme-echec
 VERROU=$RACINE/run/nabz-upgrade.lock
 ETAPES=6
+# Les paquets de Debian qu'« ajouter » installe (voir l'en-tête) : espeak-ng (1.23.0), qui donne
+# à nabz-piper les phonèmes des voix que le lapin calcule lui-même.
+PAQUETS="espeak-ng"
 ETAPE=0
 ETAPE_TEXTE="Début"
 # Le noyau demandé (pour noter un échec), et ce qui a fait échouer, s'il faut le dire.
@@ -88,12 +106,15 @@ umask 022
 
 usage() {
   cat >&2 <<'FIN'
-usage : nabz-systeme verifier | noter | installer | reprendre | bloquer
+usage : nabz-systeme verifier | noter | installer | reprendre | bloquer | ajouter | manque
   verifier   état de la mise à jour du système (sans root, rien n'est changé)
-  noter      note la version candidate d'apt (root ; crochet d'apt après chaque apt-get update)
+  noter      note la version candidate d'apt, et lance « ajouter » s'il manque un paquet (root ;
+             crochet d'apt après chaque apt-get update)
   installer  installe le correctif disponible (root ; nabweb-systeme.service)
   reprendre  reprend une mise à jour interrompue, s'il y en a une (root ; au démarrage)
   bloquer    bloque les métapaquets du noyau installés (root ; installer-paquet.sh)
+  ajouter    installe ceux des paquets de nabz qui manquent (root ; unité nabz-paquets)
+  manque     les paquets de nabz qui manquent, un par ligne (sans root, rien n'est changé)
 FIN
 }
 
@@ -456,6 +477,43 @@ installer() {
   etape 6 fini "Noyau $NOYAU installé : il servira au prochain démarrage du lapin"
 }
 
+# Ceux des paquets de PAQUETS qui manquent, un par ligne.
+manque() {
+  for paquet in $PAQUETS; do
+    installe "$paquet" || echo "$paquet"
+  done
+}
+
+# Ceux qui manquent, installés (voir l'en-tête).
+ajouter() {
+  en_root
+  # Un par ligne : séparés comme des mots plus bas.
+  manquants=$(manque)
+  if [ -z "$manquants" ]; then
+    echo "paquets du système déjà installés : $PAQUETS"
+    return 0
+  fi
+  # shellcheck disable=SC2086 # une liste de noms de paquets
+  echo "Ajout des paquets du système :" $manquants
+  $DPKG --configure -a || true
+  # shellcheck disable=SC2086 # une liste de noms de paquets
+  apt_get install --no-install-recommends $manquants || {
+    [ "$OCCUPE" -eq 0 ] || return 1
+    # shellcheck disable=SC2086
+    apt_get update && apt_get install --no-install-recommends $manquants
+  }
+}
+
+# S'il manque encore un paquet (voir « ajouter » dans l'en-tête) : l'unité passagère
+# nabz-paquets lancée, sans l'attendre ; comme celle d'installer-paquet.sh, au plus bas pour le
+# processeur et la carte, après la mise à jour qui tient le verrou. Elle attend aussi le verrou
+# d'apt (ATTENTE_APT) : ce crochet tourne pendant apt-get update. Déjà lancée : rien.
+ajouter_plus_tard() {
+  [ -n "$(manque)" ] || return 0
+  $SYSTEMD_RUN --unit=nabz-paquets --collect --description="Nabaztag: install the packages nabz needs" \
+    flock "$VERROU" nice -n 19 ionice -c 3 /opt/nabz/bin/nabz-systeme ajouter >/dev/null 2>&1 || true
+}
+
 # Au démarrage du lapin (nabz-upgrade-reprise.service) : une mise à jour coupée est défaite ou
 # finie, et notée.
 reprendre_au_demarrage() {
@@ -479,9 +537,11 @@ reprendre_au_demarrage() {
 
 case ${1:-} in
   verifier) verifier ;;
-  noter) en_root && noter ;;
+  noter) en_root && noter && ajouter_plus_tard ;;
   installer) installer ;;
   reprendre) reprendre_au_demarrage ;;
   bloquer) en_root && bloquer ;;
+  ajouter) ajouter ;;
+  manque) manque ;;
   *) usage; exit 2 ;;
 esac

@@ -136,6 +136,12 @@ impl App {
         self.settings.data_dir.join(nabvoices::VOICES_DIR)
     }
 
+    /// The folder of the voices of Piper, with which the rabbit makes its
+    /// voices itself without a message server (`nabvoices::PIPER_DIR`).
+    pub fn piper_dir(&self) -> std::path::PathBuf {
+        self.settings.data_dir.join(nabvoices::PIPER_DIR)
+    }
+
     /// Locale of the rabbit, which chooses the language of the pages.
     pub async fn locale(&self) -> Result<String, AppError> {
         Ok(db::locale(&*self.db.client().await?).await?)

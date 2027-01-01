@@ -1,0 +1,29 @@
+[package]
+name = "nabz-piper"
+version = "1.23.0"
+edition.workspace = true
+# rten 0.28 wants 1.94 (the rest of the workspace: 1.88).
+rust-version = "1.94"
+description = "La voix locale du lapin : un texte dit par une voix Piper (rten), phonèmes d'espeak-ng, en WAV"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The longest text (MAX_TEXT) and the name of espeak-ng, shared with nabz and nabweb-rs.
+nabvoices = { path = "../nabvoices" }
+# The model of Piper (.onnx) run in pure Rust, pinned exactly (a young crate, read before each
+# update). "random": RandomNormalLike, in every model of Piper.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format", "random"] }
+rten-tensor = "=0.28.0"
+# The WAV written (16 bits, mono).
+hound = "=3.5.1"
+# The phonemes decomposed (NFD), as Piper.
+unicode-normalization = "=0.1.26"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

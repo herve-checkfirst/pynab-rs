@@ -330,8 +330,8 @@ Dans le dossier déballé :
 Le script :
 
 1. vérifie la signature et les sommes des archives et de leur contenu ;
-2. installe les paquets du système : PostgreSQL, nginx, NetworkManager, outils du son, de quoi
-   compiler les pilotes ;
+2. installe les paquets du système : PostgreSQL, nginx, NetworkManager, outils du son, espeak-ng
+   (pour les voix que le lapin calcule lui-même), de quoi compiler les pilotes ;
 3. compile et installe les pilotes du noyau (son, oreilles, lecteur NFC ou RFID) ;
 4. crée les utilisateurs du système et la clé secrète de l'interface ;
 5. crée la base PostgreSQL, accessible seulement aux programmes de nabz, et règle PostgreSQL

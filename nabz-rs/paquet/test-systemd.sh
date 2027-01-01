@@ -51,7 +51,7 @@ if [ "${1:-}" = --dedans ]; then
     preparer)
       # Faux binaires : ils tournent (ou finissent) comme les vrais, sans matériel.
       mkdir -p /root/binaires /opt/nabz/bin
-      for b in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabz-sudoku nabzctl nabz-bt; do
+      for b in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabz-sudoku nabzctl nabz-bt nabz-piper; do
         printf '#!/bin/sh\ncase $1 in run | serve) exec sleep infinity ;; esac\nexit 0\n' > /root/binaires/$b
       done
       chmod 755 /root/binaires/*
@@ -175,8 +175,10 @@ docker run --name "$CONTENEUR-image" "$IMAGE_DEBIAN_SYSTEMD" sh -euc '
   printf "deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n" \
     > /etc/apt/sources.list
   apt-get update -q
+  # espeak-ng : déjà là, comme sur un lapin installé par install.sh ; installer-paquet.sh ne
+  # lance donc pas nabz-systeme ajouter (pas de vrai apt pendant l essai).
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-    systemd systemd-sysv dbus sudo procps netcat-openbsd > /dev/null
+    systemd systemd-sysv dbus sudo procps netcat-openbsd espeak-ng > /dev/null
   rm -rf /var/lib/apt/lists/*
   useradd --uid 1000 --create-home dietpi
   useradd --system nabz
@@ -579,7 +581,7 @@ docker rm -fv "$CONTENEUR" > /dev/null
 docker run --name "$CONTENEUR-image" "$IMAGE_DOCKER" sh -euc '
   apt-get update -q
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-    systemd systemd-sysv dbus sudo procps postgresql > /dev/null
+    systemd systemd-sysv dbus sudo procps postgresql espeak-ng > /dev/null
   rm -rf /var/lib/apt/lists/*
   useradd --system nabz
   useradd --system nabweb
@@ -609,7 +611,7 @@ dans sh -euc '
   P=/depot/nabz-rs/paquet
   x86=/depot/nabz-rs/target/x86_64-unknown-linux-gnu/debug
   mkdir -p /root/binaires
-  for b in nabz-kws nabz-wifi nabz-bt nabz-sudoku; do
+  for b in nabz-kws nabz-wifi nabz-bt nabz-sudoku nabz-piper; do
     printf "#!/bin/sh\ncase \$1 in run | serve) exec sleep infinity ;; esac\nexit 0\n" > /root/binaires/$b
   done
   cp $x86/nabz $x86/nabd-rs $x86/nabweb-rs $x86/nabzctl /root/binaires/

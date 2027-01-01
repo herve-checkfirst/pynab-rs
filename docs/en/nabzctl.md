@@ -222,8 +222,11 @@ that is a link makes the backup fail.
 (an application apart, with its own data), the program itself (the upgrade puts it back), the
 voices prepared in advance (`nabbirthdayd/sounds/nabbirthdayd/voices`: wishes, scheduled
 messages, phrases of the welcome), which nabz makes again from their texts, kept in the
-database. Restoring a backup made by an older version, which has them, puts them back;
-otherwise the restoration leaves those of the rabbit.
+database (without a message server, the rabbit prepares them again itself, at night: a few
+minutes each). Restoring a backup made by an older version, which has them, puts them back;
+otherwise the restoration leaves those of the rabbit. Nor the Piper voice of the rabbit
+(`voix-piper`, 1.23.0): it is downloaded again, and the restoration leaves the rabbit's (an
+archive that holds one is refused).
 
 ### Restoring
 

@@ -81,7 +81,7 @@
     <div>
       <span class="label">{{ lang.t("Warn if the air is too dry or too humid") }}</span>
       <p class="note">{{ lang.t("The rabbit says it aloud, once a day at most, when it is awake.") }}</p>
-      {% if voices_missing %}<p class="note warn">{{ lang.t("The rabbit is preparing its sentence: it must be linked to the message server.") }} <a href="/services/#nabmessagesd">{{ lang.t("Set up") }}</a></p>{% endif %}
+      {% if let Some(maker) = sentence_maker %}<p class="note warn">{% if maker.by_rabbit() %}{{ lang.t("The rabbit prepares its sentence itself, at night.") }}{% else if maker.exists() %}{{ lang.t("The rabbit is preparing its sentence.") }}{% else %}{{ maker.waiting_note(lang) }}{% endif %}</p>{% endif %}
     </div>
     <div class="field stack">
       <label class="switch"><input type="checkbox" name="alerts" data-bool{% if alerts %} checked{% endif %}><span class="track"></span><span class="visually-hidden">{{ lang.t("Warn if the air is too dry or too humid") }}</span></label>

@@ -80,8 +80,9 @@ longtemps), la ligne du livre le dit ; la lecture suivante reprend là où il s'
   **Faire un tag** de la bibliothèque le choisit pour vous). Posé sur le nez, le tag fait
   reprendre le livre là où il a été laissé, cinq secondes avant pour réentendre les derniers mots.
   Le lapin l'annonce : « Le Comte de Monte-Cristo, chapitre 12, je reprends ». Cette phrase est
-  dite par sa voix, préparée par le [serveur de messages](messages.md) quand le lapin y est
-  inscrit ; sinon, le lapin joue le son des [livres interactifs](tags-nfc.md#les-livres-interactifs).
+  dite par sa voix, préparée à l'avance par le [serveur de messages](messages.md), ou sans lui par
+  le lapin lui-même, la nuit ; tant qu'elle n'est pas prête, le lapin joue le son des
+  [livres interactifs](tags-nfc.md#les-livres-interactifs).
   Un tel tag se partage aussi avec un lapin de la famille : l'autre lapin prend le livre dans son
   propre catalogue (1.16 : voir [Partager un tag](garenne.md#partager-un-tag-116)).
 - **Le bouton de la tête** : un appui referme le livre ; l'endroit est gardé. Un appui pendant

@@ -211,7 +211,7 @@ lignes choisies #45291f (terracotta assombri), terracotta #e08a5f.
 | Tags NFC | `/rfid/` | Lire et écrire les tags NFC, ou les faire retenir par le lapin (voir [Tags NFC](tags-nfc.md)). En bas, comment éteindre le lapin avec un tag. |
 | Chorégraphies | `/choreographies/` | Composer une danse des LED et des oreilles, la voir sur le dessin du lapin et la jouer sur le lapin. |
 | Connexions | `/connections/` | Les liens du lapin avec d'autres systèmes : **MQTT et Home Assistant**, **Automatisations**, **IFTTT**, **nabblockly**, les applications installées depuis une adresse, et **Installer depuis une adresse** (interdite par défaut). Le webhook se règle tag par tag, dans la page Tags NFC ; les radios ont leur ligne dans la page Services. |
-| Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), **Compter les lapins** (un interrupteur : le lapin envoie ou non son compte, une fois par jour ; « Pas encore répondu » tant que rien n'est choisi), l'**état** (nom, adresse sur le réseau de la maison, adresse internet, Wi-Fi, système, nabd ; l'adresse internet est celle de la box, demandée à un service STUN de Cloudflare à l'ouverture de la page et gardée 10 minutes (30 secondes si elle n'a pas été trouvée), affichée sans faire attendre la page, voir [Ce que le lapin envoie](envois.md)), le **matériel** (capteur de température : Oui ou Non ; la tension d'alimentation : OK, trop basse, ou le nombre de baisses de tension, en combien de temps, et depuis combien de temps date la dernière ; le compte repart à chaque redémarrage du lapin ou mise à jour ; tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation ; **Confier ce lapin…**, qui oublie les réseaux Wi-Fi puis l'éteint, voir [Confier le lapin à quelqu'un d'autre](wifi.md#confier-le-lapin-à-quelquun-dautre)). |
+| Système | `/system-info/` | La **mise à jour** (version installée, dernière publiée, **Mettre à jour**, journal de la dernière mise à jour), **Compter les lapins** (un interrupteur : le lapin envoie ou non son compte, une fois par jour ; « Pas encore répondu » tant que rien n'est choisi), l'**état** (nom, adresse sur le réseau de la maison, adresse internet, Wi-Fi, système, nabd, **Voix du lapin** : qui prépare ses voix, ou pourquoi pas encore, voir [Messages](messages.md#le-serveur-de-messages) ; l'adresse internet est celle de la box, demandée à un service STUN de Cloudflare à l'ouverture de la page et gardée 10 minutes (30 secondes si elle n'a pas été trouvée), affichée sans faire attendre la page, voir [Ce que le lapin envoie](envois.md)), le **matériel** (capteur de température : Oui ou Non ; la tension d'alimentation : OK, trop basse, ou le nombre de baisses de tension, en combien de temps, et depuis combien de temps date la dernière ; le compte repart à chaque redémarrage du lapin ou mise à jour ; tests des oreilles et des LED, lien vers la page Micro), l'**accès** (SSH, mot de passe de l'interface), la **sauvegarde** (la télécharger, la commande de restauration), l'**alimentation** (**Redémarrer**, **Éteindre**, chacun avec une confirmation ; **Confier ce lapin…**, qui oublie les réseaux Wi-Fi puis l'éteint, voir [Confier le lapin à quelqu'un d'autre](wifi.md#confier-le-lapin-à-quelquun-dautre)). |
 | Aide | `/help/` | Les animations de la météo et de la qualité de l'air, les commandes vocales, éteindre et redémarrer le lapin, la couleur de la LED du bas au repos (le battement de cœur, violet ou la couleur choisie page Lapin ; orange ou rouge : un problème de connexion), celle du nez pendant le réglage du Wi-Fi (rouge, orange, vert, voir [Wi-Fi](wifi.md)), et les liens vers la documentation et le dépôt. |
 | L'histoire du Nabaztag | `/history/` | Le Nabaztag de 2003 à aujourd'hui, avec ses sources (en bas du menu). |
 
@@ -269,16 +269,21 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
 - **Mise à jour** : voir [Mises à jour](mise-a-jour.md). Une pastille dans le menu signale une
   nouvelle version.
 - **Telegram** : voir [Telegram](telegram.md).
-- **Messages** : voir [Messages](messages.md). Une fois le lapin inscrit, la ligne a les
+- **Messages** : voir [Messages](messages.md). Sans serveur de messages, la ligne commence par
+  la rubrique « Écrire à mon lapin » : un message pour ce lapin seulement, dit quand il a préparé
+  sa voix lui-même, quelques minutes plus tard (voir
+  [Sans serveur : écrire à mon lapin](messages.md#sans-serveur--écrire-à-mon-lapin)) ; le serveur,
+  facultatif, vient en dernier. Une fois le lapin inscrit, la ligne a les
   rubriques « Écrire à un lapin » et « Derniers messages » : des dix derniers messages reçus, elle
   montre les trois plus récents ; les autres sont repliés sous « Messages plus anciens », qui
   s'ouvre d'un clic. Chacun se retire de la liste par son bouton **Retirer**, ou tous par **Tout
   retirer**, après confirmation ; leur son reste dans le lapin jusqu'à deux jours. Dessous, inscrit ou non, la rubrique « Faire dire par ce lapin, plus tard » :
   la liste des messages programmés, avec leur origine et l'état de leur voix, puis le formulaire,
-  grisé sans serveur de messages (voir
+  grisé tant que personne ne peut préparer la voix (voir
   [Faire dire un message plus tard](messages.md#faire-dire-un-message-plus-tard)).
 - **Anniversaires** : voir [Anniversaires](anniversaires.md). Chaque anniversaire indique l'état
-  de son vœu : « Vœu prêt », « voix en préparation… » ou « sans serveur de messages ». Depuis la
+  de son vœu : « Vœu prêt », « voix en préparation… », « le lapin prépare la voix lui-même… » ou
+  « voix pas encore prête ». Depuis la
   1.20, la ligne montre aussi la Journée internationale du lapin (« Phrase prête »…), et la
   partie **Journée internationale du lapin** l'éteint ou change sa phrase (voir [La Journée
   internationale du lapin](anniversaires.md#la-journée-internationale-du-lapin-120)).
@@ -291,7 +296,8 @@ Pages et réglages nouveaux ou refaits, chacun décrit à part :
   en surbrillance.
 - **Accueil au retour à la maison** : voir [Accueil au retour à la maison](accueil.md). La rubrique
   « Phrases de l'accueil » donne, par personne, la case « Dire une phrase en l'accueillant » et
-  ses phrases, puis les « Phrases pour tout le monde » ; grisée sans serveur de messages (voir
+  ses phrases, puis les « Phrases pour tout le monde » ; grisée tant que personne ne peut préparer
+  leurs voix (voir
   [Dire une phrase](accueil.md#dire-une-phrase)).
 - **Enceinte Bluetooth** : voir [Enceinte Bluetooth](enceinte-bluetooth.md). La ligne, sous
   l'accueil, allume et éteint l'enceinte, ouvre la fenêtre d'appairage (2 minutes) et liste les
@@ -360,8 +366,9 @@ la mesure ni le bouton **Dire la température**.
   calendrier : une alerte le soir et une autre juste après minuit restent possibles. Rien tant que
   l'horloge du lapin n'a pas été réglée par le réseau. Seuils : **Trop sec en dessous
   de** 30 % et **Trop humide au-dessus de** 70 % au départ, à 10 points d'écart au moins. La phrase
-  est une voix préparée par le serveur de messages : sans lui, la page dit que le lapin la
-  prépare, avec un lien **Régler** vers le serveur de messages, et il ne dit rien.
+  est une voix préparée à l'avance par le serveur de messages, ou sans lui par le lapin lui-même,
+  la nuit : tant qu'elle n'est pas prête, la page dit que le lapin la prépare (ou pourquoi
+  personne ne le peut encore), et il ne dit rien.
 
 **Dire la température** (en haut de la page, ou un geste) : le lapin dit la température au degré,
 avec les sons de la météo, puis le mot de l'air (« L'air est agréable. ») si sa voix est prête.

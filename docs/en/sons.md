@@ -38,6 +38,33 @@ in the repository): the rabbit
 looks there for a sound missing from its language. Rabbits set to American or British English
 therefore hear them, and so do those set to Japanese, for lack of a Japanese voice in Piper.
 
+## The rabbit's own voice, without a server
+
+Since 1.23, a rabbit without a [message server](messages.md) (or whose server has not answered
+for 6 hours) says the voices prepared in advance itself: birthday wishes, scheduled messages,
+resumptions of audio books, phrases of the welcome and of the room. It computes them with Piper
+and the voice of its language (the table above), downloaded only once from Hugging Face and
+checked at each start of nabz (the French voice is already in the image). It is slow: a few
+minutes a sentence on a Pi Zero W, one sentence at a time, without disturbing the radio (a
+sentence longer than about 130 characters is cut in two, at a comma if it can: it would hardly
+fit in memory). Urgent voices (a message written to be said as soon as ready, a voice due
+within 48 hours) are computed at once; the others at night, while the rabbit sleeps (or from
+1 am to 6 am if it never sleeps). Texts said at once (Telegram, Nostr, MQTT) stay with the
+server. A text the rabbit could not say is tried again the next day, without holding up the
+others.
+
+A computed voice costs minutes: the rabbit keeps it. A voice no longer used stays 400 days after
+it was last used (wishes come back every year), within 150 MB, the oldest removed first. If the
+rabbit changes language, the voices computed in the old one are removed.
+
+The espeak-ng program is installed with nabz; on an upgraded rabbit, it is added after the
+upgrade, and, without Internet at that moment, the rabbit tries again on its own every day.
+
+Credits: the siwis voice is under the CC BY 4.0 licence (SIWIS corpus, University of
+Edinburgh); the computation is done by [rten](https://github.com/robertknight/rten) (MIT or
+Apache 2.0); the [espeak-ng](https://github.com/espeak-ng/espeak-ng) program (GPLv3), run
+apart, only gives how words are pronounced.
+
 ## Installing them
 
 A new rabbit receives them with the other sounds (`nabz-donnees` archive). An already installed

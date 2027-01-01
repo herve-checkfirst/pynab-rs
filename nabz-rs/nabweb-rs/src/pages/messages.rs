@@ -11,7 +11,7 @@ use axum::Extension;
 use axum::extract::{Form, State};
 use axum::response::Response;
 use jiff::Timestamp;
-use nabvoices::{DOORBELL_POLL_MINUTES, MAX_TEXT, Tone};
+use nabvoices::{DOORBELL_POLL_MINUTES, LocalState, MAX_TEXT, Tone};
 use nabweb_settings::address::is_house_host;
 use serde_json::{Value, json};
 use tokio_postgres::Client;
@@ -276,21 +276,126 @@ pub async fn ensure(db: &Client) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Where the voice of a text said by the rabbit is (a birthday wish, a
-/// scheduled message): ready (its file is there), preparing (nabz asks the
-/// message server for it), or off (the rabbit is not enrolled on one). The
-/// failures are kept by nabz, in memory: a voice the server could not say
-/// is "preparing" until it says it.
-pub fn voice_status(ready: bool, enrolled: bool) -> &'static str {
-    match (ready, enrolled) {
-        (true, _) => "ready",
-        (false, true) => "preparing",
-        (false, false) => "off",
+/// Who prepares the voices of the texts the rabbit says later, in advance
+/// (the wishes, the welcome, the room, the scheduled messages).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceMaker {
+    /// Its message server (this card).
+    Server,
+    /// The rabbit itself (1.23), without a message server or while its
+    /// server does not answer ([`nabvoices::server_quiet`]): slowly, a few
+    /// minutes a text, most of them at night.
+    Rabbit,
+    /// Nobody for now: the rabbit's own voice is not ready yet.
+    Nobody(Waiting),
+}
+
+/// Why the rabbit's own voice is not ready yet ([`LocalState`], but ready).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    /// The Piper model is being downloaded (percent).
+    Downloading(u8),
+    /// The Piper model is not there, nor being downloaded.
+    Missing,
+    /// espeak-ng is not installed.
+    NoEspeak,
+}
+
+impl VoiceMaker {
+    /// The maker when the server does not prepare the voices: the rabbit if
+    /// its own voice is `local`ly ready, else nobody, and why.
+    fn of_rabbit(local: LocalState) -> VoiceMaker {
+        match local {
+            LocalState::Ready => VoiceMaker::Rabbit,
+            LocalState::Downloading(percent) => VoiceMaker::Nobody(Waiting::Downloading(percent)),
+            LocalState::Missing => VoiceMaker::Nobody(Waiting::Missing),
+            LocalState::NoEspeak => VoiceMaker::Nobody(Waiting::NoEspeak),
+        }
+    }
+
+    /// The voices are prepared (by the server or by the rabbit).
+    pub fn exists(self) -> bool {
+        !matches!(self, VoiceMaker::Nobody(_))
+    }
+
+    /// The rabbit prepares them itself.
+    pub fn by_rabbit(self) -> bool {
+        self == VoiceMaker::Rabbit
+    }
+
+    /// What the pages say of it (the System page, this card): the style of
+    /// the line (`ok`, `warn`) and its words, after « Rabbit's voice: ».
+    /// The words of docs/messages.md, the same everywhere.
+    pub fn state(self, lang: Lang) -> (&'static str, String) {
+        let said = |msgid: &str| lang.t(msgid).to_owned();
+        match self {
+            VoiceMaker::Server => ("ok", said("prepared by the message server")),
+            VoiceMaker::Rabbit => ("ok", said("prepared by the rabbit")),
+            VoiceMaker::Nobody(Waiting::Downloading(percent)) => (
+                "warn",
+                interpolate(
+                    lang.t("downloading (%(percent)s%%)"),
+                    &[("percent", &percent.to_string())],
+                ),
+            ),
+            VoiceMaker::Nobody(Waiting::NoEspeak) => (
+                "warn",
+                said(
+                    "one part is still missing: the rabbit will install it by itself as soon as it is online",
+                ),
+            ),
+            VoiceMaker::Nobody(Waiting::Missing) => (
+                "warn",
+                said("not downloaded yet: the rabbit will download it as soon as it is online"),
+            ),
+        }
+    }
+
+    /// The note of the cards while nobody prepares the voices (the
+    /// birthdays, the welcome, the room, the scheduled messages): the
+    /// [`state`](Self::state) of the rabbit's voice, and that it will speak.
+    /// `lang` by reference, as the templates pass it.
+    pub fn waiting_note(self, lang: &Lang) -> String {
+        interpolate(
+            lang.t("Rabbit's voice: %(state)s. The rabbit will speak once it is ready."),
+            &[("state", &self.state(*lang).1)],
+        )
     }
 }
 
-/// Is the rabbit enrolled on a message server (this card), which makes
-/// the voices?
+/// Who prepares the voices of this rabbit ([`VoiceMaker`]): its server,
+/// unless nabz marked it as not answering ([`nabvoices::server_quiet`]);
+/// else the rabbit, once its own voice is ready.
+pub async fn voice_maker(app: &App, db: &Client) -> Result<VoiceMaker, AppError> {
+    let piper = app.piper_dir();
+    if voice_enrolled(db).await? && !nabvoices::server_quiet(&piper) {
+        return Ok(VoiceMaker::Server);
+    }
+    let locale = db::locale(db).await?;
+    Ok(VoiceMaker::of_rabbit(nabvoices::local_ready(
+        &piper, &locale,
+    )))
+}
+
+/// Where the voice of a text said by the rabbit is (a birthday wish, a
+/// scheduled message): `ready` (its file is there), `server_preparing`
+/// (nabz asks the message server for it), `rabbit_preparing` (the rabbit
+/// prepares it itself) or `not_yet` (nobody can yet: [`VoiceMaker::Nobody`]).
+/// The failures are kept by nabz, in memory: a voice the server could not
+/// say is « preparing » until it says it.
+pub fn voice_status(ready: bool, maker: VoiceMaker) -> &'static str {
+    match (ready, maker) {
+        (true, _) => "ready",
+        (false, VoiceMaker::Server) => "server_preparing",
+        (false, VoiceMaker::Rabbit) => "rabbit_preparing",
+        (false, VoiceMaker::Nobody(_)) => "not_yet",
+    }
+}
+
+/// Is the rabbit enrolled on a message server (this card)? What says a
+/// text at once (the answer of the recognition of songs, a message to
+/// another rabbit) needs one: the rabbit's own voice takes minutes
+/// ([`voice_maker`] for the voices prepared in advance).
 pub async fn voice_enrolled(db: &Client) -> Result<bool, AppError> {
     ensure(db).await?;
     let row = db
@@ -437,6 +542,11 @@ struct Settings {
     code_min_length: usize,
     /// The messages this rabbit says later (nabmessagesd/scheduled.html).
     scheduled: scheduled::Section,
+    /// Who makes the voices: without a server, the rabbit itself may, and
+    /// the card writes to this rabbit only (`send`).
+    voice_maker: VoiceMaker,
+    /// Its state, as the System page says it ([`VoiceMaker::state`]).
+    voice_state: String,
     /// The fields of the two forms (kept after a refusal).
     send_draft: Draft,
     schedule_draft: Draft,
@@ -533,7 +643,8 @@ async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response
         let when = dates::format_utc(lang, when, "j F, H:i");
         lang.blocktrans("Last check: %(when)s.", [("when", when.as_str())])
     });
-    let scheduled = scheduled::section(app, &db, lang, config.enrolled).await?;
+    let voice_maker = voice_maker(app, &db).await?;
+    let scheduled = scheduled::section(app, &db, lang, voice_maker).await?;
     // Without the list, the form of the message is not shown: the question
     // before every rabbit has no button to confirm it (that of the form),
     // and the error of the list says what happened.
@@ -561,6 +672,8 @@ async fn render(app: &App, session: &Session, answer: Answer) -> Result<Response
         tones: Tone::ALL,
         code_min_length: CODE_MIN_LENGTH,
         scheduled,
+        voice_maker,
+        voice_state: voice_maker.state(lang).1,
         send_draft: answer.send,
         schedule_draft: answer.schedule,
         lang,
@@ -600,7 +713,9 @@ pub const WRITE_THE_MESSAGE: &str = "Write the message the rabbit must say.";
 /// trimmed, its line breaks counted as the page counts them: one character
 /// each, though the browser sends two (CR LF). Refused when empty, or
 /// longer than [`MAX_TEXT`] (the `maxlength` of the field: a page from
-/// another version, a text pasted by a script).
+/// another version, a text pasted by a script), or without a letter nor a
+/// digit (« ... », an emoji: nothing the voice can say, the message would
+/// be lost).
 pub fn typed_text(lang: Lang, typed: &str) -> Result<String, Outcome> {
     let text = typed.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim();
@@ -611,9 +726,13 @@ pub fn typed_text(lang: Lang, typed: &str) -> Result<String, Outcome> {
             "The message is too long: %(max)s characters at most.",
             &[("max", &MAX_TEXT.to_string())],
         )),
+        _ if !text.chars().any(char::is_alphanumeric) => Err(refusal(lang, SIGNS_ONLY, &[])),
         _ => Ok(text.to_owned()),
     }
 }
+
+/// The refusal of a text without a letter nor a digit ([`typed_text`]).
+const SIGNS_ONLY: &str = "Write words or numbers: the rabbit cannot say signs alone.";
 
 /// The actions of the card (field `action`), read once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -834,6 +953,8 @@ pub async fn one_row(
 
 /// Action `send`: the message of the form (recipient, tone, text), written
 /// at once; to every rabbit only once confirmed (`all_rabbits_confirmed`).
+/// When the rabbit prepares the voices itself (no server, or a server that
+/// does not answer), to this rabbit only ([`scheduled::as_ready`]).
 async fn send(
     app: &App,
     db: &Client,
@@ -845,18 +966,23 @@ async fn send(
         Ok(text) => text,
         Err(refused) => return Ok(refused),
     };
+    let Some(tone) = tone_of_field(field("tone").trim()) else {
+        return Ok(refusal(lang, "Unknown tone.", &[]));
+    };
+    let (config, _) = load(db).await?;
+    let maker = voice_maker(app, db).await?;
+    if !config.enrolled || maker.by_rabbit() {
+        // To this rabbit only, with its own voice (no recipient to choose).
+        return scheduled::as_ready(app, db, lang, maker, &text, tone).await;
+    }
     const CHOOSE: &str = "Choose a rabbit in the “To” list.";
     let Some(recipient) = recipient_of_field(field("recipient")) else {
         return Ok(refusal(lang, CHOOSE, &[]));
-    };
-    let Some(tone) = tone_of_field(field("tone").trim()) else {
-        return Ok(refusal(lang, "Unknown tone.", &[]));
     };
     if recipient == Recipient::All && field("all_rabbits_confirmed") != "yes" {
         return Ok(Outcome::ConfirmAll);
     }
     const REFUSED: &str = "The message server refused the message. Try again later.";
-    let (config, _) = load(db).await?;
     // The name of the rabbit, for the notice; a rabbit no longer on the
     // server is refused before anything is sent.
     let (rabbits, name) = match recipient {
@@ -971,12 +1097,55 @@ mod tests {
     }
 
     #[test]
-    fn three_states_of_a_voice() {
-        assert_eq!(voice_status(true, true), "ready");
-        // Made before the rabbit left its server: still said.
-        assert_eq!(voice_status(true, false), "ready");
-        assert_eq!(voice_status(false, true), "preparing");
-        assert_eq!(voice_status(false, false), "off");
+    fn four_states_of_a_voice() {
+        let nobody = VoiceMaker::Nobody(Waiting::Missing);
+        assert_eq!(voice_status(true, VoiceMaker::Server), "ready");
+        // Prepared before the rabbit left its server: still said.
+        assert_eq!(voice_status(true, nobody), "ready");
+        assert_eq!(voice_status(false, VoiceMaker::Server), "server_preparing");
+        assert_eq!(voice_status(false, VoiceMaker::Rabbit), "rabbit_preparing");
+        assert_eq!(voice_status(false, nobody), "not_yet");
+    }
+
+    /// Without the server, the rabbit once its voice is ready; else the
+    /// reason, in plain words (the vocabulary of docs/messages.md).
+    #[test]
+    fn who_prepares_the_voices() {
+        let nobody = VoiceMaker::of_rabbit(LocalState::Downloading(40));
+        assert_eq!(nobody, VoiceMaker::Nobody(Waiting::Downloading(40)));
+        assert_eq!(VoiceMaker::of_rabbit(LocalState::Ready), VoiceMaker::Rabbit);
+        assert!(!nobody.exists());
+        assert!(VoiceMaker::Rabbit.exists() && VoiceMaker::Rabbit.by_rabbit());
+        assert!(!VoiceMaker::Server.by_rabbit());
+        let french = |maker: VoiceMaker| maker.state(Lang::French);
+        assert_eq!(french(nobody), ("warn", "en téléchargement (40 %)".into()));
+        assert_eq!(
+            nobody.state(Lang::English),
+            ("warn", "downloading (40%)".into())
+        );
+        assert_eq!(
+            french(VoiceMaker::Rabbit),
+            ("ok", "préparée par le lapin".into())
+        );
+        assert_eq!(
+            french(VoiceMaker::Server),
+            ("ok", "préparée par le serveur de messages".into())
+        );
+        assert_eq!(
+            french(VoiceMaker::of_rabbit(LocalState::NoEspeak)).1,
+            "un élément manque encore : le lapin l'installera tout seul dès qu'il aura Internet"
+        );
+        assert_eq!(
+            VoiceMaker::of_rabbit(LocalState::Missing).state(Lang::French),
+            (
+                "warn",
+                "pas encore téléchargée : le lapin la téléchargera dès qu'il aura Internet".into()
+            )
+        );
+        assert_eq!(
+            nobody.waiting_note(&Lang::French),
+            "Voix du lapin : en téléchargement (40 %). Le lapin parlera dès qu'elle sera prête."
+        );
     }
 
     #[test]
@@ -1067,6 +1236,15 @@ mod tests {
             typed_text(lang, " \r\n "),
             Err(Outcome::Refused(WRITE_THE_MESSAGE.into()))
         );
+        for signs in ["...", "😀", "[[ ]] !?"] {
+            assert_eq!(
+                typed_text(lang, signs),
+                Err(Outcome::Refused(SIGNS_ONLY.into())),
+                "{signs}"
+            );
+        }
+        assert_eq!(typed_text(lang, "42 !"), Ok("42 !".to_owned()));
+        assert_eq!(typed_text(lang, "Ça va ?"), Ok("Ça va ?".to_owned()));
         assert_eq!(
             Lang::French.t("The message is too long: %(max)s characters at most."),
             "Le message est trop long : %(max)s caractères au plus."
@@ -1209,13 +1387,15 @@ mod tests {
                 code_min_length: CODE_MIN_LENGTH,
                 scheduled: scheduled::Section {
                     items: Vec::new(),
-                    enrolled: true,
+                    voice_maker: VoiceMaker::Server,
                     full: false,
                     today: "2026-12-15".into(),
                     full_note: String::new(),
                     text_max: MAX_TEXT,
                     tones: Tone::ALL,
                 },
+                voice_maker: VoiceMaker::Server,
+                voice_state: String::new(),
                 send_draft,
                 schedule_draft: Draft::default(),
             }

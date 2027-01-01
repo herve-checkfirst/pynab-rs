@@ -47,6 +47,11 @@ the rabbit has finished its installation."
       Debian 13 (the image), if the board's drivers change, the rabbit rebuilds them for the
       next start; otherwise, the step is over in an instant.
 
+   If the new version needs one more system package (espeak-ng for 1.23.0, from the upgrade
+   from 1.22 on), the rabbit installs it right after the end of the upgrade, without making it
+   wait: a few minutes, only once. If it cannot (no Internet), the upgrade stays done, and it
+   tries again by itself later, with the Internet.
+
    If the installation fails, the window says "Going back to the previous version" while it
    puts the old one back (see [Automatic rollback](#automatic-rollback)).
 3. During the restart, the page shows "Web server is restarting", then reloads by itself:
@@ -157,7 +162,7 @@ must answer (its login page, open even when a password protects the interface).
 If something goes wrong, the rabbit **goes back by itself** to the previous version. The page
 says so plainly (the details stay in the log, "Échec à l'étape n : …", failed at step n):
 
-- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.22.0 could not be
+- after a refusal at the checks (steps 3 and 4): "The upgrade to version 1.23.0 could not be
   done: the rabbit stayed at version 1.4.0, nothing is lost.";
 - after the installation was undone: "… the rabbit went back to version 1.4.0, nothing is
   lost.";
@@ -180,7 +185,7 @@ upgrade, on this page, tells why."
 
 ### Database refused
 
-"Version 1.22.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
+"Version 1.23.0 does not recognise the database of this rabbit: nothing was installed, the rabbit
 stayed at version 1.4.0." This rabbit's database has migrations the new version does not know
 (the same number for another one): the case of a rabbit that went through a trial version.
 Nothing is lost, the rabbit goes on with its version. Trying again will change nothing: report

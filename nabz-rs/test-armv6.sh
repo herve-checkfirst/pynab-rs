@@ -6,10 +6,11 @@
 #
 #   nabz-rs/test-armv6.sh [dossier des binaires]   (défaut : target/arm-unknown-linux-musleabihf/release)
 #
-# Ce qui est exercé : le démarrage de nabd-rs, nabz, nabweb-rs, nabzctl et nabz-bt ; dans nabweb-rs,
-# l'empreinte Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256), et une poignée
-# de main TLS (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un serveur openssl
-# local au certificat auto-signé : refusé, mais après le chiffrement. Aucun accès à Internet.
+# Ce qui est exercé : le démarrage de nabd-rs, nabz, nabweb-rs, nabzctl, nabz-bt et nabz-piper ;
+# dans nabweb-rs, l'empreinte Argon2 d'un mot de passe, le serveur, la connexion (HMAC-SHA256),
+# et une poignée de main TLS (ring : X25519 ou P-256, SHA-2, AES-GCM ou ChaCha20) contre un
+# serveur openssl local au certificat auto-signé : refusé, mais après le chiffrement. Aucun
+# accès à Internet.
 # Et nabz-sudoku : le tirage de grilles difficiles (solveur), dont il affiche le temps moyen. Et
 # le service d'exemple nabz-clignote, publié par exemples/publier-appli.sh et vérifié par
 # « nabweb-rs verify-appli » (ARMv6 accepté, un programme x86 refusé).
@@ -45,6 +46,10 @@ for binaire in nabd-rs nabz nabweb-rs nabzctl; do
   $Q "$DIR/$binaire" --help >/dev/null || echec "$binaire --help (code $?)"
   echo "ok   $binaire démarre"
 done
+
+# nabz-piper : démarre (dire un texte demande une voix, 60 Mo, absente de ce test).
+$Q "$DIR/nabz-piper" --version | grep -q '^nabz-piper ' || echec "nabz-piper --version"
+echo "ok   nabz-piper démarre"
 
 # nabz-bt : démarre ; sans la socket de systemd, il refuse proprement (pas de panique ni de
 # SIGILL), sans toucher au Bluetooth.

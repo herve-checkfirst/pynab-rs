@@ -9,6 +9,7 @@
 # Étapes :
 #  1. outils du conteneur ; image de DietPi téléchargée (ou reprise du cache), somme et
 #     signature GPG vérifiées ; paquet de nabz téléchargé et vérifié (signature, sommes) ;
+#     voix Piper du français téléchargée (ou reprise du cache), taille et somme vérifiées ;
 #  2. image décompressée dans un fichier de travail (IMG), agrandie
 #     de AGRANDIR_MIO, partitions montées par deux périphériques loop (décalage et taille de
 #     chaque partition dans le fichier : aucun autre périphérique n'est touché) : / sur RACINE,
@@ -45,6 +46,12 @@ DIETPI_CLE_EMPREINTE=974105F494304547F1A9E5E00442B9ADE65643FE
 # Les versions publiées de nabz (assets de la page Releases) : le même dépôt que
 # NABZ_DEPOT_GITHUB de paquet/signer-version.sh et RELEASES_URL de paquet/nabz-upgrade.
 DEPOT_PUBLIC=https://github.com/herve-checkfirst/pynab-rs
+# La voix Piper de l'image, celle du français : sa ligne de la table des voix (une ligne
+# d'en-tête, puis « langue nom url_onnx sha256_onnx taille_onnx url_json sha256_json
+# taille_json », séparés par des tabulations), la même que lit nabz. Les adresses sont celles
+# d'un commit de rhasspy/piper-voices sur Hugging Face.
+VOIX_TABLE=/depot/nabz-rs/nabvoices/voix-piper.tsv
+VOIX_LANGUE=fr_FR
 # Place ajoutée à la partition racine le temps de l'installation (en-têtes du noyau,
 # compilateur, PostgreSQL, sons…), puis rendue.
 AGRANDIR_MIO=2560
@@ -305,6 +312,46 @@ fi
 cmp -s <(tar -xzOf "$paquet/nabz-$VERSION-armv6.tar.gz" "nabz-$VERSION/VERSION" | tr -d ' \r\n') \
   <(printf %s "$VERSION") || { echo "l'archive n'est pas la version $VERSION" >&2; exit 1; }
 
+etape "Voix Piper ($VOIX_LANGUE, $VOIX_TABLE)"
+# Sa ligne, vérifiée avant de servir dans une adresse ou un nom de fichier.
+IFS=$'\t' read -r _langue VOIX_NOM url_onnx somme_onnx taille_onnx url_json somme_json taille_json \
+  < <(awk -F '\t' -v langue="$VOIX_LANGUE" 'NR > 1 && $1 == langue' "$VOIX_TABLE") || {
+  echo "pas de voix $VOIX_LANGUE dans $VOIX_TABLE" >&2
+  exit 1
+}
+ADRESSE_VOIX='^https://huggingface\.co/rhasspy/piper-voices/resolve/[0-9a-f]{40}/[A-Za-z0-9_./-]+$'
+variable_conforme VOIX_NOM '^[A-Za-z0-9_-]+$'
+for v in url_onnx url_json; do
+  variable_conforme "$v" "$ADRESSE_VOIX"
+  [[ ${!v} != *..* ]] || { echo "$v refusée : « ${!v} »" >&2; exit 2; }
+done
+for v in somme_onnx somme_json; do variable_conforme "$v" '^[0-9a-f]{64}$'; done
+for v in taille_onnx taille_json; do variable_conforme "$v" '^[0-9]+$'; done
+# Vrai si FICHIER a la TAILLE et la SOMME (SHA-256) de la table.
+conforme() { # FICHIER TAILLE SOMME
+  [ -f "$1" ] && [ "$(stat -c %s "$1")" = "$2" ] && echo "$3  $1" | sha256sum -c --status
+}
+# Reprise du cache (rangée sous sa somme) si elle est conforme, sinon téléchargée ; une copie
+# qui ne l'est pas est effacée du cache, et la fabrication échoue.
+voix=$TRAVAIL/voix-piper
+mkdir -p "$voix" /cache/voix-piper
+chown "$HOTE" /cache/voix-piper
+voix_fichier() { # URL TAILLE SOMME NOM
+  local cache=/cache/voix-piper/$3
+  if ! conforme "$cache" "$2" "$3"; then
+    telecharger "$1" "$cache"
+    conforme "$cache" "$2" "$3" || {
+      rm -f "$cache"
+      echo "$4 : taille ou somme SHA-256 fausse ($1), effacé du cache" >&2
+      exit 1
+    }
+  fi
+  cp "$cache" "$voix/$4"
+}
+voix_fichier "$url_onnx" "$taille_onnx" "$somme_onnx" "$VOIX_NOM.onnx"
+voix_fichier "$url_json" "$taille_json" "$somme_json" "$VOIX_NOM.onnx.json"
+echo "voix $VOIX_NOM : taille et somme SHA-256 vérifiées"
+
 etape "Image décompressée et agrandie de $AGRANDIR_MIO Mio"
 # Le fichier de travail ; l'image finale n'est écrite qu'à la fin.
 xz -dc "$base" > "$IMG"
@@ -447,6 +494,7 @@ etape "Installation dans l'image (chroot ARM émulé)"
 dans=$RACINE/root/nabz-image
 mkdir -m 700 "$dans"
 cp "$paquet"/* /depot/nabz-rs/image/* "$dans/"
+cp -R "$voix" "$dans/"
 # Essai : un processus laissé dans le chroot, puis un échec (fin() doit tout libérer quand même).
 if [ "${PANNE:-}" = chroot ]; then
   dans_chroot /bin/sh -c 'sleep 600 & echo "PANNE chroot (essai)" >&2; exit 1'
@@ -481,6 +529,20 @@ absent() { [ ! -e "$RACINE$1" ] && [ ! -L "$RACINE$1" ]; }
 verifie "pas de clé secrète de l'interface" absent /etc/pynab/secret_key
 verifie "pas de mot de passe de l'interface" absent /etc/pynab/nabweb-password
 verifie "pas de policy-rc.d" absent /usr/sbin/policy-rc.d
+# La voix Piper (dans-image.sh) : à nabz, comme son dossier, et telle que la table la décrit ;
+# espeak-ng (install.sh), qui en donne les phonèmes.
+voix_dans_l_image() { # FICHIER TAILLE SOMME
+  local f nabz
+  nabz=$(awk -F: '$1 == "nabz" { print $3 }' "$(sur_l_image /etc/passwd)")
+  f=$(sur_l_image "/opt/nabz/donnees/voix-piper/$1") && [ -n "$nabz" ] &&
+    [ "$(stat -c %u "$f")" = "$nabz" ] && [ "$(stat -c %u "${f%/*}")" = "$nabz" ] &&
+    conforme "$f" "$2" "$3"
+}
+verifie "voix Piper $VOIX_NOM.onnx (à nabz, taille et somme)" \
+  voix_dans_l_image "$VOIX_NOM.onnx" "$taille_onnx" "$somme_onnx"
+verifie "voix Piper $VOIX_NOM.onnx.json (à nabz, taille et somme)" \
+  voix_dans_l_image "$VOIX_NOM.onnx.json" "$taille_json" "$somme_json"
+verifie "espeak-ng installé" test -x "$RACINE/usr/bin/espeak-ng"
 # Les modules des quatre pilotes, pour le noyau démarré (vermagic) : nabz-pilotes ne compile
 # que pour le plus récent de la variante (celui que z50-raspi-firmware copie dans
 # /boot/firmware), pas pour celui de DietPi qu'il remplace.

@@ -27,8 +27,8 @@ Une personne née un 29 février est fêtée le 28 février les années non biss
 
 Le lapin marié, dans la [Garenne](garenne.md) ou sur [Mastodon](protocole-mastodon.md), fête aussi
 ses noces chaque année, le jour de son mariage, aux mêmes heures de chant : la musique du mariage,
-et le vœu « Noces de luzerne ! Pompon et Caramel sont mariés depuis 2 ans. » s'il est inscrit
-sur un serveur de messages. Un lapin sans nom s'y dit « un lapin » ; sur Mastodon, le conjoint
+et le vœu « Noces de luzerne ! Pompon et Caramel sont mariés depuis 2 ans. » dès que sa voix
+est prête (voir plus bas). Un lapin sans nom s'y dit « un lapin » ; sur Mastodon, le conjoint
 est nommé par son compte, sans l'instance (« ami » pour `ami@mastodon.example`). Un lapin n'a
 qu'un conjoint, donc qu'une noce : la Garenne d'abord.
 
@@ -56,9 +56,9 @@ que les anniversaires :
 
 - il danse aux couleurs de la carotte (le nez et le centre en orange, les côtés en vert), les
   oreilles en avant puis en arrière ;
-- s'il est inscrit sur un [serveur de messages](messages.md), il dit une phrase, une nouvelle
-  chaque année, par exemple « Journée internationale du lapin : oreilles au vent, je te souhaite
-  une belle journée ! » ; sans serveur, il danse sans rien dire ;
+- il dit une phrase, une nouvelle chaque année, par exemple « Journée internationale du lapin :
+  oreilles au vent, je te souhaite une belle journée ! », dès que sa voix est prête (comme le
+  vœu, plus bas) ; sinon, il danse sans rien dire ;
 - toute la journée, de minuit à minuit, ses trois lumières du haut brillent doucement en orange
   et vert, à tour de rôle avec la météo ou un épisode de podcast. La lumière du bas garde sa
   couleur (orange y veut dire un problème de connexion) ;
@@ -113,20 +113,24 @@ Avant la chanson, le lapin dit un vœu, par défaut « Joyeux anniversaire {pré
 choisir « Personnalisé » et écrire le texte (200 caractères au plus), puis **Enregistrer
 l'anniversaire**.
 
-Le vœu est dit par le [serveur de messages](messages.md), avec une voix de synthèse neutre :
+Le vœu est dit avec une voix de synthèse neutre, préparée à l'avance par le
+[serveur de messages](messages.md), ou sans lui par le lapin lui-même, surtout la nuit (voir
+[La voix du lapin, sans serveur](sons.md#la-voix-du-lapin-sans-serveur)) :
 
-- le lapin doit être inscrit sur un serveur, dans la ligne Messages ; sinon, la ligne
-  Anniversaires le rappelle et le lapin chante sans vœu ;
+- tant que personne ne peut préparer la voix (la voix du lapin pas encore téléchargée, par
+  exemple), la ligne Anniversaires le dit, « Voix du lapin : en téléchargement (40 %). Le lapin
+  parlera dès qu'elle sera prête. », et le lapin chante sans vœu ;
 - le vœu est préparé à l'avance, avec les autres voix du lapin : la ligne indique « Vœu prêt »,
-  « voix en préparation… » ou « sans serveur de messages ». Le lapin demande au serveur une voix
+  « voix en préparation… » (par le serveur), « le lapin prépare la voix lui-même… » ou « voix pas
+  encore prête ». Avec un serveur, le lapin demande au serveur une voix
   à la fois, au plus 10 par heure et 30 par jour (la moitié de ce que le serveur lui accorde :
   l'autre moitié reste pour les textes dits tout de suite) ; si le serveur est indisponible ou
   refuse, il réessaie plus tard (10 minutes, puis plus si le serveur dit « trop de demandes ») ;
   un texte que le serveur n'a pas pu dire est redemandé le lendemain. Le serveur prépare la voix
-  en quelques dizaines de secondes ;
-- un nouveau texte donne une nouvelle voix ; l'ancienne est effacée. Le son du vœu est gardé sur
-  le lapin, sans être sauvegardé par `nabzctl backup` : après une restauration, le lapin le
-  refait.
+  en quelques dizaines de secondes, le lapin en quelques minutes ;
+- un nouveau texte donne une nouvelle voix ; l'ancienne est effacée (celle préparée par le lapin
+  est gardée plus longtemps, les vœux revenant chaque année). Le son du vœu est gardé sur le
+  lapin, sans être sauvegardé par `nabzctl backup` : après une restauration, le lapin le refait.
 
 Le code du service est dans `nabz-rs/src/birthdays/`, celui de la ligne dans
 `nabz-rs/nabweb-rs/src/pages/birthdays.rs`.

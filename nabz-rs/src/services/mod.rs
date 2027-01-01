@@ -215,10 +215,16 @@ mod tests {
             // "-": nabz starts even if the folder is missing.
             .map(|path| PathBuf::from(path.strip_prefix('-').unwrap_or(path)))
             .collect();
-        let written: BTreeSet<PathBuf> = [RECEIVED_DIR, VOICES_DIR, EPISODES_DIR, KEY_DIR]
-            .into_iter()
-            .map(data_path)
-            .collect();
+        let written: BTreeSet<PathBuf> = [
+            RECEIVED_DIR,
+            VOICES_DIR,
+            EPISODES_DIR,
+            KEY_DIR,
+            nabvoices::PIPER_DIR,
+        ]
+        .into_iter()
+        .map(data_path)
+        .collect();
         assert_eq!(writable, written);
     }
 

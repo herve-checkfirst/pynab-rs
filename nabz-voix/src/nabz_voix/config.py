@@ -9,6 +9,8 @@ CHEMIN_DEFAUT = Path(__file__).resolve().parents[2] / "config.yaml"
 
 # Réglages Piper de chaque ton ; une configuration sans section « tons » (ou à qui il en
 # manque un) prend ceux-ci. normal : les valeurs par défaut des voix Piper.
+# Les mêmes que la voix locale du lapin (nabz-rs/nabvoices/src/piper.rs, Tone::scales) :
+# tests/test_tons_lapin.py le vérifie.
 TONS_DEFAUT = {
     "normal": {"length_scale": 1.0, "noise_scale": 0.667, "noise_w_scale": 0.8},
     "enjoue": {"length_scale": 0.9, "noise_scale": 0.8, "noise_w_scale": 0.9},

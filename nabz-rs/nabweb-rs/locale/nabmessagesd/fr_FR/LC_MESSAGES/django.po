@@ -178,8 +178,8 @@ msgstr "Voix prête"
 msgid "Voice in preparation…"
 msgstr "Voix en préparation…"
 
-msgid "Voice impossible: no message server"
-msgstr "Voix impossible : pas de serveur de messages"
+msgid "Voice not ready yet"
+msgstr "Voix pas encore prête"
 
 msgid "Not ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the rabbit is connected to the Internet."
 msgstr "Pas encore prête : si elle manque encore à l'heure dite, le lapin fera seulement sonner un carillon. Vérifiez que le lapin est bien relié à Internet."
@@ -262,3 +262,73 @@ msgstr "Ne pas envoyer"
 
 msgid "Not sent:"
 msgstr "Pas envoyé :"
+
+msgid "prepared by the message server"
+msgstr "préparée par le serveur de messages"
+
+msgid "prepared by the rabbit"
+msgstr "préparée par le lapin"
+
+#, python-format
+msgid "downloading (%(percent)s%%)"
+msgstr "en téléchargement (%(percent)s %%)"
+
+msgid "one part is still missing: the rabbit will install it by itself as soon as it is online"
+msgstr "un élément manque encore : le lapin l'installera tout seul dès qu'il aura Internet"
+
+msgid "not downloaded yet: the rabbit will download it as soon as it is online"
+msgstr "pas encore téléchargée : le lapin la téléchargera dès qu'il aura Internet"
+
+#, python-format
+msgid "Rabbit's voice: %(state)s. Once it is ready, you can write to your rabbit here."
+msgstr "Voix du lapin : %(state)s. Dès qu'elle sera prête, vous pourrez écrire à votre lapin ici."
+
+msgid "As soon as its voice is ready"
+msgstr "Dès que sa voix sera prête"
+
+#, python-format
+msgid "The rabbit got the message. It will say it in about %(minutes)s minutes."
+msgstr "Le lapin a reçu le message. Il le dira dans %(minutes)s minutes environ."
+
+msgid "Write, schedule, with the rabbit's own voice"
+msgstr "Écrire, programmer, avec la voix du lapin"
+
+msgid "Write to my rabbit"
+msgstr "Écrire à mon lapin"
+
+msgid "The rabbit prepares the voice of your message itself: it says it after a few minutes."
+msgstr "Le lapin prépare lui-même la voix de votre message : il le dit au bout de quelques minutes."
+
+msgid "Message server"
+msgstr "Serveur de messages"
+
+msgid "Optional: with a message server, the rabbit speaks at once, and you can write to other rabbits."
+msgstr "Facultatif : avec un serveur de messages, le lapin parle tout de suite, et vous pouvez écrire à d'autres lapins."
+
+msgid "The rabbit prepares the voice itself…"
+msgstr "Le lapin prépare la voix lui-même…"
+
+msgid "The rabbit prepares the voice itself: within minutes for the next two days, at night for later."
+msgstr "Le lapin prépare la voix lui-même : en quelques minutes pour les deux jours qui viennent, la nuit pour plus tard."
+
+#, python-format
+msgid "Rabbit's voice: %(state)s. The rabbit will speak once it is ready."
+msgstr "Voix du lapin : %(state)s. Le lapin parlera dès qu'elle sera prête."
+
+msgid "Write words or numbers: the rabbit cannot say signs alone."
+msgstr "Écrivez des mots ou des chiffres : le lapin ne sait pas dire des signes seuls."
+
+msgid "Not said: the rabbit could not prepare its voice."
+msgstr "Pas dit : le lapin n'a pas pu préparer sa voix."
+
+msgid "Longer than expected: the rabbit has not finished preparing its voice yet."
+msgstr "Plus long que prévu : le lapin n'a pas encore fini de préparer sa voix."
+
+msgid "The rabbit got the message. It will say it in a moment."
+msgstr "Le lapin a reçu le message. Il le dira dans un instant."
+
+msgid "Write here what the rabbit will say with its voice."
+msgstr "Écrivez ici ce que le lapin dira avec sa voix."
+
+msgid "Send to the rabbit"
+msgstr "Envoyer au lapin"

@@ -23,6 +23,7 @@ use std::io::{self, Read, Seek};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail, ensure};
+use nabvoices::PIPER_DIR;
 use nabweb_settings::Settings;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -48,17 +49,18 @@ pub struct WrittenFolder {
     pub path: &'static str,
     pub owner: &'static str,
     /// Put in a backup. A folder that is not (made again by its service)
-    /// is still restored from an archive that has it (older versions).
+    /// is restored only if it was saved before ([`Self::restored`]).
     pub saved: bool,
 }
 
 /// The folders of the data directory written by the services, with their
 /// owner: the only ones saved (the sounds and choreographies of the
-/// services come with nabz), all but the voices prepared. The list of the
+/// services come with nabz), all but the voices prepared and the Piper
+/// voice. The list of the
 /// folders created with their owner at the end of installer-paquet.sh, and
 /// the `ReadWritePaths` of nabz.service (test
 /// `dossiers_ecrits_de_l_installation`).
-pub const WRITTEN_FOLDERS: [WrittenFolder; 7] = [
+pub const WRITTEN_FOLDERS: [WrittenFolder; 8] = [
     // Choreographies saved from the Choreographies page, and their usage.
     WrittenFolder {
         path: "nabchor/choreographies/nabchor",
@@ -100,6 +102,13 @@ pub const WRITTEN_FOLDERS: [WrittenFolder; 7] = [
         owner: "nabz",
         saved: true,
     },
+    // The Piper voice of the language of the rabbit (1.23.0), downloaded
+    // again by nabz: not saved.
+    WrittenFolder {
+        path: PIPER_DIR,
+        owner: "nabz",
+        saved: false,
+    },
 ];
 
 /// The written folders put in a backup.
@@ -108,6 +117,13 @@ pub fn saved_folders() -> impl Iterator<Item = &'static WrittenFolder> {
 }
 
 impl WrittenFolder {
+    /// Taken from an archive that has it: a folder saved, or the voices
+    /// prepared (saved up to 1.7). Never the Piper models: nabz-piper reads
+    /// them, an archive from elsewhere would give it another one.
+    pub fn restored(&self) -> bool {
+        self.saved || self.path == nabvoices::VOICES_DIR
+    }
+
     /// Its name in the archive and in the manifest.
     pub fn archived(&self) -> String {
         format!("data/{}", self.path)
@@ -649,7 +665,7 @@ fn check(manifest: &Manifest, read: &BTreeMap<String, Entry>) -> Result<()> {
         ensure!(
             WRITTEN_FOLDERS
                 .iter()
-                .any(|folder| folder.archived() == *directory),
+                .any(|folder| folder.restored() && folder.archived() == *directory),
             "unknown folder {}",
             shown(directory)
         );
@@ -919,13 +935,15 @@ mod tests {
         Ok(())
     }
 
-    /// The voices prepared are not saved (nabz makes them again from their
-    /// texts, in the database), every other written folder is.
+    /// The voices prepared (nabz makes them again from their texts, in the
+    /// database) and the Piper voice (downloaded again) are not saved, every
+    /// other written folder is.
     #[test]
     fn voix_preparees_pas_sauvegardees() {
         let saved: Vec<&str> = saved_folders().map(|folder| folder.path).collect();
-        assert_eq!(saved.len(), WRITTEN_FOLDERS.len() - 1);
+        assert_eq!(saved.len(), WRITTEN_FOLDERS.len() - 2);
         assert!(!saved.contains(&nabvoices::VOICES_DIR));
+        assert!(!saved.contains(&PIPER_DIR));
         // Still a written folder: restored from an archive of 1.7 that has it.
         assert!(
             Member::of(&format!(
@@ -934,6 +952,39 @@ mod tests {
             ))
             .is_ok()
         );
+    }
+
+    /// An archive that holds the Piper models is refused; one of 1.7 with
+    /// the voices prepared is not.
+    #[test]
+    fn modeles_piper_jamais_restaures() {
+        let manifest = |folder: &str| Manifest {
+            format: FORMAT.to_owned(),
+            format_version: FORMAT_VERSION,
+            nabz_version: "1.23.0".to_owned(),
+            created: "2027-01-01T00:00:00Z".to_owned(),
+            directories: vec![format!("data/{folder}")],
+            files: Vec::new(),
+        };
+        let database = Entry {
+            path: DATABASE.to_owned(),
+            size: 1,
+            sha256: "0".repeat(64),
+        };
+        let read = BTreeMap::from([(DATABASE.to_owned(), database.clone())]);
+        let with = |folder| Manifest {
+            files: vec![database.clone()],
+            ..manifest(folder)
+        };
+        let refused = check(&with(PIPER_DIR), &read);
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("unknown folder")),
+            "{refused:?}"
+        );
+        assert!(check(&with(nabvoices::VOICES_DIR), &read).is_ok());
+        assert!(check(&with("nabtags/etat"), &read).is_ok());
     }
 
     /// The written folders are those that installer-paquet.sh creates with

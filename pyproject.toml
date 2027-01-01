@@ -1,6 +1,7 @@
 # Le Python qui reste, hors du lapin : nabz-rs/kws/entrainer.py (entraînement des commandes
 # vocales), nabz-rs/nabd-rs/tests/protocole.py (essai du protocole de nabd-rs),
-# nabz-rs/paquet/compte-lapins.py (le nombre de lapins du site) et outils/sons-erreur.py.
+# nabz-rs/paquet/compte-lapins.py (le nombre de lapins du site), outils/sons-erreur.py et
+# nabz-rs/nabz-piper/corpus/reference.py (le corpus de référence de nabz-piper).
 # nabz-voix a sa propre configuration (nabz-voix/pyproject.toml).
 # La CI lance ruff check.
 [tool.ruff]

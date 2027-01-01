@@ -20,6 +20,17 @@
 //! - otherwise: a sleep until the next time, by the wall clock, or until
 //!   the settings change (nabweb-rs sends SIGUSR1).
 //!
+//! A message « as soon as ready » (`as_ready`, 1.23: written in the card
+//! Messages without a message server, the rabbit making the voice itself)
+//! has no time: `at` is when it was written. It is due once its voice is
+//! ready, at any time (asleep, nabd plays it at the wake-up, as the
+//! others), and never with the chime. Not ready within
+//! [`nabvoices::READY_WITHIN`], it is given up ([`given_up`]): never said,
+//! its voice no longer prepared, but kept a wait more so that the card says
+//! it was not said, then deleted. While one waits, the service looks again
+//! every [`READY_LOOK`]: the service of the voices prepared tells nobody
+//! when a voice is done.
+//!
 //! Nothing before the clock is synchronized: without a battery, the Pi
 //! boots hours or days off, and would say or delete the wrong rows.
 //!
@@ -41,6 +52,10 @@ use crate::nabd::Nabd;
 use crate::presence::greeting::ears_and_lights;
 use crate::services::{clock, data_path, rfc3339, wait_or_reload};
 
+/// How often the service looks whether the voice of a message « as soon as
+/// ready » is done, while one waits.
+const READY_LOOK: SignedDuration = SignedDuration::from_secs(30);
+
 /// Played when the voice of a message is not ready at its time: the chime
 /// of the clock, with the ears and lights of the welcome.
 const CHIME: &str = "nabclockd/signature.mp3";
@@ -53,6 +68,9 @@ pub struct Scheduled {
     pub tone: Tone,
     pub at: Timestamp,
     pub said: bool,
+    /// Said as soon as its voice is ready, `at` being when it was written
+    /// (the card Messages only).
+    pub as_ready: bool,
 }
 
 /// What to do with the scheduled messages, now ([`decide`]).
@@ -83,13 +101,56 @@ pub fn expiration(at: Timestamp, zone: &TimeZone) -> Timestamp {
     next_day(at, zone) - SignedDuration::from_secs(1)
 }
 
-/// What to do with `rows`, `now` (pure): first delete those of a day gone
-/// by, then say those due, then sleep until the first time to come (the
-/// end of the day of one said, to delete it).
-pub fn decide<'a>(rows: &'a [Scheduled], now: Timestamp, zone: &TimeZone) -> Decision<'a> {
+/// `at` plus `count` times [`nabvoices::READY_WITHIN`], or the end of time.
+fn ready_within(at: Timestamp, count: i32) -> Timestamp {
+    at.checked_add(nabvoices::READY_WITHIN * count)
+        .unwrap_or(Timestamp::MAX)
+}
+
+/// When `row` is deleted: at the end of its day; « as soon as ready », two
+/// waits after it was written (said: the time nabd may keep it for the
+/// wake-up of the rabbit; [`given_up`]: the time the card shows it).
+fn end(row: &Scheduled, zone: &TimeZone) -> Timestamp {
+    if row.as_ready {
+        ready_within(row.at, 2)
+    } else {
+        next_day(row.at, zone)
+    }
+}
+
+/// A message « as soon as ready » not said, whose voice did not come within
+/// [`nabvoices::READY_WITHIN`], `now`: never said, its voice no longer
+/// wanted ([`read`]); the card shows it « not said » until it is deleted
+/// ([`end`]). The card has the same rule (nabweb-rs, pages/scheduled.rs).
+pub fn given_up(row: &Scheduled, now: Timestamp) -> bool {
+    row.as_ready && !row.said && ready_within(row.at, 1) <= now
+}
+
+/// Until when nabd may play `row`, said now: until just before it is
+/// deleted ([`end`]).
+fn row_expiration(row: &Scheduled, zone: &TimeZone) -> Timestamp {
+    if row.as_ready {
+        ready_within(row.at, 2) - SignedDuration::from_secs(1)
+    } else {
+        expiration(row.at, zone)
+    }
+}
+
+/// What to do with `rows`, `now` (pure, `ready` telling whether the voice
+/// of a row is there): first delete those whose time is over ([`end`]),
+/// then say those due (a time passed, or « as soon as ready » with its
+/// voice, not [`given_up`]), then sleep until the first time to come (the
+/// end of one, to delete it; the next look at a voice awaited, or the end
+/// of its wait).
+pub fn decide<'a>(
+    rows: &'a [Scheduled],
+    now: Timestamp,
+    zone: &TimeZone,
+    ready: impl Fn(&Scheduled) -> bool,
+) -> Decision<'a> {
     let gone: Vec<i32> = rows
         .iter()
-        .filter(|row| next_day(row.at, zone) <= now)
+        .filter(|row| end(row, zone) <= now)
         .map(|row| row.id)
         .collect();
     if !gone.is_empty() {
@@ -97,22 +158,31 @@ pub fn decide<'a>(rows: &'a [Scheduled], now: Timestamp, zone: &TimeZone) -> Dec
     }
     let mut due: Vec<&Scheduled> = rows
         .iter()
-        .filter(|row| !row.said && row.at <= now)
+        .filter(|row| match (row.said, row.as_ready) {
+            (true, _) => false,
+            (false, true) => ready(row) && !given_up(row, now),
+            (false, false) => row.at <= now,
+        })
         .collect();
     if !due.is_empty() {
         due.sort_by_key(|row| (row.at, row.id));
         return Decision::Say(due);
     }
+    let look = now.checked_add(READY_LOOK).unwrap_or(Timestamp::MAX);
     rows.iter()
-        .map(|row| {
-            if row.said {
-                next_day(row.at, zone)
-            } else {
-                row.at
-            }
+        .map(|row| match (row.said, row.as_ready) {
+            (true, _) => end(row, zone),
+            (false, true) if given_up(row, now) => end(row, zone),
+            (false, true) => ready_within(row.at, 1).min(look),
+            (false, false) => row.at,
         })
         .min()
         .map_or(Decision::Idle, Decision::Sleep)
+}
+
+/// Is the voice of `row` ready in `folder`?
+fn voice_ready(folder: &Path, row: &Scheduled) -> bool {
+    nabvoices::prepared(folder, &row.text, row.tone)
 }
 
 /// The packet played instead of a voice not ready: the chime and the ears
@@ -132,14 +202,24 @@ fn from_row(row: &Row) -> Result<Scheduled> {
         tone: Tone::from_name(row.try_get::<_, &str>(2)?).unwrap_or_default(),
         at: row.try_get(3)?,
         said: row.try_get(4)?,
+        as_ready: row.try_get(5)?,
     })
 }
 
-const COLUMNS: &str = "id, text::text, tone::text, at, said";
+const COLUMNS: &str = "id, text::text, tone::text, at, said, as_ready";
 
-/// Every row, said or not (`messages::prepare` keeps the voice of a said
-/// one until its row goes, the next day).
+/// The rows whose voice is wanted (`messages::prepare`), said or not: it
+/// keeps the voice of a said one until its row goes, the next day. Not
+/// those [`given_up`].
 pub(crate) async fn read(db: &Client) -> Result<Vec<Scheduled>> {
+    let now = Timestamp::now();
+    let mut rows = read_all(db).await?;
+    rows.retain(|row| !given_up(row, now));
+    Ok(rows)
+}
+
+/// Every row, said or not.
+async fn read_all(db: &Client) -> Result<Vec<Scheduled>> {
     db.query(
         &format!("SELECT {COLUMNS} FROM nabmessagesd_scheduled"),
         &[],
@@ -172,9 +252,10 @@ async fn serve(
 ) -> Result<()> {
     while !clock::wait_synchronized(&mut reload, &synchronized).await? {}
     loop {
-        let rows = read(db).await?;
+        let rows = read_all(db).await?;
         let zone = crate::services::rabbit_zone();
-        match decide(&rows, Timestamp::now(), &zone) {
+        let ready = |row: &Scheduled| voice_ready(folder, row);
+        match decide(&rows, Timestamp::now(), &zone, ready) {
             Decision::Drop(ids) => {
                 db.execute(
                     "DELETE FROM nabmessagesd_scheduled WHERE id = ANY($1)",
@@ -213,8 +294,8 @@ async fn serve(
 /// Has nabd say `row`: its voice if ready, the chime otherwise. Nothing of
 /// the text in the logs.
 async fn say(nabd: &Nabd, row: &Scheduled, folder: &Path, zone: &TimeZone) -> Result<()> {
-    let expiration = expiration(row.at, zone);
-    if nabvoices::path(folder, &row.text, row.tone).exists() {
+    let expiration = row_expiration(row, zone);
+    if voice_ready(folder, row) {
         tracing::info!(id = row.id, "scheduled message said");
         let resource = nabvoices::resource(&row.text, row.tone);
         crate::messages::play(nabd, &resource, expiration).await
@@ -258,7 +339,15 @@ pub async fn add(
     let row = transaction
         .query_one(
             nabvoices::SCHEDULE,
-            &[&text, &tone.as_str(), &at, &asked_by, &limits.0, &limits.1],
+            &[
+                &text,
+                &tone.as_str(),
+                &at,
+                &asked_by,
+                &limits.0,
+                &limits.1,
+                &false,
+            ],
         )
         .await?;
     transaction.commit().await?;
@@ -326,11 +415,11 @@ pub async fn warnings_due(
         let mut warnings = Vec::new();
         for row in rows {
             let message = from_row(&row)?;
-            let created_at: Timestamp = row.try_get(6)?;
+            let created_at: Timestamp = row.try_get(7)?;
             let due = now >= nabvoices::warning_from(message.at, created_at);
-            if due && !nabvoices::path(folder, &message.text, message.tone).exists() {
+            if due && !voice_ready(folder, &message) {
                 warnings.push(Warning {
-                    asked_by: row.try_get(5)?,
+                    asked_by: row.try_get(6)?,
                     message,
                 });
             }

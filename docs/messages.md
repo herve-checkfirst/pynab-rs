@@ -20,6 +20,21 @@ s'écrire.
 Le serveur sert aussi aux [Anniversaires](anniversaires.md) : il prépare le vœu que le lapin dit
 avant de chanter.
 
+**Sans serveur** (depuis la 1.23), le lapin parle quand même : il prépare lui-même ses voix,
+avec sa propre voix, la même que celle du serveur, téléchargée une fois. Il fait de même quand
+son serveur ne répond plus depuis 6 heures. C'est lent, quelques minutes par phrase : il prépare
+donc ses voix à l'avance, la plupart la nuit, et tout de suite les voix urgentes (un message
+écrit à ce lapin, une voix due dans les 48 heures). Ce sont les mêmes voix qu'avec un serveur :
+vœux d'anniversaire, messages programmés, reprises des livres audio, phrases de l'accueil et de
+la pièce (voir [La voix du lapin, sans serveur](sons.md#la-voix-du-lapin-sans-serveur)). Ce qui
+doit être dit aussitôt reste au serveur seul : les messages vers d'autres lapins, ceux envoyés
+par Telegram, Nostr ou MQTT, la réponse de la reconnaissance de morceaux. La page Système dit qui
+prépare les voix, ligne « Voix du lapin » : « préparée par le serveur de messages », « préparée
+par le lapin », « en téléchargement (40 %) », « pas encore téléchargée : le lapin la téléchargera
+dès qu'il aura Internet » ou « un élément manque encore : le lapin l'installera tout seul dès
+qu'il aura Internet ». Avec un serveur inscrit qui répond, rien ne change : c'est lui qui prépare
+les voix.
+
 ## Inscrire le lapin
 
 L'inscription se fait une fois, avec un code à usage unique donné par l'administrateur du
@@ -167,6 +182,37 @@ serveur, puis de l'intervalle de relève du lapin destinataire.
 
 On peut aussi écrire depuis Telegram, avec la commande `/message` : voir [Telegram](telegram.md).
 
+### Sans serveur : écrire à mon lapin
+
+Sans serveur de messages, la ligne (résumé « Écrire, programmer, avec la voix du lapin ») propose
+« Écrire à mon lapin », en premier : le même formulaire, sans la liste « À », car le message est
+pour ce lapin seulement. De même quand le serveur ne répond plus depuis 6 heures : le lapin
+prépare alors les voix lui-même. Écrivez le message, choisissez le ton, puis **Envoyer au
+lapin**. La réponse dit quand il parlera : « Le lapin a reçu le message. Il le dira dans
+10 minutes environ. » Le délai compte le temps de préparer la voix du message (environ six
+minutes pour 100 caractères, plus sur le ton calme : la réponse annonce alors 10 minutes) et
+celui des voix urgentes qui attendent encore (les messages écrits avant, ceux programmés dans
+les 48 heures), chaque texte une fois, arrondi aux 5 minutes supérieures. C'est une estimation :
+une voix déjà en train d'être préparée n'est pas comptée. Si la voix de ce texte est déjà prête
+(le même texte, sur le même ton, déjà dit), la réponse dit « Il le dira dans un instant. ». Si le
+lapin dort à ce moment-là, la réponse ajoute l'heure de son réveil, où il le dira. Un texte sans
+lettre ni chiffre (« ... », un émoji seul) est refusé : « Écrivez des mots ou des chiffres : le
+lapin ne sait pas dire des signes seuls. »
+
+Le message apparaît dans la liste des messages programmés, avec « Dès que sa voix sera prête » à
+la place de l'heure, et « Le lapin prépare la voix lui-même… » tant qu'elle n'est pas prête. On
+le supprime comme les autres. Si l'attente dépasse deux fois le temps prévu, la ligne dit « Plus
+long que prévu : le lapin n'a pas encore fini de préparer sa voix. ». Une voix qui n'est pas
+prête au bout de 24 heures (pas d'Internet pour télécharger la voix du lapin, par exemple) : le
+message n'est pas dit, et la ligne le dit, « Pas dit : le lapin n'a pas pu préparer sa voix. »,
+pendant encore un jour, puis elle disparaît. Regardez alors la ligne « Voix du lapin » de la page
+Système, ou écrivez un texte plus court.
+
+Tant que la voix du lapin n'est pas là, le formulaire est remplacé par la raison, par exemple
+« Voix du lapin : en téléchargement (40 %). Dès qu'elle sera prête, vous pourrez écrire à votre
+lapin ici. » Le serveur reste possible, plus bas dans la ligne (« Serveur de messages ») : avec
+lui, le lapin parle tout de suite, et l'on peut écrire à d'autres lapins.
+
 ### Le ton du message
 
 Chaque message est écrit sur l'un de ces trois tons :
@@ -201,12 +247,12 @@ et le ton saisis. Un message ne se modifie pas : supprimez-le (**Supprimer** ; u
 demande « Supprimer ce message programmé ? » et précise « Le lapin ne le dira pas. ») et
 programmez-en un autre.
 
-La voix du message est **préparée à l'avance** par le serveur de messages, dans les minutes qui
-suivent (plus longtemps si le lapin en prépare beaucoup d'autres : vœux d'anniversaire, phrases
+La voix du message est **préparée à l'avance** par le serveur de messages (ou par le lapin
+lui-même, voir plus bas), dans les minutes qui suivent (plus longtemps si le lapin en prépare beaucoup d'autres : vœux d'anniversaire, phrases
 de l'accueil). À l'heure dite, le lapin n'a plus besoin du serveur : il dit le message même sans
 réseau, pourvu qu'il connaisse l'heure (voir plus bas le lapin redémarré sans Internet). La liste
-indique « Voix prête », « Voix en préparation… » ou « Voix impossible : pas de serveur de
-messages ».
+indique « Voix prête », « Voix en préparation… », « Le lapin prépare la voix lui-même… » (quand
+le lapin prépare les voix) ou « Voix pas encore prête » (la voix du lapin n'est pas encore là).
 
 - **Le lapin dort ?** Il dit le message à son réveil, s'il se réveille le même jour. La réponse
   le signale, d'après les heures de la ligne Horloge : « Attention : à cette heure le lapin dort ;
@@ -236,14 +282,19 @@ messages ».
   programmer un autre. »), d'où qu'ils viennent, dont dix au plus pour chaque compte Telegram
   ou personne de la Garenne ; pas plus d'un an à l'avance ; jamais dans le passé (« Cette heure
   est déjà passée : choisissez une heure plus tard, ou un autre jour. »).
-- **Sans serveur de messages**, le formulaire est grisé : c'est le serveur qui fabrique la voix
-  du message. Les messages déjà programmés restent dans la liste.
+- **Sans serveur de messages**, le lapin prépare la voix lui-même, une fois la sienne
+  téléchargée : en quelques minutes pour un message des deux jours qui viennent, la nuit pour un
+  message plus lointain. Tant que la voix du lapin n'est pas là, le formulaire est grisé et la
+  ligne dit pourquoi, par exemple « Voix du lapin : en téléchargement (40 %). Le lapin parlera
+  dès qu'elle sera prête. ». Les messages déjà programmés restent dans la liste. Depuis Telegram ou Nostr, il faut toujours un
+  serveur.
 
 On peut aussi en programmer depuis [Telegram](telegram.md#faire-dire-un-message-plus-tard-18)
 ou par Nostr ([Garenne](garenne.md#les-personnes-autorisées-à-écrire-au-lapin)), avec
 `/programmer demain 9h texte` ; la personne y est prévenue la veille si la voix n'est pas prête.
 
-Ce message est pour **ce lapin seulement**, comme le rappelle la note sous le titre : pour un
+Ce message est pour **ce lapin seulement**, comme le rappelle la note sous le titre (avec un
+serveur) : pour un
 autre lapin, utilisez « Écrire à un lapin » au moment voulu ; en faire dire un par un autre lapin
 de la Garenne viendra dans une version suivante. **Ce que voit le serveur** : le texte et le ton
 du message, au moment de préparer sa voix (son administrateur peut les voir pendant sept jours),
@@ -263,6 +314,10 @@ lapin ne relève plus de messages. Pour revenir, il faut un nouveau code.
 | « Liste des lapins indisponible : … » | Le serveur ne répond pas, ou refuse : réessayez plus tard (bouton **Réessayer**) ; si cela recommence, demandez à son administrateur. Le détail est dans le journal de nabweb-rs. |
 | Un message envoyé n'est pas dit. | La parole est-elle prête sur le serveur ? Le lapin destinataire dort-il ? Regardez la dernière relève et son erreur sur sa ligne Messages. |
 | Un message programmé n'est qu'un carillon. | Sa voix n'était pas prête : le serveur de messages répondait-il depuis la programmation ? Regardez la dernière relève et son erreur. |
+| Sans serveur, le lapin met longtemps à parler. | C'est normal : il prépare sa voix lui-même, lentement (quelques minutes par phrase sur un Pi Zero W), un message après l'autre. La réponse de « Écrire à mon lapin » donne le délai. Avec un serveur de messages, il parle tout de suite. |
+| « Voix du lapin : pas encore téléchargée… » ou « en téléchargement… » | Le lapin télécharge sa voix une fois, depuis Internet, et réessaie tout seul toutes les heures : attendez. Si rien ne bouge, vérifiez qu'il est bien relié à Internet. La page Système, ligne « Voix du lapin », suit le téléchargement (rechargez la page pour voir le pourcentage avancer). |
+| « un élément manque encore : le lapin l'installera tout seul dès qu'il aura Internet » | Il manque le programme espeak-ng, qui donne au lapin la prononciation des mots. Le lapin l'installe et réessaie tout seul, avec Internet : rien à faire, sinon vérifier qu'il est bien relié à Internet. |
+| « Pas dit : le lapin n'a pas pu préparer sa voix. » | La voix de ce message n'était pas prête au bout de 24 heures. Regardez la ligne « Voix du lapin » de la page Système ; réessayez avec un texte plus court. La ligne disparaît le lendemain (ou **Supprimer**). |
 | Un message n'est dit qu'à la relève suivante. | Le serveur n'a pas de sonnette, ou ses relais sont injoignables : le journal de nabz dit « messages: doorbell on » quand le lapin l'écoute, et « messages: a message came without a ring » quand une relève a trouvé un message que la sonnette n'a pas annoncé. **Relever maintenant** le fait venir tout de suite. |
 
 Le code du service est dans `nabz-rs/src/messages/` (la sonnette : `doorbell.rs`) et

@@ -25,6 +25,31 @@ fn none_ready(_: &Voice) -> bool {
     false
 }
 
+/// Enrolled on [`SERVER`], without a voice of its own.
+fn server() -> Makers<'static> {
+    Makers {
+        server: Some(SERVER),
+        local: LocalState::Missing,
+    }
+}
+
+/// Neither a server nor a voice of its own.
+fn nobody() -> Makers<'static> {
+    Makers {
+        server: None,
+        ..server()
+    }
+}
+
+/// `now`, in the day (the voices not urgent wait), long before every due.
+fn at(now: Instant) -> Moment {
+    Moment {
+        now,
+        wall: Timestamp::UNIX_EPOCH,
+        night: false,
+    }
+}
+
 fn refused(status: u16) -> VoiceError {
     VoiceError::Refused {
         status,
@@ -58,7 +83,7 @@ fn one_request_at_a_time() {
     let mut preparer = Preparer::default();
     let now = Instant::now();
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(0)
     );
     preparer.asked(voices[0].key().to_owned(), 7, SERVER, now);
@@ -68,20 +93,20 @@ fn one_request_at_a_time() {
     };
     for later in [now, now + MINUTE, now + 2 * HOUR] {
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), later),
+            preparer.next(&voices, none_ready, server(), at(later)),
             follow
         );
     }
     // Still being made after the wait: followed again.
     preparer.followed(&Ok(Synthesized::TooLong), now + HOUR);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now + HOUR),
+        preparer.next(&voices, none_ready, server(), at(now + HOUR)),
         follow
     );
     preparer.followed(&Ok(Synthesized::Ready), now + HOUR);
     let first_ready = |voice: &Voice| voice.text == "Bonjour Léa !";
     assert_eq!(
-        preparer.next(&voices, first_ready, Some(SERVER), now + HOUR),
+        preparer.next(&voices, first_ready, server(), at(now + HOUR)),
         Step::Ask(1)
     );
 }
@@ -95,35 +120,35 @@ fn burst_of_429_backs_off() {
     let mut now = Instant::now();
     for minutes in [10, 20, 40, 60, 60] {
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now),
+            preparer.next(&voices, none_ready, server(), at(now)),
             Step::Ask(0)
         );
         preparer.ask_failed(voices[0].key().to_owned(), &refused(429), now);
         let wait = minutes * MINUTE;
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now),
+            preparer.next(&voices, none_ready, server(), at(now)),
             Step::Wait(wait)
         );
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now + wait - MINUTE),
+            preparer.next(&voices, none_ready, server(), at(now + wait - MINUTE)),
             Step::Wait(MINUTE)
         );
         now += wait;
     }
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(0)
     );
     preparer.asked(voices[0].key().to_owned(), 1, SERVER, now);
     // Refused while followed: the same waits, from the first again.
     preparer.followed(&Err(refused(429)), now);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Wait(10 * MINUTE)
     );
     // The request is kept: followed after the wait, not asked again.
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now + 10 * MINUTE),
+        preparer.next(&voices, none_ready, server(), at(now + 10 * MINUTE)),
         Step::Follow {
             id: 1,
             file: format!("{}.mp3", voices[0].key())
@@ -145,7 +170,7 @@ fn preparation_keeps_half_of_the_server_limits() {
         for second in 0..10 {
             let now = top + Duration::from_secs(second);
             assert_eq!(
-                preparer.next(&voices, none_ready, Some(SERVER), now),
+                preparer.next(&voices, none_ready, server(), at(now)),
                 Step::Ask(0),
                 "hour {hour}, request {second}"
             );
@@ -162,14 +187,14 @@ fn preparation_keeps_half_of_the_server_limits() {
             24 * HOUR - 4 * HOUR - Duration::from_secs(10)
         };
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now),
+            preparer.next(&voices, none_ready, server(), at(now)),
             Step::Wait(expected),
             "hour {hour}"
         );
     }
     assert_eq!(asked, 30);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), start + 24 * HOUR),
+        preparer.next(&voices, none_ready, server(), at(start + 24 * HOUR)),
         Step::Ask(0)
     );
 }
@@ -183,7 +208,7 @@ fn request_no_longer_wanted_is_dropped() {
     preparer.asked(voice("A").key().to_owned(), 7, SERVER, now);
     let voices = [voice("B")];
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(0)
     );
 }
@@ -196,7 +221,7 @@ fn refused_texts_still_count_in_the_rate() {
     let mut preparer = Preparer::default();
     let now = Instant::now();
     let mut asked = 0;
-    while let Step::Ask(index) = preparer.next(&voices, none_ready, Some(SERVER), now) {
+    while let Step::Ask(index) = preparer.next(&voices, none_ready, server(), at(now)) {
         preparer.ask_failed(voices[index].key().to_owned(), &refused(422), now);
         asked += 1;
     }
@@ -212,16 +237,16 @@ fn refused_text_tried_again_a_day_later() {
     let now = Instant::now();
     preparer.ask_failed(voices[0].key().to_owned(), &refused(422), now);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(1)
     );
     let second_ready = |voice: &Voice| voice.text == "Court";
     assert_eq!(
-        preparer.next(&voices, second_ready, Some(SERVER), now + HOUR),
+        preparer.next(&voices, second_ready, server(), at(now + HOUR)),
         Step::Wait(23 * HOUR)
     );
     assert_eq!(
-        preparer.next(&voices, second_ready, Some(SERVER), now + 24 * HOUR),
+        preparer.next(&voices, second_ready, server(), at(now + 24 * HOUR)),
         Step::Ask(0)
     );
     // A synthesis that failed: the same.
@@ -231,7 +256,7 @@ fn refused_text_tried_again_a_day_later() {
         now + 24 * HOUR,
     );
     assert_eq!(
-        preparer.next(&voices, second_ready, Some(SERVER), now + 25 * HOUR),
+        preparer.next(&voices, second_ready, server(), at(now + 25 * HOUR)),
         Step::Wait(23 * HOUR)
     );
 }
@@ -245,15 +270,15 @@ fn nothing_to_prepare() {
     let mut preparer = Preparer::default();
     let now = Instant::now();
     assert_eq!(
-        preparer.next(&[], none_ready, Some(SERVER), now),
+        preparer.next(&[], none_ready, server(), at(now)),
         Step::Idle
     );
     assert_eq!(
-        preparer.next(&[said], none_ready, Some(SERVER), now),
+        preparer.next(&[said], none_ready, server(), at(now)),
         Step::Idle
     );
     assert_eq!(
-        preparer.next(&[voice("Prêt")], |_| true, Some(SERVER), now),
+        preparer.next(&[voice("Prêt")], |_| true, server(), at(now)),
         Step::Idle
     );
 }
@@ -267,7 +292,15 @@ fn new_server_forgets_the_request() {
     let now = Instant::now();
     preparer.asked(voices[0].key().to_owned(), 7, SERVER, now);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some("https://autre.example.org"), now),
+        preparer.next(
+            &voices,
+            none_ready,
+            Makers {
+                server: Some("https://autre.example.org"),
+                ..server()
+            },
+            at(now)
+        ),
         Step::Ask(0)
     );
 }
@@ -291,11 +324,11 @@ fn revoked_or_unreachable_server_backs_off() {
         preparer.asked(voices[0].key().to_owned(), 7, SERVER, now);
         preparer.followed(&Err(error), now);
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now),
+            preparer.next(&voices, none_ready, server(), at(now)),
             Step::Wait(10 * MINUTE)
         );
         assert_eq!(
-            preparer.next(&voices, none_ready, Some(SERVER), now + 10 * MINUTE),
+            preparer.next(&voices, none_ready, server(), at(now + 10 * MINUTE)),
             follow
         );
     }
@@ -303,19 +336,20 @@ fn revoked_or_unreachable_server_backs_off() {
     preparer.asked(voices[0].key().to_owned(), 7, SERVER, now);
     preparer.followed(&Err(refused(404)), now);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(0)
     );
     // A server without announcements (404 to the request): 10 minutes, not
     // a request in a loop.
     preparer.ask_failed(voices[0].key().to_owned(), &refused(404), now);
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Wait(10 * MINUTE)
     );
 }
 
-/// Not enrolled any more: nothing asked, the request forgotten, and the
+/// Not enrolled any more: nothing asked (the rabbit downloads its Piper
+/// model to prepare its voices itself), the request forgotten, and the
 /// voices made are kept (the cleaning looks at the voices wanted only).
 #[test]
 fn files_kept_without_server() {
@@ -325,12 +359,15 @@ fn files_kept_without_server() {
     let mut preparer = Preparer::default();
     let now = Instant::now();
     preparer.asked(voice("Autre").key().to_owned(), 7, SERVER, now);
-    assert_eq!(preparer.next(&voices, none_ready, None, now), Step::Idle);
-    remove_unused(folder.path(), &voices);
+    assert_eq!(
+        preparer.next(&voices, none_ready, nobody(), at(now)),
+        Step::Fetch
+    );
+    remove_unused(folder.path(), &voices, SystemTime::now());
     assert_eq!(files(folder.path()), [format!("{}.mp3", voices[0].key())]);
     // Enrolled again on the same server: the request was forgotten.
     assert_eq!(
-        preparer.next(&voices, none_ready, Some(SERVER), now),
+        preparer.next(&voices, none_ready, server(), at(now)),
         Step::Ask(0)
     );
 }
@@ -344,12 +381,12 @@ fn changed_text_gets_a_new_voice_old_one_removed() {
     touch(&old.path(folder.path()));
     let new = [voice("Bon anniversaire Léa !")];
     assert_ne!(old.key(), new[0].key());
-    remove_unused(folder.path(), &new);
+    remove_unused(folder.path(), &new, SystemTime::now());
     assert!(files(folder.path()).is_empty());
     let mut preparer = Preparer::default();
     let ready = |voice: &Voice| voice.path(folder.path()).exists();
     assert_eq!(
-        preparer.next(&new, ready, Some(SERVER), Instant::now()),
+        preparer.next(&new, ready, server(), at(Instant::now())),
         Step::Ask(0)
     );
     // The tone is part of the voice: the same text calmer is another one.
@@ -367,13 +404,17 @@ fn orphan_part_removed_at_start() {
     touch(&kept.path(folder.path()).with_extension("part"));
     touch(&folder.path().join("0123456789abcdef.part"));
     touch(&folder.path().join("LISEZMOI.txt"));
-    remove_unused(folder.path(), std::slice::from_ref(&kept));
+    remove_unused(
+        folder.path(),
+        std::slice::from_ref(&kept),
+        SystemTime::now(),
+    );
     assert_eq!(
         files(folder.path()),
         [format!("{}.mp3", kept.key()), "LISEZMOI.txt".to_owned()]
     );
     // No folder yet: nothing to do, no error.
-    remove_unused(&folder.path().join("absent"), &[kept]);
+    remove_unused(&folder.path().join("absent"), &[kept], SystemTime::now());
 }
 
 /// nabz restarted while the server made a voice: the request is not
@@ -389,14 +430,14 @@ fn request_lost_at_restart_is_asked_once_again() {
     touch(&voices[0].path(folder.path()).with_extension("part"));
     drop(before);
     let mut after = Preparer::default();
-    remove_unused(folder.path(), &voices);
+    remove_unused(folder.path(), &voices, SystemTime::now());
     assert!(files(folder.path()).is_empty());
     let ready = |voice: &Voice| voice.path(folder.path()).exists();
-    assert_eq!(after.next(&voices, ready, Some(SERVER), now), Step::Ask(0));
+    assert_eq!(after.next(&voices, ready, server(), at(now)), Step::Ask(0));
     after.asked(voices[0].key().to_owned(), 8, SERVER, now);
     for later in [now, now + MINUTE, now + HOUR] {
         assert!(matches!(
-            after.next(&voices, ready, Some(SERVER), later),
+            after.next(&voices, ready, server(), at(later)),
             Step::Follow { id: 8, .. }
         ));
     }
@@ -520,6 +561,36 @@ fn json_answer(body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The tools of the rabbit, for [`Rabbit`].
+struct Tools {
+    piper: Piper,
+    downloads: reqwest::Client,
+}
+
+impl Tools {
+    fn new(piper: Piper) -> Tools {
+        Tools {
+            piper,
+            downloads: reqwest::Client::new(),
+        }
+    }
+
+    /// The rabbit with the Piper model `voice` in `dir`.
+    fn local<'a>(&'a self, dir: &'a Path, voice: Option<PiperVoice>) -> Rabbit<'a> {
+        Rabbit {
+            piper: &self.piper,
+            downloads: &self.downloads,
+            dir,
+            voice,
+        }
+    }
+}
+
+/// A rabbit that never computes its voices (no voice of its own).
+fn server_only(tools: &Tools) -> Rabbit<'_> {
+    tools.local(Path::new("/nonexistent"), None)
+}
+
 fn enrolment(url: &str) -> Enrolment {
     Enrolment {
         server_url: url.to_owned(),
@@ -539,6 +610,8 @@ async fn a_voice_is_asked_then_downloaded_under_its_name() -> anyhow::Result<()>
     let (http, enrolment) = (voice::http_client()?, enrolment(&url));
     let (_ring, mut rings) = watch::channel(());
     let (_reload_sender, mut reload) = watch::channel(());
+    let tools = Tools::new(Piper::default());
+    let local = server_only(&tools);
     let mut preparer = Preparer::default();
     let mut waits = Vec::new();
     // Asked, then followed and downloaded, then ready.
@@ -550,6 +623,9 @@ async fn a_voice_is_asked_then_downloaded_under_its_name() -> anyhow::Result<()>
                 &voices_dir,
                 &http,
                 &enrolment,
+                &local,
+                LocalState::Missing,
+                false,
                 &mut rings,
                 &mut reload,
             )
@@ -557,7 +633,10 @@ async fn a_voice_is_asked_then_downloaded_under_its_name() -> anyhow::Result<()>
         );
     }
     assert_eq!(waits, [Some(Duration::ZERO), Some(Duration::ZERO), None]);
-    assert_eq!(std::fs::read(voices[0].path(&voices_dir))?, AUDIO);
+    assert_eq!(
+        std::fs::read(voices[0].file(&voices_dir, Origin::Server))?,
+        AUDIO
+    );
     assert_eq!(files(&voices_dir), [format!("{}.mp3", voices[0].key())]);
     let posted = posted.lock().map(|posts| posts.clone()).unwrap_or_default();
     assert_eq!(posted.len(), 1, "{posted:?}");
@@ -581,6 +660,8 @@ async fn unwritable_folder_backs_off_without_part() -> anyhow::Result<()> {
     let (http, enrolment) = (voice::http_client()?, enrolment(&url));
     let (_ring, mut rings) = watch::channel(());
     let (_reload_sender, mut reload) = watch::channel(());
+    let tools = Tools::new(Piper::default());
+    let local = server_only(&tools);
     let mut preparer = Preparer::default();
     for _ in 0..2 {
         advance(
@@ -589,6 +670,9 @@ async fn unwritable_folder_backs_off_without_part() -> anyhow::Result<()> {
             &voices_dir,
             &http,
             &enrolment,
+            &local,
+            LocalState::Missing,
+            false,
             &mut rings,
             &mut reload,
         )
@@ -601,6 +685,9 @@ async fn unwritable_folder_backs_off_without_part() -> anyhow::Result<()> {
         &voices_dir,
         &http,
         &enrolment,
+        &local,
+        LocalState::Missing,
+        false,
         &mut rings,
         &mut reload,
     )
@@ -627,6 +714,8 @@ async fn a_reload_ends_the_following() -> anyhow::Result<()> {
     let url = format!("http://{}", silent.local_addr()?);
     let (http, enrolment) = (voice::http_client()?, enrolment(&url));
     let voices = [voice("Coucou")];
+    let tools = Tools::new(Piper::default());
+    let local = server_only(&tools);
     let mut preparer = Preparer::default();
     preparer.asked(
         voices[0].key().to_owned(),
@@ -644,6 +733,9 @@ async fn a_reload_ends_the_following() -> anyhow::Result<()> {
         folder.path(),
         &http,
         &enrolment,
+        &local,
+        LocalState::Missing,
+        false,
         &mut rings,
         &mut reload,
     )
@@ -826,7 +918,7 @@ async fn deleted_phone_voices_removed_postgres() -> anyhow::Result<()> {
     db.execute("DELETE FROM nabpresenced_phone WHERE name = 'Léa'", &[])
         .await?;
     let voices = wanted(&db, now, &zone, false).await?;
-    remove_unused(folder.path(), &voices);
+    remove_unused(folder.path(), &voices, SystemTime::now());
     assert_eq!(files(folder.path()).len(), 4);
     assert!(
         !voices
@@ -858,5 +950,511 @@ async fn fill_tables(db: &Client) -> anyhow::Result<()> {
          SELECT id, 'Yo {prénom}' FROM nabpresenced_phone WHERE name = 'Tom';",
     )
     .await?;
+    Ok(())
+}
+
+// ---------- The voices computed by the rabbit (1.23) ----------
+
+/// Its own voice, ready; with the server or not.
+fn own(server: Option<&'static str>) -> Makers<'static> {
+    Makers {
+        server,
+        local: LocalState::Ready,
+    }
+}
+
+/// `now`, at noon on 2027-01-01 (`night`: as the night).
+fn at_noon(now: Instant, night: bool) -> Moment {
+    Moment {
+        now,
+        wall: "2027-01-01T12:00:00Z".parse().unwrap_or_default(),
+        night,
+    }
+}
+
+/// The server first; failing for 6 hours, the rabbit computes, the server
+/// still tried between two computations; once it answers, the server
+/// again. Without a server, the rabbit at once.
+#[test]
+fn the_server_then_the_rabbit_after_six_hours() {
+    let voices = [voice("Coucou"), voice("Bonne nuit")];
+    let mut preparer = Preparer::default();
+    let start = Instant::now();
+    let unreachable = VoiceError::Unreachable("timeout");
+    assert_eq!(
+        preparer.next(
+            &voices,
+            none_ready,
+            own(Some(SERVER)),
+            at_noon(start, false)
+        ),
+        Step::Ask(0)
+    );
+    preparer.ask_failed(voices[0].key().to_owned(), &unreachable, start);
+    assert_eq!(
+        preparer.next(
+            &voices,
+            none_ready,
+            own(Some(SERVER)),
+            at_noon(start, false)
+        ),
+        Step::Wait(10 * MINUTE)
+    );
+    // Tried again every 10 minutes, for almost 6 hours: the server still.
+    let almost = start + 6 * HOUR - MINUTE;
+    preparer.ask_failed(
+        voices[0].key().to_owned(),
+        &unreachable,
+        almost - 10 * MINUTE,
+    );
+    assert_eq!(
+        preparer.next(
+            &voices,
+            none_ready,
+            own(Some(SERVER)),
+            at_noon(almost, false)
+        ),
+        Step::Ask(0)
+    );
+    preparer.ask_failed(voices[0].key().to_owned(), &unreachable, almost);
+    let down = start + 6 * HOUR;
+    assert_eq!(
+        preparer.next(&voices, none_ready, own(Some(SERVER)), at_noon(down, false)),
+        Step::Compute(0)
+    );
+    preparer.computed(voices[0].key().to_owned(), &Computed::Done, false, down);
+    let first_ready = |voice: &Voice| voice.text == "Coucou";
+    // The backoff of the server over: it is asked (the next voice).
+    let later = almost + 10 * MINUTE;
+    assert_eq!(
+        preparer.next(
+            &voices,
+            first_ready,
+            own(Some(SERVER)),
+            at_noon(later, false)
+        ),
+        Step::Ask(1)
+    );
+    // Its Piper model missing while the server fails: downloaded first.
+    preparer.ask_failed(voices[1].key().to_owned(), &unreachable, later);
+    assert_eq!(
+        preparer.next(&voices, first_ready, server(), at_noon(later, false)),
+        Step::Fetch
+    );
+    // It answers again: the server makes the voices.
+    let answered = later + 10 * MINUTE;
+    preparer.asked(voices[1].key().to_owned(), 7, SERVER, answered);
+    assert!(matches!(
+        preparer.next(
+            &voices,
+            first_ready,
+            own(Some(SERVER)),
+            at_noon(answered, false)
+        ),
+        Step::Follow { id: 7, .. }
+    ));
+    // A card that cannot be written is not a server that fails.
+    let mut preparer = Preparer::default();
+    preparer.asked(voices[1].key().to_owned(), 7, SERVER, start);
+    preparer.followed(&Err(VoiceError::Unreachable(AUDIO_NOT_WRITTEN)), start);
+    assert!(preparer.down_since.is_none());
+    // Not enrolled: the rabbit at once.
+    assert_eq!(
+        Preparer::default().next(&voices, none_ready, own(None), at_noon(start, false)),
+        Step::Compute(0)
+    );
+}
+
+/// The rabbit computes the urgent voices at once, at any hour (a message
+/// said as soon as ready, due when it was written; a wish of tomorrow),
+/// the others at night only.
+#[test]
+fn urgent_at_once_the_others_at_night() {
+    let wall: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap_or_default();
+    let hours = |hours: i64| wall + SignedDuration::from_hours(hours);
+    let voices = merge(vec![
+        Voice::new("Bonjour Léa !".to_owned(), Tone::Normal, ANY_TIME, false),
+        Voice::new(
+            "Joyeux anniversaire".to_owned(),
+            Tone::Normal,
+            hours(72),
+            false,
+        ),
+        Voice::new("Dès que prêt".to_owned(), Tone::Normal, hours(-1), false),
+        Voice::new("Demain".to_owned(), Tone::Enjoue, hours(47), false),
+    ]);
+    let texts: Vec<&str> = voices.iter().map(|voice| voice.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "Dès que prêt",
+            "Demain",
+            "Joyeux anniversaire",
+            "Bonjour Léa !"
+        ]
+    );
+    let mut preparer = Preparer::default();
+    let now = Instant::now();
+    let made = |count: usize| move |voice: &Voice| voices_made(voice, count);
+    fn voices_made(voice: &Voice, count: usize) -> bool {
+        [
+            "Dès que prêt",
+            "Demain",
+            "Joyeux anniversaire",
+            "Bonjour Léa !",
+        ][..count]
+            .contains(&voice.text.as_str())
+    }
+    assert_eq!(
+        preparer.next(&voices, made(0), own(None), at_noon(now, false)),
+        Step::Compute(0)
+    );
+    assert_eq!(
+        preparer.next(&voices, made(1), own(None), at_noon(now, false)),
+        Step::Compute(1)
+    );
+    assert_eq!(
+        preparer.next(&voices, made(2), own(None), at_noon(now, false)),
+        Step::Wait(NIGHT_CHECK)
+    );
+    assert_eq!(
+        preparer.next(&voices, made(2), own(None), at_noon(now, true)),
+        Step::Compute(2)
+    );
+    assert_eq!(
+        preparer.next(&voices, made(3), own(None), at_noon(now, true)),
+        Step::Compute(3)
+    );
+    assert_eq!(
+        preparer.next(&voices, made(4), own(None), at_noon(now, true)),
+        Step::Idle
+    );
+    // The night: asleep, or from 1 am to 6 am.
+    assert!(night(true, 14));
+    assert!(!night(false, 0) && night(false, 1) && night(false, 5) && !night(false, 6));
+}
+
+/// The ends of a computation: a text refused, too long, or that made
+/// nabz-piper fail (killed short of memory, code 1, no WAV) tried again a
+/// day later, the others go on; espeak-ng missing or nabz-piper not run,
+/// 10 minutes; a model that does not read downloaded again at once, unless
+/// it is the one downloaded (a day).
+#[test]
+fn ends_of_a_computation() {
+    let voices = [voice("Refusé"), voice("Suivant")];
+    let now = Instant::now();
+    for end in [
+        Computed::Refused,
+        Computed::TooLong,
+        Computed::Failed("killed by a signal".to_owned()),
+        Computed::Failed("exit code 1".to_owned()),
+        Computed::Failed("no WAV written".to_owned()),
+    ] {
+        let mut preparer = Preparer::default();
+        preparer.computed(voices[0].key().to_owned(), &end, false, now);
+        assert_eq!(
+            preparer.next(&voices, none_ready, own(None), at_noon(now, false)),
+            Step::Compute(1),
+            "{end:?}"
+        );
+        assert_eq!(
+            preparer.next(
+                &voices,
+                none_ready,
+                own(None),
+                at_noon(now + 24 * HOUR, false)
+            ),
+            Step::Compute(0),
+            "{end:?}"
+        );
+    }
+    for (end, wait) in [
+        (Computed::NoEspeak, 10 * MINUTE),
+        (Computed::NotRun("not started".to_owned()), 10 * MINUTE),
+        (Computed::Unreadable, 24 * HOUR),
+    ] {
+        let mut preparer = Preparer::default();
+        preparer.computed(voices[0].key().to_owned(), &end, false, now);
+        assert_eq!(
+            preparer.next(&voices, none_ready, own(None), at_noon(now, false)),
+            Step::Wait(wait),
+            "{end:?}"
+        );
+    }
+    // Removed: missing now, downloaded again at once, even after a failed
+    // download.
+    let mut preparer = Preparer::default();
+    preparer.fetched(false, now);
+    preparer.computed(voices[0].key().to_owned(), &Computed::Unreadable, true, now);
+    let missing = Makers {
+        local: LocalState::Missing,
+        ..own(None)
+    };
+    assert_eq!(
+        preparer.next(&voices, none_ready, missing, at_noon(now, false)),
+        Step::Fetch
+    );
+    assert_eq!(Computed::TooLong.to_string(), "past its deadline");
+    assert_eq!(
+        Computed::Failed("exit code 1".to_owned()).to_string(),
+        "exit code 1"
+    );
+}
+
+/// The server failing for 6 hours is told to the web interface by a mark,
+/// removed once it answers.
+#[tokio::test]
+async fn the_quiet_server_marked() -> anyhow::Result<()> {
+    let mut preparer = Preparer::default();
+    let now = Instant::now();
+    preparer.ask_failed("0123".to_owned(), &VoiceError::Unreachable("dns"), now);
+    assert!(!preparer.server_quiet(now + 6 * HOUR - MINUTE));
+    assert!(preparer.server_quiet(now + 6 * HOUR));
+    let dir = tempfile::tempdir()?;
+    let piper_dir = dir.path().join("voix-piper");
+    mark_server_quiet(&piper_dir, true).await;
+    assert!(nabvoices::server_quiet(&piper_dir));
+    preparer.asked("0123".to_owned(), 7, SERVER, now + 7 * HOUR);
+    assert!(!preparer.server_quiet(now + 7 * HOUR));
+    mark_server_quiet(&piper_dir, false).await;
+    assert!(!nabvoices::server_quiet(&piper_dir));
+    Ok(())
+}
+
+/// The voices computed with another Piper model (another language) are
+/// removed, whoever makes the voices; those of the server kept.
+#[test]
+fn voices_of_another_model_removed() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let dir = folder.path();
+    let french = wav(&voice("Bonjour"), dir, 10)?;
+    let server = voice("Du serveur").file(dir, Origin::Server);
+    touch(&server);
+    forget_other_model(dir, "fr_FR-siwis-medium");
+    assert!(!french.exists(), "no mark yet: made with an unknown model");
+    let french = wav(&voice("Bonjour"), dir, 10)?;
+    forget_other_model(dir, "fr_FR-siwis-medium");
+    assert!(french.exists());
+    forget_other_model(dir, "de_DE-thorsten-medium");
+    assert!(!french.exists() && server.exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.join(COMPUTED_WITH))?,
+        "de_DE-thorsten-medium"
+    );
+    Ok(())
+}
+
+/// The voice of its language is downloaded when the rabbit must compute
+/// itself (no server, or failing for 6 hours), missing or half there; a
+/// failure tried again an hour later. Not with a server that answers, nor
+/// when only espeak-ng is missing.
+#[test]
+fn the_voice_downloaded_when_needed() {
+    let voices = [voice("Coucou")];
+    let now = Instant::now();
+    let with = |server, local| Makers {
+        local,
+        ..own(server)
+    };
+    for local in [LocalState::Missing, LocalState::Downloading(99)] {
+        let mut preparer = Preparer::default();
+        assert_eq!(
+            preparer.next(&voices, none_ready, with(None, local), at_noon(now, false)),
+            Step::Fetch
+        );
+        preparer.fetched(false, now);
+        assert_eq!(
+            preparer.next(
+                &voices,
+                none_ready,
+                with(None, local),
+                at_noon(now + MINUTE, false)
+            ),
+            Step::Wait(HOUR - MINUTE)
+        );
+        assert_eq!(
+            preparer.next(
+                &voices,
+                none_ready,
+                with(None, local),
+                at_noon(now + HOUR, false)
+            ),
+            Step::Fetch
+        );
+        // A server that answers: no download.
+        assert_eq!(
+            Preparer::default().next(
+                &voices,
+                none_ready,
+                with(Some(SERVER), local),
+                at_noon(now, false)
+            ),
+            Step::Ask(0)
+        );
+    }
+    // Failing for 6 hours: downloaded.
+    let mut preparer = Preparer::default();
+    preparer.ask_failed(
+        voices[0].key().to_owned(),
+        &VoiceError::Unreachable("dns"),
+        now,
+    );
+    let missing = with(Some(SERVER), LocalState::Missing);
+    assert_eq!(
+        preparer.next(&voices, none_ready, missing, at_noon(now + 6 * HOUR, false)),
+        Step::Fetch
+    );
+    // espeak-ng missing: nothing to download, nothing computed; looked
+    // for again later (installed after nabz started).
+    assert_eq!(
+        Preparer::default().next(
+            &voices,
+            none_ready,
+            with(None, LocalState::NoEspeak),
+            at_noon(now, false)
+        ),
+        Step::Wait(BACKOFF)
+    );
+}
+
+/// Sets the date of `path` to `days` ago.
+fn aged(path: &Path, days: u64) -> std::io::Result<()> {
+    let date = SystemTime::now() - Duration::from_secs(days * 24 * 3600);
+    std::fs::File::open(path)?.set_modified(date)
+}
+
+fn wav(voice: &Voice, folder: &Path, size: u64) -> std::io::Result<PathBuf> {
+    let path = voice.file(folder, Origin::Rabbit);
+    std::fs::File::create(&path)?.set_len(size)?;
+    Ok(path)
+}
+
+/// The voices computed by the rabbit no longer wanted are kept 400 days
+/// after they were last wanted (those wanted renewed), within 150 MB, the
+/// oldest removed first; those of the server, and unfinished ones, as
+/// before.
+#[test]
+fn computed_voices_kept_a_while() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let dir = folder.path();
+    let wanted = voice("Voulue");
+    let wanted_wav = wav(&wanted, dir, 10)?;
+    aged(&wanted_wav, 3)?;
+    let recent = wav(&voice("Vœux 2026"), dir, 10)?;
+    aged(&recent, 399)?;
+    let old = wav(&voice("Vœux 2025"), dir, 10)?;
+    aged(&old, 401)?;
+    let server = voice("Du serveur").file(dir, Origin::Server);
+    touch(&server);
+    let computing = voice("En calcul")
+        .file(dir, Origin::Rabbit)
+        .with_extension("wav.part");
+    touch(&computing);
+    remove_unused(dir, std::slice::from_ref(&wanted), SystemTime::now());
+    assert!(wanted_wav.exists() && recent.exists());
+    assert!(!old.exists() && !server.exists() && !computing.exists());
+    let renewed = std::fs::metadata(&wanted_wav)?.modified()?;
+    assert!(age(SystemTime::now(), renewed) < HOUR);
+    // Beyond 150 MB, the oldest removed first, until they fit.
+    const MB: u64 = 1024 * 1024;
+    let sizes = [
+        ("Un", 3, 70 * MB),
+        ("Deux", 2, 70 * MB),
+        ("Trois", 1, 20 * MB),
+    ];
+    let mut paths = Vec::new();
+    for (text, days, size) in sizes {
+        let path = wav(&voice(text), dir, size)?;
+        aged(&path, days)?;
+        paths.push(path);
+    }
+    remove_unused(dir, std::slice::from_ref(&wanted), SystemTime::now());
+    assert!(!recent.exists() && !paths[0].exists(), "the oldest removed");
+    assert!(paths[1].exists() && paths[2].exists() && wanted_wav.exists());
+    // The voices a new language replaces: every computed one.
+    remove_computed(dir);
+    assert!(files(dir).is_empty(), "{:?}", files(dir));
+    Ok(())
+}
+
+/// nabz stopped while a voice was computed: its unfinished WAV removed at
+/// the first cleaning, the voice computed again.
+#[test]
+fn computation_lost_at_restart_is_made_again() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let voices = [voice("Bonjour Léa !")];
+    let part = voices[0]
+        .file(folder.path(), Origin::Rabbit)
+        .with_extension("wav.part");
+    touch(&part);
+    remove_unused(folder.path(), &voices, SystemTime::now());
+    assert!(files(folder.path()).is_empty());
+    let ready = |voice: &Voice| voice.ready(folder.path());
+    assert_eq!(
+        Preparer::default().next(&voices, ready, own(None), at_noon(Instant::now(), false)),
+        Step::Compute(0)
+    );
+    Ok(())
+}
+
+/// A round without a server: the Piper model checked (a damaged one
+/// removed, to be downloaded again), then the voice computed by nabz-piper
+/// (a fake one) into its WAV, even with a reload of the settings
+/// meanwhile; then ready, nothing more; played by the same resource as the
+/// server's.
+#[tokio::test]
+async fn a_voice_computed_by_the_rabbit() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let voices_dir = folder.path().join("voices");
+    let tools = Tools::new(crate::piper::tests::fake_piper(folder.path(), 0, 0)?);
+    let (model_bytes, config) = (b"onnx".as_slice(), b"{}".as_slice());
+    let model = crate::piper::tests::voice_of(
+        "https://voix.example.org",
+        "fr_FR-essai",
+        model_bytes,
+        config,
+    );
+    let local = tools.local(folder.path(), Some(model));
+    std::fs::write(model.model_path(folder.path()), b"abim")?;
+    std::fs::write(model.config_path(folder.path()), config)?;
+    let voices = [voice_in("Bonne nuit", Tone::Calme)];
+    let (http, enrolment) = (voice::http_client()?, Enrolment::default());
+    let (_ring, mut rings) = watch::channel(());
+    let (reload_sender, mut reload) = watch::channel(());
+    let mut preparer = Preparer::default();
+    preparer.fetched(false, Instant::now());
+    let mut round = async |preparer: &mut Preparer| {
+        advance(
+            preparer,
+            &voices,
+            &voices_dir,
+            &http,
+            &enrolment,
+            &local,
+            LocalState::Ready,
+            false,
+            &mut rings,
+            &mut reload,
+        )
+        .await
+    };
+    // Damaged: removed, downloaded again at once.
+    assert_eq!(round(&mut preparer).await?, Some(Duration::ZERO));
+    assert!(!model.model_path(folder.path()).exists());
+    assert!(preparer.fetch_until.is_none() && preparer.checked.is_none());
+    std::fs::write(model.model_path(folder.path()), model_bytes)?;
+    std::fs::write(model.config_path(folder.path()), config)?;
+    reload_sender.send_replace(());
+    let mut waits = Vec::new();
+    for _ in 0..2 {
+        waits.push(round(&mut preparer).await?);
+    }
+    assert_eq!(waits, [Some(Duration::ZERO), None]);
+    assert_eq!(preparer.checked, Some("fr_FR-essai"));
+    assert_eq!(files(&voices_dir), [format!("{}.wav", voices[0].key())]);
+    assert_eq!(
+        nabvoices::ready(&voices_dir, "Bonne nuit", Tone::Calme),
+        Some(nabvoices::resource("Bonne nuit", Tone::Calme))
+    );
     Ok(())
 }

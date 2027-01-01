@@ -1,0 +1,6 @@
+# Les phrases du corpus qui peuvent différer de Piper (test-piper.sh), une par ligne, telles
+# qu'écrites dans phrases.jsonl : l'espeak-ng de Debian 13 (1.52) et celui de piper-tts n'ont pas
+# les mêmes dictionnaires. Le cœur rouge : « cœur » seulement pour la 1.52.
+Je t'aime ❤️ beaucoup !
+# « what » accentué autrement.
+Wait... what?

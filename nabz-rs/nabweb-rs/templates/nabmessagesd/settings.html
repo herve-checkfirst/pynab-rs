@@ -1,17 +1,19 @@
 {#- The card of the voice messages (pages/messages.rs): the enrolment on a message server, the
     check interval, a message to write to a rabbit, the messages this rabbit says later (scheduled.html,
     right after the immediate message so that the two are not mixed up; shown without a server too,
-    those waiting stay), the last messages received (each removed by its button, or all those shown at once). The
+    those waiting stay; without a server, or while it does not answer, the rabbit prepares the
+    voices itself: « Write to my rabbit », write-mine.html, then comes first, and without a server
+    the enrolment last), the last messages received (each removed by its button, or all those shown at once). The
     reply to an action (reply.html) is just above the button of its form; the other actions have it
     at the top, and the removals above the list. #}
 <details class="service" id="nabmessagesd" data-card="/nabmessagesd/settings">
   <summary>
     <span class="chevron" aria-hidden="true"></span>
-    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Messages") }}</span><span class="summary-text">{% if config.enrolled %}{{ lang.t("Write, schedule, messages received") }}{% else %}{{ lang.t("Not set up yet") }}{% endif %}</span></span>
-    {% if config.enrolled && !config.last_error.is_empty() %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% else if config.enrolled %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
+    <span><span class="name" role="heading" aria-level="3">{{ lang.t("Messages") }}</span><span class="summary-text">{% if config.enrolled %}{{ lang.t("Write, schedule, messages received") }}{% else if voice_maker.by_rabbit() %}{{ lang.t("Write, schedule, with the rabbit's own voice") }}{% else %}{{ lang.t("Not set up yet") }}{% endif %}</span></span>
+    {% if config.enrolled && !config.last_error.is_empty() %}<span class="tag warn">{{ lang.t("needs attention") }}</span>{% else if voice_maker.exists() %}<span class="tag ok">{{ lang.pt("state", "on") }}</span>{% else %}<span class="tag">{{ lang.pt("state", "off") }}</span>{% endif %}
   </summary>
   <div class="service-body">
-    <p class="note intro">{{ lang.t("The rabbit fetches the messages written for it on a message server, and says them with its voice.") }}</p>
+    <p class="note intro">{% if config.enrolled %}{{ lang.t("The rabbit fetches the messages written for it on a message server, and says them with its voice.") }}{% else %}{{ lang.t("Write here what the rabbit will say with its voice.") }}{% endif %}</p>
     {% if let Some(reply) = reply %}{% if reply.place == Place::Card %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
     <p class="alert bad" data-card-error role="alert" hidden></p>
 
@@ -39,6 +41,11 @@
       <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Save") }}</button></div>
     </form>
 
+    {% if voice_maker.by_rabbit() %}
+    {#- The server does not answer for hours: the rabbit prepares the voices itself, and writes to
+        itself only, as without a server. #}
+    {% include "nabmessagesd/write-mine.html" %}
+    {% else %}
     <h4>{{ lang.t("Write to a rabbit") }}</h4>
     {% if let Some(rabbits_error) = rabbits_error %}
     {#- Without the list, no recipient: the form waits for it. The reply to a message (refused, or
@@ -49,35 +56,8 @@
     {% if !send_draft.text.is_empty() %}<p class="note">{{ lang.t("Not sent:") }} <em>{{ send_draft.text }}</em></p>{% endif %}
     <div class="form-actions"><button type="button" class="btn" data-reload>{{ lang.t("Try again") }}</button></div>
     {% else %}
-    <form action="/nabmessagesd/settings" data-card-form data-action="send">
-      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <div class="setting wide">
-        <div><label for="messagesText">{{ lang.t("Message") }}</label></div>
-        <textarea id="messagesText" name="text" rows="3" maxlength="{{ message_max_length }}" required placeholder="{{ lang.t("Your message, said with the rabbit's voice…") }}" aria-describedby="messagesCount">{{ send_draft.text }}</textarea>
-        <p class="note" id="messagesCount"><span data-count-of="text">0</span> / {{ message_max_length }} {{ lang.t("characters") }}</p>
-      </div>
-      <div class="setting">
-        <div><label for="messagesRecipient">{{ lang.t("To") }}</label></div>
-        <div class="field">
-          {#- No recipient by default: a message to every rabbit cannot be taken back. #}
-          <select id="messagesRecipient" name="recipient" required>
-            <option value="" disabled{% if no_recipient %} selected{% endif %}>{{ lang.t("Choose a rabbit") }}</option>
-            {% for rabbit in rabbits %}<option value="{{ rabbit.id }}"{% if send_draft.recipient == rabbit.id.to_string() %} selected{% endif %}>{{ rabbit.name }}{% if rabbit.this_rabbit %} ({{ lang.t("this rabbit") }}){% endif %}</option>{% endfor %}
-            <option value="{{ all_rabbits }}"{% if send_draft.recipient == all_rabbits %} selected{% endif %}>{{ lang.t("All rabbits") }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="setting">
-        <div><span class="label">{{ lang.t("Tone") }}</span></div>
-        <div class="field choices">
-          {% for tone in tones %}
-          <label class="check"><input type="radio" name="tone" id="messagesTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.as_str() == send_draft.tone.as_str() %} checked{% endif %}>{{ lang.t(tone.label()) }}</label>
-          {% endfor %}
-        </div>
-      </div>
-      {% if let Some(reply) = reply %}{% if reply.place == Place::Send %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
-      <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Send now") }}</button></div>
-    </form>
+    {% include "nabmessagesd/write.html" %}
+    {% endif %}
     {% endif %}
 
     {% include "nabmessagesd/scheduled.html" %}
@@ -102,9 +82,16 @@
     {% endif %}
 
     {% else %}
+    {#- Without a server: this rabbit says what is written here with the voice it prepares
+        itself, once that voice is downloaded; the server, optional, comes after. #}
+    {% include "nabmessagesd/write-mine.html" %}
+
+    {% include "nabmessagesd/scheduled.html" %}
+
+    <h4>{{ lang.t("Message server") }}</h4>
     <form action="/nabmessagesd/settings" data-card-form data-action="enrol">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <p class="note">{{ lang.t("To enrol this rabbit, ask the server administrator for a one-time code.") }}</p>
+      <p class="note">{{ lang.t("Optional: with a message server, the rabbit speaks at once, and you can write to other rabbits.") }} {{ lang.t("To enrol this rabbit, ask the server administrator for a one-time code.") }}</p>
       <div class="setting">
         <div><label for="messagesServer">{{ lang.t("Server") }}</label></div>
         <div class="field"><input type="url" id="messagesServer" name="server_url" value="{{ config.server_url }}" placeholder="https://voice.example.org" class="data grow"></div>
@@ -120,8 +107,6 @@
       {% if let Some(reply) = reply %}{% if reply.place == Place::Enrol %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
       <div class="form-actions"><button type="submit" class="btn primary">{{ lang.t("Enrol") }}</button></div>
     </form>
-
-    {% include "nabmessagesd/scheduled.html" %}
     {% endif %}
   </div>
 </details>

@@ -149,6 +149,8 @@ chown -R nabz:nabz /opt/nabz/donnees/nabmessagesd/sounds/nabmessagesd/received \
                    /opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 # The podcast episodes: written by nabz alone.
 install -d -o nabz -g nabz /opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
+# The Piper voice of the rabbit's language (1.23.0): downloaded by nabz.
+install -d -o nabz -g nabz /opt/nabz/donnees/voix-piper
 # The replaced Python daemons: stopped, masked, units removed (no more switch).
 S="nabtelegramd nabmessagesd nabbirthdayd nabclockd nabweatherd nabairqualityd nabtaichid nabsurprised nabradio nabwebhook nabiftttd nab8balld nabbookd nabmastodond"
 systemctl disable --now $S; systemctl mask $S

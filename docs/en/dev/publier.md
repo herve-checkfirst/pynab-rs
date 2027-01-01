@@ -214,6 +214,16 @@ header of `paquet/nabz-systeme`, and the user's path in [Upgrades](../mise-a-jou
   (`/run/nabz-upgrade.lock`, code 75). A marker (`/var/lib/nabz/systeme-en-cours`) allows resuming
   at boot; the failure is written to `/var/lib/nabz/nabz-systeme-echec`, read by the page
   (`nabweb-rs/src/pages/system_update.rs`).
+- **Added packages**: `nabz-systeme ajouter` installs those of the Debian packages of its list
+  (`PAQUETS`: `espeak-ng` since 1.23.0) that are missing, nothing else (no argument), after a
+  `dpkg --configure -a`; `install.sh` installs them too. If `nabz-systeme manque` finds some,
+  `installer-paquet.sh` runs it in a transient unit (`nabz-paquets`, like the restart of
+  NabBlockly) that waits for the upgrade lock: after the upgrade, even one made by the
+  `nabz-upgrade` of an older version, at the lowest priority for the processor and the card. A
+  failure (no Internet, apt busy: `journalctl -u nabz-paquets`) does not undo the upgrade and is
+  tried again on its own: while a package is missing, `nabz-systeme noter` (the apt hook, after
+  each `apt-get update`, every day and at boot) starts the same unit again. Going back leaves
+  the packages.
 
 ### `nabz-netplan`
 

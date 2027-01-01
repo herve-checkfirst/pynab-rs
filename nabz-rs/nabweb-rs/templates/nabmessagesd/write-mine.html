@@ -1,0 +1,12 @@
+{#- « Write to my rabbit » (settings.html): a message to this rabbit only, said with the voice it
+    prepares itself (pages/scheduled.rs: as_ready), without a server or while the server does not
+    answer; until the rabbit's voice is ready, why not yet, and what was typed and not sent. #}
+    <h4>{{ lang.t("Write to my rabbit") }}</h4>
+    {% if voice_maker.by_rabbit() %}
+    <p class="note">{{ lang.t("The rabbit prepares the voice of your message itself: it says it after a few minutes.") }}</p>
+    {% include "nabmessagesd/write.html" %}
+    {% else %}
+    <p class="alert warn" role="status">{{ lang.blocktrans("Rabbit's voice: %(state)s. Once it is ready, you can write to your rabbit here.", [("state", voice_state.as_str())]) }}</p>
+    {% if let Some(reply) = reply %}{% if reply.place == Place::Send %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
+    {% if !send_draft.text.is_empty() %}<p class="note">{{ lang.t("Not sent:") }} <em>{{ send_draft.text }}</em></p>{% endif %}
+    {% endif %}

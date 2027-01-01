@@ -10,7 +10,8 @@
 #
 # Étapes : aucun service démarré par apt (policy-rc.d), install.sh --image (paquets, dont les
 # en-têtes exacts de chaque noyau installé et le méta-paquet qui suit les suivants ; pilotes,
-# base, programmes : voir son en-tête), Bluetooth préparé par activer-bluetooth.sh --image,
+# base, programmes : voir son en-tête), voix Piper du français (téléchargée et vérifiée par
+# dans-conteneur.sh), Bluetooth préparé par activer-bluetooth.sh --image,
 # nabblockly compilé (arrêté par défaut),
 # service du premier démarrage, attente du Wi-Fi avant la suite de DietPi, suivi de
 # l'installation (son redémarrage unique, son bonjour), puis nettoyage d'apt.
@@ -35,6 +36,12 @@ cd "nabz-$version"
 # Le témoin qu'install.sh --image demande : /run est propre à ce chroot (dans_chroot).
 : > /run/nabz-fabrication-image
 ./install.sh --image "../nabz-donnees-$version.tar.gz"
+
+# La voix Piper du français, vérifiée par dans-conteneur.sh (taille, SHA-256), dans le dossier
+# créé par installer-paquet.sh : à nabz, comme lui. Les autres langues : téléchargées par le
+# lapin.
+echo "== Voix Piper du français (/opt/nabz/donnees/voix-piper)"
+install -m 644 -o nabz -g nabz "$ici"/voix-piper/* /opt/nabz/donnees/voix-piper/
 
 echo "== Bluetooth (activer-bluetooth.sh --image)"
 /opt/nabz/share/nabz-bt/activer-bluetooth.sh --image

@@ -318,8 +318,8 @@ In the unpacked folder:
 The script:
 
 1. checks the signature and checksums of the archives and of their contents;
-2. installs the system packages: PostgreSQL, nginx, NetworkManager, sound tools, what is
-   needed to build the drivers;
+2. installs the system packages: PostgreSQL, nginx, NetworkManager, sound tools, espeak-ng
+   (for the voices the rabbit makes itself), what is needed to build the drivers;
 3. builds and installs the kernel drivers (sound, ears, NFC or RFID reader);
 4. creates the system users and the interface's secret key;
 5. creates the PostgreSQL database, accessible only to the nabz programs, and tunes PostgreSQL

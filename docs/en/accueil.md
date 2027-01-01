@@ -4,7 +4,7 @@
 
 The rabbit notices that someone of the house is back from their phone, over Bluetooth, and
 greets them: a gesture of the ears and lights, a sound, or a choreography chosen for each person,
-followed if wanted by a phrase said with the voice of the message server (“Te revoilà, Léa !”).
+followed if wanted by a phrase said with a voice prepared in advance (“Te revoilà, Léa !”).
 It can also go to sleep when everyone is away and wake up at the first return.
 
 [Back to contents](README.md)
@@ -19,7 +19,8 @@ It can also go to sleep when everyone is away and wake up at the first return.
   row; never a miss.
 - **Greeting**: what the rabbit does to welcome someone.
 - **Phrase**: what it says after the greeting, if the box of the person is ticked; its
-  **voice** is the sound file the message server makes for it in advance.
+  **voice** is the sound file prepared for it in advance, by the message server or by the
+  rabbit itself.
 
 ## How it works
 
@@ -201,9 +202,13 @@ Bluetooth must stay on (it does not need to be visible).
 
 ## Saying a phrase
 
-After the greeting, the rabbit can say a phrase, with the voice of the message server: the rabbit
-must be enrolled on one (**Messages** row, see [Messages](messages.md)); otherwise this part of
-the row is greyed out. In the section **Phrases of the welcome**:
+After the greeting, the rabbit can say a phrase, with a voice prepared in advance by the message
+server (**Messages** row, see [Messages](messages.md)). Without a message server, the rabbit
+prepares these voices itself, mostly at night (see
+[The rabbit's own voice, without a server](sons.md#the-rabbits-own-voice-without-a-server)).
+While nobody can prepare them (the rabbit's voice not downloaded yet, for example), this part of
+the row is greyed out and says why: “Rabbit's voice: downloading (40%). The rabbit will speak
+once it is ready.”. In the section **Phrases of the welcome**:
 
 - **Say a phrase when greeting**, one box per person (unticked by default);
 - the **phrases of the person** (10 at most), under their box once ticked;
@@ -220,14 +225,14 @@ for everyone **whose voice is ready**, never the same twice in a row (unless the
 No voice ready: the greeting alone. The draw only remembers the last phrase said for each person,
 in memory: a restart of nabz forgets it.
 
-**The voices are made in advance**, as those of the birthday wishes: nabz asks the message
-server, one phrase at a time and at most 10 an hour and 30 a day, for the voice of each phrase of
-each person whose box is ticked (a phrase for everyone makes one voice per person), and keeps it
-on the SD card. It only does so when the phrases, the boxes or the first names change: 3 people
-with the 3 phrases offered make 9 voices, ready in about an hour. Under the box of each person,
-the row tells how far it is (“3 phrases ready out of 5”). A phrase deleted, a box unticked or a
-phone removed: its voices are deleted at the next cleaning. The voices do not go into the
-backups: the rabbit makes them again after a restoration.
+**The voices are prepared in advance**, as those of the birthday wishes (without a server, by the
+rabbit itself, a few minutes a phrase). With a server, nabz asks it, one phrase at a time and at
+most 10 an hour and 30 a day, for the voice of each phrase of each person whose box is ticked (a
+phrase for everyone makes one voice per person), and keeps it on the SD card. It only does so when
+the phrases, the boxes or the first names change: 3 people with the 3 phrases offered make 9 voices,
+ready in about an hour. Under the box of each person, the row tells how far it is (“3 phrases ready
+out of 5”). A phrase deleted, a box unticked or a phone removed: its voices are deleted at the next
+cleaning. The voices do not go into the backups: the rabbit makes them again after a restoration.
 
 ## Sleeping while everyone is away
 

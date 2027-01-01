@@ -9,9 +9,10 @@
 #   SORTIE    dossier des archives (défaut : target/paquet)
 #
 # Écrit dans SORTIE :
-#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl et
-#                                 nabz-bt), share (dont la clé publique des versions, bascule.sh
-#                                 et la configuration par défaut de nabz-wifi, le resolv.conf des
+#   nabz-VERSION-armv6.tar.gz     les programmes (dossier nabz-VERSION/ : bin (dont nabzctl,
+#                                 nabz-bt et nabz-piper), share (dont la clé publique des
+#                                 versions, bascule.sh et la configuration par défaut de
+#                                 nabz-wifi, le resolv.conf des
 #                                 services tiers, nabz-bt : activer-bluetooth.sh et sa règle
 #                                 udev, et nabz-netplan, le netplan qui n'a rien à générer
 #                                 sans fichier netplan), applis (les applications tierces livrées avec nabz :
@@ -72,7 +73,7 @@ mkdir -p "$p/bin" "$p/share/nabweb" "$p/share/nabz-upgrade" "$p/share/nabz-wifi"
   "$p/share/nabz-bt" "$p/share/nabz-pilotes" \
   "$p/systemd" "$p/systemd-generators" "$p/systemd-shutdown" "$p/nginx" "$p/sbin" "$p/sudoers" "$p/apt" "$p/udev"
 
-for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt; do
+for binaire in nabz nabd-rs nabz-kws nabweb-rs nabz-wifi nabzctl nabz-bt nabz-piper; do
   [ -x "$binaires/$binaire" ] || { echo "binaire absent : $binaires/$binaire (./build.sh)" >&2; exit 1; }
   cp "$binaires/$binaire" "$p/bin/"
 done

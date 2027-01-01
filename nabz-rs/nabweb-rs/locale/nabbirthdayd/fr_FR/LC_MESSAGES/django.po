@@ -112,8 +112,6 @@ msgstr "essai"
 msgid "Before the song, it says the wish with its voice."
 msgstr "Avant la chanson, il dit le vœu avec sa voix."
 
-msgid "To hear the wish with its voice before the song, enrol the rabbit in the Messages row."
-msgstr "Pour qu'il dise le vœu avec sa voix avant la chanson, inscrivez le lapin dans la ligne Messages."
 
 msgid "Wish ready"
 msgstr "Vœu prêt"
@@ -121,8 +119,8 @@ msgstr "Vœu prêt"
 msgid "voice in preparation…"
 msgstr "voix en préparation…"
 
-msgid "no message server"
-msgstr "sans serveur de messages"
+msgid "voice not ready yet"
+msgstr "voix pas encore prête"
 
 msgid "Edit"
 msgstr "Modifier"
@@ -158,3 +156,6 @@ msgstr "Saisissez un vœu (%(max)s caractères au plus)."
 #, python-format
 msgid "The wish is too long once the name is put in (%(max)s characters at most)."
 msgstr "Le vœu est trop long une fois le prénom inséré (%(max)s caractères au plus)."
+
+msgid "the rabbit prepares the voice itself…"
+msgstr "le lapin prépare la voix lui-même…"

@@ -262,7 +262,9 @@ que lisent et écrivent nabweb-rs, nabz et nabd-rs :
   `location_user_friendly` : une base neuve n'a pas de ville, un lapin déjà installé garde la
   sienne), `0030_rabbit_day_greeted.sql` (colonne `greeted` de `nabbirthdayd_rabbit_day` : le
   jour où nabz a salué la famille de la Garenne pour la Journée du lapin, pour ne la saluer qu'une
-  fois ce jour-là, même après un redémarrage), tables nommées `<app>_<modèle>` comme celles de Django ;
+  fois ce jour-là, même après un redémarrage), `0031_scheduled_as_ready.sql` (colonne `as_ready`
+  de `nabmessagesd_scheduled` : un message écrit dans la carte pour ce lapin, dit dès que sa voix,
+  calculée par le lapin sans serveur, est prête), tables nommées `<app>_<modèle>` comme celles de Django ;
 - chaque migration notée dans `nabz_migrations` doit avoir le nom du fichier du même numéro :
   sinon (le même numéro pour une autre migration), `migrate` refuse et les nomme, avant de rien
   changer, au lieu de dire la base à jour (ainsi d'un lapin d'essai fait avec l'image d'avant

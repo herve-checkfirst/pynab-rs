@@ -98,7 +98,7 @@ pub fn wish_sounds(names: &[String], wishes: &[Wish], date: Date, folder: &Path)
     }
     texts
         .iter()
-        .filter(|text| nabvoices::path(folder, text, Tone::Normal).exists())
+        .filter(|text| nabvoices::prepared(folder, text, Tone::Normal))
         .map(|text| nabvoices::resource(text, Tone::Normal))
         .collect()
 }

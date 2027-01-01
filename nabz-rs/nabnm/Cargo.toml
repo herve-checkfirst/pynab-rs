@@ -1,6 +1,6 @@
 [package]
 name = "nabnm"
-version = "1.22.0"
+version = "1.23.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Les réglages des connexions de NetworkManager, communs à nabz-wifi et nabz, sans entrées-sorties"

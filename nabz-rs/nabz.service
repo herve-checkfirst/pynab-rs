@@ -42,6 +42,8 @@ ReadWritePaths=/opt/nabz/donnees/nabbirthdayd/sounds/nabbirthdayd/voices
 ReadWritePaths=-/opt/nabz/donnees/nabpodcastd/sounds/nabpodcastd/episodes
 # Clé du lapin sur Nostr (Garenne et autres services), créée au démarrage de nabz (même « - »).
 ReadWritePaths=-/opt/nabz/donnees/nabwarrend/etat
+# Voix Piper de la langue du lapin (1.23.0), téléchargée par nabz (même « - »).
+ReadWritePaths=-/opt/nabz/donnees/voix-piper
 # La socket de l'adresse des automatisations (/run/nabz/automatisations.sock, src/automations/api.rs) :
 # nginx (www-data) y passe POST /api/command (nginx-site.conf). Le dossier, à nabz, est refait à
 # chaque démarrage ; ouvert à tous pour que nginx l'atteigne : nabz vérifie l'utilisateur (nginx,

@@ -89,6 +89,25 @@ pub fn internet_only_builder() -> reqwest::ClientBuilder {
     guarded(is_public, is_local_literal)
 }
 
+/// A client for the files nabz downloads from the addresses of its code
+/// (the Piper models): HTTPS only, at every redirection too
+/// (MAX_REDIRECTIONS at most), to the Internet only. A large file on a
+/// slow Wi-Fi: no limit on the whole download, only on each wait.
+pub fn https_downloads() -> reqwest::Result<reqwest::Client> {
+    guarded(is_public, not_https_or_local)
+        .https_only(true)
+        .user_agent(USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+}
+
+/// A URL [`https_downloads`] refuses: not HTTPS, or a literal address of
+/// the local network.
+fn not_https_or_local(url: &reqwest::Url) -> bool {
+    url.scheme() != "https" || is_local_literal(url)
+}
+
 /// A client for the addresses chosen by the owner that may redirect (the
 /// feed of a podcast typed on the card): the local network is allowed, the
 /// rabbit itself never (`is_the_rabbit`), by name or through a redirection
@@ -234,6 +253,41 @@ pub(crate) mod tests {
                 "{url}"
             );
         }
+        Ok(())
+    }
+
+    /// The client of the Piper models: HTTPS only, from the first
+    /// address to the last redirection, never the local network.
+    #[tokio::test]
+    async fn downloads_in_https_only() -> anyhow::Result<()> {
+        for (url, refused) in [
+            ("http://huggingface.co/voix.onnx", true),
+            ("https://93.184.215.14/voix.onnx", false),
+            ("https://10.0.2.2/voix.onnx", true),
+            ("https://localhost/voix.onnx", true),
+            ("https://huggingface.co/voix.onnx", false),
+        ] {
+            assert_eq!(
+                not_https_or_local(&reqwest::Url::parse(url)?),
+                refused,
+                "{url}"
+            );
+        }
+        let plain = https_downloads()?.get("http://192.0.2.1/").send().await;
+        assert!(plain.is_err(), "{plain:?}");
+        // A redirection to HTTP: refused, the same rule (here on a client
+        // that lets the first, local, address through).
+        let redirect = serve_answer(
+            b"HTTP/1.1 302 Found\r\nLocation: http://192.0.2.1/voix.onnx\r\nContent-Length: 0\r\n\r\n"
+                .to_vec(),
+        )
+        .await?;
+        let client = guarded(|_| true, not_https_or_local).build()?;
+        let followed = client.get(&redirect).send().await;
+        assert!(
+            followed.as_ref().is_err_and(|error| error.is_redirect()),
+            "{followed:?}"
+        );
         Ok(())
     }
 }

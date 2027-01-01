@@ -13,7 +13,7 @@
 #  1. vérifications (root, Pi Zero), signature de SHA256SUMS (SHA256SUMS et SHA256SUMS.sig à
 #     côté de l'archive des données, vérifiés par le nabweb-rs et la clé de l'archive), sommes
 #     SHA256 des archives et de leur contenu ;
-#  2. paquets du système : PostgreSQL, nginx, sudo, curl, outils ALSA, de quoi
+#  2. paquets du système : PostgreSQL, nginx, sudo, curl, outils ALSA, espeak-ng, de quoi
 #     compiler les pilotes (en-têtes de chaque noyau installé, dtc, libasound2-dev pour
 #     tagtagtag-mixerd) ; NetworkManager et dnsmasq-base pour nabz-wifi (voir plus bas) ;
 #  3. pilotes du noyau (son wm8960, oreilles, NFC st25r391x ou RFID cr14), compilés depuis
@@ -184,9 +184,11 @@ echo "== Paquets du système"
 apt-get update
 # shellcheck disable=SC2046 # une liste de noms de paquets
 # logrotate : les journaux de /var/log bornés (sur la carte, sans DietPi-RAMlog).
+# espeak-ng : les phonèmes des voix que le lapin calcule lui-même (nabz-piper) ; les lapins déjà
+# en service le reçoivent après leur mise à jour (PAQUETS de nabz-systeme, pour « ajouter »).
 apt-get install -y --no-install-recommends postgresql nginx sudo curl alsa-utils \
   avahi-daemon git build-essential device-tree-compiler libasound2-dev dnsmasq-base logrotate \
-  $(entetes_des_noyaux)
+  espeak-ng $(entetes_des_noyaux)
 # nabz-wifi : NetworkManager, installé sans être démarré s'il manque (voir l'en-tête).
 # dnsmasq-base : le programme dnsmasq, que nabz-wifi lance lui-même, sans le service dnsmasq.
 nm_neuf=0

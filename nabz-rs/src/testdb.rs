@@ -7,7 +7,7 @@ use tokio_postgres::Client;
 
 /// The migrations that create the tables nabz writes (and Django's, among
 /// them the Clock's).
-const MIGRATIONS: [&str; 30] = [
+const MIGRATIONS: [&str; 31] = [
     include_str!("../nabweb-rs/migrations/0001_django.sql"),
     include_str!("../nabweb-rs/migrations/0002_mqtt.sql"),
     include_str!("../nabweb-rs/migrations/0003_bookmarks.sql"),
@@ -38,6 +38,7 @@ const MIGRATIONS: [&str; 30] = [
     include_str!("../nabweb-rs/migrations/0028_census.sql"),
     include_str!("../nabweb-rs/migrations/0029_no_default_town.sql"),
     include_str!("../nabweb-rs/migrations/0030_rabbit_day_greeted.sql"),
+    include_str!("../nabweb-rs/migrations/0031_scheduled_as_ready.sql"),
 ];
 
 /// The configuration of the scratch database `name`.

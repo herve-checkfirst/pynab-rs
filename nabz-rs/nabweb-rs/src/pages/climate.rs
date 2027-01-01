@@ -39,6 +39,7 @@ use crate::app::{App, AppError, Sound, html, json_error, page_lang, play_now, re
 use crate::auth::Session;
 use crate::i18n::{Html, Lang, escape_html, interpolate};
 use crate::nabd::NabdError;
+use crate::pages::messages::{VoiceMaker, voice_maker};
 use crate::pages::nabz;
 
 /// nabd answers a command once said: no answer within this, it is on its
@@ -751,8 +752,9 @@ struct RoomCard {
     too_humid: String,
     too_dry_range: (i16, i16),
     too_humid_range: (i16, i16),
-    /// The alerts are on, their voices not prepared yet.
-    voices_missing: bool,
+    /// Who prepares the sentences of the alerts, when they are on and
+    /// their voices not ready yet (None otherwise).
+    sentence_maker: Option<VoiceMaker>,
     message: Option<Message>,
     typed: Typed,
 }
@@ -780,6 +782,8 @@ struct Facts {
     history: [Vec<Sample>; 2],
     /// The alert voices of the language are prepared.
     voices_ready: bool,
+    /// Who makes them.
+    voice_maker: VoiceMaker,
     /// The time since the system started (s), if known.
     uptime_s: Option<u64>,
 }
@@ -930,7 +934,7 @@ impl RoomCard {
                 .unwrap_or_else(|| settings.thresholds.too_humid.to_string()),
             too_dry_range: (*TOO_DRY_RANGE.start(), *TOO_DRY_RANGE.end()),
             too_humid_range: (*TOO_HUMID_RANGE.start(), *TOO_HUMID_RANGE.end()),
-            voices_missing: settings.alerts && !facts.voices_ready,
+            sentence_maker: (settings.alerts && !facts.voices_ready).then_some(facts.voice_maker),
             message,
             typed,
         }
@@ -960,6 +964,7 @@ async fn facts(app: &App, db: &Client, locale: &str) -> Result<Facts, AppError> 
             &climate::alerts(nabvoices::is_french(locale)),
             Tone::Normal,
         ),
+        voice_maker: voice_maker(app, db).await?,
         uptime_s: uptime_s(),
     })
 }
@@ -1286,6 +1291,7 @@ mod tests {
             fahrenheit: false,
             history,
             voices_ready: true,
+            voice_maker: VoiceMaker::Server,
             uptime_s: Some(3600),
         }
     }
@@ -1814,7 +1820,19 @@ mod tests {
         shown.settings.thresholds.too_humid = 80;
         let page = card(Lang::French, &shown)?;
         assert!(page.contains("Air sec"), "{page}");
-        assert!(page.contains("Le lapin prépare sa phrase"), "{page}");
+        assert!(page.contains("Le lapin prépare sa phrase."), "{page}");
+        shown.voice_maker = VoiceMaker::Rabbit;
+        let page = card(Lang::French, &shown)?;
+        assert!(
+            page.contains("Le lapin prépare sa phrase lui-même, la nuit."),
+            "{page}"
+        );
+        shown.voice_maker = VoiceMaker::Nobody(crate::pages::messages::Waiting::Missing);
+        let page = card(Lang::French, &shown)?;
+        assert!(
+            page.contains("Voix du lapin : pas encore téléchargée"),
+            "{page}"
+        );
         shown.fahrenheit = true;
         let page = card(Lang::English, &shown)?;
         assert!(page.contains("68.7\u{a0}°F"), "{page}");

@@ -47,7 +47,7 @@ use crate::app::{App, AppError, html};
 use crate::auth::Session;
 use crate::dates::timesince;
 use crate::i18n::{Lang, interpolate};
-use crate::pages::messages::voice_enrolled;
+use crate::pages::messages::{VoiceMaker, voice_maker};
 use crate::pages::{Alert, choreographies};
 
 /// A phone, as the card shows it.
@@ -169,8 +169,8 @@ struct Card {
     full: bool,
     /// The phrases for everyone.
     general: Vec<Phrase>,
-    /// The rabbit is enrolled on a message server: the phrases can be said.
-    voice_enrolled: bool,
+    /// Who makes the voices of the phrases (nobody: they cannot be said).
+    voice_maker: VoiceMaker,
     max_phrases: usize,
     max_phrase: usize,
     placeholder: &'static str,
@@ -394,7 +394,7 @@ async fn phones(
 fn ready_text(lang: Lang, texts: &[String], voices: &Path) -> String {
     let ready = texts
         .iter()
-        .filter(|text| nabvoices::path(voices, text, Tone::Normal).exists())
+        .filter(|text| nabvoices::prepared(voices, text, Tone::Normal))
         .count();
     interpolate(
         lang.ngettext(
@@ -500,7 +500,7 @@ async fn render(app: &App, session: &Session, notices: Notices) -> Result<Respon
             full: phones.len() >= MAX_PHONES,
             greetings: greetings(app, card.lang).await,
             general: phrases.general,
-            voice_enrolled: voice_enrolled(&db).await?,
+            voice_maker: voice_maker(app, &db).await?,
             max_phrases: MAX_PHRASES,
             max_phrase: MAX_PHRASE,
             placeholder: PLACEHOLDER,
@@ -1507,7 +1507,7 @@ mod tests {
                 .collect(),
             full: false,
             general: Vec::new(),
-            voice_enrolled: false,
+            voice_maker: VoiceMaker::Nobody(crate::pages::messages::Waiting::Missing),
             max_phrases: MAX_PHRASES,
             max_phrase: MAX_PHRASE,
             placeholder: PLACEHOLDER,
@@ -2028,13 +2028,14 @@ mod tests {
             ("greeting", "ears-and-lights"),
         ];
         let card = body_text(test.post_form(CARD, &add_phone).await?).await?;
-        // Not enrolled: greyed, the three phrases offered shown.
+        // Nobody prepares the voices (no server, the rabbit's voice not
+        // downloaded): greyed, why, the three phrases offered shown.
         assert!(
             card.contains("<fieldset class=\"bare\" disabled>"),
             "{card}"
         );
         assert!(
-            card.contains("inscrivez le lapin dans la ligne Messages"),
+            card.contains("Voix du lapin : pas encore téléchargée"),
             "{card}"
         );
         for offered in [

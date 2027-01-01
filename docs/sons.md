@@ -37,6 +37,34 @@ Les sons anglais sont rangés dans les dossiers sans langue (`nabweatherd/sounds
 son absent de sa langue. Les lapins réglés en anglais américain ou britannique les entendent
 donc, et ceux réglés en japonais aussi, faute de voix japonaise dans Piper.
 
+## La voix du lapin, sans serveur
+
+Depuis la 1.23, un lapin sans [serveur de messages](messages.md) (ou dont le serveur ne répond
+plus depuis 6 heures) dit lui-même les voix préparées à l'avance : vœux d'anniversaire, messages
+programmés, reprises des livres audio, phrases de l'accueil et de la pièce. Il les calcule avec
+Piper et la voix de sa langue (le tableau ci-dessus), téléchargée une seule fois depuis Hugging
+Face et vérifiée à chaque démarrage de nabz (la voix française est déjà dans l'image). C'est
+lent : quelques minutes par phrase sur un Pi Zero W, une phrase à la fois, sans gêner la radio
+(une phrase de plus de 130 caractères environ est coupée en deux, à une virgule si possible :
+elle tiendrait mal en mémoire). Les voix urgentes (un message écrit pour être dit dès que prêt,
+une voix due dans les 48 heures) sont calculées tout de suite ; les autres la nuit, pendant que
+le lapin dort (ou de 1 h à 6 h s'il ne dort jamais). Les textes dits tout de suite (Telegram,
+Nostr, MQTT) restent au serveur. Un texte que le lapin n'a pas pu dire est réessayé le
+lendemain, sans retenir les autres.
+
+Une voix calculée coûte des minutes : le lapin la garde. Une voix qui ne sert plus reste
+400 jours après son dernier usage (les vœux reviennent chaque année), dans la limite de 150 Mo,
+les plus anciennes retirées d'abord. Si le lapin change de langue, les voix calculées dans
+l'ancienne sont retirées.
+
+Le programme espeak-ng s'installe avec nabz ; sur un lapin mis à jour, il est ajouté après la
+mise à jour, et, sans Internet à ce moment, le lapin réessaie seul chaque jour.
+
+Crédits : la voix siwis est sous licence CC BY 4.0 (corpus SIWIS, université d'Édimbourg) ; le
+calcul est fait par [rten](https://github.com/robertknight/rten) (MIT ou Apache 2.0) ; le
+programme [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPLv3), lancé à part, donne
+seulement la prononciation des mots.
+
 ## Leur installation
 
 Un lapin neuf les reçoit avec les autres sons (archive `nabz-donnees`). Un lapin déjà installé

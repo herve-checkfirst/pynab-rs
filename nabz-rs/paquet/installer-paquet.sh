@@ -36,8 +36,8 @@
 # ramener()).
 #
 # Crée aussi, dans le dossier des données, les dossiers écrits par nabz et nabweb : messages
-# reçus, vœux synthétisés et épisodes des podcasts (à nabz), chorégraphies enregistrées
-# (nabchor/…) et tags retenus (nabtags/…), dont trois appartiennent à nabweb.
+# reçus, vœux synthétisés, épisodes des podcasts et voix Piper (à nabz), chorégraphies
+# enregistrées (nabchor/…) et tags retenus (nabtags/…), dont trois appartiennent à nabweb.
 #
 # Bloque le noyau (nabz-systeme bloquer, voir son en-tête) : il ne change plus que par la mise à
 # jour du système de la page Système.
@@ -71,7 +71,8 @@
 # RACINE (sans la garde « en root », ni changement de propriétaire des dossiers créés ; sans
 # root, sans normaliser_proprietaires()), affiche les commandes systemctl au lieu de les lancer,
 # sans visudo ; DF remplace df (place libre, voir verifier_place()), SYSTEMD_RUN remplace
-# systemd-run (relance différée de NabBlockly, voir relancer()).
+# systemd-run (unités passagères, voir apres_la_mise_a_jour()), DPKG_QUERY dpkg-query (paquets
+# de Debian qui manquent, par nabz-systeme manque).
 set -eu
 # Lancé à la main dans une session SSH de Dropbear, PATH n'a pas /usr/sbin (nginx, visudo…) :
 # ajoutés en fin, pour que les commandes d'essai placées en tête du PATH gardent la main.
@@ -94,7 +95,8 @@ MARGE_KO=65536
 # dossiers sauvegardés par nabzctl : WRITTEN_FOLDERS de nabzctl/src/archive.rs), ou leurs
 # parents.
 EPARGNES="nabchor nabtags nabmessagesd/sounds/nabmessagesd/received
-nabbirthdayd/sounds/nabbirthdayd/voices nabpodcastd/sounds/nabpodcastd/episodes nabwarrend/etat"
+nabbirthdayd/sounds/nabbirthdayd/voices nabpodcastd/sounds/nabpodcastd/episodes nabwarrend/etat
+voix-piper"
 # Le verrou de nabz-upgrade (celui de la 0.1.3 compris), tenu pendant toute une mise à jour.
 VERROU=$RACINE/run/nabz-upgrade.lock
 # Unités arrêtées pour le déménagement et à relancer à la sortie (relancer()).
@@ -279,12 +281,21 @@ arreter_pour_demenager() {
   echo "arrêtés pendant le déménagement :${arretees:- rien}"
 }
 
+# Une unité passagère (systemd-run) qui lance COMMANDE… quand le verrou des mises à jour est
+# libre : une fois fini le nabz-upgrade qui nous a lancés (réussite ou retour arrière compris),
+# tout de suite sans lui (install.sh, à la main). Une coupure avant la fait perdre.
+apres_la_mise_a_jour() { # UNITÉ DESCRIPTION COMMANDE…
+  unite_passagere=$1 description=$2
+  shift 2
+  $SYSTEMD_RUN --unit="$unite_passagere" --collect --description="$description" flock "$VERROU" "$@"
+}
+
 # À la sortie, réussie ou non : relance ce qu'arreter_pour_demenager() a arrêté, sauf nabz
 # (voir l'en-tête).
 #  - La socket de nabweb tout de suite (sans attendre) : le contrôle de l'étape 6 l'interroge.
-#  - NabBlockly plus tard, par une unité passagère (systemd-run) qui attend le verrou des mises
-#    à jour : quand le nabz-upgrade qui nous a lancés (celui de la 0.1.3 en pratique) a fini,
-#    réussite ou retour arrière compris. L'unité chargée vise alors le bon dossier : la
+#  - NabBlockly plus tard, par une unité passagère (apres_la_mise_a_jour()) : quand le
+#    nabz-upgrade qui nous a lancés (celui de la 0.1.3 en pratique) a fini, réussite ou retour
+#    arrière compris. L'unité chargée vise alors le bon dossier : la
 #    surcharge et /opt/nabz/donnees après une réussite ; après un retour arrière, l'unité de
 #    pynab, la surcharge retirée (elle est dans --liste) et les données revenues dans
 #    /opt/pynab. Relancé tout de suite, NabBlockly tournerait dans un dossier que le retour
@@ -295,9 +306,9 @@ relancer() {
   for unite in $A_RELANCER; do
     case $unite in
       nabblockly.service)
-        $SYSTEMD_RUN --unit=nabz-relance-nabblockly --collect \
-          --description="Nabaztag: start NabBlockly once the upgrade is over" \
-          flock "$VERROU" systemctl start --no-block nabblockly.service ||
+        apres_la_mise_a_jour nabz-relance-nabblockly \
+          "Nabaztag: start NabBlockly once the upgrade is over" \
+          systemctl start --no-block nabblockly.service ||
           echo "NabBlockly ne sera pas relancé : à relancer depuis la page Connexions" >&2
         ;;
       *)
@@ -739,13 +750,16 @@ done
 #  - Épisodes des podcasts : écrits par nabz (le seul dossier de nabpodcastd qu'il puisse
 #    écrire), joués par nabd-rs.
 #  - Garenne : etat/nostr.key, la clé du lapin, créée par nabz au premier usage (0600).
+#  - Voix Piper (1.23.0) : la voix de la langue du lapin (<nom>.onnx et <nom>.onnx.json),
+#    téléchargée par nabz (l'image a déjà celle du français), pour les voix qu'il calcule
+#    lui-même. Pas sauvegardée par nabzctl : elle se retélécharge.
 for dossier in nabmessagesd:root nabmessagesd/sounds:root nabmessagesd/sounds/nabmessagesd:root \
   nabmessagesd/sounds/nabmessagesd/received:nabz nabbirthdayd:root nabbirthdayd/sounds:root \
   nabbirthdayd/sounds/nabbirthdayd:root nabbirthdayd/sounds/nabbirthdayd/voices:nabz \
   nabchor:root nabchor/choreographies:root nabchor/choreographies/nabchor:nabweb \
   nabchor/etat:nabweb nabtags:root nabtags/etat:nabweb nabpodcastd:root nabpodcastd/sounds:root \
   nabpodcastd/sounds/nabpodcastd:root nabpodcastd/sounds/nabpodcastd/episodes:nabz \
-  nabwarrend:root nabwarrend/etat:nabz; do
+  nabwarrend:root nabwarrend/etat:nabz voix-piper:nabz; do
   chemin=${dossier%:*} proprietaire=${dossier#*:}
   if [ -z "$RACINE" ]; then
     install -d -m 755 -o "$proprietaire" -g "$proprietaire" "$DONNEES/$chemin"
@@ -774,6 +788,19 @@ micro_volume_corrige
 "$paquet/bin/nabz-systeme" bloquer ||
   echo "noyau pas bloqué (apt-mark hold refusé) : réessayé à la prochaine installation" >&2
 rm -f "$RACINE/var/lib/nabz/nabz-systeme-echec"
+# Les paquets de Debian de cette version qui manquent (nabz-systeme manque et ajouter, voir son
+# en-tête) : installés par une unité passagère (apres_la_mise_a_jour()), au plus bas pour le
+# processeur et la carte, une fois la mise à jour finie, qu'elle ne retarde pas ; le
+# nabz-upgrade d'une version d'avant la 1.23.0 ne sait pas les demander. Rien ne manque sur un
+# lapin neuf (install.sh les installe avant) ni dans l'image : rien n'est lancé. Un échec
+# (systemd-run, apt, pas d'Internet) se reprend seul, sans faire échouer cette installation :
+# nabz-systeme noter relance la même unité après chaque apt-get update ; un retour arrière
+# laisse les paquets.
+if [ -n "$("$paquet/bin/nabz-systeme" manque 2>/dev/null)" ]; then
+  apres_la_mise_a_jour nabz-paquets "Nabaztag: install the packages nabz needs once the upgrade is over" \
+    nice -n 19 ionice -c 3 /opt/nabz/bin/nabz-systeme ajouter ||
+    echo "paquets du système pas installés pour l'instant : réessayé après la prochaine mise à jour des listes d'apt" >&2
+fi
 sync
 install -m 644 "$paquet/VERSION" "$RACINE/opt/nabz/VERSION.nouveau"
 mv -f "$RACINE/opt/nabz/VERSION.nouveau" "$RACINE/opt/nabz/VERSION"

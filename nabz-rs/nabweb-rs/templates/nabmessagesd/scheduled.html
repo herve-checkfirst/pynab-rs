@@ -1,16 +1,16 @@
 {#- The scheduled messages in the card of the messages (settings.html, pages/scheduled.rs): those
-    waiting, whoever asked them, and the form that schedules one more (the text first, then when;
+    waiting, whoever asked them (« as soon as ready » for those written to this rabbit without a
+    server), and the form that schedules one more (the text first, then when;
     after a refusal, what was typed is kept: schedule_draft). #}
     <h4>{{ lang.t("Have this rabbit say it later") }}</h4>
-    <p class="note">{{ lang.t("Only this rabbit can say a scheduled message. For another rabbit, use “Write to a rabbit” at the right time.") }}</p>
+    {% if config.enrolled %}<p class="note">{{ lang.t("Only this rabbit can say a scheduled message. For another rabbit, use “Write to a rabbit” at the right time.") }}</p>{% endif %}
     <ul class="lines">
       {% for item in scheduled.items %}
       <li>
         <span class="grow">
           <span class="note">{{ item.when }} · {{ item.origin }}{% if let Some(tone) = item.tone %} · {{ tone }}{% endif %}</span>
           <em>{{ item.text }}</em>
-          <span class="note">{% if item.voice == "ready" %}{{ lang.t("Voice ready") }}{% else if item.voice == "preparing" %}{{ lang.t("Voice in preparation…") }}{% else %}{{ lang.t("Voice impossible: no message server") }}{% endif %}
-            {% if item.late %}<span class="warn">{{ lang.t("Not ready yet: if it is still missing at that time, the rabbit only rings a chime. Check that the rabbit is connected to the Internet.") }}</span>{% endif %}</span>
+          <span class="note">{% if let Some(late) = item.late %}<span class="warn">{{ lang.t(late) }}</span>{% else if item.voice == "ready" %}{{ lang.t("Voice ready") }}{% else if item.voice == "server_preparing" %}{{ lang.t("Voice in preparation…") }}{% else if item.voice == "rabbit_preparing" %}{{ lang.t("The rabbit prepares the voice itself…") }}{% else %}{{ lang.t("Voice not ready yet") }}{% endif %}</span>
         </span>
         <button type="button" class="btn danger" data-action="unschedule" data-id="{{ item.id }}" data-confirm="{{ lang.t("Delete this scheduled message?") }}" data-confirm-note="{{ lang.t("The rabbit will not say it.") }}">{{ lang.t("Delete") }}</button>
       </li>
@@ -18,14 +18,16 @@
       <li class="empty">{{ lang.t("No scheduled message.") }}</li>
       {% endfor %}
     </ul>
-    {% if !scheduled.enrolled %}
-    <p class="note">{{ lang.t("Enrol the rabbit on a message server first: it makes the voice of the message.") }}</p>
+    {% if !scheduled.voice_maker.exists() %}
+    <p class="note">{{ scheduled.voice_maker.waiting_note(lang) }}</p>
     {% else if scheduled.full %}
     <p class="note">{{ scheduled.full_note }}</p>
+    {% else if scheduled.voice_maker.by_rabbit() %}
+    <p class="note">{{ lang.t("The rabbit prepares the voice itself: within minutes for the next two days, at night for later.") }}</p>
     {% endif %}
     <form action="/nabmessagesd/settings" data-card-form data-action="schedule">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-      <fieldset class="bare"{% if !scheduled.enrolled || scheduled.full %} disabled{% endif %}>
+      <fieldset class="bare"{% if !scheduled.voice_maker.exists() || scheduled.full %} disabled{% endif %}>
         <div class="setting wide">
           <div><label for="scheduledText">{{ lang.t("Message") }}</label></div>
           <textarea id="scheduledText" name="scheduled_text" rows="2" maxlength="{{ scheduled.text_max }}" required placeholder="{{ lang.t("What the rabbit will say…") }}" aria-describedby="scheduledCount">{{ schedule_draft.text }}</textarea>

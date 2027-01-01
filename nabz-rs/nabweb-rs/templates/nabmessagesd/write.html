@@ -1,0 +1,35 @@
+{#- The form of a message written now (settings.html, action send): with a message server, to a
+    rabbit chosen in the list; when the rabbit prepares the voices itself (write-mine.html), to this
+    rabbit only, said with the voice it prepares itself (pages/scheduled.rs: as_ready). The same text and tone in both; after a refusal, what
+    was typed is kept (send_draft). #}
+    <form action="/nabmessagesd/settings" data-card-form data-action="send">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <div class="setting wide">
+        <div><label for="messagesText">{{ lang.t("Message") }}</label></div>
+        <textarea id="messagesText" name="text" rows="3" maxlength="{{ message_max_length }}" required placeholder="{{ lang.t("Your message, said with the rabbit's voice…") }}" aria-describedby="messagesCount">{{ send_draft.text }}</textarea>
+        <p class="note" id="messagesCount"><span data-count-of="text">0</span> / {{ message_max_length }} {{ lang.t("characters") }}</p>
+      </div>
+      {% if !voice_maker.by_rabbit() %}
+      <div class="setting">
+        <div><label for="messagesRecipient">{{ lang.t("To") }}</label></div>
+        <div class="field">
+          {#- No recipient by default: a message to every rabbit cannot be taken back. #}
+          <select id="messagesRecipient" name="recipient" required>
+            <option value="" disabled{% if no_recipient %} selected{% endif %}>{{ lang.t("Choose a rabbit") }}</option>
+            {% for rabbit in rabbits %}<option value="{{ rabbit.id }}"{% if send_draft.recipient == rabbit.id.to_string() %} selected{% endif %}>{{ rabbit.name }}{% if rabbit.this_rabbit %} ({{ lang.t("this rabbit") }}){% endif %}</option>{% endfor %}
+            <option value="{{ all_rabbits }}"{% if send_draft.recipient == all_rabbits %} selected{% endif %}>{{ lang.t("All rabbits") }}</option>
+          </select>
+        </div>
+      </div>
+      {% endif %}
+      <div class="setting">
+        <div><span class="label">{{ lang.t("Tone") }}</span></div>
+        <div class="field choices">
+          {% for tone in tones %}
+          <label class="check"><input type="radio" name="tone" id="messagesTone-{{ tone.as_str() }}" value="{{ tone.as_str() }}"{% if tone.as_str() == send_draft.tone.as_str() %} checked{% endif %}>{{ lang.t(tone.label()) }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      {% if let Some(reply) = reply %}{% if reply.place == Place::Send %}{% include "nabmessagesd/reply.html" %}{% endif %}{% endif %}
+      <div class="form-actions"><button type="submit" class="btn primary">{% if voice_maker.by_rabbit() %}{{ lang.t("Send to the rabbit") }}{% else %}{{ lang.t("Send now") }}{% endif %}</button></div>
+    </form>

@@ -241,6 +241,7 @@ impl World for FakeRabbit {
             tone,
             at,
             said: false,
+            as_ready: false,
         };
         self.scheduled.push((asked_by.to_owned(), row));
         Ok(())
@@ -983,6 +984,7 @@ async fn scheduled_full_for_one_then_for_all() {
                 tone: Tone::Normal,
                 at: start() + SignedDuration::from_hours(5),
                 said: false,
+                as_ready: false,
             },
         )
     };
@@ -1043,6 +1045,7 @@ fn listed_texts_cut_on_one_line() {
         tone: Tone::Normal,
         at: paris_time("2027-01-16T09:00"),
         said: false,
+        as_ready: false,
     }];
     let reply = scheduled_list(&rows, &paris());
     assert_eq!(reply.choices, Choices::Unschedule(vec![4]));
@@ -1065,6 +1068,7 @@ fn warning_of_the_day_before() {
         tone: Tone::Normal,
         at: paris_time("2027-01-16T09:00"),
         said: false,
+        as_ready: false,
     };
     assert_eq!(
         warning(&row, &paris()),

@@ -846,6 +846,7 @@ mod tests {
                 tone: Tone::Normal,
                 at: now() + SignedDuration::from_hours(20),
                 said: false,
+                as_ready: false,
             },
         }
     }

@@ -48,6 +48,11 @@ possibles quand le lapin aura fini son installation. »
       place. Sous Debian 13 (l'image), si les pilotes de la carte changent, le lapin les
       recompile pour le prochain démarrage ; sinon, l'étape passe en un instant.
 
+   Si la nouvelle version a besoin d'un paquet du système en plus (espeak-ng pour la 1.23.0,
+   dès la mise à jour depuis la 1.22), le lapin l'installe juste après la fin de la mise à jour,
+   sans la faire attendre : quelques minutes, une seule fois. S'il n'y arrive pas (pas
+   d'Internet), la mise à jour reste faite, et il réessaie tout seul plus tard, avec Internet.
+
    Si l'installation échoue, la fenêtre dit « Retour à la version précédente » le temps de
    remettre l'ancienne (voir [Le retour arrière automatique](#le-retour-arrière-automatique)).
 3. Pendant le redémarrage, la page affiche « Redémarrage du serveur web », puis se recharge
@@ -162,7 +167,7 @@ l'interface).
 Si quelque chose ne va pas, le lapin **revient tout seul** à la version d'avant. La page le dit
 en clair (le détail reste dans le journal, « Échec à l'étape n : … ») :
 
-- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.22.0 n'a pas
+- après un refus aux contrôles (étape 3 et 4) : « La mise à jour vers la version 1.23.0 n'a pas
   pu se faire : le lapin est resté en version 1.4.0, rien n'est perdu. » ;
 - après l'installation défaite : « … le lapin est revenu à la version 1.4.0, rien n'est
   perdu. » ;
@@ -185,7 +190,7 @@ dernière mise à jour, sur cette page, dit pourquoi. »
 
 ### Base refusée
 
-« La version 1.22.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
+« La version 1.23.0 ne reconnaît pas la base de données de ce lapin : rien n'a été installé, le
 lapin est resté en version 1.4.0. » La base de ce lapin a des migrations que la nouvelle version
 ne connaît pas (le même numéro pour une autre) : c'est le cas d'un lapin passé par une version
 d'essai. Rien n'est perdu, le lapin continue avec sa version. Réessayer ne changera rien :

@@ -7,6 +7,48 @@ installed from the [Upgrade](mise-a-jour.md) section of the System page.
 
 [Back to contents](README.md)
 
+## 1.23.0
+
+**espeak-ng on the rabbit**: to make its voices itself, the rabbit needs the espeak-ng package
+(it only takes from it how words are pronounced; the voice stays Piper's). A new rabbit
+installs it with the rest; a rabbit already in service installs it right after its upgrade,
+from the one that takes it from 1.22 to 1.23, in a few minutes and only once: without Internet
+at that time, the upgrade stays done and it tries again on its own, every day. The rabbit's voice
+is kept in `/opt/nabz/donnees/voix-piper`, out of the backups (it is downloaded again). The
+image already has espeak-ng and the French voice. See [Upgrades](mise-a-jour.md).
+
+**The local voice, its engine**: a new program, nabz-piper, makes the rabbit say a text with a
+Piper voice, the same as the message server's, but computed on the rabbit, without a server. It
+is slow (a few minutes for a sentence on a Pi Zero W): the rabbit prepares its voices in advance.
+The voice of its language (siwis in French, under the CC BY 4.0 licence) is downloaded once from
+Hugging Face and checked. The espeak-ng program (GPLv3, run apart) only finds the sounds of the
+words, as in Piper; the voice is computed by rten (MIT or Apache), in Rust.
+
+**The rabbit's own voice, without a server**: without a message server, or when its own has not
+answered for 6 hours (the pages then say so), the rabbit prepares its voices itself (wishes,
+scheduled messages, resumptions of books, phrases of the welcome and of the room); it first
+downloads the voice of its language if it lacks it, and checks it at each start. Urgent voices
+(a message to say as soon as ready, a voice due within 48 hours) are prepared at once, the
+others at night; a text it could not say is tried again the next day, without holding up the
+others. A voice prepared by the rabbit and no longer used is kept 400 days (150 MB at most):
+next year's wishes are already ready; a change of language removes them. See [Added
+sounds](sons.md).
+
+**Writing to one's rabbit without a server**: without a message server, write to your rabbit in the
+Messages row, section "Write to my rabbit", then **Send to the rabbit**: it prepares the voice of
+the message itself, then says it. The answer tells the time ("It will say it in about 10 minutes",
+counting the urgent voices waiting before; "in a moment" if the voice is ready already). The same
+when the server has not answered for 6 hours. The message waits in the list of the scheduled
+messages, "As soon as its voice is ready"; not ready after 24 hours, the line says "Not said: the
+rabbit could not prepare its voice." for one more day. While the rabbit's voice is not there, every
+row that waits for it (messages, birthdays, welcome, room) says why, with the same words
+(downloading, not downloaded yet, one part still missing), instead of "enrol the rabbit on a
+server". Without a server, the birthdays, the welcome, the room and the scheduled messages are no
+longer silent: the rabbit prepares these voices itself, mostly at night. The System page gains the
+line "Rabbit's voice". With a server that answers, nothing changes; the messages to other rabbits,
+by Telegram or Nostr, and the answer of the recognition of songs stay with the server. See
+[Messages](messages.md).
+
 ## 1.22.0
 
 **Telegram: Internet address and radio**: `/etat` also gives the address of the rabbit on the
